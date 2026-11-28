@@ -635,6 +635,13 @@ namespace AngouriMath
             // The degree of a polynomial in x with numeric coefficients, or null.
             Integer? DegreeOf(Entity argument)
             {
+                // The modulus of a polynomial, which the real logarithms are taken of where the polynomial is negative
+                // on the way: ln|a| = d ln|x| + ln(|a| / |x|^d) for every real x but 0, as ln(a) is for a positive. At
+                // -oo, x + 1 of the antiderivative of 1/(x^5 + 1) is negative, its logarithm is ln|x + 1|, and read as no
+                // polynomial it left the integral over (-oo, -2] unevaluated where over [2, +oo) it was answered.
+                // https://github.com/asc-community/AngouriMath/issues/2633
+                if (argument is Absf(var inside))
+                    argument = inside;
                 if (Functions.Algebra.LimitSolvers.ParseAsPolynomial(argument, x) is not { Count: > 0 } monomials)
                     return null;
                 var highest = monomials.Keys.Max()!;
