@@ -84,6 +84,22 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### An odd root of a negative number is real with downcasting off as well
+
+**Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
+`(-8)^(1/3)` is `-2`. With downcasting off, the parser keeps `1/3` as a quotient of the decimals 1 and 3, which
+evaluates to `0.333…`. The power then took the principal root, `1 + 1.732i`. A power whose exponent is written as an
+exact fraction with an odd denominator below 10 now takes the real root under either setting, as the precise evaluator
+already did. With downcasting on, nothing changes ([#2622](https://github.com/asc-community/AngouriMath/issues/2622)).
+
+| `.Evaled`, downcasting off | Was (2.10.0) | Now |
+|---|---|---|
+| `(-8)^(1/3)` | `1.000… + 1.732…i` | `-2.000…` |
+| `(-8)^(2/3)` | `-2.000… + 3.464…i` | `4.000…` |
+| `(-32)^(1/5)` | `1.618… + 1.175…i` | `-2.000…` |
+| `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
+| `(-30.5)^(1/2)` | `5.522…i` | unchanged |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and
@@ -140,6 +156,44 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### Logarithms whose multiples are not rational multiples of each other cancel at infinity
+
+**An answer where there was none.** The antiderivative of `1/(x^5 + 1)` has three logarithms with the multiples
+`-(sqrt(5) + 1)/20`, `(sqrt(5) - 1)/20` and `1/5`. At `+oo` each one diverges but their sum does not. Only
+logarithms whose multiples are rational multiples of each other were gathered, so the limit at the bound was not
+settled, and the integral over `[0, +oo)` was left unevaluated after eight seconds. Each polynomial argument of degree
+`d` now has `d ln|x|` taken out of its logarithm. Where these parts cancel, which happens exactly when the integral
+converges, what is left tends to the logarithms of the leading coefficients
+([#2623](https://github.com/asc-community/AngouriMath/issues/2623)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(1/(x^5+1), x, 0, +oo)` | unevaluated | `pi / (5 sin(pi/5))`, written through `sqrt(5)` |
+| `integral(x^3/(x^5+1), x, 0, +oo)` | unevaluated | the same value |
+| `integral(1/(x^7+1), x, 0, +oo)` | unevaluated | `pi / (7 sin(pi/7))`, written through `cotan(pi/7)` |
+| `integral(1/(x^5+1), x, 1, +oo)` | unevaluated | `0.18064…`, in closed form |
+
+### An integral through a sum over roots is not NaN at infinity, nor taken across a real root
+
+**Not silent: wrong answers.** The antiderivative of `1/(x^3 + x + 1)` is a sum over the roots of `r^3 + r + 1`.
+Taken at `+oo` it was that sum with `+oo` inside, which evaluates to `NaN`. So the integral over `[0, +oo)` simplified
+to `NaN`, a claim that it does not exist, where it is `0.92176…`. Across a real root of the polynomial, the sum was
+treated as continuous. The integral over `[-1, 0]`, which diverges at the root `-0.6823…`, came out as a complex
+number.
+
+At `+oo` the root sum is now 0 where its multiples are `N(r) / p'(r)` with the degree of `N` at most `deg p - 2`. That
+is the Euler–Jacobi identity, and it is what the integral's convergence asks of the integrand. A real root strictly
+inside the range is now a break, and the integral is left unevaluated there unless both sides settle. At `-oo` a root
+sum leaves the integral unevaluated ([#2624](https://github.com/asc-community/AngouriMath/issues/2624)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(1/(x^3+x+1), x, 0, +oo)` | `NaN` | `-sum(ln(-r) / (1 + 3 * r ^ 2), r in { r : 1 + r ^ 3 + r = 0 })` = `0.92176…` |
+| `integral(1/(x^3-x^2+1), x, 0, +oo)` | `NaN` | the root sum `1.79044…` |
+| `integral(1/(x^5+x+1), x, 0, +oo)` | `NaN` | the root sum `0.79590…` |
+| `integral(1/(x^3+x+1), x, -1, 0)` | a complex number | unevaluated (it diverges) |
+| `integral(1/(x^3+x+1), x, -oo, 0)` | `NaN` | unevaluated |
+
 ### An inequality with abs of x is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException`, *"Only
@@ -176,6 +230,21 @@ irrational constants. Where two exponents written over different constants canno
 | `(4^x + 3^x) / (4^x - 3^x)` at `+oo` | unevaluated | `1` |
 | `(2^x + 3^x) / (3^x + 4^x)` at `+oo` | unevaluated | `0` |
 | `x^10 * 2^x / 3^x` at `+oo` | unevaluated | `0` |
+
+### A negative multiple of ln of a rational below 1 is turned round
+
+**Silent, in the printed form only.** `ln(1/b) = -ln(b)` matched a written quotient `1 / b`, never the literal
+`1/2`. So `-ln(1/2)` was left as written, although `ln(2)` is the same value and simpler. `Simplify` now writes
+`c * log(a, r)` as `(-c) * log(a, 1/r)` for a negative rational `c` and a rational `r` between 0 and 1, which holds on
+the principal branch because `r` is a positive real. A bare `ln(1/2)` is left as it is, so `e^(x * ln(1/2))` is still
+`(1/2)^x`. The value is the same ([#2617](https://github.com/asc-community/AngouriMath/issues/2617)).
+
+| `.Simplify()` | Was (2.10.0) | Now |
+|---|---|---|
+| `-ln(1/2)` | `-ln(1/2)` | `ln(2)` |
+| `-ln(2/3)` | `-ln(2/3)` | `ln(3/2)` |
+| `-3 * ln(1/2)` | `(-3) * ln(1/2)` | `3 * ln(2)` |
+| `-ln(1/10)` | `-ln(1/10)` | `ln(10)` |
 
 ### ln(-1), ln(i) and ln(-i) are folded
 

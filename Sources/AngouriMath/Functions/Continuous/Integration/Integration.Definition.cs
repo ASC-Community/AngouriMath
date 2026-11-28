@@ -323,6 +323,9 @@ namespace AngouriMath
         /// </remarks>
         private static Entity? AtTheBound(Entity antiderivative, Variable x, Entity bound, Entity otherBound, bool continuousInside)
         {
+            if (bound.Evaled is Number.Real { EDecimal: var infinite } && infinite.IsInfinity()
+                && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
+                return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
             if (!value.InnerSimplified.IsNaN)
                 return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
@@ -350,6 +353,90 @@ namespace AngouriMath
             if (limit.Nodes.Any(node => node is Limitf))
                 return null;
             return limit.IsNaN ? value : limit;
+        }
+
+        /// <summary>
+        /// The antiderivative's value at an infinite bound where it holds a sum over the roots of a polynomial, each such
+        /// sum taken at <c>+oo</c> to its limit 0 where that is shown; or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The antiderivative of <c>1/(x^3 + x + 1)</c> is <c>sum(ln(x - r) / (3 r^2 + 1), r)</c> over the roots of
+        /// <c>r^3 + r + 1</c>. At <c>+oo</c> it was <c>sum(ln(+oo - r) / (3 r^2 + 1), r)</c>, which nothing settles and
+        /// which evaluates to <c>NaN</c>, and the integral over <c>[0, +oo)</c> simplified to <c>NaN</c>, where it is
+        /// <c>0.92176...</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2624
+        /// </para>
+        /// <para>
+        /// <c>sum(c(r) ln(x - r))</c> is <c>(sum c(r)) ln(x) + sum(c(r) ln(1 - r/x))</c> for <c>x</c> past every root's
+        /// modulus, the principal logarithm being continuous near 1. The second part tends to 0 at <c>+oo</c>. The first
+        /// is 0 where <c>c(r)</c> is <c>N(r) / p'(r)</c> with <c>p</c> square-free and <c>N</c> of degree at most
+        /// <c>deg p - 2</c>, by the Euler–Jacobi identity <c>sum r^k / p'(r) = 0</c> for <c>k &lt;= n - 2</c>. That is
+        /// what the integral's convergence at <c>+oo</c> asks of a rational integrand, and the sum is then 0 at the
+        /// bound exactly. A sum not shown so, and any at <c>-oo</c>, where <c>ln(x - r)</c> takes a branch of each root's
+        /// own, leave the bound with no value.
+        /// </para>
+        /// </remarks>
+        private static Entity? AtAnInfiniteBoundThroughSumsOverRoots(Entity antiderivative, Variable x, Entity bound,
+            Entity otherBound, bool continuousInside, bool positive)
+        {
+            if (!positive)
+                return null;
+            var settled = antiderivative.Replace(node =>
+                node is SumOverSetf sum && sum.ContainsNode(x) && VanishesAtPlusInfinity(sum, x) ? Integer.Zero : node);
+            if (settled.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
+                return null;
+            return AtTheBound(settled.InnerSimplified, x, bound, otherBound, continuousInside);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="sum"/> is <c>sum(c(r) ln(x - r))</c> over the roots of a square-free polynomial
+        /// <c>p</c>, with <c>c(r) p'(r)</c> a polynomial in <c>r</c> of degree at most <c>deg p - 2</c>: then it tends
+        /// to 0 at <c>+oo</c> (see <see cref="AtAnInfiniteBoundThroughSumsOverRoots"/>).
+        /// </summary>
+        private static bool VanishesAtPlusInfinity(SumOverSetf sum, Variable x)
+        {
+            if (sum.Var is not Variable root || AntiderivativeBreaks.RootPolynomial(sum, x) is not { } polynomial)
+                return false;
+            var logarithm = sum.Expression.Nodes.FirstOrDefault(node =>
+                node is Logf(var logBase, Minusf(var variable, var subtracted)) && logBase == MathS.e && variable == x && subtracted == root);
+            if (logarithm is null)
+                return false;
+            var standIn = Variable.CreateUnique(sum, "u");
+            var linear = sum.Expression.Substitute(logarithm, standIn);
+            var coefficient = linear.Differentiate(standIn).InnerSimplified;
+            if (coefficient.ContainsNode(standIn) || coefficient.ContainsNode(x)
+                || Bare((linear - coefficient * standIn).Simplify()) != Integer.Zero)
+                return false;
+            if (MathS.Polynomials.SquareFreePart(polynomial, x) is not { } squareFree
+                || DegreeIn(squareFree, x) is not { } squareFreeDegree
+                || DegreeIn(polynomial, x) is not { } degree || squareFreeDegree != degree || degree < 2)
+                return false;
+            // A condition the simplification writes on, that 3 r^2 + 1 is not 0, holds at every root of a
+            // square-free p, where p'(r) is not 0.
+            var numerator = Bare((coefficient.Substitute(root, x) * polynomial.Differentiate(x)).Simplify());
+            if (numerator == Integer.Zero)
+                return true;
+            return DegreeIn(numerator, x) is { } numeratorDegree && numeratorDegree <= degree - 2;
+
+            static Entity Bare(Entity expr)
+            {
+                while (expr is Providedf(var inner, _))
+                    expr = inner;
+                return expr;
+            }
+
+            static int? DegreeIn(Entity polynomial, Variable x)
+            {
+                if (Functions.Algebra.LimitSolvers.ParseAsPolynomial(polynomial, x) is not { } monomials
+                    || monomials.Values.Any(coefficient => coefficient.ContainsNode(x)))
+                    return null;
+                if (monomials.Count == 0)
+                    return 0;
+                var highest = monomials.Keys.Max()!;
+                return highest.IsInteger() && highest.Sign >= 0 && highest.CompareTo(PeterO.Numbers.EDecimal.FromInt32(1000)) < 0
+                    ? highest.ToInt32Checked() : null;
+            }
         }
 
         /// <summary>
@@ -484,6 +571,8 @@ namespace AngouriMath
                 if (!joined)
                     groups.Add((multiple, new() { (argument, Integer.One) }));
             }
+            if (AcrossTheGroups(groups) is { } acrossTheGroups)
+                return Sumf.Sum(others.Concat(acrossTheGroups));
             if (groups.All(group => group.Members.Count < 2))
                 return antiderivative;
             var gathered = new List<Entity>(others);
@@ -502,6 +591,57 @@ namespace AngouriMath
 
             bool IsPositiveOnTheWay(Entity argument)
                 => MathS.Signum(argument).Limit(x, bound, side).Evaled is Integer { EInteger: var sign } && sign.Equals(PeterO.Numbers.EInteger.One);
+
+            // Groups whose multiples are not rational multiples of each other, each gathered with the power of the
+            // variable its logarithm grows like taken out, where those powers cancel: ln(a) = d ln(t) + ln(a / t^d) for
+            // a polynomial a of degree d positive on the way and t = |x|, which is positive there too. The logarithms
+            // of the antiderivative of 1/(x^5 + 1) have the multiples -(sqrt(5) + 1)/20, (sqrt(5) - 1)/20 and 1/5, and
+            // 2 c1 + 2 c2 + 1/5 is 0, so their ln(t) parts cancel exactly and what is left tends to the logarithms of
+            // the leading coefficients. Gathered only by rational ratios, each group diverged alone, and the integral
+            // over [0, +oo) was left unevaluated. https://github.com/asc-community/AngouriMath/issues/2623
+            List<Entity>? AcrossTheGroups(List<(Entity Multiple, List<(Entity Argument, Entity Power)> Members)> groups)
+            {
+                if (groups.Count < 2)
+                    return null;
+                Entity t = bound.Evaled is Number.Real { IsNegative: true } ? -x : x;
+                var exponents = new List<Entity>();
+                Entity growth = Integer.Zero;
+                foreach (var (multiple, members) in groups)
+                {
+                    Entity exponent = Integer.Zero;
+                    foreach (var (argument, power) in members)
+                    {
+                        if (DegreeOf(argument) is not { } degree || !IsPositiveOnTheWay(argument))
+                            return null;
+                        exponent += power * degree;
+                    }
+                    exponent = exponent.InnerSimplified;
+                    exponents.Add(exponent);
+                    growth += multiple * exponent;
+                }
+                if (growth.Simplify() != Integer.Zero)
+                    return null;
+                var gathered = new List<Entity>();
+                for (var i = 0; i < groups.Count; i++)
+                {
+                    var (multiple, members) = groups[i];
+                    var product = members.Select(member => member.Power == Integer.One ? member.Argument : MathS.Pow(member.Argument, member.Power))
+                        .Aggregate((all, one) => all * one);
+                    gathered.Add(multiple * MathS.Ln((product / MathS.Pow(t, exponents[i])).InnerSimplified));
+                }
+                return gathered;
+            }
+
+            // The degree of a polynomial in x with numeric coefficients, or null.
+            Integer? DegreeOf(Entity argument)
+            {
+                if (Functions.Algebra.LimitSolvers.ParseAsPolynomial(argument, x) is not { Count: > 0 } monomials)
+                    return null;
+                var highest = monomials.Keys.Max()!;
+                if (!highest.IsInteger() || highest.Sign <= 0 || monomials.Values.Any(coefficient => coefficient.ContainsNode(x)))
+                    return null;
+                return Integer.Create(highest.ToEInteger());
+            }
 
             (Entity Argument, Entity Multiple)? AsAMultipleOfALogarithm(Entity term) => term switch
             {
