@@ -512,6 +512,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         internal static ResidualWeight Weigh(Entity substituted)
         {
+            // A residual of rational numbers alone is decided exactly. Evaluated, a residual of 3e-217 is zero to the
+            // working digits, and an enclosure to them holds zero: y^2 - 3 = 0, x^2 + (P - Q y) x - 1 = 0 at the 190th
+            // power of 2 + sqrt(3) was answered with the rows x = -668385287/2 and y a rational within 1e-217 of
+            // sqrt(3), which hold every equation to every digit asked and are no solution.
+            // https://github.com/asc-community/AngouriMath/issues/2634
+            if (AsAnExactRational(substituted) is { } exactly)
+                return exactly.IsZero ? ResidualWeight.None
+                    : IsSmallBesideTheTerms(substituted, exactly.Abs().EDecimal) ? ResidualWeight.CannotTell : ResidualWeight.Against;
             if (!IsEvidenceAgainst(substituted))
                 return ResidualWeight.None;
             if (!IsExactAndAlgebraic(substituted))
@@ -549,11 +557,50 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// largest term or of one, the share being ten to the minus half the working digits.
         /// </summary>
         private static bool IsWithinRounding(Entity substituted, Numerics.PreciseComplexInterval enclosure)
+            => IsSmallBesideTheTerms(substituted, EDecimal.Max(enclosure.Re.Magnitude, enclosure.Im.Magnitude));
+
+        /// <summary>
+        /// Whether a residual of size <paramref name="size"/>, exact and not zero, is no more than
+        /// <see cref="RoundingReach"/> of the largest term of <paramref name="substituted"/>, or than the share
+        /// <see cref="IsEvidenceAgainst"/> takes rounding to leave where that is larger.
+        /// </summary>
+        private static bool IsSmallBesideTheTerms(Entity substituted, EDecimal size)
         {
             var share = EDecimal.Create(EInteger.One, MathS.Settings.DecimalPrecisionContext.Value.Precision.Divide(2).Negate());
             var unused = false;
-            var bound = EDecimal.Max(LargestTerm(substituted, ref unused), share).Multiply(share);
-            return EDecimal.Max(enclosure.Re.Magnitude, enclosure.Im.Magnitude).CompareTo(bound) <= 0;
+            var largest = LargestTerm(substituted, ref unused);
+            var bound = EDecimal.Max(EDecimal.Max(largest, share).Multiply(share), largest.Multiply(RoundingReach));
+            return size.CompareTo(bound) <= 0;
+        }
+
+        /// <summary>
+        /// How small beside its largest term an exact residual that is not zero is read as rounding having reached
+        /// the root or the row, rather than as its being none: a part in 10^12. Rounding reaches an exact solve where
+        /// downcasting rounds a number it built onto a nearby rational, and that rational is near the right value, so
+        /// the residual is a small part of the terms; a root that a rewrite added leaves a residual of their size.
+        /// <c>x y = 1, x + y = 10^45 + 7</c> was answered with one row of two: the other's <c>y</c> came out as
+        /// <c>10^45</c> exactly, and left <c>-7</c> against terms near <c>10^45</c>, read as no solution.
+        /// https://github.com/asc-community/AngouriMath/issues/2635
+        /// </summary>
+        [ConstantField] private static readonly EDecimal RoundingReach = EDecimal.FromString("1E-12");
+
+        /// <summary>
+        /// <paramref name="expression"/> as the rational it is, where it is rational numbers in sums, products, quotients
+        /// and whole powers alone, and so is worked out exactly; <see langword="null"/> elsewhere.
+        /// </summary>
+        private static Rational? AsAnExactRational(Entity expression)
+        {
+            static bool IsRationalArithmetic(Entity e) => e switch
+            {
+                Rational => true,
+                Sumf(var a, var b) => IsRationalArithmetic(a) && IsRationalArithmetic(b),
+                Minusf(var a, var b) => IsRationalArithmetic(a) && IsRationalArithmetic(b),
+                Mulf(var a, var b) => IsRationalArithmetic(a) && IsRationalArithmetic(b),
+                Divf(var a, var b) => IsRationalArithmetic(a) && IsRationalArithmetic(b),
+                Powf(var a, Integer) => IsRationalArithmetic(a),
+                _ => false,
+            };
+            return IsRationalArithmetic(expression) && expression.InnerSimplified is Rational value ? value : null;
         }
 
         /// <summary>
