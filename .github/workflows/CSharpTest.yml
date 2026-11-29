@@ -66,12 +66,20 @@ jobs:
     # Simplify on the cubic row of RationalIntegralsTest recursed deeper than a 1 MB stack holds,
     # and the leg ran 2,094 to 8,507 of the tests. A Release build passes that row on 512 KB.
     # https://github.com/asc-community/AngouriMath/issues/397
+    #
+    # SingleHit records whether a line ran, not how often. By default coverlet counts every hit
+    # with an interlocked increment on one shared array, and tests running in parallel then fight
+    # over the same cache lines. On four cores, as many as the runner has, that made the Calculus
+    # area take 315 s against 161 s without coverage. The integral of 1/(a + sin(x)) over
+    # [0, 2 pi] took 28 s against 10 s, and it hit its 60 s timeout on this leg alone. With
+    # SingleHit those were 209 s and 10 s, and the report visited the same 58,219 sequence points.
+    # https://github.com/asc-community/AngouriMath/issues/2671
     - name: Test if to send
       if: ${{ matrix.os == 'windows-latest' }}
       shell: bash
       run: |
         cd Sources/Tests/UnitTests
-        dotnet test -c Release --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+        dotnet test -c Release --collect:"XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.SingleHit=true
         cd ../../Utils/Utils
         dotnet run CopyCovReport
 
