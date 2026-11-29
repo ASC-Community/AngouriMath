@@ -173,6 +173,22 @@ converges, what is left tends to the logarithms of the leading coefficients
 | `integral(1/(x^7+1), x, 0, +oo)` | unevaluated | `pi / (7 sin(pi/7))`, written through `cotan(pi/7)` |
 | `integral(1/(x^5+1), x, 1, +oo)` | unevaluated | `0.18064…`, in closed form |
 
+### Logarithms cancel at -oo as they do at +oo
+
+**An answer where there was none.** At `-oo` a factor such as `x + 1` is negative, and its logarithm in the
+antiderivative is taken of its modulus, `ln|x + 1|`. The divergent parts of the logarithms were cancelled for
+polynomials only, so `1/(x^5 + 1)` over `(-oo, -2]` was left unevaluated where over `[2, +oo)` it was answered. The
+modulus of a polynomial now counts as having the polynomial's degree, since `ln|a| = d ln|x| + ln(|a| / |x|^d)`.
+Over `(-oo, +oo)` the same integrand has a pole at `-1`, where its two sides are `-oo` and `+oo`, so it has no value
+(`NaN`), as `1/x` over `[-1, 1]` has none
+([#2633](https://github.com/asc-community/AngouriMath/issues/2633)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(1/(x^5+1), x, -oo, -2)` | unevaluated | `-0.01584…`, in closed form |
+| `integral(x/(x^5+1), x, -oo, -2)` | unevaluated | `0.04216…`, in closed form |
+| `integral(1/(x^5+1), x, -oo, +oo)` | unevaluated | `NaN`: it diverges at `x = -1` |
+
 ### An integral through a sum over roots is not NaN at infinity, nor taken across a real root
 
 **Not silent: wrong answers.** The antiderivative of `1/(x^3 + x + 1)` is a sum over the roots of `r^3 + r + 1`.
