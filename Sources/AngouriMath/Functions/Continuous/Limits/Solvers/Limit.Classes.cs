@@ -36,7 +36,7 @@ namespace AngouriMath
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
-                    return lim;
+                    return CancelledDifference(lim, x);
                 var (augend, addend) =
                     (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side)) switch
                     {
@@ -44,7 +44,9 @@ namespace AngouriMath
                         var (lim1, lim2) => (lim1 is { IsFinite: true } ? lim1 : Augend,
                                              lim2 is { IsFinite: true } ? lim2 : Addend)
                     };
-                return ComputeLimitImpl(New(augend, addend), x, dist, side) ?? ByTheLimitsOfItsTerms(this, x, dist, side);
+                return ComputeLimitImpl(New(augend, addend), x, dist, side) is { } byParts
+                    ? CancelledDifference(byParts, x)
+                    : ByTheLimitsOfItsTerms(this, x, dist, side);
             }
         }
 

@@ -259,6 +259,22 @@ now 0, with the constant's domain condition where it has one
 | `e^(a + x) - e^a` at 0 | `e ^ a - e ^ a` | `0` |
 | `ln(a + x) - ln(a)` at 0 | `ln(a) - ln(a)` | `0 provided not a = 0` |
 
+### A limit that is 0 written another way is read as 0
+
+**Not silent: a wrong answer is corrected.** Since #2628, a limit that comes back as a constant minus itself is 0.
+A zero written any other way, such as `sin(a) / cos(a) - tan(a)` or `1/2 a + -1/2 a`, was still kept as a nonzero
+constant, and a quotient over a vanishing divisor then answered `NaN` or an infinity times it. A constant sum that
+`Simplify` reduces to 0 is now 0, and so is such a coefficient where a limit reads a polynomial
+([#2639](https://github.com/asc-community/AngouriMath/issues/2639)).
+
+| `.Limit(x, 0)` | Was (2.10.0) | Now |
+|---|---|---|
+| `(tan(a + x) - tan(a)) / x` | `NaN` | `1 / cos(a) ^ 2` |
+| `(cosh(a x) - 1) / x^2` | `NaN` | `a ^ 2 * 2 / 4` |
+| `(cosh(a x) - 1) / x` | `1/2 * a + -1/2 * a` | `0` |
+| `(artanh(a + x) - artanh(a)) / x` | `NaN` | `(-1) / (a ^ 2 + -1)` |
+| `(((a + x)^2)^2 - a^4) / x` | `+oo * (-a ^ 4 + a ^ 4)` | `4 * a ^ 3` |
+
 ### A root found by Newton's method prints only digits that are right
 
 **Silent, in the digits.** A root that the solver could only find numerically was computed in `double` and widened to

@@ -495,12 +495,27 @@ namespace AngouriMath.Functions.Algebra
         /// https://github.com/asc-community/AngouriMath/issues/2628
         /// </summary>
         internal static Entity CancelledDifference(Entity limit, Variable x)
-            => limit is Minusf(var left, var right) && (left == right || left.InnerSimplified == right.InnerSimplified) && !left.ContainsNode(x)
-               && !left.Nodes.Any(static node => node is Number { IsFinite: false } or Limitf)
-                ? left.DomainCondition == Boolean.True
+        {
+            if (limit is not (Minusf or Sumf) || limit.ContainsNode(x)
+                || limit.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true } or Limitf))
+                return limit;
+            if (limit is Minusf(var left, var right) && (left == right || left.InnerSimplified == right.InnerSimplified))
+                return left.DomainCondition == Boolean.True
                     ? Integer.Zero
-                    : new Providedf(Integer.Zero, left.DomainCondition)
-                : limit;
+                    : new Providedf(Integer.Zero, left.DomainCondition);
+            // And 0 written another way: sin(a) / cos(a) - tan(a), which the limit of tan(a + x) - tan(a)
+            // comes back as, or 1/2 a + -1/2 a, from one step of l'Hopital's rule on (cosh(a x) - 1) / x^2.
+            // Neither is u - u, and left as written each made a difference quotient at a symbolic point a
+            // constant over a vanishing divisor, NaN from both sides. Only a constant sum is asked, and only
+            // whether it simplifies to 0; anything else is kept as it came.
+            // https://github.com/asc-community/AngouriMath/issues/2639
+            return limit.Simplify() switch
+            {
+                Integer { IsZero: true } zero => zero,
+                Providedf(Integer { IsZero: true }, _) conditional => conditional,
+                _ => limit,
+            };
+        }
 
         public static Entity? ComputeLimit(Entity expr, Variable x, Entity dest, ApproachFrom side = ApproachFrom.BothSides, bool acceptNaN = false)
         {
