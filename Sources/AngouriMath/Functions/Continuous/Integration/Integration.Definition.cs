@@ -62,6 +62,9 @@ namespace AngouriMath
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
                 // changes sign. https://github.com/asc-community/AngouriMath/issues/2605
                 ?? Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to)
+                // ln(x) R(x) over [0, +oo) with R(1/x)/x^2 = R(x) is its own negative under x -> 1/x, and so 0, where it
+                // converges. https://github.com/asc-community/AngouriMath/issues/2638
+                ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
                 ?? new Integralf(this, x, (from, to));
 
         /// <summary>

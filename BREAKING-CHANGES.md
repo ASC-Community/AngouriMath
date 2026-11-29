@@ -156,6 +156,21 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
+
+**An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over
+`[0, +oo)` was left unevaluated. It is 0, because `x -> 1/x` maps it onto its own negative. In general, for rational `R`
+with `R(a^2/x) a^2/x^2 = R(x)`, the integral of `ln(x) R(x)` is `ln(a)` times the integral of `R`. The rule applies
+only where the integral converges: `R` finite at 0, no pole on the half-line, and the denominator of degree at least two
+above the numerator. `ln(x)/x` has the symmetry and diverges, and it is not 0
+([#2638](https://github.com/asc-community/AngouriMath/issues/2638)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(ln(x)/(1+x^2), x, 0, +oo)` | unevaluated | `0` |
+| `integral(ln(x)/(x^2+x+1), x, 0, +oo)` | unevaluated | `0` |
+| `integral(ln(x)/(4+x^2), x, 0, +oo)` | unevaluated | `pi * ln(4) / 8` |
+
 ### Logarithms whose multiples are not rational multiples of each other cancel at infinity
 
 **An answer where there was none.** The antiderivative of `1/(x^5 + 1)` has three logarithms with the multiples
