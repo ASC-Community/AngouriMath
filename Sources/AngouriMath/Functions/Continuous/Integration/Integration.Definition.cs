@@ -382,42 +382,65 @@ namespace AngouriMath
         {
             if (!positive)
                 return null;
+            // Each sum replaced by sigma ln(x), which differs from it by what tends to 0, so that its growth meets the
+            // other logarithms' and the gathering cancels them together: -3/4 ln(x - 1) beside a sum with sigma = 3/4,
+            // in the antiderivative of (x + 2)/(x^4 - 2x^3 - 2x + 3), left the integral over [3, +oo) unevaluated where
+            // only a sum with sigma = 0 was taken. https://github.com/asc-community/AngouriMath/issues/2636
             var settled = antiderivative.Replace(node =>
-                node is SumOverSetf sum && sum.ContainsNode(x) && VanishesAtPlusInfinity(sum, x) ? Integer.Zero : node);
+                node is SumOverSetf sum && sum.ContainsNode(x) && GrowthAtPlusInfinity(sum, x) is { } sigma
+                    ? sigma == Integer.Zero ? Integer.Zero : sigma * MathS.Ln(x)
+                    : node);
             if (settled.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return null;
             return AtTheBound(settled.InnerSimplified, x, bound, otherBound, continuousInside);
         }
 
         /// <summary>
-        /// Whether <paramref name="sum"/> is <c>sum(c(r) ln(x - r))</c> over the roots of a square-free polynomial
-        /// <c>p</c>, with <c>c(r) p'(r)</c> a polynomial in <c>r</c> of degree at most <c>deg p - 2</c>: then it tends
-        /// to 0 at <c>+oo</c> (see <see cref="AtAnInfiniteBoundThroughSumsOverRoots"/>).
+        /// The multiple <c>sigma = sum c(r)</c> of <c>ln(x)</c> that <paramref name="sum"/>, <c>sum(c(r) ln(x - r))</c> over
+        /// the roots of a square-free polynomial <c>p</c> of degree <c>n</c>, grows like at <c>+oo</c>, where
+        /// <c>c(r) p'(r)</c> is a polynomial <c>N(r)</c> of degree at most <c>n - 1</c>; or <see langword="null"/>.
         /// </summary>
-        private static bool VanishesAtPlusInfinity(SumOverSetf sum, Variable x)
+        /// <remarks>
+        /// By the Euler–Jacobi identity <c>sum r^k / p'(r)</c> is 0 for <c>k &lt;= n - 2</c> and <c>1 / lead(p)</c> for
+        /// <c>k = n - 1</c>, so <c>sigma</c> is the coefficient of <c>r^(n - 1)</c> in <c>N</c> over <c>p</c>'s leading
+        /// coefficient, exactly (see <see cref="AtAnInfiniteBoundThroughSumsOverRoots"/>).
+        /// </remarks>
+        private static Entity? GrowthAtPlusInfinity(SumOverSetf sum, Variable x)
         {
             if (sum.Var is not Variable root || AntiderivativeBreaks.RootPolynomial(sum, x) is not { } polynomial)
-                return false;
+                return null;
             var logarithm = sum.Expression.Nodes.FirstOrDefault(node =>
                 node is Logf(var logBase, Minusf(var variable, var subtracted)) && logBase == MathS.e && variable == x && subtracted == root);
             if (logarithm is null)
-                return false;
+                return null;
             var standIn = Variable.CreateUnique(sum, "u");
             var linear = sum.Expression.Substitute(logarithm, standIn);
             var coefficient = linear.Differentiate(standIn).InnerSimplified;
             if (coefficient.ContainsNode(standIn) || coefficient.ContainsNode(x)
                 || Bare((linear - coefficient * standIn).Simplify()) != Integer.Zero)
-                return false;
+                return null;
             if (MathS.Polynomials.SquareFreePart(polynomial, x) is not { } squareFree
                 || DegreeIn(squareFree, x) is not { } squareFreeDegree
                 || DegreeIn(polynomial, x) is not { } degree || squareFreeDegree != degree || degree < 2)
-                return false;
+                return null;
             // A condition the simplification writes on, that 3 r^2 + 1 is not 0, holds at every root of a
             // square-free p, where p'(r) is not 0.
             var numerator = Bare((coefficient.Substitute(root, x) * polynomial.Differentiate(x)).Simplify());
             if (numerator == Integer.Zero)
-                return true;
-            return DegreeIn(numerator, x) is { } numeratorDegree && numeratorDegree <= degree - 2;
+                return Integer.Zero;
+            if (DegreeIn(numerator, x) is not { } numeratorDegree || numeratorDegree > degree - 1)
+                return null;
+            if (numeratorDegree <= degree - 2)
+                return Integer.Zero;
+            return CoefficientOf(polynomial, degree) is { } leading && CoefficientOf(numerator, degree - 1) is { } top
+                ? (top / leading).InnerSimplified
+                : null;
+
+            Entity? CoefficientOf(Entity polynomial, int power)
+                => Functions.Algebra.LimitSolvers.ParseAsPolynomial(polynomial, x) is { } monomials
+                   && monomials.FirstOrDefault(monomial => monomial.Key.CompareTo(PeterO.Numbers.EDecimal.FromInt32(power)) == 0) is { Value: { } coefficient }
+                    ? coefficient
+                    : null;
 
             static Entity Bare(Entity expr)
             {

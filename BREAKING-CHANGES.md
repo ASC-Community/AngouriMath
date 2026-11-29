@@ -210,6 +210,22 @@ sum leaves the integral unevaluated ([#2624](https://github.com/asc-community/An
 | `integral(1/(x^3+x+1), x, -1, 0)` | a complex number | unevaluated (it diverges) |
 | `integral(1/(x^3+x+1), x, -oo, 0)` | `NaN` | unevaluated |
 
+### A sum over roots cancels with a logarithm beside it at +oo
+
+**An answer where there was none.** A sum over roots `sum(c(r) ln(x - r))` grows like `(sum c(r)) ln(x)` at `+oo`. It
+was taken to its limit only where `sum c(r)` is 0 alone. The antiderivative of `(x + 2)/(x^4 - 2x^3 - 2x + 3)` is
+`-3/4 ln(x - 1)` beside a sum with `sum c(r) = 3/4`. The two cancel together, and the integral over `[3, +oo)` was left
+unevaluated. `sum c(r)` is now read exactly by the Euler–Jacobi identity, as the coefficient of `r^(n - 1)` in
+`c(r) p'(r)` over `p`'s leading coefficient, and the sum stands as that multiple of `ln(x)` beside the other
+logarithms. Where nothing cancels, the integral diverges and is now `+oo`, where it was left unevaluated
+([#2636](https://github.com/asc-community/AngouriMath/issues/2636)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral((x+2)/(x^4-2x^3-2x+3), x, 3, +oo)` | unevaluated | `3/4 ln(2) - sum(…)` = `0.16929…` |
+| `integral((2x+1)/(x^4+2x^3+x^2-x-1), x, 1, +oo)` | unevaluated | a sum over roots = `0.64121…` |
+| `integral(x^2/(x^3+x+1), x, 0, +oo)` | `NaN` | `+oo` |
+
 ### An inequality with abs of x is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException`, *"Only
