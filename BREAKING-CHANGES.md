@@ -152,6 +152,22 @@ since past about 10^100 an integer times a radical is folded into a rounded deci
 | `32768 * 2^(-29/2)` | `32768 * 2 ^ (-29/2)` | `sqrt(2)` |
 | `2 / (2^(-29/2) * 32768)` | `1/16384 / 2 ^ (-29/2)` | `sqrt(2)` |
 
+### A two-sided limit is NaN only where its sides say so
+
+**Not silent: a wrong answer becomes an unevaluated limit.** A two-sided limit came back `NaN`, the claim that it does
+not exist, from an indeterminate form the machinery could not read. The difference quotient of `abs` at a symbolic
+point is `sgn(a)` for every real `a` other than 0, and each side alone was left unevaluated, while the two-sided limit
+was `NaN`. A side that stops at `0 / 0` where the expression has a value beside the point, its other symbols read as
+a number, is now undecided for an expression that may take complex values too, as it already was for a real one, and
+the limit is left unevaluated. `(x - x) / (x - x)`, which has no value anywhere, is still `NaN`
+([#2667](https://github.com/asc-community/AngouriMath/issues/2667)).
+
+| `.Limit(x, ...)` | Was (2.10.0) | Now |
+|---|---|---|
+| `(abs(a + x) - abs(a)) / x` at 0 | `NaN` | `limit((abs(a + x) - abs(a)) / x, x, 0)` |
+| `(abs(x) - abs(a)) / (x - a)` at `a` | `NaN` | unevaluated |
+| `abs(x) / x`, `1 / x`, `sin(1 / x)` at 0 | `NaN` | unchanged |
+
 ### A real integral through ln of a negative number is real
 
 **Not silent: a divergent integral had an imaginary part, and a finite one was written through `ln` of a negative
