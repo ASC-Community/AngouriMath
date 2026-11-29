@@ -42,6 +42,85 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
 
         private static HashSet<Complex>? Search(Entity expr, Entity.Variable v, MathS.Settings.NewtonSetting settings, bool forTheSolver)
         {
+            if (SearchAtOneScale(expr, v, settings, forTheSolver) is not { } found)
+                return null;
+            // The grid, the steps the iteration settles to and the residual a root is kept by are all in
+            // absolute terms, made for roots and values of about unit size. An equation whose numbers are
+            // powers of ten far from 1 can have its roots, and its values, at that size instead:
+            // 10^20 arcsin(x / 10^20) = x pi / 3 has the roots of arcsin(t) = t pi / 3 times 10^20, which the
+            // grid from -10 to 10 does not reach, and was answered with 0 alone. So it is searched once more
+            // for each such size of its numbers, in x = 10^e t and divided by the size its values have there,
+            // and the roots found are put back. A root found at more than one size is kept once.
+            // https://github.com/asc-community/AngouriMath/issues/2643
+            foreach (var exponent in ExponentsOfItsNumbers(expr))
+            {
+                var size = Rational.Create(EInteger.FromInt32(10).Pow(Math.Abs(exponent)));
+                Entity scaleOfX = exponent > 0 ? size : 1 / size;
+                var inT = expr.Substitute(v, scaleOfX * v);
+                if (SizeOfItsValues(inT, v) is { } valueSize)
+                    inT = (inT / valueSize).InnerSimplified;
+                // A search at another size that cannot be run, or whose points are not isolated, adds nothing; the
+                // answer at unit size stands as it was.
+                if (SearchAtOneScale(inT, v, settings, forTheSolver) is not { } atThisScale)
+                    continue;
+                foreach (var t in atThisScale)
+                {
+                    var root = Complex.Create(t.RealPart.EDecimal.ScaleByPowerOfTen(exponent), t.ImaginaryPart.EDecimal.ScaleByPowerOfTen(exponent));
+                    if (!found.Any(known => AreOneRootAtAnySize(known, root)))
+                        found.Add(root);
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// The decimal exponents, at least two in size, of the whole and rational numbers in
+        /// <paramref name="expr"/>, the largest first and at most <see cref="MostOtherScales"/> of them.
+        /// </summary>
+        private static List<int> ExponentsOfItsNumbers(Entity expr)
+            => expr.InnerSimplified.Nodes.OfType<Rational>()
+                .Where(number => !number.ERational.IsZero)
+                .Select(number => (int)Math.Round(Math.Log10(Math.Abs(number.ERational.ToDouble()))))
+                .Where(exponent => Math.Abs(exponent) >= 2 && Math.Abs(exponent) < 300)
+                .Distinct()
+                .OrderByDescending(exponent => Math.Abs(exponent)).ThenByDescending(exponent => exponent)
+                .Take(MostOtherScales)
+                .ToList();
+
+        /// <summary>How many sizes other than 1 an equation is searched at.</summary>
+        private const int MostOtherScales = 6;
+
+        /// <summary>
+        /// The power of ten nearest the largest value <paramref name="expr"/> takes at a few points of
+        /// about unit size, or <see langword="null"/> where it takes none there.
+        /// </summary>
+        private static Entity? SizeOfItsValues(Entity expr, Entity.Variable v)
+        {
+            var largest = 0.0;
+            foreach (var point in new[] { "0.37", "-0.83", "1.29", "-2.11", "0.61i" })
+                if (expr.Substitute(v, point.ToEntity()).Evaled is Complex { IsFinite: true, IsNaN: false } value)
+                    largest = Math.Max(largest, value.Abs().EDecimal.ToDouble());
+            if (largest == 0 || double.IsInfinity(largest) || double.IsNaN(largest))
+                return null;
+            var exponent = (int)Math.Round(Math.Log10(largest));
+            var power = Rational.Create(EInteger.FromInt32(10).Pow(Math.Abs(exponent)));
+            return exponent >= 0 ? power : 1 / power;
+        }
+
+        /// <summary>
+        /// Whether two roots found at different sizes are one, to a part in 10^9 of the larger, or both 0: relative
+        /// at every size, where <see cref="AreTheSameRoot"/> is for roots of one search and absolute below 1.
+        /// </summary>
+        private static bool AreOneRootAtAnySize(Complex a, Complex b)
+        {
+            var difference = ((Complex)(a - b)).Abs().EDecimal;
+            var size = EDecimal.Max(a.Abs().EDecimal, b.Abs().EDecimal);
+            return difference.IsZero || difference.CompareTo(size.Multiply(EDecimal.Create(1, -9))) <= 0;
+        }
+
+        /// <summary>The search at the size the settings give, which is unit size by default.</summary>
+        private static HashSet<Complex>? SearchAtOneScale(Entity expr, Entity.Variable v, MathS.Settings.NewtonSetting settings, bool forTheSolver)
+        {
             // Perform one iteration of searching for a root with Newton-Raphson method
             static Complex NewtonIter(FastExpression f, FastExpression df, NumericsComplex value, int precision)
             {
