@@ -319,6 +319,22 @@ rational function with a linear and an irreducible quadratic factor below the ba
 | `ln(x + 1) + (-1/2 * ln(x^2 + 1) + arctan(x))`, limit at `+oo` | unevaluated | `pi / 2` |
 | `ln(x) + (exp(x) - ln(sin(x)))`, limit at 0 from the right | unevaluated | `1` |
 
+### A system that rounding reached is declined, not answered in part
+
+**Not silent: an incomplete answer is now no answer.** `x y = 1, x + y = 10^45 + 7` was answered with one of its two
+rows. In the other, `y` came out of the back-substitution as `10^45` exactly: rounding reached the exact solve through
+downcasting, the row left `-7` against terms near `10^45`, and it was dropped as no solution. A row whose exact residual
+is not zero but is no more than a part in `10^12` of its terms is now read as rounding having reached it, and the system
+is declined. A residual of rationals alone is decided exactly rather than to the working digits
+([#2635](https://github.com/asc-community/AngouriMath/issues/2635),
+[#2634](https://github.com/asc-community/AngouriMath/issues/2634)).
+
+| `MathS.Equations(...).Solve("x", "y")` | Was (2.10.0) | Now |
+|---|---|---|
+| `x y = 1, x + y = 10^45 + 7` | 1 row of 2 | `null` |
+| `x y = -3, x + y = 10^45 + 7` | 1 row of 2 | `null` |
+| `x y = 1, x + y = 10^20 + 7` | 2 rows | unchanged |
+
 ### A trigonometric root at a rational multiple of pi is one multiple, written once
 
 **Silent, in the printed form only, and in how many members a family lists.** The inversion of `sin` and `cos` wrote a
