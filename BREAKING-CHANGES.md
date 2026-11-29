@@ -119,6 +119,21 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### A root near 0 of an equation in tanh, sinh or cosh is not a near copy of 0
+
+**Not silent: a false root is gone.** tanh, sinh and cosh are written with exponentials, and near 0 the parts of
+`e^u - 1` or `e^u - e^(-u)` cancel. A root the numeric search found near 0 was judged against those parts, of size
+`10^3` and more, rather than against the terms of the equation, and kept beside 0. A root found in decimals is now
+also judged against the terms of the sum the equation is, each read whole, and dropped where it leaves a residual
+large beside them ([#2645](https://github.com/asc-community/AngouriMath/issues/2645)).
+
+| `.Solve("x")` | Was (2.10.0) | Now |
+|---|---|---|
+| `10^3 tanh(x / 10^3) = x / 2` | `{ 0, 1.1013…E-13 }` | `{ 0 }` |
+| `10^20 tanh(x / 10^20) = x / 3` | `{ -3.1958…E-13, 0 }` | `{ 0 }` |
+| `10^6 sinh(x / 10^6) = 2 x` | `{ -4.9027…E-13, 0, 4.9027…E-13 }` | `{ 0 }` |
+| `tanh(x) = x / 2` | its roots | unchanged |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a

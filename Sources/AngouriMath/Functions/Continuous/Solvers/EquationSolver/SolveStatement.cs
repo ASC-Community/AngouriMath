@@ -233,6 +233,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 case ResidualWeight.CannotTell:
                     return RootVerdict.ShownNotARoot;
             }
+            if (!IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
+                return RootVerdict.Spurious;
             return !substituted.Vars.Any() && IsAboveTheIntervalFloor(equation, x, root) && IsShownNotZero(substituted)
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
@@ -625,6 +627,66 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Powf(var @base, Rational) => IsExactAndAlgebraic(@base),
                 _ => false,
             };
+
+        /// <summary>
+        /// Whether a root found in decimals leaves a residual large beside the terms of
+        /// <paramref name="equation"/> as it is written in <paramref name="x"/>, each term's size its value at the root.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="LargestTerm"/> reads the equation after the root is put in, where every part is a number, so it
+        /// multiplies out a sum that is a factor of a term, or the numerator of one, though that sum depends on the
+        /// root and cancels there. tanh is written with exponentials, and <c>10^3 tanh(x / 10^3) = x / 2</c> is
+        /// <c>10^3 (e^(2x / 10^3) - 1) / (e^(2x / 10^3) + 1) - x / 2</c>: near 0, <c>e^(2x / 10^3) - 1</c> cancels, and was
+        /// read as terms of 500, beside which the residual 5.5e-14 at 1.1e-13 was nothing, so 1.1e-13 was answered
+        /// beside 0. The terms are 1.1e-13 and 5.5e-14. Here the terms are those of the sum the equation is, each read
+        /// whole, and that sum is reached through a factor or a divisor that does not depend on <paramref name="x"/>,
+        /// as the terms of <c>(sin(x) - x) 10^-12</c> are <c>sin(x) 10^-12</c> and <c>x 10^-12</c>. sinh and cosh are
+        /// written with exponentials too, and <c>10^6 sinh(x / 10^6) = 2x</c> had <c>±4.9e-13</c> beside 0 the same way.
+        /// https://github.com/asc-community/AngouriMath/issues/2645
+        /// </remarks>
+        private static bool IsLargeBesideTheTermsAsWritten(Entity equation, Variable x, Entity root, Entity substituted)
+        {
+            if (substituted.Evaled is not Number.Complex residual || !residual.IsFinite)
+                return false;
+            var cancels = false;
+            if (LargestTermAsWritten(equation, x, root, ref cancels) is not { } largest || !cancels)
+                return false;
+            return residual.Abs().EDecimal.GreaterThan(largest.Multiply(RelativeResidualTolerance));
+        }
+
+        /// <summary>
+        /// The largest term of <paramref name="expr"/> at <paramref name="root"/>: the terms are those of the sum the
+        /// equation is, reached through factors and divisors that do not depend on <paramref name="x"/>, each its value
+        /// at the root and not split further; <see langword="null"/> where a part has no finite value there.
+        /// </summary>
+        private static EDecimal? LargestTermAsWritten(Entity expr, Variable x, Entity root, ref bool cancels)
+        {
+            switch (expr)
+            {
+                case Sumf or Minusf:
+                    cancels = true;
+                    var largest = EDecimal.Zero;
+                    foreach (var term in Sumf.LinearChildren(expr))
+                    {
+                        if (SizeAt(term, x, root) is not { } size)
+                            return null;
+                        largest = EDecimal.Max(largest, size);
+                    }
+                    return largest;
+                case Mulf(var multiplier, var multiplicand) when !multiplier.ContainsNode(x):
+                    return SizeAt(multiplier, x, root) is { } factor && LargestTermAsWritten(multiplicand, x, root, ref cancels) is { } rest ? factor.Multiply(rest) : null;
+                case Mulf(var multiplier, var multiplicand) when !multiplicand.ContainsNode(x):
+                    return SizeAt(multiplicand, x, root) is { } constant && LargestTermAsWritten(multiplier, x, root, ref cancels) is { } other ? constant.Multiply(other) : null;
+                case Divf(var dividend, var divisor) when !divisor.ContainsNode(x):
+                    return SizeAt(divisor, x, root) is { } below && !below.IsZero && LargestTermAsWritten(dividend, x, root, ref cancels) is { } above
+                        ? above.Divide(below, MathS.Settings.DecimalPrecisionContext) : null;
+                default:
+                    return SizeAt(expr, x, root);
+            }
+
+            static EDecimal? SizeAt(Entity part, Variable x, Entity root)
+                => part.Substitute(x, root).Evaled is Number.Complex { IsFinite: true } value ? value.Abs().EDecimal : null;
+        }
 
         /// <summary>
         /// The largest of the terms the equation adds up to at the root, which is the scale
