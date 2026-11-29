@@ -986,7 +986,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (!left.ContainsNode(x))
                 (left, right, above) = (right, left, !above);
             if (RealConstant(right, x) is not { } bound)
-                return null;
+                return BothSides(left, right, above, strict, x);
             var positive = bound.EDecimal.Sign > 0;
             switch (left)
             {
@@ -1007,6 +1007,59 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             static bool IsAPositiveBaseOtherThanOne(Real b) => b.EDecimal.Sign > 0 && b.EDecimal.CompareTo(EDecimal.One) != 0;
             static bool IsAboveOne(Real b) => b.EDecimal.CompareTo(EDecimal.One) > 0;
+        }
+
+        /// <summary>
+        /// An inequality with <c>x</c> on both sides, through the same strictly increasing function of each side -- a
+        /// logarithm or an exponential to one constant base, or a square root -- or a square root against an expression
+        /// without one, solved as the inequalities it is equivalent to; <see langword="null"/> for any other.
+        /// </summary>
+        /// <remarks>
+        /// <c>F(u) op F(v)</c> is <c>u op v</c> where both are defined, the comparison reversed for a base below 1:
+        /// <c>ln(u) &lt; ln(v)</c> is <c>u &gt; 0</c>, <c>v &gt; 0</c> and <c>u &lt; v</c>. A square root against
+        /// <c>w</c> is squared where both sides are nonnegative: <c>sqrt(u) &lt; w</c> is <c>u &gt;= 0</c>,
+        /// <c>w &gt; 0</c> and <c>u &lt; w^2</c>, and <c>sqrt(u) &gt; w</c> holds where <c>u &gt;= 0</c> and <c>w &lt; 0</c>, or
+        /// <c>w &gt;= 0</c> and <c>u &gt; w^2</c>. <c>sqrt(x + 5) &lt;= x</c> and <c>exp(x) &gt; exp(3x - 1)</c> were refused.
+        /// https://github.com/asc-community/AngouriMath/issues/2660
+        /// </remarks>
+        private static Set? BothSides(Entity left, Entity right, bool above, bool strict, Variable x)
+        {
+            switch (left, right)
+            {
+                case (Logf(var leftBase, var u), Logf(var rightBase, var v))
+                    when leftBase == rightBase && RealConstant(leftBase, x) is { } b && IsAPositiveBaseOtherThanOne(b)
+                         && IsRealAtRealX(u, x) && IsRealAtRealX(v, x):
+                    return Solve(u > 0 & v > 0 & Comparison(u, above == IsAboveOne(b), strict, v), x);
+                case (Powf(var leftBase, var u), Powf(var rightBase, var v))
+                    when leftBase == rightBase && RealConstant(leftBase, x) is { } b && IsAPositiveBaseOtherThanOne(b)
+                         && IsRealAtRealX(u, x) && IsRealAtRealX(v, x) && !MayHaveAPole(u) && !MayHaveAPole(v):
+                    return Solve(Comparison(u, above == IsAboveOne(b), strict, v), x);
+                case (Powf(var u, Rational { ERational: var p }), Powf(var v, Rational { ERational: var q }))
+                    when IsASquareRoot(p) && IsASquareRoot(q) && IsRealAtRealX(u, x) && IsRealAtRealX(v, x):
+                    return Solve(u >= 0 & v >= 0 & Comparison(u, above, strict, v), x);
+                case (Powf(var u, Rational { ERational: var p }), var w)
+                    when IsASquareRoot(p) && IsRealAtRealX(u, x) && IsRealAtRealX(w, x) && !HoldsARoot(w):
+                    return SquareRootAgainst(u, w, above, strict, x);
+                case (var w, Powf(var u, Rational { ERational: var p }))
+                    when IsASquareRoot(p) && IsRealAtRealX(u, x) && IsRealAtRealX(w, x) && !HoldsARoot(w):
+                    return SquareRootAgainst(u, w, !above, strict, x);
+                default:
+                    return null;
+            }
+
+            static bool IsASquareRoot(ERational power) => power.Numerator.Equals(EInteger.One) && power.Denominator.Equals(EInteger.FromInt32(2));
+            static bool HoldsARoot(Entity w) => w.Nodes.Any(node => node is Powf(_, Rational and not Integer));
+            static bool IsAPositiveBaseOtherThanOne(Real b) => b.EDecimal.Sign > 0 && b.EDecimal.CompareTo(EDecimal.One) != 0;
+            static bool IsAboveOne(Real b) => b.EDecimal.CompareTo(EDecimal.One) > 0;
+        }
+
+        /// <summary><c>sqrt(u) op w</c>: above it, or below it, strictly or not.</summary>
+        private static Set? SquareRootAgainst(Entity u, Entity w, bool above, bool strict, Variable x)
+        {
+            var squared = MathS.Pow(w, 2);
+            return above
+                ? Solve(u >= 0 & w < 0 | w >= 0 & Comparison(u, true, strict, squared), x)
+                : Solve(u >= 0 & Comparison(w, true, strict, Integer.Zero) & Comparison(u, false, strict, squared), x);
         }
 
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
