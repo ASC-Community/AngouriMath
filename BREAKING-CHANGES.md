@@ -225,6 +225,21 @@ sum leaves the integral unevaluated ([#2624](https://github.com/asc-community/An
 | `integral(1/(x^3+x+1), x, -1, 0)` | a complex number | unevaluated (it diverges) |
 | `integral(1/(x^3+x+1), x, -oo, 0)` | `NaN` | unevaluated |
 
+### A limit of a quotient by a constant is its dividend's limit over the constant
+
+**Not silent in time: answers that did not arrive now do.** The descent asked a quotient by a nonzero finite
+constant whole, through the solvers that rewrite it, before asking its dividend. So
+`4 arctan((6 tan(x/2) + 2)/(4 sqrt(2))) / (4 sqrt(2))` at `pi` from the left took seventeen seconds. The integral of
+`1/(3 + sin(x))` over a range across `pi`, which asks that limit at the pole of `tan(x/2)`, did not finish. The
+dividend's limit over the constant is now taken first. The values are unchanged where they arrived
+([#2648](https://github.com/asc-community/AngouriMath/issues/2648)).
+
+| simplified | Was (2.10.0), within 20 s | Now |
+|---|---|---|
+| `integral(1/(3+sin(x)), x, 0, 2 pi)` | did not finish | `sqrt(2) * pi / 2`, 0.8 s |
+| `integral(1/(3+sin(x)), x, 0, 5)` | did not finish | closed form = `1.68876…`, 0.8 s |
+| `limit(4 arctan((6 tan(x/2) + 2)/(4 sqrt(2)))/(4 sqrt(2)), x, pi-)` | did not finish | `4 * pi / 2 / (4 * sqrt(2))`, 0.4 s |
+
 ### A sum over roots cancels with a logarithm beside it at +oo
 
 **An answer where there was none.** A sum over roots `sum(c(r) ln(x - r))` grows like `(sum c(r)) ln(x)` at `+oo`. It

@@ -205,6 +205,17 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
+                // Over a finite constant other than 0, the limit of the dividend over it. Asked as a whole quotient first,
+                // the solvers rewrite it before the parts are read: arctan((6 tan(x/2) + 2)/(4 sqrt(2))) / (4 sqrt(2)) at
+                // pi from the left took fourteen seconds where its dividend's limit takes half of one, and the integral of
+                // 1/(3 + sin(x)) over [0, 2 pi], which asks it at the pole of tan(x/2), did not finish. A dividend whose
+                // limit is undecided or undefined goes the long way as before. The dividend's limit is asked whole, a
+                // smaller question than this one, so that a constant factor in it is taken out the same way.
+                // https://github.com/asc-community/AngouriMath/issues/2648
+                if (!Divisor.ContainsNode(x) && Divisor.Evaled is Number.Complex { IsZero: false } constant && Number.PartsAreFinite(constant)
+                    && ComputeLimit(Dividend, x, dist, side) is { } overTheConstant
+                    && !overTheConstant.ContainsNode(x) && overTheConstant.Evaled is Number.Complex { IsNaN: false })
+                    return ComputeLimitImpl(New(overTheConstant, Divisor), x, dist, side);
                 // Over a quotient, as a quotient of products: a / (b / c) is a c / b wherever it has a value. Read as written,
                 // x^(-pi) / (ln(2) / ln(x)) at +oo is 0/0, and l'Hopital's rule makes each step of it another 0 * oo with a
                 // higher power of ln(x), so it was left unevaluated where x^(-pi) ln(x) / ln(2) is 0 at once. Only a value is
