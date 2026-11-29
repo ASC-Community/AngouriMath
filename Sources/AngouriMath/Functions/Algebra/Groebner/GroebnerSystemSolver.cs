@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -153,10 +153,21 @@ namespace AngouriMath.Functions.Algebra.Groebner
             }
 
             var builder = new MatrixBuilder(variables.Count);
-            foreach (var candidate in found)
-                // An entry already in decimals is the number it evaluates to, rather than the
-                // polynomial in decimals that back-substitution wrote it as.
-                builder.Add(candidate.Select(entry => entry.Nodes.Any(IsADecimal) && entry.Evaled is Number.Complex value ? value : entry).ToArray());
+            // Evaluated without the exponent floor, as Satisfies checked them: under ten to the minus a hundred a value
+            // flushes to 0, and an entry near 10^-31 written as a polynomial in decimals came out of terms that had
+            // flushed, as the imaginary part 1.4e-30 of a root whose part is 6e-31, and the row was no solution.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            if (found.Any(candidate => candidate.Any(entry => entry.Nodes.Any(IsADecimal))))
+            {
+                using var unbounded = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
+                foreach (var candidate in found)
+                    // An entry already in decimals is the number it evaluates to, rather than the
+                    // polynomial in decimals that back-substitution wrote it as.
+                    builder.Add(candidate.Select(entry => entry.Nodes.Any(IsADecimal) && entry.Evaled is Number.Complex value ? value : entry).ToArray());
+            }
+            else
+                foreach (var candidate in found)
+                    builder.Add(candidate);
             solutions = builder.ToMatrix();
             return true;
         }
@@ -377,6 +388,13 @@ namespace AngouriMath.Functions.Algebra.Groebner
             IReadOnlyList<Entity> equations, IReadOnlyList<Variable> variables,
             Entity[] candidate, GroebnerBudget budget)
         {
+            // The zero is decided as it is at unit size, without the decimals' exponent floor: under ten to the minus a
+            // hundred a value flushes to 0, so the residual of a candidate near 10^-30, whose terms are products of
+            // values near 10^-60 and below, came out of cancellations that never happened, and not 0. Every candidate,
+            // not only one that fails with the floor: a flushed residual also passes a row that is no solution, and the
+            // system for the parts of x in (1 - i) + (1 - 2i) 10^30 x + 2 (10^30 x)^2 - 3 Im(10^30 x) = 0 lost its roots.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
             var substitutions = new Dictionary<Variable, Entity>(variables.Count);
             for (var i = 0; i < variables.Count; i++)
                 substitutions[variables[i]] = candidate[i];
@@ -418,7 +436,10 @@ namespace AngouriMath.Functions.Algebra.Groebner
         {
             if (substituted.Evaled is not Number.Complex { IsFinite: true } residual)
                 return false;
-            var largest = EDecimal.One;
+            // Beside the terms alone, not beside 1 as well, which made the share absolute below 1: the parts of a root
+            // near 10^-30 make terms near 10^-60, and any row at all came under the 10^-10 that 1 set.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            var largest = EDecimal.Zero;
             foreach (var term in Sumf.LinearChildren(substituted))
                 if (term.Evaled is Number.Complex { IsFinite: true } value)
                     largest = EDecimal.Max(largest, value.Abs().EDecimal);

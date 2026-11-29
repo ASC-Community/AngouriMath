@@ -309,7 +309,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // D0/C being 0; that is -b/(3a) three times where D1 is 0 as well. For a negative D1 the
             // cube root is written as the negative of the cube root of -D1, which is a cube root of
             // D1 whichever root of a negative number a power is read as.
-            var shifted = D0.Evaled == 0;
+            var shifted = IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
             var C = !shifted
                 ? MathS.Pow((D1 + MathS.Sqrt(MathS.Sqr(D1) - 4 * MathS.Pow(D0, 3))) / 2, Rational.Create(1, 3))
                 : D1.Evaled is Real { IsNegative: true }
@@ -318,6 +318,37 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             return new[] { u1, u2, u3 }.Select(uk =>
                 shifted ? -(b + uk * C) / 3 / a : -(b + uk * C + D0 / C / uk) / 3 / a);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, which a formula below divides by or branches on, is zero: exactly where
+        /// it is a rational number, and otherwise where its value is no more than a part in 10^30 of the largest of
+        /// the <paramref name="terms"/> it is the sum of; never where it is not a number.
+        /// </summary>
+        /// <remarks>
+        /// The formulas asked <c>value.Evaled == 0</c>, and two numbers are equal within
+        /// <see cref="MathS.Settings.PrecisionErrorCommon"/>, a millionth, so every quantity under a millionth was
+        /// taken for 0. In a quartic whose roots are near <c>10^-30</c>, <c>U</c> is near <c>10^-30</c>, and the branch for
+        /// <c>U = 0</c> wrote the roots of another quartic, which every check then refused: the system for the parts of x
+        /// in <c>(1 - i) + (1 - 2i) 10^30 x + 2 (10^30 x)^2 - 3 Im(10^30 x) = 0</c>, and the quartic
+        /// <c>10^120 x^4 + 10^90 x^3 - 7 10^60 x^2 + 2 10^30 x + 5 = 0</c> itself, were left unsolved. A branch taken on a
+        /// value that is not zero gives roots that fail their check and are not answered, so this decides zero only
+        /// where it is.
+        /// https://github.com/asc-community/AngouriMath/issues/2650
+        /// </remarks>
+        private static bool IsZeroBesideItsTerms(Entity value, params Entity[] terms)
+        {
+            var simplified = value.InnerSimplified;
+            if (simplified is Rational exactly)
+                return exactly.IsZero;
+            if (simplified.Evaled is not Complex { IsFinite: true } number)
+                return false;
+            var largest = EDecimal.Zero;
+            foreach (var term in terms)
+                if (term.Evaled is Complex { IsFinite: true } part)
+                    largest = EDecimal.Max(largest, part.Abs().EDecimal);
+            var size = number.Abs().EDecimal;
+            return size.IsZero || !largest.IsZero && size.CompareTo(largest.Multiply(EDecimal.Create(1, -30))) <= 0;
         }
 
         [ConstantField] private static readonly int[] sqrtsOf1 = { -1, 1 };
@@ -348,7 +379,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b / 4 * a, which is -b a / 4, and for a leading coefficient other than 1 or -1 every
             // candidate was off and failed its check: 31x^4 - 62x^3 + 33x^2 - 2x - 1 = 0, with four
             // real roots, was answered { }.
-            if (beta.Evaled == 0)
+            if (IsZeroBesideItsTerms(beta, MathS.Pow(b, 3) / (8 * MathS.Pow(a, 3)), (b * c) / (2 * MathS.Sqr(a)), d / a))
                 return sqrtsOf1.SelectMany(_ => sqrtsOf1,
                     (s, t) => -b / (4 * a) + s * MathS.Sqrt((-alpha + t * MathS.Sqrt(MathS.Sqr(alpha) - 4 * gamma)) / 2));
 
@@ -357,10 +388,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .InnerSimplified;
             var Q = (-MathS.Pow(alpha, 3) / 108 + alpha * gamma / 3 - MathS.Sqr(beta) / 8)
                 .InnerSimplified;
-            var R = -Q / 2 + MathS.Sqrt(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27);
+            var S = MathS.Sqrt(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27);
+            var R = -Q / 2 + S;
             var U = MathS.Pow(R, oneThird)
                 .InnerSimplified;
-            var y = (Rational.Create(-5, 6) * alpha + U + (U.Evaled == 0 ? -MathS.Pow(Q, oneThird) : -P / (3 * U)))
+            // R is 0 exactly where P is 0 and the square root of Q^2/4 is Q/2, Q not negative: decided on the rationals
+            // where P and Q are rational, since R itself can be past the decimal range.
+            var rIsZero = P is Rational exactP && Q is Rational exactQ
+                ? exactP.IsZero && !exactQ.ERational.IsNegative
+                : IsZeroBesideItsTerms(R, Q / 2, S);
+            // y is -5/6 alpha plus a root t of t^3 + P t + Q, and any root serves. Where Q is 0, t = 0 is one, and is
+            // taken rather than U - P/(3U), which is 0 too but divides by U: for 9 10^120 x^4 + 12 10^90 x^3 +
+            // 4 10^30 x - 1 = 0, U is near 10^-60, evaluated to 0, and no root could be checked.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            var y = (Rational.Create(-5, 6) * alpha
+                    + (Q is Rational { ERational.IsZero: true } ? Integer.Zero : U + (rIsZero ? -MathS.Pow(Q, oneThird) : -P / (3 * U))))
                 .InnerSimplified;
             var W = MathS.Sqrt(alpha + 2 * y)
                 .InnerSimplified;

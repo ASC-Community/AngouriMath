@@ -134,6 +134,30 @@ large beside them ([#2645](https://github.com/asc-community/AngouriMath/issues/2
 | `10^6 sinh(x / 10^6) = 2 x` | `{ -4.9027…E-13, 0, 4.9027…E-13 }` | `{ 0 }` |
 | `tanh(x) = x / 2` | its roots | unchanged |
 
+### An exact root far below 1 is verified exactly
+
+**Not silent: an unsolved equation is now solved, and a wrong zero is gone.** The decimals that evaluation uses stop
+at about `10^-100`. Below that a value flushed to `0`, and three things read the flushed value as exact. First, a
+square root or power of an exact rational that flushed was put in its place as `0`, so `sqrt(5/10^200 - 4/10^200)`
+simplified to `0`. Second, the quartic and cubic formulas chose their branch by whether a part was within `10^-6`
+of `0`. Third, the residual that accepts a candidate root was evaluated with the same floor, as was the imaginary
+part that `ModulusSolver` asks to be clear of `0`. So the equations of `x` with roots near `10^-30` stayed unsolved
+while the same equations in `10^30 x` were solved.
+
+A root, power or quotient of exact rationals is no longer replaced by a `0` that only the floor made. The branch
+tests compare a part with the terms it is made of: exactly when it is a rational, and otherwise relative to their
+size. A quartic whose resolvent has the root 0 takes it rather than dividing by a part that evaluates to 0. Residuals,
+the imaginary-part test and the decimal entries of a system's solution are evaluated without the floor, and a decimal
+residual is measured against its terms alone, not against 1. A residual that is not shown to be zero still declines
+the candidate ([#2650](https://github.com/asc-community/AngouriMath/issues/2650)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `"sqrt(5/10^200 - 4/10^200)".Simplify()` | `0` | `sqrt(1/10^200)`, written out |
+| `"10^120 x^4 + 10^90 x^3 - 7 * 10^60 x^2 + 2 * 10^30 x + 5 = 0".Solve("x")` | the equation, unsolved | its four roots, each `10^-30` times a root of `x^4 + x^3 - 7 x^2 + 2 x + 5` |
+| `"(1 - i) + (1 - 2 * i) * (10^30 x) + 2 (10^30 x)^2 - 3 Im(10^30 x) = 0".Solve("x")` | the equation, unsolved | its roots, `10^-30` times those of the equation in `x` |
+| `"3 + (2 + i) (10^30 x)^2 + 3 Im(10^30 x) = 0".Solve("x")` | the equation, unsolved | its roots, `10^-30` times those of the equation in `x` |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a

@@ -287,6 +287,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (solutions is null)
                 return roots;
             var ofSignums = new HashSet<Variable>(splitter.Signums.Select(argument => splitter.Moduli[argument]));
+            // The rows are read, and the roots put back, without the decimals' exponent floor, under which a value
+            // flushes to 0: for x written 10^30 x the parts of a root are near 10^-31, and the products the residual is
+            // made of fall under ten to the minus a hundred. https://github.com/asc-community/AngouriMath/issues/2650
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
 
             for (var row = 0; row < solutions.RowCount; row++)
             {
@@ -378,8 +382,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 case Complex { IsFinite: true } complex when complex.ImaginaryPart.IsZero:
                     real = complex.RealPart;
                     return true;
+                // Beside the value's own size, not beside 1: a root near 10^-31, as the system for the parts of x has
+                // where x is written 10^30 x, has parts of that size, and its imaginary part 7e-31 against the floor
+                // of 1e-30 that max(1, |re|) set was not told from rounding, and declined the equation.
+                // https://github.com/asc-community/AngouriMath/issues/2650
                 case Complex { IsFinite: true } complex:
-                    return IsClearOfZero(complex.ImaginaryPart.EDecimal, complex.RealPart.EDecimal);
+                    return IsClearOfZero(complex.ImaginaryPart.EDecimal,
+                        PeterO.Numbers.EDecimal.Max(complex.RealPart.EDecimal.Abs(), complex.ImaginaryPart.EDecimal.Abs()), besideOne: false);
                 default:
                     return false;
             }
@@ -389,8 +398,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// Whether <paramref name="part"/> is too large, beside <paramref name="scale"/>, to be
         /// what rounding leaves of a zero.
         /// </summary>
-        private static bool IsClearOfZero(PeterO.Numbers.EDecimal part, PeterO.Numbers.EDecimal scale)
-            => part.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30").Multiply(PeterO.Numbers.EDecimal.Max(PeterO.Numbers.EDecimal.One, scale.Abs()))) > 0;
+        private static bool IsClearOfZero(PeterO.Numbers.EDecimal part, PeterO.Numbers.EDecimal scale, bool besideOne = true)
+            => part.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30").Multiply(besideOne ? PeterO.Numbers.EDecimal.Max(PeterO.Numbers.EDecimal.One, scale.Abs()) : scale.Abs())) > 0;
 
         /// <summary>
         /// An expression as <c>(Real + Imaginary i) / Denominator</c>, each of the three real

@@ -514,6 +514,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         internal static ResidualWeight Weigh(Entity substituted)
         {
+            // A residual that weighs against the root is weighed again without the exponent floor of the decimals, ten
+            // to the minus a hundred by default: under it a value flushes to 0, and that is no rounding twice the digits
+            // take away. A root near 10^-30 of a quartic has a fourth power near 10^-120, and the residual of a true
+            // root, flushed term by term, came to 0.087 at a hundred digits and at two hundred, and the root was dropped
+            // as none. Only then: a setting set is a new state that every cached value is computed again under, and
+            // set on every call it was a third more bytes on solving x^2 + x + 1.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            if (WeighWithin(substituted) is var weight && weight is ResidualWeight.None)
+                return weight;
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
+            return WeighWithin(substituted);
+        }
+
+        /// <summary><see cref="Weigh"/> in the decimal context in force.</summary>
+        private static ResidualWeight WeighWithin(Entity substituted)
+        {
             // A residual of rational numbers alone is decided exactly. Evaluated, a residual of 3e-217 is zero to the
             // working digits, and an enclosure to them holds zero: y^2 - 3 = 0, x^2 + (P - Q y) x - 1 = 0 at the 190th
             // power of 2 + sqrt(3) was answered with the rows x = -668385287/2 and y a rational within 1e-217 of
@@ -645,6 +661,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2645
         /// </remarks>
         private static bool IsLargeBesideTheTermsAsWritten(Entity equation, Variable x, Entity root, Entity substituted)
+        {
+            // A residual that reads as large is read again without the exponent floor, as Weigh reads one: a root near
+            // 10^-30 has terms whose products fall under ten to the minus a hundred, and flushed, a true root's residual
+            // is no residual of it. https://github.com/asc-community/AngouriMath/issues/2650
+            if (!IsLargeBesideTheTermsAsWrittenWithin(equation, x, root, substituted))
+                return false;
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
+            return IsLargeBesideTheTermsAsWrittenWithin(equation, x, root, substituted);
+        }
+
+        private static bool IsLargeBesideTheTermsAsWrittenWithin(Entity equation, Variable x, Entity root, Entity substituted)
         {
             if (substituted.Evaled is not Number.Complex residual || !residual.IsFinite)
                 return false;
