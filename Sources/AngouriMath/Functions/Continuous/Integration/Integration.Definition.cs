@@ -181,8 +181,14 @@ namespace AngouriMath
             {
                 // Approached from the side the range comes from, then left on the other.
                 var (arriving, leaving) = lower < upper ? (ApproachFrom.Left, ApproachFrom.Right) : (ApproachFrom.Right, ApproachFrom.Left);
-                var before = antiderivative.Limit(x, at, arriving);
-                var after = antiderivative.Limit(x, at, leaving);
+                // Through the cache of the limits at a bound: an undecided limit at a break was taken again by every
+                // candidate Simplify tried, at seconds each, and with a parameter in the antiderivative they are undecided
+                // often -- the integral of 1/(a + sin(x)) over [0, 2 pi], whose antiderivative has a case for each sign of
+                // a^2 - 1 and a pole of tan(x/2) at pi in each, did not finish. Not under its budget: a limit at a break
+                // can take more limits than one at a bound and still be decided, as the antiderivative of
+                // 1/((1 + x^2)^(1/3) (9 + x^2)) at 0 does. https://github.com/asc-community/AngouriMath/issues/2658
+                var before = LimitAtTheBound(antiderivative, x, at, arriving, budgeted: false);
+                var after = LimitAtTheBound(antiderivative, x, at, leaving, budgeted: false);
                 if (before.Nodes.Any(node => node is Limitf) || after.Nodes.Any(node => node is Limitf))
                     return null;
                 total += before - after;
@@ -558,7 +564,7 @@ namespace AngouriMath
         /// not settle, two seconds of search each time, and the simplification ran past two minutes.
         /// https://github.com/asc-community/AngouriMath/issues/2081
         /// </summary>
-        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side)
+        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side, bool budgeted = true)
         {
             if (limitsAtBounds is null || limitsAtBoundsUnder is null || !SettingsState.StillHolds(limitsAtBoundsUnder))
             {
@@ -573,9 +579,9 @@ namespace AngouriMath
             // Within a budget of the limits it asks along the way. Past it the limit is undecided and the integral left
             // as written, which is no wrong answer. The most a decided limit at a bound took in the tests is 957; one
             // spelling of the antiderivative of ln(x) Si(x) took over 38,000 in forty seconds without deciding.
-            var limit = Functions.Algebra.LimitFunctional.WithinABudget(LimitsAtABound,
-                () => (bound.Evaled is Number.Real { EDecimal: var at } && at.IsInfinity() ? WithItsLogarithmsGathered(antiderivative, x, bound, side) : antiderivative)
-                    .Limit(x, bound, side));
+            Entity Taken() => (bound.Evaled is Number.Real { EDecimal: var at } && at.IsInfinity() ? WithItsLogarithmsGathered(antiderivative, x, bound, side) : antiderivative)
+                .Limit(x, bound, side);
+            var limit = budgeted ? Functions.Algebra.LimitFunctional.WithinABudget(LimitsAtABound, Taken) : Taken();
             if (SettingsState.StillHolds(stamp))
             {
                 if (into.Count >= 256)
