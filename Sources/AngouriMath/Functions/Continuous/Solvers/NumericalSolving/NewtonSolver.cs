@@ -66,11 +66,33 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 foreach (var t in atThisScale)
                 {
                     var root = Complex.Create(t.RealPart.EDecimal.ScaleByPowerOfTen(exponent), t.ImaginaryPart.EDecimal.ScaleByPowerOfTen(exponent));
-                    if (!found.Any(known => AreOneRootAtAnySize(known, root)))
+                    if (!found.Any(known => AreOneRootAtAnySize(known, root)) && HoldsAsWritten(expr, v, root))
                         found.Add(root);
                 }
             }
             return found;
+        }
+
+        /// <summary>
+        /// Whether a root found at another size holds in <paramref name="expr"/> itself: defined there, and leaving a
+        /// residual that is no evidence against it beside the terms the equation adds up to.
+        /// </summary>
+        /// <remarks>
+        /// A search at another size is of the equation divided by the size of its values at a few points, and a point
+        /// where the equation is small beside that size passes the search's absolute floor without being a root.
+        /// <c>(1 + 4 10^30 x)^(1/3) + sqrt(-1 - 10^30 x) = -4</c>, which has no roots, is about <c>10^30</c> in size away
+        /// from 0 and <c>5 + i</c> at 0, and 0 came back from the search at <c>10^30</c>. It was then dropped as no root
+        /// of the equation, and the search, which had found nothing at unit size, answered <c>{ }</c>, where an empty search
+        /// leaves an equation unsolved. So a search at another size adds only roots that hold as the equation is
+        /// written, and never makes the answer of the search at unit size empty where it was not.
+        /// https://github.com/asc-community/AngouriMath/issues/2643
+        /// </remarks>
+        private static bool HoldsAsWritten(Entity expr, Entity.Variable v, Complex root)
+        {
+            var substituted = expr.Substitute(v, root);
+            return !AnalyticalSolving.StatementSolver.IsUndefinedExactly(substituted)
+                && substituted.Evaled is Complex { IsFinite: true }
+                && !AnalyticalSolving.StatementSolver.IsEvidenceAgainst(substituted);
         }
 
         /// <summary>
