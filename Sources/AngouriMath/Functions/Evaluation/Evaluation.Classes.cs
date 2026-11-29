@@ -86,6 +86,10 @@ namespace AngouriMath
         /// </summary>
         private static bool CannotBeZero(Entity expr) => expr switch
         {
+            // A rational is zero only where it is 0: IsZero reads a number to within ten to the minus sixteen, and
+            // 1/10^180 was taken for 0, so (1/10^180) sqrt(17863/6912), whose decimals flush to 0, was simplified to 0.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            Rational exactly => !exactly.ERational.IsZero,
             Complex number => !number.IsZero && IsFiniteExactly(number),
             Variable { IsConstant: true } constant => constant.Evaled is Complex { IsZero: false } value && IsFiniteExactly(value),
             Mulf(var left, var right) => CannotBeZero(left) && CannotBeZero(right),
@@ -107,8 +111,19 @@ namespace AngouriMath
         /// zero, or a product, a quotient, a power or a sum of those whose sign the parts decide;
         /// <see langword="null"/> where they do not.
         /// </summary>
-        private static int? SignOfANonzero(Entity expr) => expr switch
+        private static int? SignOfANonzero(Entity expr)
+            // A sum, product, quotient or power of rational numbers whose sign the parts do not decide has the sign of its
+            // value, which rational arithmetic keeps exact however small it is. The parts did not decide
+            // 5/10^200 - 4/10^200, so sqrt(5/10^200 - 4/10^200), whose decimals flush to 0, was not known to be a
+            // power that cannot be 0, and was taken for the 0 it evaluated to. The quartic formula takes such a square
+            // root of its coefficients for a quartic whose roots are near 10^-30, and wrote the roots of another quartic.
+            // https://github.com/asc-community/AngouriMath/issues/2650
+            => SignByTheParts(expr) ?? (expr is Sumf or Minusf or Mulf or Divf or Powf && expr.Evaled is Rational { ERational: { IsZero: false } exactly } ? exactly.Sign : null);
+
+        /// <summary><see cref="SignOfANonzero"/> as the parts decide it.</summary>
+        private static int? SignByTheParts(Entity expr) => expr switch
         {
+            Rational exactly => exactly.ERational.IsZero ? null : exactly.ERational.Sign,
             Real number => !number.IsZero && number.IsFinite ? (number.IsPositive ? 1 : -1) : null,
             Variable { IsConstant: true } constant => constant.Evaled is Real { IsZero: false } value ? (value.IsPositive ? 1 : -1) : null,
             Mulf(var left, var right) => SignOfANonzero(left) * SignOfANonzero(right),
@@ -119,6 +134,57 @@ namespace AngouriMath
             Minusf(var left, var right) => SignOfANonzero(left) is { } sign && SignOfANonzero(right) == -sign ? sign : null,
             _ => null
         };
+
+        /// <summary>
+        /// Whether <paramref name="node"/> has a product, a quotient or a power of exact numbers that evaluates to the exact 0
+        /// though none of its parts can be 0: its value is past the decimals' exponent range, ten to the minus a hundred by default, and
+        /// flushed. Such a part is not 0, and an exact value of the whole that rests on it is not the whole's value:
+        /// <c>-Q/2 + sqrt(Q^2/4 + P^3/27)</c>, the square root about <c>1.6e-180</c>, evaluated to the rational <c>-Q/2</c>, and
+        /// the quartic formula wrote the roots of another quartic. Walked only where the whole evaluates to an exact
+        /// number. https://github.com/asc-community/AngouriMath/issues/2650
+        /// </summary>
+        private static bool HasARootRoundedOntoZero(Entity node)
+        {
+            // Recursive and with the arithmetic nodes read directly, so that the walk allocates nothing: it runs on every
+            // exact shortcut, and a stack and the children's enumerators were 1.5 KB on each differentiation.
+            switch (node)
+            {
+                case Number or Variable:
+                    return false;
+                case Mulf or Divf or Powf when node.Evaled is Integer { IsZero: true } && CannotBeZero(node) && IsOfExactNumbers(node):
+                    return true;
+                case Sumf(var left, var right):
+                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                case Minusf(var left, var right):
+                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                case Mulf(var left, var right):
+                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                case Divf(var left, var right):
+                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                case Powf(var left, var right):
+                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                default:
+                    var children = node.DirectChildren;
+                    for (var i = 0; i < children.Count; i++)
+                        if (HasARootRoundedOntoZero(children[i]))
+                            return true;
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Whether every number in <paramref name="part"/> is exact. A part with a decimal in it, such as a root that
+        /// Newton's method found, is a decimal approximation already, and one far below the exponent range was folded to 0
+        /// before as well: keeping it whole left <c>10^-220</c> times a Newton root standing in a residual, and the solver
+        /// gave no roots at all for an equation that has two.
+        /// </summary>
+        private static bool IsOfExactNumbers(Entity part)
+        {
+            foreach (var node in part.Nodes)
+                if (node is Number { IsExact: false })
+                    return false;
+            return true;
+        }
 
         /// <summary>
         /// For two-argument nodes
@@ -162,7 +228,7 @@ namespace AngouriMath
             bool settlesNaN = false)
         {
             if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAZeroOnlyRoundingMade(this, n)
-                && !IsAnInfinityOnlyRoundingMade(this, n))
+                && !IsAnInfinityOnlyRoundingMade(this, n) && !HasARootRoundedOntoZero(this))
                 return n;
             left = left.InnerSimplified(isExact);
             right = right.InnerSimplified(isExact);
@@ -186,7 +252,7 @@ namespace AngouriMath
                 if (operation(a, b) is { } res)
                     return res;
                 if (isExact && defaultCtor(this, a, b) is var built && built.Evaled is Number { IsExact: true } n && !IsAZeroOnlyRoundingMade(built, n)
-                    && !IsAnInfinityOnlyRoundingMade(built, n))
+                    && !IsAnInfinityOnlyRoundingMade(built, n) && !HasARootRoundedOntoZero(built))
                     return n;
                 return defaultCtor(this, a, b);
             }
