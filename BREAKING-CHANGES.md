@@ -484,6 +484,22 @@ and the two share a factor free of variables. The value is the same
 | `"ln(2)^2 / (x * ln(2))".Simplify()` | `ln(2) ^ 2 / (x * ln(2))` | `ln(2) / x` |
 | `"ln(2) * x / ln(2)^2".Simplify()` | `x * ln(2) / ln(2) ^ 2` | `x / ln(2)` |
 
+### An inequality with x on both sides of ln, exp or sqrt is solved
+
+**Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException` for an
+inequality with `x` on both sides of a logarithm, an exponential or a square root. The same increasing function on
+both sides now compares its arguments where they are defined, with the comparison reversed for a base below 1. A
+square root against an expression is squared where both sides are nonnegative: `sqrt(u) < w` is `u >= 0`, `w > 0` and
+`u < w^2` ([#2660](https://github.com/asc-community/AngouriMath/issues/2660)).
+
+| `.Solve("x")` | Was (2.10.0) | Now |
+|---|---|---|
+| `sqrt(x + 5) <= x` | throws | `[(1 + sqrt(21))/2; +oo)` |
+| `sqrt(4 - x) <= x - 1` | throws | `[(1 + sqrt(13))/2; 4]` |
+| `sqrt(x + 3) > x` | throws | `[-3; 0) \/ [0; (sqrt(13) + 1) / 2)` |
+| `exp(x) > exp(3x - 1)` | throws | `(-oo; 1/2)` |
+| `ln(x) < ln(4 - x)` | throws | `(0; 2)` |
+
 ### An inequality through ln, an exponential or sqrt is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException` for an
