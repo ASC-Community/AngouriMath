@@ -1112,6 +1112,14 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
+                // Where the condition holds near the point, the limit is the expression's, asked whole: the descent
+                // alone reads a sum term by term, and the antiderivative of ln(1 + 2x)/(1 + x)^2, which holds the
+                // condition 2x + 1 != 0, met +oo - +oo at +oo and was left unevaluated, where without the condition its
+                // logarithms are gathered and the limit is 2 ln(2). A smaller question than this one: the condition is
+                // gone. https://github.com/asc-community/AngouriMath/issues/2652
+                if (Sides(dist, side).All(oneSide => HoldsNear(Predicate, x, dist, oneSide) is true)
+                    && ComputeLimit(Expression, x, dist, side) is { } whole)
+                    return whole;
                 var lim = Expression.ComputeLimitDivideEtImpera(x, dist, side);
                 if (lim is null)
                     return null;

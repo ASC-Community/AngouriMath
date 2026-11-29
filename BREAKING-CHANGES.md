@@ -276,6 +276,21 @@ equation `abs(x - 1) = 2` is solved over `CC` as before
 | `abs(1/x) > 1` | throws | `(0; 1) \/ (-1; 0)` |
 | `abs(sqrt(x)) > 1` | throws | unchanged |
 
+### A limit under a condition that holds near the point is the expression's limit
+
+**An answer where there was none.** The limit of an expression under a condition, `f provided c`, was not asked of
+`f`: a condition is not a continuous node, and the limit was left unevaluated. The antiderivative of
+`ln(1 + 2x)/(1 + x)^2` carries `2x + 1 != 0`, so its integral over `[0, +oo)` was left unevaluated. Where the condition
+holds near the point, on each side the limit approaches from, the limit is now the limit of `f`. Where it does not,
+nothing is claimed ([#2652](https://github.com/asc-community/AngouriMath/issues/2652)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(ln(1 + 2x)/(1 + x)^2, x, 0, +oo)`, simplified | unevaluated | `2 * ln(2)` |
+| `limit(sin(x)/x provided not x = 0, x, 0)` | unevaluated | `1` |
+| `limit(1 provided x > 0, x, 0+)` | unevaluated | `1` |
+| `limit(1 provided x > 0, x, 0-)` | unevaluated | unchanged |
+
 ### A limit at infinity comparing 2^x with 3^x is answered
 
 **Not silent: a limit that was left unevaluated has a value.** Gruntz's algorithm writes each fastest-growing exponential
