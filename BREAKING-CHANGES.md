@@ -416,6 +416,23 @@ sum, `arcsin(a)` or `arccos(1/3)`, is written as before
 | `cos(x) = -1` | `union({ pi / 2 - -pi / 2 + 2 * pi * n, -(pi / 2 - -pi / 2) + 2 * pi * n }, n in ZZ)` | `union({ pi + 2 * pi * n }, n in ZZ)` |
 | `2cos(x)^2 + cos(x) - 1 = 0` | four members, among them `pi / 2 - -pi / 2` and `-(pi / 2 - -pi / 2)` | `union({ pi + 2 * pi * n, pi / 3 + 2 * pi * n, -pi / 3 + 2 * pi * n }, n in ZZ)` |
 
+### A root of a numeric search is found at the size of the equation's numbers
+
+**Not silent: an incomplete answer has more roots.** The numeric search starts from a grid from `-10` to `10`, and
+its tolerances are made for roots of about unit size. `10^20 arcsin(x / 10^20) = x pi / 3` has the roots of
+`arcsin(t) = t pi / 3` times `10^20`, and it was answered with `0` alone. An equation is now searched once more for each
+decimal size of its whole and rational numbers, at least two orders from 1 and at most six sizes: in `x = 10^e t`, with
+its values divided by their size there. The roots found are put back. An equation whose numbers are all near 1 is
+searched as before, and where a search at another size cannot be run, the answer at unit size stands
+([#2643](https://github.com/asc-community/AngouriMath/issues/2643)).
+
+| `.Solve("x")` | Was (2.10.0) | Now |
+|---|---|---|
+| `10^20 arcsin(x / 10^20) = x pi / 3` | `{ 0 }` | `{ 0, -50000000000000000000, 50000000000000000000 }` |
+| `10^20 arctan(x / 10^20) = x / 2` | `{ 0 }` | `{ 0, -2.3311…E+20, 2.3311…E+20 }` |
+| `10^(-12) arcsin(x / 10^(-12)) = x pi / 3` | `{ 0 }` | `{ 0, -5E-13, 5E-13 }` |
+| `arcsin(x) = x pi / 3` | `{ -0.4999…, 0, 0.4999… }` | unchanged |
+
 ### A definite integral of a function of abs is split where its argument changes sign
 
 **An answer where there was none.** A definite integral whose integrand holds `abs(u)` was left unevaluated unless the
