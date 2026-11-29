@@ -593,6 +593,13 @@ namespace AngouriMath.Functions.Algebra
 
         private static Entity? ComputeLimitWithinApproach(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
+            // An expression under a condition that holds near the point has the expression's limit there, which was not
+            // asked: a condition is no continuous node, and the antiderivative of ln(1 + 2x)/(1 + x)^2, which holds
+            // 2x + 1 != 0, was left without a limit at +oo, where it is 2 ln(2).
+            // https://github.com/asc-community/AngouriMath/issues/2652
+            if (expr is Providedf(var underTheCondition, var condition)
+                && Sides(dest, side).All(oneSide => HoldsNear(condition, x, dest, oneSide) is true))
+                return ComputeLimit(underTheCondition, x, dest, side, acceptNaN);
             // A piecewise is not continuous and is still something a limit can be taken of: it
             // agrees with one of its cases on the whole of the way in, and that case is
             // continuous. Without it here the descent's reading of one was never reached --
