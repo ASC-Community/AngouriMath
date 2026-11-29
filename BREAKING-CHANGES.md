@@ -67,6 +67,27 @@ integer. Exact large integers are unchanged
 | `"integral(exp(x), x, 0, 300)".Simplify()` | `1942426395…4199999…9` | `e ^ 300 - 1` |
 | `"2^340 * sqrt(2)".Evaled` | an `Integer` | `3.167477390…E+102`, a `Real` |
 
+### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
+
+**Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
+hundred-digit decimals. So `10^(-200) < 2 * 10^(-200)` was `False`, both sides being below the decimals' least
+exponent, and `1000! * 2 < 1001!` was `False`, the two sides rounding to one decimal. Two rationals are now ordered
+exactly. A decimal decides an order or an inequality only where the two sides differ by more than the downcasting
+tolerance relative to the larger. A side written as a product or a power of nonzero finite constants that evaluates to
+0 or to an infinity was flushed or saturated, and decides nothing. Such a comparison stays written. This is a reading
+before v3, which decides exact comparisons exactly (#1019 §10). Two decimals that agree are still equal, which is
+#1376 ([#2664](https://github.com/asc-community/AngouriMath/issues/2664)).
+
+| `.Evaled` | Was (2.10.0) | Now |
+|---|---|---|
+| `10^(-200) < 2 * 10^(-200)` | `False` | `True` |
+| `1000! * 2 < 1001!` | `False` | `True` |
+| `10^(590) >= 10^(590) + 10^(440)` | `True` | `False` |
+| `exp(-1000.5) > exp(-3002.5)` | `False` | stays written |
+| `exp(-2000) = exp(-2000.5)` | `True` | stays written |
+| `sqrt(5)^1000 = 5^500` | `False` | stays written |
+| `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
