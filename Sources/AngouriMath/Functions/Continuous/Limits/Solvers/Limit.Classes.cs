@@ -37,8 +37,11 @@ namespace AngouriMath
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return lim;
+                var (augendLimit, addendLimit) = (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side));
+                if (AnInfinityBesideAConstant(augendLimit, addendLimit, x) is { } infinite)
+                    return infinite;
                 var (augend, addend) =
-                    (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side)) switch
+                    (augendLimit, addendLimit) switch
                     {
                         ({ } lim1, { } lim2) when IsDeterminate(New(lim1, lim2), x) => (lim1, lim2),
                         var (lim1, lim2) => (lim1 is { IsFinite: true } ? lim1 : Augend,
@@ -54,8 +57,11 @@ namespace AngouriMath
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return CancelledDifference(lim, x);
+                var (minuendLimit, subtrahendLimit) = (Minuend.ComputeLimitDivideEtImpera(x, dist, side), Subtrahend.ComputeLimitDivideEtImpera(x, dist, side));
+                if (AnInfinityBesideAConstant(minuendLimit, subtrahendLimit is Real { IsFinite: false, IsNaN: false } infinity ? (-infinity).Evaled : subtrahendLimit, x) is { } infinite)
+                    return infinite;
                 var (minuend, subtrahend) =
-                    (Minuend.ComputeLimitDivideEtImpera(x, dist, side), Subtrahend.ComputeLimitDivideEtImpera(x, dist, side)) switch
+                    (minuendLimit, subtrahendLimit) switch
                     {
                         ({ } lim1, { } lim2) when IsDeterminate(New(lim1, lim2), x) => (lim1, lim2),
                         var (lim1, lim2) => (lim1 is { IsFinite: true } ? lim1 : Minuend,
@@ -65,6 +71,28 @@ namespace AngouriMath
                     ? CancelledDifference(byParts, x)
                     : ByTheLimitsOfItsTerms(this, x, dist, side);
             }
+        }
+
+        /// <summary>
+        /// The real infinity one term tends to, where the other tends to a constant that is not an infinity, or
+        /// <see langword="null"/>. A symbol is a finite number, as it is everywhere else here (<c>+oo * a</c>), so
+        /// <c>+oo - a</c> is +oo; evaluated, it is not a number, and the descent read it as undecided. tan(x) - a at
+        /// pi/2 from the left was left unevaluated where tan(x) - 3 was +oo.
+        /// https://github.com/asc-community/AngouriMath/issues/2656
+        /// </summary>
+        private static Entity? AnInfinityBesideAConstant(Entity? first, Entity? second, Variable x)
+        {
+            static bool IsARealInfinity(Entity? e) => e is Real { IsFinite: false, IsNaN: false };
+            // A constant as written and as evaluated: the descent can hand back 1 / 0, which holds no
+            // infinity as written and is no number at all, and read as a constant beside -oo it
+            // answered (cot(x) - 1/x) / (2x) at 0 from the right with -oo where it is -1/6.
+            static bool IsAConstant(Entity? e, Variable x)
+                => e is not null && !e.ContainsNode(x)
+                   && !e.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true } or Limitf)
+                   && !e.Evaled.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true });
+            if (IsARealInfinity(first) && IsAConstant(second, x)) return first;
+            if (IsARealInfinity(second) && IsAConstant(first, x)) return second;
+            return null;
         }
 
         /// <summary>
@@ -211,6 +239,18 @@ namespace AngouriMath
                 // taken from it. x ln(x) at 0 comes back as 0 * (-oo), which is no answer, and from both sides that was read
                 // as NaN, where x / log(x, 2) read as written is 0. And only over a constant: x^x / (x / x) as a product is
                 // x^x x / x, which took twenty times as long and answered from both sides of 0 where x^x itself is NaN.
+                // A quotient of two square roots whose radicands are both negative on the way in is the
+                // square root of the quotient: each root is i times a real one, and the two i cancel.
+                // sqrt(cos(x)) / sqrt(pi/2 - x) at pi/2 from the right was left unevaluated where it is 1,
+                // as it is from the left, where both radicands are positive and the descent reads it.
+                // https://github.com/asc-community/AngouriMath/issues/2656
+                if (Dividend is Powf(var above, Rational { ERational: var p }) && Divisor is Powf(var below, Rational { ERational: var q })
+                    && p.Equals(PeterO.Numbers.ERational.Create(1, 2)) && q.Equals(p)
+                    && above.ContainsNode(x) && below.ContainsNode(x)
+                    && HoldsNear(above < 0 & below < 0, x, dist, side) is true
+                    && ComputeLimit(MathS.Sqrt(above / below), x, dist, side) is { } asOneRoot
+                    && asOneRoot.Evaled != MathS.NaN)
+                    return asOneRoot;
                 if (Divisor is Divf(var over, var under) && under.ContainsNode(x) && !over.ContainsNode(x)
                     && New(Dividend * under, over).ComputeLimitDivideEtImpera(x, dist, side) is { } asProducts
                     && !asProducts.ContainsNode(x) && asProducts.Evaled != MathS.NaN)
