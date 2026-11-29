@@ -217,40 +217,50 @@ namespace AngouriMath.Functions.Algebra
 
         private static Entity? OverCaseBoundaries(Entity expr, Variable x, Entity from, Entity to)
         {
-            if (from.Evaled is not Real lower || !lower.IsFinite || to.Evaled is not Real upper || !upper.IsFinite)
+            // An infinite bound is a range like any other here: -1/(x^2 + 2x - 1) provided x + 1 != 0, which
+            // (-x - 1)/(x^3 + 3x^2 + x - 1) simplifies to, was left unevaluated over (-oo, -3].
+            // https://github.com/asc-community/AngouriMath/issues/2654
+            if (from.Evaled is not Real lower || lower.IsNaN || to.Evaled is not Real upper || upper.IsNaN)
                 return null;
             if (upper < lower)
                 return null;
 
-            var thresholds = new List<Real>();
+            // Each with the point as written, so that a piece ends at pi or at sqrt(2) and not at a decimal of it.
+            var thresholds = new List<(Entity At, Real Value)>();
             foreach (var node in expr.Nodes)
                 switch (node)
                 {
                     case Piecewise piecewise:
                         foreach (var @case in piecewise.Cases)
-                            if (!CollectThresholds(@case.Predicate, x, thresholds))
+                            if (!CollectThresholds(@case.Predicate, x, thresholds, lower, upper))
                                 return null;
                         break;
                     case Providedf provided:
-                        if (!CollectThresholds(provided.Predicate, x, thresholds))
+                        if (!CollectThresholds(provided.Predicate, x, thresholds, lower, upper))
                             return null;
                         break;
                 }
 
-            var points = new List<Real> { lower };
-            foreach (var threshold in thresholds.Where(t => lower < t && t < upper).OrderBy(t => t.EDecimal))
-                if (!points.Contains(threshold))
+            var points = new List<(Entity At, Real Value)> { (from, lower) };
+            foreach (var threshold in thresholds.Where(t => lower < t.Value && t.Value < upper).OrderBy(t => t.Value.EDecimal))
+                if (!points.Any(point => point.Value == threshold.Value))
                     points.Add(threshold);
             if (upper > lower)
-                points.Add(upper);
+                points.Add((to, upper));
 
             Entity total = Integer.Zero;
             for (var i = 0; i + 1 < points.Count; i++)
             {
-                var (start, end) = (points[i], points[i + 1]);
-                if (((Entity)start + end).Evaled is not Real twice)
+                var ((start, startValue), (end, endValue)) = (points[i], points[i + 1]);
+                var midpoint = (startValue.IsFinite, endValue.IsFinite) switch
+                {
+                    (true, true) => ((Entity)startValue + endValue).Evaled is Real twice ? (Real)(twice / Integer.Create(2)).Evaled : null,
+                    (true, false) => (Real)(startValue + Integer.One).Evaled,
+                    (false, true) => (Real)(endValue - Integer.One).Evaled,
+                    _ => Integer.Zero
+                };
+                if (midpoint is null)
                     return null;
-                var midpoint = (Real)(twice / Integer.Create(2)).Evaled;
                 var resolved = ResolvedAt(expr, x, midpoint);
                 if (resolved is null)
                     return null;
@@ -268,12 +278,12 @@ namespace AngouriMath.Functions.Algebra
         /// compares <paramref name="x"/> with something that is not a number, or is a shape
         /// this does not read.
         /// </summary>
-        private static bool CollectThresholds(Entity predicate, Variable x, List<Real> thresholds)
+        private static bool CollectThresholds(Entity predicate, Variable x, List<(Entity At, Real Value)> thresholds, Real lower, Real upper)
         {
             if (!predicate.ContainsNode(x))
                 return true;
             bool Both(Entity left, Entity right)
-                => CollectThresholds(left, x, thresholds) && CollectThresholds(right, x, thresholds);
+                => CollectThresholds(left, x, thresholds, lower, upper) && CollectThresholds(right, x, thresholds, lower, upper);
             switch (predicate)
             {
                 case Andf(var a, var b):
@@ -285,16 +295,29 @@ namespace AngouriMath.Functions.Algebra
                 case Xorf(var a, var b):
                     return Both(a, b);
                 case Notf(var operand):
-                    return CollectThresholds(operand, x, thresholds);
+                    return CollectThresholds(operand, x, thresholds, lower, upper);
                 case ComparisonSign comparison when comparison.DirectChildren.Count == 2:
                 {
                     var (left, right) = (comparison.DirectChildren[0], comparison.DirectChildren[1]);
+                    // An equation changes truth only at its solutions, which are listed where they can be: x^2 - 1 = 0
+                    // at -1 and 1, cos(x) = 0 at every odd multiple of pi/2. The integral of x provided x^2 - 1 != 0,
+                    // which is what (x^3 - x)/(x^2 - 1) simplifies to, was left unevaluated over [-2, 2], where between
+                    // those points the condition holds and the integral is 0.
+                    // https://github.com/asc-community/AngouriMath/issues/2654
+                    if (comparison is Equalsf && left != x && right != x)
+                    {
+                        var solutions = new List<(Entity At, Real Value)>();
+                        if (!AntiderivativeBreaks.ZerosOf(left - right, x, lower, upper, solutions))
+                            return false;
+                        thresholds.AddRange(solutions);
+                        return true;
+                    }
                     var other = left == x ? right : right == x ? left : null;
                     if (other is null || other.ContainsNode(x))
                         return false;
                     if (other.Evaled is not Real value || !value.IsFinite)
                         return false;
-                    thresholds.Add(value);
+                    thresholds.Add((other, value));
                     return true;
                 }
                 default:

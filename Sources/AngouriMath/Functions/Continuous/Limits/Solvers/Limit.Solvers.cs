@@ -37,7 +37,11 @@ namespace AngouriMath.Functions.Algebra
                 // at every point near 1/2, and a coefficient evaluated to NaN answered NaN.
                 if (simplified.Evaled is Number { IsFinite: false })
                     return null;
-                if (simplified != Integer.Zero)
+                // A coefficient that is 0 written another way is 0 too: (a + x)^4 - a^4 over x has the
+                // constant term -a^4 + a^4, and kept, it read as a constant over a vanishing divisor.
+                // https://github.com/asc-community/AngouriMath/issues/2639
+                if (simplified != Integer.Zero
+                    && LimitFunctional.CancelledDifference(simplified, x) is not (Integer { IsZero: true } or Providedf(Integer { IsZero: true }, _)))
                 {
                     filteredDictionary.Add(monomial.Key, simplified);
                 }

@@ -495,12 +495,27 @@ namespace AngouriMath.Functions.Algebra
         /// https://github.com/asc-community/AngouriMath/issues/2628
         /// </summary>
         internal static Entity CancelledDifference(Entity limit, Variable x)
-            => limit is Minusf(var left, var right) && (left == right || left.InnerSimplified == right.InnerSimplified) && !left.ContainsNode(x)
-               && !left.Nodes.Any(static node => node is Number { IsFinite: false } or Limitf)
-                ? left.DomainCondition == Boolean.True
+        {
+            if (limit is not (Minusf or Sumf) || limit.ContainsNode(x)
+                || limit.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true } or Limitf))
+                return limit;
+            if (limit is Minusf(var left, var right) && (left == right || left.InnerSimplified == right.InnerSimplified))
+                return left.DomainCondition == Boolean.True
                     ? Integer.Zero
-                    : new Providedf(Integer.Zero, left.DomainCondition)
-                : limit;
+                    : new Providedf(Integer.Zero, left.DomainCondition);
+            // And 0 written another way: sin(a) / cos(a) - tan(a), which the limit of tan(a + x) - tan(a)
+            // comes back as, or 1/2 a + -1/2 a, from one step of l'Hopital's rule on (cosh(a x) - 1) / x^2.
+            // Neither is u - u, and left as written each made a difference quotient at a symbolic point a
+            // constant over a vanishing divisor, NaN from both sides. Only a constant sum is asked, and only
+            // whether it simplifies to 0; anything else is kept as it came.
+            // https://github.com/asc-community/AngouriMath/issues/2639
+            return limit.Simplify() switch
+            {
+                Integer { IsZero: true } zero => zero,
+                Providedf(Integer { IsZero: true }, _) conditional => conditional,
+                _ => limit,
+            };
+        }
 
         public static Entity? ComputeLimit(Entity expr, Variable x, Entity dest, ApproachFrom side = ApproachFrom.BothSides, bool acceptNaN = false)
         {
@@ -593,6 +608,13 @@ namespace AngouriMath.Functions.Algebra
 
         private static Entity? ComputeLimitWithinApproach(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
+            // An expression under a condition that holds near the point has the expression's limit there, which was not
+            // asked: a condition is no continuous node, and the antiderivative of ln(1 + 2x)/(1 + x)^2, which holds
+            // 2x + 1 != 0, was left without a limit at +oo, where it is 2 ln(2).
+            // https://github.com/asc-community/AngouriMath/issues/2652
+            if (expr is Providedf(var underTheCondition, var condition)
+                && Sides(dest, side).All(oneSide => HoldsNear(condition, x, dest, oneSide) is true))
+                return ComputeLimit(underTheCondition, x, dest, side, acceptNaN);
             // A piecewise is not continuous and is still something a limit can be taken of: it
             // agrees with one of its cases on the whole of the way in, and that case is
             // continuous. Without it here the descent's reading of one was never reached --

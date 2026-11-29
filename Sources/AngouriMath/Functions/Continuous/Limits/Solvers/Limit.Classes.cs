@@ -36,7 +36,7 @@ namespace AngouriMath
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
-                    return lim;
+                    return CancelledDifference(lim, x);
                 var (augendLimit, addendLimit) = (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side));
                 if (AnInfinityBesideAConstant(augendLimit, addendLimit, x) is { } infinite)
                     return infinite;
@@ -47,7 +47,9 @@ namespace AngouriMath
                         var (lim1, lim2) => (lim1 is { IsFinite: true } ? lim1 : Augend,
                                              lim2 is { IsFinite: true } ? lim2 : Addend)
                     };
-                return ComputeLimitImpl(New(augend, addend), x, dist, side) ?? ByTheLimitsOfItsTerms(this, x, dist, side);
+                return ComputeLimitImpl(New(augend, addend), x, dist, side) is { } byParts
+                    ? CancelledDifference(byParts, x)
+                    : ByTheLimitsOfItsTerms(this, x, dist, side);
             }
         }
 
@@ -233,6 +235,17 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
+                // Over a finite constant other than 0, the limit of the dividend over it. Asked as a whole quotient first,
+                // the solvers rewrite it before the parts are read: arctan((6 tan(x/2) + 2)/(4 sqrt(2))) / (4 sqrt(2)) at
+                // pi from the left took fourteen seconds where its dividend's limit takes half of one, and the integral of
+                // 1/(3 + sin(x)) over [0, 2 pi], which asks it at the pole of tan(x/2), did not finish. A dividend whose
+                // limit is undecided or undefined goes the long way as before. The dividend's limit is asked whole, a
+                // smaller question than this one, so that a constant factor in it is taken out the same way.
+                // https://github.com/asc-community/AngouriMath/issues/2648
+                if (!Divisor.ContainsNode(x) && Divisor.Evaled is Number.Complex { IsZero: false } constant && Number.PartsAreFinite(constant)
+                    && ComputeLimit(Dividend, x, dist, side) is { } overTheConstant
+                    && !overTheConstant.ContainsNode(x) && overTheConstant.Evaled is Number.Complex { IsNaN: false })
+                    return ComputeLimitImpl(New(overTheConstant, Divisor), x, dist, side);
                 // Over a quotient, as a quotient of products: a / (b / c) is a c / b wherever it has a value. Read as written,
                 // x^(-pi) / (ln(2) / ln(x)) at +oo is 0/0, and l'Hopital's rule makes each step of it another 0 * oo with a
                 // higher power of ln(x), so it was left unevaluated where x^(-pi) ln(x) / ln(2) is 0 at once. Only a value is
@@ -1152,6 +1165,14 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
+                // Where the condition holds near the point, the limit is the expression's, asked whole: the descent
+                // alone reads a sum term by term, and the antiderivative of ln(1 + 2x)/(1 + x)^2, which holds the
+                // condition 2x + 1 != 0, met +oo - +oo at +oo and was left unevaluated, where without the condition its
+                // logarithms are gathered and the limit is 2 ln(2). A smaller question than this one: the condition is
+                // gone. https://github.com/asc-community/AngouriMath/issues/2652
+                if (Sides(dist, side).All(oneSide => HoldsNear(Predicate, x, dist, oneSide) is true)
+                    && ComputeLimit(Expression, x, dist, side) is { } whole)
+                    return whole;
                 var lim = Expression.ComputeLimitDivideEtImpera(x, dist, side);
                 if (lim is null)
                     return null;

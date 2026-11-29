@@ -1243,7 +1243,7 @@ namespace AngouriMath.Functions.Algebra
 
         // The sides a limit approaches from: both at a finite point asked two-sidedly, and one otherwise,
         // since an infinity is approached from one side whichever is asked.
-        private static ApproachFrom[] Sides(Entity dest, ApproachFrom side)
+        internal static ApproachFrom[] Sides(Entity dest, ApproachFrom side)
             => side is ApproachFrom.BothSides && dest.IsFinite
                 ? new[] { ApproachFrom.Left, ApproachFrom.Right }
                 : new[] { side is ApproachFrom.BothSides ? ApproachFrom.Left : side };

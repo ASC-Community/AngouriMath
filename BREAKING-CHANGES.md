@@ -240,6 +240,21 @@ sum leaves the integral unevaluated ([#2624](https://github.com/asc-community/An
 | `integral(1/(x^3+x+1), x, -1, 0)` | a complex number | unevaluated (it diverges) |
 | `integral(1/(x^3+x+1), x, -oo, 0)` | `NaN` | unevaluated |
 
+### A limit of a quotient by a constant is its dividend's limit over the constant
+
+**Not silent in time: answers that did not arrive now do.** The descent asked a quotient by a nonzero finite
+constant whole, through the solvers that rewrite it, before asking its dividend. So
+`4 arctan((6 tan(x/2) + 2)/(4 sqrt(2))) / (4 sqrt(2))` at `pi` from the left took seventeen seconds. The integral of
+`1/(3 + sin(x))` over a range across `pi`, which asks that limit at the pole of `tan(x/2)`, did not finish. The
+dividend's limit over the constant is now taken first. The values are unchanged where they arrived
+([#2648](https://github.com/asc-community/AngouriMath/issues/2648)).
+
+| simplified | Was (2.10.0), within 20 s | Now |
+|---|---|---|
+| `integral(1/(3+sin(x)), x, 0, 2 pi)` | did not finish | `sqrt(2) * pi / 2`, 0.8 s |
+| `integral(1/(3+sin(x)), x, 0, 5)` | did not finish | closed form = `1.68876…`, 0.8 s |
+| `limit(4 arctan((6 tan(x/2) + 2)/(4 sqrt(2)))/(4 sqrt(2)), x, pi-)` | did not finish | `4 * pi / 2 / (4 * sqrt(2))`, 0.4 s |
+
 ### A sum over roots cancels with a logarithm beside it at +oo
 
 **An answer where there was none.** A sum over roots `sum(c(r) ln(x - r))` grows like `(sum c(r)) ln(x)` at `+oo`. It
@@ -255,6 +270,23 @@ logarithms. Where nothing cancels, the integral diverges and is now `+oo`, where
 | `integral((x+2)/(x^4-2x^3-2x+3), x, 3, +oo)` | unevaluated | `3/4 ln(2) - sum(…)` = `0.16929…` |
 | `integral((2x+1)/(x^4+2x^3+x^2-x-1), x, 1, +oo)` | unevaluated | a sum over roots = `0.64121…` |
 | `integral(x^2/(x^3+x+1), x, 0, +oo)` | `NaN` | `+oo` |
+
+### A definite integral is split at the solutions of an equation in a condition, and at exact points
+
+**An answer where there was none, and exact where it was a decimal.** A definite integral was split at the boundaries
+of a condition only when the condition compared the variable with a number. `(x^3 - x)/(x^2 - 1)` simplifies to
+`x provided not x^2 - 1 = 0`, so its integral over `[-2, 2]` was left unevaluated. That condition fails at two points
+only, and the integral is 0. An equation's solutions are now listed as boundaries, and a range with an infinite bound
+is split as a finite one is. Each boundary is kept as written, so `piecewise(x provided x < sqrt(2), 1)` over `[0, 2]`
+is `3 - sqrt(2)`, where it was `3 - 1.41421…`, a hundred-digit decimal
+([#2654](https://github.com/asc-community/AngouriMath/issues/2654)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral((x^3 - x)/(x^2 - 1), x, -2, 2)` | unevaluated | `0` |
+| `integral(sin(x) cos(x)^0, x, 0, pi)` | unevaluated | `2` |
+| `integral((-x - 1)/(x^3 + 3x^2 + x - 1), x, -oo, -3)` | unevaluated | `-1/4 * sqrt(2) * ln(…)` = `-0.62322…` |
+| `integral(piecewise(x provided x < sqrt(2), 1), x, 0, 2)` | `3 - 1.41421…` | `3 - sqrt(2)` |
 
 ### A rational integral down to -oo is the reflection of one up to +oo
 
@@ -290,6 +322,21 @@ equation `abs(x - 1) = 2` is solved over `CC` as before
 | `abs(x^2 - 4) < 3` | throws | `(-sqrt(7); -1) \/ (1; sqrt(7))` |
 | `abs(1/x) > 1` | throws | `(0; 1) \/ (-1; 0)` |
 | `abs(sqrt(x)) > 1` | throws | unchanged |
+
+### A limit under a condition that holds near the point is the expression's limit
+
+**An answer where there was none.** The limit of an expression under a condition, `f provided c`, was not asked of
+`f`: a condition is not a continuous node, and the limit was left unevaluated. The antiderivative of
+`ln(1 + 2x)/(1 + x)^2` carries `2x + 1 != 0`, so its integral over `[0, +oo)` was left unevaluated. Where the condition
+holds near the point, on each side the limit approaches from, the limit is now the limit of `f`. Where it does not,
+nothing is claimed ([#2652](https://github.com/asc-community/AngouriMath/issues/2652)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(ln(1 + 2x)/(1 + x)^2, x, 0, +oo)`, simplified | unevaluated | `2 * ln(2)` |
+| `limit(sin(x)/x provided not x = 0, x, 0)` | unevaluated | `1` |
+| `limit(1 provided x > 0, x, 0+)` | unevaluated | `1` |
+| `limit(1 provided x > 0, x, 0-)` | unevaluated | unchanged |
 
 ### A limit at infinity comparing 2^x with 3^x is answered
 
@@ -378,6 +425,22 @@ now 0, with the constant's domain condition where it has one
 | `e^(a + x) - e^a` at 0 | `e ^ a - e ^ a` | `0` |
 | `ln(a + x) - ln(a)` at 0 | `ln(a) - ln(a)` | `0 provided not a = 0` |
 
+### A limit that is 0 written another way is read as 0
+
+**Not silent: a wrong answer is corrected.** Since #2628, a limit that comes back as a constant minus itself is 0.
+A zero written any other way, such as `sin(a) / cos(a) - tan(a)` or `1/2 a + -1/2 a`, was still kept as a nonzero
+constant, and a quotient over a vanishing divisor then answered `NaN` or an infinity times it. A constant sum that
+`Simplify` reduces to 0 is now 0, and so is such a coefficient where a limit reads a polynomial
+([#2639](https://github.com/asc-community/AngouriMath/issues/2639)).
+
+| `.Limit(x, 0)` | Was (2.10.0) | Now |
+|---|---|---|
+| `(tan(a + x) - tan(a)) / x` | `NaN` | `1 / cos(a) ^ 2` |
+| `(cosh(a x) - 1) / x^2` | `NaN` | `a ^ 2 * 2 / 4` |
+| `(cosh(a x) - 1) / x` | `1/2 * a + -1/2 * a` | `0` |
+| `(artanh(a + x) - artanh(a)) / x` | `NaN` | `(-1) / (a ^ 2 + -1)` |
+| `(((a + x)^2)^2 - a^4) / x` | `+oo * (-a ^ 4 + a ^ 4)` | `4 * a ^ 3` |
+
 ### A root found by Newton's method prints only digits that are right
 
 **Silent, in the digits.** A root that the solver could only find numerically was computed in `double` and widened to
@@ -464,6 +527,23 @@ searched as before, and where a search at another size cannot be run, the answer
 | `10^(-12) arcsin(x / 10^(-12)) = x pi / 3` | `{ 0 }` | `{ 0, -5E-13, 5E-13 }` |
 | `arcsin(x) = x pi / 3` | `{ -0.4999…, 0, 0.4999… }` | unchanged |
 
+### The limits at a break of an antiderivative are remembered
+
+**Not silent in time: answers or declines that did not arrive now do.** A definite integral across a break of its
+antiderivative takes the antiderivative's one-sided limits there. These were taken outside the cache
+that the limits at a bound have, so every candidate `Simplify` tried took them again. With a parameter, as in
+`1/(a + sin(x))` over `[0, 2 pi]`, they are undecided after seconds each, and the simplification did not finish. With
+numbers, several integrals of `1/(A + B sin(x))` across `pi` took over thirty seconds. Without an assumption on `a`
+the parametric integral is left unevaluated: it is `2 pi / sqrt(a^2 - 1)` for `a > 1` and diverges for `|a| <= 1`
+([#2658](https://github.com/asc-community/AngouriMath/issues/2658)).
+
+| simplified | Was (2.10.0), within 20 s | Now |
+|---|---|---|
+| `integral(1/(a + sin(x)), x, 0, 2 pi)` | did not finish | unevaluated, 8.5 s |
+| `integral(1/(a + cos(x)), x, 0, pi)` | unevaluated | unevaluated, 1.5 s |
+| `integral(1/(3 + sin(x)), x, 0, 5)` | did not finish | closed form = `1.68876…` |
+| `integral(1/(4 - sin(x)), x, -7, -2)` | did not finish | closed form = `1.36096…` |
+
 ### A definite integral of a function of abs is split where its argument changes sign
 
 **An answer where there was none.** A definite integral whose integrand holds `abs(u)` was left unevaluated unless the
@@ -499,6 +579,22 @@ and the two share a factor free of variables. The value is the same
 | `"pi / (x * pi^2)".Simplify()` | `pi / (x * pi ^ 2)` | `1 / (pi * x)` |
 | `"ln(2)^2 / (x * ln(2))".Simplify()` | `ln(2) ^ 2 / (x * ln(2))` | `ln(2) / x` |
 | `"ln(2) * x / ln(2)^2".Simplify()` | `x * ln(2) / ln(2) ^ 2` | `x / ln(2)` |
+
+### An inequality with x on both sides of ln, exp or sqrt is solved
+
+**Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException` for an
+inequality with `x` on both sides of a logarithm, an exponential or a square root. The same increasing function on
+both sides now compares its arguments where they are defined, with the comparison reversed for a base below 1. A
+square root against an expression is squared where both sides are nonnegative: `sqrt(u) < w` is `u >= 0`, `w > 0` and
+`u < w^2` ([#2660](https://github.com/asc-community/AngouriMath/issues/2660)).
+
+| `.Solve("x")` | Was (2.10.0) | Now |
+|---|---|---|
+| `sqrt(x + 5) <= x` | throws | `[(1 + sqrt(21))/2; +oo)` |
+| `sqrt(4 - x) <= x - 1` | throws | `[(1 + sqrt(13))/2; 4]` |
+| `sqrt(x + 3) > x` | throws | `[-3; 0) \/ [0; (sqrt(13) + 1) / 2)` |
+| `exp(x) > exp(3x - 1)` | throws | `(-oo; 1/2)` |
+| `ln(x) < ln(4 - x)` | throws | `(0; 2)` |
 
 ### An inequality through ln, an exponential or sqrt is solved
 
