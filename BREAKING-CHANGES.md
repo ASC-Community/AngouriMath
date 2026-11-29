@@ -414,6 +414,22 @@ folded. The logarithm of any other point on the unit circle, such as `-1/2 + i s
 | `"sin(x) + cos(x) = 1".Solve("x")` | `union({ 2 * pi * n, ln(i) / i + 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n, pi / 2 + 2 * pi * n }, n in ZZ)` |
 | `"sin(2x) = sin(x)".Solve("x")` | the root `ln(-1) / i + 2 * pi * n` | `pi + 2 * pi * n` |
 
+### An infinity beside a symbol, and a quotient of roots of negative radicands, have limits
+
+**Not silent: limits that were left unevaluated have values.** A term tending to an infinity beside a constant with a
+symbol in it, such as `tan(x) - a` at `pi/2` from the left, was left unevaluated where `tan(x) - 3` was `+oo`: the
+symbol is a finite number, as `+oo * a` already reads it. And `sqrt(u) / sqrt(v)` with both radicands negative on the
+way in is `sqrt(u / v)`, since each root is `i` times a real one; it was left unevaluated on that side only
+([#2656](https://github.com/asc-community/AngouriMath/issues/2656)).
+
+| `.Limit(x, ..., side)` | Was (2.10.0) | Now |
+|---|---|---|
+| `tan(x) - a` at `pi/2`, left | `limitleft(tan(x) - a, x, pi / 2)` | `+oo` |
+| `tan(x) - a` at `pi/2`, right | unevaluated | `-oo` |
+| `cotan(x) - a` at 0, right | unevaluated | `+oo` |
+| `sqrt(cos(x)) / sqrt(pi/2 - x)` at `pi/2`, right | unevaluated | `1` |
+| `sqrt(sin(x)) / sqrt(x)` at 0, left | unevaluated | `1` |
+
 ### The limit of a difference quotient at a symbolic point is the derivative
 
 **Not silent: a wrong answer is corrected.** The limit of `(e^(a + x) - e^a) / x` at 0 was `NaN`, which claims there
