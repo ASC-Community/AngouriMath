@@ -241,6 +241,23 @@ logarithms. Where nothing cancels, the integral diverges and is now `+oo`, where
 | `integral((2x+1)/(x^4+2x^3+x^2-x-1), x, 1, +oo)` | unevaluated | a sum over roots = `0.64121…` |
 | `integral(x^2/(x^3+x+1), x, 0, +oo)` | `NaN` | `+oo` |
 
+### A definite integral is split at the solutions of an equation in a condition, and at exact points
+
+**An answer where there was none, and exact where it was a decimal.** A definite integral was split at the boundaries
+of a condition only when the condition compared the variable with a number. `(x^3 - x)/(x^2 - 1)` simplifies to
+`x provided not x^2 - 1 = 0`, so its integral over `[-2, 2]` was left unevaluated. That condition fails at two points
+only, and the integral is 0. An equation's solutions are now listed as boundaries, and a range with an infinite bound
+is split as a finite one is. Each boundary is kept as written, so `piecewise(x provided x < sqrt(2), 1)` over `[0, 2]`
+is `3 - sqrt(2)`, where it was `3 - 1.41421…`, a hundred-digit decimal
+([#2654](https://github.com/asc-community/AngouriMath/issues/2654)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral((x^3 - x)/(x^2 - 1), x, -2, 2)` | unevaluated | `0` |
+| `integral(sin(x) cos(x)^0, x, 0, pi)` | unevaluated | `2` |
+| `integral((-x - 1)/(x^3 + 3x^2 + x - 1), x, -oo, -3)` | unevaluated | `-1/4 * sqrt(2) * ln(…)` = `-0.62322…` |
+| `integral(piecewise(x provided x < sqrt(2), 1), x, 0, 2)` | `3 - 1.41421…` | `3 - sqrt(2)` |
+
 ### A rational integral down to -oo is the reflection of one up to +oo
 
 **An answer where there was none.** A sum over roots in an antiderivative was taken at `+oo` but not at `-oo`. There,
