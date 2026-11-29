@@ -448,6 +448,23 @@ searched as before, and where a search at another size cannot be run, the answer
 | `10^(-12) arcsin(x / 10^(-12)) = x pi / 3` | `{ 0 }` | `{ 0, -5E-13, 5E-13 }` |
 | `arcsin(x) = x pi / 3` | `{ -0.4999…, 0, 0.4999… }` | unchanged |
 
+### The limits at a break of an antiderivative are remembered
+
+**Not silent in time: answers or declines that did not arrive now do.** A definite integral across a break of its
+antiderivative takes the antiderivative's one-sided limits there. These were taken outside the cache
+that the limits at a bound have, so every candidate `Simplify` tried took them again. With a parameter, as in
+`1/(a + sin(x))` over `[0, 2 pi]`, they are undecided after seconds each, and the simplification did not finish. With
+numbers, several integrals of `1/(A + B sin(x))` across `pi` took over thirty seconds. Without an assumption on `a`
+the parametric integral is left unevaluated: it is `2 pi / sqrt(a^2 - 1)` for `a > 1` and diverges for `|a| <= 1`
+([#2658](https://github.com/asc-community/AngouriMath/issues/2658)).
+
+| simplified | Was (2.10.0), within 20 s | Now |
+|---|---|---|
+| `integral(1/(a + sin(x)), x, 0, 2 pi)` | did not finish | unevaluated, 8.5 s |
+| `integral(1/(a + cos(x)), x, 0, pi)` | unevaluated | unevaluated, 1.5 s |
+| `integral(1/(3 + sin(x)), x, 0, 5)` | did not finish | closed form = `1.68876…` |
+| `integral(1/(4 - sin(x)), x, -7, -2)` | did not finish | closed form = `1.36096…` |
+
 ### A definite integral of a function of abs is split where its argument changes sign
 
 **An answer where there was none.** A definite integral whose integrand holds `abs(u)` was left unevaluated unless the
