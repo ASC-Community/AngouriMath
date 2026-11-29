@@ -65,7 +65,41 @@ namespace AngouriMath
                 // ln(x) R(x) over [0, +oo) with R(1/x)/x^2 = R(x) is its own negative under x -> 1/x, and so 0, where it
                 // converges. https://github.com/asc-community/AngouriMath/issues/2638
                 ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
+                ?? Reflected(this, x, from, to)
                 ?? new Integralf(this, x, (from, to));
+
+        /// <summary>
+        /// The integral down to <c>-oo</c> as the integral of <c>f(-t)</c> up to <c>+oo</c>, which it is exactly: the
+        /// integral of <c>f</c> over <c>(-oo, b]</c> is that of <c>f(-t)</c> over <c>[-b, +oo)</c>, and over the line it
+        /// is the two halves split at 0. <see langword="null"/> where a bound is not <c>-oo</c> or a half is not found.
+        /// </summary>
+        /// <remarks>
+        /// An antiderivative's sum over roots, <c>sum(c(r) ln(x - r))</c>, is taken at <c>+oo</c> through the
+        /// Euler–Jacobi identity, but at <c>-oo</c> each <c>ln(x - r)</c> nears the cut of the logarithm from a side that
+        /// depends on the sign of <c>Im r</c>, which a root found to a hundred digits does not decide for a real root. So
+        /// the bound had no value, and <c>1/(x^3 + 3x - 1)</c> over <c>(-oo, -1]</c> was left unevaluated where its
+        /// mirror over <c>[1, +oo)</c> was answered. Reflected, the range ends at <c>+oo</c>, where no side is asked.
+        /// Asked only after every other route has declined.
+        /// https://github.com/asc-community/AngouriMath/issues/2646
+        /// </remarks>
+        private static Entity? Reflected(Entity expr, Variable x, Entity from, Entity to)
+        {
+            if (from.Evaled is not Number.Real { EDecimal: var lower } || !lower.IsNegativeInfinity()
+                || to.Evaled is not Number.Real { EDecimal: var upper } || upper.IsNegativeInfinity() || upper.IsNaN())
+                return null;
+            // Simplified, so that (-x)^3, which the integrator does not read as a polynomial, is -x^3.
+            var mirrored = expr.Substitute(x, -x).Simplify();
+            if (upper.IsPositiveInfinity())
+            {
+                var left = mirrored.Integrate(x, Integer.Zero, to);
+                var right = expr.Integrate(x, Integer.Zero, to);
+                return left.Nodes.Any(node => node is Integralf) || right.Nodes.Any(node => node is Integralf)
+                    ? null
+                    : left + right;
+            }
+            var reflected = mirrored.Integrate(x, (-to).InnerSimplified, Number.Real.PositiveInfinity);
+            return reflected.Nodes.Any(node => node is Integralf) ? null : reflected;
+        }
 
         /// <summary>
         /// <c>F(b) - F(a)</c> through <paramref name="antiderivative"/>, taken piece by piece

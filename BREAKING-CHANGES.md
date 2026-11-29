@@ -241,6 +241,22 @@ logarithms. Where nothing cancels, the integral diverges and is now `+oo`, where
 | `integral((2x+1)/(x^4+2x^3+x^2-x-1), x, 1, +oo)` | unevaluated | a sum over roots = `0.64121…` |
 | `integral(x^2/(x^3+x+1), x, 0, +oo)` | `NaN` | `+oo` |
 
+### A rational integral down to -oo is the reflection of one up to +oo
+
+**An answer where there was none.** A sum over roots in an antiderivative was taken at `+oo` but not at `-oo`. There,
+`ln(x - r)` nears the logarithm's cut from a side that depends on the sign of `Im r`, which a root computed to a hundred
+digits does not decide for a real root. So `1/(x^3 + 3x - 1)` over `(-oo, -1]` was left unevaluated while its mirror
+image over `[1, +oo)` was answered, and 2.10.0 answered it `NaN`. Where nothing else answers, the integral of `f` over
+`(-oo, b]` is now taken as the integral of `f(-t)` over `[-b, +oo)`, which it equals exactly. Over the whole line it is
+split at 0. A pole on the line still leaves the integral without a finite value
+([#2646](https://github.com/asc-community/AngouriMath/issues/2646)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(1/(x^3 + 3x - 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.21006…` |
+| `integral(1/(x^3 + x + 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.45528…` |
+| `integral(1/(x^4 + x + 1), x, -oo, +oo)` | `NaN` | a sum over roots = `2.68354…` |
+
 ### An inequality with abs of x is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException`, *"Only
