@@ -38,6 +38,8 @@ namespace AngouriMath
             /// </para>
             /// https://github.com/asc-community/AngouriMath/issues/2182
             /// </remarks>
+            [ConstantField] private static readonly EDecimal beyondTheSummation = EDecimal.FromString("1E+6");
+
             internal static Complex? HurwitzZeta(Complex s, Complex a)
             {
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
@@ -46,6 +48,11 @@ namespace AngouriMath
                 if (sr.IsNaN() || si.IsNaN() || ar.IsNaN() || ai.IsNaN())
                     return Real.NaN;
                 if (!sr.IsFinite || !si.IsFinite || !ar.IsFinite || !ai.IsFinite)
+                    return null;
+                // Past a million the summation's terms are more than it takes, and past a double's range the counts
+                // of them, read through doubles, overflowed into a negative precision and threw: zeta(-10^900).
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (sr.CompareToTotalMagnitude(beyondTheSummation) > 0 || si.CompareToTotalMagnitude(beyondTheSummation) > 0)
                     return null;
                 if (si.IsZero && sr.CompareTo(EDecimal.One) == 0)
                     return Real.NaN;

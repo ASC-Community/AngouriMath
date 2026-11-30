@@ -1127,7 +1127,7 @@ namespace AngouriMath
         public static EDecimal Exponential(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.Abs().CompareTo(EDecimal.FromInt32(1000)) > 0)
-                return x.Exp(context);
+                return PastTheExponents(x, context) ?? x.Exp(context);
             if (x.IsZero)
                 return EDecimal.One;
             // Twelve guard digits: the ten squarings each double the error, three digits,
@@ -1168,6 +1168,30 @@ namespace AngouriMath
                 .Divide(EDecimal.FromEInteger(EInteger.One.ShiftLeft(-power)), working)
                 .RoundToPrecision(context);
         }
+
+        /// <summary>
+        /// <c>+oo</c> or 0 where <c>e^x</c> is past <paramref name="context"/>'s exponents, decided from
+        /// <c>x</c> against <c>ln 10</c> times the largest and the least exponent, and null where it is
+        /// not. PeterO's exponential works its way to the overflow through a power of <c>e</c> as large
+        /// as the argument: <c>sinh(exp(10000))</c>, whose argument is 8.8e4342, took 38 seconds to be
+        /// <c>+oo</c> once the exponents reached a hundred thousand.
+        /// https://github.com/asc-community/AngouriMath/issues/2668
+        /// </summary>
+        internal static EDecimal? PastTheExponents(EDecimal x, EContext context)
+        {
+            if (!x.IsFinite || !context.HasExponentRange)
+                return null;
+            // Two exponents beyond each end, and the subnormals' digits below the least, so that
+            // nothing within the range is decided here.
+            var over = EDecimal.FromEInteger(context.EMax.Add(2)).Multiply(lnTenAbove);
+            if (x.CompareTo(over) > 0)
+                return EDecimal.PositiveInfinity;
+            var under = EDecimal.FromEInteger(context.EMin.Negate().Add(context.Precision).Add(2)).Multiply(lnTenAbove).Negate();
+            if (x.CompareTo(under) < 0)
+                return EDecimal.Zero;
+            return null;
+        }
+        [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
 
         /// <summary>Analogy of <see cref="Math.Sinh(double)"/></summary>
         public static EDecimal Sinh(this EDecimal x, EContext context)

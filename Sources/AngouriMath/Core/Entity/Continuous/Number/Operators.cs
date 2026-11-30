@@ -556,6 +556,12 @@ namespace AngouriMath
             /// <summary>exp(x) = e^x</summary>
             public static Complex Exp(Complex x)
             {
+                // Off the real line a part past the reach is the infinity it was: the cosine and the sine of an
+                // imaginary part past 10^50 are below the residual its size allows, and e^(2 10^5000 i) kept its real
+                // part alone, so that tanh(10^5000 i) had a real part of -0.89.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (!x.ImaginaryPart.EDecimal.IsZero)
+                    x = WithinTheSpecialFunctionsReach(x);
                 var context = MathS.Settings.DecimalPrecisionContext;
                 var expReal = x.RealPart.EDecimal.Exponential(context);
                 var imaginary = x.ImaginaryPart.EDecimal;
@@ -621,6 +627,12 @@ namespace AngouriMath
                 if (@base is Real { EDecimal: var maybeE } && power is Real { EDecimal: var realExponent }
                     && maybeE.Equals(InternalAMExtensions.ConstantCache.Lookup(MathS.Settings.DecimalPrecisionContext).E))
                     return Real.CreateAtScale(realExponent.Exponential(MathS.Settings.DecimalPrecisionContext), EDecimal.Zero);
+                // And to a complex power, for the same reason: the polar form multiplies the power's imaginary part
+                // by ln e's hundred digits, so cosh(10^5000 i) came back -0.86 where it is cos(10^5000), -0.73.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (@base is Real { EDecimal: var maybeEOfComplex } && power is not Real
+                    && maybeEOfComplex.Equals(InternalAMExtensions.ConstantCache.Lookup(MathS.Settings.DecimalPrecisionContext).E))
+                    return Exp(power);
                 // TODO: make it more detailed (e. g. +oo ^ +oo = +oo)
                 // A whole power, whether written as an integer or, for a base off the
                 // positive axis, as a decimal with nothing after the point -- which is how `2`
@@ -969,12 +981,33 @@ namespace AngouriMath
             }
             [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
 
+            /// <summary>
+            /// <paramref name="z"/> with a part past <c>10^1000</c> read as the infinity of its sign, for a special
+            /// function whose algorithm does work growing with the digits its argument has before the point. That is
+            /// where the context's exponents ended until https://github.com/asc-community/AngouriMath/issues/2668,
+            /// so such a part was an infinity already and the function answers as it did; read as a number,
+            /// <c>erf(10^5000)</c> and <c>gamma(exp(10000))</c> ran past twenty seconds.
+            /// </summary>
+            internal static Complex WithinTheSpecialFunctionsReach(Complex z)
+            {
+                var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
+                var (pastRe, pastIm) = (PastTheReach(re), PastTheReach(im));
+                if (!pastRe && !pastIm)
+                    return z;
+                return Complex.Create(pastRe ? (re.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : re,
+                                      pastIm ? (im.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : im);
+                static bool PastTheReach(EDecimal part) => part.IsFinite && part.CompareToTotalMagnitude(specialFunctionsReach) > 0;
+            }
+            [ConstantField] private static readonly EDecimal specialFunctionsReach = EDecimal.FromString("1E+1000");
+
             /// <summary>Calculates the exact value of sine of num</summary>
             public static Complex Sin(Complex num)
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
                     return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Sin(context), real);
+                // Off the real line a part past the reach is the infinity it was, as for Exp.
+                num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 var (re, im) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var (sinh, cosh) = SinhAndCosh(im, context);
@@ -1037,6 +1070,8 @@ namespace AngouriMath
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
                     return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Cos(context), real);
+                // Off the real line a part past the reach is the infinity it was, as for Exp.
+                num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 var (re, im) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var (sinh, cosh) = SinhAndCosh(im, context);
@@ -1054,6 +1089,8 @@ namespace AngouriMath
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
                     return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Tan(context), real);
+                // Off the real line a part past the reach is the infinity it was, as for Exp.
+                num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
 
                 // tan z = sin z / cos z, but to avoid unnecessary repeated trig computations, use
@@ -1102,6 +1139,14 @@ namespace AngouriMath
                     return Integer.One / Tan(num);
                 if (num is Real asReal)
                     x = PeriodicArgument(asReal, x, context);
+                else
+                {
+                    // Off the real line a part past the reach is the infinity it was, as for Exp.
+                    num = WithinTheSpecialFunctionsReach(num);
+                    (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
+                    if (!x.IsFinite || !y.IsFinite)
+                        return Integer.One / Tan(num);
+                }
                 var (sin, cos) = (x.Sin(context), x.Cos(context));
                 // sin x is a residual of x as on the real line, and 0 at a pole: cot of pi to the working digits is NaN.
                 if (y.IsZero)
@@ -1178,6 +1223,12 @@ namespace AngouriMath
                     return Integer.Zero;
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (x, y) = (d.RealPart.EDecimal, d.ImaginaryPart.EDecimal);
+                // Past the exponents e^d is the whole of e^d - 1, or nothing beside the 1, to every working digit;
+                // and taken in the working context, which has no exponent range, it was worked out through a power
+                // of e as large as d: sinh(exp(10000)) took 38 seconds to be +oo.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (InternalAMExtensions.PastTheExponents(x, context) is { } past)
+                    return past.IsZero ? -Exp(v) : Exp(v + d);
                 var extra = 10 + DigitsBelowOne(x, y);
                 var work = Working(context, extra);
                 Complex power, lower, product;
@@ -1219,6 +1270,10 @@ namespace AngouriMath
             /// </summary>
             private static Complex ArcSinOrCos(Complex num, EContext context, bool cosine)
             {
+                // beta is a difference of two moduli of the argument's size, known to the working digits of that size;
+                // past the reach that leaves none of it, and arcsin(10^5000) was 0. The infinity it was answers as before.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                num = WithinTheSpecialFunctionsReach(num);
                 var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var work = Working(context, 10 + 2 * DigitsBelowOne(x, y));
                 var (beta, v, alpha) = ArcSinCosInner(num, work);
@@ -1307,6 +1362,8 @@ namespace AngouriMath
             /// 
             public static Complex Factorial(Complex x)
             {
+                if (x is not Integer { EInteger.Sign: >= 0 })
+                    x = WithinTheSpecialFunctionsReach(x);
                 var mathContext = MathS.Settings.DecimalPrecisionContext.Value;
                 switch (x)
                 {

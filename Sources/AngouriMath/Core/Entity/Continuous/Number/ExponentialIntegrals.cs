@@ -48,6 +48,7 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Ei(Complex z)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN())

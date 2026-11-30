@@ -519,6 +519,38 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // Past the exponents an exponential is +oo or 0 from its argument's size alone: worked through, sinh of
+        // exp(10000), 8.8e4342, took 38 seconds to be +oo once the exponents reached a hundred thousand, and
+        // erf(10^5000) did not finish in twenty.
+        // https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("sinh(exp(10000))", "+oo")]
+        [InlineData("sinh(-10^5000)", "-oo")]
+        [InlineData("cosh(exp(10000))", "+oo")]
+        [InlineData("tanh(exp(10000))", "1")]
+        [InlineData("tanh(-10^5000)", "-1")]
+        // And a special function past 10^1000 is the value at the infinity it was there, not worked through its digits.
+        [InlineData("erf(10^5000)", "1")]
+        [InlineData("erfc(-10^5000)", "2")]
+        [InlineData("Ei(-10^5000)", "0")]
+        [InlineData("Shi(exp(10000))", "+oo")]
+        [InlineData("gamma(exp(10000))", "+oo")]
+        public void Issue2668_AFunctionPastTheExponentsTerminates(string expression, string expected)
+        {
+            Entity? value = null;
+            var task = System.Threading.Tasks.Task.Run(() => value = expression.ToEntity().Evaled);
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(30)), $"{expression} did not finish in thirty seconds");
+            Assert.Equal(expected.ToEntity().Evaled, value);
+        }
+
+        // zeta past a double's range counted its terms through doubles, overflowed into a negative precision and
+        // threw; it is left as written, as it is from a million. https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("zeta(-10^900)")]
+        [InlineData("zeta(-exp(3000))")]
+        public void Issue2668_AZetaPastTheSummationIsLeftAsWritten(string expression)
+            => Assert.IsType<Entity.Zetaf>(expression.ToEntity().Evaled);
+
         // A rational root of an exact number is that root only where its power is the number exactly: one
         // within 1e-16 of it was taken, so the square root of 9 + 4/10^24 was 3, which made the quadratic
         // x^2 - 3x - 1/10^24 lose both its roots. The differences are worked out in mpmath at eighty digits.

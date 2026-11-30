@@ -60,6 +60,7 @@ namespace AngouriMath
 
             private static Complex TrigonometricIntegral(Complex z, bool hyperbolic, bool odd)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN())

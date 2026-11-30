@@ -71,8 +71,16 @@ this branch ([#2668](https://github.com/asc-community/AngouriMath/issues/2668)).
 | `gamma(316 * i)` | `0` | `3.55632285366604152450…E-217 + 1.28845172909637752912…E-217i` |
 | `catalannumber(2000.5)` | `+oo` | `1.66144399474248826784…E+1199` |
 | `(1e600 + 1e600 * i)^2` | `+ooi` | `2.000…E+1200i` |
+| `cotan(1 - 3000i)` | `i` | `3.1106026543…E-2606 + i` |
+| `binomial(10^5000, 1.5)` | `0.75225277806…`, where it is about `7.5E+7499` | stays written |
+| `zeta(-10^900)` | throws `ArgumentException` | stays written |
 
 The range still ends: `exp(-240000)` is 0 and `(1 + i)^(10^6)` is `+oo`, and a comparison of two such sides stays written.
+An exponential past it is decided from the size of its argument, so `sinh(exp(10000))` is `+oo` at once. The special
+functions (`erf`, `erfc`, `erfi`, `Ei`, `Si`, `Ci`, `Shi`, `Chi`, the gamma function, and a quotient of factorials), and
+the complex paths of the exponential, the trigonometric functions and `arcsin`/`arccos`, take a part past `10^1000` as
+the infinity it was before. Their algorithms do work that grows with the argument's digits, and some lose every digit
+there. Their answers past `10^1000` are therefore what they were.
 
 ### A number past the working digits is not taken for an exact one
 
