@@ -25,13 +25,20 @@ namespace AngouriMath.Tests.Calculus
     [Trait("Area", "Calculus")]
     public sealed class ALimitAtABreakIsRememberedTest
     {
+        /// <remarks>
+        /// The wall sits between the two behaviours on the desktop. Alone, the sine integral takes 6 s with the
+        /// limits remembered and 190 s without them. In the Calculus area on four cores it takes 10 s. The wall was
+        /// 60 s, and it fired on the Windows runner, the one leg that ran under coverlet's counting of hits, where the
+        /// same run took 28 s. 120 s leaves that leg room and still fails on the 190 s regression.
+        /// https://github.com/asc-community/AngouriMath/issues/2671
+        /// </remarks>
         [Theory]
         [InlineData("1/(a + sin(x))", "0", "2 pi")]
         [InlineData("1/(a + cos(x))", "0", "pi")]
         public void AParametricIntegralAcrossAPoleIsLeftUnevaluatedInTime(string integrand, string from, string to)
         {
             var task = Task.Run(() => integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify());
-            Assert.True(task.Wait(TimeSpan.FromSeconds(60)), $"{integrand} over [{from}, {to}] did not finish");
+            Assert.True(task.Wait(TimeSpan.FromSeconds(120)), $"{integrand} over [{from}, {to}] did not finish");
             Assert.Contains(task.Result.Nodes, node => node is Integralf);
         }
 
