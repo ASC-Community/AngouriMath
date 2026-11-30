@@ -593,5 +593,90 @@ namespace AngouriMath.Tests.Common
         [InlineData("x + y = 3 and x - y = 1 and x in RR")]
         public void Issue2450_EquationsKeepsAConjunctionWithAnotherConjunct(string written)
             => Assert.Null(MathS.Equations(written).Solve("x", "y"));
+
+        // Over the reals a root of a piece between two kinks of the moduli was kept only where it evaluated to a real
+        // inside the piece, and otherwise left out as though it were known not to be one. With x written 10^30 x the
+        // decimals flushed the parts of the quartic's roots, near 10^-31, and read them as complex numbers near 2.27,
+        // so all eight were left out and the equation was answered { }. Its four real roots are those of
+        // x^4 - 10 x^2 + |x| + 1 = 0 over 10^30. Declining is an answer too; { } is not.
+        // https://github.com/asc-community/AngouriMath/issues/2659
+        [Fact]
+        public void Issue2659_ARootThatIsNotReadAsARealIsNotLeftOut()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solved = "(10^30 x)^4 - 10 (10^30 x)^2 + abs(10^30 x) + 1 = 0".ToEntity().Solve("x");
+            if (solved is not Entity.Set.FiniteSet roots)
+                return;
+            var expected = UnflooredValues("x^4 - 10 x^2 + abs(x) + 1 = 0".ToEntity().Solve("x"));
+            Assert.Equal(4, expected.Count);
+            var values = UnflooredValues(roots);
+            Assert.Equal(expected.Count, values.Count);
+            foreach (var value in expected)
+                Assert.Contains(values, root => IsCloseRelative(root.ScaleByPowerOfTen(30), value));
+        }
+
+        // A root of a piece that is not decided to be real, or not decided to be in the piece, declines the equation,
+        // whatever made it undecided. x^4 - 10 x^2 - |x| + 10^-150 = 0 has four real roots, two near 3.21 and two near
+        // 10^-150; the quartic formula's roots of a piece were 0 in place of the one near -10^-150, which the piece's
+        // equation is 10^-150 at, and a root near 10^-150 that terms near 3 cancel to is rounding at a hundred digits.
+        // Leaving either out answered the equation without them.
+        // https://github.com/asc-community/AngouriMath/issues/2659
+        [Theory]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-150)")]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-70)")]
+        public void Issue2659_AnUndecidedRootOfAPieceDeclines(string expression)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solved = AngouriMath.Functions.Algebra.AnalyticalSolving.ModulusSolver.SolveOverTheReals(expression.ToEntity(), MathS.Var("x"));
+            if (solved is null)
+                return;
+            var values = UnflooredValues(solved);
+            Assert.Equal(4, values.Count);
+            Assert.Equal(2, values.Count(value => value.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) < 0 && !value.IsZero));
+        }
+
+        // What is decided still answers: a root a hair past the kink at 1, told from it by an enclosure, is left out,
+        // and the roots of pieces with none real leave { }.
+        // https://github.com/asc-community/AngouriMath/issues/2659
+        [Theory]
+        [InlineData("abs(x - 1) + x^2 - 1 - 10^(-40)", 2)]
+        [InlineData("x^4 - 10 x^2 + abs(x) + 1", 4)]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-30)", 4)]
+        [InlineData("x^4 + 10 x^2 + abs(x) + 1", 0)]
+        [InlineData("(10^30 x)^4 + 10 (10^30 x)^2 + abs(10^30 x) + 1", 0)]
+        [InlineData("x^2 + abs(x) + 1", 0)]
+        [InlineData("abs(x) + x^2 - 2", 2)]
+        public void Issue2659_ADecidedRootIsStillAnswered(string expression, int count)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solved = AngouriMath.Functions.Algebra.AnalyticalSolving.ModulusSolver.SolveOverTheReals(expression.ToEntity(), MathS.Var("x"));
+            Assert.NotNull(solved);
+            var x = MathS.Var("x");
+            var values = UnflooredValues(solved!);
+            Assert.Equal(count, values.Count);
+            using var unfloored = MathS.Settings.DecimalPrecisionContext.Set(Unfloored);
+            foreach (var root in (Entity.Set.FiniteSet)solved!)
+            {
+                var residual = (Entity.Number.Complex)expression.ToEntity().Substitute(x, root).Evaled;
+                Assert.True(residual.Abs().EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-50")) < 0, residual.Stringize());
+            }
+        }
+
+        private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
+
+        // Real parts, evaluated without the exponent floor, of roots each checked to be real.
+        private static System.Collections.Generic.List<PeterO.Numbers.EDecimal> UnflooredValues(Entity.Set solved)
+        {
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(Unfloored);
+            return Assert.IsType<Entity.Set.FiniteSet>(solved).Select(root =>
+            {
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(root.Evaled);
+                Assert.True(value.ImaginaryPart.EDecimal.Abs().CompareTo(value.RealPart.EDecimal.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-40"))) <= 0, value.Stringize());
+                return value.RealPart.EDecimal;
+            }).ToList();
+        }
+
+        private static bool IsCloseRelative(PeterO.Numbers.EDecimal a, PeterO.Numbers.EDecimal b)
+            => a.Subtract(b).Abs().CompareTo(b.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-40"))) <= 0;
     }
 }
