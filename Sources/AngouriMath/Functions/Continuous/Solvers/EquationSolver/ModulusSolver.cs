@@ -7,6 +7,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
 using static AngouriMath.Entity.Set;
@@ -110,7 +111,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Set? SolveOverTheReals(Entity expr, Variable x)
         {
             var moduli = new List<Entity>();
-            var kinks = new List<(Entity Exact, Real Value)>();
+            var kinks = new List<Point>();
             foreach (var node in expr.Nodes)
             {
                 if (node is not Absf(var argument) || !argument.ContainsNode(x))
@@ -122,34 +123,54 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             if (moduli.Count == 0)
                 return null;
-            var ends = kinks.GroupBy(kink => kink.Value).Select(same => same.First())
-                .OrderBy(kink => kink.Value.EDecimal).Select(kink => kink.Exact).ToList();
+            // In order, a kink that is another's point once; two whose order is not decided decline.
+            kinks.Sort(static (left, right) => left.Value.EDecimal.CompareTo(right.Value.EDecimal));
+            var ends = new List<Point>();
+            foreach (var kink in kinks)
+            {
+                if (ends.Count > 0)
+                {
+                    var order = Compare(ends[^1], kink);
+                    if (order is not { } sign || sign > 0)
+                        return null;
+                    if (sign == 0)
+                        continue;
+                }
+                ends.Add(kink);
+            }
 
             // The pieces between neighbouring kinks, closed where they end at one, and on each the
             // sign every modulus takes, read at a point inside it.
             Set answer = Set.Empty;
             for (var i = 0; i <= ends.Count; i++)
             {
-                Entity left = i == 0 ? Real.NegativeInfinity : ends[i - 1];
-                Entity right = i == ends.Count ? Real.PositiveInfinity : ends[i];
+                Point? left = i == 0 ? null : ends[i - 1];
+                Point? right = i == ends.Count ? null : ends[i];
                 Entity inside = ends.Count == 0 ? Integer.Zero
-                    : i == 0 ? ends[0] - 1 : i == ends.Count ? ends[^1] + 1 : (ends[i - 1] + ends[i]) / 2;
+                    : i == 0 ? ends[0].Exact - 1 : i == ends.Count ? ends[^1].Exact + 1 : (ends[i - 1].Exact + ends[i].Exact) / 2;
                 var signs = new Dictionary<Entity, bool>();
                 foreach (var argument in moduli)
                     if (!signs.ContainsKey(argument))
                     {
-                        if (argument.Substitute(x, inside).Evaled is not Real value)
+                        // Not zero inside a piece, which no kink is in; read as 0, it is undecided.
+                        if (SignOf(argument.Substitute(x, inside)) is not { } sign || sign == 0)
                             return null;
-                        signs[argument] = !value.IsNegative;
+                        signs[argument] = sign > 0;
                     }
                 var withoutModuli = expr.Replace(node => node is Absf(var argument) && signs.TryGetValue(argument, out var nonNegative)
                     ? (nonNegative ? argument : -argument)
                     : node).InnerSimplified;
-                Set piece = new Interval(left, i > 0, right, i < ends.Count);
+                Set piece = new Interval(left?.Exact ?? Real.NegativeInfinity, left is not null, right?.Exact ?? Real.PositiveInfinity, right is not null);
                 if (!withoutModuli.ContainsNode(x))
                 {
-                    if (withoutModuli.Evaled is Complex { IsZero: true })
-                        answer = answer.Unite(piece);
+                    switch (IsZero(withoutModuli))
+                    {
+                        case null:
+                            return null;
+                        case true:
+                            answer = answer.Unite(piece);
+                            break;
+                    }
                     continue;
                 }
                 var solved = AnalyticalEquationSolver.Solve(withoutModuli, x);
@@ -163,9 +184,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 if (solved is not FiniteSet roots)
                     return null;
-                foreach (var root in roots)
-                    if (root.Evaled is Real value && Within(value, left, right))
-                        answer = answer.Unite(new FiniteSet(root));
+                // A root is left out only where it is decided not to be real, or decided to be outside
+                // the piece. One read as neither was left out too, and the equation answered { }: with x
+                // written 10^30 x, the decimals flushed the parts of the quartic's roots, near 10^-31,
+                // and read them as complex numbers near 2.27. https://github.com/asc-community/AngouriMath/issues/2659
+                if (ReadAll(roots) is not { } read)
+                    return null;
+                foreach (var root in read)
+                {
+                    if (root is null)
+                        continue;
+                    // A rational root the piece's equation is decided not to hold at stands in for a root
+                    // that is missing, which the answer would be without: x^4 - 10 x^2 + x + 10^(-150) had
+                    // 0 for its root near -10^(-150).
+                    if (root.Exact is Rational && withoutModuli.Substitute(x, root.Exact).InnerSimplified is Rational { ERational.IsZero: false })
+                        return null;
+                    switch (Within(root, left, right))
+                    {
+                        case null:
+                            return null;
+                        case true:
+                            answer = answer.Unite(new FiniteSet(root.Exact));
+                            break;
+                    }
+                }
             }
             return (Set)answer.InnerSimplified;
         }
@@ -173,14 +215,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// The real roots of <paramref name="argument"/>, exact and with their values, where it is a
         /// polynomial in <paramref name="x"/> with real numeric coefficients whose roots the solver
-        /// finds; <see langword="null"/> otherwise.
+        /// finds and each is decided real or not; <see langword="null"/> otherwise.
         /// </summary>
-        private static List<(Entity Exact, Real Value)>? RealRootsOf(Entity argument, Variable x)
+        private static List<Point>? RealRootsOf(Entity argument, Variable x)
         {
             if (TreeAnalyzer.TryGetPolyLinear(argument, x, out var slope, out var intercept))
                 return !intercept.ContainsNode(x) && slope.Evaled is Real { IsZero: false }
                     && (-intercept / slope).InnerSimplified is Real kink
-                    ? new() { (kink, kink) }
+                    ? new() { new(kink, kink) }
                     : null;
             if (!TreeAnalyzer.TryGetPolynomial(argument, x, out var monomials)
                 || monomials.Count == 0
@@ -189,23 +231,203 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             if (AnalyticalEquationSolver.Solve(argument, x) is not FiniteSet roots)
                 return null;
-            var real = new List<(Entity, Real)>();
-            foreach (var root in roots)
-                switch (root.Evaled)
-                {
-                    case Real value:
-                        real.Add((root, value));
-                        break;
-                    case Complex { ImaginaryPart.IsZero: true } value:
-                        real.Add((root, value.RealPart));
-                        break;
-                }
+            // A kink left out is two pieces read as one, with the sign of a modulus wrong on part of it.
+            if (ReadAll(roots) is not { } read)
+                return null;
+            var real = new List<Point>();
+            foreach (var root in read)
+                if (root is not null)
+                    real.Add(root);
             return real;
         }
 
-        private static bool Within(Real value, Entity left, Entity right)
-            => left.Evaled is Real low && right.Evaled is Real high
-                && low.EDecimal.CompareTo(value.EDecimal) <= 0 && value.EDecimal.CompareTo(high.EDecimal) <= 0;
+        /// <summary>
+        /// A real number, as it is written and as it evaluates without the exponent floor.
+        /// </summary>
+        private sealed class Point
+        {
+            internal Point(Entity exact, Real value, EDecimal? scale = null)
+            {
+                Exact = exact;
+                Value = value;
+                Scale = scale ?? value.EDecimal.Abs();
+            }
+
+            internal Entity Exact { get; }
+
+            internal Real Value { get; }
+
+            /// <summary>
+            /// The size the rounding of <see cref="Value"/> is beside: the largest of the roots it was
+            /// found with, which a formula computes it from. A root near 10^-150 beside roots near 3 is
+            /// what is left of terms near 3 cancelling, and its last hundred digits are rounding.
+            /// </summary>
+            internal EDecimal Scale { get; }
+
+            private Numerics.PreciseComplexInterval? enclosure;
+            private int digits;
+
+            /// <summary>
+            /// An enclosure of the exact value in <paramref name="precision"/> digits, or null where the
+            /// interval evaluator finds none, as at a cut its interval straddles.
+            /// </summary>
+            internal Numerics.PreciseComplexInterval? Enclosure(int precision)
+            {
+                if (digits != precision)
+                {
+                    enclosure = Numerics.PreciseEvaluation.Of(Exact, precision);
+                    digits = precision;
+                }
+                return enclosure;
+            }
+        }
+
+        /// <summary>The digits an enclosure is computed in, in turn, until it decides.</summary>
+        [AngouriMath.Core.ConstantField]
+        private static readonly int[] EnclosureDigits = { 40, 80 };
+
+        /// <summary>
+        /// Each of <paramref name="roots"/> as a real <see cref="Point"/>, or null where it is decided
+        /// not to be real; <see langword="null"/> where one of them is neither.
+        /// </summary>
+        /// <remarks>
+        /// Not real where an enclosure of it is off the real line. Real where it evaluates, without the
+        /// exponent floor, to a real number, or to one whose imaginary part is the rounding of the
+        /// roots' size; and, where no enclosure is found, not real where its imaginary part is clear of
+        /// that rounding. The last two read decimals: a temporary reading before v3, which decides it
+        /// exactly. https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        private static List<Point?>? ReadAll(FiniteSet roots)
+        {
+            var values = new List<(Entity Root, Complex Value)>();
+            using (MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value)))
+                foreach (var root in roots)
+                {
+                    if (root.Evaled is not Complex { IsFinite: true } value)
+                        return null;
+                    values.Add((root, value));
+                }
+            var scale = EDecimal.Zero;
+            foreach (var (_, value) in values)
+                scale = EDecimal.Max(scale, EDecimal.Max(value.RealPart.EDecimal.Abs(), value.ImaginaryPart.EDecimal.Abs()));
+            var read = new List<Point?>();
+            foreach (var (root, value) in values)
+            {
+                // True where an enclosure is off the real line, false where one is on it.
+                bool? offTheLine = null;
+                var found = false;
+                foreach (var precision in EnclosureDigits)
+                    if (Numerics.PreciseEvaluation.Of(root, precision) is { } enclosure)
+                    {
+                        found = true;
+                        if (enclosure.Im.Low.Sign > 0 || enclosure.Im.High.Sign < 0)
+                            offTheLine = true;
+                        else if (enclosure.Im.IsZero)
+                            offTheLine = false;
+                        if (offTheLine is not null)
+                            break;
+                    }
+                if (offTheLine is true)
+                    read.Add(null);
+                else if (offTheLine is false || value is Real || value.ImaginaryPart.EDecimal.IsZero)
+                    read.Add(new(root, value.RealPart, scale));
+                else if (!found && IsClearOfZero(value.ImaginaryPart.EDecimal, scale))
+                    read.Add(null);
+                else
+                    return null;
+            }
+            return read;
+        }
+
+        /// <summary>
+        /// The sign of <paramref name="left"/> less <paramref name="right"/>, or null where it is not
+        /// decided: by their exact values where both are rational, by enclosures of them where those
+        /// are apart, as 0 where they are written alike; and where no enclosure is found, by their
+        /// decimals, beside the size of the roots they were found with.
+        /// </summary>
+        private static int? Compare(Point left, Point right)
+        {
+            if (left.Exact == right.Exact)
+                return 0;
+            if (left.Exact is Rational exactLeft && right.Exact is Rational exactRight)
+                return exactLeft.ERational.CompareTo(exactRight.ERational);
+            var enclosed = false;
+            foreach (var precision in EnclosureDigits)
+            {
+                if (left.Enclosure(precision) is not { } a || right.Enclosure(precision) is not { } b)
+                    continue;
+                enclosed = true;
+                if (a.Re.High.CompareTo(b.Re.Low) < 0)
+                    return -1;
+                if (a.Re.Low.CompareTo(b.Re.High) > 0)
+                    return 1;
+            }
+            if ((left.Exact - right.Exact).InnerSimplified is Integer { IsZero: true })
+                return 0;
+            if (enclosed)
+                return null;
+            var difference = left.Value.EDecimal.Subtract(right.Value.EDecimal);
+            return IsClearOfZero(difference, EDecimal.Max(left.Scale, right.Scale)) ? difference.Sign : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="root"/> is between <paramref name="left"/> and
+        /// <paramref name="right"/>, an end that is null being an infinity; null where that is not decided.
+        /// </summary>
+        private static bool? Within(Point root, Point? left, Point? right)
+        {
+            if (left is not null)
+                switch (Compare(root, left))
+                {
+                    case null: return null;
+                    case < 0: return false;
+                }
+            if (right is not null)
+                switch (Compare(root, right))
+                {
+                    case null: return null;
+                    case > 0: return false;
+                }
+            return true;
+        }
+
+        /// <summary>
+        /// The sign of <paramref name="value"/>, a real number, or null where it is not decided:
+        /// exactly where it is rational, and otherwise by an enclosure of it, or by its decimal without
+        /// the exponent floor where no enclosure is found.
+        /// </summary>
+        private static int? SignOf(Entity value)
+        {
+            value = value.InnerSimplified;
+            if (value is Rational exact)
+                return exact.ERational.Sign;
+            Complex number;
+            using (MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value)))
+                if (value.Evaled is not Complex { IsFinite: true } evaluated)
+                    return null;
+                else
+                    number = evaluated;
+            var point = new Point(value, number.RealPart);
+            return number.ImaginaryPart.EDecimal.IsZero ? Compare(point, new(Integer.Zero, Integer.Zero)) : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="constant"/> is zero, or null where that is not decided: exactly where
+        /// it is rational, not zero where an enclosure of it is clear of zero, and zero where it
+        /// evaluates to 0 without the exponent floor, two decimals that agree being equal as they are
+        /// in a comparison. https://github.com/asc-community/AngouriMath/issues/1376
+        /// </summary>
+        private static bool? IsZero(Entity constant)
+        {
+            if (constant is Rational exact)
+                return exact.ERational.IsZero;
+            foreach (var precision in EnclosureDigits)
+                if (Numerics.PreciseEvaluation.Of(constant, precision) is { } enclosure
+                    && (!enclosure.Re.ContainsZero || !enclosure.Im.ContainsZero))
+                    return false;
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(MathS.Settings.DecimalPrecisionContext.Value));
+            return constant.Evaled is Complex { IsZero: true } ? true : null;
+        }
 
         /// <summary>
         /// The complex <paramref name="x"/> at which <paramref name="expr"/> is zero, where it is
@@ -294,18 +516,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             for (var row = 0; row < solutions.RowCount; row++)
             {
+                // Each entry is read beside the largest of the row, which its rounding is relative to: a part
+                // near 0 of a root near 1 read beside its own size was off the real line, or a modulus below
+                // 0, by rounding alone, and the row was left out. One not decided is no reason to.
+                // https://github.com/asc-community/AngouriMath/issues/2659
+                var numbers = new Complex[unknowns.Count];
+                var scale = EDecimal.Zero;
+                for (var column = 0; column < unknowns.Count; column++)
+                {
+                    if (solutions[row, column].Evaled is not Complex { IsFinite: true } number)
+                        return null;
+                    numbers[column] = number;
+                    scale = EDecimal.Max(scale, EDecimal.Max(number.RealPart.EDecimal.Abs(), number.ImaginaryPart.EDecimal.Abs()));
+                }
                 var kept = true;
                 for (var column = 0; column < unknowns.Count; column++)
                 {
-                    if (!TryReadReal(solutions[row, column], out var value))
-                        return null;
                     // Each unknown is real, and a modulus is not negative, nor zero where it is the
                     // modulus a signum divides by.
-                    if (value is null)
-                        kept = false;
-                    else if (column < unknowns.Count - 2 && (value.IsNegative || value.IsZero && ofSignums.Contains(unknowns[column])))
+                    var number = numbers[column];
+                    if (!number.ImaginaryPart.IsZero)
                     {
-                        if (!value.IsZero && !IsClearOfZero(value.EDecimal, value.EDecimal))
+                        if (!IsClearOfZero(number.ImaginaryPart.EDecimal, scale))
+                            return null;
+                        kept = false;
+                    }
+                    else if (column < unknowns.Count - 2 && number.RealPart is var value
+                        && (value.IsNegative || value.IsZero && ofSignums.Contains(unknowns[column])))
+                    {
+                        if (!value.IsZero && !IsClearOfZero(value.EDecimal, scale))
                             return null;
                         kept = false;
                     }
@@ -367,39 +606,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Reads <paramref name="value"/> as a real number, <see langword="null"/> where it is not
-        /// one; <see langword="false"/> where that is not decided, as where its imaginary part is
-        /// too small to be told from rounding.
-        /// </summary>
-        private static bool TryReadReal(Entity value, out Real? real)
-        {
-            real = null;
-            switch (value.Evaled)
-            {
-                case Real { IsFinite: true } number:
-                    real = number;
-                    return true;
-                case Complex { IsFinite: true } complex when complex.ImaginaryPart.IsZero:
-                    real = complex.RealPart;
-                    return true;
-                // Beside the value's own size, not beside 1: a root near 10^-31, as the system for the parts of x has
-                // where x is written 10^30 x, has parts of that size, and its imaginary part 7e-31 against the floor
-                // of 1e-30 that max(1, |re|) set was not told from rounding, and declined the equation.
-                // https://github.com/asc-community/AngouriMath/issues/2650
-                case Complex { IsFinite: true } complex:
-                    return IsClearOfZero(complex.ImaginaryPart.EDecimal,
-                        PeterO.Numbers.EDecimal.Max(complex.RealPart.EDecimal.Abs(), complex.ImaginaryPart.EDecimal.Abs()), besideOne: false);
-                default:
-                    return false;
-            }
-        }
-
-        /// <summary>
         /// Whether <paramref name="part"/> is too large, beside <paramref name="scale"/>, to be
         /// what rounding leaves of a zero.
         /// </summary>
-        private static bool IsClearOfZero(PeterO.Numbers.EDecimal part, PeterO.Numbers.EDecimal scale, bool besideOne = true)
-            => part.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30").Multiply(besideOne ? PeterO.Numbers.EDecimal.Max(PeterO.Numbers.EDecimal.One, scale.Abs()) : scale.Abs())) > 0;
+        /// <remarks>
+        /// Beside the size, not beside 1: a root near 10^-31, as the system for the parts of x has where x is written
+        /// 10^30 x, has parts of that size, and its imaginary part 7e-31 against the floor of 1e-30 that max(1, |re|)
+        /// set was not told from rounding. https://github.com/asc-community/AngouriMath/issues/2650
+        /// </remarks>
+        private static bool IsClearOfZero(EDecimal part, EDecimal scale)
+            => part.Abs().CompareTo(EDecimal.FromString("1E-30").Multiply(scale.Abs())) > 0;
 
         /// <summary>
         /// An expression as <c>(Real + Imaginary i) / Denominator</c>, each of the three real

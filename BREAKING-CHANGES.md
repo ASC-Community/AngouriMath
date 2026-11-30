@@ -179,6 +179,24 @@ the candidate ([#2650](https://github.com/asc-community/AngouriMath/issues/2650)
 | `"(1 - i) + (1 - 2 * i) * (10^30 x) + 2 (10^30 x)^2 - 3 Im(10^30 x) = 0".Solve("x")` | the equation, unsolved | its roots, `10^-30` times those of the equation in `x` |
 | `"3 + (2 + i) (10^30 x)^2 + 3 Im(10^30 x) = 0".Solve("x")` | the equation, unsolved | its roots, `10^-30` times those of the equation in `x` |
 
+### A root of a modulus piece that is not read as a real declines, rather than being left out
+
+**Silent: `{ }` becomes the roots.** Over the reals, an equation in moduli of polynomials is solved piece by piece
+between the kinks, and a root of a piece was kept only where it evaluated to a real inside the piece. Any other root
+was left out as though it were known to be complex or outside. With `x` written `10^30 x` the decimals flushed the
+parts of the quartic's roots, near `10^-31`, and read them as complex numbers near `2.27`, so all eight were left
+out and the equation was answered `{ }`. A root is now left out only where it is decided to be non-real, by an
+enclosure off the real line or by an imaginary part clear of the rounding of the roots' size. It is left out of a
+piece only where it is decided to be outside it, exactly for rationals and otherwise by enclosures that are apart.
+Every reading is taken without the exponent floor, and a root decided neither way declines the equation. The
+entries of a row the system for the parts of `x` gives are read beside the largest entry of the row, not beside
+their own size ([#2659](https://github.com/asc-community/AngouriMath/issues/2659)).
+
+| `.SolveEquation("x")`, measured on `97f26c663` and on this branch | Was | Now |
+|---|---|---|
+| `(10^30 x)^4 - 10 (10^30 x)^2 + abs(10^30 x) + 1`, codomain `Real` | `{ }` | its four real roots, `10^-30` times those of `x^4 - 10 x^2 + abs(x) + 1` |
+| `1 - 2 (10^30 x) + (10^30 x) abs(-2 - 3 (10^30 x))` | `{ -1/1500000000000000000000000000000 + -1/2 * sqrt(7/2250000000000000000000000000000000000000000000000000000000000) }` | `{ (-2/3 + -1/3 * sqrt(7)) / 1000000000000000000000000000000 }`, the same number |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a
