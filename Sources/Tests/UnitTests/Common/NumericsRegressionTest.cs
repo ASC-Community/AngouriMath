@@ -551,6 +551,51 @@ namespace AngouriMath.Tests.Common
         public void Issue2668_AZetaPastTheSummationIsLeftAsWritten(string expression)
             => Assert.IsType<Entity.Zetaf>(expression.ToEntity().Evaled);
 
+        // A decimal argument is known to the working digits, and past 10^(precision - 16) its reduction by 2 pi leaves
+        // fewer than sixteen of them: cos(exp(300)) was 0.23 where it is -0.98, and cos(exp(10000)), +oo before
+        // the exponents were widened, was 0.31 where it is 0.92. Such a value has none to give.
+        // https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("cos(sinh(10000))")]
+        [InlineData("cos(exp(10000))")]
+        [InlineData("cos(exp(2000))")]
+        [InlineData("cos(exp(300))")]
+        [InlineData("cos(exp(250))")]
+        [InlineData("sin(exp(300))")]
+        [InlineData("cos(sinh(300))")]
+        [InlineData("cos(sqrt(2)*10^200)")]
+        [InlineData("cos(pi*10^200)")]
+        [InlineData("tan(exp(500))")]
+        [InlineData("cotan(exp(300))")]
+        [InlineData("sin(exp(300) + i)")]
+        [InlineData("e^(i*exp(300))")]
+        [InlineData("(-1)^(exp(300))")]
+        public void Issue2668_APeriodicFunctionOfADecimalPastItsDigitsHasNoValue(string expression)
+            => Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+
+        // An exact argument is reduced exactly, at any size; and a function whose oscillating part is below its digits
+        // keeps the rest. The values are mpmath's. https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("cos(10^150 + 1/3)", "0.0181629167167074281157879688213")]
+        [InlineData("cos(10^150/3)", "0.80881903093981837173")]
+        [InlineData("sin(exp(190))", "-0.909399059783367503856902439782")]
+        [InlineData("Si(exp(300))", "1.5707963267948966192313216916397514420985846996875529")]
+        public void Issue2668_APeriodicFunctionKeepsTheDigitsItHas(string expression, string trueValue)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().Evaled);
+            Assert.True(value.EDecimal.Subtract(EDecimal.FromString(trueValue)).Abs().CompareTo(EDecimal.FromString("1E-10")) <= 0,
+                $"{expression} is {value}");
+        }
+
+        [Fact]
+        public void Issue2668_TheExponentialIntegralFarUpTheImaginaryAxisIsIPi()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("Ei(i*exp(300))".ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero, $"Ei(i exp(300)) is {value}");
+            Assert.True(value.ImaginaryPart.EDecimal.Subtract(EDecimal.FromString("3.14159265358979323846")).Abs().CompareTo(EDecimal.FromString("1E-10")) <= 0,
+                $"Ei(i exp(300)) is {value}");
+        }
+
         // A rational root of an exact number is that root only where its power is the number exactly: one
         // within 1e-16 of it was taken, so the square root of 9 + 4/10^24 was 3, which made the quadratic
         // x^2 - 3x - 1/10^24 lose both its roots. The differences are worked out in mpmath at eighty digits.

@@ -972,12 +972,21 @@ namespace AngouriMath
             /// and <c>sin(2^1000)</c> came back 0.29 where it is -0.16.
             /// https://github.com/asc-community/AngouriMath/issues/2668
             /// </summary>
-            private static EDecimal PeriodicArgument(Real real, EDecimal written, EContext context)
+            private static (EDecimal Value, bool Exact) PeriodicArgument(Real real, EDecimal written, EContext context)
             {
                 if (real is not Rational { ERational: var exact } || !written.IsFinite || written.CompareToTotalMagnitude(tenToTheEight) < 0)
-                    return written;
+                    return (written, false);
                 var magnitude = written.Exponent.Add(written.Precision()).ToInt32Checked();
-                return exact.ToEDecimal(EContext.ForPrecision(context.Precision.ToInt32Checked() + magnitude + 16).WithUnlimitedExponents());
+                return (exact.ToEDecimal(EContext.ForPrecision(context.Precision.ToInt32Checked() + magnitude + 16).WithUnlimitedExponents()), true);
+            }
+
+            /// <summary>The sine and the cosine of a real, an exact rational one reduced exactly.</summary>
+            private static (EDecimal Sin, EDecimal Cos) SinAndCosOfAReal(Real real, EDecimal written, EContext context)
+            {
+                if (!written.IsFinite)
+                    return (EDecimal.NaN, EDecimal.NaN);
+                var (value, exact) = PeriodicArgument(real, written, context);
+                return exact ? InternalAMExtensions.SinAndCosOfAnExactArgument(value, context) : InternalAMExtensions.SinAndCos(value, context);
             }
             [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
 
@@ -1005,7 +1014,7 @@ namespace AngouriMath
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
-                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Sin(context), real);
+                    return Real.CreateAtScale(SinAndCosOfAReal(asReal, real, context).Sin, real);
                 // Off the real line a part past the reach is the infinity it was, as for Exp.
                 num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
@@ -1069,7 +1078,7 @@ namespace AngouriMath
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
-                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Cos(context), real);
+                    return Real.CreateAtScale(SinAndCosOfAReal(asReal, real, context).Cos, real);
                 // Off the real line a part past the reach is the infinity it was, as for Exp.
                 num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
@@ -1088,7 +1097,10 @@ namespace AngouriMath
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (num is Real { EDecimal: var real } asReal)
-                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Tan(context), real);
+                {
+                    var (sinOfReal, cosOfReal) = SinAndCosOfAReal(asReal, real, context);
+                    return Real.CreateAtScale(cosOfReal.IsZero ? EDecimal.NaN : sinOfReal.Divide(cosOfReal, context), real);
+                }
                 // Off the real line a part past the reach is the infinity it was, as for Exp.
                 num = WithinTheSpecialFunctionsReach(num);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
@@ -1137,8 +1149,9 @@ namespace AngouriMath
                 var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 if (!x.IsFinite || !y.IsFinite)
                     return Integer.One / Tan(num);
+                (EDecimal Sin, EDecimal Cos)? ofAReal = null;
                 if (num is Real asReal)
-                    x = PeriodicArgument(asReal, x, context);
+                    ofAReal = SinAndCosOfAReal(asReal, x, context);
                 else
                 {
                     // Off the real line a part past the reach is the infinity it was, as for Exp.
@@ -1147,7 +1160,7 @@ namespace AngouriMath
                     if (!x.IsFinite || !y.IsFinite)
                         return Integer.One / Tan(num);
                 }
-                var (sin, cos) = (x.Sin(context), x.Cos(context));
+                var (sin, cos) = ofAReal ?? InternalAMExtensions.SinAndCos(x, context);
                 // sin x is a residual of x as on the real line, and 0 at a pole: cot of pi to the working digits is NaN.
                 if (y.IsZero)
                     return Real.CreateAtScale(sin, x).IsZero ? Integer.One / Tan(num)

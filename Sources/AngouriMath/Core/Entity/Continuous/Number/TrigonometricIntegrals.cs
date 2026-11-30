@@ -80,6 +80,13 @@ namespace AngouriMath
                 }
                 if (re.IsZero && im.IsZero)
                     return odd ? Integer.Zero : Real.NegativeInfinity;
+                // For a decimal on the real line from 10^(precision - 16), where a sine or a cosine of a decimal is NaN for want of
+                // digits, Si is +-pi/2 beside an oscillation below 1/|x|, short of its last sixteen digits at most;
+                // Ci is that oscillation alone, whose sign is not known, and has no value to give.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (!hyperbolic && z is not Rational && im.IsZero && re.CompareToTotalMagnitude(tenToTheEight) >= 0
+                    && re.Exponent.Add(re.Precision()).CompareTo(context.Precision.Subtract(16)) > 0)
+                    return odd ? Real.Create(EDecimal.PI(context).Divide(re.IsNegative ? -2 : 2, context)) : Real.NaN;
                 var (valueRe, valueIm, reScale, imScale) = TrigonometricIntegral(re, im, hyperbolic, odd, context);
                 // On the axes, what is known exactly is given so: Si and Shi are real on the real line
                 // and imaginary on the imaginary axis; Ci and Chi are real on the positive real axis, i pi

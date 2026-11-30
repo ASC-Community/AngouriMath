@@ -531,12 +531,33 @@ namespace AngouriMath
         /// </remarks>
         internal static (EDecimal Sin, EDecimal Cos) SinAndCos(EDecimal x, EContext context)
         {
+            // A decimal argument is known to the context's digits, so its error is |x| 10^(-precision),
+            // and reduced by 2 pi that is what is left: from 10^(precision - 16) on, fewer than sixteen
+            // digits of the sine are right, and past 10^precision none are. cos(exp(300)), 1.9e130,
+            // was 0.23 where it is -0.98. It has no value to give, and is NaN; an exact argument is
+            // written out to the digits it needs and reduced by SinAndCosOfAnExactArgument.
+            // https://github.com/asc-community/AngouriMath/issues/2668
+            if (x.CompareToTotalMagnitude(tenToTheEight) >= 0
+                && x.Exponent.Add(x.Precision()).CompareTo(context.Precision.Subtract(DigitsAReductionKeeps)) > 0)
+                return (EDecimal.NaN, EDecimal.NaN);
+            return SinAndCosOfAnExactArgument(x, context);
+        }
+
+        /// <summary>The fewest digits a reduction by <c>2 pi</c> is let to leave a sine or a cosine of a decimal.</summary>
+        private const int DigitsAReductionKeeps = 16;
+
+        /// <summary>
+        /// <see cref="SinAndCos"/> of an <paramref name="x"/> that is exactly the number it is written as, at
+        /// whatever magnitude: an exact rational written out to the digits its reduction needs.
+        /// </summary>
+        internal static (EDecimal Sin, EDecimal Cos) SinAndCosOfAnExactArgument(EDecimal x, EContext context)
+        {
             // Reduced below by a multiple of 2 pi in pi's working digits, whose error the multiple
             // scales: from 10^8 on that is more than the guard digits, and sin(10^500) had none of
             // its digits right. So the reduction is done first with pi to as many more digits as
             // the argument has before its point. https://github.com/asc-community/AngouriMath/issues/2668
             if (x.CompareToTotalMagnitude(tenToTheEight) >= 0)
-                return SinAndCos(ReducedByTwoPi(x, context.Precision.ToInt32Checked() + x.Exponent.Add(x.Precision()).ToInt32Checked()), context);
+                return SinAndCosOfAnExactArgument(ReducedByTwoPi(x, context.Precision.ToInt32Checked() + x.Exponent.Add(x.Precision()).ToInt32Checked()), context);
             var working = WithGuardDigits(context, 8);
             if (x.CompareToTotalMagnitude(belowEightGuardDigits) < 0)
             {

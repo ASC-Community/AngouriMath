@@ -82,6 +82,27 @@ the complex paths of the exponential, the trigonometric functions and `arcsin`/`
 the infinity it was before. Their algorithms do work that grows with the argument's digits, and some lose every digit
 there. Their answers past `10^1000` are therefore what they were.
 
+**Not silent: a periodic function of a decimal past its digits is `NaN`.** A decimal argument is known only to the
+working digits. Reduced by `2 pi`, an argument of size `10^k` keeps `precision - k` of them, so the sine, cosine,
+tangent and cotangent of a decimal past `10^(precision - 16)` was a number whose digits were all, or nearly all, noise.
+The same holds on the complex paths through them: `e` to an imaginary power, and a power by the polar form. Such a
+value is now `NaN`, which says the evaluation has none to give. An exact rational argument is reduced exactly, at any
+size. `Si` of such a decimal is `±pi/2`, and `Ei` far up the imaginary axis is `±i pi`, where the oscillating part is
+below the working digits. `Ci` of such a decimal is `NaN`. So is `sin(x)^2 + cos(x)^2` evaluated numerically at such
+an `x`, where it was `1` because the noise was consistent. Measured on 2.10.0 and on this branch; the true values are
+mpmath's at 4500 digits.
+
+| `.Evaled` | Was (2.10.0) | Now | True |
+|---|---|---|---|
+| `cos(exp(300))` | `0.23214…` | `NaN` | `-0.98403…` |
+| `sin(exp(300))` | `0.97268…` | `NaN` | `0.17801…` |
+| `cos(sqrt(2)*10^200)` | `-0.76230…` | `NaN` | `0.018225…` |
+| `cos(pi*10^200)` | `-0.99338…` | `NaN` | `1.0` |
+| `tan(exp(500))` | `-0.55478…` | `NaN` | `0.52510…` |
+| `e^(i*exp(300))` | `0.23214…` | `NaN` | `-0.98403… + 0.17801…i` |
+| `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
+| `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`
