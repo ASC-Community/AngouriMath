@@ -2558,6 +2558,7 @@ namespace AngouriMath.Functions.Algebra
             // reached the same answer through them after seventeen seconds of peeling and
             // re-factoring; this way it is under a second.
             if (Mulf.LinearChildren(denominator).Any(f => f.ContainsNode(x) && f is Powf(_, Number.Integer { EInteger.Sign: > 0 } e) && e != Number.Integer.One)
+                && !TwoBinomialsPastTheSecondDegree(denominator, x)
                 && IntegrateByAnsatz(null, numerator / denominator, x) is { } byHermite)
                 return byHermite;
 
@@ -3295,6 +3296,30 @@ namespace AngouriMath.Functions.Algebra
                 return value;
             var remaining = rest.ToEntity(variables);
             return above / (remaining == Number.Integer.One ? powers : remaining * powers);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="denominator"/> has two factors, each written once or as a power,
+        /// that are binomials of degree three or four in <paramref name="x"/>. Over two such
+        /// binomials with symbols in them the Hermite reduction's system answers in coefficients
+        /// pages long -- <c>x^7 (a + b x^3)^(1/3)/(c + d x^3)</c>, which the cube root's
+        /// substitution makes one over <c>(u^3 - 1/b)^3</c> and <c>c + (a d - b c) u^3</c>, came back
+        /// in 23,030 characters with <c>c^50</c> in them, where the rules for the cube root write
+        /// 2,861. The split by residues declines the same pair for the same reason. Over 1e1000 the
+        /// check of that answer used to overflow, which declined it by accident.
+        /// https://github.com/asc-community/AngouriMath/issues/2668
+        /// </summary>
+        private static bool TwoBinomialsPastTheSecondDegree(Entity denominator, Entity.Variable x)
+        {
+            var binomials = 0;
+            foreach (var factor in Mulf.LinearChildren(denominator))
+            {
+                var written = factor is Powf(var @base, Number.Integer { EInteger.Sign: > 0 }) ? @base : factor;
+                if (written.ContainsNode(x) && TreeAnalyzer.TryGetPolynomial(written, x, out var read)
+                    && read.Count == 2 && read.Keys.Max() is { } degree && (degree.Equals(EInteger.FromInt32(3)) || degree.Equals(EInteger.FromInt32(4))))
+                    binomials++;
+            }
+            return binomials > 1;
         }
 
         /// <summary>

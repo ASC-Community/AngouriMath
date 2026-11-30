@@ -30,6 +30,9 @@ namespace AngouriMath.Tests.Convenience
         [InlineData("catalannumber(500.5)", "1.0773809195193076398539141613347340467488925064819e+297")]
         [InlineData("catalannumber(1600.25)", "2.462290001548975528409180780699097156132733259886e+958")]
         [InlineData("catalannumber(-60.3)", "-8.3875179942165737514658221112507292321206364599213e-40")]
+        // Past a thousand in the exponent, where the context ended until
+        // https://github.com/asc-community/AngouriMath/issues/2668 and this was +oo.
+        [InlineData("catalannumber(2000.5)", "1.66144399474248826784242667520475373551525929097900129545165e+1199")]
         // A quotient of factorials under the downcasting tolerance, which is not a residual.
         [InlineData("fallingfactorial(0.5, -100.5)", "9.4019927548161528235486105066852002441716212361456e-161")]
         [InlineData("risingfactorial(100.5, -60.5)", "2.1883878150169778143163818514630537992056282322519e-111")]
@@ -42,8 +45,7 @@ namespace AngouriMath.Tests.Convenience
         }
 
         [Theory]
-        // 1.7e1199, and about 10^(6e39): past the range, where a real is +oo.
-        [InlineData("catalannumber(2000.5)")]
+        // About 10^(6e39): past the range, where a real is +oo.
         [InlineData("catalannumber(1e40 + 0.2)")]
         public void IsPositiveInfinityPastTheRange(string input)
             => Assert.Equal(Entity.Number.Real.PositiveInfinity, Within(input));

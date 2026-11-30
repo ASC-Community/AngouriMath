@@ -531,7 +531,39 @@ namespace AngouriMath
         /// </remarks>
         internal static (EDecimal Sin, EDecimal Cos) SinAndCos(EDecimal x, EContext context)
         {
+            // Reduced below by a multiple of 2 pi in pi's working digits, whose error the multiple
+            // scales: from 10^8 on that is more than the guard digits, and sin(10^500) had none of
+            // its digits right. So the reduction is done first with pi to as many more digits as
+            // the argument has before its point. https://github.com/asc-community/AngouriMath/issues/2668
+            if (x.CompareToTotalMagnitude(tenToTheEight) >= 0)
+                return SinAndCos(ReducedByTwoPi(x, context.Precision.ToInt32Checked() + x.Exponent.Add(x.Precision()).ToInt32Checked()), context);
             var working = WithGuardDigits(context, 8);
+            if (x.CompareToTotalMagnitude(belowEightGuardDigits) < 0)
+            {
+                // Fixed point carries the eight guard digits as absolute precision, so below
+                // 10^-8 a sine would come back short of the context's digits, and at 10^-200 as
+                // 0. The two series in floating point instead, a handful of terms each.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                var xSquared = x.Multiply(x, working);
+                var smallSin = x;
+                var smallCos = EDecimal.One;
+                var sinPower = x;
+                var cosPower = EDecimal.One;
+                for (var k = 1; k < 100000; k++)
+                {
+                    cosPower = cosPower.Multiply(xSquared, working).Divide(-(2 * k - 1) * (2 * k), working);
+                    sinPower = sinPower.Multiply(xSquared, working).Divide(-(2 * k) * (2 * k + 1), working);
+                    var nextSin = smallSin.Add(sinPower, working);
+                    var nextCos = smallCos.Add(cosPower, working);
+                    // Compared as numbers: a zero's terms are zeros of ever smaller exponents, which
+                    // differ from each other as representations.
+                    if (nextSin.CompareTo(smallSin) == 0 && nextCos.CompareTo(smallCos) == 0)
+                        break;
+                    smallSin = nextSin;
+                    smallCos = nextCos;
+                }
+                return (smallSin.RoundToPrecision(context), smallCos.RoundToPrecision(context));
+            }
             var consts = ConstantCache.Lookup(working);
             var bits = consts.FixedBits;
             var one = consts.FixedOne;
@@ -595,6 +627,28 @@ namespace AngouriMath
                 cos = -cos;
             return (FromFixed(sin, consts, working).RoundToPrecision(context), FromFixed(cos, consts, working).RoundToPrecision(context));
         }
+
+        /// <summary>
+        /// <paramref name="x"/> less the multiple of <c>2 pi</c> nearest it, to about
+        /// <paramref name="digits"/> less the digits <paramref name="x"/> has before its point, which
+        /// is <c>2 pi</c>'s error times the multiple. <c>2 pi</c> is made once for each 256 digits a
+        /// thread asks for: a thousand digits of it take milliseconds, and twenty thousand a second.
+        /// </summary>
+        private static EDecimal ReducedByTwoPi(EDecimal x, int digits)
+        {
+            var bucket = (digits + 32 + 255) / 256 * 256;
+            var held = twoPiByDigits ??= new();
+            if (!held.TryGetValue(bucket, out var entry))
+            {
+                var wide = EContext.ForPrecision(bucket).WithUnlimitedExponents();
+                entry = (wide, EDecimal.PI(wide).Multiply(2, wide));
+                held[bucket] = entry;
+            }
+            // Not RemainderNear, which is NaN for a quotient of five hundred digits.
+            var turns = x.Divide(entry.TwoPi, entry.Context).RoundToExponent(0, ERounding.HalfEven);
+            return x.Subtract(turns.Multiply(entry.TwoPi, entry.Context), entry.Context);
+        }
+        [ThreadStatic] private static Dictionary<int, (EContext Context, EDecimal TwoPi)>? twoPiByDigits;
 
         /// <summary>Analogy of <see cref="Math.Tan(double)"/></summary>
         public static EDecimal Tan(this EDecimal x, EContext context)
@@ -708,6 +762,25 @@ namespace AngouriMath
             var working = WithGuardDigits(context, 5);
             if (x.GreaterThan(EDecimal.One))
                 return ConstantCache.Lookup(working).HalfPi.Subtract(Arctan(EDecimal.One.Divide(x, working), working), working).RoundToPrecision(context);
+            if (x.CompareTo(belowFiveGuardDigits) < 0)
+            {
+                // Below 10^-5 the fixed point's absolute precision, five guard digits, would
+                // leave the arctangent short of the context's digits, and at 10^-200 it was 0;
+                // so the series in floating point, a handful of terms.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                var xSquared = x.Multiply(x, working);
+                var power = x;
+                var smallSum = x;
+                for (var k = 1; k < 100000; k++)
+                {
+                    power = power.Multiply(xSquared, working).Negate();
+                    var next = smallSum.Add(power.Divide(2 * k + 1, working), working);
+                    if (next.CompareTo(smallSum) == 0)
+                        break;
+                    smallSum = next;
+                }
+                return smallSum.RoundToPrecision(context);
+            }
 
             // In fixed point from here. The nearest sixty-fourth is exact in fixed point
             // (FixedBits is at least six), so the table's entry is the arctangent of it.
@@ -978,6 +1051,9 @@ namespace AngouriMath
             return sum << 1;
         }
 
+        [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
+        [ConstantField] private static readonly EDecimal belowEightGuardDigits = EDecimal.FromString("1E-8");
+        [ConstantField] private static readonly EDecimal belowFiveGuardDigits = EDecimal.FromString("1E-5");
         [ConstantField] private static readonly EDecimal sqrt2 = EDecimal.FromString("1.4142135623730950488");
         [ConstantField] private static readonly EDecimal halfSqrt2 = EDecimal.FromString("0.70710678118654752440");
 

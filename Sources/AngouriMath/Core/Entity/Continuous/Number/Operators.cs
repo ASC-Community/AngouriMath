@@ -953,12 +953,28 @@ namespace AngouriMath
                 return (p.Subtract(q, work).Divide(2, work).RoundToPrecision(context), p.Add(q, work).Divide(2, work).RoundToPrecision(context));
             }
 
+            /// <summary>
+            /// The argument a periodic function reduces: <paramref name="written"/>, the number's decimal, but for a
+            /// rational past <c>10^8</c> its decimal to as many more digits as it has before its point, which the
+            /// reduction by <c>2 pi</c> takes away. In the context's digits alone <c>2^1000</c> is known to 1e202,
+            /// and <c>sin(2^1000)</c> came back 0.29 where it is -0.16.
+            /// https://github.com/asc-community/AngouriMath/issues/2668
+            /// </summary>
+            private static EDecimal PeriodicArgument(Real real, EDecimal written, EContext context)
+            {
+                if (real is not Rational { ERational: var exact } || !written.IsFinite || written.CompareToTotalMagnitude(tenToTheEight) < 0)
+                    return written;
+                var magnitude = written.Exponent.Add(written.Precision()).ToInt32Checked();
+                return exact.ToEDecimal(EContext.ForPrecision(context.Precision.ToInt32Checked() + magnitude + 16).WithUnlimitedExponents());
+            }
+            [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
+
             /// <summary>Calculates the exact value of sine of num</summary>
             public static Complex Sin(Complex num)
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
-                if (num is Real { EDecimal: var real })
-                    return Real.CreateAtScale(real.Sin(context), real);
+                if (num is Real { EDecimal: var real } asReal)
+                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Sin(context), real);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 var (re, im) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var (sinh, cosh) = SinhAndCosh(im, context);
@@ -1019,8 +1035,8 @@ namespace AngouriMath
             public static Complex Cos(Complex num)
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
-                if (num is Real { EDecimal: var real })
-                    return Real.CreateAtScale(real.Cos(context), real);
+                if (num is Real { EDecimal: var real } asReal)
+                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Cos(context), real);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 var (re, im) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var (sinh, cosh) = SinhAndCosh(im, context);
@@ -1036,8 +1052,8 @@ namespace AngouriMath
             public static Complex Tan(Complex num)
             {
                 var context = MathS.Settings.DecimalPrecisionContext;
-                if (num is Real { EDecimal: var real })
-                    return Real.CreateAtScale(real.Tan(context), real);
+                if (num is Real { EDecimal: var real } asReal)
+                    return Real.CreateAtScale(PeriodicArgument(asReal, real, context).Tan(context), real);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
 
                 // tan z = sin z / cos z, but to avoid unnecessary repeated trig computations, use
@@ -1084,6 +1100,8 @@ namespace AngouriMath
                 var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 if (!x.IsFinite || !y.IsFinite)
                     return Integer.One / Tan(num);
+                if (num is Real asReal)
+                    x = PeriodicArgument(asReal, x, context);
                 var (sin, cos) = (x.Sin(context), x.Cos(context));
                 // sin x is a residual of x as on the real line, and 0 at a pole: cot of pi to the working digits is NaN.
                 if (y.IsZero)

@@ -42,6 +42,38 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### Evaluation keeps its digits from 1e-100000 to 1e100000
+
+**Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
+from -100 to 1000. An exact part below `10^-100` was 0 as a decimal, and one past `10^1000` was `+oo`, so every digit
+built on such a part was wrong: `sqrt(1/10^200 + 1/10^210) * 10^100` was 0, and the exact roots `Solve` writes for an
+equation in `10^20 x` evaluated to points that are not roots. The exponents now run from -100000 to 100000. The sine,
+cosine and arctangent of a tiny argument are summed as series in floating point, where their fixed point had no digits
+left. The sine and cosine of a large argument are reduced by `2 pi` taken to as many more digits as the argument has
+before its point, and an exact rational argument is written out to that many digits too. Before, `sin(10^500)` had no
+right digit. A caller that sets its own `DecimalPrecisionContext` keeps that context's range. Measured on 2.10.0 and on
+this branch ([#2668](https://github.com/asc-community/AngouriMath/issues/2668)).
+
+| `.Evaled` | Was (2.10.0) | Now |
+|---|---|---|
+| `sqrt(1/10^200 + 1/10^210) * 10^100` | `0` | `1.00000000004999999999875…` |
+| `sqrt(10^(-300)) * 10^150` | `0` | `1` |
+| `(1/10^200 + i/10^200) * 10^200` | `1` | `1 + i` |
+| `2^(-1000) * sqrt(2) * 2^1000` | `0` | `1.41421356237309504880…` |
+| `exp(-1000)` | `0` | `5.07595889754945676529…E-435` |
+| `exp(3000)` | `+oo` | `7.64620098905470488931…E+1302` |
+| `exp(3000) * exp(-3000)` | `NaN` | `1` |
+| `sin(1/10^200) * 10^200`, and `arctan` | `0` | `1` |
+| `sin(10^60)` | `0.83038976521934266466…8514636898040…`, wrong from the 49th digit | `…8514630714107…` |
+| `sin(10^500)` | `-0.27853856742087907707…` | `0.31102693090790028047…` |
+| `sin(2^1000)` | `0.29150829785727846625…` | `-0.15920170308624243824…` |
+| `cos(10^5000)` | `NaN` | `-0.72745055141283323318…` |
+| `gamma(316 * i)` | `0` | `3.55632285366604152450…E-217 + 1.28845172909637752912…E-217i` |
+| `catalannumber(2000.5)` | `+oo` | `1.66144399474248826784…E+1199` |
+| `(1e600 + 1e600 * i)^2` | `+ooi` | `2.000…E+1200i` |
+
+The range still ends: `exp(-240000)` is 0 and `(1 + i)^(10^6)` is `+oo`, and a comparison of two such sides stays written.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`
@@ -83,8 +115,9 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `10^(-200) < 2 * 10^(-200)` | `False` | `True` |
 | `1000! * 2 < 1001!` | `False` | `True` |
 | `10^(590) >= 10^(590) + 10^(440)` | `True` | `False` |
-| `exp(-1000.5) > exp(-3002.5)` | `False` | stays written |
-| `exp(-2000) = exp(-2000.5)` | `True` | stays written |
+| `exp(-1000.5) > exp(-3002.5)` | `False` | `True`, both sides within the exponents since [#2668](https://github.com/asc-community/AngouriMath/issues/2668) |
+| `exp(-2000) = exp(-2000.5)` | `True` | `False`, likewise |
+| `exp(-240000) = exp(-240000.5)` | `True` | stays written |
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
