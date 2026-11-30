@@ -188,14 +188,19 @@ parts of the quartic's roots, near `10^-31`, and read them as complex numbers ne
 out and the equation was answered `{ }`. A root is now left out only where it is decided to be non-real, by an
 enclosure off the real line or by an imaginary part clear of the rounding of the roots' size. It is left out of a
 piece only where it is decided to be outside it, exactly for rationals and otherwise by enclosures that are apart.
-Every reading is taken without the exponent floor, and a root decided neither way declines the equation. The
-entries of a row the system for the parts of `x` gives are read beside the largest entry of the row, not beside
-their own size ([#2659](https://github.com/asc-community/AngouriMath/issues/2659)).
+Every reading is taken without the exponent floor, and a root decided neither way declines the equation
+([#2659](https://github.com/asc-community/AngouriMath/issues/2659)).
 
-| `.SolveEquation("x")`, measured on `97f26c663` and on this branch | Was | Now |
+Measured over 298 equations in moduli with `x` written `10^30 x` or `x / 10^30`, codomain `Real`, on `97f26c663`
+and on this branch: 16 answers changed and none became a decline. Each new answer is the unscaled equation's real
+roots, scaled. 13 of the old ones lacked roots, and 3 were the same roots written another way.
+
+| `.SolveEquation("x")`, codomain `Real` | Was (`97f26c663`) | Now |
 |---|---|---|
-| `(10^30 x)^4 - 10 (10^30 x)^2 + abs(10^30 x) + 1`, codomain `Real` | `{ }` | its four real roots, `10^-30` times those of `x^4 - 10 x^2 + abs(x) + 1` |
-| `1 - 2 (10^30 x) + (10^30 x) abs(-2 - 3 (10^30 x))` | `{ -1/1500000000000000000000000000000 + -1/2 * sqrt(7/2250000000000000000000000000000000000000000000000000000000000) }` | `{ (-2/3 + -1/3 * sqrt(7)) / 1000000000000000000000000000000 }`, the same number |
+| `(10^30 x)^4 - 10 (10^30 x)^2 + abs(10^30 x) + 1` | `{ }` | its four real roots, `10^-30` times those of `x^4 - 10 x^2 + abs(x) + 1` |
+| `-2 + 3 (x/10^30)^3 + 3 abs(-1 + x/10^30)` | one root, near `-1.137 10^30` | three, near `-1.137`, `0.395` and `0.742` times `10^30` |
+| `1 + (-2) (10^30 x) - 2 (10^30 x)^2 - 3 (10^30 x)^3 + 2 (10^30 x)^4 - 3 abs(3 (10^30 x))` | three roots | four: the one near `0.0893 10^-30` was missing |
+| `3 (x/10^30) - 2 (x/10^30)^2 + 3 (x/10^30)^3 + 2 abs(1 - 2 (x/10^30) - 3 (x/10^30)^2)` | `{ }` | `{ }` was wrong: its root near `-0.513 10^30` |
 
 ### The whole part of a large rational power is taken out
 

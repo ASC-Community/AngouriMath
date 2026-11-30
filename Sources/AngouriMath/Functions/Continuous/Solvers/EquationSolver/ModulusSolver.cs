@@ -331,7 +331,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     read.Add(null);
                 else if (offTheLine is false || value is Real || value.ImaginaryPart.EDecimal.IsZero)
                     read.Add(new(root, value.RealPart, scale));
-                else if (!found && IsClearOfZero(value.ImaginaryPart.EDecimal, scale))
+                else if (!found && IsClearOfZero(value.ImaginaryPart.EDecimal, scale, besideOne: false))
                     read.Add(null);
                 else
                     return null;
@@ -367,7 +367,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (enclosed)
                 return null;
             var difference = left.Value.EDecimal.Subtract(right.Value.EDecimal);
-            return IsClearOfZero(difference, EDecimal.Max(left.Scale, right.Scale)) ? difference.Sign : null;
+            return IsClearOfZero(difference, EDecimal.Max(left.Scale, right.Scale), besideOne: false) ? difference.Sign : null;
         }
 
         /// <summary>
@@ -516,35 +516,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             for (var row = 0; row < solutions.RowCount; row++)
             {
-                // Each entry is read beside the largest of the row, which its rounding is relative to: a part
-                // near 0 of a root near 1 read beside its own size was off the real line, or a modulus below
-                // 0, by rounding alone, and the row was left out. One not decided is no reason to.
-                // https://github.com/asc-community/AngouriMath/issues/2659
-                var numbers = new Complex[unknowns.Count];
-                var scale = EDecimal.Zero;
-                for (var column = 0; column < unknowns.Count; column++)
-                {
-                    if (solutions[row, column].Evaled is not Complex { IsFinite: true } number)
-                        return null;
-                    numbers[column] = number;
-                    scale = EDecimal.Max(scale, EDecimal.Max(number.RealPart.EDecimal.Abs(), number.ImaginaryPart.EDecimal.Abs()));
-                }
                 var kept = true;
                 for (var column = 0; column < unknowns.Count; column++)
                 {
+                    if (!TryReadReal(solutions[row, column], out var value))
+                        return null;
                     // Each unknown is real, and a modulus is not negative, nor zero where it is the
                     // modulus a signum divides by.
-                    var number = numbers[column];
-                    if (!number.ImaginaryPart.IsZero)
-                    {
-                        if (!IsClearOfZero(number.ImaginaryPart.EDecimal, scale))
-                            return null;
+                    if (value is null)
                         kept = false;
-                    }
-                    else if (column < unknowns.Count - 2 && number.RealPart is var value
-                        && (value.IsNegative || value.IsZero && ofSignums.Contains(unknowns[column])))
+                    else if (column < unknowns.Count - 2 && (value.IsNegative || value.IsZero && ofSignums.Contains(unknowns[column])))
                     {
-                        if (!value.IsZero && !IsClearOfZero(value.EDecimal, scale))
+                        if (!value.IsZero && !IsClearOfZero(value.EDecimal, value.EDecimal))
                             return null;
                         kept = false;
                     }
@@ -606,16 +589,39 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Reads <paramref name="value"/> as a real number, <see langword="null"/> where it is not
+        /// one; <see langword="false"/> where that is not decided, as where its imaginary part is
+        /// too small to be told from rounding.
+        /// </summary>
+        private static bool TryReadReal(Entity value, out Real? real)
+        {
+            real = null;
+            switch (value.Evaled)
+            {
+                case Real { IsFinite: true } number:
+                    real = number;
+                    return true;
+                case Complex { IsFinite: true } complex when complex.ImaginaryPart.IsZero:
+                    real = complex.RealPart;
+                    return true;
+                // Beside the value's own size, not beside 1: a root near 10^-31, as the system for the parts of x has
+                // where x is written 10^30 x, has parts of that size, and its imaginary part 7e-31 against the floor
+                // of 1e-30 that max(1, |re|) set was not told from rounding, and declined the equation.
+                // https://github.com/asc-community/AngouriMath/issues/2650
+                case Complex { IsFinite: true } complex:
+                    return IsClearOfZero(complex.ImaginaryPart.EDecimal,
+                        EDecimal.Max(complex.RealPart.EDecimal.Abs(), complex.ImaginaryPart.EDecimal.Abs()), besideOne: false);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
         /// Whether <paramref name="part"/> is too large, beside <paramref name="scale"/>, to be
         /// what rounding leaves of a zero.
         /// </summary>
-        /// <remarks>
-        /// Beside the size, not beside 1: a root near 10^-31, as the system for the parts of x has where x is written
-        /// 10^30 x, has parts of that size, and its imaginary part 7e-31 against the floor of 1e-30 that max(1, |re|)
-        /// set was not told from rounding. https://github.com/asc-community/AngouriMath/issues/2650
-        /// </remarks>
-        private static bool IsClearOfZero(EDecimal part, EDecimal scale)
-            => part.Abs().CompareTo(EDecimal.FromString("1E-30").Multiply(scale.Abs())) > 0;
+        private static bool IsClearOfZero(EDecimal part, EDecimal scale, bool besideOne = true)
+            => part.Abs().CompareTo(EDecimal.FromString("1E-30").Multiply(besideOne ? EDecimal.Max(EDecimal.One, scale.Abs()) : scale.Abs())) > 0;
 
         /// <summary>
         /// An expression as <c>(Real + Imaginary i) / Denominator</c>, each of the three real
