@@ -196,9 +196,15 @@ namespace AngouriMath.Functions.Algebra
             // is the limit: floor(1/x) / floor(2/x) at 0 is 1/2 from each side, the one-sided
             // paths do not decide it, and a NaN here would say there is no limit.
             aSideIsUndecided = false;
-            if (bothSidesDepth >= MaxBothSidesDepth
-                || MathS.Settings.Codomain.Value is not AngouriMath.Core.Domain.Real && !IsRealOnBothSides(expr, x, dest))
+            if (bothSidesDepth >= MaxBothSidesDepth)
                 return null;
+            // Agreement is promoted to the limit only for real-valued functions. Off them the sides
+            // are still asked, but only for whether one of them is undecided: a NaN is no answer where
+            // a side has none yet. (abs(a + x) - abs(a)) / x at 0, with a free to be complex, stops at
+            // 0 / 0 from each side, has a value beside the point, and was NaN where it is sgn(a) for
+            // every real a other than 0.
+            // https://github.com/asc-community/AngouriMath/issues/2667
+            var promoting = MathS.Settings.Codomain.Value is AngouriMath.Core.Domain.Real || IsRealOnBothSides(expr, x, dest);
             bothSidesDepth++;
             try
             {
@@ -215,7 +221,7 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                return fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight)
+                return promoting && (fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight))
                     ? fromLeft : null;
             }
             finally { bothSidesDepth--; }
@@ -230,11 +236,43 @@ namespace AngouriMath.Functions.Algebra
             // value beside the point: 0 / 0 for (x - x) / (x - x), which has no value anywhere, and
             // ln(-2) / 0 for ln(-2) / ln(x) at 1, whose values there are not real and whose sides
             // are infinities in different directions.
+            // Off the real functions a form with an infinity in it is undecided as it is on them, and of the forms of
+            // finite parts only 0 / 0 itself, where the expression has a value beside the point with its other symbols
+            // read as a number: (x - x) / (x - x) has none, and its NaN stands.
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Real { IsFinite: false })
-                       || IsRealBeside(expr, x, dest, side))
+                       || (promoting
+                           ? IsRealBeside(expr, x, dest, side)
+                           : limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                             && HasAValueBeside(expr, x, dest, side)))
                     ? null : limit;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has a finite value, real or not, at two points on <paramref name="side"/>
+        /// of a finite <paramref name="dest"/>, 10^-6 and 10^-9 away, with every other symbol read as one generic
+        /// number. A witness only: a side it finds a value on is left undecided, never answered.
+        /// https://github.com/asc-community/AngouriMath/issues/2667
+        /// </summary>
+        private static bool HasAValueBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (side is ApproachFrom.BothSides || dest.Evaled is Number { IsFinite: false })
+                return false;
+            var generic = Rational.Create(3719, 10000);
+            var reading = expr;
+            var at = dest;
+            foreach (var other in expr.Vars.Concat(dest.Vars).Where(v => v != x).Distinct().ToList())
+            {
+                reading = reading.Substitute(other, generic);
+                at = at.Substitute(other, generic);
+            }
+            if (at.Evaled is not Complex { IsFinite: true } point)
+                return false;
+            var sign = side is ApproachFrom.Left ? -1 : 1;
+            return ValueAt(Rational.Create(sign, 1_000_000)) && ValueAt(Rational.Create(sign, 1_000_000_000));
+            bool ValueAt(Rational offset)
+                => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false };
         }
 
         /// <summary>
