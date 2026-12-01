@@ -435,6 +435,9 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 yield break;
             var from = settings.From.Re.ToDouble();
             var to = settings.To.Re.ToDouble();
+            var starts = new List<double>();
+            // What the closer look below may spend, in evaluations, beyond the scan itself.
+            var budget = CloserLookBudget * count;
             var previousAt = double.NaN;
             double? previous = null;
             for (long i = 0; i <= count; i++)
@@ -443,9 +446,22 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 var at = from * share + to * (1 - share);
                 var value = RealValueAt(at);
                 if (value is 0d)
-                    yield return new NumericsComplex(at, 0);
-                else if (value is { } here && previous is { } there
-                    && (here < 0) != (there < 0))
+                    starts.Add(at);
+                else if (i > 0)
+                    Bracket(previousAt, previous, at, value, 0);
+                previousAt = at;
+                previous = value;
+            }
+            foreach (var start in starts)
+                yield return new NumericsComplex(start, 0);
+
+            // The starting points [a, b] holds: the bracket halved down to its root where the
+            // values at the ends differ in sign, and otherwise a closer look where the scan cannot
+            // say there is none.
+            void Bracket(double a, double? atA, double b, double? atB, int depth)
+            {
+                if (atA is { } valueA && atB is { } valueB && (valueA < 0) != (valueB < 0))
+                {
                     // The bracket halved down to the root, rather than its midpoint: the
                     // bracket holds a root and Newton converges fastest from as near it as we
                     // can say it is. From the midpoint it could not converge at all where the
@@ -454,11 +470,54 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     // 3.7913, and from 3.7 the iteration went off the real line and its one
                     // real root was never answered. A pole between the two is halved down to as
                     // well, and its value there rejects it as it did before.
-                    yield return new NumericsComplex(Halved(previousAt, there, at, RealValueAt), 0);
-                previousAt = at;
-                previous = value;
+                    starts.Add(Halved(a, valueA, b, RealValueAt));
+                    return;
+                }
+                if (depth >= CloserLookDepth || budget <= 0)
+                    return;
+                // Two ends of one sign, or an end where the expression has no real value, can still
+                // hold roots: two of them, or one beside a pole or beside a point the expression is
+                // not defined at, the scan's resolution of 0.2 cannot tell apart. tan(x) = 2x is
+                // -0.34 at 4.6 and -21 at 4.8, and between them are its root at 4.6042 and the pole
+                // at 3pi/2; 1/gamma(x) = x/10 has no value at -9 and its root is 2.5e-6 from it.
+                // So the interval is halved where its midpoint says the expression does not just
+                // go from one end's value to the other's: it changes sign there, has no real value
+                // there, or is nearer 0 or further from it than both ends. Only the halves that
+                // say so again are halved further, so a smooth stretch costs one evaluation and
+                // each root or pole a chain down to CloserLookDepth.
+                // https://github.com/asc-community/AngouriMath/issues/2545
+                var middle = (a + b) / 2;
+                budget--;
+                var atMiddle = RealValueAt(middle);
+                if (atMiddle is 0d)
+                {
+                    starts.Add(middle);
+                    return;
+                }
+                var worthHalving = atA is not { } endA || atB is not { } endB
+                    ? atA is not null || atB is not null || atMiddle is not null
+                    : atMiddle is not { } m
+                        || (m < 0) != (endA < 0)
+                        || Math.Abs(m) < Math.Min(Math.Abs(endA), Math.Abs(endB))
+                        || Math.Abs(m) > Math.Max(Math.Abs(endA), Math.Abs(endB));
+                if (!worthHalving)
+                    return;
+                Bracket(a, atA, middle, atMiddle, depth + 1);
+                Bracket(middle, atMiddle, b, atB, depth + 1);
             }
         }
+
+        /// <summary>
+        /// How many times an interval of the real scan may be halved for a closer look: from the
+        /// default spacing of 0.2, down to about 1e-8.
+        /// </summary>
+        private const int CloserLookDepth = 24;
+
+        /// <summary>
+        /// The evaluations the closer look may spend, per point of the real scan, so that an
+        /// expression that oscillates without end, <c>sin(1/x)</c> near 0, cannot halve without end.
+        /// </summary>
+        private const int CloserLookBudget = 16;
 
         /// <summary>
         /// A point of <c>[low, high]</c>, or <c>[high, low]</c>, as near a sign change of
