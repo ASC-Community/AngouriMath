@@ -596,6 +596,64 @@ namespace AngouriMath.Tests.Common
                 $"Ei(i exp(300)) is {value}");
         }
 
+        // Past about 10^50 a complex path took a part for a residual against the size of the argument, which a sine,
+        // a cosine or arcsin's imaginary part never reaches: arcsin(10^100) lost its imaginary part, tanh(10^60 i) kept
+        // a real part of -2.2 that is 0, and Ci(10^50) was 0. And arcsin's real part was a difference of two moduli of
+        // the argument's size, with no digits left past 10^110: arcsin(10^200) was 0. Each part is held to a relative
+        // 1e-10 of mpmath's at 2000 digits, and a part that is 0 to 0; arcsin of a real past 1 is taken from below the
+        // axis, as the library takes it. https://github.com/asc-community/AngouriMath/issues/2675
+        [Theory]
+        [InlineData("arcsin(10^100)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
+        [InlineData("arcsin(10^200)", "1.57079632679489661923132169164", "-461.210165779369082113015523058")]
+        [InlineData("arcsin(10^500)", "1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
+        [InlineData("arcsin(10^999)", "1.57079632679489661923132169164", "-2300.97565508161158364339069535")]
+        [InlineData("arcsin(-10^500)", "-1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
+        [InlineData("arcsin(10^100 * i)", "0", "230.95165647996451371121637759")]
+        [InlineData("arccos(10^500)", "0", "1151.98569367758278731841295946")]
+        [InlineData("arccos(10^100 * i)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
+        [InlineData("arccos(-10^200)", "3.14159265358979323846264338328", "461.210165779369082113015523058")]
+        [InlineData("arcsin(10^1500)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
+        [InlineData("arccos(10^1500 * i)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
+        [InlineData("tanh(10^60 * i)", "0", "-1.4903359261613561946874765172")]
+        [InlineData("tanh(10^50 * i)", "0", "1.28709970950297036450135358364")]
+        [InlineData("coth(10^50 * i)", "0", "-0.7769405840252753186326085493")]
+        [InlineData("e^(10^60 * i)", "-0.557182948248566708972916420591", "0.830389765219342664664061785421")]
+        [InlineData("sin(10^60 + i)", "1.2813583660587445178598677057", "-0.654802065859688050757503200314")]
+        [InlineData("cos(10^60 + i)", "-0.859778217491627438906842228781", "-0.975875043275367546817436179076")]
+        [InlineData("Ci(10^50)", "-7.89672493429310082710289539917E-51", "0")]
+        [InlineData("Ci(10^100)", "-3.72376123661276688262086695553E-101", "0")]
+        [InlineData("Ci(10^500)", "3.11026930907900280476371099337E-501", "0")]
+        [InlineData("Si(10^500)", "1.57079632679489661923132169164", "0")]
+        [InlineData("Ei(10^50 * i)", "-7.89672493429310082710289539917E-51", "3.14159265358979323846264338328")]
+        [InlineData("Ei(-10^60 * i)", "8.30389765219342664664061785421E-61", "-3.14159265358979323846264338328")]
+        [InlineData("sqrt(10^50 + i)", "1.0E+25", "5.0E-26")]
+        public void Issue2675_ALargeArgumentKeepsEveryPartOfItsValue(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-10"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
+        }
+
+        // An infinite part leaves arcsin's imaginary part infinite and its real part the limit along the direction the
+        // argument goes off in: arcsin(-oo) was pi/2 - oo i, where arcsin(-x) for a real x past 1 is -pi/2 - i arcosh x.
+        // https://github.com/asc-community/AngouriMath/issues/2675
+        [Theory]
+        [InlineData("arcsin(-oo)", "-pi/2", "-oo")]
+        [InlineData("arcsin(+oo)", "pi/2", "-oo")]
+        [InlineData("arccos(-oo)", "pi", "+oo")]
+        [InlineData("arcsin(+oo * i)", "0", "+oo")]
+        public void Issue2675_AnArcsineOfAnInfinityGoesOffAlongItsDirection(string expression, string real, string imaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            var expectedReal = Assert.IsAssignableFrom<Entity.Number.Real>(real.ToEntity().Evaled).EDecimal;
+            Assert.True(value.RealPart.EDecimal.Subtract(expectedReal).Abs().CompareTo(EDecimal.FromString("1E-50")) <= 0, $"{expression} is {value}");
+            Assert.Equal(Assert.IsAssignableFrom<Entity.Number.Real>(imaginary.ToEntity().Evaled).EDecimal, value.ImaginaryPart.EDecimal);
+        }
+
         // A rational root of an exact number is that root only where its power is the number exactly: one
         // within 1e-16 of it was taken, so the square root of 9 + 4/10^24 was 3, which made the quadratic
         // x^2 - 3x - 1/10^24 lose both its roots. The differences are worked out in mpmath at eighty digits.

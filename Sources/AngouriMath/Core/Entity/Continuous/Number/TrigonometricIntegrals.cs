@@ -87,7 +87,10 @@ namespace AngouriMath
                 if (!hyperbolic && z is not Rational && im.IsZero && re.CompareToTotalMagnitude(tenToTheEight) >= 0
                     && re.Exponent.Add(re.Precision()).CompareTo(context.Precision.Subtract(16)) > 0)
                     return odd ? Real.Create(EDecimal.PI(context).Divide(re.IsNegative ? -2 : 2, context)) : Real.NaN;
-                var (valueRe, valueIm, reScale, imScale) = TrigonometricIntegral(re, im, hyperbolic, odd, context);
+                // The part the four oscillate along, exactly where it is an exact rational: Si(10^500) was NaN for
+                // want of the digits of cos(10^500). https://github.com/asc-community/AngouriMath/issues/2675
+                var (along, alongIsExact) = PeriodicArgument(hyperbolic ? z.ImaginaryPart : z.RealPart, hyperbolic ? im : re, context);
+                var (valueRe, valueIm, reScale, imScale) = TrigonometricIntegral(hyperbolic ? re : along, hyperbolic ? along : im, hyperbolic, odd, context, alongIsExact);
                 // On the axes, what is known exactly is given so: Si and Shi are real on the real line
                 // and imaginary on the imaginary axis; Ci and Chi are real on the positive real axis, i pi
                 // more on the negative, and i pi/2 sgn(y) more than a real value on the imaginary axis.
@@ -112,12 +115,12 @@ namespace AngouriMath
             /// One of the four at <c>re + i im</c>, before any rounding back, and for each part the scale it is a
             /// residual against at <paramref name="context"/>'s precision.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) TrigonometricIntegral(EDecimal re, EDecimal im, bool hyperbolic, bool odd, EContext context)
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) TrigonometricIntegral(EDecimal re, EDecimal im, bool hyperbolic, bool odd, EContext context, bool alongIsExact)
             {
                 var precision = context.Precision.ToInt32Checked();
                 var modulus = Math.Sqrt(Math.Pow(re.ToDouble(), 2) + Math.Pow(im.ToDouble(), 2));
                 if (modulus > (precision + 5) * Math.Log(10))
-                    return ByTheExponentialIntegral(re, im, hyperbolic, odd, context);
+                    return ByTheExponentialIntegral(re, im, hyperbolic, odd, context, alongIsExact);
                 // The digits the terms cancel away from the axis the function grows along, and ten over.
                 var growth = hyperbolic ? Math.Abs(re.ToDouble()) : Math.Abs(im.ToDouble());
                 var work = Working(context, (int)Math.Ceiling((modulus - growth) / Math.Log(10)) + 10);
@@ -171,12 +174,16 @@ namespace AngouriMath
             /// <summary>
             /// The four past the series' reach, from the exponential integral: see <see cref="Si(Complex)"/>.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) ByTheExponentialIntegral(EDecimal re, EDecimal im, bool hyperbolic, bool odd, EContext context)
+            /// <remarks>
+            /// <paramref name="alongIsExact"/> says that the part the function oscillates along, the real for <c>Si</c> and
+            /// <c>Ci</c> and the imaginary for <c>Shi</c> and <c>Chi</c>, is exactly the number asked about.
+            /// </remarks>
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) ByTheExponentialIntegral(EDecimal re, EDecimal im, bool hyperbolic, bool odd, EContext context, bool alongIsExact)
             {
                 if (!hyperbolic)
                 {
                     // Si(z) = -i Shi(i z), and Ci(z) = Chi(i z) + ln z - ln(i z): i z = -im + i re.
-                    var (valueRe, valueIm, reScale, imScale) = ByTheExponentialIntegral(im.Negate(), re, hyperbolic: true, odd, context);
+                    var (valueRe, valueIm, reScale, imScale) = ByTheExponentialIntegral(im.Negate(), re, hyperbolic: true, odd, context, alongIsExact);
                     if (odd)
                         // -i (a + i b) = b - i a
                         return (valueIm, valueRe.Negate(), imScale, reScale);
@@ -187,8 +194,8 @@ namespace AngouriMath
                     return (valueRe, valueIm.Add(branchTerm), reScale, imScale.Add(branchTerm.Abs()));
                 }
                 var work = Working(context, 10);
-                var (plusRe, plusIm, plusReScale, plusImScale) = Ei(re, im, context, extraDigits: 10);
-                var (minusRe, minusIm, minusReScale, minusImScale) = Ei(re.Negate(), im.Negate(), context, extraDigits: 10);
+                var (plusRe, plusIm, plusReScale, plusImScale) = Ei(re, im, context, extraDigits: 10, alongIsExact);
+                var (minusRe, minusIm, minusReScale, minusImScale) = Ei(re.Negate(), im.Negate(), context, extraDigits: 10, alongIsExact);
                 var half = EDecimal.FromString("0.5");
                 var (sumRe, sumIm) = odd
                     ? (plusRe.Subtract(minusRe, work).Multiply(half, work), plusIm.Subtract(minusIm, work).Multiply(half, work))

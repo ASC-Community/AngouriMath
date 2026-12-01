@@ -417,6 +417,11 @@ namespace AngouriMath
 
             internal static Real? FindGoodRoot(Complex @base, Integer power)
             {
+                // A base whose imaginary part is an exact rational other than 0 is no real number, and no real root has
+                // it for a power; the search below takes a root for real once its imaginary part is under the
+                // downcasting's tolerance, and sqrt(10^50 + i) was 10^25. https://github.com/asc-community/AngouriMath/issues/2675
+                if (@base.ImaginaryPart is Rational { ERational.IsZero: false })
+                    return null;
                 // Searched at the size of one, by an exact power of ten: the candidates are rounded with
                 // the zero range at 1e-6, so a root below it was the integer 0, and 0 ^ q was within 1e-6
                 // of the base, so sqrt(1/10^20) was 0. Scaled, it is sqrt(1) / 10^10.
@@ -568,12 +573,13 @@ namespace AngouriMath
                 if (imaginary.IsZero)
                     return Real.CreateAtScale(expReal, EDecimal.Zero);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,7dc9c2ee4f99814a
-                var cosImaginary = expReal.Multiply(imaginary.Cos(context), context);
-                var sinImaginary = expReal.Multiply(imaginary.Sin(context), context);
+                var (sinOfImaginary, cosOfImaginary) = SinAndCosOfAReal(x.ImaginaryPart, imaginary, context);
+                var cosImaginary = expReal.Multiply(cosOfImaginary, context);
+                var sinImaginary = expReal.Multiply(sinOfImaginary, context);
                 // The residual of a cosine or a sine is its argument's, as on the real line, times the modulus:
                 // e^(i pi) leaves 1e-100 i of pi, and e^(1e-60 i) is 1 + 1e-60 i, whose sine was 0 at the
                 // modulus alone.
-                var scale = expReal.Multiply(imaginary.Abs(), context);
+                var scale = expReal.Multiply(PeriodicResidualScale(x.ImaginaryPart, imaginary, context), context);
                 return Complex.CreateAtScales(cosImaginary, sinImaginary, scale, scale);
             }
 
@@ -798,7 +804,7 @@ namespace AngouriMath
                 // The residual of a cosine or a sine is its argument's, as on the real line, and the argument is a
                 // sum that may itself cancel, so it is that of the larger term; times the modulus. At the modulus
                 // alone, e^(1e-60 i) was 1.
-                var scale = t.Abs().Multiply(fromTheBase.Abs().Add(fromTheModulus.Abs(), context), context);
+                var scale = t.Abs().Multiply(PeriodicResidualScale(fromTheBase.Abs().Add(fromTheModulus.Abs(), context), exact: false, context), context);
                 return Complex.CreateAtScales(t.Multiply(newRho.Cos(context), context), t.Multiply(newRho.Sin(context), context), scale, scale);
             }
 
@@ -988,6 +994,27 @@ namespace AngouriMath
                 var (value, exact) = PeriodicArgument(real, written, context);
                 return exact ? InternalAMExtensions.SinAndCosOfAnExactArgument(value, context) : InternalAMExtensions.SinAndCos(value, context);
             }
+
+            /// <summary>
+            /// The size a residual of the sine or the cosine of <paramref name="t"/> is measured against: <c>|t|</c> up to
+            /// 1, as on the real line, where <c>cos(pi/2)</c> leaves a residual of pi's digits; past it, <c>sqrt|t|</c> for a
+            /// decimal, whose reduction by <c>2 pi</c> keeps the working digits less those <c>t</c> has before its point,
+            /// so that a residual is below half of what is left; and 1 for an exact rational, which is reduced exactly.
+            /// Measured against <c>|t|</c>, a sine or a cosine, which is at most 1, was a residual wherever <c>t</c> was past
+            /// <c>10^50</c>: <c>e^(10^60 i)</c> kept its real part alone, and <c>tanh(10^60 i)</c> had a real part of -2.2.
+            /// https://github.com/asc-community/AngouriMath/issues/2675
+            /// </summary>
+            internal static EDecimal PeriodicResidualScale(EDecimal t, bool exact, EContext context)
+            {
+                var size = t.Abs();
+                if (!size.IsFinite || size.CompareTo(EDecimal.One) <= 0)
+                    return size;
+                return exact ? EDecimal.One : size.SqrtByIntegerRoot(context);
+            }
+
+            /// <inheritdoc cref="PeriodicResidualScale(EDecimal, bool, EContext)"/>
+            private static EDecimal PeriodicResidualScale(Real real, EDecimal written, EContext context)
+                => PeriodicResidualScale(written, real is Rational, context);
             [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
 
             /// <summary>
@@ -1022,10 +1049,11 @@ namespace AngouriMath
                 var (sinh, cosh) = SinhAndCosh(im, context);
                 // Only sin(re) and cos(re) cancel, each a residual of re as it is on the real line, and each part
                 // is one of them times sinh(im) or cosh(im): sin(pi + 1e-60 i) is -1e-60 i, and was 0.
-                var reScale = re.Abs();
+                var (sinOfRe, cosOfRe) = SinAndCosOfAReal(num.RealPart, re, context);
+                var reScale = PeriodicResidualScale(num.RealPart, re, context);
                 return Complex.CreateAtScales(
-                    re.Sin(context).Multiply(cosh, context),
-                    re.Cos(context).Multiply(sinh, context),
+                    sinOfRe.Multiply(cosh, context),
+                    cosOfRe.Multiply(sinh, context),
                     reScale.Multiply(cosh, context), reScale.Multiply(sinh.Abs(), context));
             }
 
@@ -1085,10 +1113,11 @@ namespace AngouriMath
                 var (re, im) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
                 var (sinh, cosh) = SinhAndCosh(im, context);
                 // As for Sin: cos(pi/2 + 1e-60 i) is -1e-60 i, and was 0.
-                var reScale = re.Abs();
+                var (sinOfRe, cosOfRe) = SinAndCosOfAReal(num.RealPart, re, context);
+                var reScale = PeriodicResidualScale(num.RealPart, re, context);
                 return Complex.CreateAtScales(
-                    re.Cos(context).Multiply(cosh, context),
-                    -re.Sin(context).Multiply(sinh, context),
+                    cosOfRe.Multiply(cosh, context),
+                    -sinOfRe.Multiply(sinh, context),
                     reScale.Multiply(cosh, context), reScale.Multiply(sinh.Abs(), context));
             }
 
@@ -1116,20 +1145,23 @@ namespace AngouriMath
 
                 // The real part is sin(2 re) over the rest, a residual of 2 re as on the real line; the imaginary
                 // part cancels nothing. tan(1e-60 (1 + i)) is 1e-60 (1 + i), and was 0.
-                var x2 = num.RealPart.EDecimal.Multiply(2, context);
+                Real twiceRe = num.RealPart * Integer.Create(2);
+                var x2 = twiceRe.EDecimal;
                 var y2 = num.ImaginaryPart.EDecimal.Multiply(2, context);
                 var (sinh, cosh) = SinhAndCosh(y2, context);
-                EDecimal ReScale(EDecimal divisor) => divisor.IsZero ? EDecimal.One : x2.Abs().Divide(divisor.Abs(), context);
+                var (sinOfX2, cosOfX2) = SinAndCosOfAReal(twiceRe, x2, context);
+                var x2Scale = PeriodicResidualScale(twiceRe, x2, context);
+                EDecimal ReScale(EDecimal divisor) => divisor.IsZero ? EDecimal.One : x2Scale.Divide(divisor.Abs(), context);
                 if (num.ImaginaryPart.EDecimal.Abs().LessThanOrEquals(4))
                 {
-                    var D = x2.Cos(context).Add(cosh, context);
-                    return Complex.CreateAtScales(x2.Sin(context).Divide(D, context), sinh.Divide(D, context), ReScale(D), EDecimal.Zero);
+                    var D = cosOfX2.Add(cosh, context);
+                    return Complex.CreateAtScales(sinOfX2.Divide(D, context), sinh.Divide(D, context), ReScale(D), EDecimal.Zero);
                 }
                 else
                 {
-                    var D = x2.Cos(context).Divide(cosh, context).Increment();
+                    var D = cosOfX2.Divide(cosh, context).Increment();
                     return Complex.CreateAtScales(
-                        x2.Sin(context).Divide(cosh, context).Divide(D, context),
+                        sinOfX2.Divide(cosh, context).Divide(D, context),
                         y2.Tanh(context).Divide(D, context),
                         ReScale(cosh.Multiply(D, context)), EDecimal.Zero);
                 }
@@ -1160,7 +1192,7 @@ namespace AngouriMath
                     if (!x.IsFinite || !y.IsFinite)
                         return Integer.One / Tan(num);
                 }
-                var (sin, cos) = ofAReal ?? InternalAMExtensions.SinAndCos(x, context);
+                var (sin, cos) = ofAReal ?? SinAndCosOfAReal(num.RealPart, x, context);
                 // sin x is a residual of x as on the real line, and 0 at a pole: cot of pi to the working digits is NaN.
                 if (y.IsZero)
                     return Real.CreateAtScale(sin, x).IsZero ? Integer.One / Tan(num)
@@ -1177,7 +1209,7 @@ namespace AngouriMath
                 var re = sin.Multiply(cos, context).Multiply(sechSquared, context).Divide(denominator, context);
                 var im = tanh.Negate().Divide(denominator, context);
                 // sin x cos x is a residual of x through whichever of the two is small.
-                var reScale = x.Abs().Multiply(sin.Abs().Add(cos.Abs(), context), context).Multiply(sechSquared, context).Divide(denominator, context);
+                var reScale = PeriodicResidualScale(num.RealPart, x, context).Multiply(sin.Abs().Add(cos.Abs(), context), context).Multiply(sechSquared, context).Divide(denominator, context);
                 return Complex.CreateAtScales(re, im, reScale, EDecimal.Zero);
             }
 
@@ -1202,25 +1234,54 @@ namespace AngouriMath
             //   arccos(w) = arccos(beta) - i sign(y) log(alpha + sqrt(alpha^2 - 1))
             // So alpha and beta together give us arcsin(w) and arccos(w).
 
-            static (EDecimal beta, EDecimal v, EDecimal alpha) ArcSinCosInner(Complex num, EContext context)
+            // Neither part is taken from beta itself, which is a difference of two moduli of the argument's size, nor
+            // v from alpha^2 - 1: past 10^(working digits) every digit of rho - sigma cancelled and arcsin(10^200) was 0,
+            // and arcsin(beta) near beta = 1 keeps half the digits beta has. With alpha - |x| and alpha - 1 written as
+            // sums of like signs, as Hull, Fairgrieve and Tang do,
+            //   arcsin(beta) = arctan(|x| / sqrt(alpha^2 - x^2)) sgn x,  arccos(beta) = arctan2(sqrt(alpha^2 - x^2), x),
+            //   v = sgn(y) ln(1 + (alpha - 1) + sqrt((alpha - 1)(alpha + 1))),
+            // and nothing cancels but the logarithm near 1, for which the caller takes the digits.
+            // https://github.com/asc-community/AngouriMath/issues/2675
+            static (EDecimal Re, EDecimal V) ArcSinCosInner(Complex num, EContext context, bool cosine)
             {
                 var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
-                var xp1 = x.Increment();
-                var xm1 = x.Decrement();
-                var rho = xp1.MultiplyAndAdd(xp1, y.Multiply(y, context), context).SqrtByIntegerRoot(context);
-                var sigma = xm1.MultiplyAndAdd(xm1, y.Multiply(y, context), context).SqrtByIntegerRoot(context);
+                var (ax, ay) = (x.Abs(), y.Abs());
+                var axp1 = ax.Increment();
+                var rho = Hypot(axp1, ay, context);
+                var sigma = Hypot(ax.Decrement(), ay, context);
                 var alpha = rho.Add(sigma, context).Divide(2, context);
-                // beta is (|w + 1| - |w - 1|) / 2, in [-1, 1] by the triangle inequality and exactly 1 for a real w past
-                // 1; the two roots are rounded, and a beta of 1 + ε made arcsin(beta) NaN, as arcsin(6 + pi) was.
-                // https://github.com/asc-community/AngouriMath/issues/2244
-                var beta = rho.Subtract(sigma, context).Divide(2, context);
-                if (beta.GreaterThan(EDecimal.One))
-                    beta = EDecimal.One;
-                else if (beta.LessThan(-EDecimal.One))
-                    beta = -EDecimal.One;
-                return (beta,
-                    alpha.MultiplyAndSubtract(alpha, EDecimal.One, context).SqrtByIntegerRoot(context).Add(alpha, context).NaturalLogarithm(context).Multiply((y.IsNegative || y.IsZero) ? -1 : 1, context),
-                    alpha);
+                var ySquared = ay.Multiply(ay, context);
+                // rho - (|x| + 1) is y^2 / (rho + |x| + 1), and sigma - | |x| - 1 | is y^2 / (sigma + | |x| - 1 |).
+                var rhoPast = ySquared.Divide(rho.Add(axp1, context), context);
+                EDecimal alphaPastX, alphaPastOne;
+                if (ax.CompareTo(EDecimal.One) <= 0)
+                {
+                    var oneLessX = EDecimal.One.Subtract(ax, context);
+                    alphaPastX = rhoPast.Add(sigma, context).Add(oneLessX, context).Divide(2, context);
+                    alphaPastOne = rhoPast.Add(ySquared.Divide(sigma.Add(oneLessX, context), context), context).Divide(2, context);
+                }
+                else
+                {
+                    var xLessOne = ax.Decrement();
+                    alphaPastX = rhoPast.Add(ySquared.Divide(sigma.Add(xLessOne, context), context), context).Divide(2, context);
+                    alphaPastOne = rhoPast.Add(sigma, context).Add(xLessOne, context).Divide(2, context);
+                }
+                var root = alphaPastX.Multiply(alpha.Add(ax, context), context).SqrtByIntegerRoot(context);
+                var halfPi = InternalAMExtensions.ConstantCache.Lookup(context).HalfPi;
+                EDecimal re;
+                if (!cosine)
+                {
+                    var angle = root.IsZero ? halfPi : ax.Divide(root, context).Arctan(context);
+                    re = x.IsNegative ? angle.Negate() : angle;
+                }
+                else
+                {
+                    var angle = ax.IsZero ? halfPi : root.Divide(ax, context).Arctan(context);
+                    re = x.IsNegative ? InternalAMExtensions.ConstantCache.Lookup(context).Pi.Subtract(angle, context) : angle;
+                }
+                var v = alphaPastOne.Add(alphaPastOne.Multiply(alpha.Increment(), context).SqrtByIntegerRoot(context), context)
+                    .Increment().NaturalLogarithm(context);
+                return (re, (y.IsNegative || y.IsZero) ? v.Negate() : v);
             }
 
             /// <summary>
@@ -1283,16 +1344,27 @@ namespace AngouriMath
             /// </summary>
             private static Complex ArcSinOrCos(Complex num, EContext context, bool cosine)
             {
-                // beta is a difference of two moduli of the argument's size, known to the working digits of that size;
-                // past the reach that leaves none of it, and arcsin(10^5000) was 0. The infinity it was answers as before.
-                // https://github.com/asc-community/AngouriMath/issues/2668
-                num = WithinTheSpecialFunctionsReach(num);
                 var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
+                if (x.IsNaN() || y.IsNaN())
+                    return Real.NaN;
+                // An infinite part leaves v infinite, and the real part the limit along the direction it goes off in,
+                // the diagonal where both parts are, as Arctan2 reads two infinities: arcsin(-oo) is -pi/2 - oo i, and
+                // arcsin(+oo i) is +oo i. https://github.com/asc-community/AngouriMath/issues/2675
+                if (!x.IsFinite || !y.IsFinite)
+                {
+                    var consts = InternalAMExtensions.ConstantCache.Lookup(context);
+                    var turn = !y.IsFinite ? (!x.IsFinite ? consts.QuarterPi : EDecimal.Zero) : consts.HalfPi;
+                    var real = cosine ? (x.IsNegative ? consts.Pi.Subtract(consts.HalfPi.Subtract(turn, context), context) : consts.HalfPi.Subtract(turn, context))
+                        : (x.IsNegative ? turn.Negate() : turn);
+                    var infinity = (y.IsNegative || y.IsZero) != cosine ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
+                    return Complex.Create(real, infinity);
+                }
                 var work = Working(context, 10 + 2 * DigitsBelowOne(x, y));
-                var (beta, v, alpha) = ArcSinCosInner(num, work);
-                var (re, im) = cosine ? (beta.Acos(work), v.Negate()) : (beta.Arcsin(work), v);
-                var scale = alpha.ScaleByPowerOfTen(context.Precision.ToInt32Checked() - work.Precision.ToInt32Checked());
-                return Complex.CreateAtScales(re.RoundToPrecision(context), im.RoundToPrecision(context), scale, scale);
+                var (re, v) = ArcSinCosInner(num, work, cosine);
+                var im = cosine ? v.Negate() : v;
+                // Neither part cancels, so neither is a residual: arcsin(10^100) has the imaginary part -230.95, which
+                // against alpha, 10^100, was. https://github.com/asc-community/AngouriMath/issues/2675
+                return Complex.CreateAtScales(re.RoundToPrecision(context), im.RoundToPrecision(context), EDecimal.Zero, EDecimal.Zero);
             }
 
             /// <summary>Calculates the exact value of arcsine of num</summary>
