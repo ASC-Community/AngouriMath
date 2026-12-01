@@ -180,8 +180,10 @@ namespace AngouriMath
                 public static Complex CreatePolar(EDecimal magnitude, EDecimal phase)
                 {
                     var context = MathS.Settings.DecimalPrecisionContext;
-                    // The residual of a cosine or a sine is the magnitude's: cos(pi/2) leaves 1e-100 of it.
-                    var scale = magnitude.Abs();
+                    // The residual of a cosine or a sine is its argument's times the magnitude: cos(pi/2) leaves 1e-100
+                    // of it, and the root of 1 + 10^(-50) i, 1 + 5 10^(-51) i, lost its imaginary part at the magnitude
+                    // alone, so that sqrt(10^50 + i) was real. https://github.com/asc-community/AngouriMath/issues/2675
+                    var scale = magnitude.Abs().Multiply(PeriodicResidualScale(phase, exact: false, context), context);
                     return CreateAtScales(magnitude.Multiply(phase.Cos(context), context), magnitude.Multiply(phase.Sin(context), context), scale, scale);
                 }
 

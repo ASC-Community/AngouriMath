@@ -68,7 +68,10 @@ namespace AngouriMath
                     if (digitsOfTheRest < -(context.Precision.ToInt32Checked() + 2))
                         return Complex.Create(EDecimal.Zero, im.IsNegative ? EDecimal.PI(context).Negate() : EDecimal.PI(context));
                 }
-                var ei = Ei(re, im, context, extraDigits: 0);
+                // An exact imaginary part is reduced exactly: Ei(10^100 i) was NaN for want of the digits of cos(10^100).
+                // https://github.com/asc-community/AngouriMath/issues/2675
+                var (exactIm, imIsExact) = PeriodicArgument(z.ImaginaryPart, im, context);
+                var ei = Ei(re, exactIm, context, extraDigits: 0, imIsExact);
                 // A part is a residual only against what was added to make it, not against 1: Ei(-130) is about
                 // -2.7 * 10^(-59). https://github.com/asc-community/AngouriMath/issues/1944
                 return Complex.CreateAtScales(ei.Re.RoundToPrecision(context), ei.Im.RoundToPrecision(context), ei.ReScale, ei.ImScale);
@@ -109,12 +112,13 @@ namespace AngouriMath
             /// <paramref name="extraDigits"/> more, before any rounding back, and for each part the scale it is a
             /// residual against at <paramref name="context"/>'s precision.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Ei(EDecimal re, EDecimal im, EContext context, int extraDigits)
+            /// <remarks><paramref name="exactIm"/> says that <paramref name="im"/> is exactly the number asked about.</remarks>
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Ei(EDecimal re, EDecimal im, EContext context, int extraDigits, bool exactIm = false)
             {
                 var precision = context.Precision.ToInt32Checked() + extraDigits;
                 var modulus = Math.Sqrt(Math.Pow(re.ToDouble(), 2) + Math.Pow(im.ToDouble(), 2));
                 if (modulus > (precision + 5) * Math.Log(10))
-                    return EiByTheAsymptoticSeries(re, im, Working(context, extraDigits + 10));
+                    return EiByTheAsymptoticSeries(re, im, Working(context, extraDigits + 10), exactIm);
                 // The digits the terms cancel off the positive axis, and ten over.
                 var cancelled = (int)Math.Ceiling((modulus - re.ToDouble()) / Math.Log(10));
                 var work = Working(context, extraDigits + cancelled + 10);
@@ -162,7 +166,7 @@ namespace AngouriMath
             /// <c>e^z/z sum_k k!/z^k + i pi sgn(Im z)</c>, cut at its smallest term, and for each part the sizes of the
             /// products added to make it.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) EiByTheAsymptoticSeries(EDecimal re, EDecimal im, EContext work)
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) EiByTheAsymptoticSeries(EDecimal re, EDecimal im, EContext work, bool exactIm)
             {
                 var epsilon = EDecimal.Create(EInteger.One, EInteger.FromInt32(-work.Precision.ToInt32Checked()));
                 // 1/z = (re - i im)/|z|^2
@@ -184,14 +188,16 @@ namespace AngouriMath
                 }
                 // e^z/z = e^re (cos im + i sin im) (re - i im)/|z|^2
                 var growth = re.Exponential(work);
-                var (cos, sin) = (im.Cos(work), im.Sin(work));
+                var (sin, cos) = exactIm ? InternalAMExtensions.SinAndCosOfAnExactArgument(im, work) : InternalAMExtensions.SinAndCos(im, work);
                 var exponential = (growth.Multiply(cos, work), growth.Multiply(sin, work));
                 var factor = Multiply(exponential, reciprocal, work);
                 var (valueRe, valueIm) = Multiply(factor, sum, work);
-                // Each part of e^z/z is a sum of two products, and cos im and sin im are known to |im| times the
-                // working digits, as on the real line; the value's parts add those parts times the sum's.
+                // Each part of e^z/z is a sum of two products, and cos im and sin im are residuals against
+                // PeriodicResidualScale, as on the real line; the value's parts add those parts times the sum's.
+                // Against |im| itself, Ci(10^50), about -7.9e-51, was 0.
+                // https://github.com/asc-community/AngouriMath/issues/2675
                 var (absRe, absIm) = (re.Abs(), im.Abs());
-                var trigonometric = absIm.Multiply(absRe.Add(absIm, work), work);
+                var trigonometric = PeriodicResidualScale(im, exactIm, work).Multiply(absRe.Add(absIm, work), work);
                 var factorReScale = growth.Multiply(cos.Abs().Multiply(absRe, work).Add(sin.Abs().Multiply(absIm, work), work).Add(trigonometric, work), work).Divide(squaredModulus, work);
                 var factorImScale = growth.Multiply(sin.Abs().Multiply(absRe, work).Add(cos.Abs().Multiply(absIm, work), work).Add(trigonometric, work), work).Divide(squaredModulus, work);
                 var reScale = factorReScale.Multiply(sum.Re.Abs(), work).Add(factorImScale.Multiply(sum.Im.Abs(), work), work);
