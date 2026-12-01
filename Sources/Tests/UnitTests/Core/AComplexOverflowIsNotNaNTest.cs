@@ -16,10 +16,11 @@ using static AngouriMath.Entity.Number;
 namespace AngouriMath.Tests.Core
 {
     /// <summary>
-    /// A complex number's parts are decimals in the precision context, whose exponents end at a thousand. A
+    /// A complex number's parts are decimals in the precision context, whose exponents end at a hundred
+    /// thousand (at a thousand until https://github.com/asc-community/AngouriMath/issues/2668). A
     /// product or a power of finite numbers a part of which passed that end had <c>oo - oo</c> in it and was
-    /// NaN, which says the value does not exist: <c>(3 + 4 * i)^2000</c>, <c>(1 + i)^(10^6)</c> and
-    /// <c>(1e600 + 1e600 * i)^2</c> among them. Each part past the range is the infinity of its sign now, as a
+    /// NaN, which says the value does not exist: <c>(1 + i)^(10^6)</c> and <c>(1e60000 + 1e60000 * i)^2</c>
+    /// among them. Each part past the range is the infinity of its sign now, as a
     /// real past it is <c>+oo</c>, and an exact simplification leaves the expression as written. No issue was
     /// filed.
     /// </summary>
@@ -27,8 +28,8 @@ namespace AngouriMath.Tests.Core
     public sealed class AComplexOverflowIsNotNaNTest
     {
         [Theory]
-        [InlineData("(1e600 + 1e600 * i)^2")]
-        [InlineData("(1e600 + 1e600 * i) * (1e600 + 1e600 * i)")]
+        [InlineData("(1e60000 + 1e60000 * i)^2")]
+        [InlineData("(1e60000 + 1e60000 * i) * (1e60000 + 1e60000 * i)")]
         public void AProductPastTheRangeHasItsParts(string input)
         {
             var value = Within(() => input.ToEntity().Evaled, input);

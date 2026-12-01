@@ -531,7 +531,60 @@ namespace AngouriMath
         /// </remarks>
         internal static (EDecimal Sin, EDecimal Cos) SinAndCos(EDecimal x, EContext context)
         {
+            // A decimal argument is known to the context's digits, so its error is |x| 10^(-precision),
+            // and reduced by 2 pi that is what is left: from 10^(precision - 16) on, fewer than sixteen
+            // digits of the sine are right, and past 10^precision none are. cos(exp(300)), 1.9e130,
+            // was 0.23 where it is -0.98. It has no value to give, and is NaN; an exact argument is
+            // written out to the digits it needs and reduced by SinAndCosOfAnExactArgument.
+            // https://github.com/asc-community/AngouriMath/issues/2668
+            if (x.CompareToTotalMagnitude(tenToTheEight) >= 0
+                && x.Exponent.Add(x.Precision()).CompareTo(context.Precision.Subtract(DigitsAReductionKeeps)) > 0)
+                return (EDecimal.NaN, EDecimal.NaN);
+            return SinAndCosOfAnExactArgument(x, context);
+        }
+
+        /// <summary>The fewest digits a reduction by <c>2 pi</c> is let to leave a sine or a cosine of a decimal.</summary>
+        private const int DigitsAReductionKeeps = 16;
+
+        /// <summary>
+        /// <see cref="SinAndCos"/> of an <paramref name="x"/> that is exactly the number it is written as, at
+        /// whatever magnitude: an exact rational written out to the digits its reduction needs.
+        /// </summary>
+        internal static (EDecimal Sin, EDecimal Cos) SinAndCosOfAnExactArgument(EDecimal x, EContext context)
+        {
+            // Reduced below by a multiple of 2 pi in pi's working digits, whose error the multiple
+            // scales: from 10^8 on that is more than the guard digits, and sin(10^500) had none of
+            // its digits right. So the reduction is done first with pi to as many more digits as
+            // the argument has before its point. https://github.com/asc-community/AngouriMath/issues/2668
+            if (x.CompareToTotalMagnitude(tenToTheEight) >= 0)
+                return SinAndCosOfAnExactArgument(ReducedByTwoPi(x, context.Precision.ToInt32Checked() + x.Exponent.Add(x.Precision()).ToInt32Checked()), context);
             var working = WithGuardDigits(context, 8);
+            if (x.CompareToTotalMagnitude(belowEightGuardDigits) < 0)
+            {
+                // Fixed point carries the eight guard digits as absolute precision, so below
+                // 10^-8 a sine would come back short of the context's digits, and at 10^-200 as
+                // 0. The two series in floating point instead, a handful of terms each.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                var xSquared = x.Multiply(x, working);
+                var smallSin = x;
+                var smallCos = EDecimal.One;
+                var sinPower = x;
+                var cosPower = EDecimal.One;
+                for (var k = 1; k < 100000; k++)
+                {
+                    cosPower = cosPower.Multiply(xSquared, working).Divide(-(2 * k - 1) * (2 * k), working);
+                    sinPower = sinPower.Multiply(xSquared, working).Divide(-(2 * k) * (2 * k + 1), working);
+                    var nextSin = smallSin.Add(sinPower, working);
+                    var nextCos = smallCos.Add(cosPower, working);
+                    // Compared as numbers: a zero's terms are zeros of ever smaller exponents, which
+                    // differ from each other as representations.
+                    if (nextSin.CompareTo(smallSin) == 0 && nextCos.CompareTo(smallCos) == 0)
+                        break;
+                    smallSin = nextSin;
+                    smallCos = nextCos;
+                }
+                return (smallSin.RoundToPrecision(context), smallCos.RoundToPrecision(context));
+            }
             var consts = ConstantCache.Lookup(working);
             var bits = consts.FixedBits;
             var one = consts.FixedOne;
@@ -595,6 +648,28 @@ namespace AngouriMath
                 cos = -cos;
             return (FromFixed(sin, consts, working).RoundToPrecision(context), FromFixed(cos, consts, working).RoundToPrecision(context));
         }
+
+        /// <summary>
+        /// <paramref name="x"/> less the multiple of <c>2 pi</c> nearest it, to about
+        /// <paramref name="digits"/> less the digits <paramref name="x"/> has before its point, which
+        /// is <c>2 pi</c>'s error times the multiple. <c>2 pi</c> is made once for each 256 digits a
+        /// thread asks for: a thousand digits of it take milliseconds, and twenty thousand a second.
+        /// </summary>
+        private static EDecimal ReducedByTwoPi(EDecimal x, int digits)
+        {
+            var bucket = (digits + 32 + 255) / 256 * 256;
+            var held = twoPiByDigits ??= new();
+            if (!held.TryGetValue(bucket, out var entry))
+            {
+                var wide = EContext.ForPrecision(bucket).WithUnlimitedExponents();
+                entry = (wide, EDecimal.PI(wide).Multiply(2, wide));
+                held[bucket] = entry;
+            }
+            // Not RemainderNear, which is NaN for a quotient of five hundred digits.
+            var turns = x.Divide(entry.TwoPi, entry.Context).RoundToExponent(0, ERounding.HalfEven);
+            return x.Subtract(turns.Multiply(entry.TwoPi, entry.Context), entry.Context);
+        }
+        [ThreadStatic] private static Dictionary<int, (EContext Context, EDecimal TwoPi)>? twoPiByDigits;
 
         /// <summary>Analogy of <see cref="Math.Tan(double)"/></summary>
         public static EDecimal Tan(this EDecimal x, EContext context)
@@ -708,6 +783,25 @@ namespace AngouriMath
             var working = WithGuardDigits(context, 5);
             if (x.GreaterThan(EDecimal.One))
                 return ConstantCache.Lookup(working).HalfPi.Subtract(Arctan(EDecimal.One.Divide(x, working), working), working).RoundToPrecision(context);
+            if (x.CompareTo(belowFiveGuardDigits) < 0)
+            {
+                // Below 10^-5 the fixed point's absolute precision, five guard digits, would
+                // leave the arctangent short of the context's digits, and at 10^-200 it was 0;
+                // so the series in floating point, a handful of terms.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                var xSquared = x.Multiply(x, working);
+                var power = x;
+                var smallSum = x;
+                for (var k = 1; k < 100000; k++)
+                {
+                    power = power.Multiply(xSquared, working).Negate();
+                    var next = smallSum.Add(power.Divide(2 * k + 1, working), working);
+                    if (next.CompareTo(smallSum) == 0)
+                        break;
+                    smallSum = next;
+                }
+                return smallSum.RoundToPrecision(context);
+            }
 
             // In fixed point from here. The nearest sixty-fourth is exact in fixed point
             // (FixedBits is at least six), so the table's entry is the arctangent of it.
@@ -978,6 +1072,9 @@ namespace AngouriMath
             return sum << 1;
         }
 
+        [ConstantField] private static readonly EDecimal tenToTheEight = EDecimal.FromString("1E+8");
+        [ConstantField] private static readonly EDecimal belowEightGuardDigits = EDecimal.FromString("1E-8");
+        [ConstantField] private static readonly EDecimal belowFiveGuardDigits = EDecimal.FromString("1E-5");
         [ConstantField] private static readonly EDecimal sqrt2 = EDecimal.FromString("1.4142135623730950488");
         [ConstantField] private static readonly EDecimal halfSqrt2 = EDecimal.FromString("0.70710678118654752440");
 
@@ -1051,7 +1148,7 @@ namespace AngouriMath
         public static EDecimal Exponential(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.Abs().CompareTo(EDecimal.FromInt32(1000)) > 0)
-                return x.Exp(context);
+                return PastTheExponents(x, context) ?? x.Exp(context);
             if (x.IsZero)
                 return EDecimal.One;
             // Twelve guard digits: the ten squarings each double the error, three digits,
@@ -1092,6 +1189,30 @@ namespace AngouriMath
                 .Divide(EDecimal.FromEInteger(EInteger.One.ShiftLeft(-power)), working)
                 .RoundToPrecision(context);
         }
+
+        /// <summary>
+        /// <c>+oo</c> or 0 where <c>e^x</c> is past <paramref name="context"/>'s exponents, decided from
+        /// <c>x</c> against <c>ln 10</c> times the largest and the least exponent, and null where it is
+        /// not. PeterO's exponential works its way to the overflow through a power of <c>e</c> as large
+        /// as the argument: <c>sinh(exp(10000))</c>, whose argument is 8.8e4342, took 38 seconds to be
+        /// <c>+oo</c> once the exponents reached a hundred thousand.
+        /// https://github.com/asc-community/AngouriMath/issues/2668
+        /// </summary>
+        internal static EDecimal? PastTheExponents(EDecimal x, EContext context)
+        {
+            if (!x.IsFinite || !context.HasExponentRange)
+                return null;
+            // Two exponents beyond each end, and the subnormals' digits below the least, so that
+            // nothing within the range is decided here.
+            var over = EDecimal.FromEInteger(context.EMax.Add(2)).Multiply(lnTenAbove);
+            if (x.CompareTo(over) > 0)
+                return EDecimal.PositiveInfinity;
+            var under = EDecimal.FromEInteger(context.EMin.Negate().Add(context.Precision).Add(2)).Multiply(lnTenAbove).Negate();
+            if (x.CompareTo(under) < 0)
+                return EDecimal.Zero;
+            return null;
+        }
+        [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
 
         /// <summary>Analogy of <see cref="Math.Sinh(double)"/></summary>
         public static EDecimal Sinh(this EDecimal x, EContext context)

@@ -34,14 +34,19 @@ namespace AngouriMath.Tests.Common
         [InlineData("sqrt(2) < 3/2", true)]
         [InlineData("exp(-300) > exp(-400)", true)]
         [InlineData("10^(-20) = 2 * 10^(-20)", false)]
+        // A side was flushed to 0 or saturated to +oo, so these stayed written, until the exponents
+        // reached a hundred thousand. https://github.com/asc-community/AngouriMath/issues/2668
+        [InlineData("exp(-1000.5) > exp(-3002.5)", true)]
+        [InlineData("exp(6000) >= exp(6100)", false)]
+        [InlineData("exp(-2000) = exp(-2000.5)", false)]
         public void TheComparisonIsDecided(string comparison, bool expected)
             => Assert.Equal(Boolean.Create(expected), comparison.ToEntity().Evaled);
 
         /// <summary>Where the decimals cannot tell the sides apart, or made a side 0 or infinite, nothing is answered.</summary>
         [Theory]
-        [InlineData("exp(-1000.5) > exp(-3002.5)")]
-        [InlineData("exp(6000) >= exp(6100)")]
-        [InlineData("exp(-2000) = exp(-2000.5)")]
+        [InlineData("exp(-100000.5) > exp(-300002.5)")]
+        [InlineData("exp(600000) >= exp(610000)")]
+        [InlineData("exp(-240000) = exp(-240000.5)")]
         [InlineData("sqrt(2) < sqrt(2) + 10^(-150)")]
         [InlineData("sqrt(5)^1000 = 5^500")]
         public void AnUndecidedComparisonStaysWritten(string comparison)

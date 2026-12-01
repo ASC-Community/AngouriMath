@@ -462,6 +462,140 @@ namespace AngouriMath.Tests.Common
                 && complex.ImaginaryPart.EDecimal.Abs().ToDouble() < 1e-15);
         }
 
+        // An exact expression whose parts are below 10^-100 was evaluated in a context whose least
+        // exponent was -100, so those parts flushed to 0 and the digits built on them were wrong:
+        // sqrt(1/10^200 + 1/10^210) * 10^100 was 0. The fixed-point sine and arctangent had the same
+        // floor at their absolute precision, and the sine's reduction by 2 pi lost a digit for each
+        // the argument has before its point. The true values are mpmath's at sixty digits.
+        // https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("sqrt(1/10^200 + 1/10^210) * 10^100", "1.0000000000499999999987500000000624999999960937500002734375")]
+        [InlineData("sqrt(10^(-300)) * 10^150", "1")]
+        [InlineData("2^(-1000) * sqrt(2) * 2^1000", "1.41421356237309504880168872420969807856967187537694807317667973799")]
+        [InlineData("exp(-1000) * 10^435", "5.07595889754945676529180947957433691930559928289283736183239")]
+        [InlineData("sin(1/10^200) * 10^200", "1")]
+        [InlineData("tan(1/10^200) * 10^200", "1")]
+        [InlineData("arctan(1/10^200) * 10^200", "1")]
+        [InlineData("arcsin(1/10^200) * 10^200", "1")]
+        [InlineData("exp(3000) * exp(-3000)", "1")]
+        // And the reduction of a large argument by 2 pi, in pi's working digits and the argument's.
+        [InlineData("sin(10^60)", "0.830389765219342664664061785421328756641175851463071410787033")]
+        [InlineData("sin(10^500)", "0.311026930907900280476371099336527312857391520496193130880434")]
+        [InlineData("cos(10^5000)", "-0.727450551412833233187102017089898394988591219691054476349643")]
+        [InlineData("sin(2^1000)", "-0.159201703086242438240048630820839033813686898777465015367511")]
+        public void Issue2668_AnExactExpressionBelowTheExponentFloorKeepsItsDigits(string expression, string trueValue)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().EvalNumerical());
+            var expected = EDecimal.FromString(trueValue);
+            Assert.True(value.EDecimal.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-55"))) <= 0,
+                $"{expression} is {value}");
+        }
+
+        // A complex number's parts below the floor flushed too, and the imaginary part was lost:
+        // (1/10^200 + i/10^200) * 10^200 was 1. https://github.com/asc-community/AngouriMath/issues/2668
+        [Fact]
+        public void Issue2668_AComplexNumberBelowTheExponentFloorKeepsBothParts()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("(1/10^200 + i/10^200) * 10^200".ToEntity().EvalNumerical());
+            Assert.Equal(EDecimal.One, value.RealPart.EDecimal.RoundToPrecision(EContext.ForPrecision(50)));
+            Assert.Equal(EDecimal.One, value.ImaginaryPart.EDecimal.RoundToPrecision(EContext.ForPrecision(50)));
+        }
+
+        // The exact roots Solve writes for an equation in 10^20 x evaluated to wrong digits, a residual
+        // of 1.36, because their parts are below 10^-100; mpmath puts the root at
+        // (0.393078192784 + 0.273588473883i) / 10^20. https://github.com/asc-community/AngouriMath/issues/2668
+        [Fact]
+        public void Issue2668_AnExactRootAtTenToTheMinusTwentyEvaluatesToARoot()
+        {
+            var equation = "((-2i) + 3y) + (-2 + 3y) abs(-3y) = 0".ToEntity().Substitute("y", "10^20 x");
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.Solve("x"));
+            Assert.NotEmpty(roots);
+            foreach (var root in roots)
+            {
+                var scaled = Assert.IsAssignableFrom<Entity.Number.Complex>((root * "10^20").EvalNumerical());
+                var residual = Assert.IsAssignableFrom<Entity.Number.Complex>(
+                    "((-2i) + 3y) + (-2 + 3y) abs(-3y)".ToEntity().Substitute("y", scaled).EvalNumerical());
+                Assert.True(residual.Abs().EDecimal.CompareTo(EDecimal.FromString("1E-80")) < 0, $"{root} leaves {residual}");
+            }
+        }
+
+        // Past the exponents an exponential is +oo or 0 from its argument's size alone: worked through, sinh of
+        // exp(10000), 8.8e4342, took 38 seconds to be +oo once the exponents reached a hundred thousand, and
+        // erf(10^5000) did not finish in twenty.
+        // https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("sinh(exp(10000))", "+oo")]
+        [InlineData("sinh(-10^5000)", "-oo")]
+        [InlineData("cosh(exp(10000))", "+oo")]
+        [InlineData("tanh(exp(10000))", "1")]
+        [InlineData("tanh(-10^5000)", "-1")]
+        // And a special function past 10^1000 is the value at the infinity it was there, not worked through its digits.
+        [InlineData("erf(10^5000)", "1")]
+        [InlineData("erfc(-10^5000)", "2")]
+        [InlineData("Ei(-10^5000)", "0")]
+        [InlineData("Shi(exp(10000))", "+oo")]
+        [InlineData("gamma(exp(10000))", "+oo")]
+        public void Issue2668_AFunctionPastTheExponentsTerminates(string expression, string expected)
+        {
+            Entity? value = null;
+            var task = System.Threading.Tasks.Task.Run(() => value = expression.ToEntity().Evaled);
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(30)), $"{expression} did not finish in thirty seconds");
+            Assert.Equal(expected.ToEntity().Evaled, value);
+        }
+
+        // zeta past a double's range counted its terms through doubles, overflowed into a negative precision and
+        // threw; it is left as written, as it is from a million. https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("zeta(-10^900)")]
+        [InlineData("zeta(-exp(3000))")]
+        public void Issue2668_AZetaPastTheSummationIsLeftAsWritten(string expression)
+            => Assert.IsType<Entity.Zetaf>(expression.ToEntity().Evaled);
+
+        // A decimal argument is known to the working digits, and past 10^(precision - 16) its reduction by 2 pi leaves
+        // fewer than sixteen of them: cos(exp(300)) was 0.23 where it is -0.98, and cos(exp(10000)), +oo before
+        // the exponents were widened, was 0.31 where it is 0.92. Such a value has none to give.
+        // https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("cos(sinh(10000))")]
+        [InlineData("cos(exp(10000))")]
+        [InlineData("cos(exp(2000))")]
+        [InlineData("cos(exp(300))")]
+        [InlineData("cos(exp(250))")]
+        [InlineData("sin(exp(300))")]
+        [InlineData("cos(sinh(300))")]
+        [InlineData("cos(sqrt(2)*10^200)")]
+        [InlineData("cos(pi*10^200)")]
+        [InlineData("tan(exp(500))")]
+        [InlineData("cotan(exp(300))")]
+        [InlineData("sin(exp(300) + i)")]
+        [InlineData("e^(i*exp(300))")]
+        [InlineData("(-1)^(exp(300))")]
+        public void Issue2668_APeriodicFunctionOfADecimalPastItsDigitsHasNoValue(string expression)
+            => Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+
+        // An exact argument is reduced exactly, at any size; and a function whose oscillating part is below its digits
+        // keeps the rest. The values are mpmath's. https://github.com/asc-community/AngouriMath/issues/2668
+        [Theory]
+        [InlineData("cos(10^150 + 1/3)", "0.0181629167167074281157879688213")]
+        [InlineData("cos(10^150/3)", "0.80881903093981837173")]
+        [InlineData("sin(exp(190))", "-0.909399059783367503856902439782")]
+        [InlineData("Si(exp(300))", "1.5707963267948966192313216916397514420985846996875529")]
+        public void Issue2668_APeriodicFunctionKeepsTheDigitsItHas(string expression, string trueValue)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().Evaled);
+            Assert.True(value.EDecimal.Subtract(EDecimal.FromString(trueValue)).Abs().CompareTo(EDecimal.FromString("1E-10")) <= 0,
+                $"{expression} is {value}");
+        }
+
+        [Fact]
+        public void Issue2668_TheExponentialIntegralFarUpTheImaginaryAxisIsIPi()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("Ei(i*exp(300))".ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero, $"Ei(i exp(300)) is {value}");
+            Assert.True(value.ImaginaryPart.EDecimal.Subtract(EDecimal.FromString("3.14159265358979323846")).Abs().CompareTo(EDecimal.FromString("1E-10")) <= 0,
+                $"Ei(i exp(300)) is {value}");
+        }
+
         // A rational root of an exact number is that root only where its power is the number exactly: one
         // within 1e-16 of it was taken, so the square root of 9 + 4/10^24 was 3, which made the quadratic
         // x^2 - 3x - 1/10^24 lose both its roots. The differences are worked out in mpmath at eighty digits.

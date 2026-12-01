@@ -6776,8 +6776,14 @@ namespace AngouriMath
             /// <summary>
             /// Settings for <see cref="EDecimal"/> precisions of <a href="https://github.com/peteroupc/Numbers">PeterO.Numbers</a>
             /// </summary>
+            /// <remarks>
+            /// A hundred digits, at any magnitude from 1e-100000 to 1e100000. The exponents ended at -100 and
+            /// 1000, so that an exact part below 1e-100 was 0 as a decimal and every digit built on it was
+            /// wrong: <c>sqrt(1/10^200 + 1/10^210) * 10^100</c> was 0, and <c>exp(3000) * exp(-3000)</c> was
+            /// NaN. https://github.com/asc-community/AngouriMath/issues/2668
+            /// </remarks>
             public static Setting<EContext> DecimalPrecisionContext { get; } =
-                new(new EContext(100, ERounding.HalfUp, -100, 1000, false));
+                new(new EContext(100, ERounding.HalfUp, -100000, 100000, false));
 
             /// <summary>
             /// Whether functions are being read as real-valued or complex-valued. It is a

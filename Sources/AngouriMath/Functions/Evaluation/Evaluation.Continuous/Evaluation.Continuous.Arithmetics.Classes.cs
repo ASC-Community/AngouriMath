@@ -889,6 +889,12 @@ namespace AngouriMath
             /// </summary>
             internal static Complex? QuotientOfFactorials(Complex[] over, Complex[] under)
             {
+                // A factorial past the special functions' reach is worked through its digits with no bound on the
+                // exponent, and did not return; it was +oo there before, and the node was left as written.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                foreach (var x in over.Concat(under))
+                    if (!ReferenceEquals(Number.WithinTheSpecialFunctionsReach(x), x))
+                        return null;
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var unbounded = InternalAMExtensions.WithUnboundedExponents(context);
                 if (over.All(static x => x is Real) && under.All(static x => x is Real))

@@ -44,6 +44,7 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Erf(Complex z)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN())
@@ -73,6 +74,7 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Erfc(Complex z)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN())
@@ -120,6 +122,7 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Erfi(Complex z)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 // On the real line, where it is real, it is summed as a real function, so that its
                 // imaginary part is zero and not a rounding residue; it grows without bound.
                 if (z.ImaginaryPart.EDecimal.IsZero && z.RealPart.EDecimal is var x && !x.IsNaN())

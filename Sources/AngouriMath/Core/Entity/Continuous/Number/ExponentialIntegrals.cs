@@ -48,6 +48,7 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Ei(Complex z)
             {
+                z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN())
@@ -56,6 +57,17 @@ namespace AngouriMath
                     return im.IsZero && re.IsInfinity() ? (re.IsNegative ? Integer.Zero : Real.PositiveInfinity) : Real.NaN;
                 if (re.IsZero && im.IsZero)
                     return Real.NegativeInfinity;
+                // Off the real line at an imaginary part from 10^(precision - 16), the cosine and the sine of which have
+                // no digits to give, Ei is i pi sgn(Im z) beside e^z/z; where that is below the working digits it is the
+                // value, Ei(10^130 i) among them, and otherwise there is none.
+                // https://github.com/asc-community/AngouriMath/issues/2668
+                if (!im.IsZero && im.CompareToTotalMagnitude(tenToTheEight) >= 0
+                    && im.Exponent.Add(im.Precision()).CompareTo(context.Precision.Subtract(16)) > 0)
+                {
+                    var digitsOfTheRest = re.ToDouble() / Math.Log(10) - ((double)im.Exponent.Add(im.Precision()).ToInt64Checked() - 1);
+                    if (digitsOfTheRest < -(context.Precision.ToInt32Checked() + 2))
+                        return Complex.Create(EDecimal.Zero, im.IsNegative ? EDecimal.PI(context).Negate() : EDecimal.PI(context));
+                }
                 var ei = Ei(re, im, context, extraDigits: 0);
                 // A part is a residual only against what was added to make it, not against 1: Ei(-130) is about
                 // -2.7 * 10^(-59). https://github.com/asc-community/AngouriMath/issues/1944

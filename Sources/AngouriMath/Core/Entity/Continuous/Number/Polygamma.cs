@@ -44,6 +44,10 @@ namespace AngouriMath
             /// </remarks>
             public static Complex Polygamma(EInteger order, Complex z)
             {
+                // Off the real line only: on it a large argument is quick and its value, 1/x and its powers, is
+                // within the exponents. https://github.com/asc-community/AngouriMath/issues/2668
+                if (!z.ImaginaryPart.EDecimal.IsZero)
+                    z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
                 if (re.IsNaN() || im.IsNaN() || order.Sign < 0 || !order.CanFitInInt32())
