@@ -154,8 +154,8 @@ being past the digits that make it an integer: `tanh(10^100 * i)` and `Ei(10^100
 **Silent: wrong numbers become right ones.** `ln(1 + t)` is about `t`, and a logarithm took itself for the residual of
 a cancellation against 1 below half the working digits, so `ln(1 + 10^(-60))` was 0. The area functions are logarithms
 of `1 + 1/x` far out, so `arcoth`, `arcsch`, `artanh` and `arsech` past `10^50` lost the part that is `1/x`. A logarithm
-whose argument has a modulus within `10^(-25)` of 1, or is a 0 or a 1 that an expression other than exact arithmetic
-evaluated to, now evaluates its argument again with the digits the logarithm cancels, so `arsinh(-10^60 i)`, whose
+whose argument has a modulus within `10^(-25)` of 1, or is a 0 that a sum other than exact arithmetic evaluated to, now
+evaluates its argument again with the digits the logarithm cancels, so `arsinh(-10^60 i)`, whose
 argument cancels to `-5 * 10^(-61) i`, is no longer `ln(0)`. A logarithm of a 1 that is a residual is still 0. A root of
 a number with a decimal imaginary part other than 0 is no longer searched for among the reals, which took a phase of
 `10^(-60)` for 0, so `(-8 + 10^(-90) i)^(1/3)` is now the principal root `1 + 1.73 i` where it was the real `-2`. And `Ci`
@@ -175,7 +175,6 @@ imaginary part. Measured on master (e3b3a34ed) and on this branch; the true valu
 | `arcosh(10^(-60) * i)` | `1.5707963267…i` | `1E-60 + 1.5707963267…i` |
 | `ln(1 + 10^(-60))` | `0` | `1E-60` |
 | `ln(1 + 10^(-200))` | `0` | `1E-200` |
-| `ln(e^(10^(-60)))` | `0` | `1E-60` |
 | `ln(1 + 10^(-60) * i)` | `1E-60i` | `5E-121 + 1E-60i` |
 | `(1 + 10^(-50) * i)^(1/2)` | `1` | `1 + 5E-51i` |
 | `(1 + 10^(-200) * i)^(1/3)` | `1` | `1 + 3.3333333333…E-201i` |
@@ -183,8 +182,8 @@ imaginary part. Measured on master (e3b3a34ed) and on this branch; the true valu
 | `Ci(10^60 + i)` | `1.2813583660…E-60` | `1.2813583660…E-60 - 6.5480206585…E-61i` |
 
 The sweep in the pull request lists the rest. A distance from 1 below the working digits is looked for at twice and four
-times them, and no further: `ln(1 + 10^(-200) * i)` has its real part, `5E-401`, but `ln(e^(10^(-300)))` and
-`ln(sqrt(1 + 10^(-300)))` are still 0. An exact argument's distance is known, and `ln(1 + 10^(-300))` is `1E-300`.
+times them, and no further: `ln(1 + 10^(-200) * i)` has its real part, `5E-401`, but `ln(sqrt(1 + 10^(-300)))` is still 0,
+and so is `ln(e^(10^(-60)))`, whose argument the downcasting rounds onto 1. An exact argument's distance is known, and `ln(1 + 10^(-300))` is `1E-300`.
 
 The new `arcsin` and `arccos` also move the last digits of moderate arguments where one part is far larger than the
 other: of 914 sampled evaluations of the functions above, 22 changed, all of them `arcsin`, `arccos` or `arcsec`, and each

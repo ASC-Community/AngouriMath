@@ -655,9 +655,8 @@ namespace AngouriMath
             /// digits, and is 0 still. https://github.com/asc-community/AngouriMath/issues/2677
             /// </para>
             /// <para>
-            /// Where the distance from 1 is below the working digits it is not known, nor where an
-            /// expression that is not exact arithmetic evaluated to exactly 1 -- the downcasting rounds
-            /// <c>e^(10^(-60))</c> onto 1 -- or to 0, which may be what a cancellation left of a number
+            /// Where the distance from 1 is below the working digits it is not known, nor where a sum that is
+            /// not exact arithmetic evaluated to 0, which may be what its cancellation left of a number
             /// below the working digits: arsinh(-10^60 i) is the logarithm of
             /// <c>-10^60 i + sqrt(1 - 10^120)</c>, which is <c>-5 * 10^(-61) i</c>, and was ln(0), -oo.
             /// There the digits are doubled, and twenty more, twice at most -- what a sum leaves at the digits it is
@@ -677,7 +676,9 @@ namespace AngouriMath
                 if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
                     return null;
                 var precision = context.Precision.ToInt32Unchecked();
-                var unknown = IsZeroOrOne(antilogarithm) && !IsExactArithmetic(Antilogarithm);
+                // Not a 1 that an expression evaluated to, although the downcasting rounds e^(10^(-60)) onto 1:
+                // evaluating each such 1 again cost limitcheck 15% of its time.
+                var unknown = Antilogarithm is Sumf or Minusf && IsExactlyZero(antilogarithm) && !IsExactArithmetic(Antilogarithm);
                 var distance = DistanceFromOne(@base, antilogarithm, context);
                 if (distance is null && !unknown)
                     return null;
@@ -695,7 +696,7 @@ namespace AngouriMath
                     wideBase = AtTheContext(wideBase, wide);
                     wideAntilogarithm = AtTheContext(wideAntilogarithm, wide);
                     var wideDistance = DistanceFromOne(wideBase, wideAntilogarithm, wide);
-                    var stillUnknown = unknown && IsZeroOrOne(wideAntilogarithm);
+                    var stillUnknown = unknown && IsExactlyZero(wideAntilogarithm);
                     var needed = stillUnknown || wideDistance is not null ? DigitsFor(stillUnknown ? null : wideDistance, digits, precision) : digits;
                     if (needed > digits)
                     {
@@ -710,9 +711,8 @@ namespace AngouriMath
                 }
             }
 
-            private static bool IsZeroOrOne(Complex number)
-                => number.ImaginaryPart.EDecimal.IsZero
-                   && (number.RealPart.EDecimal.IsZero || number.RealPart.EDecimal.CompareTo(PeterO.Numbers.EDecimal.One) == 0);
+            private static bool IsExactlyZero(Complex number)
+                => number.ImaginaryPart.EDecimal.IsZero && number.RealPart.EDecimal.IsZero;
 
             /// <summary>
             /// Whether <paramref name="expression"/> is exact numbers in sums, differences, products, quotients and
