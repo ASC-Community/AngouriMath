@@ -29,7 +29,9 @@ namespace AngouriMath.Tests.Common
         [InlineData("sinh(10^(-60) * i) / i", "1E-60", "0")]
         [InlineData("cos(10^(-60) * (1 + i))", "1", "-1E-120")]
         [InlineData("tan(10^(-60) * (1 + i))", "1E-60", "1E-60")]
-        [InlineData("ln(1 + 10^(-60) * i)", "0", "1E-60")]
+        // ln |1 + 10^(-60) i| is 5 * 10^(-121), which was 0 until the logarithm near 1 took the digits it cancels.
+        // https://github.com/asc-community/AngouriMath/issues/2677
+        [InlineData("ln(1 + 10^(-60) * i)", "5E-121", "1E-60")]
         [InlineData("sin(i * 10^(-150))", "0", "1E-150")]
         [InlineData("exp(10^(-60) * i)", "1", "1E-60")]
         [InlineData("exp(pi * i)", "-1", "0")]

@@ -668,5 +668,43 @@ namespace AngouriMath.Tests.Common
             Assert.True(value.EDecimal.Subtract(expected).Abs().CompareTo(expected.Multiply(EDecimal.FromString("1E-25"))) <= 0,
                 $"{difference} is {value}");
         }
+
+        // A logarithm near 1 is taken with the digits it cancels, so a part far below the rest of the value, or below
+        // the working digits, is kept: ln(1 + 10^(-60)) was 0, and with it every area function past 10^50, a square
+        // root's imaginary part below 10^(-50) of its real part, and Ci's imaginary part, which its branch terms took for
+        // a residual. A logarithm of 1 that is a residual is 0 still. Each part is held to a relative 1e-10 of mpmath's
+        // at 1200 digits, and a part that is 0 to 0. https://github.com/asc-community/AngouriMath/issues/2677
+        // These answer the downcasting's residuals, and go with it in v3:
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        [Theory]
+        [InlineData("arcoth(10^60)", "1.0e-60", "0")]
+        [InlineData("arcsch(10^60)", "1.0e-60", "0")]
+        [InlineData("arsech(10^50 * i)", "1.0e-50", "-1.57079632679489661923132169164")]
+        [InlineData("(1 + 10^(-50) * i)^(1/2)", "1.0", "5.0e-51")]
+        [InlineData("Ci(10^60 + i)", "1.2813583660587445178598677057e-60", "-6.54802065859688050757503200314e-61")]
+        [InlineData("Ci(10^60 - i)", "1.2813583660587445178598677057e-60", "6.54802065859688050757503200314e-61")]
+        [InlineData("ln(1 + 10^(-60))", "1.0e-60", "0")]
+        [InlineData("ln(1 + 10^(-60) * i)", "5.0e-121", "1.0e-60")]
+        [InlineData("ln(e^(10^(-60)))", "1.0e-60", "0")]
+        [InlineData("log(10, 1 + 10^(-60))", "4.34294481903251827651128918917e-61", "0")]
+        [InlineData("arsinh(10^(-60))", "1.0e-60", "0")]
+        [InlineData("artanh(10^200)", "1.0e-200", "1.57079632679489661923132169164")]
+        [InlineData("arsinh(-10^60 * i)", "-138.848252760202686350496719403", "-1.57079632679489661923132169164")]
+        [InlineData("arsech(10^200 * i)", "1.0e-200", "-1.57079632679489661923132169164")]
+        [InlineData("arcsch(10^200)", "1.0e-200", "0")]
+        [InlineData("(1 + 10^(-200) * i)^(1/3)", "1.0", "3.33333333333333333333333333333e-201")]
+        [InlineData("arcoth(10^20 * i)", "0", "-1.0e-20")]
+        [InlineData("ln(sqrt(2)^2/2)", "0", "0")]
+        [InlineData("ln(sin(3)^2 + cos(3)^2)", "0", "0")]
+        public void Issue2677_APartFarBelowTheRestOfTheValueIsKept(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-10"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
+        }
     }
 }

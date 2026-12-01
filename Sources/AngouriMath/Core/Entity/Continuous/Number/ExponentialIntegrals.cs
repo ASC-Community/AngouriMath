@@ -118,7 +118,11 @@ namespace AngouriMath
                 var precision = context.Precision.ToInt32Checked() + extraDigits;
                 var modulus = Math.Sqrt(Math.Pow(re.ToDouble(), 2) + Math.Pow(im.ToDouble(), 2));
                 if (modulus > (precision + 5) * Math.Log(10))
-                    return EiByTheAsymptoticSeries(re, im, Working(context, extraDigits + 10), exactIm);
+                {
+                    var asymptoticWork = Working(context, extraDigits + 10);
+                    return EiByTheAsymptoticSeries(re, im, asymptoticWork, exactIm,
+                        asymptoticWork.Precision.ToInt32Checked() - context.Precision.ToInt32Checked());
+                }
                 // The digits the terms cancel off the positive axis, and ten over.
                 var cancelled = (int)Math.Ceiling((modulus - re.ToDouble()) / Math.Log(10));
                 var work = Working(context, extraDigits + cancelled + 10);
@@ -166,7 +170,7 @@ namespace AngouriMath
             /// <c>e^z/z sum_k k!/z^k + i pi sgn(Im z)</c>, cut at its smallest term, and for each part the sizes of the
             /// products added to make it.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) EiByTheAsymptoticSeries(EDecimal re, EDecimal im, EContext work, bool exactIm)
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) EiByTheAsymptoticSeries(EDecimal re, EDecimal im, EContext work, bool exactIm, int guard)
             {
                 var epsilon = EDecimal.Create(EInteger.One, EInteger.FromInt32(-work.Precision.ToInt32Checked()));
                 // 1/z = (re - i im)/|z|^2
@@ -206,7 +210,12 @@ namespace AngouriMath
                 {
                     var pi = EDecimal.PI(work);
                     valueIm = valueIm.Add(im.IsNegative ? pi.Negate() : pi, work);
-                    imScale = imScale.Add(pi, work);
+                    // A constant cancels nothing: it is a residual only against its last digits, those past the
+                    // context's. Against pi itself, Ci(10^60 + i), whose pi from Ei(z) and Ei(-z) and pi/2 from each
+                    // branch term cancel to about -6.5 * 10^(-61) i, had no imaginary part.
+                    // https://github.com/asc-community/AngouriMath/issues/2677; the residuals go with the downcasting in v3,
+                    // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                    imScale = imScale.Add(pi.ScaleByPowerOfTen(-guard), work);
                 }
                 return (valueRe, valueIm, reScale, imScale);
             }
