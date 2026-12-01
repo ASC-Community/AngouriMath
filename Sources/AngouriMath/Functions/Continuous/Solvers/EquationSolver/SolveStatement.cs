@@ -50,6 +50,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (roots is not FiniteSet finite)
                 return roots;
+            // No root at all is a claim too, and a polynomial of degree one or more has one. A coefficient
+            // that downcasting took for zero takes the degree with it, or the formula's branch: with
+            // (1 + sqrt(2))^n = P + Q sqrt(2), (P - Q sqrt(2)) x - 1 at n = 200 and x^3 + (P - Q sqrt(2)) x - 1
+            // at n = 60 were answered { }.
+            // https://github.com/asc-community/AngouriMath/issues/2448
+            if (finite.Count == 0)
+                return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
             List<Entity>? survivors = null;
             var index = 0;
             foreach (var root in finite)
@@ -100,6 +107,45 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && monomials.Where(monomial => monomial.Key.Sign > 0)
                     .Any(monomial => monomial.Value.Evaled is Number.Complex { IsZero: false })
                 && monomials.Values.All(coefficient => coefficient.Evaled is Number.Complex { IsFinite: true });
+
+        /// <summary>
+        /// Whether <paramref name="equation"/> is, as written, a polynomial in <paramref name="x"/> with
+        /// numbers for coefficients, of which one at a power of one or more is not zero, by its value or,
+        /// where downcasting reads it as zero, by an interval: a polynomial with a root over the complex
+        /// numbers, which an answer of none denies.
+        /// </summary>
+        /// <remarks>
+        /// As written, since simplifying it folds the coefficient the same way: <c>(P - Q sqrt(2)) x - 1</c>
+        /// with <c>(1 + sqrt(2))^200 = P + Q sqrt(2)</c> simplifies to <c>-1</c>. And made of sums,
+        /// products and whole positive powers of <paramref name="x"/> alone, with no condition, so that no
+        /// root of the polynomial is one the equation excludes: <c>x^0 x = 0</c> reads as <c>x</c>, and
+        /// has no root, since <c>0^0</c> has no value.
+        /// https://github.com/asc-community/AngouriMath/issues/2448
+        /// </remarks>
+        private static bool HasADegreeTakenForZero(Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value != Core.Domain.Real
+                && IsPolynomialArithmetic(equation, x)
+                && TreeAnalyzer.TryGetPolynomial(equation, x, out var monomials)
+                && monomials.Keys.All(power => power.Sign >= 0)
+                && monomials.Values.All(coefficient => coefficient.Evaled is Number.Complex { IsFinite: true })
+                && monomials.Any(monomial => monomial.Key.Sign > 0 && !monomial.Value.Vars.Any()
+                    && (monomial.Value.Evaled is Number.Complex { IsZero: false } || IsShownNotZeroAsTheDigitsRise(monomial.Value)));
+
+        /// <summary>
+        /// Whether <paramref name="expression"/> is sums, differences and products of <paramref name="x"/>
+        /// raised to whole positive powers and of expressions free of it, which have no symbol in them.
+        /// </summary>
+        private static bool IsPolynomialArithmetic(Entity expression, Variable x)
+            => expression switch
+            {
+                _ when !expression.ContainsNode(x) => !expression.Vars.Any(),
+                Variable => true,
+                Sumf(var a, var b) => IsPolynomialArithmetic(a, x) && IsPolynomialArithmetic(b, x),
+                Minusf(var a, var b) => IsPolynomialArithmetic(a, x) && IsPolynomialArithmetic(b, x),
+                Mulf(var a, var b) => IsPolynomialArithmetic(a, x) && IsPolynomialArithmetic(b, x),
+                Powf(var @base, Integer { EInteger: var power }) when power.Sign > 0 => IsPolynomialArithmetic(@base, x),
+                _ => false,
+            };
 
         /// <summary>
         /// Answers the condition itself where a root denies the independence the calculus
@@ -235,9 +281,92 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             if (!IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
                 return RootVerdict.Spurious;
-            return !substituted.Vars.Any() && IsAboveTheIntervalFloor(equation, x, root) && IsShownNotZero(substituted)
+            if (substituted.Vars.Any())
+                return RootVerdict.Kept;
+            // A fresh tree, since the residual is evaluated below without downcasting, and a tree that
+            // was evaluated with it keeps what it was evaluated to wherever the settings come back.
+            var afresh = equation.Substitute(x, root);
+            var size = SizeOf(afresh);
+            if (size.HasADecimal && !HasOnlyTheEquationsDecimals(root, equation))
+                return RootVerdict.Kept;
+            return IsAboveTheIntervalFloor(afresh, size.MostDigits) && IsShownNotZero(substituted)
+                || IsShownNotZeroAsTheDigitsRise(substituted, size.WrittenDigits)
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expression"/> has a number in it that is not exact; the most digits
+        /// of a number in it, by <see cref="DigitCount"/>; and the size of the numbers it is written with,
+        /// a number raised to a whole power past <see cref="FewWrittenDigits"/> counted as that power
+        /// times the digits of the largest number in its base.
+        /// </summary>
+        private static (bool HasADecimal, int MostDigits, int WrittenDigits) SizeOf(Entity expression)
+        {
+            var hasADecimal = false;
+            var mostDigits = 0;
+            var written = 0;
+            foreach (var node in expression.Nodes)
+                switch (node)
+                {
+                    case Complex number:
+                        hasADecimal |= !number.IsExact;
+                        mostDigits = System.Math.Max(mostDigits, System.Math.Max(DigitCount(number.RealPart), DigitCount(number.ImaginaryPart)));
+                        break;
+                    case Powf(var @base, Integer power) when power.EInteger.Abs().CompareTo(FewWrittenDigits) > 0 && !@base.Vars.Any():
+                        var inBase = 1;
+                        foreach (var inner in @base.Nodes)
+                            if (inner is Complex number)
+                                inBase = System.Math.Max(inBase, System.Math.Max(DigitCount(number.RealPart), DigitCount(number.ImaginaryPart)));
+                        var raised = power.EInteger.Abs().Multiply(inBase);
+                        written = raised.CanFitInInt32() ? System.Math.Max(written, raised.ToInt32Unchecked()) : int.MaxValue;
+                        break;
+                }
+            return (hasADecimal, mostDigits, System.Math.Max(written, mostDigits));
+        }
+
+        /// <summary>
+        /// Whether every number in <paramref name="root"/> that is not exact is, up to its sign, one
+        /// that <paramref name="equation"/> was written with. Such a root is the equation's own numbers
+        /// in exact arithmetic, and it is a root only where its residual is exactly zero, as one with
+        /// only exact numbers in it is.
+        /// </summary>
+        /// <remarks>
+        /// A decimal the caller wrote is the number it says, and the residual is enclosed with it as
+        /// that number. An integer of more digits than half the working precision is read as such a
+        /// decimal, since evaluation cannot round it onto an integer
+        /// (https://github.com/asc-community/AngouriMath/issues/2615), so an equation with
+        /// <c>(1 + sqrt(2))^160 = P + Q sqrt(2)</c> in it has <c>P</c> and <c>Q</c> as decimals, and
+        /// its roots, <c>(-(P - Q sqrt(2)) +- 2 sqrt(3)) / 2</c> where <c>b^2 + 12</c> was read as
+        /// <c>12</c>, were never enclosed. A decimal a solver worked out is not the caller's, and
+        /// a root with one in it is only as accurate as what found it.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2448">#2448</a>
+        /// </remarks>
+        private static bool HasOnlyTheEquationsDecimals(Entity root, Entity equation)
+        {
+            List<EDecimal>? written = null;
+            foreach (var node in root.Nodes)
+                if (node is Number { IsExact: false } number)
+                {
+                    written ??= TheDecimalsIn(equation);
+                    if (number is not Complex complex || !IsWritten(complex.RealPart, written) || !IsWritten(complex.ImaginaryPart, written))
+                        return false;
+                }
+            return true;
+
+            static bool IsWritten(Real part, List<EDecimal> written)
+                => part is Rational || written.Any(value => value.CompareTo(part.EDecimal.Abs()) == 0);
+
+            static List<EDecimal> TheDecimalsIn(Entity equation)
+            {
+                var decimals = new List<EDecimal>();
+                foreach (var node in equation.Nodes)
+                    if (node is Complex complex)
+                        foreach (var part in new[] { complex.RealPart, complex.ImaginaryPart })
+                            if (part is not Rational && part.EDecimal.IsFinite)
+                                decimals.Add(part.EDecimal.Abs());
+                return decimals;
+            }
         }
 
         /// <summary>What <see cref="WithoutSpuriousRoots"/> does with a root.</summary>
@@ -334,9 +463,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Whether <paramref name="root"/> and <paramref name="equation"/> have only exact numbers in
-        /// them, and the residual, evaluated without downcasting, is further from zero than rounding
-        /// leaves of a true root's: only such a residual is enclosed by <see cref="IsShownNotZero"/>.
+        /// Whether <paramref name="substituted"/>, a residual in a tree of its own whose largest number has
+        /// <paramref name="mostDigits"/> digits, evaluated without downcasting, is further from zero than
+        /// rounding leaves of a true root's: only such a residual is enclosed by <see cref="IsShownNotZero"/>.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -354,22 +483,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>P</c> near <c>1.9e53</c>, which takes 108 digits to tell from zero.
         /// </para>
         /// </remarks>
-        private static bool IsAboveTheIntervalFloor(Entity equation, Variable x, Entity root)
+        private static bool IsAboveTheIntervalFloor(Entity substituted, int mostDigits)
         {
-            var substituted = equation.Substitute(x, root);
-            var mostDigits = 0;
-            foreach (var node in substituted.Nodes)
-                switch (node)
-                {
-                    case Number { IsExact: false }:
-                        return false;
-                    case Rational rational:
-                        mostDigits = System.Math.Max(mostDigits, DigitCount(rational));
-                        break;
-                    case Complex { RealPart: Rational re, ImaginaryPart: Rational im }:
-                        mostDigits = System.Math.Max(mostDigits, System.Math.Max(DigitCount(re), DigitCount(im)));
-                        break;
-                }
             var digits = IntervalDigits();
             Entity value;
             using (MathS.Settings.DowncastingEnabled.Set(false))
@@ -383,14 +498,100 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return false;
             var floor = EDecimal.Create(EInteger.One, EInteger.FromInt32(TrueRootFloorDigits - digits));
             return residual.RealPart.EDecimal.Abs().GreaterThan(floor) || residual.ImaginaryPart.EDecimal.Abs().GreaterThan(floor);
+        }
 
-            static int DigitCount(Rational rational)
-            {
-                var count = EInteger.Max(rational.ERational.Numerator.Abs().GetDigitCountAsEInteger(),
+        /// <summary>
+        /// The decimal digits <paramref name="part"/> is written with: those of the numerator or the
+        /// denominator of a rational, and of a decimal the digits of its mantissa or the places from
+        /// its point to its first digit, whichever are more.
+        /// </summary>
+        private static int DigitCount(Real part)
+        {
+            EInteger count;
+            if (part is Rational rational)
+                count = EInteger.Max(rational.ERational.Numerator.Abs().GetDigitCountAsEInteger(),
                     rational.ERational.Denominator.GetDigitCountAsEInteger());
-                return count.CanFitInInt32() ? count.ToInt32Unchecked() : int.MaxValue;
+            else if (part.EDecimal.IsFinite && !part.EDecimal.IsZero)
+            {
+                var value = part.EDecimal;
+                var mantissa = value.UnsignedMantissa.GetDigitCountAsEInteger();
+                count = EInteger.Max(mantissa, value.Exponent.Add(mantissa).Abs());
+            }
+            else
+                return 0;
+            return count.CanFitInInt32() ? count.ToInt32Unchecked() : int.MaxValue;
+        }
+
+        /// <summary>
+        /// Whether an interval enclosing <paramref name="residual"/>, a number with no symbol in it,
+        /// leaves out zero at some number of digits up to <see cref="DigitsPerWrittenDigit"/> times the
+        /// size of what it is written with, beyond those <see cref="IntervalDigits"/> start from.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// What rounding leaves of a root's residual is no smaller in absolute terms than the
+        /// digits the evaluation drops, and those are the size of the terms beyond the working
+        /// precision; what a root the solve got wrong leaves can be smaller than either, since it is
+        /// the size of whatever the downcasting took for zero. <see cref="IsShownNotZero"/> gives the
+        /// terms their digits once, which is not enough where the residual is smaller than the
+        /// rounding of the terms: with <c>(1 + sqrt(2))^160 = P + Q sqrt(2)</c> and
+        /// <c>b = P - Q sqrt(2)</c>, near <c>1.1e-61</c>, the roots of <c>x^2 + b x - 3</c> were
+        /// answered with <c>b^2 + 12</c> read as <c>12</c>, and leave <c>b^2 / 4</c>, about
+        /// <c>8.1e-124</c>, against terms near <c>1.9e123</c>: 246 digits tell it from zero, and the
+        /// enclosure stopped at 224.
+        /// </para>
+        /// <para>
+        /// So the digits are doubled until the enclosure leaves zero out, as far as a bound set by the
+        /// size of the numbers in the tree, written or raised to an integer power: a residual built
+        /// from numbers of <c>s</c> digits in a polynomial of low degree is a nonzero algebraic
+        /// number whose size, and whose terms', are within a few times <c>s</c> digits of one. A
+        /// true root's enclosure holds zero at every step, so the bound is what such a root costs,
+        /// and it is met only where the numbers are large: with every number in the tree of
+        /// <see cref="FewWrittenDigits"/> or fewer, nothing is evaluated here.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2448">#2448</a>,
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225">#1019</a>
+        /// </para>
+        /// </remarks>
+        internal static bool IsShownNotZeroAsTheDigitsRise(Entity residual)
+            => IsShownNotZeroAsTheDigitsRise(residual, SizeOf(residual).WrittenDigits);
+
+        /// <summary>
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the size of the
+        /// numbers <paramref name="residual"/> is written with, as <see cref="SizeOf"/> works it out.
+        /// </summary>
+        private static bool IsShownNotZeroAsTheDigitsRise(Entity residual, int size)
+        {
+            if (size <= FewWrittenDigits)
+                return false;
+            var start = IntervalDigits();
+            var most = start + (int)System.Math.Min((long)size * DigitsPerWrittenDigit, MostRisenDigits);
+            for (var digits = start + size; ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(residual, digits) is { } enclosure
+                    && (enclosure.Re.Mignitude.Sign > 0 || enclosure.Im.Mignitude.Sign > 0))
+                    return true;
+                if (digits >= most)
+                    return false;
             }
         }
+
+        /// <summary>
+        /// The size of the numbers in a residual, in digits, up to which <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>
+        /// leaves it to <see cref="IsShownNotZero"/>: what rounding leaves of terms near one.
+        /// </summary>
+        private const int FewWrittenDigits = 10;
+
+        /// <summary>
+        /// How many digits <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> encloses to for each digit of the numbers
+        /// a residual is written with: a quadratic's residual has terms of twice their digits, and what it
+        /// leaves can be as small as the reciprocal of those, so four, with as many again to spare.
+        /// </summary>
+        private const int DigitsPerWrittenDigit = 8;
+
+        /// <summary>
+        /// The most digits <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> adds, which bounds what one root costs.
+        /// </summary>
+        private const int MostRisenDigits = 4000;
 
         /// <summary>
         /// How many of <see cref="IntervalDigits"/> rounding takes from a true root's residual,
@@ -942,7 +1143,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// callers read it as not solved. https://github.com/asc-community/AngouriMath/issues/1540
         /// </summary>
         internal static Set? Solved(Entity statement, Variable x)
-            => Solve(statement, x)?.InnerSimplified as Set;
+        {
+            if (Solve(statement, x) is not { } solved)
+                return null;
+            // A statement left unsolved is kept as it was written where its numbers are large or decimals:
+            // simplifying it evaluates them, and where they cancel past the working digits it rounds the
+            // statement into another. (P - Q sqrt(2)) x - 1 = 0, with (1 + sqrt(2))^300 = P + Q sqrt(2),
+            // was declined and then simplified into { x : -758453587749999 x - 1 = 0 }, which names another
+            // number, and at the 200th power into { }, which says there is none.
+            // https://github.com/asc-community/AngouriMath/issues/2448
+            if (solved is ConditionalSet { Predicate: var predicate } && predicate == statement
+                && SizeOf(statement) is var size && (size.HasADecimal || size.WrittenDigits > FewWrittenDigits))
+                return solved;
+            return solved.InnerSimplified as Set;
+        }
 
         /// <summary>
         /// An <c>abs(u)</c> in <paramref name="statement"/> with <paramref name="x"/> in it and no

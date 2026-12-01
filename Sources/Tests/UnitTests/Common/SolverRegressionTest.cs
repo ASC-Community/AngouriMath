@@ -380,6 +380,101 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // The same coefficient past the hundred digits evaluation works to, and others like it: (1 - sqrt(2))^n
+        // written as it is, U - V sqrt(6) = (sqrt(3) - sqrt(2))^(2m), and (L - F sqrt(5)) / 2 = phi'^n with L and F
+        // the Lucas and Fibonacci numbers. Downcasting read the coefficient as 0, or past the digits as some
+        // other number, and the answers were exact numbers that are no roots: { 0 } for x + c, { } for
+        // c x - 1 and for x^3 + c x - 1, and at n = 160 the roots of x^2 + c x - 3 written with b^2 + 12 read
+        // as 12, which leave about 8.1e-124. An integer of more digits than half the working precision is
+        // parsed as a decimal (https://github.com/asc-community/AngouriMath/issues/2615), so the coefficient
+        // is asked both as parsed and built from Integers. Each answer is either the roots, every one of
+        // them, each enclosed within 1e-1000 of zero at 2000 digits, or the equation left unsolved with its
+        // own numbers in it: simplifying a declined statement with these numbers rounded it into another,
+        // { x : -758453587749999 x - 1 = 0 }, or into { }. The declines come of downcasting, which v3 removes:
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // https://github.com/asc-community/AngouriMath/issues/2448
+        [Theory]
+        [InlineData("x^2 + c * x - 3", "pell", 130)]
+        [InlineData("x^2 + c * x - 3", "pell", 160)]
+        [InlineData("x^2 + c * x - 3", "pell", 270)]
+        [InlineData("x^2 + c * x - 3", "pell", 300)]
+        [InlineData("x^2 + c * x - 3", "pell-integers", 160)]
+        [InlineData("x^2 + c * x - 3", "raw", 160)]
+        [InlineData("x^2 + c * x - 3", "s6", 100)]
+        [InlineData("x^2 + c * x - 3", "phi", 300)]
+        [InlineData("c * x - 1", "pell", 160)]
+        [InlineData("c * x - 1", "pell", 200)]
+        [InlineData("c * x - 1", "pell", 300)]
+        [InlineData("c * x - 1", "raw", 160)]
+        [InlineData("c * x - 1", "s6", 120)]
+        [InlineData("c * x - 1", "phi", 300)]
+        [InlineData("x + c", "pell", 200)]
+        [InlineData("x + c", "s6", 120)]
+        [InlineData("x^2 - c", "phi", 300)]
+        [InlineData("c * x^2 + x - 1", "pell", 200)]
+        [InlineData("x^3 + c * x - 1", "pell", 60)]
+        [InlineData("x^3 + c * x - 1", "s6", 40)]
+        [InlineData("x^3 + c * x - 1", "phi", 100)]
+        [InlineData("x^3 + c * x - 1", "raw", 60)]
+        [InlineData("x^3 - c", "pell", 200)]
+        [InlineData("x^3 + c * x^2 - 2 * x - 1", "pell", 160)]
+        [InlineData("x^3 + c * x^2 - 2 * x - 1", "raw", 300)]
+        public void Issue2448_ARootOfANearlyCancellingCoefficientIsARootOrTheEquationIsLeftUnsolved(string template, string family, int n)
+        {
+            var c = NearlyCancelling(family, n);
+            var equation = template.ToEntity().Substitute("c", c);
+            var degree = template.Contains("x^3") ? 3 : template.Contains("x^2") ? 2 : 1;
+            foreach (var solutions in new[] { MathS.SolveEquation(equation, "x"), equation.Equalizes(0).Solve("x") })
+            {
+                if (solutions is Entity.Set.ConditionalSet { Predicate: Entity.Equalsf(var left, var right) })
+                {
+                    // Left unsolved: the statement is this equation, with no number in it the equation was not written with.
+                    var written = equation.Nodes.OfType<Entity.Number.Complex>().Select(number => number.Abs()).ToHashSet();
+                    foreach (var number in (left - right).Nodes.OfType<Entity.Number.Complex>())
+                        Assert.True(number.IsZero || written.Contains(number.Abs()), $"{solutions} has {number} in it, which {equation} has not");
+                    foreach (var large in written.Where(number => number.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E12")) > 0))
+                        Assert.True((left - right).Nodes.OfType<Entity.Number.Complex>().Any(number => number.Abs() == large), $"{solutions} has lost {large}");
+                    continue;
+                }
+                var roots = Assert.IsType<Entity.Set.FiniteSet>(solutions);
+                Assert.Equal(degree, roots.Count);
+                foreach (var root in roots)
+                {
+                    var residual = equation.Substitute("x", root);
+                    var enclosure = AngouriMath.Numerics.PreciseEvaluation.Of(residual, 2000);
+                    Assert.True(enclosure is { } value
+                        && value.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-1000")) <= 0
+                        && value.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-1000")) <= 0,
+                        $"{root} is no root of {equation}");
+                }
+            }
+
+            static Entity NearlyCancelling(string family, int n)
+            {
+                System.Numerics.BigInteger a = 1, b = 0;
+                switch (family)
+                {
+                    case "pell" or "pell-integers":
+                        for (var i = 0; i < n; i++)
+                            (a, b) = (a + 2 * b, a + b);
+                        return family == "pell"
+                            ? $"({a} - {b} * sqrt(2))".ToEntity()
+                            : Entity.Number.Integer.Create(PeterO.Numbers.EInteger.FromString(a.ToString())) - Entity.Number.Integer.Create(PeterO.Numbers.EInteger.FromString(b.ToString())) * MathS.Sqrt(2);
+                    case "raw":
+                        return $"(1 - sqrt(2))^{n}".ToEntity();
+                    case "s6":
+                        for (var i = 0; i < n / 2; i++)
+                            (a, b) = (5 * a + 12 * b, 2 * a + 5 * b);
+                        return $"({a} - {b} * sqrt(6))".ToEntity();
+                    default:
+                        System.Numerics.BigInteger f = 0, next = 1;
+                        for (var i = 0; i < n; i++)
+                            (f, next) = (next, f + next);
+                        return $"({2 * next - f}/2 - {f}/2 * sqrt(5))".ToEntity();
+                }
+            }
+        }
+
         // A family met with a set of reals is its real members: an exponential's family over the complex
         // numbers, c + k n with c real and k imaginary, is real at n = 0 alone, and a trigonometric one has
         // the members between the interval's ends. The first two were answered so before the families
