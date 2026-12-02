@@ -640,6 +640,30 @@ namespace AngouriMath
                     (@this, a, b) => ((Logf)@this).New(a, b), isExact);
 
             /// <summary>
+            /// Whether a logarithm, as the working digits give it, may be one of an argument near 1, or of a 0 a
+            /// cancellation left, or one to a base near 1: its real part is 0, below <c>10^(-precision/4)</c>, -oo, or
+            /// the logarithm is to a base other than e. Asked of every logarithm evaluated, so from the exponent and the
+            /// bits of the mantissa alone: comparing the argument with 1, or writing it as a double, was 4.6 kB on each
+            /// logarithm of the kernel benchmark's EvalTranscendentalFresh, 12% of it.
+            /// </summary>
+            private bool MayBeNearOne(Complex logarithm)
+            {
+                if (Base is not Variable { Name: "e" })
+                    return true;
+                var re = logarithm.RealPart.EDecimal;
+                if (re.IsZero || re.IsInfinity())
+                    return true;
+                if (!re.IsFinite)
+                    return false;
+                var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+                if (precision.IsZero || !precision.CanFitInInt32())
+                    return false;
+                // log10 |re| is below the exponent plus the mantissa's bits times log10 2, and above it less one.
+                var magnitude = re.Exponent.ToInt64Unchecked() + (long)(re.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103) + 1;
+                return magnitude < -(precision.ToInt32Unchecked() / 4) + 2;
+            }
+
+            /// <summary>
             /// The logarithm where the modulus of the antilogarithm or of the base is within
             /// <c>10^(-precision/4)</c> of 1, taken from both evaluated again with the digits the
             /// logarithm cancels and as many again; <see langword="null"/> anywhere else.
@@ -671,30 +695,6 @@ namespace AngouriMath
             /// asks for in v3.
             /// </para>
             /// </remarks>
-            /// <summary>
-            /// Whether a logarithm, as the working digits give it, may be one of an argument near 1, or of a 0 a
-            /// cancellation left, or one to a base near 1: its real part is 0, below <c>10^(-precision/4)</c>, -oo, or
-            /// the logarithm is to a base other than e. Asked of every logarithm evaluated, so from the exponent and the
-            /// bits of the mantissa alone: comparing the argument with 1, or writing it as a double, was 4.6 kB on each
-            /// logarithm of the kernel benchmark's EvalTranscendentalFresh, 12% of it.
-            /// </summary>
-            private bool MayBeNearOne(Complex logarithm)
-            {
-                if (Base is not Variable { Name: "e" })
-                    return true;
-                var re = logarithm.RealPart.EDecimal;
-                if (re.IsZero || re.IsInfinity())
-                    return true;
-                if (!re.IsFinite)
-                    return false;
-                var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
-                if (precision.IsZero || !precision.CanFitInInt32())
-                    return false;
-                // log10 |re| is below the exponent plus the mantissa's bits times log10 2, and above it less one.
-                var magnitude = re.Exponent.ToInt64Unchecked() + (long)(re.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103) + 1;
-                return magnitude < -(precision.ToInt32Unchecked() / 4) + 2;
-            }
-
             private Complex? NearOneWithMoreDigits(Complex @base, Complex antilogarithm)
             {
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
@@ -707,7 +707,15 @@ namespace AngouriMath
                 // working digits -- carries no more digits than those, and evaluated again it is the same decimal:
                 // what it places below them is its own rounding, |a + b i| - 1 of about 10^(-101) where the root is
                 // real, and the logarithm is a residual there as before.
-                var distance = DistanceFromOne(@base, antilogarithm, context);
+                // A base is taken near 1 only where its distance is placed: one that is 1 to the working digits is
+                // not looked for below them. erf(10000), 1 within 10^(-10^8), was evaluated again for 0.3 s on each
+                // logarithm to it, and log(100, 100) as a base was evaluated again too.
+                var baseDistance = DistanceFromOne(@base, context) is { } near && IsPlaced(near, precision) ? near : ((PeterO.Numbers.EDecimal, bool)?)null;
+                var distance = (baseDistance, DistanceFromOne(antilogarithm, context)) switch
+                {
+                    ({ } first, { } second) => first.Item1.CompareTo(second.Value) >= 0 ? first : second,
+                    (var first, var second) => first ?? second,
+                };
                 var zeroOfASum = Antilogarithm is Sumf or Minusf && IsExactlyZero(antilogarithm);
                 if (distance is null && !zeroOfASum)
                     return null;
@@ -781,6 +789,10 @@ namespace AngouriMath
                     ({ } first, { } second) => first.Value.CompareTo(second.Value) >= 0 ? first : second,
                     (var first, var second) => first ?? second,
                 };
+
+            /// <summary>Whether a distance from 1 is known at <paramref name="precision"/> digits and is not 0.</summary>
+            private static bool IsPlaced((PeterO.Numbers.EDecimal Value, bool Exact) distance, int precision)
+                => !distance.Value.IsZero && (distance.Exact || distance.Value.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(precision - 10))) >= 0);
 
             private static (PeterO.Numbers.EDecimal Value, bool Exact)? DistanceFromOne(Complex number, PeterO.Numbers.EContext context)
             {
