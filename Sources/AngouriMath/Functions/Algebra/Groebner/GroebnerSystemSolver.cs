@@ -204,7 +204,12 @@ namespace AngouriMath.Functions.Algebra.Groebner
             if (univariate is null)
                 return budget.Allow(false, "no univariate equation");
 
-            if (univariate.SolveEquation(variable).InnerSimplified is not Set.FiniteSet roots)
+            Entity solved;
+            // Each root is put back into the system below, so it is not enclosed to more digits here as well.
+            // https://github.com/asc-community/AngouriMath/issues/2448
+            using (AnalyticalSolving.StatementSolver.WithoutRisingDigits())
+                solved = univariate.SolveEquation(variable).InnerSimplified;
+            if (solved is not Set.FiniteSet roots)
                 return budget.Allow(false, "unenumerable roots");
 
             var remaining = new Dictionary<Variable, int>(at);
