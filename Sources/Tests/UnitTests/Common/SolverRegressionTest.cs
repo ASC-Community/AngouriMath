@@ -703,6 +703,22 @@ namespace AngouriMath.Tests.Common
                 Assert.True(System.Math.Abs(value - root) <= 1e-12 * System.Math.Max(1, System.Math.Abs(value)), $"{root} for {value}");
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2680
+        // e^(-x) = sin(3x) overflowed the stack after about two minutes. The spellings of the equation
+        // include sin(3x) expanded to 3 sin(x) cos(x)^2 - sin(x)^3, which the compensated pass rewrote in
+        // sine alone; the spellings of that included cos(x)^2 again, and the same two questions were asked
+        // inside each other until the stack ran out. Each has infinitely many real roots, one near every
+        // multiple of pi/3 for large x, so no finite set answers it: a decline is honest, a finite set is not.
+        [Theory]
+        [InlineData("e^(-x) = sin(3x)")]
+        [InlineData("e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2")]
+        public void Issue2680_AQuestionIsNotAskedAgainInsideItself(string equation)
+        {
+            var task = System.Threading.Tasks.Task.Run(() => equation.Solve("x"));
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(60)), $"{equation} did not finish within 60 s");
+            Assert.IsNotType<Entity.Set.FiniteSet>(task.Result);
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.
