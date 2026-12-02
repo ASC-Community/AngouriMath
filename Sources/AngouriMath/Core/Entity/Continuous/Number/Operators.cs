@@ -422,6 +422,12 @@ namespace AngouriMath
                 // downcasting's tolerance, and sqrt(10^50 + i) was 10^25. https://github.com/asc-community/AngouriMath/issues/2675
                 if (@base.ImaginaryPart is Rational { ERational.IsZero: false })
                     return null;
+                // Nor is one whose imaginary part is a decimal other than 0, which a number's parts keep only where it is
+                // no residual of what made it: the search reads a phase of 10^(-60) as 0, and sqrt(1 + 10^(-60) i) was
+                // 1 where it is 1 + 5 * 10^(-61) i. https://github.com/asc-community/AngouriMath/issues/2677, and the
+                // search goes with the downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                if (@base.ImaginaryPart.EDecimal is { IsZero: false, IsFinite: true })
+                    return null;
                 // Searched at the size of one, by an exact power of ten: the candidates are rounded with
                 // the zero range at 1e-6, so a root below it was the integer 0, and 0 ^ q was within 1e-6
                 // of the base, so sqrt(1/10^20) was 0. Scaled, it is sqrt(1) / 10^10.

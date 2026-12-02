@@ -597,7 +597,8 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Base, Antilogarithm,
                     (a, b) => (a, b) switch
                     {
-                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, n2),
+                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, n2) is var logarithm && MayBeNearOne(logarithm)
+                            ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm,
                         // The principal logarithm of the four points of the unit circle that are
                         // numbers, i times the argument in (-pi; pi]: ln(-1) is i pi and ln(i) is
                         // i pi / 2. ln(1) is 0 below. A trigonometric root was written ln(-1) / i
@@ -637,6 +638,237 @@ namespace AngouriMath
                         _ => null
                     },
                     (@this, a, b) => ((Logf)@this).New(a, b), isExact);
+
+            /// <summary>
+            /// Whether a logarithm, as the working digits give it, may be one of an argument near 1, or of a 0 a
+            /// cancellation left, or one to a base near 1: its real part is 0, below <c>10^(-precision/4)</c>, -oo, or
+            /// the logarithm is to a base other than e. Asked of every logarithm evaluated, so from the exponent and the
+            /// bits of the mantissa alone: comparing the argument with 1, or writing it as a double, was 4.6 kB on each
+            /// logarithm of the kernel benchmark's EvalTranscendentalFresh, 12% of it.
+            /// </summary>
+            private bool MayBeNearOne(Complex logarithm)
+            {
+                if (Base is not Variable { Name: "e" })
+                    return true;
+                var re = logarithm.RealPart.EDecimal;
+                if (re.IsZero || re.IsInfinity())
+                    return true;
+                if (!re.IsFinite)
+                    return false;
+                var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+                if (precision.IsZero || !precision.CanFitInInt32())
+                    return false;
+                // log10 |re| is below the exponent plus the mantissa's bits times log10 2, and above it less one.
+                var magnitude = re.Exponent.ToInt64Unchecked() + (long)(re.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103) + 1;
+                return magnitude < -(precision.ToInt32Unchecked() / 4) + 2;
+            }
+
+            /// <summary>
+            /// The logarithm where the modulus of the antilogarithm or of the base is within
+            /// <c>10^(-precision/4)</c> of 1, taken from both evaluated again with the digits the
+            /// logarithm cancels and as many again; <see langword="null"/> anywhere else.
+            /// </summary>
+            /// <remarks>
+            /// <para>
+            /// <c>ln(1 + t)</c> is about <c>t</c>, and at the working digits <c>1 + t</c> keeps only
+            /// the digits of <c>t</c> above them, so the logarithm is short of as many digits as
+            /// <c>t</c> is below 1, and below half of them it was read as the residual of the
+            /// cancellation that made it: <c>ln(1 + 10^(-60))</c> was 0, and with it every area
+            /// function past <c>10^50</c>, which are logarithms of <c>1 + 1/x</c> --
+            /// <c>arcoth(10^60)</c> and <c>arcsch(10^60)</c> were 0 where they are <c>10^(-60)</c>.
+            /// A logarithm of 1 that is a residual, <c>ln(sqrt(2)^2/2)</c>, stays one with more
+            /// digits, and is 0 still. https://github.com/asc-community/AngouriMath/issues/2677
+            /// </para>
+            /// <para>
+            /// Where the distance from 1 is below the working digits it is not known, nor where a sum that is
+            /// not exact arithmetic evaluated to 0, which may be what its cancellation left of a number
+            /// below the working digits: arsinh(-10^60 i) is the logarithm of
+            /// <c>-10^60 i + sqrt(1 - 10^120)</c>, which is <c>-5 * 10^(-61) i</c>, and was ln(0), -oo.
+            /// There the digits are doubled, and twenty more, twice at most -- what a sum leaves at the digits it is
+            /// made at is its residual below half of them, so a cancellation of terms of 10^60 to 10^(-61) needs
+            /// 242 -- and the logarithm is taken at the digits the distance they place asks for.
+            /// </para>
+            /// <para>
+            /// The residual is the downcasting's
+            /// (<a href="https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225">#1019</a>),
+            /// and the digits a logarithm near 1 needs are what evaluation to a requested accuracy
+            /// asks for in v3.
+            /// </para>
+            /// </remarks>
+            private Complex? NearOneWithMoreDigits(Complex @base, Complex antilogarithm)
+            {
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var precision = context.Precision.ToInt32Unchecked();
+                // Not a 1 that an expression evaluated to, although the downcasting rounds e^(10^(-60)) onto 1:
+                // evaluating each such 1 again cost limitcheck 15% of its time.
+                // A decimal written in either argument -- a root the solver wrote as ln(a + b i) with a and b to the
+                // working digits -- carries no more digits than those, and evaluated again it is the same decimal:
+                // what it places below them is its own rounding, |a + b i| - 1 of about 10^(-101) where the root is
+                // real, and the logarithm is a residual there as before.
+                // A base is taken near 1 only where its distance is placed: one that is 1 to the working digits is
+                // not looked for below them. erf(10000), 1 within 10^(-10^8), was evaluated again for 0.3 s on each
+                // logarithm to it, and log(100, 100) as a base was evaluated again too.
+                var baseDistance = DistanceFromOne(@base, context) is { } near && IsPlaced(near, precision) ? near : ((PeterO.Numbers.EDecimal, bool)?)null;
+                var distance = (baseDistance, DistanceFromOne(antilogarithm, context)) switch
+                {
+                    ({ } first, { } second) => first.Item1.CompareTo(second.Value) >= 0 ? first : second,
+                    (var first, var second) => first ?? second,
+                };
+                var zeroOfASum = Antilogarithm is Sumf or Minusf && IsExactlyZero(antilogarithm);
+                if (distance is null && !zeroOfASum)
+                    return null;
+                var inexact = HasADecimal(Base) || HasADecimal(Antilogarithm);
+                var unknown = zeroOfASum && !inexact && !IsExactArithmetic(Antilogarithm);
+                if (distance is null && !unknown)
+                    return null;
+                // Evaluated again only where the two numbers are the values of the two arguments, and not of one
+                // element of a set or a matrix the arguments are.
+                if (!ReferenceEquals(Base.Evaled, @base) || !ReferenceEquals(Antilogarithm.Evaled, antilogarithm))
+                    return null;
+                var digits = DigitsFor(distance, precision, precision, inexact);
+                if (digits <= precision)
+                    return null;
+                while (true)
+                {
+                    var wide = Wider(context, digits);
+                    using var _ = MathS.Settings.DecimalPrecisionContext.Set(wide);
+                    if (Base.Evaled is not Complex wideBase || Antilogarithm.Evaled is not Complex wideAntilogarithm)
+                        return null;
+                    wideBase = AtTheContext(wideBase, wide);
+                    wideAntilogarithm = AtTheContext(wideAntilogarithm, wide);
+                    var wideDistance = DistanceFromOne(wideBase, wideAntilogarithm, wide);
+                    var stillUnknown = unknown && IsExactlyZero(wideAntilogarithm);
+                    var needed = stillUnknown || wideDistance is not null ? DigitsFor(stillUnknown ? null : wideDistance, digits, precision, inexact) : digits;
+                    if (needed > digits)
+                    {
+                        digits = needed;
+                        continue;
+                    }
+                    var logarithm = Number.Log(wideBase, wideAntilogarithm);
+                    var re = logarithm.RealPart.EDecimal.RoundToPrecision(context);
+                    var im = logarithm.ImaginaryPart.EDecimal.RoundToPrecision(context);
+                    // What the wider digits left is no residual at the working ones.
+                    return Complex.CreateAtScales(re, im, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
+                }
+            }
+
+            /// <summary>Whether <paramref name="expression"/> has a number in it that is not exact.</summary>
+            private static bool HasADecimal(Entity expression)
+            {
+                foreach (var node in expression.Nodes)
+                    if (node is Number { IsExact: false })
+                        return true;
+                return false;
+            }
+
+            private static bool IsExactlyZero(Complex number)
+                => number.ImaginaryPart.EDecimal.IsZero && number.RealPart.EDecimal.IsZero;
+
+            /// <summary>
+            /// Whether <paramref name="expression"/> is exact numbers in sums, differences, products, quotients and
+            /// whole powers, whose value is exact and is not evaluated again.
+            /// </summary>
+            private static bool IsExactArithmetic(Entity expression)
+            {
+                foreach (var node in expression.Nodes)
+                    if (node is not (Number { IsExact: true } or Sumf or Minusf or Mulf or Divf or Powf(_, Integer)))
+                        return false;
+                return true;
+            }
+
+            /// <summary>
+            /// The larger of <c>||z|^2 - 1|</c> over the base and the antilogarithm, for those of the two within
+            /// <c>10^(-precision/4)</c> of it; <see langword="null"/> where neither is. An integer is 1 exactly or far
+            /// from it, and is neither; a rational's distance is exact.
+            /// </summary>
+            private static (PeterO.Numbers.EDecimal Value, bool Exact)? DistanceFromOne(Complex @base, Complex antilogarithm, PeterO.Numbers.EContext context)
+                => (DistanceFromOne(@base, context), DistanceFromOne(antilogarithm, context)) switch
+                {
+                    ({ } first, { } second) => first.Value.CompareTo(second.Value) >= 0 ? first : second,
+                    (var first, var second) => first ?? second,
+                };
+
+            /// <summary>Whether a distance from 1 is known at <paramref name="precision"/> digits and is not 0.</summary>
+            private static bool IsPlaced((PeterO.Numbers.EDecimal Value, bool Exact) distance, int precision)
+                => !distance.Value.IsZero && (distance.Exact || distance.Value.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(precision - 10))) >= 0);
+
+            private static (PeterO.Numbers.EDecimal Value, bool Exact)? DistanceFromOne(Complex number, PeterO.Numbers.EContext context)
+            {
+                if (number is Integer)
+                    return null;
+                var (re, im) = (number.RealPart.EDecimal, number.ImaginaryPart.EDecimal);
+                if (!re.IsFinite || !im.IsFinite)
+                    return null;
+                // In doubles first, which settles all but the numbers near the unit circle.
+                var (reD, imD) = (re.ToDouble(), im.ToDouble());
+                if (System.Math.Abs(reD * reD + imD * imD - 1) > 1e-6)
+                    return null;
+                // A number whose parts are both rational has its distance exactly: 3/5 + 4/5 i is on the circle.
+                var exact = number.RealPart is Rational && number.ImaginaryPart is Rational;
+                var distance = exact
+                    ? ((Rational)number.RealPart).ERational.Multiply(((Rational)number.RealPart).ERational)
+                        .Add(((Rational)number.ImaginaryPart).ERational.Multiply(((Rational)number.ImaginaryPart).ERational))
+                        .Subtract(PeterO.Numbers.ERational.One).Abs().ToEDecimal(context)
+                    // Exactly, and rounded after: rounded at each step, the square of a hundred digits of sqrt(51)/10 is
+                    // 0.51 exactly, and -7/10 + sqrt(51)/10 i was exactly 1 rather than 1 within its parts' rounding.
+                    : re.Multiply(re).Add(im.Multiply(im)).Subtract(PeterO.Numbers.EDecimal.One).Abs().RoundToPrecision(context);
+                return distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(context.Precision.ToInt32Unchecked() / 4))) < 0
+                    ? (distance, exact) : null;
+            }
+
+            /// <summary>
+            /// The digits at which a logarithm of a number <paramref name="measured"/> from the unit circle, measured
+            /// at <paramref name="measuredAt"/> digits, keeps <paramref name="precision"/> of its own and is above half
+            /// of them: <c>precision + k</c> and <c>2k</c>, for <c>10^(-k)</c> the distance, and ten more, up to twenty
+            /// times the precision. An exact distance of 0 is on the circle, and a decimal one within ten digits of the
+            /// last it is known to -- those it was measured at, or the working digits where <paramref name="inexact"/>
+            /// says an argument has a decimal written in it -- is its parts' rounding: either keeps
+            /// <paramref name="measuredAt"/>. A decimal distance further below, 0 among them, or none, is not known, and
+            /// the digits are doubled and twenty more, up to four times the precision and sixty more, and not at all for
+            /// a written decimal, whose digits evaluating again does not add to.
+            /// </summary>
+            private static int DigitsFor((PeterO.Numbers.EDecimal Value, bool Exact)? measured, int measuredAt, int precision, bool inexact)
+            {
+                // A written decimal is known to the working digits alone, whatever the digits it is measured at.
+                var knownTo = inexact ? precision : measuredAt;
+                var doubled = inexact ? measuredAt : 2 * measuredAt + 20 <= 4 * precision + 60 ? 2 * measuredAt + 20 : measuredAt;
+                if (measured is { } onTheCircle && onTheCircle.Exact && onTheCircle.Value.IsZero)
+                    return measuredAt;
+                if (measured is not var (distance, exact) || distance.IsZero)
+                    return doubled;
+                if (!exact && distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo - 10))) < 0)
+                    // Within ten digits either side of the last it was measured to, it is what rounding the parts
+                    // leaves of a modulus that is 1, as -7/10 + sqrt(51)/10 i has, and more digits leave it at their
+                    // own last: so it stays. Further below it is no rounding of the parts, and is not known.
+                    return distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo + 10))) < 0 ? doubled : measuredAt;
+                var below = -(distance.Exponent.ToInt32Checked() + distance.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()) + 1;
+                return System.Math.Min(System.Math.Max(precision + below, 2 * below + 10) + 10, 20 * precision);
+            }
+
+            /// <summary>
+            /// <paramref name="context"/> at <paramref name="digits"/> rounded up to a multiple of sixteen, one
+            /// instance for each: the constants are cached by the context, and a new one computed them again.
+            /// </summary>
+            private static PeterO.Numbers.EContext Wider(PeterO.Numbers.EContext context, int digits)
+                => widerContexts.GetOrAdd((context, (digits + 15) / 16 * 16),
+                    static key => key.Context.WithBigPrecision(PeterO.Numbers.EInteger.FromInt32(key.Digits)));
+            [ConcurrentField] private static readonly System.Collections.Concurrent.ConcurrentDictionary<(PeterO.Numbers.EContext Context, int Digits), PeterO.Numbers.EContext> widerContexts = new();
+
+            /// <summary>
+            /// <paramref name="number"/> with each rational part written at <paramref name="context"/>'s digits: a
+            /// rational's decimal is the one it was made with, which for a literal is the working digits.
+            /// </summary>
+            private static Complex AtTheContext(Complex number, PeterO.Numbers.EContext context)
+            {
+                if (number.RealPart is not Rational && number.ImaginaryPart is not Rational || number is Integer)
+                    return number;
+                static PeterO.Numbers.EDecimal Part(Real part, PeterO.Numbers.EContext context)
+                    => part is Rational { ERational: var ratio } ? ratio.ToEDecimal(context) : part.EDecimal;
+                var (re, im) = (Part(number.RealPart, context), Part(number.ImaginaryPart, context));
+                return im.IsZero ? Real.CreateWithoutDowncasting(re) : Complex.CreateAtScales(re, im, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
+            }
 
             /// <summary>
             /// The argument of <c>-1</c>, <c>i</c> or <c>-i</c>, in <c>(-pi; pi]</c>, and

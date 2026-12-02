@@ -188,10 +188,14 @@ namespace AngouriMath
                         // -i (a + i b) = b - i a
                         return (valueIm, valueRe.Negate(), imScale, reScale);
                     // ln z - ln(i z) is -i pi/2 where arg z <= pi/2, and 3 i pi/2 past it.
-                    var pi = EDecimal.PI(Working(context, 10));
+                    var branchWork = Working(context, 10);
+                    var pi = EDecimal.PI(branchWork);
                     var pastAQuarterTurn = re.IsNegative && !im.IsNegative;
                     var branchTerm = pastAQuarterTurn ? pi.Multiply(3).Divide(2) : pi.Divide(-2);
-                    return (valueRe, valueIm.Add(branchTerm), reScale, imScale.Add(branchTerm.Abs()));
+                    // A constant is a residual only against its digits past the context's: see EiByTheAsymptoticSeries.
+                    // https://github.com/asc-community/AngouriMath/issues/2677
+                    return (valueRe, valueIm.Add(branchTerm), reScale,
+                        imScale.Add(branchTerm.Abs().ScaleByPowerOfTen(context.Precision.ToInt32Checked() - branchWork.Precision.ToInt32Checked())));
                 }
                 var work = Working(context, 10);
                 var (plusRe, plusIm, plusReScale, plusImScale) = Ei(re, im, context, extraDigits: 10, alongIsExact);
@@ -204,17 +208,20 @@ namespace AngouriMath
                 var sumReScale = plusReScale.Add(minusReScale, work).Multiply(half, work);
                 var sumImScale = plusImScale.Add(minusImScale, work).Multiply(half, work);
                 var halfPi = EDecimal.PI(work).Multiply(half, work);
+                // The branch terms are constants, residuals only against their digits past the context's.
+                // https://github.com/asc-community/AngouriMath/issues/2677
+                var beyond = context.Precision.ToInt32Checked() - work.Precision.ToInt32Checked();
                 // The branch terms of (ln z - ln(1/z))/2 in Ei(z) and Ei(-z).
                 if (!im.IsZero)
                 {
                     var branch = im.IsNegative ? halfPi.Negate() : halfPi;
                     sumIm = odd ? sumIm.Subtract(branch, work) : sumIm.Add(branch, work);
-                    sumImScale = sumImScale.Add(halfPi, work);
+                    sumImScale = sumImScale.Add(halfPi.ScaleByPowerOfTen(beyond), work);
                 }
                 else if (!odd && re.IsNegative)
                 {
                     sumIm = sumIm.Add(EDecimal.PI(work), work);
-                    sumImScale = sumImScale.Add(EDecimal.PI(work), work);
+                    sumImScale = sumImScale.Add(EDecimal.PI(work).ScaleByPowerOfTen(beyond), work);
                 }
                 return (sumRe, sumIm, sumReScale, sumImScale);
             }
