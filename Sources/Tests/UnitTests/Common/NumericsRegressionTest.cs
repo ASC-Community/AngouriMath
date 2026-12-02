@@ -705,5 +705,23 @@ namespace AngouriMath.Tests.Common
                     $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
             }
         }
+
+        // But a decimal the solver wrote, a + b i to the working digits with |a + b i| = 1, carries no digits past them,
+        // and the 10^(-101) its modulus is off 1 by is its own rounding: the logarithm of it is a residual, and the
+        // root ln(a + b i) / i is real. Taken for a value, the roots of these two came back off the real line.
+        // https://github.com/asc-community/AngouriMath/issues/2677
+        [Theory]
+        [InlineData("cos(3*x) = sin(2*x)")]
+        [InlineData("sin(2*x) = sin(3*x)")]
+        public void Issue2677_TheLogarithmOfAWrittenDecimalOnTheUnitCircleIsImaginary(string equation)
+        {
+            var logarithms = System.Linq.Enumerable.ToList(System.Linq.Enumerable.OfType<Entity.Logf>(equation.ToEntity().Solve("x").Nodes));
+            Assert.NotEmpty(logarithms);
+            foreach (var logarithm in logarithms)
+            {
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(logarithm.Evaled);
+                Assert.True(value.RealPart.EDecimal.IsZero, $"{logarithm} is {value}");
+            }
+        }
     }
 }

@@ -678,15 +678,25 @@ namespace AngouriMath
                 var precision = context.Precision.ToInt32Unchecked();
                 // Not a 1 that an expression evaluated to, although the downcasting rounds e^(10^(-60)) onto 1:
                 // evaluating each such 1 again cost limitcheck 15% of its time.
-                var unknown = Antilogarithm is Sumf or Minusf && IsExactlyZero(antilogarithm) && !IsExactArithmetic(Antilogarithm);
+                // A decimal written in either argument -- a root the solver wrote as ln(a + b i) with a and b to the
+                // working digits -- carries no more digits than those, and evaluated again it is the same decimal:
+                // what it places below them is its own rounding, |a + b i| - 1 of about 10^(-101) where the root is
+                // real, and the logarithm is a residual there as before.
                 var distance = DistanceFromOne(@base, antilogarithm, context);
+                var zeroOfASum = Antilogarithm is Sumf or Minusf && IsExactlyZero(antilogarithm);
+                if (distance is null && !zeroOfASum)
+                    return null;
+                var inexact = HasADecimal(Base) || HasADecimal(Antilogarithm);
+                var unknown = zeroOfASum && !inexact && !IsExactArithmetic(Antilogarithm);
                 if (distance is null && !unknown)
                     return null;
                 // Evaluated again only where the two numbers are the values of the two arguments, and not of one
                 // element of a set or a matrix the arguments are.
                 if (!ReferenceEquals(Base.Evaled, @base) || !ReferenceEquals(Antilogarithm.Evaled, antilogarithm))
                     return null;
-                var digits = DigitsFor(distance, precision, precision);
+                var digits = DigitsFor(distance, precision, precision, inexact);
+                if (digits <= precision)
+                    return null;
                 while (true)
                 {
                     var wide = Wider(context, digits);
@@ -697,7 +707,7 @@ namespace AngouriMath
                     wideAntilogarithm = AtTheContext(wideAntilogarithm, wide);
                     var wideDistance = DistanceFromOne(wideBase, wideAntilogarithm, wide);
                     var stillUnknown = unknown && IsExactlyZero(wideAntilogarithm);
-                    var needed = stillUnknown || wideDistance is not null ? DigitsFor(stillUnknown ? null : wideDistance, digits, precision) : digits;
+                    var needed = stillUnknown || wideDistance is not null ? DigitsFor(stillUnknown ? null : wideDistance, digits, precision, inexact) : digits;
                     if (needed > digits)
                     {
                         digits = needed;
@@ -709,6 +719,15 @@ namespace AngouriMath
                     // What the wider digits left is no residual at the working ones.
                     return Complex.CreateAtScales(re, im, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
                 }
+            }
+
+            /// <summary>Whether <paramref name="expression"/> has a number in it that is not exact.</summary>
+            private static bool HasADecimal(Entity expression)
+            {
+                foreach (var node in expression.Nodes)
+                    if (node is Number { IsExact: false })
+                        return true;
+                return false;
             }
 
             private static bool IsExactlyZero(Complex number)
@@ -760,15 +779,19 @@ namespace AngouriMath
             /// The digits at which a logarithm of a number <paramref name="measured"/> from the unit circle, measured
             /// at <paramref name="measuredAt"/> digits, keeps <paramref name="precision"/> of its own and is above half
             /// of them: <c>precision + k</c> and <c>2k</c>, for <c>10^(-k)</c> the distance, and ten more, up to twenty
-            /// times the precision. A decimal distance at the last ten of the digits it was measured at, or none, is not known,
-            /// and the digits are doubled and twenty more, up to four times the precision and sixty more; past that they
-            /// stay <paramref name="measuredAt"/>.
+            /// times the precision. A decimal distance at the last ten of the digits it was measured at, or of the working digits where
+            /// <paramref name="inexact"/> says an argument has a decimal written in it, or none, is not known,
+            /// and the digits are doubled and twenty more, up to four times the precision and sixty more, and not at all
+            /// for a written decimal, whose digits evaluating again does not add to; past that they stay
+            /// <paramref name="measuredAt"/>.
             /// </summary>
-            private static int DigitsFor((PeterO.Numbers.EDecimal Value, bool Exact)? measured, int measuredAt, int precision)
+            private static int DigitsFor((PeterO.Numbers.EDecimal Value, bool Exact)? measured, int measuredAt, int precision, bool inexact)
             {
+                // A written decimal is known to the working digits alone, whatever the digits it is measured at.
+                var knownTo = inexact ? precision : measuredAt;
                 if (measured is not var (distance, exact) || distance.IsZero
-                    || !exact && distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(measuredAt - 10))) < 0)
-                    return 2 * measuredAt + 20 <= 4 * precision + 60 ? 2 * measuredAt + 20 : measuredAt;
+                    || !exact && distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo - 10))) < 0)
+                    return inexact ? measuredAt : 2 * measuredAt + 20 <= 4 * precision + 60 ? 2 * measuredAt + 20 : measuredAt;
                 var below = -(distance.Exponent.ToInt32Checked() + distance.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()) + 1;
                 return System.Math.Min(System.Math.Max(precision + below, 2 * below + 10) + 10, 20 * precision);
             }
