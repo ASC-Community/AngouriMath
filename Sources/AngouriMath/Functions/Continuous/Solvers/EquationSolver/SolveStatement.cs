@@ -287,86 +287,113 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // was evaluated with it keeps what it was evaluated to wherever the settings come back.
             var afresh = equation.Substitute(x, root);
             var size = SizeOf(afresh);
-            if (size.HasADecimal && !HasOnlyTheEquationsDecimals(root, equation))
+            if (size.HasAWorkedOutDecimal)
                 return RootVerdict.Kept;
+            // The digits rise only for a polynomial as written, whose roots are worked out by formulas that a
+            // coefficient downcasting read as zero or as another number leads astray, and whose residual a
+            // true root keeps at zero to every digit. An equation with sgn or abs in it is solved by pieces
+            // whose roots are put back as they are found, and enclosed again here to hundreds of digits each,
+            // -1 - i + i x + (-1 + (2 + i) x) sgn(3x - 2) = 0 with x written 10^-30 x took twice as long.
+            // https://github.com/asc-community/AngouriMath/issues/2448
             return IsAboveTheIntervalFloor(afresh, size.MostDigits) && IsShownNotZero(substituted)
-                || IsShownNotZeroAsTheDigitsRise(substituted, size.WrittenDigits)
+                || IsPolynomialArithmetic(equation, x) && IsShownNotZeroAsTheDigitsRise(substituted, size.WrittenDigits, size.Reach)
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
         }
 
         /// <summary>
-        /// Whether <paramref name="expression"/> has a number in it that is not exact; the most digits
-        /// of a number in it, by <see cref="DigitCount"/>; and the size of the numbers it is written with,
-        /// a number raised to a whole power past <see cref="FewWrittenDigits"/> counted as that power
-        /// times the digits of the largest number in its base.
+        /// Whether <paramref name="expression"/> has a decimal in it that was worked out, as
+        /// <see cref="IsAWrittenInteger"/> tells one from an integer written with more digits than
+        /// downcasting reads; the most digits of a number in it, by <see cref="DigitCount"/>; and the span
+        /// of the sizes of the numbers it is written with, in decimal orders: how many the largest is above
+        /// one and the smallest below it, added, a number raised to a whole power past
+        /// <see cref="FewWrittenDigits"/> counted as the power of its size; and from those, the digits past the
+        /// working ones a residual with them in may take to tell from zero.
         /// </summary>
-        private static (bool HasADecimal, int MostDigits, int WrittenDigits) SizeOf(Entity expression)
+        /// <remarks>
+        /// That reach is twice the orders above one and twice the more of those below one and those above:
+        /// a quadratic's terms have twice the orders of its numbers, and what it leaves can be as small as the
+        /// square of the smallest number in it, which a difference of numbers <c>s</c> orders above one makes as
+        /// small as <c>10^-s</c>, as <c>P - Q sqrt(2) = 1 / (P + Q sqrt(2))</c> is. With
+        /// <c>(1 + sqrt(2))^160 = P + Q sqrt(2)</c>, near <c>10^61</c>, that is 246 digits. It is the cost of
+        /// every true root whose numbers are large or small, whose enclosure holds zero at every step: four
+        /// times the span, the exact roots of <c>-1 - i + i x + (-1 + (2 + i) x) sgn(3x - 2) = 0</c> with
+        /// <c>x</c> written <c>10^-30 x</c>, whose numbers span 190 orders, were enclosed to 860 digits, and the
+        /// solve took three times as long.
+        /// </remarks>
+        private static (bool HasAWorkedOutDecimal, int MostDigits, int WrittenDigits, int Reach) SizeOf(Entity expression)
         {
             var hasADecimal = false;
             var mostDigits = 0;
-            var written = 0;
+            long above = 0, below = 0;
             foreach (var node in expression.Nodes)
                 switch (node)
                 {
                     case Complex number:
-                        hasADecimal |= !number.IsExact;
+                        hasADecimal |= !IsAWrittenInteger(number.RealPart) || !IsAWrittenInteger(number.ImaginaryPart);
                         mostDigits = System.Math.Max(mostDigits, System.Math.Max(DigitCount(number.RealPart), DigitCount(number.ImaginaryPart)));
+                        foreach (var part in new[] { number.RealPart, number.ImaginaryPart })
+                            if (OrderOf(part) is { } order)
+                                (above, below) = (System.Math.Max(above, order + 1), System.Math.Max(below, -order));
                         break;
-                    case Powf(var @base, Integer power) when power.EInteger.Abs().CompareTo(FewWrittenDigits) > 0 && !@base.Vars.Any():
-                        var inBase = 1;
-                        foreach (var inner in @base.Nodes)
-                            if (inner is Complex number)
-                                inBase = System.Math.Max(inBase, System.Math.Max(DigitCount(number.RealPart), DigitCount(number.ImaginaryPart)));
-                        var raised = power.EInteger.Abs().Multiply(inBase);
-                        written = raised.CanFitInInt32() ? System.Math.Max(written, raised.ToInt32Unchecked()) : int.MaxValue;
+                    case Powf(var @base, Integer power) when power.EInteger.Abs().CompareTo(FewWrittenDigits) > 0 && !@base.Vars.Any()
+                                                            && power.EInteger.CanFitInInt32()
+                                                            && @base.Evaled is Complex value && OrderOf(value.Abs()) is { } baseOrder:
+                        // |base|^k is within k orders of 10^(k e), e the order of the base.
+                        var k = (long)power.EInteger.ToInt32Unchecked();
+                        var orders = System.Math.Abs(k) * System.Math.Max(System.Math.Abs(baseOrder), System.Math.Abs(baseOrder + 1));
+                        if (baseOrder >= 0 == k > 0)
+                            above = System.Math.Max(above, orders);
+                        else
+                            below = System.Math.Max(below, orders);
                         break;
                 }
-            return (hasADecimal, mostDigits, System.Math.Max(written, mostDigits));
+            var span = above + below;
+            var reach = 2 * (above + System.Math.Max(above, below));
+            return (hasADecimal, mostDigits, span > int.MaxValue ? int.MaxValue : (int)span, reach > int.MaxValue ? int.MaxValue : (int)reach);
+
+            // The decimal order of a part: e with 10^e <= |part| < 10^(e + 1), null for zero or no number.
+            static long? OrderOf(Real part)
+            {
+                if (part is Rational rational)
+                {
+                    if (rational.ERational.IsZero)
+                        return null;
+                    var order = rational.ERational.Numerator.Abs().GetDigitCountAsEInteger().Subtract(rational.ERational.Denominator.GetDigitCountAsEInteger());
+                    return order.CanFitInInt32() ? order.ToInt32Unchecked() : null;
+                }
+                if (!part.EDecimal.IsFinite || part.EDecimal.IsZero)
+                    return null;
+                var adjusted = part.EDecimal.Exponent.Add(part.EDecimal.UnsignedMantissa.GetDigitCountAsEInteger()).Subtract(1);
+                return adjusted.CanFitInInt32() ? adjusted.ToInt32Unchecked() : null;
+            }
         }
 
         /// <summary>
-        /// Whether every number in <paramref name="root"/> that is not exact is, up to its sign, one
-        /// that <paramref name="equation"/> was written with. Such a root is the equation's own numbers
-        /// in exact arithmetic, and it is a root only where its residual is exactly zero, as one with
-        /// only exact numbers in it is.
+        /// Whether <paramref name="part"/> is exact, or a decimal holding an integer digit for digit, with no
+        /// exponent: the integer as it was written.
         /// </summary>
         /// <remarks>
-        /// A decimal the caller wrote is the number it says, and the residual is enclosed with it as
-        /// that number. An integer of more digits than half the working precision is read as such a
-        /// decimal, since evaluation cannot round it onto an integer
-        /// (https://github.com/asc-community/AngouriMath/issues/2615), so an equation with
-        /// <c>(1 + sqrt(2))^160 = P + Q sqrt(2)</c> in it has <c>P</c> and <c>Q</c> as decimals, and
-        /// its roots, <c>(-(P - Q sqrt(2)) +- 2 sqrt(3)) / 2</c> where <c>b^2 + 12</c> was read as
-        /// <c>12</c>, were never enclosed. A decimal a solver worked out is not the caller's, and
-        /// a root with one in it is only as accurate as what found it.
+        /// An integer of more digits than half the working precision is parsed as a decimal, since
+        /// evaluation cannot round it onto an integer (https://github.com/asc-community/AngouriMath/issues/2615),
+        /// so an equation with <c>(1 + sqrt(2))^160 = P + Q sqrt(2)</c> in it has <c>P</c> and <c>Q</c> as
+        /// decimals, and its roots, <c>(-(P - Q sqrt(2)) +- 2 sqrt(3)) / 2</c> with <c>b^2 + 12</c> read as
+        /// <c>12</c>, were never enclosed. Such a decimal is the number it says, and a residual with it is
+        /// enclosed as that number. One a solver worked out is not: rounded, it has the working digits, or a
+        /// part below its point, and a root of an equation with it in is only as accurate as it. The roots of
+        /// the univariate equations a Groebner basis is solved through have the decimals of the roots already
+        /// put in, and enclosed exactly, each of those was a residual the rounding left and none the solve
+        /// did: <c>-3 - x + 3 x^2 - 3 sgn(-x) - 3 Im(x) = 0</c> with <c>x</c> written <c>10^12 x</c> was left
+        /// unsolved.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2448">#2448</a>
         /// </remarks>
-        private static bool HasOnlyTheEquationsDecimals(Entity root, Entity equation)
+        private static bool IsAWrittenInteger(Real part)
         {
-            List<EDecimal>? written = null;
-            foreach (var node in root.Nodes)
-                if (node is Number { IsExact: false } number)
-                {
-                    written ??= TheDecimalsIn(equation);
-                    if (number is not Complex complex || !IsWritten(complex.RealPart, written) || !IsWritten(complex.ImaginaryPart, written))
-                        return false;
-                }
-            return true;
-
-            static bool IsWritten(Real part, List<EDecimal> written)
-                => part is Rational || written.Any(value => value.CompareTo(part.EDecimal.Abs()) == 0);
-
-            static List<EDecimal> TheDecimalsIn(Entity equation)
-            {
-                var decimals = new List<EDecimal>();
-                foreach (var node in equation.Nodes)
-                    if (node is Complex complex)
-                        foreach (var part in new[] { complex.RealPart, complex.ImaginaryPart })
-                            if (part is not Rational && part.EDecimal.IsFinite)
-                                decimals.Add(part.EDecimal.Abs());
-                return decimals;
-            }
+            if (part is Rational)
+                return true;
+            // An integer parsed is held digit for digit, with no exponent; a number worked out is rounded to
+            // the working digits, which below one leaves it a part below its point and above them an exponent.
+            return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
         }
 
         /// <summary>What <see cref="WithoutSpuriousRoots"/> does with a root.</summary>
@@ -524,8 +551,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// Whether an interval enclosing <paramref name="residual"/>, a number with no symbol in it,
-        /// leaves out zero at some number of digits up to <see cref="DigitsPerWrittenDigit"/> times the
-        /// size of what it is written with, beyond those <see cref="IntervalDigits"/> start from.
+        /// leaves out zero at some number of digits up to the reach <see cref="SizeOf"/> works out from the
+        /// numbers it is written with, beyond those <see cref="IntervalDigits"/> start from; never where
+        /// a decimal in it was worked out, which is only as accurate as what worked it out.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -542,29 +570,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </para>
         /// <para>
         /// So the digits are doubled until the enclosure leaves zero out, as far as a bound set by the
-        /// size of the numbers in the tree, written or raised to an integer power: a residual built
-        /// from numbers of <c>s</c> digits in a polynomial of low degree is a nonzero algebraic
-        /// number whose size, and whose terms', are within a few times <c>s</c> digits of one. A
-        /// true root's enclosure holds zero at every step, so the bound is what such a root costs,
-        /// and it is met only where the numbers are large: with every number in the tree of
-        /// <see cref="FewWrittenDigits"/> or fewer, nothing is evaluated here.
+        /// orders the numbers in the tree span, written or raised to an integer power: a residual built
+        /// from numbers within <c>s</c> orders of one in a polynomial of low degree is a nonzero
+        /// algebraic number whose size, and whose terms', are within a few times <c>s</c> orders of
+        /// one. A true root's enclosure holds zero at every step, so the bound is what such a root
+        /// costs, and it is met only where the numbers are large or small: where they span
+        /// <see cref="FewWrittenDigits"/> orders or fewer, nothing is evaluated here.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2448">#2448</a>,
         /// <a href="https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225">#1019</a>
         /// </para>
         /// </remarks>
         internal static bool IsShownNotZeroAsTheDigitsRise(Entity residual)
-            => IsShownNotZeroAsTheDigitsRise(residual, SizeOf(residual).WrittenDigits);
+            => SizeOf(residual) is { HasAWorkedOutDecimal: false } size && IsShownNotZeroAsTheDigitsRise(residual, size.WrittenDigits, size.Reach);
 
         /// <summary>
-        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the size of the
-        /// numbers <paramref name="residual"/> is written with, as <see cref="SizeOf"/> works it out.
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the orders the
+        /// numbers <paramref name="residual"/> is written with span and <paramref name="reach"/> the digits past
+        /// the working ones to enclose it to at most, as <see cref="SizeOf"/> works them out.
         /// </summary>
-        private static bool IsShownNotZeroAsTheDigitsRise(Entity residual, int size)
+        private static bool IsShownNotZeroAsTheDigitsRise(Entity residual, int size, int reach)
         {
-            if (size <= FewWrittenDigits)
+            if (size <= FewWrittenDigits || risingDigitsOff > 0)
                 return false;
             var start = IntervalDigits();
-            var most = start + (int)System.Math.Min((long)size * DigitsPerWrittenDigit, MostRisenDigits);
+            var most = start + System.Math.Min(reach, MostRisenDigits);
             for (var digits = start + size; ; digits = System.Math.Min(2 * digits, most))
             {
                 if (Numerics.PreciseEvaluation.Of(residual, digits) is { } enclosure
@@ -575,18 +604,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
         }
 
+        [System.ThreadStatic] private static int risingDigitsOff;
+
         /// <summary>
-        /// The size of the numbers in a residual, in digits, up to which <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>
+        /// A scope in which <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> encloses nothing, for a solve
+        /// whose roots are checked against equations of the caller's afterwards: the univariate equations a
+        /// Groebner basis is solved through are made by elimination, and each root of one is put back into
+        /// the system. Enclosed there, every exact root of those equations, true ones included, was taken
+        /// to hundreds of digits, which made <c>-1 - i + i x + (-1 + (2 + i) x) sgn(3x - 2) = 0</c> with
+        /// <c>x</c> written <c>10^-30 x</c> eight times slower. A thread-static count, so a solve the scope
+        /// covers is synchronous.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2448">#2448</a>
+        /// </summary>
+        internal static RisingDigitsOff WithoutRisingDigits()
+        {
+            risingDigitsOff++;
+            return default;
+        }
+
+        /// <summary>Closes <see cref="WithoutRisingDigits"/>.</summary>
+        internal readonly struct RisingDigitsOff : System.IDisposable
+        {
+            public void Dispose() => risingDigitsOff--;
+        }
+
+        /// <summary>
+        /// The orders the numbers in a residual span, up to which <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>
         /// leaves it to <see cref="IsShownNotZero"/>: what rounding leaves of terms near one.
         /// </summary>
         private const int FewWrittenDigits = 10;
-
-        /// <summary>
-        /// How many digits <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> encloses to for each digit of the numbers
-        /// a residual is written with: a quadratic's residual has terms of twice their digits, and what it
-        /// leaves can be as small as the reciprocal of those, so four, with as many again to spare.
-        /// </summary>
-        private const int DigitsPerWrittenDigit = 8;
 
         /// <summary>
         /// The most digits <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> adds, which bounds what one root costs.
@@ -1153,10 +1199,51 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // number, and at the 200th power into { }, which says there is none.
             // https://github.com/asc-community/AngouriMath/issues/2448
             if (solved is ConditionalSet { Predicate: var predicate } && predicate == statement
-                && SizeOf(statement) is var size && (size.HasADecimal || size.WrittenDigits > FewWrittenDigits))
+                && SizeOf(statement) is var size && !size.HasAWorkedOutDecimal && size.WrittenDigits > FewWrittenDigits
+                && HasAConstantTheDigitsMisread(statement))
                 return solved;
             return solved.InnerSimplified as Set;
         }
+
+        /// <summary>
+        /// Whether <paramref name="expression"/> has a part with no symbol in it, a sum or a difference, that
+        /// the working digits evaluate to something else than it is: an interval enclosing it, to as many
+        /// more digits as it takes, leaves zero out and is not near what it evaluates to. Simplifying such an
+        /// expression puts that value in its place. <c>10^12 x</c> has none; <c>(P - Q sqrt(2)) x - 1</c>,
+        /// with <c>(1 + sqrt(2))^300 = P + Q sqrt(2)</c>, evaluates <c>P - Q sqrt(2)</c> to
+        /// <c>241546412250001</c>.
+        /// </summary>
+        private static bool HasAConstantTheDigitsMisread(Entity expression)
+        {
+            switch (expression)
+            {
+                case Sumf or Minusf when !expression.Vars.Any():
+                    if (expression.Evaled is not Complex value)
+                        return false;
+                    var size = SizeOf(expression).WrittenDigits;
+                    var digits = IntervalDigits() + (int)System.Math.Min((long)size * 2, MostRisenDigits);
+                    if (Numerics.PreciseEvaluation.Of(expression, digits) is not { } enclosure
+                        || enclosure.Re.Mignitude.Sign <= 0 && enclosure.Im.Mignitude.Sign <= 0)
+                        return false;
+                    var near = EDecimal.Max(enclosure.Re.Magnitude, enclosure.Im.Magnitude).Multiply(MisreadShare);
+                    return !(IsNear(value.RealPart.EDecimal, enclosure.Re) && IsNear(value.ImaginaryPart.EDecimal, enclosure.Im));
+
+                    bool IsNear(EDecimal decimalValue, Numerics.PreciseInterval interval)
+                        => decimalValue.Subtract(interval.High).CompareTo(near) <= 0 && interval.Low.Subtract(decimalValue).CompareTo(near) <= 0;
+                default:
+                    foreach (var child in expression.DirectChildren)
+                        if (HasAConstantTheDigitsMisread(child))
+                            return true;
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// How far from its enclosure, as a share of the enclosure's size, the value a constant evaluates to is
+        /// read as another number by <see cref="HasAConstantTheDigitsMisread"/>: further than rounding to a
+        /// hundred digits puts it, and nearer than any number it was mistaken for.
+        /// </summary>
+        [ConstantField] private static readonly EDecimal MisreadShare = EDecimal.FromString("1E-20");
 
         /// <summary>
         /// An <c>abs(u)</c> in <paramref name="statement"/> with <paramref name="x"/> in it and no

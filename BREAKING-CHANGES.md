@@ -319,10 +319,10 @@ residual only where the equation had no decimal in it, and an integer of more di
 parsed as one ([#2615](https://github.com/asc-community/AngouriMath/issues/2615)); and it enclosed to at most the
 digits of the largest number once more, where a residual such as `b^2 / 4`, the part of `b^2 + 12` that was dropped,
 needs about four times those. A root now leaves the equation unsolved where an interval enclosing its residual leaves
-zero out: with the caller's own decimals in it as well, and at digits doubled up to eight times the size of the
-numbers it is written with. A polynomial answered with no root is left unsolved where a coefficient read as zero is
-shown not to be, and a statement left unsolved keeps its own numbers rather than being simplified into another
-([#2448](https://github.com/asc-community/AngouriMath/issues/2448)).
+zero out: with such a written integer in it as well, and at digits doubled up to four times the orders the numbers
+it is written with span. A polynomial answered with no root is left unsolved where a coefficient read as zero is shown
+not to be, and a statement left unsolved keeps its own numbers where simplifying would evaluate one of them to
+another ([#2448](https://github.com/asc-community/AngouriMath/issues/2448)).
 
 `P + Q sqrt(2) = (1 + sqrt(2))^n`, `U - V sqrt(6) = (sqrt(3) - sqrt(2))^n`, `L` and `F` the Lucas and Fibonacci numbers:
 
@@ -340,10 +340,11 @@ shown not to be, and a statement left unsolved keeps its own numbers rather than
 | `x^2 + (P - Q sqrt(2)) x - 3`, `n` = 20 to 60, and 220 to 240 through `SolveEquation`; `P + Q sqrt(2)` to 120 | its roots | unchanged |
 
 Measured against mpmath at 1600 digits for `x^2 + (P -+ Q sqrt(2)) x - 3` at `n` = 20 to 300 by tens, and for
-`(1 - sqrt(2))^n`, `U - V sqrt(6)` and `(L - F sqrt(5)) / 2` at `n` = 20 to 300 in `c x - 1`, `x + c`, `x^2 + c x - 3`,
-`x^2 - c`, `c x^2 + x - 1`, `x^3 + c x - 1`, `x^3 - c` and `x^3 + c x^2 - 2 x - 1`, through `SolveEquation` and
-`Solve`: 674 answers, of which 2.10.0 got 165 wrong and none now; every answer 2.10.0 got right is unchanged. The
-declines come of downcasting, which v3 removes.
+`P - Q sqrt(2)`, `(1 - sqrt(2))^n`, `U - V sqrt(6)` and `(L - F sqrt(5)) / 2` at nine `n` from 20 to 300 in `c x - 1`,
+`x + c`, `x^2 + c x - 3`, `x^2 - c`, `c x^2 + x - 1`, `x^3 + c x - 1`, `x^3 - c` and `x^3 + c x^2 - 2 x - 1`, through
+`SolveEquation` and `Solve`, a decline counting as one only where its statement is the equation: 674 answers, of which
+2.10.0 got 117 wrong and none now; every answer 2.10.0 got right is unchanged. The declines come of downcasting,
+which v3 removes.
 
 ### A root of a modulus piece that is not read as a real declines, rather than being left out
 

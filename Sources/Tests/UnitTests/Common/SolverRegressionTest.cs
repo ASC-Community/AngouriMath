@@ -475,6 +475,32 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // The check above encloses a residual only with exact numbers in it, or an integer written with more
+        // digits than downcasting reads. A decimal a solver worked out is not one: the univariate equations a
+        // Groebner basis is solved through have decimal roots of the others put in, and each of their roots,
+        // enclosed exactly, left what the rounding did, so these were left unsolved. Each has its roots, or
+        // none, at every scale of x, as unscaled; the second has none, sgn(3x^2 + 3x - 1) being a unit that
+        // the equation's linear part in x cannot meet. https://github.com/asc-community/AngouriMath/issues/2448
+        [Theory]
+        [InlineData("-3 - x + 3x^2 - 3 sgn(-x) - 3 Im(x) = 0", "6", "1/3", "(1 - sqrt(73)) / 6")]
+        [InlineData("-3 - x + 3x^2 - 3 sgn(-x) - 3 Im(x) = 0", "12", "1/3", "(1 - sqrt(73)) / 6")]
+        [InlineData("-3 - x + 3x^2 - 3 sgn(-x) - 3 Im(x) = 0", "30", "1/3", "(1 - sqrt(73)) / 6")]
+        [InlineData("-2 + (3 - i) x + (2 + i) sgn(3x^2 + 3x - 1) - 2 Im(x) = 0", "12")]
+        [InlineData("-2 + (3 - i) x + (2 + i) sgn(3x^2 + 3x - 1) - 2 Im(x) = 0", "30")]
+        public void Issue2448_AnEquationInTheComplexPartsOfXIsSolvedAtEveryScaleOfX(string equation, string power, params string[] roots)
+        {
+            var scaled = equation.ToEntity().Substitute("x", $"10^{power} * x".ToEntity());
+            var answer = Assert.IsType<Entity.Set.FiniteSet>(scaled.Solve("x"));
+            Assert.Equal(roots.Length, answer.Count);
+            foreach (var root in roots)
+            {
+                var expected = ($"({root}) / 10^{power}").ToEntity();
+                Assert.Contains(answer, found => AngouriMath.Numerics.PreciseEvaluation.Of(found - expected, 200) is { } difference
+                    && difference.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString($"1E-{int.Parse(power) + 60}")) <= 0
+                    && difference.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString($"1E-{int.Parse(power) + 60}")) <= 0);
+            }
+        }
+
         // A family met with a set of reals is its real members: an exponential's family over the complex
         // numbers, c + k n with c real and k imaginary, is real at n = 0 alone, and a trigonometric one has
         // the members between the interval's ends. The first two were answered so before the families
