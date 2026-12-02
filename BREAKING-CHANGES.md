@@ -288,6 +288,25 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### A real root beside a pole is found by the numeric search
+
+**More roots in the same finite set.** Where no analytical route answers, `Solve` gives the roots Newton's method
+finds, started from a grid and from each sign change of a scan of the real line, points 0.2 apart. A root with no
+sign change between it and the next point of that scan was left to the grid, which missed it: one beside a pole,
+`tan(x) = 2x` at 4.6042, or beside a point the expression has no value at, `1/gamma(x) = x/10` at -8.9999975, 2.5e-6
+from the pole of `gamma` at -9. The scan now halves an interval where its midpoint does not lie between the values
+at its ends, or has none, and runs Newton's method from each sign change that turns up
+([#2545](https://github.com/asc-community/AngouriMath/issues/2545)). Every root added is a root, checked as before.
+The answer can still be short of roots, as any Newton answer can.
+
+| Input | Was (2.10.0) | Now |
+|---|---|---|
+| `"tan(x) = 2x".ToEntity().Solve("x")` | five real roots | seven: `±4.6042…` as well |
+| `"x tan(x) = 28".ToEntity().Solve("x")` | nine real roots | eleven: `±1.5167…` as well |
+| `"1/gamma(x) = x/10".ToEntity().Solve("x")` | one real root, 3.3901, and eight non-real | ten real: `-8.9999975…`, `-8.0000198…`, `-6.9998611…`, `-6.0008322…`, `-4.9958068…`, `-4.0163347…`, `-2.9472967…`, `-2.0971912…`, `-0.9046748…` as well |
+| `"gamma(x) - 1".ToEntity().SolveNt("x")` | real roots 1 and 2 | ten real: the two of `gamma(x) = 1` in each of `(-10, -9)`, `(-8, -7)`, `(-6, -5)` and `(-4, -3)` as well |
+| `"x! - x".ToEntity().SolveNt("x")` | real roots -3.9553, 1 and 2 | the same ten as `gamma(x) - 1` |
+
 ### A root near 0 of an equation in tanh, sinh or cosh is not a near copy of 0
 
 **Not silent: a false root is gone.** tanh, sinh and cosh are written with exponentials, and near 0 the parts of
@@ -349,6 +368,21 @@ roots, scaled. 13 of the old ones lacked roots, and 3 were the same roots writte
 | `-2 + 3 (x/10^30)^3 + 3 abs(-1 + x/10^30)` | one root, near `-1.137 10^30` | three, near `-1.137`, `0.395` and `0.742` times `10^30` |
 | `1 + (-2) (10^30 x) - 2 (10^30 x)^2 - 3 (10^30 x)^3 + 2 (10^30 x)^4 - 3 abs(3 (10^30 x))` | three roots | four: the one near `0.0893 10^-30` was missing |
 | `3 (x/10^30) - 2 (x/10^30)^2 + 3 (x/10^30)^3 + 2 abs(1 - 2 (x/10^30) - 3 (x/10^30)^2)` | `{ }` | `{ }` was wrong: its root near `-0.513 10^30` |
+
+### An equation that respells itself back is declined rather than overflowing the stack
+
+**A crash becomes a decline.** Writing an equation in sine alone, where it has `cos(x)^2` beside `sin(x)`, and the
+simplifier's spellings of what that wrote, which give `cos(x)^2` back, undid each other, and the solver asked the
+same two questions inside each other until the stack overflowed and took the process down. `sin(3x)` is spelled
+`3 sin(x) cos(x)^2 - sin(x)^3` among them, so `e^(-x) = sin(3x)` went that way. A question already being asked
+further out is not asked again inside itself. Both equations have infinitely many real roots, one near each
+multiple of `pi/3` for large x, so no finite set answers them and they are left unsolved
+([#2680](https://github.com/asc-community/AngouriMath/issues/2680)).
+
+| Input | Was (2.10.0) | Now |
+|---|---|---|
+| `"e^(-x) = sin(3x)".Solve("x")` | stack overflow after about 2.5 min | `{ x : e ^ (-x) = sin(3 * x) }`, 0.6 s |
+| `"e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2".Solve("x")` | did not finish in 60 s | `{ x : e ^ (-x) + sin(x) ^ 3 = 3 * sin(x) * cos(x) ^ 2 }`, 0.8 s |
 
 ### The whole part of a large rational power is taken out
 

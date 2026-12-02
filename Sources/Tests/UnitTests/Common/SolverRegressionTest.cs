@@ -662,6 +662,63 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // Newton's method is run from every sign change its scan of the real line brackets, at points 0.2 apart. A root
+        // beside a pole, or beside a point the expression has no value at, has no sign change between it and the next
+        // point of the scan: tan(x) = 2x is -0.34 at 4.6 and -21 at 4.8, with its root at 4.6042 and the pole at 3pi/2
+        // between them, and gamma(x) = 1 has no value at -4 and its roots at -3.9553 and -3.1436 lie on either side
+        // of -3.8 and -3.2, both below 1. Those roots were not answered. The reference roots are mpmath's, to 20 digits,
+        // and each answer is the whole list of real roots in [-10, 10].
+        // https://github.com/asc-community/AngouriMath/issues/2545
+        [Theory]
+        [InlineData("tan(x) = 2 x", new[] { "-7.7898837511445727737", "-4.6042167772005765146", "-1.1655611852072113068", "0",
+            "1.1655611852072113068", "4.6042167772005765146", "7.7898837511445727737" })]
+        [InlineData("x tan(x) = 28", new[] { "-7.5892948990851493579", "-4.5512534613810153626", "-1.516681996667486146",
+            "1.516681996667486146", "4.5512534613810153626", "7.5892948990851493579" })]
+        public void Issue2545_ARootBesideAPoleIsAnswered(string equation, string[] expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            AssertTheRealRootsInTheBox(roots.Select(root => Assert.IsAssignableFrom<Entity.Number.Complex>(root.Evaled)), expected);
+        }
+
+        // The issue's own example, which the solver now answers by its whole roots and a set builder (#2547), so it is
+        // asked of Newton's method by name. x! = x is the same equation for x other than 0, and both are answered alike.
+        // https://github.com/asc-community/AngouriMath/issues/2545
+        [Theory]
+        [InlineData("gamma(x) - 1")]
+        [InlineData("x! - x")]
+        public void Issue2545_GammaIsOneAtEveryRealRootInTheBox(string expression)
+            => AssertTheRealRootsInTheBox(expression.ToEntity().SolveNt("x"), new[] {
+                "-9.9999997244266292", "-9.0000027557148227", "-7.9999751970958207", "-7.0001983334073248",
+                "-5.9986074800808756", "-5.0082181683225935", "-3.9552942848585979", "-3.1435808883499801", "1", "2" });
+
+        private static void AssertTheRealRootsInTheBox(System.Collections.Generic.IEnumerable<Entity.Number.Complex> roots, string[] expected)
+        {
+            var reals = roots.Where(root => root.ImaginaryPart.IsZero)
+                .Select(root => root.RealPart.EDecimal.ToDouble())
+                .Where(root => root >= -10 && root <= 10)
+                .OrderBy(root => root)
+                .ToList();
+            Assert.Equal(expected.Length, reals.Count);
+            foreach (var (value, root) in expected.Select(double.Parse).Zip(reals))
+                Assert.True(System.Math.Abs(value - root) <= 1e-12 * System.Math.Max(1, System.Math.Abs(value)), $"{root} for {value}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2680
+        // e^(-x) = sin(3x) overflowed the stack after about two minutes. The spellings of the equation
+        // include sin(3x) expanded to 3 sin(x) cos(x)^2 - sin(x)^3, which the compensated pass rewrote in
+        // sine alone; the spellings of that included cos(x)^2 again, and the same two questions were asked
+        // inside each other until the stack ran out. Each has infinitely many real roots, one near every
+        // multiple of pi/3 for large x, so no finite set answers it: a decline is honest, a finite set is not.
+        [Theory]
+        [InlineData("e^(-x) = sin(3x)")]
+        [InlineData("e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2")]
+        public void Issue2680_AQuestionIsNotAskedAgainInsideItself(string equation)
+        {
+            var task = System.Threading.Tasks.Task.Run(() => equation.Solve("x"));
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(60)), $"{equation} did not finish within 60 s");
+            Assert.IsNotType<Entity.Set.FiniteSet>(task.Result);
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.
