@@ -768,30 +768,44 @@ namespace AngouriMath
                 var (reD, imD) = (re.ToDouble(), im.ToDouble());
                 if (System.Math.Abs(reD * reD + imD * imD - 1) > 1e-6)
                     return null;
-                var distance = number is Rational { ERational: var ratio }
-                    ? ratio.Multiply(ratio).Subtract(PeterO.Numbers.ERational.One).Abs().ToEDecimal(context)
-                    : re.Multiply(re, context).Add(im.Multiply(im, context), context).Subtract(PeterO.Numbers.EDecimal.One, context).Abs();
+                // A number whose parts are both rational has its distance exactly: 3/5 + 4/5 i is on the circle.
+                var exact = number.RealPart is Rational && number.ImaginaryPart is Rational;
+                var distance = exact
+                    ? ((Rational)number.RealPart).ERational.Multiply(((Rational)number.RealPart).ERational)
+                        .Add(((Rational)number.ImaginaryPart).ERational.Multiply(((Rational)number.ImaginaryPart).ERational))
+                        .Subtract(PeterO.Numbers.ERational.One).Abs().ToEDecimal(context)
+                    // Exactly, and rounded after: rounded at each step, the square of a hundred digits of sqrt(51)/10 is
+                    // 0.51 exactly, and -7/10 + sqrt(51)/10 i was exactly 1 rather than 1 within its parts' rounding.
+                    : re.Multiply(re).Add(im.Multiply(im)).Subtract(PeterO.Numbers.EDecimal.One).Abs().RoundToPrecision(context);
                 return distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(context.Precision.ToInt32Unchecked() / 4))) < 0
-                    ? (distance, number is Rational) : null;
+                    ? (distance, exact) : null;
             }
 
             /// <summary>
             /// The digits at which a logarithm of a number <paramref name="measured"/> from the unit circle, measured
             /// at <paramref name="measuredAt"/> digits, keeps <paramref name="precision"/> of its own and is above half
             /// of them: <c>precision + k</c> and <c>2k</c>, for <c>10^(-k)</c> the distance, and ten more, up to twenty
-            /// times the precision. A decimal distance at the last ten of the digits it was measured at, or of the working digits where
-            /// <paramref name="inexact"/> says an argument has a decimal written in it, or none, is not known,
-            /// and the digits are doubled and twenty more, up to four times the precision and sixty more, and not at all
-            /// for a written decimal, whose digits evaluating again does not add to; past that they stay
-            /// <paramref name="measuredAt"/>.
+            /// times the precision. An exact distance of 0 is on the circle, and a decimal one within ten digits of the
+            /// last it is known to -- those it was measured at, or the working digits where <paramref name="inexact"/>
+            /// says an argument has a decimal written in it -- is its parts' rounding: either keeps
+            /// <paramref name="measuredAt"/>. A decimal distance further below, 0 among them, or none, is not known, and
+            /// the digits are doubled and twenty more, up to four times the precision and sixty more, and not at all for
+            /// a written decimal, whose digits evaluating again does not add to.
             /// </summary>
             private static int DigitsFor((PeterO.Numbers.EDecimal Value, bool Exact)? measured, int measuredAt, int precision, bool inexact)
             {
                 // A written decimal is known to the working digits alone, whatever the digits it is measured at.
                 var knownTo = inexact ? precision : measuredAt;
-                if (measured is not var (distance, exact) || distance.IsZero
-                    || !exact && distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo - 10))) < 0)
-                    return inexact ? measuredAt : 2 * measuredAt + 20 <= 4 * precision + 60 ? 2 * measuredAt + 20 : measuredAt;
+                var doubled = inexact ? measuredAt : 2 * measuredAt + 20 <= 4 * precision + 60 ? 2 * measuredAt + 20 : measuredAt;
+                if (measured is { } onTheCircle && onTheCircle.Exact && onTheCircle.Value.IsZero)
+                    return measuredAt;
+                if (measured is not var (distance, exact) || distance.IsZero)
+                    return doubled;
+                if (!exact && distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo - 10))) < 0)
+                    // Within ten digits either side of the last it was measured to, it is what rounding the parts
+                    // leaves of a modulus that is 1, as -7/10 + sqrt(51)/10 i has, and more digits leave it at their
+                    // own last: so it stays. Further below it is no rounding of the parts, and is not known.
+                    return distance.CompareTo(PeterO.Numbers.EDecimal.Create(1, -(knownTo + 10))) < 0 ? doubled : measuredAt;
                 var below = -(distance.Exponent.ToInt32Checked() + distance.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()) + 1;
                 return System.Math.Min(System.Math.Max(precision + below, 2 * below + 10) + 10, 20 * precision);
             }
