@@ -597,7 +597,8 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Base, Antilogarithm,
                     (a, b) => (a, b) switch
                     {
-                        (Complex n1, Complex n2) when !isExact => NearOneWithMoreDigits(n1, n2) ?? Number.Log(n1, n2),
+                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, n2) is var logarithm && MayBeNearOne(logarithm)
+                            ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm,
                         // The principal logarithm of the four points of the unit circle that are
                         // numbers, i times the argument in (-pi; pi]: ln(-1) is i pi and ln(i) is
                         // i pi / 2. ln(1) is 0 below. A trigonometric root was written ln(-1) / i
@@ -670,6 +671,30 @@ namespace AngouriMath
             /// asks for in v3.
             /// </para>
             /// </remarks>
+            /// <summary>
+            /// Whether a logarithm, as the working digits give it, may be one of an argument near 1, or of a 0 a
+            /// cancellation left, or one to a base near 1: its real part is 0, below <c>10^(-precision/4)</c>, -oo, or
+            /// the logarithm is to a base other than e. Asked of every logarithm evaluated, so from the exponent and the
+            /// bits of the mantissa alone: comparing the argument with 1, or writing it as a double, was 4.6 kB on each
+            /// logarithm of the kernel benchmark's EvalTranscendentalFresh, 12% of it.
+            /// </summary>
+            private bool MayBeNearOne(Complex logarithm)
+            {
+                if (Base is not Variable { Name: "e" })
+                    return true;
+                var re = logarithm.RealPart.EDecimal;
+                if (re.IsZero || re.IsInfinity())
+                    return true;
+                if (!re.IsFinite)
+                    return false;
+                var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+                if (precision.IsZero || !precision.CanFitInInt32())
+                    return false;
+                // log10 |re| is below the exponent plus the mantissa's bits times log10 2, and above it less one.
+                var magnitude = re.Exponent.ToInt64Unchecked() + (long)(re.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103) + 1;
+                return magnitude < -(precision.ToInt32Unchecked() / 4) + 2;
+            }
+
             private Complex? NearOneWithMoreDigits(Complex @base, Complex antilogarithm)
             {
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
