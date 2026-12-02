@@ -333,6 +333,21 @@ roots, scaled. 13 of the old ones lacked roots, and 3 were the same roots writte
 | `1 + (-2) (10^30 x) - 2 (10^30 x)^2 - 3 (10^30 x)^3 + 2 (10^30 x)^4 - 3 abs(3 (10^30 x))` | three roots | four: the one near `0.0893 10^-30` was missing |
 | `3 (x/10^30) - 2 (x/10^30)^2 + 3 (x/10^30)^3 + 2 abs(1 - 2 (x/10^30) - 3 (x/10^30)^2)` | `{ }` | `{ }` was wrong: its root near `-0.513 10^30` |
 
+### An equation that respells itself back is declined rather than overflowing the stack
+
+**A crash becomes a decline.** Writing an equation in sine alone, where it has `cos(x)^2` beside `sin(x)`, and the
+simplifier's spellings of what that wrote, which give `cos(x)^2` back, undid each other, and the solver asked the
+same two questions inside each other until the stack overflowed and took the process down. `sin(3x)` is spelled
+`3 sin(x) cos(x)^2 - sin(x)^3` among them, so `e^(-x) = sin(3x)` went that way. A question already being asked
+further out is not asked again inside itself. Both equations have infinitely many real roots, one near each
+multiple of `pi/3` for large x, so no finite set answers them and they are left unsolved
+([#2680](https://github.com/asc-community/AngouriMath/issues/2680)).
+
+| Input | Was (2.10.0) | Now |
+|---|---|---|
+| `"e^(-x) = sin(3x)".Solve("x")` | stack overflow after about 2.5 min | `{ x : e ^ (-x) = sin(3 * x) }`, 0.6 s |
+| `"e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2".Solve("x")` | did not finish in 60 s | `{ x : e ^ (-x) + sin(x) ^ 3 = 3 * sin(x) * cos(x) ^ 2 }`, 0.8 s |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a

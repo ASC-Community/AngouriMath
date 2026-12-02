@@ -104,6 +104,43 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private static Set? SolveInverting(Entity expr, Variable x, bool compensateSolving)
         {
             if (!compensateSolving) expr = expr.InnerSimplified; // don't simplify away the 0 on the right hand side of the subtraction
+
+            // A question this thread is already in the middle of asking is not asked again inside
+            // itself: the answer to it is whatever the call asking it first settles, and asking it
+            // again only asks it again. Two spellings that undo each other made that a cycle --
+            // TryRewriteInOneFunction writes cos(x)^2 as 1 - sin(x)^2, the spellings of what it
+            // writes include the simplifier's cos(x)^2 again, and that spelling is handed back to
+            // the compensated pass, which rewrites it again. e^(-x) = sin(3x) went round it until
+            // the stack overflowed. Left unsolved here, at the inner asking, so the outer one goes
+            // on to the routes after the one that cycled.
+            // https://github.com/asc-community/AngouriMath/issues/2680
+            var question = new Question(expr, x, compensateSolving, MathS.Settings.Codomain.Value);
+            var asked = questionsBeingAsked ??= new List<Question>();
+            foreach (var earlier in asked)
+                if (earlier.Equals(question))
+                    return null;
+            asked.Add(question);
+            try
+            {
+                return SolveInvertingAsked(expr, x, compensateSolving);
+            }
+            finally
+            {
+                asked.RemoveAt(asked.Count - 1);
+            }
+        }
+
+        /// <summary>
+        /// An equation <see cref="SolveInverting"/> is asked: the residual, as it reaches it, the
+        /// variable, whether it is compensating, and the domain the roots are read over.
+        /// </summary>
+        private readonly record struct Question(Entity Expr, Variable X, bool Compensating, Core.Domain Codomain);
+
+        /// <summary>The questions this thread's solve is inside, outermost first.</summary>
+        [ThreadStatic] private static List<Question>? questionsBeingAsked;
+
+        private static Set? SolveInvertingAsked(Entity expr, Variable x, bool compensateSolving)
+        {
             if (expr == x)
                 return new Entity[] { 0 }.ToSet();
 
@@ -429,8 +466,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // machinery, which is the only thing that can solve what the rewrite produces.
             // Passed `true`, this fired, produced `1 - sin(x)^2 + sin(x)` and then answered
             // it through the exponential solver anyway, which is the route it exists to
-            // avoid. It cannot recurse: what comes back mentions only one of the two
-            // functions, so the rewrite declines it.
+            // avoid. What comes back mentions only one of the two functions, but the
+            // simplifier's spellings of it can give the other back -- 1 - sin(x)^2 is cos(x)^2
+            // -- and that spelling reaches this rewrite again: the same question, which
+            // SolveInverting does not ask again inside itself.
+            // https://github.com/asc-community/AngouriMath/issues/2680
             if (TrigonometricSolver.TryRewriteInOneFunction(expr, x, out var inOneFunction)
                 && Solve(inOneFunction, x) is FiniteSet { IsSetEmpty: false } elsPythagorean)
                 return (Set)elsPythagorean.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
