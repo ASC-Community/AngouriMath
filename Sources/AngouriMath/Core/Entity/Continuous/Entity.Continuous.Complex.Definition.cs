@@ -102,6 +102,15 @@ namespace AngouriMath
                 public static Complex Create(EDecimal real, EDecimal imaginary) => Create(real, imaginary, EDecimal.One, EDecimal.One, fromMachineNumbers: false);
 
                 /// <summary>
+                /// The number with exact parts <paramref name="real"/> and <paramref name="imaginary"/>, which is the
+                /// rational <paramref name="real"/> where <paramref name="imaginary"/> is 0. Exact parts are kept as they
+                /// are, at any size: <see cref="Create(Real, Real)"/> writes them out to the working digits.
+                /// https://github.com/asc-community/AngouriMath/issues/2685
+                /// </summary>
+                internal static Complex FromExactParts(ERational real, ERational imaginary)
+                    => imaginary.IsZero ? Rational.Create(real) : new Complex(Rational.Create(real), Rational.Create(imaginary));
+
+                /// <summary>
                 /// A number an arithmetic operation produced, each part zero only as a residual of the cancellation that
                 /// produced it, as <see cref="Real.CreateAtScale(EDecimal, EDecimal)"/> reads one.
                 /// https://github.com/asc-community/AngouriMath/issues/1944

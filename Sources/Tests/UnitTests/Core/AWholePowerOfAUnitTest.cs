@@ -38,10 +38,13 @@ namespace AngouriMath.Tests.Core
             Assert.Equal(MathS.FromString(expected).EvalNumerical(), value);
         }
 
-        // The multiplications are the recursion's, in its order, so a decimal power keeps every digit it had.
+        // The multiplications are the recursion's, in its order, so a decimal power keeps every digit it had. A base whose
+        // parts are exact, as 1.1 + 0.2i is read, has an exact power, the same number as the decimal it was written as
+        // to every digit: -0.16276672053742730437722112 is -242541313972215808/1490116119384765625.
+        // https://github.com/asc-community/AngouriMath/issues/2685
         [Theory]
-        [InlineData("(1.1 + 0.2i)^(-13)", "-0.16276672053742730437722112 - 0.16876781705731410143215616i")]
-        [InlineData("(0.3 + 0.4i)^(-9)", "-241.716953088 - 451.350102016i")]
+        [InlineData("(1.1 + 0.2i)^(-13)", "-242541313972215808/1490116119384765625 - 251483644630482944/1490116119384765625 * i")]
+        [InlineData("(0.3 + 0.4i)^(-9)", "-472103424/1953125 - 881543168/1953125 * i")]
         [InlineData("2.5^(-37)", "137438953472/72759576141834259033203125")]
         [InlineData("i^(-7)", "i")]
         public void IsWhatItWas(string input, string expected)

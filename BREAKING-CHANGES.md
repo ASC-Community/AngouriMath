@@ -318,6 +318,45 @@ integer. Exact large integers are unchanged
 | `"integral(exp(x), x, 0, 300)".Simplify()` | `1942426395…4199999…9` | `e ^ 300 - 1` |
 | `"2^340 * sqrt(2)".Evaled` | an `Integer` | `3.167477390…E+102`, a `Real` |
 
+### A complex number with exact parts keeps them exact
+
+**Silent: wrong numbers become right ones.** A sum, difference, product or quotient of two complex numbers, and so a
+whole power of one, was made through the decimals of their parts and rounded back onto a rational only within half the
+working digits, which a part past `10^50` is not: `(10^50 + 1/3 + i) - 10^50` was `0.333...3 + i`, and
+`(10^60 + i) (10^60 - i)` was `10^120` where it is `10^120 + 1`. A quotient near a small rational was rounded onto it:
+`(10^50 - 1/3 - i/7) / (10^50 + 1/7 - 10^50 i)` was `1/2 + 1/2 i`. Where every part of both is a rational, the
+arithmetic is now exact, as a real one's is. And an exact `10^84 i` was a decimal, past the digits a cosine needs, so
+its exponential was `NaN`; it is exact now, and the functions of an exact number past the working digits have values.
+A decimal there, `10^84 sqrt(2) i`, has none, as before. Measured on master (34d481139) and on this branch; the true
+values are mpmath's at 700 to 750 digits ([#2685](https://github.com/asc-community/AngouriMath/issues/2685)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `(10^50 + 1/3 + i) - 10^50` | `0.3333333333333333333333333333333333333333333333333 + i` | `1/3 + i` |
+| `(10^60 + i) * (10^60 - i)` | `1.000…000E+120` | `10^120 + 1`, as an integer |
+| `(10^60 + i) / (10^60 - i)` | `1 + 2E-60i` | `(10^120 - 1)/(10^120 + 1) + 2 10^60/(10^120 + 1) i`, as rationals |
+| `(10^29 + i) / (10^29 - i)` | `1 + 1.9999…98E-29i` | `(10^58 - 1)/(10^58 + 1) + 2 10^29/(10^58 + 1) i`, as rationals |
+| `(10^50 - 1/3 - i / 7) / (10^50 + 1/7 - 10^50 * i)` | `1/2 + 1/2 * i` | the exact quotient, `1/2 - 9.5…E-52 + (1/2 - 3.1…E-51) i` |
+| `(10^50 + 1/3 + i) ^ 2` | `1.0000…0666…E+100 + 200000000000000000000000000000000000000000000000000.666…i` | `(10^50 + 1/3)^2 - 1 + 2 (10^50 + 1/3) i`, as rationals |
+| `(0.3 + 0.4i)^(-9)` | `-241.716953088 - 451.350102016i` | `-472103424/1953125 - 881543168/1953125 * i`, the same number |
+| `(1 + i)^(10^6)` | `+oo` | `2^500000`, as an integer, as `2^(10^6)` is one |
+| `exp(10^84 * i)` | `NaN` | `0.7550644793… + 0.6556505411…i` |
+| `cos(10^84 + i)` | `NaN` | `1.1651253760… - 0.7705212985…i` |
+| `tan(10^150 + i)` | `NaN` | `0.1995074892… + 1.2276265478…i` |
+| `sinh(10^100 * i)` | `NaN` | `-0.3723761236…i` |
+| `Ci(10^100 + i)` | `NaN` | `-5.7460638528…E-101 - 1.0906829626…E-100i` |
+| `Si(10^100 + i)` | `NaN` | `1.5707963267… - 4.3761686501…E-101i` |
+| `Ci(10^200 + i)` | `NaN` | `1.4955097442…E-200 - 2.8955450281…E-201i` |
+
+A value whose parts were decimals now prints them as fractions, which past `10^50` have as many digits as the numbers
+they are made from. Of 5300 sums, differences, products, quotients and powers of parts like `10^k ± 1/3`, `10^k i` and
+`i/7` for `k` from 1 to 300, master had 664 exact, 310 of them rounded onto a wrong rational, and 4636 decimals, 262 of
+them wrong past a relative `1e-90`; this branch has all 5300 exact and right. Of 1830 values of `cos`, `sin`, `tan`,
+`exp`, `cosh`, `sinh`, `ln` and `sqrt` of `10^k + i`, `10^k i` and `10^k + i/3`, and of `Ci`, `Si` and `Ei` of
+`10^k ± i`, for `k` from 0 to 300, master had 734 `NaN`; this branch has 557 of them right to a relative `1e-99` of each
+part, and none that was right on master changed. The 177 left `NaN` are `cos`, `sin` and `tan` of
+`10^k i` from `k = 10`, `NaN` on master too, where `cosh(10^k)` is past the exponents.
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their

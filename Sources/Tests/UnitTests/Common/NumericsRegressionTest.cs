@@ -760,17 +760,72 @@ namespace AngouriMath.Tests.Common
             }
         }
 
-        // A complex number's part past 10^50 is a decimal, whose cosine and sine from 10^100 leave Ci's parts below their
-        // residual, as cos(10^100 + i) has no value: such a part is not known, and is not 0. Ci(10^100 + i) was 0 and
-        // Si(10^100 + i) had no imaginary part. https://github.com/asc-community/AngouriMath/issues/2683
+        // A real part that is a decimal past the working digits, as 10^100 sqrt(2) is, leaves Ci's parts below the residual
+        // of its own cosine and sine, as cos(10^100 sqrt(2) + i) has no value: such a part is not known, and is not 0.
+        // Ci(10^100 + i) was 0 and Si(10^100 + i) had no imaginary part. An exact 10^100 + i is not such a decimal, and
+        // has values: see Issue2685_AnExactArgumentPastTheWorkingDigitsHasAValue.
+        // https://github.com/asc-community/AngouriMath/issues/2683
         [Theory]
-        [InlineData("Ci(10^100 + i)")]
-        [InlineData("Si(10^100 + i)")]
-        [InlineData("Ci(10^110 + i)")]
-        [InlineData("Ci(10^200 + i)")]
+        [InlineData("Ci(10^100 * sqrt(2) + i)")]
+        [InlineData("Si(10^100 * sqrt(2) + i)")]
+        [InlineData("Ci(10^110 * sqrt(2) + i)")]
+        [InlineData("Ci(10^200 * sqrt(2) + i)")]
+        [InlineData("exp(10^84 * sqrt(2) * i)")]
+        [InlineData("cos(10^84 * sqrt(2) + i)")]
         public void Issue2683_ATrigonometricIntegralOfADecimalPastItsDigitsIsNaN(string expression)
         {
             Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+        }
+
+        // A complex number whose parts are exact keeps them exact through its arithmetic, as a real one does: through
+        // the decimals, a part past half the working digits was no longer rounded back onto the rational it is, so
+        // (10^50 + 1/3 + i) - 10^50 was 0.333... + i and (10^60 + i) (10^60 - i) was 10^120. Each part is a rational,
+        // equal to the one the real arithmetic gives, which is exact whatever the size.
+        // https://github.com/asc-community/AngouriMath/issues/2685
+        [Theory]
+        [InlineData("(10^50 + 1/3 + i) - 10^50", "1/3", "1")]
+        [InlineData("(10^60 + i) * (10^60 - i)", "10^120 + 1", "0")]
+        [InlineData("(10^60 + i) / (10^60 - i)", "(10^120 - 1) / (10^120 + 1)", "2 * 10^60 / (10^120 + 1)")]
+        [InlineData("(10^50 + 1/3 + i) ^ 3", "(10^50 + 1/3)^3 - 3 * (10^50 + 1/3)", "3 * (10^50 + 1/3)^2 - 1")]
+        [InlineData("(1/3 - 10^200 * i) ^ (-2)", "(1/9 - 10^400) / (1/9 + 10^400)^2", "2/3 * 10^200 / (1/9 + 10^400)^2")]
+        [InlineData("(10^300 + 1/7 - 10^300 * i) / (2/7 + 10^300 * i)", "((10^300 + 1/7) * 2/7 - 10^600) / (4/49 + 10^600)", "(-10^300 * 2/7 - (10^300 + 1/7) * 10^300) / (4/49 + 10^600)")]
+        [InlineData("10^84 * i", "0", "10^84")]
+        public void Issue2685_AComplexNumberWithExactPartsKeepsThemExact(string expression, string real, string imaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart, real), (value.ImaginaryPart, imaginary) })
+            {
+                var expected = Assert.IsAssignableFrom<Entity.Number.Rational>(truth.ToEntity().Evaled);
+                var rational = Assert.IsAssignableFrom<Entity.Number.Rational>(part);
+                Assert.Equal(expected.ERational, rational.ERational);
+            }
+        }
+
+        // And an exact argument past the working digits has a value where a decimal there has none: 10^84 i was a decimal,
+        // and exp(10^84 i), cos(10^84 + i), Ci(10^100 + i) and sinh(10^100 i) were NaN. Each part is held to a relative 1e-90
+        // of mpmath's at 700 digits, and a part that is 0 to 0. https://github.com/asc-community/AngouriMath/issues/2685
+        [Theory]
+        [InlineData("exp(10^84 * i)", "7.5506447931088255859574947892712086645644329417196052228044697373554307624044103367414712181515837341171812993e-1", "6.5565054112917942792797268989053279009385205615579723390778685052442854526542794062619408852133109162553257403e-1")]
+        [InlineData("cos(10^84 + i)", "1.1651253760614781607253275479286113734409474544136741875176773646825035808922447050665743521441465668487740973", "-7.7052129854821600439669876084162148455452808437342256857016321357711519444123209105109605870822493269949864637e-1")]
+        [InlineData("exp(10^300 * i)", "-1.6821444437424507285187566443555584453305088766805226227941988583778103907903891805772328326882360802562230044e-1", "-9.8575042516037699660904753142989546907771531256102699315923718449577797700556983677843100496286458264540164584e-1")]
+        [InlineData("sin(10^300 + i / 3)", "-1.0410232927132762153162201173574983506512120826759678561743090940066032285256467971198278891450669304999102191", "-5.7115626181364841815935582501586382580043654470499675371954935990189387143757463739495392944553647551224170289e-2")]
+        [InlineData("sinh(10^100 * i)", "0", "-3.7237612366127668826208669555316429571966788356743470236441538829671922404375644118873660041620302321867558548e-1")]
+        [InlineData("cosh(10^200 * i)", "-2.4638717555926673433214673054404426775422227835344393341116952790039111414120325477521202292600653453744313832e-1", "0")]
+        [InlineData("tan(10^150 + i)", "1.9950748928578086511408322926336960416648379811704488404184583355086377532174997193485325486513142691580831012e-1", "1.2276265478874887692963997807960521164660695638528500235584687333322108078048456300363565589479669985294719326")]
+        [InlineData("Ci(10^100 + i)", "-5.7460638528928255144145613851270435442664653608926669609099623123915534923794205046742155156534552906464037741e-101", "-1.0906829626429481962867842163262319258573022874930963915323804525785680561876596379483765926556150419702502835e-100")]
+        [InlineData("Si(10^100 + i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431044993140174126710585341342845648", "-4.3761686501118418287003729711934961979787057034930842239446801766708931529840853440604829562746415100436427639e-101")]
+        [InlineData("Ci(10^110 + i)", "-1.3783805582460430368985190209033222070304247465072247569034230415033609002964576658530782933844376432362034183e-110", "-5.2828777913664348236885639321348465875881466276694553413933224058490493973445534482789508077176266950070531111e-111")]
+        [InlineData("Ci(10^200 + i)", "1.4955097442547313856432373394891025790954154925187286125773129147139581995876477709551215664448480983012969192e-200", "-2.8955450281577513097454400577482058352994123196098639957203083637675665536741499457980141117109904015558752934e-201")]
+        [InlineData("Si(10^300 - i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431044993140174126710585339910740433", "1.158455076283359822585387641834343772364149308669968811684943706876409722851503432596075533287702567638934922e-300")]
+        public void Issue2685_AnExactArgumentPastTheWorkingDigitsHasAValue(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-90"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
         }
 
         // arsinh(a) is ln(a + sqrt(a^2 + 1)), and for a small a the square root is within a^2/2 of 1: the downcasting
