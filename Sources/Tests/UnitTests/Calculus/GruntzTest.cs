@@ -76,6 +76,20 @@ namespace AngouriMath.Tests.Calculus
             AssertLimit(expression, destination, expected);
 
         /// <summary>
+        /// A function analytic where its argument settles is the Taylor series there in what the argument still has to
+        /// go, and is expanded as one: in <c>w = e^(-x)</c>, <c>1 - cos(e^(-x))</c> is <c>w^2/2 - w^4/24 + ...</c>. A
+        /// cosine anywhere in the expression held the algorithm out of it, and each of these was left unevaluated. The
+        /// last is the quartic term, where the cosine and the exponential agree to the square.
+        /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </summary>
+        [Theory]
+        [InlineData("e ^ (2 * x) * (1 - cos(e ^ (-x)))", "+oo", "1/2")]
+        [InlineData("ln(x) * (cos(1/x) - 1)", "+oo", "0")]
+        [InlineData("x * (cos(1/x) - e ^ (-1/(2 * x ^ 2))) * x ^ 3", "+oo", "-1/12")]
+        public void AFunctionAnalyticWhereItsArgumentSettlesIsItsSeries(string expression, string destination, string expected) =>
+            AssertLimit(expression, destination, expected);
+
+        /// <summary>
         /// The algorithm is stated for the exp-log functions -- what can be built from x and
         /// the rationals with the four operations, exp and log -- because those are eventually
         /// monotone and so comparable at all. A sine is not: it has no limit at infinity and no

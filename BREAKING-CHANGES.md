@@ -723,6 +723,32 @@ irrational constants. Where two exponents written over different constants canno
 | `(2^x + 3^x) / (3^x + 4^x)` at `+oo` | unevaluated | `0` |
 | `x^10 * 2^x / 3^x` at `+oo` | unevaluated | `0` |
 
+### A limit through a cosine, a sine or an error function of a vanishing argument is answered at infinity
+
+**Not silent: limits and definite integrals that were left unevaluated have values.** Gruntz's algorithm, which settles
+an infinity less an infinity at `+oo` and so at every finite point moved out there, declined any expression holding a
+sine, a cosine or an error function. It now expands one whose argument tends to a finite real number where it is
+analytic (the sine, cosine, tangent, cotangent, secant and cosecant away from their poles, the arctangent, and `erf`,
+`erfc` and `erfi`) as its Taylor series there, where every logarithm and every power that is not whole in the
+expression is of something positive on the way, so that the function is real there; one whose argument does not settle
+is declined as before. So
+`ln(x) cos(x) - ln(x)` at 0 from the right, which was left unevaluated while the same expression with `e^x` for the
+cosine was 0, is 0, and the integrals of `ln(x)` times the sine integral, the error functions and the sine over
+`[0, 1]` are answered. Two-sided at 0 the limit is still left unevaluated, the logarithm not being real to the left.
+Measured on master `70b17bba4` and on this branch; each value checked against mpmath
+([#2690](https://github.com/asc-community/AngouriMath/issues/2690)).
+
+| Call | Was (`70b17bba4`) | Now |
+|---|---|---|
+| `"ln(x) * cos(x) - ln(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * cos(x) - ln(x), x, 0)` | `0` |
+| `"ln(x) * cos(1/x) - ln(x)".Limit("x", "+oo")` | unevaluated | `0` |
+| `"e^(2 * x) * (1 - cos(e^(-x)))".Limit("x", "+oo")` | unevaluated | `1/2` |
+| `"integral(ln(x) * Si(x), x, 0, 1)".Simplify()` | `integral(Si(x) * ln(x), x, 0, 1)` | `eulergamma + 1 - (Si(1) + Ci(1) + cos(1))`, -0.2465736342 |
+| `"integral(ln(x) * erf(x), x, 0, 1)".Simplify()` | `integral(ln(x) * erf(x), x, 0, 1)` | `(1 + (-1) / e) / sqrt(pi) - (pi ^ (-1/2) * (Ei(-1) - eulergamma) / 2 + erf(1))`, -0.2613483600 |
+| `"integral(ln(x) * erfc(x), x, 0, 1)".Simplify()` | not done in 20 s | `(Ei(-1) / 2 - 1 + 1 / e + -eulergamma / 2) / sqrt(pi) - erfc(1)`, -0.7386516400 |
+| `"integral(ln(x) * sin(x), x, 0, 1)".Simplify()` | `integral(sin(x) * ln(x), x, 0, 1)` | `Ci(1) - eulergamma`, -0.2398117420 |
+| `"ln(x) * cos(x) - ln(x)".Limit("x", 0)` | `limit(ln(x) * cos(x) - ln(x), x, 0)` | unchanged |
+
 ### A negative multiple of ln of a rational below 1 is turned round
 
 **Silent, in the printed form only.** `ln(1/b) = -ln(b)` matched a written quotient `1 / b`, never the literal

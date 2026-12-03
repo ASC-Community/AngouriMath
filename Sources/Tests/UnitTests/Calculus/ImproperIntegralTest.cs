@@ -63,23 +63,29 @@ namespace AngouriMath.Tests.Calculus
         /// <summary>
         /// And as written where the limit is not decided: undefined would say the integral does not exist, and
         /// <c>ln(x) erf(x)</c> over <c>[0, 1]</c>, whose antiderivative is an infinity less an infinity at 0 that no rule
-        /// settles, was <c>NaN</c> where it is -0.2613. The limit there is asked within a budget, and the simplification,
+        /// settled, was <c>NaN</c> where it is -0.2613. The limit there is asked within a budget, and the simplification,
         /// which asks it again for each spelling of the integrand it tries, ran past two minutes without one.
         /// https://github.com/asc-community/AngouriMath/issues/2081
         /// </summary>
+        /// <remarks>
+        /// The rows were <c>ln(x) erf(x)</c> and <c>ln(x) Si(x)</c> until both were answered
+        /// (<see cref="ALogarithmTimesAnAnalyticFunctionIsAnswered"/>, https://github.com/asc-community/AngouriMath/issues/2690),
+        /// so the rows are now integrands whose antiderivative's limit at 0 is still not decided. That of
+        /// <c>ln(x) Si(2x)</c> holds <c>ln(x) x Si(2x)</c> beside <c>ln(x) cos(2x) - Ci(2x)/2</c>, and Gruntz's algorithm,
+        /// which settles such an infinity less an infinity, has no series for the sine integral. That of
+        /// <c>ln(x) arccos(x)</c> holds the logarithm of a quotient that is negative on the whole of <c>(0, 1)</c>, so is
+        /// not real there. Both were left as written before the change as well.
+        /// </remarks>
         [Theory]
-        [InlineData("ln(x) * erf(x)")]
-        [InlineData("ln(x) * Si(x)")]
+        [InlineData("ln(x) * Si(2 * x)")]
+        [InlineData("ln(x) * arccos(x)")]
         public void ABoundWhoseLimitIsNotDecidedLeavesTheIntegralAsWritten(string integrand)
         {
             Entity? result = null;
             var task = System.Threading.Tasks.Task.Run(() => result = Definite(integrand, "0", "1"));
             // The budget bounds the work, in limits; this wall is a backstop against a hang that the budget no longer
             // bounds, not a measure of time. The erf integral took fourteen seconds alone, ten of them one limit spending
-            // the whole budget, and a wall of sixty fired in the full suite on a loaded machine; it takes about four
-            // since Ei's limit at 0 is read (https://github.com/asc-community/AngouriMath/issues/2661). Written as
-            // erf(x) ln(x) it is answered (see ABoundAtTheExponentialIntegralsSingularityIsItsLimit), but the limit
-            // through this spelling's antiderivative is still not decided, and Simplify keeps the integral as written.
+            // the whole budget, and a wall of sixty fired in the full suite on a loaded machine.
             Assert.True(task.Wait(System.TimeSpan.FromMinutes(5)), $"the integral of {integrand} from 0 to 1 was still being simplified");
             Assert.IsType<Entity.Integralf>(result);
             Assert.DoesNotContain(result!.Nodes, node => node == MathS.NaN);
@@ -100,6 +106,28 @@ namespace AngouriMath.Tests.Calculus
             var closedForm = "(1 - Ei(-1)/2 - 1/e + eulergamma/2)/sqrt(pi) - erf(1)".ToEntity();
             Assert.True((value - closedForm).EvalNumerical().Abs() < 1e-25, $"was {value}");
             Assert.True((value - "-0.2613483600213989642354593897".ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {value}");
+        }
+
+        /// <summary>
+        /// The antiderivative of the logarithm times a function analytic at 0 holds the logarithm against that function at
+        /// 0, an infinity less an infinity there: <c>cos(x) ln(x) - Ci(x)</c> for the sine integral, <c>ln(x) x erf(x)</c>
+        /// beside <c>e^(-x^2) ln(x)</c> and <c>Ei(-x^2)</c> for the error function. Gruntz's algorithm declined any expression
+        /// holding a cosine or an error function, and each integral was left as written. Each value is mpmath's
+        /// quadrature to thirty digits, and agrees with the closed form to fifty.
+        /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </summary>
+        [Theory]
+        [InlineData("ln(x) * Si(x)", "1 + eulergamma - Si(1) - Ci(1) - cos(1)", "-0.246573634234758006398424035072904601")]
+        [InlineData("ln(x) * erf(x)", "(1 - Ei(-1)/2 - 1/e + eulergamma/2)/sqrt(pi) - erf(1)", "-0.261348360021398964235459389701221541")]
+        [InlineData("ln(x) * erfi(x)", "(Ei(1)/2 - 1 + e - eulergamma/2)/sqrt(pi) - erfi(1)", "-0.309215716588680854824099892575843036")]
+        [InlineData("ln(x) * erfc(x)", "(Ei(-1)/2 - 1 + 1/e - eulergamma/2)/sqrt(pi) - erfc(1)", "-0.738651639978601035764540610298778459")]
+        [InlineData("ln(x) * sin(x)", "Ci(1) - eulergamma", "-0.239811742000564725943865886193251661")]
+        public void ALogarithmTimesAnAnalyticFunctionIsAnswered(string integrand, string closedForm, string value)
+        {
+            var result = Definite(integrand, "0", "1");
+            Assert.False(result.Nodes.Any(node => node is Entity.Integralf or Entity.Limitf), result.Stringize());
+            Assert.True((result - closedForm.ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {result}");
+            Assert.True((result - value.ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {result}");
         }
 
         /// <summary>A bound the substitution answers is answered as it was.</summary>

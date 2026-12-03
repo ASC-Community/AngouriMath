@@ -42,9 +42,12 @@ namespace AngouriMath.Functions.Algebra
     /// <para>
     /// The scope here is the exp-log functions: what can be built from x and the rationals
     /// with the four operations, exp and log. That is the class the algorithm is proved for,
-    /// because those functions are eventually monotone and so comparable at all. Anything
-    /// else -- a sine, an unknown function, a factorial -- makes this decline rather than
-    /// guess, since sin(x) has no limit at infinity and no comparability class either.
+    /// because those functions are eventually monotone and so comparable at all. A sine, a
+    /// cosine, a tangent, the arctangent or an error function of an argument that settles at a
+    /// point where it is analytic is read as its Taylor series there, which puts it in its
+    /// argument's class. Anything else -- a sine of an argument that does not settle, an unknown
+    /// function, a factorial -- makes this decline rather than guess, since sin(x) has no limit at
+    /// infinity and no comparability class either.
     /// </para>
     /// </remarks>
     internal static class Gruntz
@@ -86,7 +89,43 @@ namespace AngouriMath.Functions.Algebra
             if (expr.Nodes.Any(node => LimitFunctional.TakesItsValueOnACut(node, x, Real.PositiveInfinity)))
                 return null;
             expr = AsExponentials(expr, x);
+            if (expr.Nodes.Any(IsAnalyticFunction) && !IsRealOnTheWay(expr, x))
+                return null;
             return LimitInf(expr, x);
+        }
+
+        private static bool IsAnalyticFunction(Entity node)
+            => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif;
+
+        /// <summary>
+        /// Whether every logarithm in <paramref name="e"/> is of something eventually positive, and every power with an
+        /// exponent that is not whole of a base that is, as the algorithm's reading of them as real needs.
+        /// </summary>
+        /// <remarks>
+        /// The cut check above reads the value at the destination, and a sine of a vanishing argument is 0 there
+        /// whichever side it comes from. Asked only of an expression holding one of the functions <see cref="Mrv"/>
+        /// reads through their Taylor series, which before were declined whole: x^x at 0 from the left is
+        /// <c>(-1/x)^(-1/x)</c> at <c>+oo</c>, which is not real, and under a sine it was answered <c>sin(1)</c>, and
+        /// <c>sin(x)^(x - 1)</c> there <c>+oo</c>, where the library leaves a side that is not real unevaluated.
+        /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </remarks>
+        private static bool IsRealOnTheWay(Entity e, Variable x)
+        {
+            foreach (var node in e.Nodes)
+            {
+                var positive = node switch
+                {
+                    Logf(var @base, var antilog) => (@base.ContainsNode(x) ? @base : null, antilog.ContainsNode(x) ? antilog : null),
+                    Powf(var @base, var power) when @base != MathS.e && !power.ContainsNode(x) && power.Evaled is not Integer
+                        => (@base.ContainsNode(x) ? @base : null, (Entity?)null),
+                    _ => ((Entity?)null, (Entity?)null)
+                };
+                if (positive.Item1 is { } first && Sign(first, x) is not 1)
+                    return false;
+                if (positive.Item2 is { } second && Sign(second, x) is not 1)
+                    return false;
+            }
+            return true;
         }
 
         private static Entity? LimitInf(Entity e, Variable x)
@@ -276,14 +315,72 @@ namespace AngouriMath.Functions.Algebra
                 case Logf(var @base, var antilog) when !@base.ContainsNode(x):
                     return Mrv(antilog, x);
 
+                // A function analytic where its argument ends up is a power series in how far the argument still
+                // is from there, so it is in no class of its own: it is in its argument's.
+                // https://github.com/asc-community/AngouriMath/issues/2690
+                case Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif
+                    when AnalyticWhereItsArgumentEndsUp(e, x) is { } argument:
+                    return Mrv(argument, x);
+
                 default:
-                    // Anything else -- a sine, an unknown function, a factorial -- has no
-                    // comparability class this knows how to place.
+                    // Anything else -- a sine of an argument that does not settle, an unknown
+                    // function, a factorial -- has no comparability class this knows how to place.
                     return null;
             }
 
             HashSet<Entity>? Both(Entity left, Entity right)
                 => Mrv(left, x) is { } a && Mrv(right, x) is { } b ? MrvMax(a, b, x) : null;
+        }
+
+        /// <summary>
+        /// The argument of a trigonometric function, the arctangent or an error function, where it tends to a finite
+        /// real number at which the function is analytic, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The algorithm is proved for the exp-log functions, and nothing in it needs more of a function analytic at
+        /// the limit of its argument: <c>f(u)</c> with <c>u</c> tending to <c>c</c> is the Taylor series of <c>f</c> at
+        /// <c>c</c> in <c>u - c</c>, which vanishes, so <c>f(u)</c> is in no class faster than <c>u</c>'s, and its
+        /// series is that Taylor series composed with the series of <c>u</c>. A sine whose argument runs off to
+        /// infinity has no limit and no class, and is still declined.
+        /// </para>
+        /// <para>
+        /// The tangent and secant are analytic off the zeros of the cosine, the cotangent and cosecant off the zeros of
+        /// the sine, and those are only asked at a limit whose cosine or sine is clear of 0; the arctangent and the error
+        /// functions are analytic on the whole real line. Without this, a cosine held this out of every limit at
+        /// <c>+oo</c> it appeared in, and of every limit at a finite point moved out to <c>+oo</c> with it: <c>ln(x) cos(x) - ln(x)</c> at 0 from the right, which is <c>ln(1/x) (1 - cos(1/x))</c>
+        /// there and tends to 0, was left unevaluated, where with <c>e^x</c> in place of the cosine it was answered.
+        /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </para>
+        /// </remarks>
+        private static Entity? AnalyticWhereItsArgumentEndsUp(Entity e, Variable x)
+        {
+            var argument = e switch
+            {
+                Sinf(var u) => u,
+                Cosf(var u) => u,
+                Tanf(var u) => u,
+                Cotanf(var u) => u,
+                Secantf(var u) => u,
+                Cosecantf(var u) => u,
+                Arctanf(var u) => u,
+                Erff(var u) => u,
+                Erfcf(var u) => u,
+                Erfif(var u) => u,
+                _ => null
+            };
+            if (argument is null || !argument.ContainsNode(x))
+                return null;
+            if (LimitInf(argument, x) is not { } limit
+                || Bare(limit).Evaled is not Real { IsFinite: true, IsNaN: false } at)
+                return null;
+            const double clearOfZero = 1e-12;
+            return e switch
+            {
+                Tanf or Secantf => System.Math.Abs(System.Math.Cos(at.EDecimal.ToDouble())) > clearOfZero ? argument : null,
+                Cotanf or Cosecantf => System.Math.Abs(System.Math.Sin(at.EDecimal.ToDouble())) > clearOfZero ? argument : null,
+                _ => argument
+            };
         }
 
         private static HashSet<Entity>? MrvMax(HashSet<Entity> f, HashSet<Entity> g, Variable x)

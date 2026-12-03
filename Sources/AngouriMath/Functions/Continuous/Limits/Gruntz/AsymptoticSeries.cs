@@ -263,6 +263,53 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// <paramref name="function"/> of the series, by its Taylor series at the series' constant term: <c>f(c + d) =
+        /// sum f^(k)(c) d^k / k!</c>, where <c>d</c>, the rest, starts above <c>w^0</c>. The caller has made sure
+        /// <c>f</c> is analytic at the limit of <c>c</c>.
+        /// </summary>
+        /// <remarks>
+        /// <c>f^(k)(c)</c> is a coefficient, left unexpanded as <c>exp(c)</c> is in <see cref="Exponentiate"/>: <c>c</c>
+        /// may still hold a function of a slower class than <c>w</c>. Where no term of the rest is known, nothing beyond
+        /// its order is known of the result either.
+        /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </remarks>
+        internal AsymptoticSeries? Through(Func<Entity, Entity> function, SeriesExponent requested)
+        {
+            var constant = Terms.TryGetValue(SeriesExponent.Zero, out var atZero) ? atZero : Integer.Zero;
+            var rest = WithoutConstant();
+            if (rest.LeadingTerm() is var (_, least) && least.CompareTo(SeriesExponent.Zero) <= 0)
+                return null;
+            var t = Variable.CreateTemp(constant.Vars);
+            var derivative = function(t);
+            if (At(derivative) is not { } value)
+                return null;
+            var sum = Constant(value);
+            var term = Constant(1);
+            for (var i = 1; i < MaxExpansionTerms; i++)
+            {
+                term = term.Multiply(rest).Multiply(Constant(Rational.Create(1, i)));
+                if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
+                    break;
+                derivative = derivative.Differentiate(t).InnerSimplified;
+                if (At(derivative) is not { } coefficient)
+                    return null;
+                sum = sum.Add(term.Multiply(Constant(coefficient)));
+            }
+            return sum.WithOrder(rest.Order.CompareTo(requested) < 0 ? rest.Order : requested);
+
+            // A derivative written as a quotient whose divisor vanishes at the constant would read as no number there,
+            // and a coefficient that is no number is no series; where the constant still holds x it is left to the
+            // limit of the leading coefficient, which is taken afterwards.
+            Entity? At(Entity derivativeOfF)
+            {
+                var coefficient = derivativeOfF.Substitute(t, constant).InnerSimplified;
+                return constant.Vars.Any() || coefficient.Evaled is Complex { IsNaN: false, IsFinite: true }
+                    ? coefficient
+                    : null;
+            }
+        }
+
+        /// <summary>
         /// The logarithm of the series, given the value of <c>log(w)</c>. The leading term
         /// has to be found, since <c>log</c> of something that might be zero is not something
         /// to guess at.
@@ -331,6 +378,28 @@ namespace AngouriMath.Functions.Algebra
                     return Expand(antilog, w, logarithmOfW, order)?.Logarithm(logarithmOfW, order) is { } logarithm
                         ? logarithm.Multiply(Constant((1 / MathS.Ln(@base)).InnerSimplified))
                         : null;
+                // Only reached for a function Gruntz.Mrv has found analytic where its argument ends up.
+                // https://github.com/asc-community/AngouriMath/issues/2690
+                case Sinf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Sin, order);
+                case Cosf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cos, order);
+                case Tanf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Tan, order);
+                case Cotanf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cotan, order);
+                case Secantf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Sec, order);
+                case Cosecantf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cosec, order);
+                case Arctanf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Arctan, order);
+                case Erff(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erf, order);
+                case Erfcf(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfc, order);
+                case Erfif(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfi, order);
                 default:
                     return null;
             }
