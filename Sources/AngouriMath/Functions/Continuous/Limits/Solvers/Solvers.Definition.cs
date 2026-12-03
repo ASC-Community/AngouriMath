@@ -348,6 +348,15 @@ namespace AngouriMath.Functions.Algebra
                     Ceilf(var argument) => RealThere(argument),
                     Roundf(var argument) => RealThere(argument),
                     Signumf(var argument) => RealThere(argument),
+                    // And the exponential, sine and hyperbolic sine integrals of a real argument, and the cosine,
+                    // hyperbolic cosine and logarithmic integrals of a positive one, below which they take the
+                    // logarithm's cut. x Ei(x) at 0 is 0 from each side. https://github.com/asc-community/AngouriMath/issues/2661
+                    Eif(var argument) => RealThere(argument),
+                    Sif(var argument) => RealThere(argument),
+                    Shif(var argument) => RealThere(argument),
+                    Cif(var argument) => RealThere(argument) && PositiveOnBothSides(argument),
+                    Chif(var argument) => RealThere(argument) && PositiveOnBothSides(argument),
+                    Lif(var argument) => RealThere(argument) && PositiveOnBothSides(argument),
                     _ => false
                 };
             }
@@ -494,6 +503,60 @@ namespace AngouriMath.Functions.Algebra
                 Logf(var @base, var antilog) when @base != MathS.e => MathS.Ln(antilog) / MathS.Ln(@base),
                 _ => expr
             };
+
+        /// <summary>
+        /// The limit of <paramref name="expr"/> with an exponential, cosine or hyperbolic cosine integral whose argument
+        /// tends to 0, or a logarithmic integral whose argument tends to 1, written as the logarithm it differs from by
+        /// what tends to 0; or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>Ei(u) - gamma - ln|u|</c> is <c>sum_(k >= 1) u^k / (k k!)</c> for real <c>u</c>, <c>Ci(u) - gamma - ln u</c>
+        /// is <c>int_0^u (cos t - 1)/t dt</c> and <c>Chi</c>'s the same with <c>cosh</c>, and <c>li(u) = Ei(ln u)</c>; each
+        /// tends to 0 at the singularity. Where <c>expr</c> is <c>A + c N</c> in the function <c>N</c>, with <c>c</c>
+        /// tending to a finite value, <c>c (N - L)</c> tends to 0 for <c>L</c> the logarithmic part, and <c>expr</c> has
+        /// the limit of <c>A + c L</c>, which the logarithms already in <c>A</c> can cancel. Left as the function, the
+        /// infinity less an infinity was settled by nothing: the antiderivative of <c>ln(x) erf(x)</c> at 0 holds
+        /// <c>ln(x)</c> against <c>Ei(-x^2)/(2 sqrt(pi))</c>, and the search for its limit spent its whole budget of
+        /// 2000 limits in ten seconds, asking 256 questions over and over, and left the integral over <c>[0, 1]</c>
+        /// unevaluated where it is <c>1/sqrt(pi) + eulergamma/(2 sqrt(pi)) - erf(1) - 1/(e sqrt(pi)) - Ei(-1)/(2 sqrt(pi))</c>,
+        /// <c>-0.26135</c>. https://github.com/asc-community/AngouriMath/issues/2661
+        /// </para>
+        /// <para>
+        /// Only along the real line: <c>ln|u|</c> is <c>Ei</c>'s logarithmic part for a real <c>u</c> of either sign, and
+        /// <c>ln u</c> is <c>Ci</c>'s and <c>Chi</c>'s for a positive one. The principal logarithm of a negative
+        /// <c>u</c> is <c>ln|u| + pi i</c>, which is where they take theirs, and that is not asked.
+        /// </para>
+        /// </remarks>
+        private static (bool Asked, Entity? Limit) ThroughALogarithmicSingularity(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
+        {
+            foreach (var node in expr.Nodes)
+            {
+                var (argument, singularAt, logarithmOf, bothSigns) = node switch
+                {
+                    Eif(var u) => (u, (Entity)Integer.Zero, u, true),
+                    Cif(var u) => (u, Integer.Zero, u, false),
+                    Chif(var u) => (u, Integer.Zero, u, false),
+                    Lif(var u) => (u, Integer.One, MathS.Ln(u), true),
+                    _ => (null!, null!, null!, false)
+                };
+                if (argument is null || !argument.ContainsNode(x)
+                    || ComputeLimit(argument, x, dest, side) is not { } atTheSingularity || atTheSingularity.Evaled != singularAt
+                    || SignOnEachSide(logarithmOf, x, dest, side) is not { } sign || !(sign is 1 || bothSigns && sign is -1))
+                    continue;
+                var standIn = Variable.CreateUnique(expr, "u");
+                var linear = expr.Substitute(node, standIn);
+                var coefficient = linear.Differentiate(standIn).InnerSimplified;
+                if (coefficient.ContainsNode(standIn) || coefficient.Nodes.Any(static inner => inner is Derivativef)
+                    || ComputeLimit(coefficient, x, dest, side) is not { } coefficientLimit
+                    || coefficientLimit.ContainsNode(x) || coefficientLimit.Nodes.Any(static inner => inner is Limitf)
+                    || coefficientLimit.Evaled is Number { IsFinite: false } or Number { IsNaN: true })
+                    continue;
+                var logarithmicPart = MathS.eulergamma + MathS.Ln(sign is 1 ? logarithmOf : -logarithmOf);
+                return (true, ComputeLimit(linear.Substitute(standIn, logarithmicPart), x, dest, side, acceptNaN));
+            }
+            return (false, null);
+        }
 
         /// <summary>
         /// How many limits a budgeted computation may still take, every one it asks along the way counted, or
@@ -723,6 +786,12 @@ namespace AngouriMath.Functions.Algebra
             expr = expr.Replace(c => AsSineOverCosine(c, x));
             MultithreadingFunctional.ExitIfCancelled();
 
+            // Asked whole and answered or declined there: what is left is the same limit, without the infinity less an
+            // infinity that nothing settles, and searching the original for it again spent the budget the definite
+            // integral's bound is taken within.
+            if (ThroughALogarithmicSingularity(expr, x, dest, side, acceptNaN) is (true, var throughTheSingularity))
+                return throughTheSingularity;
+
             if (side is ApproachFrom.Left or ApproachFrom.Right)
             {
                 expr = WithStepsAtTheirLimits(expr, x, dest, side);
@@ -836,6 +905,7 @@ namespace AngouriMath.Functions.Algebra
                 else if (DescendComparingSides(ApproachFrom.Left) is { } fromLeft
                   && DescendComparingSides(ApproachFrom.Right) is { } fromRight)
                 {
+
                     if (fromLeft == fromRight && (acceptNaN || fromLeft.Evaled != MathS.NaN))
                         return fromLeft;
                     if (ExpressionNumerical.AreEqual(fromLeft, fromRight) && (acceptNaN || fromLeft.Evaled != MathS.NaN))

@@ -771,6 +771,8 @@ namespace AngouriMath
             }
             if (limit.Evaled is not Number { IsFinite: true, IsNaN: false } value)
                 return null;
+            if (AtTheLogarithmicSingularity(node, argument, value, x, dist, side) is { } singular)
+                return singular;
             var entire = node is Erff or Erfcf or Erfif or Sif or Shif;
             if (!entire && !(value is Real { IsPositive: true } && !(node is Lif && value == Integer.One)))
                 return null;
@@ -787,6 +789,38 @@ namespace AngouriMath
                 Lif => new Lif(limit),
                 _ => null
             };
+        }
+
+        /// <summary>
+        /// <c>-oo</c> for an exponential, cosine or hyperbolic cosine integral whose argument tends to 0, and a
+        /// logarithmic integral whose argument tends to 1, where the logarithm in it tends to <c>-oo</c> along the
+        /// real line; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// <c>Ei(u) = gamma + ln|u| + O(u)</c> for real <c>u</c> of either sign, and <c>li(u) = Ei(ln u)</c>, so each
+        /// tends to <c>-oo</c> as <c>u</c> reaches its singularity along the real line. <c>Ci(u)</c> and <c>Chi(u)</c>
+        /// are <c>gamma + ln u + O(u^2)</c> with the principal logarithm, which is <c>-oo</c> from above and
+        /// <c>-oo + pi i</c> from below, so only the approach from above is answered. Undecided, Ei at 0 was asked again
+        /// by every rewrite the search for a limit holding it made: the antiderivative of <c>erf(x) ln(x)</c> at 0
+        /// asked the limit of <c>Ei(-1/x^2)</c> at <c>+oo</c> 574 times of the 2000 its budget allows, and the
+        /// integral over <c>[0, 1]</c> took sixteen seconds to be left as written. Checked against mpmath at
+        /// <c>±1e-10</c>, where <c>ei</c>, <c>ci</c>, <c>chi</c> and <c>li(1 ± 1e-10)</c> are all near <c>-22.4</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2661
+        /// </remarks>
+        private static Entity? AtTheLogarithmicSingularity(Entity node, Entity argument, Number value, Variable x, Entity dist, ApproachFrom side)
+        {
+            var (logarithmOf, bothSigns) = node switch
+            {
+                Eif when value == Integer.Zero => (argument, true),
+                Cif or Chif when value == Integer.Zero => (argument, false),
+                Lif when value == Integer.One => ((Entity)MathS.Ln(argument), true),
+                _ => (null, false)
+            };
+            if (logarithmOf is null)
+                return null;
+            return SignOnEachSide(logarithmOf, x, dist, side) is { } sign && (sign is 1 || bothSigns && sign is -1)
+                ? Real.NegativeInfinity
+                : null;
         }
 
         partial record Erff
