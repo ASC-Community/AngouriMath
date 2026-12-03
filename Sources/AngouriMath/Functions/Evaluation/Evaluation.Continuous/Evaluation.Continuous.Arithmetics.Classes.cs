@@ -704,6 +704,37 @@ namespace AngouriMath
             }
 
             /// <summary>
+            /// The natural logarithm of an area function's argument near the point where the function is 0, as
+            /// <c>ln(1 + u)</c> with <c>u</c> known to the working digits relative to itself; <see langword="null"/>
+            /// for any other logarithm. The arguments are <c>s a + sqrt(a^2 + 1)</c> for an <c>a</c> near 0
+            /// (<c>arsinh(a)</c>, and <c>arcsch(y)</c> with <c>a = 1/y</c>), <c>a + sqrt(a + 1) sqrt(a - 1)</c> for an
+            /// <c>a</c> near 1, and near -1 (<c>arcosh(a)</c>, and <c>arsech(y)</c> with <c>a = 1/y</c>), <c>(p + q) / (p - q)</c>
+            /// for a <c>q/p</c> near 0 (<c>artanh</c> and <c>arcoth</c>), and an exact rational near 1, which is what
+            /// the last of these is where <c>p</c> and <c>q</c> are rational.
+            /// </summary>
+            /// <remarks>
+            /// Each argument is within its logarithm of 1, and at the working digits it keeps only the digits of
+            /// that distance above them, so the logarithm is short of as many digits as it is below 1; below half
+            /// the digits the downcasting takes the argument for 1 itself, and the logarithm was 0. Written as
+            /// <c>1 + u</c>, with <c>u</c> made from the parts without the cancellation, the logarithm is taken with
+            /// as many digits more as <c>u</c> is below 1.
+            /// https://github.com/asc-community/AngouriMath/issues/2686
+            /// https://github.com/asc-community/AngouriMath/issues/2689
+            /// </remarks>
+            private Complex? OfASmallAreaArgument(Complex antilogarithm)
+            {
+                if (Base is not Variable { Name: "e" })
+                    return null;
+                return (Antilogarithm switch
+                {
+                    Sumf(_, Mulf(Powf, Powf)) => OfAnArcoshNearOneOrMinusOne(antilogarithm),
+                    Sumf or Minusf => OfAnArsinhNearZero(antilogarithm),
+                    Divf(Sumf, Minusf) => OfAQuotientNearOne(antilogarithm),
+                    _ => null,
+                }) ?? (antilogarithm is Rational rational and not Integer ? OfARationalNearOne(rational) : null);
+            }
+
+            /// <summary>
             /// The natural logarithm of <c>s a + sqrt(a^2 + 1)</c>, with <c>s</c> 1 or -1 -- <c>arsinh(a)</c>, and
             /// <c>arcsch(y)</c> where <c>a</c> is <c>1/y</c> -- for an <c>a</c> below about <c>10^(-2)</c>, as
             /// <c>ln(1 + u)</c> with <c>u = s a + a^2 / (sqrt(a^2 + 1) + 1)</c>, which is the same number and is
@@ -731,10 +762,8 @@ namespace AngouriMath
             /// https://github.com/asc-community/AngouriMath/issues/2686
             /// </para>
             /// </remarks>
-            private Complex? OfASmallAreaArgument(Complex antilogarithm)
+            private Complex? OfAnArsinhNearZero(Complex antilogarithm)
             {
-                if (Base is not Variable { Name: "e" })
-                    return null;
                 var (a, root, s) = Antilogarithm switch
                 {
                     Sumf(var term, Powf(_, Rational half) radical) when IsAHalf(half) => (term, radical, 1),
@@ -765,30 +794,216 @@ namespace AngouriMath
                     excess = aSquared / (excess + 2);
                     u = (s > 0 ? aValue : -aValue) + excess;
                 }
+                return OneAndLn(u, aValue.RealPart.EDecimal.IsZero ? PeterO.Numbers.EDecimal.Zero : null, context, work);
+            }
+
+            /// <summary>
+            /// The natural logarithm of <c>a + sqrt(a + 1) sqrt(a - 1)</c> -- <c>arcosh(a)</c>, and <c>arsech(y)</c>
+            /// where <c>a</c> is <c>1/y</c> -- for an <c>a</c> within about <c>10^(-2)</c> of 1 or of -1, as
+            /// <c>ln(1 + u)</c> with <c>u = (a - 1) + sqrt(a + 1) sqrt(a - 1)</c> near 1, and as <c>ln(-(1 + u))</c> with
+            /// <c>u = -(a + 1) - sqrt(a + 1) sqrt(a - 1)</c> near -1, the distance taken from <c>a</c> before it is
+            /// rounded; <see langword="null"/> for any other logarithm.
+            /// </summary>
+            /// <remarks>
+            /// The argument is about <c>1 + sqrt(2 (a - 1))</c>, so at the working digits the logarithm was short of
+            /// as many digits as <c>sqrt(a - 1)</c> is below 1 -- <c>arcosh(1 + 10^(-40))</c> had 79 of a hundred --
+            /// and from <c>a - 1</c> below <c>10^(-precision)</c> the argument is within <c>10^(-precision/2)</c> of 1,
+            /// and the downcasting took it for 1:
+            /// <c>arcosh(1 + 10^(-120))</c> was 0 where it is about <c>1.414 * 10^(-60)</c>. Near -1 the argument is
+            /// about <c>-1 - sqrt(2 (-1 - a))</c>, and the logarithm was right only while the logarithm near 1 evaluated
+            /// again with more digits (<see cref="NearOneWithMoreDigits"/>) could place it: <c>arcosh(-1 - 10^(-120))</c>
+            /// had 60 digits. Both roots are taken again with twelve digits more, so that the root of the distance is
+            /// the root of the distance and not of what the working digits left of it. For a real <c>a</c> in
+            /// <c>[-1, 1]</c> the argument is on the unit circle, and its logarithm, <c>i arccos(a)</c>, has no real
+            /// part. https://github.com/asc-community/AngouriMath/issues/2689
+            /// </remarks>
+            private Complex? OfAnArcoshNearOneOrMinusOne(Complex antilogarithm)
+            {
+                if (Antilogarithm is not Sumf(var a, Mulf(Powf(var first, Rational firstHalf), Powf(var second, Rational secondHalf)))
+                    || !IsAHalf(firstHalf) || !IsAHalf(secondHalf)
+                    || !(IsAPlusOne(first, a) && second is Minusf(var below, Integer(1)) && below == a
+                         || IsAPlusOne(second, a) && first is Minusf(var belowFirst, Integer(1)) && belowFirst == a))
+                    return null;
+                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue || !IsNearOneOrMinusOne(aValue))
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var precision = context.Precision.ToInt32Unchecked();
+                var work = InternalAMExtensions.WithGuardDigits(context, 12);
+                // Near -1 the distance is a + 1, and the argument is -(1 + u).
+                var nearMinusOne = aValue.RealPart.EDecimal.IsNegative;
+                var one = nearMinusOne ? Integer.MinusOne : Integer.One;
+                Complex distance;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                using (MathS.Settings.DecimalPrecisionContext.Set(work))
+                    distance = aValue - one;
+                var size = Magnitude(distance);
+                if (size == long.MinValue || size >= -2)
+                    return null;
+                // The distance has the digits of a below it only, and the downcasting took a part within
+                // 10^(-precision/2) of an integer for the integer: 1 + 10^(-60) (1 + i) was 1 + 10^(-60) i. Unless a
+                // is rational, and the distance exact, a is evaluated again without the downcasting, with as many
+                // digits more as the distance is below 1, and once more where those digits placed it further below.
+                // The downcasting goes in v3, and this with it:
+                // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                var wide = work;
+                for (var again = 0; aValue is not Rational && again < 2 && -size + 12 > wide.Precision.ToInt32Unchecked() - precision; again++)
+                {
+                    wide = Wider(context, precision + (int)System.Math.Min(-size, 20L * precision) + 20);
+                    using var noDowncasting = MathS.Settings.DowncastingEnabled.Set(false);
+                    using var wider = MathS.Settings.DecimalPrecisionContext.Set(wide);
+                    if (a.Evaled is not Complex wideValue)
+                        return null;
+                    aValue = wideValue;
+                    distance = aValue - one;
+                    size = Magnitude(distance);
+                    if (size == long.MinValue || size >= -2)
+                        return null;
+                }
+                Complex u;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                using (MathS.Settings.DecimalPrecisionContext.Set(wide))
+                    u = nearMinusOne
+                        ? -distance - Number.Sqrt(distance) * Number.Sqrt(aValue - Integer.One)
+                        : distance + Number.Sqrt(aValue + Integer.One) * Number.Sqrt(distance);
+                // On the unit circle where a is real and between -1 and 1.
+                var onTheCircle = distance is Real { EDecimal: var real } && real.IsNegative != nearMinusOne;
+                return OneAndLn(u, onTheCircle ? PeterO.Numbers.EDecimal.Zero : null, context, wide, negated: nearMinusOne);
+
+                static bool IsAPlusOne(Entity sum, Entity a)
+                    => sum is Sumf(var left, Integer(1)) && left == a || sum is Sumf(Integer(1), var right) && right == a;
+
+                // Within about a hundredth of 1 or of -1, from the parts as they are: subtracting at the working digits
+                // with guard digits, which a rational is written out to, was 3 kB on each arsech(0.37).
+                static bool IsNearOneOrMinusOne(Complex value)
+                {
+                    if (value is Rational { ERational: var ratio })
+                        return IsWithinAHundredthOfOne(ratio.Numerator.Abs(), ratio.Denominator);
+                    var (re, im) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+                    if (!re.IsFinite || !im.IsFinite || !im.IsZero && Magnitude(Real.CreateWithoutDowncasting(im)) >= -2)
+                        return false;
+                    return re.Abs().Subtract(PeterO.Numbers.EDecimal.One, Rough).Abs().CompareTo(Hundredth) < 0;
+                }
+            }
+
+            /// <summary>Whether <c>|numerator / denominator - 1|</c> is below a hundredth, in integers.</summary>
+            private static bool IsWithinAHundredthOfOne(PeterO.Numbers.EInteger numerator, PeterO.Numbers.EInteger denominator)
+                => denominator.Sign > 0 && numerator.Subtract(denominator).Abs().Multiply(100).CompareTo(denominator) < 0;
+
+            [ConstantField] private static readonly PeterO.Numbers.EContext Rough = PeterO.Numbers.EContext.ForPrecision(8);
+            [ConstantField] private static readonly PeterO.Numbers.EDecimal Hundredth = PeterO.Numbers.EDecimal.Create(1, -2);
+
+            /// <summary>
+            /// The natural logarithm of <c>(p + q) / (p - q)</c> -- <c>artanh(x)</c>, with <c>p = 1</c> and
+            /// <c>q = x</c>, and <c>arcoth(x)</c>, with <c>p = x</c> and <c>q = 1</c> -- for a <c>q/p</c> below
+            /// about <c>10^(-2)</c>, as <c>ln(1 + u)</c> with <c>u = 2q / (p - q)</c>, which cancels nothing;
+            /// <see langword="null"/> for any other logarithm.
+            /// </summary>
+            /// <remarks>
+            /// The quotient is within <c>2q/p</c> of 1 and was rounded at the working digits, so the logarithm was
+            /// short of as many digits as <c>q/p</c> is below 1: <c>artanh(10^(-20))</c> had 80 of a hundred. The
+            /// real part of the logarithm, for a complex <c>u</c>, is half of <c>ln(1 + w)</c> with
+            /// <c>w = |1 + u|^2 - 1 = 4 Re(p conj(q)) / |p - q|^2</c>, which is 0 where <c>q/p</c> is imaginary.
+            /// https://github.com/asc-community/AngouriMath/issues/2689
+            /// </remarks>
+            private Complex? OfAQuotientNearOne(Complex antilogarithm)
+            {
+                if (Antilogarithm is not Divf(Sumf(var left, var right), Minusf(var p, var q))
+                    || !(left == p && right == q || left == q && right == p))
+                    return null;
+                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || p.Evaled is not Complex pValue || q.Evaled is not Complex qValue)
+                    return null;
+                var (pSize, qSize) = (Magnitude(pValue), Magnitude(qValue));
+                if (pSize == long.MinValue || qSize == long.MinValue || qSize - pSize >= -2)
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var work = InternalAMExtensions.WithGuardDigits(context, 12);
+                Complex u;
+                Complex difference;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                using (MathS.Settings.DecimalPrecisionContext.Set(work))
+                {
+                    difference = pValue - qValue;
+                    u = Integer.Create(2) * qValue / difference;
+                }
+                if (u.ImaginaryPart.EDecimal.IsZero)
+                    return OneAndLn(u, null, context, work);
+                var (pRe, pIm, qRe, qIm) = (pValue.RealPart.EDecimal, pValue.ImaginaryPart.EDecimal, qValue.RealPart.EDecimal, qValue.ImaginaryPart.EDecimal);
+                var (dRe, dIm) = (difference.RealPart.EDecimal, difference.ImaginaryPart.EDecimal);
+                var w = pRe.Multiply(qRe, work).Add(pIm.Multiply(qIm, work), work).Multiply(4, work)
+                    .Divide(dRe.Multiply(dRe, work).Add(dIm.Multiply(dIm, work), work), work);
+                return OneAndLn(u, w, context, work);
+            }
+
+            /// <summary>
+            /// The natural logarithm of a rational within about <c>10^(-2)</c> of 1, from its distance from 1, which
+            /// is exact; <see langword="null"/> for any other rational. Rounded to the working digits first, a
+            /// rational that is not a terminating decimal kept only the digits of the distance above them:
+            /// <c>ln(100000000000000000001/99999999999999999999)</c>, which <c>artanh(10^(-20))</c> evaluates
+            /// through, had 80 of a hundred. https://github.com/asc-community/AngouriMath/issues/2689
+            /// </summary>
+            private static Complex? OfARationalNearOne(Rational rational)
+            {
+                var ratio = rational.ERational;
+                if (ratio.Numerator.Sign <= 0
+                    || System.Math.Abs(ratio.Numerator.GetUnsignedBitLengthAsInt64() - ratio.Denominator.GetUnsignedBitLengthAsInt64()) > 1
+                    || !IsWithinAHundredthOfOne(ratio.Numerator, ratio.Denominator))
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var work = InternalAMExtensions.WithGuardDigits(context, 12);
+                var distance = ratio.Subtract(PeterO.Numbers.ERational.One).ToEDecimal(work);
+                var size = Magnitude(Real.CreateWithoutDowncasting(distance));
+                if (size == long.MinValue || size >= -2)
+                    return null;
+                return Real.CreateWithoutDowncasting(OneAndLn(distance, context));
+            }
+
+            /// <summary>
+            /// <c>ln(1 + u)</c> for a <c>u</c> below about <c>10^(-2)</c>, to the digits of the context relative to
+            /// itself. <paramref name="modulusExcess"/> is <c>|1 + u|^2 - 1</c> where it is known without the
+            /// cancellation taking it from <c>u</c> has -- 0 on the unit circle -- and <see langword="null"/> to take it
+            /// from <c>u</c>, as <c>2 Re u + |u|^2</c>. <paramref name="negated"/> asks for <c>ln(-(1 + u))</c>, which
+            /// has the same real part.
+            /// </summary>
+            private static Complex? OneAndLn(Complex u, PeterO.Numbers.EDecimal? modulusExcess, PeterO.Numbers.EContext context, PeterO.Numbers.EContext work, bool negated = false)
+            {
                 var (re, im) = (u.RealPart.EDecimal, u.ImaginaryPart.EDecimal);
                 if (!re.IsFinite || !im.IsFinite)
                     return null;
-                if (im.IsZero)
+                if (im.IsZero && !negated)
                     return Real.CreateWithoutDowncasting(OneAndLn(re, context));
                 // ln |1 + u| is half of ln(1 + w), w = |1 + u|^2 - 1 = 2 re + re^2 + im^2.
-                var lnModulus = aValue.RealPart.EDecimal.IsZero ? PeterO.Numbers.EDecimal.Zero
-                    : OneAndLn(re.Multiply(2, work).Add(re.Multiply(re, work), work).Add(im.Multiply(im, work), work), context).Divide(2, context);
-                var argument = im.Arctan2(PeterO.Numbers.EDecimal.One.Add(re, work), work).RoundToPrecision(context);
+                var w = im.IsZero ? null : modulusExcess ?? re.Multiply(2, work).Add(re.Multiply(re, work), work).Add(im.Multiply(im, work), work);
+                if (w is { IsFinite: false })
+                    return null;
+                var lnModulus = w is null ? OneAndLn(re, context) : OneAndLn(w, context).Divide(2, context);
+                // The argument of -(1 + u) is pi on the positive real line, the upper side of the cut.
+                var argument = negated
+                    ? (im.IsZero ? PeterO.Numbers.EDecimal.Zero : im.Negate()).Arctan2(PeterO.Numbers.EDecimal.One.Add(re, work).Negate(), work).RoundToPrecision(context)
+                    : im.Arctan2(PeterO.Numbers.EDecimal.One.Add(re, work), work).RoundToPrecision(context);
                 return Complex.CreateAtScales(lnModulus, argument, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
+            }
 
-                // ln(1 + w) for a w below 1, to the digits of the context relative to itself: 1 + w taken with as
-                // many digits more as w is below 1, and w - w^2/2 past half the digits, where the rest is below them.
-                static PeterO.Numbers.EDecimal OneAndLn(PeterO.Numbers.EDecimal w, PeterO.Numbers.EContext context)
-                {
-                    if (w.IsZero)
-                        return w;
-                    var precision = context.Precision.ToInt32Unchecked();
-                    var below = -(w.Exponent.ToInt64Unchecked() + w.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
-                    if (below > precision / 2 + 5)
-                        return w.Subtract(w.Multiply(w).Divide(2, context), context);
-                    var wide = Wider(context, precision + (int)System.Math.Max(below, 0) + 10);
-                    return PeterO.Numbers.EDecimal.One.Add(w, wide).NaturalLogarithm(wide).RoundToPrecision(context);
-                }
+            /// <summary>
+            /// <c>ln(1 + w)</c> for a <c>w</c> below 1, to the digits of the context relative to itself: <c>1 + w</c>
+            /// taken with as many digits more as <c>w</c> is below 1, and <c>w - w^2/2</c> past half the digits, where
+            /// the rest is below them.
+            /// </summary>
+            private static PeterO.Numbers.EDecimal OneAndLn(PeterO.Numbers.EDecimal w, PeterO.Numbers.EContext context)
+            {
+                if (w.IsZero)
+                    return w;
+                var precision = context.Precision.ToInt32Unchecked();
+                var below = -(w.Exponent.ToInt64Unchecked() + w.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
+                if (below > precision / 2 + 5)
+                    return w.Subtract(w.Multiply(w).Divide(2, context), context);
+                var wide = Wider(context, precision + (int)System.Math.Max(below, 0) + 10);
+                return PeterO.Numbers.EDecimal.One.Add(w, wide).NaturalLogarithm(wide).RoundToPrecision(context);
             }
 
             /// <summary>
