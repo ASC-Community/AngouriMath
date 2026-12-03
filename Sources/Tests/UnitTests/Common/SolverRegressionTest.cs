@@ -840,6 +840,35 @@ namespace AngouriMath.Tests.Common
             Assert.IsNotType<Entity.Set.FiniteSet>(task.Result);
         }
 
+        // lim x->0+ ln(x) cos(x) - ln(x) is 0: the logarithm times 1 - cos(x), which vanishes like x^2. Read at +oo, where
+        // a limit at a finite point is moved, it is ln(1/x) (1 - cos(1/x)), and Gruntz's algorithm, the only rule that
+        // settles an infinity less an infinity there, declined any expression holding a cosine. Written with e^x in
+        // place of the cosine it was answered. Checked against mpmath at x = 1e-30 to 1e-240 (and 1e30 to 1e240).
+        // https://github.com/asc-community/AngouriMath/issues/2690
+        [Theory]
+        [InlineData("ln(x) * cos(x) - ln(x)", "0+", "0")]
+        [InlineData("ln(x) * cos(x) + ln(1/x)", "0+", "0")]
+        [InlineData("ln(x) * cos(x) - ln(x) + 1", "0+", "1")]
+        [InlineData("ln(x)^3 * sec(x) - ln(x)^3", "0+", "0")]
+        [InlineData("ln(x)^3 * (sin(x)/x - 1)", "0+", "0")]
+        [InlineData("ln(x) * cos(x) - ln(x) * e^x", "0+", "0")]
+        [InlineData("ln(x) * sec(x) - ln(x) * (1 + x)^(1/3)", "0+", "0")]
+        [InlineData("ln(x) * cos(1/x) - ln(x)", "+oo", "0")]
+        [InlineData("ln(x)^2 * sec(1/x) - ln(x)^2", "+oo", "0")]
+        public void Issue2690_ALogarithmTimesACosineLessTheLogarithmIsZero(string expression, string destination, string expected)
+        {
+            var (to, side) = destination.EndsWith("+")
+                ? (destination.TrimEnd('+').ToEntity(), AngouriMath.Core.ApproachFrom.Right)
+                : (destination.ToEntity(), AngouriMath.Core.ApproachFrom.BothSides);
+            Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", to, side));
+        }
+
+        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, which is the
+        // convention x ln(x) and x^x at 0 are held to.
+        [Fact]
+        public void Issue2690_TwoSidedTheConventionForALogarithmAtZeroStands()
+            => Assert.IsType<Entity.Limitf>("ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.
