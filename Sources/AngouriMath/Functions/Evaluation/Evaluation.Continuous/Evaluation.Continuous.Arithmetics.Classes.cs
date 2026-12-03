@@ -597,7 +597,7 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Base, Antilogarithm,
                     (a, b) => (a, b) switch
                     {
-                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, n2) is var logarithm && MayBeNearOne(logarithm)
+                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, WithoutARootsCancellation(n2) ?? n2) is var logarithm && MayBeNearOne(logarithm)
                             ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm,
                         // The principal logarithm of the four points of the unit circle that are
                         // numbers, i times the argument in (-pi; pi]: ln(-1) is i pi and ln(i) is
@@ -638,6 +638,67 @@ namespace AngouriMath
                         _ => null
                     },
                     (@this, a, b) => ((Logf)@this).New(a, b), isExact);
+
+            /// <summary>
+            /// The antilogarithm <c>s a + t sqrt(b)</c>, with <c>s</c> and <c>t</c> each 1 or -1, as
+            /// <c>(a^2 - b) / (s a - t sqrt(b))</c> where its two terms cancel to below a hundredth of <c>a</c> and
+            /// <c>a^2 - b</c> is known without a cancellation of its own: <c>b</c> is written <c>a^2 + c</c>, or both
+            /// are exact arithmetic. <see langword="null"/> anywhere else.
+            /// </summary>
+            /// <remarks>
+            /// <c>arsinh(x)</c> is <c>ln(x + sqrt(x^2 + 1))</c>, and for a large negative <c>x</c> the two terms cancel
+            /// to about <c>-1/(2x)</c>, losing twice the digits of <c>x</c>: <c>arsinh(-10^30 - 1/3)</c> was right to 40
+            /// of a hundred digits, and from <c>-10^116</c> the sum was 0 at every precision the logarithm asks for, and
+            /// <c>arsinh(-10^200)</c> and <c>arsinh(-10^200 i)</c> were -oo. The conjugate is the same number, so the
+            /// principal branch is kept.
+            /// https://github.com/asc-community/AngouriMath/issues/2683
+            /// </remarks>
+            private Complex? WithoutARootsCancellation(Complex antilogarithm)
+            {
+                var (a, root, s, t) = Antilogarithm switch
+                {
+                    Sumf(var term, Powf(_, Rational half) radical) when IsAHalf(half) => (term, radical, 1, 1),
+                    Sumf(Powf(_, Rational half) radical, var term) when IsAHalf(half) => (term, radical, 1, 1),
+                    Minusf(var term, Powf(_, Rational half) radical) when IsAHalf(half) => (term, radical, 1, -1),
+                    Minusf(Powf(_, Rational half) radical, var term) when IsAHalf(half) => (term, radical, -1, 1),
+                    _ => (null!, null!, 0, 0),
+                };
+                if (s == 0 || !ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue)
+                    return null;
+                var b = root.Base;
+                // At least two digits cancelled, so that s a - t sqrt(b) is within a few per cent of 2 s a.
+                var size = Magnitude(aValue);
+                if (size == long.MinValue || Magnitude(antilogarithm) > size - 3)
+                    return null;
+                Complex? difference = b switch
+                {
+                    Sumf(var square, var rest) when IsTheSquareOf(square, a) => rest.Evaled is Complex c ? -c : null,
+                    Sumf(var rest, var square) when IsTheSquareOf(square, a) => rest.Evaled is Complex c ? -c : null,
+                    Minusf(var square, var rest) when IsTheSquareOf(square, a) => rest.Evaled as Complex,
+                    _ when IsExactArithmetic(a) && IsExactArithmetic(b) && b.Evaled is Complex bValue => aValue * aValue - bValue,
+                    _ => null,
+                };
+                if (difference is null || root.Evaled is not Complex rootValue)
+                    return null;
+                // Where s a + t sqrt(b) cancels, s a - t sqrt(b) is about 2 s a and cancels nothing.
+                var conjugate = (s > 0 ? aValue : -aValue) - (t > 0 ? rootValue : -rootValue);
+                return conjugate is { RealPart.EDecimal.IsZero: true, ImaginaryPart.EDecimal.IsZero: true } ? null : difference / conjugate;
+
+                static bool IsAHalf(Rational power) => power.ERational.Numerator.Equals(PeterO.Numbers.EInteger.One)
+                    && power.ERational.Denominator.Equals(PeterO.Numbers.EInteger.FromInt32(2));
+                // a^2 is the square of a, and 1/y^2 the square of 1/y, which is how arcsch writes it.
+                static bool IsTheSquareOf(Entity square, Entity of)
+                    => square is Powf(var squared, Integer(2)) && squared == of
+                       || of is Divf(Integer(1), var below) && square is Divf(Integer(1), Powf(var belowSquared, Integer(2))) && belowSquared == below;
+                // About log10 of the larger part, from the exponent and the bits of the mantissa: within one either way.
+                static long Magnitude(Complex number)
+                {
+                    static long Of(PeterO.Numbers.EDecimal part)
+                        => part.IsZero || !part.IsFinite ? long.MinValue
+                            : part.Exponent.ToInt64Unchecked() + (long)(part.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103);
+                    return System.Math.Max(Of(number.RealPart.EDecimal), Of(number.ImaginaryPart.EDecimal));
+                }
+            }
 
             /// <summary>
             /// Whether a logarithm, as the working digits give it, may be one of an argument near 1, or of a 0 a
