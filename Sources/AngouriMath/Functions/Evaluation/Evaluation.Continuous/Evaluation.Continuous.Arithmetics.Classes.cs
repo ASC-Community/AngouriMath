@@ -597,8 +597,9 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Base, Antilogarithm,
                     (a, b) => (a, b) switch
                     {
-                        (Complex n1, Complex n2) when !isExact => Number.Log(n1, WithoutARootsCancellation(n2) ?? n2) is var logarithm && MayBeNearOne(logarithm)
-                            ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm,
+                        (Complex n1, Complex n2) when !isExact => OfASmallAreaArgument(n2)
+                            ?? (Number.Log(n1, WithoutARootsCancellation(n2) ?? n2) is var logarithm && MayBeNearOne(logarithm)
+                                ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm),
                         // The principal logarithm of the four points of the unit circle that are
                         // numbers, i times the argument in (-pi; pi]: ln(-1) is i pi and ln(i) is
                         // i pi / 2. ln(1) is 0 below. A trigonometric root was written ln(-1) / i
@@ -683,20 +684,110 @@ namespace AngouriMath
                 // Where s a + t sqrt(b) cancels, s a - t sqrt(b) is about 2 s a and cancels nothing.
                 var conjugate = (s > 0 ? aValue : -aValue) - (t > 0 ? rootValue : -rootValue);
                 return conjugate is { RealPart.EDecimal.IsZero: true, ImaginaryPart.EDecimal.IsZero: true } ? null : difference / conjugate;
+            }
 
-                static bool IsAHalf(Rational power) => power.ERational.Numerator.Equals(PeterO.Numbers.EInteger.One)
-                    && power.ERational.Denominator.Equals(PeterO.Numbers.EInteger.FromInt32(2));
-                // a^2 is the square of a, and 1/y^2 the square of 1/y, which is how arcsch writes it.
-                static bool IsTheSquareOf(Entity square, Entity of)
-                    => square is Powf(var squared, Integer(2)) && squared == of
-                       || of is Divf(Integer(1), var below) && square is Divf(Integer(1), Powf(var belowSquared, Integer(2))) && belowSquared == below;
-                // About log10 of the larger part, from the exponent and the bits of the mantissa: within one either way.
-                static long Magnitude(Complex number)
+            private static bool IsAHalf(Rational power) => power.ERational.Numerator.Equals(PeterO.Numbers.EInteger.One)
+                && power.ERational.Denominator.Equals(PeterO.Numbers.EInteger.FromInt32(2));
+
+            /// <summary>a^2 is the square of a, and 1/y^2 the square of 1/y, which is how arcsch writes it.</summary>
+            private static bool IsTheSquareOf(Entity square, Entity of)
+                => square is Powf(var squared, Integer(2)) && squared == of
+                   || of is Divf(Integer(1), var below) && square is Divf(Integer(1), Powf(var belowSquared, Integer(2))) && belowSquared == below;
+
+            /// <summary>About log10 of the larger part, from the exponent and the bits of the mantissa: within one either way.</summary>
+            private static long Magnitude(Complex number)
+            {
+                static long Of(PeterO.Numbers.EDecimal part)
+                    => part.IsZero || !part.IsFinite ? long.MinValue
+                        : part.Exponent.ToInt64Unchecked() + (long)(part.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103);
+                return System.Math.Max(Of(number.RealPart.EDecimal), Of(number.ImaginaryPart.EDecimal));
+            }
+
+            /// <summary>
+            /// The natural logarithm of <c>s a + sqrt(a^2 + 1)</c>, with <c>s</c> 1 or -1 -- <c>arsinh(a)</c>, and
+            /// <c>arcsch(y)</c> where <c>a</c> is <c>1/y</c> -- for an <c>a</c> below about <c>10^(-2)</c>, as
+            /// <c>ln(1 + u)</c> with <c>u = s a + a^2 / (sqrt(a^2 + 1) + 1)</c>, which is the same number and is
+            /// known to the working digits relative to itself; <see langword="null"/> for any other logarithm.
+            /// </summary>
+            /// <remarks>
+            /// <para>
+            /// The square root is within <c>a^2/2</c> of 1, and the downcasting takes a value within
+            /// <c>10^(-precision/2)</c> of an integer for the integer, so from <c>a</c> below
+            /// <c>10^(-precision/4)</c> it was 1 and the logarithm was <c>ln(1 + a)</c>, short of <c>a^2/2</c>:
+            /// <c>arsinh(10^(-25))</c> was right to 25 of a hundred digits. The logarithm near 1 is evaluated again
+            /// with more digits (<see cref="NearOneWithMoreDigits"/>), which kept <c>a^2/2</c> where those digits put
+            /// the downcasting's tolerance below it -- <c>10^(-30)</c> and <c>10^(-35)</c> were right -- and from
+            /// <c>10^(-40)</c> lost it again, <c>arsinh(10^(-60))</c> keeping sixty digits. Above
+            /// <c>10^(-precision/4)</c> the sum <c>s a + sqrt(a^2 + 1)</c> is near 1 and is rounded at the working
+            /// digits, so the logarithm, about <c>a</c>, is short of as many digits as <c>a</c> is below 1:
+            /// <c>arsinh(10^(-16))</c> had 84.
+            /// </para>
+            /// <para>
+            /// <c>u</c> is a sum of <c>s a</c> and a term <c>a</c> times smaller and cancels nothing, the square
+            /// root enters it only in that smaller term, and is made exact enough there by writing
+            /// <c>sqrt(a^2 + 1) - 1</c> once more as <c>a^2</c> over itself plus 2. The logarithm of <c>1 + u</c>
+            /// is taken with as many digits more as <c>u</c> is below 1. For an imaginary <c>a</c> below 1,
+            /// <c>1 + u</c> is on the unit circle and its logarithm has no real part.
+            /// https://github.com/asc-community/AngouriMath/issues/2686
+            /// </para>
+            /// </remarks>
+            private Complex? OfASmallAreaArgument(Complex antilogarithm)
+            {
+                if (Base is not Variable { Name: "e" })
+                    return null;
+                var (a, root, s) = Antilogarithm switch
                 {
-                    static long Of(PeterO.Numbers.EDecimal part)
-                        => part.IsZero || !part.IsFinite ? long.MinValue
-                            : part.Exponent.ToInt64Unchecked() + (long)(part.Mantissa.GetUnsignedBitLengthAsInt64() * 0.30103);
-                    return System.Math.Max(Of(number.RealPart.EDecimal), Of(number.ImaginaryPart.EDecimal));
+                    Sumf(var term, Powf(_, Rational half) radical) when IsAHalf(half) => (term, radical, 1),
+                    Sumf(Powf(_, Rational half) radical, var term) when IsAHalf(half) => (term, radical, 1),
+                    Minusf(Powf(_, Rational half) radical, var term) when IsAHalf(half) => (term, radical, -1),
+                    _ => (null!, null!, 0),
+                };
+                if (s == 0 || !(root.Base is Sumf(var square, Integer(1)) && IsTheSquareOf(square, a)
+                                || root.Base is Sumf(Integer(1), var squareAfter) && IsTheSquareOf(squareAfter, a)))
+                    return null;
+                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue || root.Evaled is not Complex rootValue)
+                    return null;
+                var size = Magnitude(aValue);
+                if (size == long.MinValue || size >= -2)
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var work = InternalAMExtensions.WithGuardDigits(context, 12);
+                Complex u;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                using (MathS.Settings.DecimalPrecisionContext.Set(work))
+                {
+                    var aSquared = aValue * aValue;
+                    // sqrt(a^2 + 1) - 1, from the root as evaluated, and once more from itself: the root the
+                    // downcasting took for 1 leaves it short of a^4/8, and a^6/32 after.
+                    var excess = aSquared / (rootValue + 1);
+                    excess = aSquared / (excess + 2);
+                    u = (s > 0 ? aValue : -aValue) + excess;
+                }
+                var (re, im) = (u.RealPart.EDecimal, u.ImaginaryPart.EDecimal);
+                if (!re.IsFinite || !im.IsFinite)
+                    return null;
+                if (im.IsZero)
+                    return Real.CreateWithoutDowncasting(OneAndLn(re, context));
+                // ln |1 + u| is half of ln(1 + w), w = |1 + u|^2 - 1 = 2 re + re^2 + im^2.
+                var lnModulus = aValue.RealPart.EDecimal.IsZero ? PeterO.Numbers.EDecimal.Zero
+                    : OneAndLn(re.Multiply(2, work).Add(re.Multiply(re, work), work).Add(im.Multiply(im, work), work), context).Divide(2, context);
+                var argument = im.Arctan2(PeterO.Numbers.EDecimal.One.Add(re, work), work).RoundToPrecision(context);
+                return Complex.CreateAtScales(lnModulus, argument, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
+
+                // ln(1 + w) for a w below 1, to the digits of the context relative to itself: 1 + w taken with as
+                // many digits more as w is below 1, and w - w^2/2 past half the digits, where the rest is below them.
+                static PeterO.Numbers.EDecimal OneAndLn(PeterO.Numbers.EDecimal w, PeterO.Numbers.EContext context)
+                {
+                    if (w.IsZero)
+                        return w;
+                    var precision = context.Precision.ToInt32Unchecked();
+                    var below = -(w.Exponent.ToInt64Unchecked() + w.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
+                    if (below > precision / 2 + 5)
+                        return w.Subtract(w.Multiply(w).Divide(2, context), context);
+                    var wide = Wider(context, precision + (int)System.Math.Max(below, 0) + 10);
+                    return PeterO.Numbers.EDecimal.One.Add(w, wide).NaturalLogarithm(wide).RoundToPrecision(context);
                 }
             }
 
