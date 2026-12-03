@@ -189,6 +189,46 @@ The new `arcsin` and `arccos` also move the last digits of moderate arguments wh
 other: of 914 sampled evaluations of the functions above, 22 changed, all of them `arcsin`, `arccos` or `arcsec`, and each
 is nearer mpmath's than it was. `arcsin(10^40 - 3/7 i)` had a real part wrong from its 39th digit, and now from its 100th.
 
+### arsinh of a large negative number, a square root past 10^50, and Ci off the real line keep their digits
+
+**Silent: wrong numbers become right ones.** `arsinh(x)` is `ln(x + sqrt(x^2 + 1))`, and for a large negative `x` the
+two terms cancel to about `-1/(2x)`, losing twice the digits of `x`; from `-10^116` they cancelled to 0 at every
+precision the logarithm tries, and the answer was `-oo`. A logarithm of `a + sqrt(b)`, or of a difference of the two,
+whose terms cancel is now taken of the same number written `(a^2 - b)/(a - sqrt(b))`, where `b` is written `a^2 + c` or
+both are exact. `arcsch` reaches the same logarithm. Separately, a square root of an exact number past `10^50` that is
+not a rational was the root near 1 of the number scaled by a power of ten, which the downcasting rounds onto 1 within
+half the working digits, scaled back: `sqrt((10^50 + 1/3)^2)` was `10^50`. And `Ci` and `Si` past their series added
+`i pi` from each of `Ei(z)` and `Ei(-z)` and `pi/2` from each branch term, which for `Ci` off the real line add up to
+0, beside an imaginary part near `1/|z|` of which the sum at the working digits kept a few or none; the constants are
+now added up first. Where a complex number's real part is a decimal far enough out, `10^100` and past, that its cosine
+leaves a part of `Ci` or `Si` below that part's residual, the value is not known, as `cos(10^100 + i)` has none, and
+is `NaN` rather than 0. Measured on master (abd100a33) and on this branch; the true values are mpmath's at 700 digits
+([#2683](https://github.com/asc-community/AngouriMath/issues/2683)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `arsinh(-10^30 - 1/3)` | `-69.770699970381315829956975761989436129440544…`, right to 40 digits | `-69.770699970381315829956975761989436129441878…` |
+| `arsinh(-10^50 - 1/3)` | `-1.0986122886… + 3.1415926535…i`, which is `ln(-1/3)` | `-115.82240183026222951…` |
+| `arsinh(-10^115 + 1/2)` | `-0.6931471805…`, which is `ln(1/2)` | `-265.49043287487519897…` |
+| `arsinh(-10^116)` | `-oo` | `-267.79301796786924465…` |
+| `arsinh(-10^200)` | `-oo` | `-461.21016577936908211…` |
+| `arsinh(-10^120 * i)` | `-oo` | `-277.00335833984542739… - 1.5707963267…i` |
+| `arsinh(-10^200 * i)` | `-oo` | `-461.21016577936908211… - 1.5707963267…i` |
+| `arcsch(10^(-200) * i)` | `-oo` | `-461.21016577936908211… - 1.5707963267…i` |
+| `sqrt((10^50 + 1/3)^2)` | `100000000000000000000000000000000000000000000000000` | `100000000000000000000000000000000000000000000000000.3333333333…` |
+| `sqrt(10^60 + 1)` | `1000000000000000000000000000000` | `1000000000000000000000000000000.0000000000000000000000000000005` |
+| `Ci(10^66 + i)` | `-9.3193344373…E-67` | `-9.3193344373…E-67 + 9.3666728029…E-67i` |
+| `Ci(10^80 + i)` | `-8.7322816510…E-82` | `-8.7322816510…E-82 - 1.1733179410…E-80i` |
+| `Ci(10^90 + i)` | `-1.5350414397…E-90` | `-1.5350414397…E-90 + 1.1980441014…E-91i` |
+| `Ci(10^100 + i)` | `0` | `NaN` |
+| `Si(10^100 + i)` | `1.5707963267…`, with no imaginary part | `NaN` |
+
+A square root past `10^50` that the working digits do not place as an integer is now a decimal where it was an integer:
+`sqrt(10^100 + 1)` prints `100000000000000000000000000000000000000000000000000.0000…` where it printed the integer. Of
+668 sampled values of `arsinh`, `arcsch`, `Ci` and `Si`, master had 151 wrong past a relative `1e-90` and 136 not finite,
+64 of them `-oo`; this branch has none wrong, and 88 `NaN`, every one of them `Ci` or `Si` of a decimal from `10^100` off
+the real line, and each wrong or `NaN` on master.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`

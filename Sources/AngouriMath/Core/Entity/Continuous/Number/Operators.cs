@@ -441,13 +441,33 @@ namespace AngouriMath
                         Real factor = Integer.Create(EInteger.FromInt32(10).Pow(shift.Abs()));
                         Complex power10 = Integer.Create(EInteger.FromInt32(10).Pow(shift.Abs().Multiply(power.EInteger)));
                         var scaled = shift.Sign < 0 ? @base * power10 : @base / power10;
-                        return FindGoodRootNearOne(scaled, power) is { } root ? (shift.Sign < 0 ? root / factor : root * factor) : null;
+                        // Only a rational root is scaled back. Any other is the base's own: near 1 it is the integer it
+                        // is within half the working digits of, which scaled back is the tolerance times the scale, and
+                        // sqrt((10^50 + 1/3)^2) was 10^50. https://github.com/asc-community/AngouriMath/issues/2683
+                        var root = FindGoodRootNearOne(scaled, power, rationalOnly: true);
+                        if (root is not null)
+                            return shift.Sign < 0 ? root / factor : root * factor;
+                        return @base is Real { EDecimal: var realBase } && realBase.IsFinite
+                            ? RealRoot(realBase, power.EInteger)
+                            : FindGoodRootNearOne(@base, power, rationalOnly: false);
                     }
                 }
-                return FindGoodRootNearOne(@base, power);
+                return FindGoodRootNearOne(@base, power, rationalOnly: false);
             }
 
-            private static Real? FindGoodRootNearOne(Complex @base, Integer power)
+            /// <summary>
+            /// The real <paramref name="rootPower"/>-th root of a real base, positive for a positive base and negative
+            /// for a negative one, which <see cref="CanHaveARealRoot"/> lets through only for an odd root.
+            /// </summary>
+            private static Real RealRoot(EDecimal @base, EInteger rootPower)
+            {
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                var modulus = PowerOfReals(@base.Abs(), EDecimal.One.Divide(EDecimal.FromEInteger(rootPower), InternalAMExtensions.WithGuardDigits(context, 8)), context);
+                // No cancellation made it, so it is never a residual: sqrt(1/10^186) is 10^(-93), not 0.
+                return Real.CreateAtScale(@base.IsNegative ? modulus.Negate() : modulus, EDecimal.Zero);
+            }
+
+            private static Real? FindGoodRootNearOne(Complex @base, Integer power, bool rationalOnly)
             {
                 Real? positive = null, real = null;
                 foreach (var root in GetAllRoots(@base, power.EInteger))
@@ -465,6 +485,8 @@ namespace AngouriMath
                     // https://github.com/asc-community/AngouriMath/issues/2482
                     if (rounded is Rational rational && IsZeroAtTheWorkingPrecision(Pow(rational, power) - @base))
                         return rational;
+                    if (rationalOnly)
+                        continue;
                     // The root as GetAllRoots made it, at the working precision.
                     switch (root)
                     {
