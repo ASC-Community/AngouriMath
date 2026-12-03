@@ -1,94 +1,94 @@
 {
   "comment": "Allocated bytes and mean nanoseconds per operation for the popular use cases of https://github.com/asc-community/AngouriMath/issues/746. Checked by PerformanceGate.cs; see Sources/AngouriMath/Docs/WhatsNew/version_performance_control.md for when updating it is legitimate.",
   "benchmark": "CommonFunctionsInterVersion",
-  "commit": "6a300d9e0972febc6121b5262a2ab53e7a0c5875",
-  "measuredOn": "2026-11-29",
+  "commit": "3c40ee59ee7daa6f5206aecff9a4168ff009c0b3",
+  "measuredOn": "2026-12-03",
   "runtime": ".NET 10.0.15",
   "machine": "Ubuntu 26.04.1 LTS, X64, 4 logical cores",
   "cases": {
     "CompileEasy": {
-      "allocatedBytes": 11610,
-      "meanNanoseconds": 371164.9079402043
+      "allocatedBytes": 11626,
+      "meanNanoseconds": 344126.05332728795
     },
     "CompileHard": {
-      "allocatedBytes": 20002,
-      "meanNanoseconds": 449587.0790264423
+      "allocatedBytes": 20020,
+      "meanNanoseconds": 412609.3494140625
     },
     "Derivate": {
-      "allocatedBytes": 24363,
-      "meanNanoseconds": 10749.053087087777
+      "allocatedBytes": 24563,
+      "meanNanoseconds": 11312.487815455386
     },
     "EvalEasy": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 4.677396980779512
+      "meanNanoseconds": 4.936430067888328
     },
     "EvalPolynomialFresh": {
       "allocatedBytes": 11768,
-      "meanNanoseconds": 6405.616791788737
+      "meanNanoseconds": 6707.986476135254
     },
     "EvalPolynomialFresh15Digits": {
       "allocatedBytes": 11344,
-      "meanNanoseconds": 6738.561392211914
+      "meanNanoseconds": 6906.78533063616
     },
     "EvalTranscendentalFresh": {
-      "allocatedBytes": 34128,
-      "meanNanoseconds": 24908.826869084285
+      "allocatedBytes": 34192,
+      "meanNanoseconds": 25228.853013258715
     },
     "EvalTrig": {
       "allocatedBytes": 69368,
-      "meanNanoseconds": 50154.798732212614
+      "meanNanoseconds": 50369.36917317708
     },
     "EvalTrigPrecise": {
       "allocatedBytes": 336082,
-      "meanNanoseconds": 647531.088297526
+      "meanNanoseconds": 617807.6335100447
     },
     "ParseEasy": {
       "allocatedBytes": 18200,
-      "meanNanoseconds": 8551.643139648437
+      "meanNanoseconds": 8853.872195434571
     },
     "ParseHard": {
-      "allocatedBytes": 58944,
-      "meanNanoseconds": 36917.50787760417
+      "allocatedBytes": 58824,
+      "meanNanoseconds": 38975.81295776367
     },
     "RunEasy": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 23.513746988773345
+      "meanNanoseconds": 29.61389327843984
     },
     "RunHard": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 322.97689793904624
+      "meanNanoseconds": 377.49524835745495
     },
     "RunMedium": {
       "allocatedBytes": 0,
-      "meanNanoseconds": 200.21510960261028
+      "meanNanoseconds": 224.6864652633667
     },
     "SimplifyEasy": {
-      "allocatedBytes": 28120,
-      "meanNanoseconds": 40918.72411237444
+      "allocatedBytes": 28121,
+      "meanNanoseconds": 42829.61381748744
     },
     "SimplifyHard": {
-      "allocatedBytes": 134601944,
-      "meanNanoseconds": 103344955.84615384
+      "allocatedBytes": 134913208,
+      "meanNanoseconds": 117878599.10714285
     },
     "SolveEasy": {
-      "allocatedBytes": 419507,
-      "meanNanoseconds": 300131.19301060267
+      "allocatedBytes": 420399,
+      "meanNanoseconds": 325486.75798152044
     },
     "SolveEasyMedium": {
-      "allocatedBytes": 65798,
-      "meanNanoseconds": 28011.18859354655
+      "allocatedBytes": 65717,
+      "meanNanoseconds": 29347.054384358726
     },
     "SolveHard": {
-      "allocatedBytes": 9183808,
-      "meanNanoseconds": 103956216.07142857
+      "allocatedBytes": 6209376,
+      "meanNanoseconds": 96410912.92307693
     },
     "SolveMedium": {
-      "allocatedBytes": 452169,
-      "meanNanoseconds": 412951.9587965745
+      "allocatedBytes": 456039,
+      "meanNanoseconds": 412897.28899739584
     },
     "SolveMediumHard": {
-      "allocatedBytes": 1404280,
-      "meanNanoseconds": 11842235.96763393
+      "allocatedBytes": 1408652,
+      "meanNanoseconds": 13213132.880580356
     }
   },
   "ungated": {
