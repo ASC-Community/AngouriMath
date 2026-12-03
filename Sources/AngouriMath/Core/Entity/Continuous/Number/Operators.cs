@@ -115,7 +115,9 @@ namespace AngouriMath
                     (a, b) => Integer.Create(CtxAdd(a.EInteger, b.EInteger)),
                     (a, b) => Rational.Create(CtxAdd(a.ERational, b.ERational)),
                     (a, b) => Real.CreateAtScale(CtxAdd(a.EDecimal, b.EDecimal), CancelledScale(a.EDecimal, b.EDecimal)),
-                    (a, b) => Complex.CreateAtScales(CtxAdd(a.RealPart.EDecimal, b.RealPart.EDecimal),
+                    (a, b) => ExactParts(a, b) is { } p
+                        ? Complex.FromExactParts(p.Ar.Add(p.Br), p.Ai.Add(p.Bi))
+                        : Complex.CreateAtScales(CtxAdd(a.RealPart.EDecimal, b.RealPart.EDecimal),
                                              CtxAdd(a.ImaginaryPart.EDecimal, b.ImaginaryPart.EDecimal),
                                              CancelledScale(a.RealPart.EDecimal, b.RealPart.EDecimal),
                                              CancelledScale(a.ImaginaryPart.EDecimal, b.ImaginaryPart.EDecimal))
@@ -126,7 +128,9 @@ namespace AngouriMath
                     (a, b) => Integer.Create(CtxSubtract(a.EInteger, b.EInteger)),
                     (a, b) => Rational.Create(CtxSubtract(a.ERational, b.ERational)),
                     (a, b) => Real.CreateAtScale(CtxSubtract(a.EDecimal, b.EDecimal), CancelledScaleOfADifference(a.EDecimal, b.EDecimal)),
-                    (a, b) => Complex.CreateAtScales(CtxSubtract(a.RealPart.EDecimal, b.RealPart.EDecimal),
+                    (a, b) => ExactParts(a, b) is { } p
+                        ? Complex.FromExactParts(p.Ar.Subtract(p.Br), p.Ai.Subtract(p.Bi))
+                        : Complex.CreateAtScales(CtxSubtract(a.RealPart.EDecimal, b.RealPart.EDecimal),
                                              CtxSubtract(a.ImaginaryPart.EDecimal, b.ImaginaryPart.EDecimal),
                                              CancelledScaleOfADifference(a.RealPart.EDecimal, b.RealPart.EDecimal),
                                              CancelledScaleOfADifference(a.ImaginaryPart.EDecimal, b.ImaginaryPart.EDecimal))
@@ -139,6 +143,8 @@ namespace AngouriMath
                     (a, b) => Real.CreateAtScale(CtxMultiply(a.EDecimal, b.EDecimal), EDecimal.Zero),
                     (a, b) =>
                     {
+                    if (ExactParts(a, b) is { } p)
+                        return Complex.FromExactParts(p.Ar.Multiply(p.Br).Subtract(p.Ai.Multiply(p.Bi)), p.Ar.Multiply(p.Bi).Add(p.Ai.Multiply(p.Br)));
                     // A whole zero against a whole infinity is 0 * oo, which is NaN for a real
                     // and is NaN here: the reading below, that a zero *part* times an infinite
                     // part is zero, is for one part against another and read 0 * (i * oo) as
@@ -157,6 +163,20 @@ namespace AngouriMath
                         return Complex.CreateAtScales(real, imaginary, CancelledScaleOfADifference(ac, bd), CancelledScale(ad, bc));
                     }
                     );
+
+            /// <summary>
+            /// The four parts of <paramref name="a"/> and <paramref name="b"/> where every one is a rational, and null
+            /// otherwise. Two numbers whose parts are exact have an exact sum, difference, product and quotient, and
+            /// they are made from the parts as a real one is: through the decimals, a part past ten to the half of the
+            /// working digits was no longer rounded back onto the rational it is, so that <c>(10^50 + 1/3 + i) - 10^50</c>
+            /// was <c>0.333...3 + i</c>, <c>(10^60 + i) (10^60 - i)</c> was <c>10^120</c> where it is <c>10^120 + 1</c>, and
+            /// <c>10^84 i</c> was a decimal, whose exponential has no value past the digits of its argument.
+            /// https://github.com/asc-community/AngouriMath/issues/2685
+            /// </summary>
+            private static (ERational Ar, ERational Ai, ERational Br, ERational Bi)? ExactParts(Complex a, Complex b)
+                => a.RealPart is Rational { ERational: var ar } && a.ImaginaryPart is Rational { ERational: var ai }
+                    && b.RealPart is Rational { ERational: var br } && b.ImaginaryPart is Rational { ERational: var bi }
+                    ? (ar, ai, br, bi) : null;
 
             /// <summary>
             /// Whether both parts are finite, read from the parts: <see cref="Entity.IsFinite"/> is a cache made on
@@ -192,6 +212,14 @@ namespace AngouriMath
                     (a, b) => Real.CreateAtScale(CtxDivide(a.EDecimal, b.EDecimal), EDecimal.Zero),
                     (a, b) =>
                     {
+                        if (ExactParts(a, b) is { } p)
+                        {
+                            var squaredModulus = p.Br.Multiply(p.Br).Add(p.Bi.Multiply(p.Bi));
+                            if (squaredModulus.IsZero)
+                                return Real.NaN;
+                            return Complex.FromExactParts(p.Ar.Multiply(p.Br).Add(p.Ai.Multiply(p.Bi)).Divide(squaredModulus),
+                                p.Ai.Multiply(p.Br).Subtract(p.Ar.Multiply(p.Bi)).Divide(squaredModulus));
+                        }
                         /*
                         * (a + ib) / (c + id) = (a + ib) * (1 / (c + id))
                         * 1 / (c + id) = (c2 + d2) / (c + id) / (c2 + d2) = (c - id) / (c2 + d2)
@@ -1338,7 +1366,10 @@ namespace AngouriMath
                 using (MathS.Settings.DowncastingEnabled.Set(false))
                 using (MathS.Settings.DecimalPrecisionContext.Set(work))
                 {
-                    power = Exp(Complex.Create(x, y));
+                    // An exact d as it is: written out as decimals, 2 * 10^100 i was past the working digits, whose
+                    // exponential has no value, and sinh(10^100 i) was NaN where it is i sin(10^100).
+                    // https://github.com/asc-community/AngouriMath/issues/2685
+                    power = Exp(d.IsExact ? d : Complex.Create(x, y));
                     lower = Exp(v);
                     product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
                 }

@@ -38,9 +38,15 @@ namespace AngouriMath.Tests.Core
             Assert.True(complex.ImaginaryPart.EDecimal.IsPositiveInfinity(), $"{input} has the imaginary part {complex.ImaginaryPart}");
         }
 
+        // An exact base has an exact power, as a real one does, whose parts are past the range only when written out as
+        // decimals: (1 + i)^(10^6) is the integer 2^500000, as 2^(10^6) is an integer. It was +oo while the parts of a
+        // complex product were decimals. https://github.com/asc-community/AngouriMath/issues/2685
         [Fact]
-        public void APowerOfOnePlusIPastTheRangeIsPositiveInfinity()
-            => Assert.Equal(Real.PositiveInfinity, Within(() => "(1 + i)^(10^6)".ToEntity().Evaled, "(1 + i)^(10^6)"));
+        public void APowerOfOnePlusIPastTheRangeIsExact()
+        {
+            var value = Assert.IsAssignableFrom<Integer>(Within(() => "(1 + i)^(10^6)".ToEntity().Evaled, "(1 + i)^(10^6)"));
+            Assert.Equal(EInteger.One.ShiftLeft(500000), value.EInteger);
+        }
 
         [Theory]
         [InlineData(3, 4, 2000)]
@@ -70,9 +76,13 @@ namespace AngouriMath.Tests.Core
         [InlineData("(3 + 4 * i)^2000 + x")]
         public void AnExactSimplificationLeavesItAsWritten(string input)
         {
-            Assert.True(Within(() => input.ToEntity().InnerSimplified, input) is not Number { IsFinite: false }, $"{input} was simplified to a number that is not finite");
-            Assert.True(Within(() => input.ToEntity().Simplify(), input) is not Number { IsFinite: false }, $"{input} was simplified to a number that is not finite");
+            Assert.True(IsNoInfinity(Within(() => input.ToEntity().InnerSimplified, input)), $"{input} was simplified to a number that is not finite");
+            Assert.True(IsNoInfinity(Within(() => input.ToEntity().Simplify(), input)), $"{input} was simplified to a number that is not finite");
         }
+
+        // Left as written, or the exact number it is: (1 + i)^(10^6) is the integer 2^500000, which IsFinite reads as a
+        // decimal past the range. https://github.com/asc-community/AngouriMath/issues/2685
+        private static bool IsNoInfinity(Entity value) => value is not Number { IsFinite: false } || value is Rational;
 
         /// <summary>The exact part rounded into the context: the same infinity past it, and the same sign within.</summary>
         private static void AssertRoundedInto(EInteger exact, EDecimal evaluated, string input)
