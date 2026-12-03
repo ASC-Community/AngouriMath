@@ -288,6 +288,31 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### Ei, Ci, Chi and li have limits at their logarithmic singularity
+
+Unevaluated limits become values. `Ei(u)`, `Ci(u)` and `Chi(u)` are `eulergamma` plus the logarithm of `u` plus what
+tends to 0 as `u` does, `ln|u|` for Ei and `ln u` for the other two, and `li(u)` is `Ei(ln u)`. So each is `-oo` at its
+singularity along the real line, and a sum holding one with a coefficient that has a finite limit has the limit of the
+same sum with `eulergamma` and the logarithm in its place. None of these was answered. Ci and Chi approached from
+below 0, where the principal logarithm is `ln|u| + pi i`, are still not answered. The antiderivative of `erf(x) ln(x)`
+holds `ln(x)` against `Ei(-x^2)`, so the definite integral over `[0, 1]` was left as written, after about ten seconds of
+search for its limit at 0; it is now its value, which mpmath's quadrature gives as `-0.26134836002139896`. `Ei`, `Si` and
+`Shi` of a real argument, and `Ci`, `Chi` and `li` of a positive one, are read as real where a two-sided limit asks
+whether its two agreeing sides are its limit, so `x Ei(x)` at 0, 0 from each side, is 0 where it was left unevaluated; `x Ci(x)`, which is not real
+left of 0, is left unevaluated as it was. Measured on master
+`abd100a33` and on this branch ([#2661](https://github.com/asc-community/AngouriMath/issues/2661)).
+
+| Call | Was (`abd100a33`) | Now |
+|---|---|---|
+| `"Ei(x)".Limit("x", 0)` | `limit(Ei(x), x, 0)` | `-oo` |
+| `"Ci(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(Ci(x), x, 0)` | `-oo` |
+| `"li(x)".Limit("x", 1)` | `limit(li(x), x, 1)` | `-oo` |
+| `"Ei(x) - ln(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(Ei(x) - ln(x), x, 0)` | `eulergamma` |
+| `"Ei(2x) - Ei(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(Ei(2 * x) - Ei(x), x, 0)` | `ln(2)` |
+| `"x Ei(x)".Limit("x", 0)` | `limit(x * Ei(x), x, 0)` | `0` |
+| `"erf(x) * ln(x)".ToEntity().Integrate("x", 0, 1)` | `integral(erf(x) * ln(x), x, 0, 1)` | `erf(1) * (1 * ln(1) - 1) - ...`, `-0.2613483600...` |
+| `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | unchanged |
+
 ### A real root beside a pole is found by the numeric search
 
 **More roots in the same finite set.** Where no analytical route answers, `Solve` gives the roots Newton's method

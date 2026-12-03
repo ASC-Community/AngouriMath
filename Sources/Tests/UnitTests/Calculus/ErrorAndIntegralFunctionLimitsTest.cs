@@ -49,11 +49,54 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(MathS.NaN, MathS.FromString("erf(1/x)").Limit("x", 0));
         }
 
-        // Nothing is claimed on Ci's cut or at li's pole.
+        // Nothing is claimed on Ci's cut, nor at its singularity from below, where it is -oo + pi i.
         [Theory]
         [InlineData("Ci(x)", "-2")]
         [InlineData("Ci(x)", "-oo")]
         public void IsNotAnsweredOnACut(string input, string destination)
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", destination));
+
+        [Fact]
+        public void IsNotAnsweredAtTheSingularityFromBelowTheCut()
+        {
+            Assert.IsType<Entity.Limitf>(MathS.FromString("Ci(x)").Limit("x", 0, ApproachFrom.Left));
+            Assert.IsType<Entity.Limitf>(MathS.FromString("Chi(x) - ln(-x)").Limit("x", 0, ApproachFrom.Left));
+        }
+
+        private static ApproachFrom Side(string side)
+            => side switch { "left" => ApproachFrom.Left, "right" => ApproachFrom.Right, _ => ApproachFrom.BothSides };
+
+        /// <summary>
+        /// Ei, Ci and Chi are <c>eulergamma + ln|u|</c>, or <c>ln u</c> for Ci and Chi, plus what tends to 0 as <c>u</c>
+        /// does, and li(u) is Ei(ln u): each is <c>-oo</c> at its singularity along the real line, and a sum holding one
+        /// with a bounded coefficient has the limit of the same sum with the logarithm in its place. Each was left
+        /// unevaluated, and the antiderivative of <c>ln(x) erf(x)</c> at 0, <c>ln(x)</c> against <c>Ei(-x^2)</c>,
+        /// spent the whole budget of limits a definite integral's bound is taken within before being left so. Each value
+        /// was checked against mpmath at 1e-10 from the side approached.
+        /// https://github.com/asc-community/AngouriMath/issues/2661
+        /// </summary>
+        [Theory]
+        [InlineData("Ei(x)", "0", "both", "-oo")]
+        [InlineData("Ei(-x^2)", "0", "both", "-oo")]
+        [InlineData("Ei(-1/x^2)", "+oo", "both", "-oo")]
+        [InlineData("Ci(x)", "0", "right", "-oo")]
+        [InlineData("Chi(x)", "0", "right", "-oo")]
+        [InlineData("li(x)", "1", "both", "-oo")]
+        [InlineData("Ei(x) - ln(x)", "0", "right", "eulergamma")]
+        [InlineData("Ei(x) - ln(-x)", "0", "left", "eulergamma")]
+        [InlineData("Ci(x) - ln(x)", "0", "right", "eulergamma")]
+        [InlineData("Chi(x) - ln(x)", "0", "right", "eulergamma")]
+        [InlineData("Ei(-x^2)/2 - ln(x)", "0", "right", "eulergamma/2")]
+        [InlineData("li(x) - ln(ln(x))", "1", "right", "eulergamma")]
+        [InlineData("li(x) - ln(-ln(x))", "1", "left", "eulergamma")]
+        [InlineData("Ei(2x) - Ei(x)", "0", "right", "ln(2)")]
+        [InlineData("Ei(x)/ln(x)", "0", "right", "1")]
+        [InlineData("Ei(x) + 1/x", "0", "right", "+oo")]
+        [InlineData("x Ei(x)", "0", "both", "0")]
+        public void HasItsLimitAtItsLogarithmicSingularity(string input, string destination, string side, string expected)
+        {
+            var limit = MathS.FromString(input).Limit("x", MathS.FromString(destination), Side(side));
+            Assert.Equal(MathS.FromString(expected).Simplify(), limit.Simplify());
+        }
     }
 }

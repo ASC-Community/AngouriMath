@@ -75,11 +75,31 @@ namespace AngouriMath.Tests.Calculus
             Entity? result = null;
             var task = System.Threading.Tasks.Task.Run(() => result = Definite(integrand, "0", "1"));
             // The budget bounds the work, in limits; this wall is a backstop against a hang that the budget no longer
-            // bounds, not a measure of time. The erf integral takes about nine seconds alone, and a wall of sixty
-            // fired in the full suite on a loaded machine.
+            // bounds, not a measure of time. The erf integral took fourteen seconds alone, ten of them one limit spending
+            // the whole budget, and a wall of sixty fired in the full suite on a loaded machine; it takes about four
+            // since Ei's limit at 0 is read (https://github.com/asc-community/AngouriMath/issues/2661). Written as
+            // erf(x) ln(x) it is answered (see ABoundAtTheExponentialIntegralsSingularityIsItsLimit), but the limit
+            // through this spelling's antiderivative is still not decided, and Simplify keeps the integral as written.
             Assert.True(task.Wait(System.TimeSpan.FromMinutes(5)), $"the integral of {integrand} from 0 to 1 was still being simplified");
             Assert.IsType<Entity.Integralf>(result);
             Assert.DoesNotContain(result!.Nodes, node => node == MathS.NaN);
+        }
+
+        /// <summary>
+        /// The antiderivative of <c>erf(x) ln(x)</c> holds <c>ln(x)</c> against <c>Ei(-x^2) / (2 sqrt(pi))</c>, an infinity
+        /// less an infinity at 0 that is <c>-(1 + eulergamma/2) / sqrt(pi)</c> once Ei is read as the logarithm it differs
+        /// from by what tends to 0. The integral over <c>[0, 1]</c> was left as written, after ten seconds spent on that
+        /// limit; it is <c>-0.2613483600213989642</c>, which mpmath's quadrature gives to thirty digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2661
+        /// </summary>
+        [Fact]
+        public void ABoundAtTheExponentialIntegralsSingularityIsItsLimit()
+        {
+            var value = "erf(x) * ln(x)".ToEntity().Integrate("x", 0, 1);
+            Assert.False(value.Nodes.Any(node => node is Entity.Integralf or Entity.Limitf), value.Stringize());
+            var closedForm = "(1 - Ei(-1)/2 - 1/e + eulergamma/2)/sqrt(pi) - erf(1)".ToEntity();
+            Assert.True((value - closedForm).EvalNumerical().Abs() < 1e-25, $"was {value}");
+            Assert.True((value - "-0.2613483600213989642354593897".ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {value}");
         }
 
         /// <summary>A bound the substitution answers is answered as it was.</summary>
