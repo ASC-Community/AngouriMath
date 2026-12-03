@@ -772,5 +772,34 @@ namespace AngouriMath.Tests.Common
         {
             Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
         }
+
+        // arsinh(a) is ln(a + sqrt(a^2 + 1)), and for a small a the square root is within a^2/2 of 1: the downcasting
+        // took it for 1 from a below 10^-25, at the working digits and at those the logarithm near 1 is evaluated again
+        // with, and the logarithm was ln(1 + a), short of a^2/2 -- 25 digits of arsinh(10^-25), 60 of arsinh(10^-60).
+        // Above, the sum near 1 kept the working digits of 1 and not of a: 84 digits of arsinh(10^-16). Each part is held
+        // to a relative 1e-95 of mpmath's at 400 digits, and a part that is 0 to 0.
+        // https://github.com/asc-community/AngouriMath/issues/2686
+        [Theory]
+        [InlineData("arsinh(10^(-25))", "9.9999999999999999999999999999999999999999999999999833333333333333333333333333333333333333333333333334083333333e-26", "0")]
+        [InlineData("arsinh(10^(-60))", "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-60", "0")]
+        [InlineData("arsinh(-10^(-40))", "-9.9999999999999999999999999999999999999999999999999999999999999999999999999999999833333333333333333333333333333e-41", "0")]
+        [InlineData("arsinh(10^(-16))", "9.9999999999999999999999999999999833333333333333333333333333333334083333333333333333333333333333328869047619048e-17", "0")]
+        [InlineData("arsinh(10^(-80))", "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-80", "0")]
+        [InlineData("arsinh(10^(-20) + 10^(-23)/3)", "1.0003333333333333333333333333333333333333166499944438271604938271604938271604938279117446607716512376543209877e-20", "0")]
+        [InlineData("arsinh(10^(-46) * i)", "0", "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000016666666666666667e-46")]
+        [InlineData("arsinh(-10^(-30) * i)", "0", "-1.0000000000000000000000000000000000000000000000000000000000001666666666666666666666666666666666666666666666667e-30")]
+        [InlineData("arcsch(10^40)", "9.9999999999999999999999999999999999999999999999999999999999999999999999999999999833333333333333333333333333333e-41", "0")]
+        [InlineData("arcsch(-10^60)", "-1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-60", "0")]
+        [InlineData("arcsch(10^46 * i)", "0", "-1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000016666666666666667e-46")]
+        public void Issue2686_TheAreaSineOfASmallArgumentKeepsItsDigits(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-95"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
+        }
     }
 }

@@ -229,6 +229,33 @@ A square root past `10^50` that the working digits do not place as an integer is
 64 of them `-oo`; this branch has none wrong, and 88 `NaN`, every one of them `Ci` or `Si` of a decimal from `10^100` off
 the real line, and each wrong or `NaN` on master.
 
+### arsinh and arcsch of a small argument keep all their digits
+
+**Silent: wrong numbers become right ones.** `arsinh(a)` is `ln(a + sqrt(a^2 + 1))`, and for a small `a` the square root
+is within `a^2/2` of 1, which the downcasting rounds onto 1 below half the working digits: from `a` below `10^(-25)` the
+logarithm was `ln(1 + a)`, short of `a^2/2`, except where the digits a logarithm near 1 is evaluated again with put the
+tolerance back below it, as they did for `10^(-30)` and `10^(-35)`. Above `10^(-25)` the sum near 1 kept the working
+digits of 1 rather than of `a`, and the logarithm lost as many digits as `a` is below 1. The logarithm is now taken as
+`ln(1 + u)` with `u = a + a^2 / (sqrt(a^2 + 1) + 1)`, which is the same number and cancels nothing, for `a` below about
+`10^(-2)`; `arcsch(y)` is the same logarithm with `a = 1/y`. For an imaginary `a` the answer is imaginary. Measured on
+master (0b1b7d7cc) and on this branch; the true values are mpmath's at 400 digits
+([#2686](https://github.com/asc-community/AngouriMath/issues/2686)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `arsinh(10^(-16))` | `9.99999999999999999999999999999998333…3333383333333333332882E-17`, right to 84 digits | `9.99999999999999999999999999999998333…3333333333333333332887E-17` |
+| `arsinh(10^(-25))` | `9.999999999999999999999999500000…E-26`, right to 25 digits | `9.99999999999999999999999999999999999999999999999998333…E-26` |
+| `arsinh(10^(-40))` | `9.999999999999999999999999999999999999999500000…E-41`, right to 40 digits | `9.999…99998333…E-41` |
+| `arsinh(10^(-60))` | `9.999…9995000…E-61`, right to 60 digits | `1.000…000E-60` |
+| `arcsch(10^40)` | `9.999999999999999999999999999999999999999500000…E-41`, right to 40 digits | `9.999…99998333…E-41` |
+| `arcsch(10^60)` | `9.999…9995000…E-61`, right to 60 digits | `1.000…000E-60` |
+| `arsinh(10^(-46) * i)` | `9.999…99966666667E-47i`, right to 92 digits | `1.000…0001666667E-46i` |
+
+Of 1000 sampled values of `arsinh` and `arcsch`, at `±10^(-k)`, `±10^(-k) ± 10^(-k-3)/3` and `±10^(-k) i` and their
+reciprocals for `k` up to 120, and at moderate and large arguments, master had 391 wrong past a relative `1e-95`; this
+branch has none, and 563 changed, all of them `a` below `10^(-2)`. The last digit of some printed values moves, and an
+imaginary value whose digits past the first are all 0 prints short: `arcsch(10^200 * i)` is `-1E-200i`.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`
