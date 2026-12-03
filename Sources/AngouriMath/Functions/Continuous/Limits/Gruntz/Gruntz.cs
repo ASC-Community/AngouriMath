@@ -172,8 +172,13 @@ namespace AngouriMath.Functions.Algebra
                 };
             if (e == x)
                 return 1;
-            if (IsExponential(e, out _))
-                return 1;                           // an exponential is positive wherever defined
+            // An exponential is positive where its exponent is real, and only there: e^(-i pi) is -1. Rewritten in
+            // the mrv set, x^(x - 1) at 0 from the left, which is (-1/x)^(-1/x - 1) at +oo, leads with
+            // e^(-(i pi - x) - x) times 1/w, and read as positive it was +oo, where the principal value tends to
+            // -oo + i pi. https://github.com/asc-community/AngouriMath/issues/2693
+            if (IsExponential(e, out var exponent))
+                return IsRealOnTheWay(exponent, x) && !exponent.Nodes.Any(static node => node is Complex and not Real)
+                    ? 1 : null;
             switch (e)
             {
                 case Mulf(var multiplier, var multiplicand):

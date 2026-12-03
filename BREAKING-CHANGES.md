@@ -567,6 +567,32 @@ since past about 10^100 an integer times a radical is folded into a rounded deci
 | `32768 * 2^(-29/2)` | `32768 * 2 ^ (-29/2)` | `sqrt(2)` |
 | `2 / (2^(-29/2) * 32768)` | `1/16384 / 2 ^ (-29/2)` | `sqrt(2)` |
 
+### A power that is not real on the side approached is not read as a real one
+
+**Silent: a wrong infinity becomes an unevaluated limit.** A power of a base that is negative on the side approached,
+to an exponent that is not whole there, is not real on that side. Moved out to `+oo`, `x^(x - 1)` at 0 from the left
+is `(-1/x)^(-1/x - 1)`, and Gruntz's algorithm found it growing like `e^(-i pi)` times `x` and read the exponential
+as positive, answering `+oo`, where the principal value tends to `-oo + i pi` (`-1.0E+20 + 3.1415927i` at
+`x = -1e-20`, by mpmath). An exponential is now positive to the algorithm only where its exponent is real, and the
+limit is left unevaluated, as `sin(x)^(x - 1)` there already was. So is `x^(x - 2)` there, which was `+oo` and whose
+principal value grows in the direction of `+oo` with an imaginary part that grows too, as `sin(x)^(x - 2)` there
+already was. `x^x`, `sin(x)^x` and `x^(x - 1) * x` at 0 from the left are still `1`.
+
+A two-sided limit took a side that came back `NaN` to agree with the other side, since the numerical comparison of the two
+passes over a point where either is `NaN`. `(x^2 - x)^(x - 1)` at 0 is `+oo` from the left and not real from the right,
+and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d481139` and on this branch
+([#2693](https://github.com/asc-community/AngouriMath/issues/2693)).
+
+| `.Limit(x, ...)` | Was (`34d481139`) | Now |
+|---|---|---|
+| `x^(x - 1)` at 0 from the left | `+oo` | `limitleft(x ^ (x - 1), x, 0)` |
+| `(e^x - 1)^(x - 1)` at 0 from the left | `+oo` | unevaluated |
+| `x^(x - 2)` at 0 from the left | `+oo` | unevaluated |
+| `(x^2 - x)^(x - 1)` at 0 | `+oo` | `NaN` |
+| `tan(x)^x * x` at 0 | `0` | `NaN` |
+| `x^(1/2 + x) / x` at 0 | `NaN` | unevaluated |
+| `x^(x - 1)` at 0 from the right; `x^x`, `x^(x - 1) * x` at 0 from the left | `+oo`; `1`, `1` | unchanged |
+
 ### A two-sided limit is NaN only where its sides say so
 
 **Not silent: a wrong answer becomes an unevaluated limit.** A two-sided limit came back `NaN`, the claim that it does

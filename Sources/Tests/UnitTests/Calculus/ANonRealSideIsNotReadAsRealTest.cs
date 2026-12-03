@@ -1,0 +1,65 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using AngouriMath.Core;
+using Xunit;
+
+namespace AngouriMath.Tests.Calculus
+{
+    /// <summary>
+    /// A power of a base that is negative on the side approached, to an exponent that is not whole there, is not
+    /// real on that side, and its limit is not read as though it were. x^(x - 1) at 0 from the left was +oo, where
+    /// its principal value tends to -oo + i pi (-1.0E+20 + 3.1415927i at x = -1e-20, by mpmath). Moved out to +oo
+    /// it is (-1/x)^(-1/x - 1), and Gruntz's algorithm found its leading term e^(-(i pi - x) - x) / w and took the
+    /// exponential for positive, which it is only for a real exponent: e^(-i pi) is -1. It is left unevaluated, as
+    /// sin(x)^(x - 1) there already is.
+    /// <para/>
+    /// Two-sided, the comparison of the sides took a side that was NaN to agree with the other, so the same powers
+    /// of a base negative on the right of 0 were the left side's +oo.
+    /// https://github.com/asc-community/AngouriMath/issues/2693
+    /// </summary>
+    [Trait("Area", "Calculus")]
+    public sealed class ANonRealSideIsNotReadAsRealTest
+    {
+        [Theory]
+        [InlineData("x^(x - 1)")]
+        [InlineData("(e^x - 1)^(x - 1)")]
+        [InlineData("x^(x - 2)")]
+        [InlineData("x^(2x - 1)")]
+        [InlineData("tan(x)^(x - 1)")]
+        public void Issue2693_IsLeftUnevaluatedFromTheLeft(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+
+        // The same powers from the right, where the base is positive and the power real, are +oo as before.
+        [Theory]
+        [InlineData("x^(x - 1)")]
+        [InlineData("(e^x - 1)^(x - 1)")]
+        [InlineData("x^(x - 2)")]
+        public void Issue2693_IsPositiveInfinityFromTheRight(string input)
+            => Assert.Equal(Entity.Number.Real.PositiveInfinity, MathS.FromString(input).Limit("x", 0, ApproachFrom.Right));
+
+        // Two-sided, a side that came back NaN was taken to agree with the other: the numerical comparison of the
+        // sides passes over a point where either is NaN. (x^2 - x)^(x - 1) at 0 is +oo from the left and not real
+        // from the right, where the base is negative, and it was +oo; it is NaN, as (-x)^x at 0 is.
+        [Theory]
+        [InlineData("(x^2 - x)^(x - 1)")]
+        [InlineData("(x^2 - x)^(2x - 1)")]
+        [InlineData("(x^2 - x)^(x - 2) / x")]
+        public void Issue2693_ASideThatIsNaNDoesNotAgreeWithTheOther(string input)
+            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
+
+        // A power whose principal value tends to 1 from the left still is 1 there: 1.0 - 3.1415927E-20i at
+        // x = -1e-20 for x^x, by mpmath. x^(x - 1) * x is the same function, and Gruntz's algorithm answers it.
+        [Theory]
+        [InlineData("x^x")]
+        [InlineData("sin(x)^x")]
+        [InlineData("x^(-x)")]
+        [InlineData("x^(x - 1) * x")]
+        public void Issue2693_AnIndeterminatePowerIsStillReadFromTheLeft(string input)
+            => Assert.Equal(Entity.Number.Integer.One, MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+    }
+}
