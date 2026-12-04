@@ -1092,6 +1092,40 @@ namespace AngouriMath
             }
             [ConstantField] private static readonly EDecimal specialFunctionsReach = EDecimal.FromString("1E+1000");
 
+            /// <summary>
+            /// A part of <c>sin(x + i y)</c> or <c>cos(x + i y)</c>, <paramref name="factor"/> -- the sine or the cosine of
+            /// <c>x</c> -- times <c>cosh y</c> or <c>sinh y</c>, where those are past the context's exponents and infinite.
+            /// The product of a zero factor and the infinity was NaN, and with it the whole number: <c>cos(10^6 i)</c> was
+            /// NaN where it is <c>cosh(10^6)</c>, <c>+oo</c>. A factor that is 0, or a residual of <c>x</c> against
+            /// <paramref name="factorScale"/> as on the real line, makes the part 0, so that <c>cos(pi/2 + 10^6 i)</c> is
+            /// <c>-oo i</c>; any other makes it the infinity of the factor's sign, turned round where
+            /// <paramref name="negative"/> says the rest of the part is negative, unless <c>|factor| e^|y| / 2</c> is still
+            /// within the exponents, where it is that number. https://github.com/asc-community/AngouriMath/issues/2698
+            /// </summary>
+            private static EDecimal TimesAHyperbolicPastTheExponents(EDecimal factor, EDecimal factorScale, bool negative, EDecimal y, EContext context)
+            {
+                if (factor.IsNaN() || y.IsNaN())
+                    return EDecimal.NaN;
+                if (factor.IsZero || MathS.Settings.DowncastingEnabled && factor.Abs().LessThan(MathS.Settings.DowncastingTolerance.Multiply(factorScale.Abs())))
+                    return EDecimal.Zero;
+                var infinity = factor.IsNegative != negative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
+                if (!y.IsFinite)
+                    return infinity;
+                // |factor| cosh y is e^(|y| + ln |factor| - ln 2) to a relative e^(-2 |y|). Its exponent is first bounded
+                // below from the factor's decimal exponent, which decides every factor that is not near a residual.
+                var size = y.Abs();
+                var adjusted = factor.Exponent.Add(factor.UnsignedMantissa.GetDigitCountAsEInteger()).Subtract(EInteger.One);
+                var below = size.Add(EDecimal.FromEInteger(adjusted).Multiply(lnTenAboveForTheFactor, context), context).Subtract(EDecimal.One, context);
+                if (InternalAMExtensions.PastTheExponents(below, context) is { IsZero: false })
+                    return infinity;
+                var digits = size.Exponent.Add(size.UnsignedMantissa.GetDigitCountAsEInteger());
+                var work = EContext.ForPrecision(context.Precision.Add(digits.Sign > 0 ? digits : EInteger.Zero).Add(10).ToInt32Checked()).WithUnlimitedExponents();
+                var exponent = size.Add(factor.Abs().NaturalLogarithm(work), work).Subtract(EDecimal.FromInt32(2).NaturalLogarithm(work), work);
+                var magnitude = InternalAMExtensions.PastTheExponents(exponent, context) ?? exponent.Exponential(context);
+                return infinity.IsNegative ? magnitude.Negate() : magnitude;
+            }
+            [ConstantField] private static readonly EDecimal lnTenAboveForTheFactor = EDecimal.FromString("2.3026");
+
             /// <summary>Calculates the exact value of sine of num</summary>
             public static Complex Sin(Complex num)
             {
@@ -1107,6 +1141,10 @@ namespace AngouriMath
                 // is one of them times sinh(im) or cosh(im): sin(pi + 1e-60 i) is -1e-60 i, and was 0.
                 var (sinOfRe, cosOfRe) = SinAndCosOfAReal(num.RealPart, re, context);
                 var reScale = PeriodicResidualScale(num.RealPart, re, context);
+                // Past the exponents cosh(im) is +oo, and sinh(im) the infinity of its sign.
+                if (cosh.IsInfinity())
+                    return Complex.Create(TimesAHyperbolicPastTheExponents(sinOfRe, reScale, negative: false, im, context),
+                                          TimesAHyperbolicPastTheExponents(cosOfRe, reScale, negative: im.IsNegative, im, context));
                 return Complex.CreateAtScales(
                     sinOfRe.Multiply(cosh, context),
                     cosOfRe.Multiply(sinh, context),
@@ -1114,12 +1152,25 @@ namespace AngouriMath
             }
 
             /// <summary>Calculates the exact value of secant of num</summary>
+            /// <remarks>
+            /// Where <c>cos</c> is past the exponents, its reciprocal is below them and 0, as <c>e^(-10^6)</c> is: a
+            /// quotient by an infinity off the real line is NaN, and <c>sec(1 + 10^6 i)</c> was.
+            /// https://github.com/asc-community/AngouriMath/issues/2698
+            /// </remarks>
             public static Complex Secant(Complex num)
-                => 1 / Cos(num);
+                => Reciprocal(Cos(num));
 
             /// <summary>Calculates the exact value of cosecant of num</summary>
+            /// <remarks>As for <see cref="Secant(Complex)"/>: <c>csc(10^6 i)</c> is 0, and was NaN.</remarks>
             public static Complex Cosecant(Complex num)
-                => 1 / Sin(num);
+                => Reciprocal(Sin(num));
+
+            /// <summary><c>1 / value</c>, which is 0 where a part of <paramref name="value"/> is infinite and none is NaN.</summary>
+            private static Complex Reciprocal(Complex value)
+            {
+                var (re, im) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+                return (re.IsInfinity() || im.IsInfinity()) && !re.IsNaN() && !im.IsNaN() ? Integer.Zero : 1 / value;
+            }
 
             /// <summary>
             /// sec(x) = value
@@ -1171,6 +1222,9 @@ namespace AngouriMath
                 // As for Sin: cos(pi/2 + 1e-60 i) is -1e-60 i, and was 0.
                 var (sinOfRe, cosOfRe) = SinAndCosOfAReal(num.RealPart, re, context);
                 var reScale = PeriodicResidualScale(num.RealPart, re, context);
+                if (cosh.IsInfinity())
+                    return Complex.Create(TimesAHyperbolicPastTheExponents(cosOfRe, reScale, negative: false, im, context),
+                                          TimesAHyperbolicPastTheExponents(sinOfRe, reScale, negative: !im.IsNegative, im, context));
                 return Complex.CreateAtScales(
                     cosOfRe.Multiply(cosh, context),
                     -sinOfRe.Multiply(sinh, context),

@@ -293,6 +293,37 @@ the logarithm of a negative number gives, where mpmath takes the other side of t
 NaN and `artanh(-1)` and `arcoth(-1)` are `-oo`, on both. The last digit of some printed
 values moves, and a real part that is 0 on the unit circle, `arcosh(1 - 10^(-30))` among them, stays 0.
 
+### cos, sin and tan of a large imaginary argument are their infinities, or i
+
+**Silent: `NaN` becomes a value.** From an imaginary part near `230259`, `cosh` and `sinh` of it are past the
+exponents and infinite, and a part of `cos(x + i y)` or `sin(x + i y)` that is `0` times that infinity was `NaN`, and
+the number with it: `cos(10^6 i)` was `NaN` where `cosh(10^6)` is `+oo`. A part is now `0` where the cosine or the
+sine of `x` is `0`, or a residual of `x` as on the real line, and otherwise the infinity of its sign, or the number it
+is where that factor is small enough to bring it back within the exponents. A direction off the axes is written as
+`exp(10^6 + i)` already writes it, each part the infinity of its sign. `tan(x + i y)` took `tanh(2 y)` through
+`e^(2 y)`, `+oo / +oo`, and was `NaN` where it is `±i` to every working digit, and `sec` and `csc` of an infinity off
+the real line were `NaN` where they are `0`. A decimal real part past the digits its reduction needs,
+`10^200 sqrt(2) + 10^6 i`, leaves the direction unknown and is still `NaN`. Measured on master (82eb869e1) and on
+this branch; the true values are mpmath's at 450 digits
+([#2698](https://github.com/asc-community/AngouriMath/issues/2698)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `cos(10^6 * i)` | `NaN` | `+oo` |
+| `sin(-10^6 * i)` | `NaN` | `-ooi` |
+| `tan(10^6 * i)` | `NaN` | `i` |
+| `tan(1/2 - 10^300 * i)` | `NaN` | `-i` |
+| `sec(1 + 10^6 * i)` | `NaN` | `0` |
+| `csc(10^6 * i)` | `NaN` | `0` |
+| `cos(pi/2 + 10^6 * i)` | `-oo - +ooi` | `-ooi` |
+| `cos(1/10^40 + 230300 * i)` | `+oo - +ooi` | `+oo - 5.2257944491…E+99977i` |
+
+Of 2184 values of `cos`, `sin`, `tan`, `cot`, `sec`, `csc`, `cosh`, `sinh`, `tanh`, `coth`, `sech`, `csch` and `exp`
+of `±10^k i` and `a ± 10^k i` for `a` in `1`, `-1`, `1/2` and `pi/4` and `k` from 1 to 12, 50, 100 and 300, and of
+eighteen ordinary arguments, master had 368 `NaN`; this branch has 300 of them right to a relative `1e-90` and 40 the
+infinity of each part's sign, and none that was right on master changed. The 28 left `NaN` are the hyperbolic
+functions and `exp` of `pi/4 ± 10^100 i` and `pi/4 ± 10^300 i`, whose imaginary part is a decimal there, as before.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`
