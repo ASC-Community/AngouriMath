@@ -292,6 +292,21 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// Whether <paramref name="expr"/> has a finite value that is not real at two points on <paramref name="side"/>
+        /// of a finite real <paramref name="dest"/>, 10^-6 and 10^-9 away. A witness, as <see cref="IsRealBeside"/> is.
+        /// https://github.com/asc-community/AngouriMath/issues/2697
+        /// </summary>
+        private static bool IsNotRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (dest.Evaled is not Real { IsFinite: true } at || side is ApproachFrom.BothSides)
+                return false;
+            var sign = side is ApproachFrom.Left ? -1 : 1;
+            return NotRealAt(Rational.Create(sign, 1_000_000)) && NotRealAt(Rational.Create(sign, 1_000_000_000));
+            bool NotRealAt(Rational offset)
+                => expr.Substitute(x, at + offset).Evaled is Complex { IsFinite: true, IsNaN: false } and not Real;
+        }
+
+        /// <summary>
         /// Whether <paramref name="expr"/> is real on both sides of a real <paramref name="dest"/>,
         /// close enough to it, but for its constants, decided structurally: every power to an exponent that is not whole,
         /// and every logarithm, has a base and an argument positive on both sides, by
@@ -907,14 +922,14 @@ namespace AngouriMath.Functions.Algebra
                 {
 
                     if (fromLeft == fromRight && (acceptNaN || fromLeft.Evaled != MathS.NaN))
-                        return fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
                     // The numerical comparison passes over a point where either side is NaN, so a side that is NaN
                     // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
                     // right, where the base is negative and the power not real, and the two "agreed" on +oo.
                     // https://github.com/asc-community/AngouriMath/issues/2693
                     if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
                         && ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                        return fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
                     if (ApplylHopitalRule(expr, x, dest) is { } lhopital
                         && ComputeLimit(lhopital, x, dest, acceptNaN: true) is { } byRule
                         && (acceptNaN || byRule.Evaled != MathS.NaN))
@@ -950,6 +965,16 @@ namespace AngouriMath.Functions.Algebra
                 }
             }
             throw new AngouriBugException($"Unresolved enum parameter {side}");
+
+            // A power to an exponent that moves, of a base negative on one side, is not real there, and the two sides
+            // of it are not compared: (-x)^x at 0 is NaN, where both sides tend to 1. Nor where they tend to one
+            // infinity, which on that side is a direction: x^(x - 1) / x at 0 tends to +oo from the right and from the
+            // left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath, and it was NaN before the left side was
+            // read. https://github.com/asc-community/AngouriMath/issues/2697
+            bool AnInfinityAgreedOffTheRealLine(Entity agreed)
+                => agreed.Evaled is Complex { IsFinite: false, IsNaN: false }
+                   && expr.Nodes.Any(node => node is Powf(_, var exponent) && exponent.ContainsNode(x) && !IsRealOnBothSides(node, x, dest))
+                   && (IsNotRealBeside(expr, x, dest, ApproachFrom.Left) || IsNotRealBeside(expr, x, dest, ApproachFrom.Right));
 
             Entity? DescendComparingSides(ApproachFrom oneSide)
             {

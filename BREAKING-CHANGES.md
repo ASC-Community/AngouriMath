@@ -663,6 +663,45 @@ and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d48113
 | `x^(1/2 + x) / x` at 0 | `NaN` | unevaluated |
 | `x^(x - 1)` at 0 from the right; `x^x`, `x^(x - 1) * x` at 0 from the left | `+oo`; `1`, `1` | unchanged |
 
+### A limit on a side that is not real is the infinity its direction settles in
+
+**Not silent: an unevaluated limit becomes a directed infinity, and a wrong `+oo` becomes an unevaluated limit.** Where
+the side approached is not real and the modulus grows without bound while the argument settles, the limit is now the
+infinity in that direction, `+oo`, `-oo`, `+ooi` or `-ooi`, as `ln(x)` at 0 from the left already was `-oo` and
+`sqrt(x) / x` there `-ooi`. `x^(x - 1)` at 0 from the left is `-1.0E+20 + 3.1i` at `x = -1e-20`, by mpmath, and is
+`-oo`. **A `-oo` or `+oo` on such a side is a direction, not the real infinity**: the values are not real, and their
+imaginary part need not vanish, or even stay bounded (`x^(x - 2)` there is `1.0E+40 - 3.1E+20i`). Where the argument
+settles off the axes, as at `-pi/3` for `x^(x - 1/3)`, the limit is left unevaluated, since no infinity the library
+writes points that way; and where it keeps turning, as `pi/x` does for `x^(1/x)` at 0 from the left, there is no
+direction, and that limit, which was `+oo`, is unevaluated. A square root or a power to an exponent that is not whole,
+of an argument tending to `-oo` off the real line, depends on the side of the cut the argument comes from and is left
+unevaluated: `sqrt((-x)^(x - 1))` at 0 from the right tends to `-ooi`, and was going to be answered `+ooi`. The
+logarithm of an infinity in any direction is `+oo`, where `ln(sqrt(x) / x)` at 0 from the left was `ln(-ooi)`. A two-sided
+limit with such a side, of a power to an exponent that moves, stays `NaN` where both sides tend to one infinity, as
+`(-x)^x` at 0 is `NaN` where both sides tend to 1. l'Hopital's rule, a theorem about real functions, is applied to a
+complex denominator only where its derivative keeps one direction (`ln(x)` at 0 from the left is `ln(abs(x)) + i pi`,
+whose derivative `1/x` is real), or upside down where that one does: `x / (x + x^2 e^(i/x^2))` at 0 from the right,
+whose quotient of derivatives tends to 0 where the quotient tends to 1, is left unevaluated. Measured on master
+`82eb869e1` and on this branch ([#2697](https://github.com/asc-community/AngouriMath/issues/2697)).
+
+| `.Limit(x, ...)` | Was (`82eb869e1`) | Now |
+|---|---|---|
+| `x^(x - 1)`, `(e^x - 1)^(x - 1)`, `sin(x)^(x - 1)`, `tan(x)^(x - 1)` at 0 from the left | unevaluated | `-oo` |
+| `x^(x - 2)`, `sin(x)^(x - 2)` at 0 from the left | unevaluated | `+oo` |
+| `x^(x - 1/2)` at 0 from the left; `x^(-1/2)`, `1 / sqrt(x)` there | unevaluated | `-ooi` |
+| `x^(x - 3/2)` at 0 from the left | unevaluated | `+ooi` |
+| `(sqrt(x) - erf(x)) / x` at 0 from the left | unevaluated | `-ooi` |
+| `(x^2 - x)^(x - 1)` at 0 from the right | unevaluated | `-oo` |
+| `x^(1/2 + 1/x)` at `-oo` | unevaluated | `+ooi` |
+| `x^(1/x)`, `(e^x - 1)^(1/x)` at 0 from the left; `(x^2 - x)^(-1/x)` at 0 from the right | `+oo` | unevaluated |
+| `(-x)^x` at `+oo`; `x^(-x)` at `-oo` | `+oo` | unevaluated |
+| `x^(1/x)` at 0 | `NaN` | unevaluated |
+| `ln(sqrt(x) / x)` at 0 from the left | `ln(-ooi)` | `+oo` |
+| `ln(1 / sqrt(x))` at 0 from the left | unevaluated | `+oo` |
+| `sin(x)^(x - 1) * x` at 0 from the left | unevaluated | `1` |
+| `x^(x - 1) * ln(x)` at 0 | unevaluated | `NaN` |
+| `x^(x - 1) / x` at 0; `x^(x - 1/3)` at 0 from the left; `x^x`, `sin(x)^x` there | `NaN`; unevaluated; `1`, `1` | unchanged |
+
 ### A two-sided limit is NaN only where its sides say so
 
 **Not silent: a wrong answer becomes an unevaluated limit.** A two-sided limit came back `NaN`, the claim that it does

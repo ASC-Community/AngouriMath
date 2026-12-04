@@ -8,6 +8,7 @@
 using AngouriMath.Core.Multithreading;
 using PeterO.Numbers;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -932,10 +933,18 @@ namespace AngouriMath.Functions.Algebra
         /// side an argument off the real line comes from is not decided here, so a limit there is
         /// declined, including one from above, whose answer was right.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2266">#2266</a>
+        /// <para/>
+        /// With <paramref name="orAtItsEnd"/>, also at the cut's end, <c>-oo</c>, which an argument off the real line
+        /// reaches as the infinity in that direction, and where a power to an exponent that is not whole still takes its
+        /// direction from the side: <c>(-x)^(x - 1)</c> at 0 from the right tends to <c>-oo</c> from below the cut, as
+        /// <c>-1.0E+20 - 3.1i</c> at <c>x = 1e-20</c>, by mpmath, and its square root to <c>-ooi</c>, where the root
+        /// of <c>-oo</c> is <c>+ooi</c>. A logarithm there tends to <c>+oo</c> from either side, and is not asked.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2697">#2697</a>
         /// </remarks>
-        internal static bool ArrivesOnTheCutOffTheRealLine(Entity argument, Entity? limit, Variable x, Entity dest)
+        internal static bool ArrivesOnTheCutOffTheRealLine(Entity argument, Entity? limit, Variable x, Entity dest, bool orAtItsEnd = false)
             => argument.ContainsNode(x)
-               && limit?.Evaled is Real { IsFinite: true, IsNegative: true }
+               && limit?.Evaled is Real { IsNegative: true, IsNaN: false } negative
+               && (negative.IsFinite || orAtItsEnd)
                && !IsRealOnTheApproach(argument, x, dest);
 
         /// <summary>
@@ -1240,6 +1249,70 @@ namespace AngouriMath.Functions.Algebra
             => Functions.TreeAnalyzer.IsRealValued(expr, x)
                 || Functions.TreeAnalyzer.WhereRealValued(expr, x) is { } whereReal && HoldsNear(whereReal, x, dest, oneSide) is true
                 || IsRealOnBothSides(expr, x, dest);
+
+        /// <summary>
+        /// The points beside <paramref name="dest"/> on each side approached at which <see cref="TurnsBeside"/> and
+        /// <see cref="HasAMovingPowerOfANegativeBaseBeside"/> read an expression, in pairs: 10^-6 and 10^-9 away from a
+        /// finite one, 10^2 and 10^3 out towards an infinity. Witnesses, not proofs either way.
+        /// </summary>
+        private static IEnumerable<(Entity Nearer, Entity Further)> PointsBeside(Entity dest, ApproachFrom side)
+        {
+            if (dest.Evaled is not Real { IsNaN: false } at)
+                yield break;
+            foreach (var oneSide in Sides(dest, side))
+            {
+                var sign = oneSide is ApproachFrom.Left ? -1 : 1;
+                if (at.IsFinite)
+                    yield return (at + Rational.Create(sign, 1_000_000_000), at + Rational.Create(sign, 1_000_000));
+                else
+                    yield return (at.IsNegative ? -1000 : 1000, at.IsNegative ? -100 : 100);
+            }
+        }
+
+        /// <summary><paramref name="expr"/> with every symbol but <paramref name="x"/> read as one generic positive number.</summary>
+        private static Entity WithGenericSymbols(Entity expr, Variable x)
+        {
+            var generic = Rational.Create(3719, 10000);
+            foreach (var other in expr.Vars.Where(v => v != x).Distinct().ToList())
+                expr = expr.Substitute(other, generic);
+            return expr;
+        }
+
+        /// <summary>
+        /// Whether the values of <paramref name="expr"/> at two points beside the destination point in directions that
+        /// differ, so that it is not a constant times a real function there.
+        /// https://github.com/asc-community/AngouriMath/issues/2697
+        /// </summary>
+        internal static bool TurnsBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            expr = WithGenericSymbols(expr, x);
+            if (!expr.ContainsNode(x))
+                return false;
+            foreach (var (nearer, further) in PointsBeside(dest, side))
+                if (expr.Substitute(x, nearer).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } here
+                    && expr.Substitute(x, further).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } there
+                    && (here / there).Evaled is Complex { IsFinite: true } ratio
+                    && ratio.ImaginaryPart.EDecimal.Abs().CompareTo(ratio.RealPart.EDecimal.Abs().Add(ratio.ImaginaryPart.EDecimal.Abs())
+                        .Multiply(PeterO.Numbers.EDecimal.FromString("1E-15"))) > 0)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> holds a power to an exponent that moves of a base seen to be negative beside
+        /// the destination. https://github.com/asc-community/AngouriMath/issues/2697
+        /// </summary>
+        internal static bool HasAMovingPowerOfANegativeBaseBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            expr = WithGenericSymbols(expr, x);
+            foreach (var node in expr.Nodes)
+                if (node is Powf(var @base, var exponent) && exponent.ContainsNode(x) && @base.ContainsNode(x))
+                    foreach (var (nearer, further) in PointsBeside(dest, side))
+                        if (@base.Substitute(x, nearer).Evaled is Real { IsNegative: true }
+                            || @base.Substitute(x, further).Evaled is Real { IsNegative: true })
+                            return true;
+            return false;
+        }
 
         // The sides a limit approaches from: both at a finite point asked two-sidedly, and one otherwise,
         // since an infinity is approached from one side whichever is asked.
@@ -2201,6 +2274,32 @@ namespace AngouriMath.Functions.Algebra
                                 // differentiated, and the smaller quotient is asked instead.
                                 if (WithTheFactorsOnBothSidesCancelled(numRest, denRest, x) is { } cancelled)
                                     return ComputeLimit(cancelled, x, dest, side) is { } cancelledLimit ? Times(taken, cancelledLimit) : null;
+                                // The rule is a theorem about real functions. Its proof is Cauchy's mean value theorem,
+                                // which fails for a complex-valued denominator: x / (x + x^2 e^(i/x^2)) at 0 from the
+                                // right tends to 1, while the quotient of the derivatives tends to 0. It holds where the
+                                // denominator's derivative keeps one direction, c h' with h' real: the denominator is
+                                // then c h + d, and the quotient is the real rule's over h, applied to the numerator's
+                                // real and imaginary parts apart (and d vanishes against h where h grows, or is real
+                                // where it vanishes). ln(x) at 0 from the left is ln(abs(x)) + i pi, whose derivative
+                                // 1/x is real. Where the denominator's derivative is seen to turn beside the destination,
+                                // the quotient is read upside down, 1/g over 1/f, which is the same indeterminate form
+                                // and may have a denominator that does not: x^pi / log(x, 2) at 0 from the left, whose
+                                // denominator is ln(2) / (ln(abs(x)) + i pi), is ln(x) / (ln(2) x^(-pi)) that way, and
+                                // the derivative of x^(-pi) keeps its direction. Otherwise it is turned away.
+                                // So, for its cost and not its truth, is a power of a negative base to a moving exponent:
+                                // its derivatives are the same power again, and the rule differentiated them chain after
+                                // chain: x^(x - 1) * x at 0 from the left took 5 s, where it is 1 by its exponent in
+                                // under 1 s. https://github.com/asc-community/AngouriMath/issues/2697
+                                if (HasAMovingPowerOfANegativeBaseBeside(numRest, x, dest, side)
+                                    || HasAMovingPowerOfANegativeBaseBeside(denRest, x, dest, side))
+                                    return null;
+                                if (TurnsBeside(denRest.Differentiate(x), x, dest, side))
+                                {
+                                    var (upsideDownAbove, upsideDownBelow) = ((1 / denRest).InnerSimplified, (1 / numRest).InnerSimplified);
+                                    if (TurnsBeside(upsideDownBelow.Differentiate(x), x, dest, side))
+                                        return null;
+                                    (numRest, denRest) = (upsideDownAbove, upsideDownBelow);
+                                }
                                 // Simplified, because the shape of the quotient is what the
                                 // machinery below matches on and differentiation does not
                                 // produce it: d/dx ln(x)^2 is 2 * ln(x) * (1 / x), a product

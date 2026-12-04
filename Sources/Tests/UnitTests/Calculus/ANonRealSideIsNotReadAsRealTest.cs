@@ -15,8 +15,8 @@ namespace AngouriMath.Tests.Calculus
     /// real on that side, and its limit is not read as though it were. x^(x - 1) at 0 from the left was +oo, where
     /// its principal value tends to -oo + i pi (-1.0E+20 + 3.1415927i at x = -1e-20, by mpmath). Moved out to +oo
     /// it is (-1/x)^(-1/x - 1), and Gruntz's algorithm found its leading term e^(-(i pi - x) - x) / w and took the
-    /// exponential for positive, which it is only for a real exponent: e^(-i pi) is -1. It is left unevaluated, as
-    /// sin(x)^(x - 1) there already is.
+    /// exponential for positive, which it is only for a real exponent: e^(-i pi) is -1. Its limit is -oo, the
+    /// infinity in the direction its argument settles in (#2697).
     /// <para/>
     /// Two-sided, the comparison of the sides took a side that was NaN to agree with the other, so the same powers
     /// of a base negative on the right of 0 were the left side's +oo.
@@ -25,14 +25,16 @@ namespace AngouriMath.Tests.Calculus
     [Trait("Area", "Calculus")]
     public sealed class ANonRealSideIsNotReadAsRealTest
     {
+        // Not +oo: the infinity in the direction the argument settles in, which for these is the real axis.
+        // https://github.com/asc-community/AngouriMath/issues/2697
         [Theory]
-        [InlineData("x^(x - 1)")]
-        [InlineData("(e^x - 1)^(x - 1)")]
-        [InlineData("x^(x - 2)")]
-        [InlineData("x^(2x - 1)")]
-        [InlineData("tan(x)^(x - 1)")]
-        public void Issue2693_IsLeftUnevaluatedFromTheLeft(string input)
-            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+        [InlineData("x^(x - 1)", "-oo")]
+        [InlineData("(e^x - 1)^(x - 1)", "-oo")]
+        [InlineData("x^(x - 2)", "+oo")]
+        [InlineData("x^(2x - 1)", "-oo")]
+        [InlineData("tan(x)^(x - 1)", "-oo")]
+        public void Issue2693_IsNotReadAsRealFromTheLeft(string input, string expected)
+            => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // The same powers from the right, where the base is positive and the power real, are +oo as before.
         [Theory]

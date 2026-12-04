@@ -32,9 +32,12 @@ namespace AngouriMath.Tests.Calculus
         public void AtZeroFromTheRight(string input, string expected)
             => Assert.Equal(expected.ToEntity(), input.ToEntity().Limit("x", 0, ApproachFrom.Right));
 
-        // Left of 0, sqrt(x) is imaginary and the quotient has no real limit to give.
+        // Left of 0, sqrt(x) is imaginary and the quotient has no real limit to give. It grows in the direction of -i,
+        // as sqrt(x) / x there does: -1.1 - 1.0E+10i at x = -1e-20, by mpmath.
+        // https://github.com/asc-community/AngouriMath/issues/2697
         [Fact]
-        public void FromTheLeftNothingChanges()
-            => Assert.IsType<Entity.Limitf>("(sqrt(x) - erf(x)) / x".ToEntity().Limit("x", 0, ApproachFrom.Left));
+        public void FromTheLeftItIsTheInfinityInItsDirection()
+            => Assert.Equal(Entity.Number.Complex.Create(Entity.Number.Integer.Zero, Entity.Number.Real.NegativeInfinity),
+                "(sqrt(x) - erf(x)) / x".ToEntity().Limit("x", 0, ApproachFrom.Left));
     }
 }

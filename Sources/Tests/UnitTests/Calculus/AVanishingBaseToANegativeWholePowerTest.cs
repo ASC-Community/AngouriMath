@@ -34,13 +34,15 @@ namespace AngouriMath.Tests.Calculus
         public void AnOddPowerHasNoTwoSidedLimit()
             => Assert.Equal(MathS.NaN, MathS.FromString("sin(x)^(-1)").Limit("x", 0, ApproachFrom.BothSides));
 
-        // An exponent that only tends to a whole number is not one near the point. Under a negative base
-        // the power is complex there, so it is left alone rather than given the odd power's sign.
+        // An exponent that only tends to a whole number is not one near the point. Under a negative base the
+        // power is complex there, and its limit is the infinity in the direction its argument settles in, not
+        // the odd power's sign read off a real base: sin(x)^(x - 2) at x = -1e-20 is 1.0E+40 - 3.1E+20i and
+        // sin(x)^(x - 1) is -1.0E+20 + 3.1i, by mpmath. https://github.com/asc-community/AngouriMath/issues/2697
         [Theory]
-        [InlineData("sin(x)^(x - 2)")]
-        [InlineData("sin(x)^(x - 1)")]
-        public void AnExponentThatOnlyTendsToAWholeNumberIsLeftAloneUnderANegativeBase(string input)
-            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+        [InlineData("sin(x)^(x - 2)", "+oo")]
+        [InlineData("sin(x)^(x - 1)", "-oo")]
+        public void AnExponentThatOnlyTendsToAWholeNumberTendsToADirectedInfinityUnderANegativeBase(string input, string expected)
+            => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // Under a base positive on the way in, any exponent tending to a negative number gives +oo.
         [Theory]
