@@ -966,5 +966,44 @@ namespace AngouriMath.Tests.Common
         {
             Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
         }
+
+        // A part that is 0 for the exact argument is 0 however large the other part: it was cos(pi/2)'s residual of pi's
+        // digits times cosh y, read as 0 only while the product was below the downcasting tolerance, so from |y| near 116
+        // cos(pi/2 + 1000 i) had a real part of -8.8E+332. Expected parts are mpmath's at 130 digits, "0" exactly 0.
+        // https://github.com/asc-community/AngouriMath/issues/2700
+        [Theory]
+        [InlineData("cos(pi/2 + 1000 * i)", "0", "-9.8503555700852349694443967612166156265846899266192289497640149569253192539122059673748903828151344496548190899e+433")]
+        [InlineData("cos(pi/2 + 120 * i)", "0", "-6.5209043919681613986693951404932440567230397078775663641572107633484275310902153794144056255698964113312389015e+51")]
+        [InlineData("cos(pi/2 + 10^5 * i)", "0", "-1.4033316802130615896591929092858713542681831352829432726937182671289326335243509263314615781457007441879829347e+43429")]
+        [InlineData("sin(pi + 1000 * i)", "0", "-9.8503555700852349694443967612166156265846899266192289497640149569253192539122059673748903828151344496548190899e+433")]
+        [InlineData("sin(-pi - 1000 * i)", "0", "9.8503555700852349694443967612166156265846899266192289497640149569253192539122059673748903828151344496548190899e+433")]
+        [InlineData("exp(1000 + pi/2 * i)", "0", "1.970071114017046993888879352243323125316937985323845789952802991385063850782441193474978076563026889930963818e+434")]
+        [InlineData("exp(300 - 3 * pi/2 * i)", "0", "1.9424263952412559365842088360176992193662086219516046941429177180671345272879182619666436840448422418235826784e+130")]
+        [InlineData("sinh(1000 + pi/2 * i)", "0", "9.8503555700852349694443967612166156265846899266192289497640149569253192539122059673748903828151344496548190899e+433")]
+        [InlineData("cosh(-1000 + pi/2 * i)", "0", "-9.8503555700852349694443967612166156265846899266192289497640149569253192539122059673748903828151344496548190899e+433")]
+        [InlineData("sec(pi/2 + 300 * i)", "0", "1.0296400444824027562309723842134261996269996448888708535082527816275329587150881380617907665242484454551632869e-130")]
+        public void Issue2700_APartThatIsZeroForTheExactArgumentIsZeroAtAnySize(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // And a part that is small but not 0, its factor no residual of the argument, keeps its digits.
+        // https://github.com/asc-community/AngouriMath/issues/2700
+        [Theory]
+        [InlineData("cos(1/10^40 + 1000 * i)", "9.8503555700852349694443967612166156265846899266192289497640149569253192539122059181231125323889596024328352839e+433", "-9.8503555700852349694443967612166156265846899266192289497640149569253192539122059509576310993397428339141578212e+393")]
+        [InlineData("exp(1000 + 10^(-80) * i)", "1.970071114017046993888879352243323125316937985323845789952802991385063850782441193474978076563026889930963818e+434", "1.970071114017046993888879352243323125316937985323845789952802991385063850782441193474978076563026889930963818e+354")]
+        [InlineData("sinh(1000 + 10^(-40) * i)", "9.8503555700852349694443967612166156265846899266192289497640149569253192539122059181231125323889596024328352839e+433", "9.8503555700852349694443967612166156265846899266192289497640149569253192539122059509576310993397428339141578212e+393")]
+        public void Issue2700_ASmallPartThatIsNotZeroKeepsItsDigits(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        private static void AssertTheParts(string expression, string real, string imaginary)
+        {
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (number.RealPart.EDecimal, real), (number.ImaginaryPart.EDecimal, imaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(expected.IsZero ? part.IsZero
+                    : part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-95"))) <= 0,
+                    $"{expression} is {number}, where it is {real} + {imaginary}i");
+            }
+        }
     }
 }

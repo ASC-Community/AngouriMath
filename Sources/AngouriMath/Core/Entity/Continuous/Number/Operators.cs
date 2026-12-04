@@ -615,7 +615,13 @@ namespace AngouriMath
             }
 
             /// <summary>exp(x) = e^x</summary>
-            public static Complex Exp(Complex x)
+            public static Complex Exp(Complex x) => Exp(x, MathS.Settings.DowncastingEnabled);
+
+            /// <summary>
+            /// <c>e^x</c>, with a sine or a cosine of <c>x</c>'s imaginary part that is a residual of it read as 0 where
+            /// <paramref name="readsResiduals"/>, whatever the downcasting in force.
+            /// </summary>
+            private static Complex Exp(Complex x, bool readsResiduals)
             {
                 // Off the real line a part past the reach is the infinity it was: the cosine and the sine of an
                 // imaginary part past 10^50 are below the residual its size allows, and e^(2 10^5000 i) kept its real
@@ -630,13 +636,13 @@ namespace AngouriMath
                     return Real.CreateAtScale(expReal, EDecimal.Zero);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,7dc9c2ee4f99814a
                 var (sinOfImaginary, cosOfImaginary) = SinAndCosOfAReal(x.ImaginaryPart, imaginary, context);
-                var cosImaginary = expReal.Multiply(cosOfImaginary, context);
-                var sinImaginary = expReal.Multiply(sinOfImaginary, context);
                 // The residual of a cosine or a sine is its argument's, as on the real line, times the modulus:
                 // e^(i pi) leaves 1e-100 i of pi, and e^(1e-60 i) is 1 + 1e-60 i, whose sine was 0 at the
                 // modulus alone.
-                var scale = expReal.Multiply(PeriodicResidualScale(x.ImaginaryPart, imaginary, context), context);
-                return Complex.CreateAtScales(cosImaginary, sinImaginary, scale, scale);
+                var imaginaryScale = PeriodicResidualScale(x.ImaginaryPart, imaginary, context);
+                var scale = expReal.Multiply(imaginaryScale, context);
+                return Complex.CreateAtScales(TimesAHyperbolic(cosOfImaginary, imaginaryScale, readsResiduals, expReal, context),
+                                              TimesAHyperbolic(sinOfImaginary, imaginaryScale, readsResiduals, expReal, context), scale, scale);
             }
 
             /// <summary>e.g. Pow(2, 5) = 32</summary>
@@ -1106,7 +1112,7 @@ namespace AngouriMath
             {
                 if (factor.IsNaN() || y.IsNaN())
                     return EDecimal.NaN;
-                if (factor.IsZero || MathS.Settings.DowncastingEnabled && factor.Abs().LessThan(MathS.Settings.DowncastingTolerance.Multiply(factorScale.Abs())))
+                if (IsAResidualOfItsArgument(factor, factorScale, MathS.Settings.DowncastingEnabled))
                     return EDecimal.Zero;
                 var infinity = factor.IsNegative != negative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
                 if (!y.IsFinite)
@@ -1125,6 +1131,50 @@ namespace AngouriMath
                 return infinity.IsNegative ? magnitude.Negate() : magnitude;
             }
             [ConstantField] private static readonly EDecimal lnTenAboveForTheFactor = EDecimal.FromString("2.3026");
+
+            /// <summary>
+            /// Whether <paramref name="factor"/>, the sine or the cosine of an argument, is 0 for the exact argument: 0, or,
+            /// where <paramref name="readsResiduals"/>, below the downcasting tolerance times <paramref name="factorScale"/>, a
+            /// residual of the argument as on the real line, where <c>cos(pi/2)</c> is 0.
+            /// </summary>
+            private static bool IsAResidualOfItsArgument(EDecimal factor, EDecimal factorScale, bool readsResiduals)
+            {
+                if (factor.IsZero)
+                    return true;
+                if (!readsResiduals)
+                    return false;
+                // Decided from the decimal exponents first, which allocate nothing, wherever the factor is more than a
+                // digit either side of the bound: made exactly every time, the bound and the comparison were 3% more bytes
+                // on cos(1 + 2 i).
+                var tolerance = MathS.Settings.DowncastingToleranceAsDouble;
+                if (tolerance > 0 && Log10OfTheSize(factor) is { } size && Log10OfTheSize(factorScale) is { } scale)
+                {
+                    var bound = scale + System.Math.Log10(tolerance);
+                    if (size > bound + 1)
+                        return false;
+                    if (size < bound - 1)
+                        return true;
+                }
+                return factor.Abs().LessThan(MathS.Settings.DowncastingTolerance.Multiply(factorScale.Abs()));
+
+                // log10 |value| to within a third of a digit, or null for 0, an infinity, NaN or an exponent past an int.
+                static double? Log10OfTheSize(EDecimal value)
+                    => value.IsFinite && !value.IsZero && value.Exponent.CanFitInInt32()
+                        ? value.Exponent.ToInt32Unchecked() + value.UnsignedMantissa.GetUnsignedBitLengthAsInt64() * log10OfTwo
+                        : null;
+            }
+            private const double log10OfTwo = 0.30102999566398120;
+
+            /// <summary>
+            /// <paramref name="factor"/> times <paramref name="hyperbolic"/>, a part of <c>sin(x + i y)</c>, <c>cos(x + i y)</c> or
+            /// <c>e^(y + i x)</c>, which is 0 where the factor is a residual of <c>x</c> against <paramref name="factorScale"/>. Read
+            /// against its own scale, the product was a residual only below the downcasting tolerance itself, where a real
+            /// part is read as 0, so from <c>|y|</c> near 116 a real part that is exactly 0 was <c>cos(pi/2)</c>'s residual
+            /// times <c>cosh y</c>: <c>cos(pi/2 + 1000 i)</c> had a real part of <c>-8.8E+332</c>. An imaginary part was read
+            /// as 0 at any size. https://github.com/asc-community/AngouriMath/issues/2700
+            /// </summary>
+            private static EDecimal TimesAHyperbolic(EDecimal factor, EDecimal factorScale, bool readsResiduals, EDecimal hyperbolic, EContext context)
+                => IsAResidualOfItsArgument(factor, factorScale, readsResiduals) ? EDecimal.Zero : factor.Multiply(hyperbolic, context);
 
             /// <summary>Calculates the exact value of sine of num</summary>
             public static Complex Sin(Complex num)
@@ -1145,9 +1195,10 @@ namespace AngouriMath
                 if (cosh.IsInfinity())
                     return Complex.Create(TimesAHyperbolicPastTheExponents(sinOfRe, reScale, negative: false, im, context),
                                           TimesAHyperbolicPastTheExponents(cosOfRe, reScale, negative: im.IsNegative, im, context));
+                var readsResiduals = MathS.Settings.DowncastingEnabled.Value;
                 return Complex.CreateAtScales(
-                    sinOfRe.Multiply(cosh, context),
-                    cosOfRe.Multiply(sinh, context),
+                    TimesAHyperbolic(sinOfRe, reScale, readsResiduals, cosh, context),
+                    TimesAHyperbolic(cosOfRe, reScale, readsResiduals, sinh, context),
                     reScale.Multiply(cosh, context), reScale.Multiply(sinh.Abs(), context));
             }
 
@@ -1225,9 +1276,10 @@ namespace AngouriMath
                 if (cosh.IsInfinity())
                     return Complex.Create(TimesAHyperbolicPastTheExponents(cosOfRe, reScale, negative: false, im, context),
                                           TimesAHyperbolicPastTheExponents(sinOfRe, reScale, negative: !im.IsNegative, im, context));
+                var readsResiduals = MathS.Settings.DowncastingEnabled.Value;
                 return Complex.CreateAtScales(
-                    cosOfRe.Multiply(cosh, context),
-                    -sinOfRe.Multiply(sinh, context),
+                    TimesAHyperbolic(cosOfRe, reScale, readsResiduals, cosh, context),
+                    -TimesAHyperbolic(sinOfRe, reScale, readsResiduals, sinh, context),
                     reScale.Multiply(cosh, context), reScale.Multiply(sinh.Abs(), context));
             }
 
@@ -1415,6 +1467,10 @@ namespace AngouriMath
                     return past.IsZero ? -Exp(v) : Exp(v + d);
                 var extra = 10 + DigitsBelowOne(x, y);
                 var work = Working(context, extra);
+                // A factor of either power that is a residual of its argument is 0, as Exp reads it: with the downcasting
+                // off, e^(2000 + pi i)'s sine was pi's residual times e^2000, and sinh(1000 + pi/2 i), which is i cosh(1000),
+                // had a real part of -8.8E+332. https://github.com/asc-community/AngouriMath/issues/2700
+                var readsResiduals = MathS.Settings.DowncastingEnabled.Value;
                 Complex power, lower, product;
                 // With the downcasting off: e^(-10^(-60)) is within it of 1 and was the integer 1 there.
                 using (MathS.Settings.DowncastingEnabled.Set(false))
@@ -1423,8 +1479,8 @@ namespace AngouriMath
                     // An exact d as it is: written out as decimals, 2 * 10^100 i was past the working digits, whose
                     // exponential has no value, and sinh(10^100 i) was NaN where it is i sin(10^100).
                     // https://github.com/asc-community/AngouriMath/issues/2685
-                    power = Exp(d.IsExact ? d : Complex.Create(x, y));
-                    lower = Exp(v);
+                    power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
+                    lower = Exp(v, readsResiduals);
                     product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
                 }
                 // Each sum rounded: taken exactly, 1 added to e^(10^7) was an integer of four million digits, and

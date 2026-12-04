@@ -324,6 +324,36 @@ eighteen ordinary arguments, master had 368 `NaN`; this branch has 300 of them r
 infinity of each part's sign, and none that was right on master changed. The 28 left `NaN` are the hyperbolic
 functions and `exp` of `pi/4 ± 10^100 i` and `pi/4 ± 10^300 i`, whose imaginary part is a decimal there, as before.
 
+### A part that is 0 for an exact argument is 0 however large the other part
+
+**Silent: a wrong number becomes 0.** A part of `cos(x + i y)`, `sin(x + i y)` or `e^(y + i x)` is the sine or the
+cosine of `x` times `cosh y`, `sinh y` or `e^y`. Where that sine or cosine is 0 for the exact `x`, `cos(pi/2)` among them,
+the hundred digits leave about `1e-100` of it, and the product was read as 0 only while it was below the downcasting
+tolerance itself, `1e-50`. From `|y|` near 116 a real part that is 0 was that residual times `cosh y`. The imaginary
+part was already read against its scale at any size. Now the factor is read as on the real line, against the size of `x`,
+and a part whose factor is a residual is 0. `sinh`, `cosh`, `tanh`, `sec` and `csc`, which are built from these, follow.
+A factor that is small but not 0 keeps its part: `cos(1/10^40 + 1000 i)` and `exp(1000 + 10^(-80) i)` are unchanged. A
+factor within the tolerance of 0 relative to `x` is now 0 at every `y`, as it is on the real line and was at small
+`y` and past the exponents: `cos(pi/2 + 10^(-60) + 100 i)` had a real part of `-1.34E-17` and now has none, as
+`cos(pi/2 + 10^(-60))` is `0`. Measured on master (28bec0a4d) and on this branch; the true values are mpmath's at
+450 and 1000 digits ([#2700](https://github.com/asc-community/AngouriMath/issues/2700)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `cos(pi/2 + 1000 * i)` | `-8.79…E+332 - 9.85…E+433i` | `-9.85…E+433i` |
+| `cos(pi/2 + 10^5 * i)` | `-1.25…E+43328 - 1.40…E+43429i` | `-1.40…E+43429i` |
+| `sin(pi + 1000 * i)` | `-1.76…E+333 - 9.85…E+433i` | `-9.85…E+433i` |
+| `exp(1000 + pi/2 * i)` | `-1.76…E+333 + 1.97…E+434i` | `1.97…E+434i` |
+| `sinh(1000 + pi/2 * i)` | `-8.79…E+332 + 9.85…E+433i` | `9.85…E+433i` |
+| `tanh(10^5 + pi/4 * i)` | `1 + 3.49…E-108i` | `1 + 2.54…E-86859i` |
+| `tanh(2 * 10^5 + pi/2 * i)` | `NaN` | `1` |
+
+Of 8400 values of `cos`, `sin`, `tan`, `sec`, `csc`, `cot`, `cosh`, `sinh`, `tanh` and `exp` of `a ± i y` and
+`± y + a i`, for `a` in `k pi/2` (`k` from -4 to 4), `±10^(-40)`, `±10^(-80)`, `±1`, `±1/3`, `±pi/3` and `±pi/4` and
+`y` from 10 to `2 10^5`, master had 416 with a part that is 0 written as a number; this branch has none, 8 `NaN` and
+16 imaginary parts of `tanh` are now right, and of the rows right on master only the last digit of
+`sinh(10^4 ± pi/4 i)` moved.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`
