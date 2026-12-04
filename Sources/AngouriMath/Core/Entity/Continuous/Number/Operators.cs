@@ -43,13 +43,28 @@ namespace AngouriMath
                 if (b.IsZero)
                     return EDecimal.NaN;
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
+                // A quotient surely below 0.1 to as many more places as it has zeros after the point, and one more for
+                // the estimate, which is the size of each side from its exponent and its mantissa's bits, a third of a
+                // digit either way, then rounded to the digits: dividing to places, and to digits only where too few came
+                // of it, a quotient near 1e-13 kept 88 digits, and so did sec(1/2 - 30 i), the reciprocal of a cosine
+                // near 5e12. https://github.com/asc-community/AngouriMath/issues/2701
+                if (!context.Precision.IsZero && Log10OfTheSizeOf(a) is { } ofA && Log10OfTheSizeOf(b) is { } ofB
+                    && ofA - ofB < -1.5 && ofA - ofB > -1000)
+                    return a.DivideToExponent(b, -context.Precision.Add(EInteger.FromInt32(1 + (int)System.Math.Ceiling(ofB - ofA))))
+                        .RoundToPrecision(context);
                 var quotient = a.DivideToExponent(b, -context.Precision);
-                // 3.3 bits a digit, and five digits to spare; an unlimited context keeps the division to places.
+                // Fewer bits than a mantissa of all but one of the digits has, log2(10) = 3.32 a digit; an unlimited
+                // context keeps the division to places.
                 if (!context.Precision.IsZero && quotient.IsFinite && !a.IsZero
-                    && quotient.UnsignedMantissa.GetUnsignedBitLengthAsInt64() < (context.Precision.ToInt64Checked() - 5) * 3)
+                    && quotient.UnsignedMantissa.GetUnsignedBitLengthAsInt64() < (long)((context.Precision.ToInt64Checked() - 1) * log2OfTen))
                     return a.Divide(b, context);
                 return quotient;
             }
+            private const double log2OfTen = 3.3219280948873623;
+            private static double? Log10OfTheSizeOf(EDecimal value)
+                => value.IsFinite && !value.IsZero && value.Exponent.CanFitInInt32()
+                    ? value.Exponent.ToInt32Unchecked() + value.UnsignedMantissa.GetUnsignedBitLengthAsInt64() * 0.30102999566398120
+                    : null;
             internal static EDecimal CtxMod(EDecimal a, EDecimal b)
                 => a.Remainder(b, MathS.Settings.DecimalPrecisionContext);
             internal static EDecimal CtxPow(EDecimal a, EDecimal b)
@@ -1290,42 +1305,48 @@ namespace AngouriMath
                 if (num is Real { EDecimal: var real } asReal)
                 {
                     var (sinOfReal, cosOfReal) = SinAndCosOfAReal(asReal, real, context);
-                    return Real.CreateAtScale(cosOfReal.IsZero ? EDecimal.NaN : sinOfReal.Divide(cosOfReal, context), real);
+                    // A cosine that is a residual of the argument is 0, as cos reads it: tan of pi/2 to the working digits,
+                    // which tanh(pi/2 i) is, was 1.1E+101. https://github.com/asc-community/AngouriMath/issues/2701
+                    return Real.CreateAtScale(IsAResidualOfItsArgument(cosOfReal, PeriodicResidualScale(asReal, real, context), MathS.Settings.DowncastingEnabled)
+                        ? EDecimal.NaN : sinOfReal.Divide(cosOfReal, context), real);
                 }
                 // Off the real line a part past the reach is the infinity it was, as for Exp.
                 num = WithinTheSpecialFunctionsReach(num);
-                // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
-
-                // tan z = sin z / cos z, but to avoid unnecessary repeated trig computations, use
-                //   tan z = (sin(2x) + i sinh(2y)) / (cos(2x) + cosh(2y))
-                // (see Abramowitz & Stegun 4.3.57 or derive by hand), and compute trig functions here.
-
-                // This approach does not work for |y| > ~355, because sinh(2y) and cosh(2y) overflow,
-                // even though their ratio does not. In that case, divide through by cosh to get:
-                //   tan z = (sin(2x) / cosh(2y) + i \tanh(2y)) / (1 + cos(2x) / cosh(2y))
-                // which correctly computes the (tiny) real part and the (normal-sized) imaginary part.
-
-                // The real part is sin(2 re) over the rest, a residual of 2 re as on the real line; the imaginary
-                // part cancels nothing. tan(1e-60 (1 + i)) is 1e-60 (1 + i), and was 0.
-                Real twiceRe = num.RealPart * Integer.Create(2);
-                var x2 = twiceRe.EDecimal;
-                var y2 = num.ImaginaryPart.EDecimal.Multiply(2, context);
-                var (sinh, cosh) = SinhAndCosh(y2, context);
-                var (sinOfX2, cosOfX2) = SinAndCosOfAReal(twiceRe, x2, context);
-                var x2Scale = PeriodicResidualScale(twiceRe, x2, context);
-                EDecimal ReScale(EDecimal divisor) => divisor.IsZero ? EDecimal.One : x2Scale.Divide(divisor.Abs(), context);
-                if (num.ImaginaryPart.EDecimal.Abs().LessThanOrEquals(4))
+                // tan z = (sin x cos x + i sinh y cosh y) / (cos^2 x + sinh^2 y), and past |y| = 4, divided through by cosh^2 y,
+                // (sin x cos x sech^2 y + i tanh y) / (cos^2 x sech^2 y + tanh^2 y), which past the exponents is i sgn y.
+                // Nothing in it cancels but sin x or cos x, which is 0 where it is a residual of x, as for sin and cos, and
+                // tan(1e-60 (1 + i)) is 1e-60 (1 + i). Its denominator was cos 2x + cosh 2y, of which cos 2x is -1 at a pole,
+                // so near one it was the residual of that sum: tan(pi/2 + 10^(-60) i), which is 10^60 i, was -oo + oo i,
+                // and tanh(10^(-60) + pi/2 i) with it. https://github.com/asc-community/AngouriMath/issues/2701
+                var (x, y) = (num.RealPart.EDecimal, num.ImaginaryPart.EDecimal);
+                // Within |y| <= 4 with ten digits more, rounded once, as the parts were to the last digit before: each
+                // of the products and the quotient rounds. Past it the exponentials take the context's exponents, past
+                // which cosh y is infinite, and the parts are as near 1 and 0 as the last digit tells.
+                var small = y.Abs().LessThanOrEquals(4);
+                var work = small ? Working(context, 10) : context.Value;
+                var (sinOfX, cosOfX) = SinAndCosOfAReal(num.RealPart, x, work);
+                var xScale = PeriodicResidualScale(num.RealPart, x, context);
+                var readsResiduals = MathS.Settings.DowncastingEnabled.Value;
+                if (IsAResidualOfItsArgument(sinOfX, xScale, readsResiduals))
+                    sinOfX = EDecimal.Zero;
+                if (IsAResidualOfItsArgument(cosOfX, xScale, readsResiduals))
+                    cosOfX = EDecimal.Zero;
+                var sinCos = sinOfX.Multiply(cosOfX, work);
+                var cosSquared = cosOfX.Multiply(cosOfX, work);
+                var (sinh, cosh) = SinhAndCosh(y, work);
+                if (small)
                 {
-                    var D = cosOfX2.Add(cosh, context);
-                    return Complex.CreateAtScales(sinOfX2.Divide(D, context), sinh.Divide(D, context), ReScale(D), EDecimal.Zero);
+                    var D = cosSquared.Add(sinh.Multiply(sinh, work), work);
+                    return Complex.CreateAtScales(sinCos.Divide(D, work).RoundToPrecision(context),
+                        sinh.Multiply(cosh, work).Divide(D, work).RoundToPrecision(context), EDecimal.Zero, EDecimal.Zero);
                 }
                 else
                 {
-                    var D = cosOfX2.Divide(cosh, context).Increment();
-                    return Complex.CreateAtScales(
-                        sinOfX2.Divide(cosh, context).Divide(D, context),
-                        y2.Tanh(context).Divide(D, context),
-                        ReScale(cosh.Multiply(D, context)), EDecimal.Zero);
+                    var tanh = y.Tanh(context);
+                    var sech = cosh.IsFinite ? EDecimal.One.Divide(cosh, context) : EDecimal.Zero;
+                    var sechSquared = sech.Multiply(sech, context);
+                    var D = cosSquared.Multiply(sechSquared, context).Add(tanh.Multiply(tanh, context), context);
+                    return Complex.CreateAtScales(sinCos.Multiply(sechSquared, context).Divide(D, context), tanh.Divide(D, context), EDecimal.Zero, EDecimal.Zero);
                 }
             }
 
@@ -1359,6 +1380,15 @@ namespace AngouriMath
                 if (y.IsZero)
                     return Real.CreateAtScale(sin, x).IsZero ? Integer.One / Tan(num)
                         : Real.CreateAtScale(cos.Divide(sin, context), x.Abs().Divide(sin.Abs(), context));
+                // Off the real line a sine or a cosine that is a residual of x is 0, as for sin and cos: the real part of
+                // cot(pi + 10^(-30) i), which is -10^30 i, was pi's residual over tanh^2(10^(-30)), 1.8E-41, above the
+                // tolerance of a number near 0 and below that of its scale. https://github.com/asc-community/AngouriMath/issues/2701
+                var xScale = PeriodicResidualScale(num.RealPart, x, context);
+                var readsResiduals = MathS.Settings.DowncastingEnabled.Value;
+                if (IsAResidualOfItsArgument(sin, xScale, readsResiduals))
+                    sin = EDecimal.Zero;
+                if (IsAResidualOfItsArgument(cos, xScale, readsResiduals))
+                    cos = EDecimal.Zero;
                 var (sinh, cosh) = SinhAndCosh(y, context);
                 // Past the context's exponents cosh y is infinite, tanh y its sign and sech y 0: cot(1 - 3000 i) is i.
                 var (tanh, sech) = cosh.IsFinite
@@ -1371,7 +1401,7 @@ namespace AngouriMath
                 var re = sin.Multiply(cos, context).Multiply(sechSquared, context).Divide(denominator, context);
                 var im = tanh.Negate().Divide(denominator, context);
                 // sin x cos x is a residual of x through whichever of the two is small.
-                var reScale = PeriodicResidualScale(num.RealPart, x, context).Multiply(sin.Abs().Add(cos.Abs(), context), context).Multiply(sechSquared, context).Divide(denominator, context);
+                var reScale = xScale.Multiply(sin.Abs().Add(cos.Abs(), context), context).Multiply(sechSquared, context).Divide(denominator, context);
                 return Complex.CreateAtScales(re, im, reScale, EDecimal.Zero);
             }
 
@@ -1485,9 +1515,18 @@ namespace AngouriMath
                 }
                 // Each sum rounded: taken exactly, 1 added to e^(10^7) was an integer of four million digits, and
                 // tanh(10^7) did not return. https://github.com/asc-community/AngouriMath/issues/2563
-                EDecimal Size(Complex z) => z.RealPart.EDecimal.Abs().Add(z.ImaginaryPart.EDecimal.Abs(), work);
-                var scale = Size(lower).Multiply(Size(power).Add(EDecimal.One, work), work).ScaleByPowerOfTen(-extra);
-                return Complex.CreateAtScales(product.RealPart.EDecimal.RoundToPrecision(context), product.ImaginaryPart.EDecimal.RoundToPrecision(context), scale, scale);
+                // Each part against what it is a sum of: only Re(e^d) - 1 cancels, at the size of |Re(e^d)| + 1, and each
+                // part of the product takes it through one part of e^v and Im(e^d) through the other. Against one scale
+                // for both, Im(e^(-200 + 2 i) - 1), 1.3E-87, was read against the 1 and dropped, and tanh(-100 + i), whose
+                // quotient takes it once from each side, had half its imaginary part.
+                // https://github.com/asc-community/AngouriMath/issues/2701
+                var (lowerRe, lowerIm) = (lower.RealPart.EDecimal.Abs(), lower.ImaginaryPart.EDecimal.Abs());
+                var cancelled = power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
+                var powerIm = power.ImaginaryPart.EDecimal.Abs();
+                EDecimal Scale(EDecimal withTheOne, EDecimal withTheSine)
+                    => withTheOne.Multiply(cancelled, work).Add(withTheSine.Multiply(powerIm, work), work).ScaleByPowerOfTen(-extra);
+                return Complex.CreateAtScales(product.RealPart.EDecimal.RoundToPrecision(context), product.ImaginaryPart.EDecimal.RoundToPrecision(context),
+                    Scale(lowerRe, lowerIm), Scale(lowerIm, lowerRe));
             }
 
             /// <summary>

@@ -994,6 +994,45 @@ namespace AngouriMath.Tests.Common
         public void Issue2700_ASmallPartThatIsNotZeroKeepsItsDigits(string expression, string real, string imaginary)
             => AssertTheParts(expression, real, imaginary);
 
+        // tanh and coth are spelled through e^(2 z) and sech through e^z + e^(-z), and a part that is small beside the
+        // powers cancelled in the quotient or the sum, or, where e^(2 z) - 1 read its imaginary part against the 1,
+        // came out half its value. Off the real line each is now the trigonometric function of i z, whose parts cancel
+        // nothing but a residual of a multiple of pi/2. tan's denominator was cos 2x + cosh 2y, a residual itself near a
+        // pole, and a reciprocal near 1e-13 kept 88 digits. https://github.com/asc-community/AngouriMath/issues/2701
+        [Theory]
+        [InlineData("tanh(10^(-60) + i)", "3.4255188208147597609416789335411366480537474320573847658685147677426613633119282718199654663729661040491632041e-60", "1.5574077246549022305069748074583601730872507723815200383839466056988613971517272895550999652022429838046338214")]
+        [InlineData("coth(10^(-60) + i)", "1.4122829274373919146093350045416249023722951143508172080532726064992790297511263545548719147046847799652396384e-60", "-6.4209261593433070300641998659426562023027811391817137910116228042627685683916467219848291976019680465814306596e-1")]
+        [InlineData("tanh(-100 + i)", "-1", "2.5167471015094272934101898783102828074005582122737891081340521388465021958808017611804118782676987107949901723e-87")]
+        [InlineData("tanh(-100 + 1/3 * i)", "-1", "1.711519645414178845000024875177812563876077339303822992144551928561143464670078024674771486738622659561287214e-87")]
+        [InlineData("tanh(100 + i)", "1", "2.5167471015094272934101898783102828074005582122737891081340521388465021958808017611804118782676987107949901723e-87")]
+        [InlineData("sech(10^(-60) + i)", "1.8508157176809256179117532413986501934703966550940092988351582778588154112615967059218414132873066711491035116", "-2.8824746956289802665718428062830234809175946152002545363838862476071379629293072973728966820109409050902035827e-60")]
+        [InlineData("tanh(10^(-40) + pi/4 * i)", "1.9999999999999999999999999999999999999999999999999999999999999999999999999999999733333333333333333333333333333e-40", "1")]
+        [InlineData("tanh(10^(-60) * i)", "0", "1e-60")]
+        [InlineData("sec(1/2 - 30 * i)", "1.6424173476397911617255056134725226441377873896137147980330076026943253376619069102067098631068990088955812177e-13", "-8.9725668637825236383503514063406090903103348704892352607890233457315194036245297953981899215878129732616743722e-14")]
+        [InlineData("csc(1/2 - 30 * i)", "8.9725668637825236383503517332800695943452183126782723561947482413216551399510162169168703314349265752368943476e-14", "1.6424173476397911617255056157910087379414697353292625399730459624676757773590344031846372999728687390109501598e-13")]
+        [InlineData("tan(pi/2 + 10^(-60) * i)", "0", "1e+60")]
+        [InlineData("cot(pi + 10^(-30) * i)", "0", "-1.0000000000000000000000000000000000000000000000000000000000003333333333333333333333333333333333333333333333333e+30")]
+        public void Issue2701_ASmallPartOfAHyperbolicFunctionOrAReciprocalKeepsItsDigits(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // A real quotient near 1e-13 keeps every digit too, as the reciprocal of sqrt(3) 10^12 does.
+        // https://github.com/asc-community/AngouriMath/issues/2701
+        [Fact]
+        public void Issue2701_ASmallQuotientKeepsEveryDigit()
+        {
+            var quotient = Assert.IsAssignableFrom<Entity.Number.Real>("1 / (sqrt(3) * 10^12)".ToEntity().Evaled).EDecimal;
+            var expected = EDecimal.FromString("5.7735026918962576450914878050195745564760175127012687601860232648397767230293334569371539558574952522520871381e-13");
+            Assert.True(quotient.Subtract(expected).Abs().CompareTo(expected.Multiply(EDecimal.FromString("1E-98"))) <= 0, quotient.ToString());
+        }
+
+        // tanh(pi/2 i) is i tan(pi/2), a pole, and the tangent of pi/2 to the working digits is one: its cosine is a residual.
+        // https://github.com/asc-community/AngouriMath/issues/2701
+        [Theory]
+        [InlineData("tanh(pi/2 * i)")]
+        [InlineData("coth(pi * i)")]
+        public void Issue2701_APoleOfTanhOffTheRealLineHasNoValue(string expression)
+            => Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
