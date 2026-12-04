@@ -89,9 +89,44 @@ namespace AngouriMath.Functions.Algebra
             if (expr.Nodes.Any(node => LimitFunctional.TakesItsValueOnACut(node, x, Real.PositiveInfinity)))
                 return null;
             expr = AsExponentials(expr, x);
-            if (expr.Nodes.Any(IsAnalyticFunction) && !IsRealOnTheWay(expr, x))
+            // An analytic function is read through its Taylor series at the real point its argument tends to, and only
+            // where that argument is real on the way. Asked of the argument rather than of the whole expression:
+            // sin(x)^(x - 2) at 0 from the left is (-1/x)^... at +oo, not real, and the sine in it is of a real
+            // argument; it tends to +oo, as its principal value does. https://github.com/asc-community/AngouriMath/issues/2697
+            if (expr.Nodes.Any(node => IsAnalyticFunction(node) && !IsRealOnTheWay(node, x)))
                 return null;
-            return LimitInf(expr, x);
+            if (expr.Nodes.Any(node => ArrivesOnTheCutOffTheRealLine(node, x)))
+                return null;
+            return LimitInf(expr, x, directed: true);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is a logarithm, or a power to a constant exponent that is not whole, of an
+        /// argument that is not real on the way and tends to the negative real line, the cut, or for the power to <c>-oo</c>
+        /// along it.
+        /// </summary>
+        /// <remarks>
+        /// Which side of the cut such an argument arrives from decides the answer, and the series takes the principal
+        /// value of the leading coefficient, which is the one from above: sqrt((-x)^(x - 1)) at 0 from the right, whose
+        /// argument tends to -oo from below the cut (-1.0E+20 - 3.1i at x = 1e-20, by mpmath), was +ooi where it is
+        /// -ooi. An argument real on the way arrives along the cut, where the principal value is the limit, and is read.
+        /// https://github.com/asc-community/AngouriMath/issues/2697
+        /// </remarks>
+        private static bool ArrivesOnTheCutOffTheRealLine(Entity node, Variable x)
+        {
+            var argument = node switch
+            {
+                Logf(_, var antilog) => antilog,
+                Powf(var @base, var power) when @base != MathS.e && !power.ContainsNode(x) && power.Evaled is not Integer => @base,
+                _ => null
+            };
+            if (argument is null || !argument.ContainsNode(x)
+                || !argument.Nodes.Any(static n => n is Complex and not Real) && IsRealOnTheWay(argument, x))
+                return false;
+            // A logarithm of an argument growing without bound grows too, whichever side of the cut it is on.
+            return LimitInf(argument, x, directed: true) is not { } limit
+                || Bare(limit).Evaled is not Complex { IsNaN: false } value
+                || value is Real { IsNegative: true } negative && (negative.IsFinite || node is Powf);
         }
 
         private static bool IsAnalyticFunction(Entity node)
@@ -128,7 +163,13 @@ namespace AngouriMath.Functions.Algebra
             return true;
         }
 
-        private static Entity? LimitInf(Entity e, Variable x)
+        /// <param name="e">The expression.</param>
+        /// <param name="x">The variable tending to <c>+oo</c>.</param>
+        /// <param name="directed">
+        /// Whether a leading coefficient that is not real may be read for the direction it tends to, which only the
+        /// limit asked for, and its leading coefficients in turn, are: a comparison of classes is not a value.
+        /// </param>
+        private static Entity? LimitInf(Entity e, Variable x, bool directed = false)
         {
             if (!e.ContainsNode(x))
                 return e;
@@ -137,7 +178,7 @@ namespace AngouriMath.Functions.Algebra
             {
                 MultithreadingFunctional.ExitIfCancelled();
                 Trace($"limitinf({e.Stringize()})", "...");
-                if (MrvLeadTerm(e, x) is not var (coefficient, power))
+                if (MrvLeadTerm(e, x) is not var (coefficient, power, inARealW))
                 { Trace($"limitinf({e.Stringize()}) leadterm", null); return null; }
                 Trace($"  leadterm({e.Stringize()})", $"({coefficient.Stringize()}, {power})");
                 if (power.Sign is not { } sign)
@@ -145,15 +186,59 @@ namespace AngouriMath.Functions.Algebra
                 if (sign > 0)
                     return 0;                       // w^positive tends to zero
                 if (sign == 0)
-                    return LimitInf(coefficient, x);
+                    return LimitInf(coefficient, x, directed);
+                // The term grows without bound, and its direction is the coefficient's only where w is positive.
+                // x^(1/x) at 0 from the left, (-1/x)^(-x) at +oo, is written in w = e^(x ln(-1/x)), whose argument
+                // pi x keeps turning, and with the coefficient 1 it was +oo.
+                // https://github.com/asc-community/AngouriMath/issues/2697
+                if (!inARealW)
+                    return null;
                 return Sign(coefficient, x) switch
                 {
                     1 => Real.PositiveInfinity,
                     -1 => Real.NegativeInfinity,
-                    _ => null
+                    _ => directed ? DirectedInfinity(coefficient, x) : null
                 };
             }
             finally { depth--; }
+        }
+
+        /// <summary>
+        /// The infinity in the direction <paramref name="coefficient"/> settles in, as the leading coefficient of a
+        /// term <c>coefficient * w^p</c> with <c>w</c> positive and tending to 0 and <c>p</c> negative, or
+        /// <see langword="null"/> where the direction does not settle on one of the axes.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The modulus of the term grows without bound, and its argument is the coefficient's, since <c>w</c> is
+        /// positive: the substitution in <see cref="Rewrite"/> writes everything in a member whose exponent has a
+        /// sign, which it has only where it is real. Where the coefficient tends to a number other than 0, or to an
+        /// infinity with a direction, the argument tends to that one's, and the limit is the infinity in that
+        /// direction, as <c>ln(x)</c> at 0 from the left is already <c>-oo</c>. x^(x - 1) at 0 from the left is
+        /// (-1/x)^(-1/x - 1) at <c>+oo</c>, which leads with <c>e^(-i pi) * w^(-1)</c>, and is <c>-oo</c>:
+        /// -1.0E+20 + 3.1415927i at x = -1e-20, by mpmath.
+        /// </para>
+        /// <para>
+        /// The library writes four of these, <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c>, and a direction
+        /// off the axes is left undecided: x^(x - 1/3) at 0 from the left settles at <c>-pi/3</c>. Where the argument
+        /// keeps turning, as for x^(1/x) at 0 from the left, whose phase is <c>pi/x</c>, the member written in has an
+        /// exponent that is not real, and the rewriting declined before this is asked.
+        /// https://github.com/asc-community/AngouriMath/issues/2697
+        /// </para>
+        /// </remarks>
+        private static Entity? DirectedInfinity(Entity coefficient, Variable x)
+        {
+            if (LimitInf(coefficient, x, directed: true) is not { } limit
+                || Bare(limit).Evaled is not Complex { IsNaN: false } direction)
+                return null;
+            var (real, imaginary) = (direction.RealPart, direction.ImaginaryPart);
+            if (direction.IsFinite && direction.IsZero)
+                return null;
+            if (imaginary.IsZero)
+                return real.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity;
+            if (real.IsZero)
+                return Complex.Create(Integer.Zero, imaginary.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
+            return null;
         }
 
         /// <summary>
@@ -196,7 +281,7 @@ namespace AngouriMath.Functions.Algebra
             if (++depth > MaxDepth) { depth--; return null; }
             try
             {
-                return MrvLeadTerm(e, x) is var (coefficient, _) ? Sign(coefficient, x) : null;
+                return MrvLeadTerm(e, x) is ({ } coefficient, _, true) ? Sign(coefficient, x) : null;
             }
             finally { depth--; }
         }
@@ -413,15 +498,21 @@ namespace AngouriMath.Functions.Algebra
         /// The leading coefficient of the expression and the exponent it sits at, once the
         /// expression has been rewritten in terms of one member of its mrv set.
         /// </summary>
-        private static (Entity Coefficient, SeriesExponent Power)? MrvLeadTerm(Entity e, Variable x)
+        /// <remarks>
+        /// The third element says whether <c>w</c> is real, which it is where the logarithm it is written with is: a
+        /// member whose exponent is not real tends to 0 in modulus, which the series and its leading exponent rest on,
+        /// but its argument need not settle, and the sign or direction of a term that does not vanish is then not the
+        /// coefficient's. https://github.com/asc-community/AngouriMath/issues/2697
+        /// </remarks>
+        private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x)
         {
             if (!e.ContainsNode(x))
-                return (e, SeriesExponent.Zero);
+                return (e, SeriesExponent.Zero, true);
             if (Mrv(e, x) is not { } omega)
             { Trace($"  mrv({e.Stringize()})", null); return null; }
             Trace($"  mrv({e.Stringize()})", "{" + string.Join(", ", omega.Select(o => o.Stringize())) + "}");
             if (omega.Count == 0)
-                return (e, SeriesExponent.Zero);
+                return (e, SeriesExponent.Zero, true);
 
             if (omega.Contains(x))
             {
@@ -466,7 +557,9 @@ namespace AngouriMath.Functions.Algebra
                     continue;                       // everything cancelled; look further out
                 // The coefficient has to be free of w and slower than it, or the split into
                 // coefficient and power is not the one the algorithm's conclusion rests on.
-                return coefficient.ContainsNode(w) ? null : (coefficient, power);
+                return coefficient.ContainsNode(w) ? null
+                    : (coefficient, power,
+                       !logarithmOfW.Nodes.Any(static node => node is Complex and not Real) && IsRealOnTheWay(logarithmOfW, x));
             }
             return null;
         }

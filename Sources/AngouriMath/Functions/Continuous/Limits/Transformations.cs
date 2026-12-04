@@ -932,10 +932,18 @@ namespace AngouriMath.Functions.Algebra
         /// side an argument off the real line comes from is not decided here, so a limit there is
         /// declined, including one from above, whose answer was right.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2266">#2266</a>
+        /// <para/>
+        /// With <paramref name="orAtItsEnd"/>, also at the cut's end, <c>-oo</c>, which an argument off the real line
+        /// reaches as the infinity in that direction, and where a power to an exponent that is not whole still takes its
+        /// direction from the side: <c>(-x)^(x - 1)</c> at 0 from the right tends to <c>-oo</c> from below the cut, as
+        /// <c>-1.0E+20 - 3.1i</c> at <c>x = 1e-20</c>, by mpmath, and its square root to <c>-ooi</c>, where the root
+        /// of <c>-oo</c> is <c>+ooi</c>. A logarithm there tends to <c>+oo</c> from either side, and is not asked.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2697">#2697</a>
         /// </remarks>
-        internal static bool ArrivesOnTheCutOffTheRealLine(Entity argument, Entity? limit, Variable x, Entity dest)
+        internal static bool ArrivesOnTheCutOffTheRealLine(Entity argument, Entity? limit, Variable x, Entity dest, bool orAtItsEnd = false)
             => argument.ContainsNode(x)
-               && limit?.Evaled is Real { IsFinite: true, IsNegative: true }
+               && limit?.Evaled is Real { IsNegative: true, IsNaN: false } negative
+               && (negative.IsFinite || orAtItsEnd)
                && !IsRealOnTheApproach(argument, x, dest);
 
         /// <summary>

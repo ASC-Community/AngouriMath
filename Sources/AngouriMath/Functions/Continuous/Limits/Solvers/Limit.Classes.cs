@@ -562,6 +562,19 @@ namespace AngouriMath
         partial record Logf
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => OfAnInfinity(ComputeLimitDivideEtImperaCore(x, dist, side));
+
+            // The logarithm of an infinity in any direction is +oo, its modulus growing while its argument stays
+            // bounded: ln(sqrt(x) / x) at 0 from the left, whose argument tends to -ooi, was answered ln(-ooi).
+            // https://github.com/asc-community/AngouriMath/issues/2697
+            private static Entity? OfAnInfinity(Entity? limit)
+                => limit is Logf(var @base, var antilogarithm) && !@base.Vars.Any() && !antilogarithm.Vars.Any()
+                   && @base.Evaled is Real { IsFinite: true, IsPositive: true } positiveBase && positiveBase != 1
+                   && antilogarithm.Evaled is Complex { IsFinite: false, IsNaN: false }
+                    ? positiveBase > 1 ? Real.PositiveInfinity : Real.NegativeInfinity
+                    : limit;
+
+            private Entity? ComputeLimitDivideEtImperaCore(Variable x, Entity dist, ApproachFrom side)
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return lim;
@@ -616,7 +629,7 @@ namespace AngouriMath
                 var exponentLimit = Exponent.ComputeLimitDivideEtImpera(x, dist, side);
                 // A power to an exponent that is not whole has the logarithm's cut, for the reason
                 // the logarithm above declines it. https://github.com/asc-community/AngouriMath/issues/2266
-                if (exponentLimit?.Evaled is not Integer && ArrivesOnTheCutOffTheRealLine(Base, baseLimit, x, dist))
+                if (exponentLimit?.Evaled is not Integer && ArrivesOnTheCutOffTheRealLine(Base, baseLimit, x, dist, orAtItsEnd: true))
                     return null;
                 // A base that is never negative and vanishes, to an exponent tending to a negative
                 // number, tends to +oo: 0 to a negative power has no value, and abs(x)^(-3/2) at 0
