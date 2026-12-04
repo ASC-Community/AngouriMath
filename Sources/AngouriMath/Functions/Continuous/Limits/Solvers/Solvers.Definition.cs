@@ -908,7 +908,12 @@ namespace AngouriMath.Functions.Algebra
 
                     if (fromLeft == fromRight && (acceptNaN || fromLeft.Evaled != MathS.NaN))
                         return fromLeft;
-                    if (ExpressionNumerical.AreEqual(fromLeft, fromRight) && (acceptNaN || fromLeft.Evaled != MathS.NaN))
+                    // The numerical comparison passes over a point where either side is NaN, so a side that is NaN
+                    // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
+                    // right, where the base is negative and the power not real, and the two "agreed" on +oo.
+                    // https://github.com/asc-community/AngouriMath/issues/2693
+                    if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
+                        && ExpressionNumerical.AreEqual(fromLeft, fromRight))
                         return fromLeft;
                     if (ApplylHopitalRule(expr, x, dest) is { } lhopital
                         && ComputeLimit(lhopital, x, dest, acceptNaN: true) is { } byRule
