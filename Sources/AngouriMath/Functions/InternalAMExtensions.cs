@@ -1237,6 +1237,11 @@ namespace AngouriMath
                 return EDecimal.NaN;
             if (x.IsInfinity())
                 return x.Sign;
+            // Past (digits + 3) ln 10, 1 - |tanh x| = 2 / (e^(2|x|) + 1) is below the last digit, and tanh x is its sign:
+            // taken through e^x, past the exponents it was +oo / +oo, NaN, and tan(10^6 i) with it.
+            // https://github.com/asc-community/AngouriMath/issues/2698
+            if (!context.Precision.IsZero && x.Abs().CompareTo(EDecimal.FromEInteger(context.Precision.Add(3)).Multiply(lnTenAbove)) > 0)
+                return x.Sign;
             var y = x.Exponential(context);
             var yy = EDecimal.One.Divide(y, context);
             return y.Subtract(yy, context).Divide(y.Add(yy, context), context);

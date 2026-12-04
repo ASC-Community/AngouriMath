@@ -892,5 +892,79 @@ namespace AngouriMath.Tests.Common
                     $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
             }
         }
+
+        // Past the exponents, near 10^100000, cosh y is +oo, and a part of cos(x + i y) or sin(x + i y) that is 0 times it
+        // was NaN, and the number with it: cos(10^6 i) was NaN where cosh(10^6) is +oo. A part whose factor is 0, or a
+        // residual of x as on the real line, is 0; any other is the infinity of its sign. tan(x + i y) took tanh(2 y)
+        // through e^(2 y), +oo over +oo, and was NaN where it is i to every working digit; sec and csc of an infinity are
+        // 0. Each expected part is "+oo", "-oo" or the number it is. https://github.com/asc-community/AngouriMath/issues/2698
+        [Theory]
+        [InlineData("cos(10^6 * i)", "+oo", "0")]
+        [InlineData("cos(-10^6 * i)", "+oo", "0")]
+        [InlineData("cos(10^10 * i)", "+oo", "0")]
+        [InlineData("cos(10^1200 * i)", "+oo", "0")]
+        [InlineData("sin(10^6 * i)", "0", "+oo")]
+        [InlineData("sin(-10^300 * i)", "0", "-oo")]
+        [InlineData("cos(1 + 10^6 * i)", "+oo", "-oo")]
+        [InlineData("cos(-1 - 10^6 * i)", "+oo", "-oo")]
+        [InlineData("sin(-1 - 10^6 * i)", "-oo", "-oo")]
+        [InlineData("cos(pi/2 + 10^6 * i)", "0", "-oo")]
+        [InlineData("sin(pi + 10^6 * i)", "0", "-oo")]
+        [InlineData("cos(10^200 + 10^6 * i)", "-oo", "-oo")]
+        [InlineData("tan(10^6 * i)", "0", "1")]
+        [InlineData("tan(-10^6 * i)", "0", "-1")]
+        [InlineData("tan(1 + 10^6 * i)", "0", "1")]
+        [InlineData("tan(1/2 - 10^300 * i)", "0", "-1")]
+        [InlineData("tan(pi/4 + 10^10 * i)", "0", "1")]
+        [InlineData("sec(10^6 * i)", "0", "0")]
+        [InlineData("sec(1 + 10^6 * i)", "0", "0")]
+        [InlineData("csc(-10^6 * i)", "0", "0")]
+        [InlineData("csc(-1 + 10^50 * i)", "0", "0")]
+        public void Issue2698_TheTrigonometricFunctionsPastTheExponentsAreTheirInfinities(string expression, string real, string imaginary)
+        {
+            var value = expression.ToEntity().Evaled;
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            foreach (var (part, truth) in new[] { (number.RealPart.EDecimal, real), (number.ImaginaryPart.EDecimal, imaginary) })
+                Assert.True(truth switch
+                {
+                    "+oo" => part.IsPositiveInfinity(),
+                    "-oo" => part.IsNegativeInfinity(),
+                    _ => part.IsFinite && part.CompareTo(EDecimal.FromString(truth)) == 0
+                }, $"{expression} is {value}, where it is {real} + {imaginary}i");
+        }
+
+        // A part whose factor brings it back within the exponents is that number: here sin(10^-40) e^230300 / 2, held to
+        // a relative 1e-95 of mpmath's at 130 digits, beside a part past them.
+        // https://github.com/asc-community/AngouriMath/issues/2698
+        [Theory]
+        [InlineData("cos(1/10^40 + 230300 * i)", "+oo", "-5.2257944491284101600284911996641083214717482575178363910478813369466065521343777714526494005126125209332974077e+99977")]
+        [InlineData("sin(1/10^40 - 230300 * i)", "5.2257944491284101600284911996641083214717482575178363910478813369466065521343777714526494005126125209332974077e+99977", "-oo")]
+        public void Issue2698_APartItsFactorBringsWithinTheExponentsIsANumber(string expression, string real, string imaginary)
+        {
+            var value = expression.ToEntity().Evaled;
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            foreach (var (part, truth) in new[] { (number.RealPart.EDecimal, real), (number.ImaginaryPart.EDecimal, imaginary) })
+            {
+                if (truth is "+oo" or "-oo")
+                {
+                    Assert.True(truth == "+oo" ? part.IsPositiveInfinity() : part.IsNegativeInfinity(), $"{expression} is {value}");
+                    continue;
+                }
+                var expected = EDecimal.FromString(truth);
+                Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-95"))) <= 0,
+                    $"{expression} is {value}, where it is {real} + {imaginary}i");
+            }
+        }
+
+        // An inexact real part past the digits its reduction by 2 pi needs leaves the factor unknown, and the direction
+        // with it, however large the imaginary part. https://github.com/asc-community/AngouriMath/issues/2698
+        [Theory]
+        [InlineData("cos(10^200 * sqrt(2) + 10^6 * i)")]
+        [InlineData("sin(10^200 * sqrt(2) - 10^6 * i)")]
+        [InlineData("tan(10^200 * sqrt(2) + 10^6 * i)")]
+        public void Issue2698_AnInexactRealPartPastItsDigitsStaysNaN(string expression)
+        {
+            Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+        }
     }
 }
