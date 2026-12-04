@@ -71,13 +71,12 @@ namespace AngouriMath.Tests.Calculus
         /// The rows were <c>ln(x) erf(x)</c> and <c>ln(x) Si(x)</c> until both were answered
         /// (<see cref="ALogarithmTimesAnAnalyticFunctionIsAnswered"/>, https://github.com/asc-community/AngouriMath/issues/2690),
         /// so the rows are now integrands whose antiderivative's limit at 0 is still not decided. That of
-        /// <c>ln(x) Si(2x)</c> holds <c>ln(x) x Si(2x)</c> beside <c>ln(x) cos(2x) - Ci(2x)/2</c>, and Gruntz's algorithm,
-        /// which settles such an infinity less an infinity, has no series for the sine integral. That of
         /// <c>ln(x) arccos(x)</c> holds the logarithm of a quotient that is negative on the whole of <c>(0, 1)</c>, so is
-        /// not real there. Both were left as written before the change as well.
+        /// not real there, and was left as written before the change as well. <c>ln(x) Si(2x)</c> was a row too until
+        /// Gruntz's algorithm had a series for the sine integral
+        /// (<see cref="Issue2694_ALogarithmTimesAnExponentialOrSineIntegralIsAnswered"/>).
         /// </remarks>
         [Theory]
-        [InlineData("ln(x) * Si(2 * x)")]
         [InlineData("ln(x) * arccos(x)")]
         public void ABoundWhoseLimitIsNotDecidedLeavesTheIntegralAsWritten(string integrand)
         {
@@ -123,6 +122,32 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("ln(x) * erfc(x)", "(Ei(-1)/2 - 1 + 1/e - eulergamma/2)/sqrt(pi) - erfc(1)", "-0.738651639978601035764540610298778459")]
         [InlineData("ln(x) * sin(x)", "Ci(1) - eulergamma", "-0.239811742000564725943865886193251661")]
         public void ALogarithmTimesAnAnalyticFunctionIsAnswered(string integrand, string closedForm, string value)
+        {
+            var result = Definite(integrand, "0", "1");
+            Assert.False(result.Nodes.Any(node => node is Entity.Integralf or Entity.Limitf), result.Stringize());
+            Assert.True((result - closedForm.ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {result}");
+            Assert.True((result - value.ToEntity()).EvalNumerical().Abs() < 1e-25, $"was {result}");
+        }
+
+        /// <summary>
+        /// The antiderivative of <c>ln(x) Ei(x)</c> at 0 is an infinity less an infinity once <c>Ei(x)</c> is read as
+        /// <c>eulergamma + ln(x)</c>, and that of <c>ln(x) Shi(x)</c> once <c>Chi(x)</c> is, beside <c>ln(x) x Shi(x)</c>.
+        /// Under the budget a definite integral's bound is taken within, l'Hopital's rule searched the first for longer
+        /// than twenty seconds, and Gruntz's algorithm, which settles it at once, was reached last; it had no series for
+        /// the hyperbolic sine integral or the sine integral at all. Each integral was left as written or did not
+        /// return. Each value is mpmath's quadrature to thirty-six digits, and agrees with the closed form to fifty.
+        /// https://github.com/asc-community/AngouriMath/issues/2694
+        /// </summary>
+        [Theory]
+        [InlineData("ln(x) * Shi(x)", "cosh(1) + Chi(1) - Shi(1) - 1 - eulergamma", "-0.253518964481809355805770244785462397")]
+        [InlineData("ln(x) * Ei(x)", "e - 1 - eulergamma", "1.14106616355751237475377538127026007")]
+        [InlineData("ln(x) * Shi(2 * x)", "(cosh(2) + Chi(2) - 2 * Shi(2) - 1 - ln(2) - eulergamma) / 2", "-0.529317549220441735751071525861212406")]
+        [InlineData("ln(x) * Shi(x / 2)", "2 * cosh(1/2) + 2 * Chi(1/2) - Shi(1/2) - 2 + 2 * ln(2) - 2 * eulergamma", "-0.125435478003067959586041617084334371")]
+        [InlineData("ln(x) * Chi(2 * x)", "sinh(2) / 2 + Shi(2) / 2 - Chi(2)", "0.611546997954082682664660585264909175")]
+        [InlineData("ln(x) * Chi(x / 2)", "2 * sinh(1/2) + 2 * Shi(1/2) - Chi(1/2)", "2.10896095558332273082530706812701215")]
+        [InlineData("ln(x) * Si(2 * x)", "(1 - cos(2) - Ci(2) - 2 * Si(2) + ln(2) + eulergamma) / 2", "-0.473648550185817067915346504277046293")]
+        [InlineData("ln(x) * Si(x / 2)", "2 - 2 * cos(1/2) - 2 * Ci(1/2) - Si(1/2) - 2 * ln(2) + 2 * eulergamma", "-0.124567415527411216344009393390834076")]
+        public void Issue2694_ALogarithmTimesAnExponentialOrSineIntegralIsAnswered(string integrand, string closedForm, string value)
         {
             var result = Definite(integrand, "0", "1");
             Assert.False(result.Nodes.Any(node => node is Entity.Integralf or Entity.Limitf), result.Stringize());

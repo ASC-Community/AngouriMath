@@ -90,6 +90,28 @@ namespace AngouriMath.Tests.Calculus
             AssertLimit(expression, destination, expected);
 
         /// <summary>
+        /// The sine and hyperbolic sine integrals are analytic on the whole real line, <c>Si(t) = t - t^3/18 + ...</c> and
+        /// <c>Shi(t) = t + t^3/18 + ...</c>, and are expanded as their series where their argument settles. Their
+        /// derivatives are written <c>sin(t)/t</c> and <c>sinh(t)/t</c>, which have no value at 0, so the coefficients
+        /// there are given rather than substituted. A hyperbolic sine integral held the algorithm out of the expression,
+        /// and the first and last of these were left unevaluated.
+        /// https://github.com/asc-community/AngouriMath/issues/2694
+        /// </summary>
+        [Theory]
+        [InlineData("x * (Shi(1/x) - 1/x) * x ^ 2", "+oo", "1/18")]
+        [InlineData("x ^ 3 * (Si(1/x) - 1/x)", "+oo", "-1/18")]
+        [InlineData("x ^ 3 * (Shi(1/x) - Si(1/x))", "+oo", "1/9")]
+        [InlineData("ln(x) * (x * Shi(x) - cosh(x)) + ln(x)", "0", "0")]
+        public void Issue2694_TheSineIntegralsAreTheirSeries(string expression, string destination, string expected)
+        {
+            if (destination == "0")
+                Assert.Equal(expected.ToEntity().Evaled,
+                    expression.ToEntity().Limit("x", 0, AngouriMath.Core.ApproachFrom.Right).Evaled);
+            else
+                AssertLimit(expression, destination, expected);
+        }
+
+        /// <summary>
         /// The algorithm is stated for the exp-log functions -- what can be built from x and
         /// the rationals with the four operations, exp and log -- because those are eventually
         /// monotone and so comparable at all. A sine is not: it has no limit at infinity and no

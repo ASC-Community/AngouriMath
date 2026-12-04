@@ -568,9 +568,43 @@ namespace AngouriMath.Functions.Algebra
                     || coefficientLimit.Evaled is Number { IsFinite: false } or Number { IsNaN: true })
                     continue;
                 var logarithmicPart = MathS.eulergamma + MathS.Ln(sign is 1 ? logarithmOf : -logarithmOf);
-                return (true, ComputeLimit(linear.Substitute(standIn, logarithmicPart), x, dest, side, acceptNaN));
+                var withTheLogarithm = linear.Substitute(standIn, logarithmicPart);
+                return (true, ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN));
             }
             return (false, null);
+        }
+
+        /// <summary>
+        /// The limit of <paramref name="expr"/> by Gruntz's algorithm, at an infinity or from one side of a finite point
+        /// moved out to <c>+oo</c>, or <see langword="null"/> where the algorithm does not read it.
+        /// </summary>
+        /// <remarks>
+        /// What <see cref="ThroughALogarithmicSingularity"/> leaves is an infinity less an infinity of logarithms, which
+        /// is what the algorithm is for, and the rest of the machinery reaches it last. The antiderivative of
+        /// <c>ln(x) Ei(x)</c> at 0 is left as <c>ln(x) (x (gamma + ln(x)) - e^x) - (x (gamma + ln(x)) - e^x - gamma - ln(x))</c>.
+        /// Without a budget the descent answers it by asking a quotient in it whole, in half a second; under the budget
+        /// of limits a definite integral's bound is taken within, that whole question is refused, and l'Hopital's rule
+        /// simplified its derivatives for longer than twenty seconds, at any size of budget. The algorithm answers it in
+        /// a hundredth of one.
+        /// https://github.com/asc-community/AngouriMath/issues/2694
+        /// </remarks>
+        private static Entity? ByGruntz(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            Entity? atInfinity = dest switch
+            {
+                Real { IsFinite: false, IsNaN: false, IsNegative: false } => expr,
+                Real { IsFinite: false, IsNaN: false, IsNegative: true } => expr.Substitute(x, -x),
+                _ when dest.IsFinite && side is ApproachFrom.Right => expr.Substitute(x, dest + 1 / x).InnerSimplified,
+                _ when dest.IsFinite && side is ApproachFrom.Left => expr.Substitute(x, dest - 1 / x).InnerSimplified,
+                _ => null
+            };
+            if (atInfinity is null)
+                return null;
+            var approach = EnterApproach(x, Real.PositiveInfinity);
+            Entity? limit;
+            try { limit = Gruntz.LimitToPositiveInfinity(atInfinity, x); }
+            finally { LeaveApproach(approach); }
+            return limit is { } found && found.Evaled is not Number { IsNaN: true } ? found.InnerSimplified : null;
         }
 
         /// <summary>
