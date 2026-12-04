@@ -647,8 +647,11 @@ of an argument tending to `-oo` off the real line, depends on the side of the cu
 unevaluated: `sqrt((-x)^(x - 1))` at 0 from the right tends to `-ooi`, and was going to be answered `+ooi`. The
 logarithm of an infinity in any direction is `+oo`, where `ln(sqrt(x) / x)` at 0 from the left was `ln(-ooi)`. A two-sided
 limit with such a side, of a power to an exponent that moves, stays `NaN` where both sides tend to one infinity, as
-`(-x)^x` at 0 is `NaN` where both sides tend to 1. Measured on master `82eb869e1` and on this branch
-([#2697](https://github.com/asc-community/AngouriMath/issues/2697)).
+`(-x)^x` at 0 is `NaN` where both sides tend to 1. l'Hopital's rule, a theorem about real functions, is applied to a
+complex denominator only where its derivative keeps one direction (`ln(x)` at 0 from the left is `ln(abs(x)) + i pi`,
+whose derivative `1/x` is real), or upside down where that one does: `x / (x + x^2 e^(i/x^2))` at 0 from the right,
+whose quotient of derivatives tends to 0 where the quotient tends to 1, is left unevaluated. Measured on master
+`82eb869e1` and on this branch ([#2697](https://github.com/asc-community/AngouriMath/issues/2697)).
 
 | `.Limit(x, ...)` | Was (`82eb869e1`) | Now |
 |---|---|---|

@@ -78,6 +78,14 @@ namespace AngouriMath.Tests.Calculus
         public void Issue2697_ASideThatIsNotRealIsNotComparedOnAnInfinity(string input)
             => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
 
+        // l'Hopital's rule is a theorem about real functions: x / (x + x^2 e^(i/x^2)) at 0 from the right tends to 1
+        // (1.0 - 7.8E-9i at x = 1e-8, by mpmath), while the quotient of the derivatives tends to 0.
+        [Theory]
+        [InlineData("x / (x + x^2 * e^(i / x^2))")]
+        [InlineData("sin(x) / (x + x^2 * e^(i / x^2))")]
+        public void Issue2697_LHopitalsRuleIsNotAppliedToAComplexDenominator(string input)
+            => Assert.NotEqual(Entity.Number.Integer.Zero, MathS.FromString(input).Limit("x", 0, ApproachFrom.Right));
+
         // A finite limit on a side that is not real, and a two-sided limit with such a side, are as they were.
         [Theory]
         [InlineData("x^x", "0", ApproachFrom.Left, "1")]
