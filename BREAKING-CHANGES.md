@@ -558,6 +558,29 @@ left of 0, is left unevaluated as it was. Measured on master
 | `"erf(x) * ln(x)".ToEntity().Integrate("x", 0, 1)` | `integral(erf(x) * ln(x), x, 0, 1)` | `erf(1) * (1 * ln(1) - 1) - ...`, `-0.2613483600...` |
 | `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | unchanged |
 
+### A logarithm times Ei, Shi, Chi or Si of a vanishing argument has its limit, and its integral its value
+
+**Not silent: limits and definite integrals that were left unevaluated, or did not return, have values.** Where an
+exponential, cosine or hyperbolic cosine integral is read as the logarithm it differs from by what tends to 0, what is
+left is an infinity less an infinity of logarithms, and it is now handed to Gruntz's algorithm first, falling back to
+the rest of the machinery where the algorithm declines. Under the budget a definite integral's bound is taken within,
+that rest searched the antiderivative of `ln(x) Ei(x)` at 0 for longer than twenty seconds. The algorithm also expands
+the sine and hyperbolic sine integrals as their series where their argument settles. So the integrals of `ln(x)` times
+`Ei(x)`, `Shi(x)`, `Shi(2x)`, `Shi(x/2)`, `Chi(2x)`, `Chi(x/2)`, `Si(2x)` and `Si(x/2)` over `[0, 1]`, and of
+`ln(x) Shi(sqrt(x))`, are answered, and the integrals that were answered before by a long search, `ln(x) erf(x)` among
+them, come back several times faster with the same value. Measured on master `280ff1526` and on this branch; each value
+checked against mpmath's quadrature to forty digits
+([#2694](https://github.com/asc-community/AngouriMath/issues/2694)).
+
+| Call | Was (`280ff1526`) | Now |
+|---|---|---|
+| `"integral(ln(x) * Ei(x), x, 0, 1)".Simplify()` | did not return in 20 s | `e - 1 - eulergamma`, `1.1410661635...` |
+| `"integral(ln(x) * Shi(x), x, 0, 1)".Simplify()` | did not return in 20 s | `Chi(1) - Shi(1) - 1 + (e + 1 / e) / 2 - eulergamma`, `-0.2535189644...` |
+| `"integral(ln(x) * Chi(2 * x), x, 0, 1)".Simplify()` | did not return in 20 s | `Shi(2) / 2 - Chi(2) + -1/4 / e ^ 2 + e ^ 2 / 4`, `0.6115469979...` |
+| `"integral(ln(x) * Si(2 * x), x, 0, 1)".Simplify()` | `integral(ln(x) * Si(2 * x), x, 0, 1)` | `(1 - (Ci(2) + cos(2) + 2 * Si(2)) + ln(2) + eulergamma) / 2`, `-0.4736485501...` |
+| `"ln(x) * Shi(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * Shi(x), x, 0)` | `0` |
+| `"x * (Shi(1/x) - 1/x) * x^2".Limit("x", "+oo")` | unevaluated | `1/18` |
+
 ### A real root beside a pole is found by the numeric search
 
 **More roots in the same finite set.** Where no analytical route answers, `Solve` gives the roots Newton's method

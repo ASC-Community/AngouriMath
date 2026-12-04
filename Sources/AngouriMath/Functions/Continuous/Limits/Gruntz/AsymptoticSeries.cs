@@ -273,7 +273,14 @@ namespace AngouriMath.Functions.Algebra
         /// its order is known of the result either.
         /// https://github.com/asc-community/AngouriMath/issues/2690
         /// </remarks>
-        internal AsymptoticSeries? Through(Func<Entity, Entity> function, SeriesExponent requested)
+        /// <param name="function">The function the series is put through.</param>
+        /// <param name="requested">The order the result is wanted to.</param>
+        /// <param name="derivativeAtZero">
+        /// The <c>k</c>-th derivative of <paramref name="function"/> at 0, for a function whose derivative is written as
+        /// a quotient that has no value there: <c>Si'(t) = sin(t)/t</c> and <c>Shi'(t) = sinh(t)/t</c> are 1 at 0, which
+        /// substituting does not say. https://github.com/asc-community/AngouriMath/issues/2694
+        /// </param>
+        internal AsymptoticSeries? Through(Func<Entity, Entity> function, SeriesExponent requested, Func<int, Entity>? derivativeAtZero = null)
         {
             var constant = Terms.TryGetValue(SeriesExponent.Zero, out var atZero) ? atZero : Integer.Zero;
             var rest = WithoutConstant();
@@ -281,7 +288,7 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var t = Variable.CreateTemp(constant.Vars);
             var derivative = function(t);
-            if (At(derivative) is not { } value)
+            if (At(derivative, 0) is not { } value)
                 return null;
             var sum = Constant(value);
             var term = Constant(1);
@@ -291,7 +298,7 @@ namespace AngouriMath.Functions.Algebra
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 derivative = derivative.Differentiate(t).InnerSimplified;
-                if (At(derivative) is not { } coefficient)
+                if (At(derivative, i) is not { } coefficient)
                     return null;
                 sum = sum.Add(term.Multiply(Constant(coefficient)));
             }
@@ -300,8 +307,10 @@ namespace AngouriMath.Functions.Algebra
             // A derivative written as a quotient whose divisor vanishes at the constant would read as no number there,
             // and a coefficient that is no number is no series; where the constant still holds x it is left to the
             // limit of the leading coefficient, which is taken afterwards.
-            Entity? At(Entity derivativeOfF)
+            Entity? At(Entity derivativeOfF, int k)
             {
+                if (derivativeAtZero is not null && constant.Evaled is Complex { IsZero: true } && !constant.Vars.Any())
+                    return derivativeAtZero(k);
                 var coefficient = derivativeOfF.Substitute(t, constant).InnerSimplified;
                 return constant.Vars.Any() || coefficient.Evaled is Complex { IsNaN: false, IsFinite: true }
                     ? coefficient
@@ -400,6 +409,15 @@ namespace AngouriMath.Functions.Algebra
                     return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfc, order);
                 case Erfif(var argument):
                     return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfi, order);
+                // Si(t) = sum (-1)^j t^(2j+1) / ((2j+1) (2j+1)!) and Shi(t) the same without the signs, so the k-th
+                // derivative at 0 is 0 for an even k and (-1)^j / k, or 1 / k, for k = 2j + 1.
+                // https://github.com/asc-community/AngouriMath/issues/2694
+                case Sif(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Si, order,
+                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(k % 4 == 1 ? 1 : -1, k));
+                case Shif(var argument):
+                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Shi, order,
+                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(1, k));
                 default:
                     return null;
             }

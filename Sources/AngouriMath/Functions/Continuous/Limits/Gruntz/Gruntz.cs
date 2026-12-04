@@ -130,7 +130,7 @@ namespace AngouriMath.Functions.Algebra
         }
 
         private static bool IsAnalyticFunction(Entity node)
-            => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif;
+            => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif or Sif or Shif;
 
         /// <summary>
         /// Whether every logarithm in <paramref name="e"/> is of something eventually positive, and every power with an
@@ -408,7 +408,7 @@ namespace AngouriMath.Functions.Algebra
                 // A function analytic where its argument ends up is a power series in how far the argument still
                 // is from there, so it is in no class of its own: it is in its argument's.
                 // https://github.com/asc-community/AngouriMath/issues/2690
-                case Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif
+                case Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Erff or Erfcf or Erfif or Sif or Shif
                     when AnalyticWhereItsArgumentEndsUp(e, x) is { } argument:
                     return Mrv(argument, x);
 
@@ -423,7 +423,8 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
-        /// The argument of a trigonometric function, the arctangent or an error function, where it tends to a finite
+        /// The argument of a trigonometric function, the arctangent, an error function or the sine or hyperbolic sine
+        /// integral, where it tends to a finite
         /// real number at which the function is analytic, or <see langword="null"/>.
         /// </summary>
         /// <remarks>
@@ -436,11 +437,17 @@ namespace AngouriMath.Functions.Algebra
         /// </para>
         /// <para>
         /// The tangent and secant are analytic off the zeros of the cosine, the cotangent and cosecant off the zeros of
-        /// the sine, and those are only asked at a limit whose cosine or sine is clear of 0; the arctangent and the error
-        /// functions are analytic on the whole real line. Without this, a cosine held this out of every limit at
+        /// the sine, and those are only asked at a limit whose cosine or sine is clear of 0; the arctangent, the error
+        /// functions and the sine and hyperbolic sine integrals are analytic on the whole real line. Without this, a cosine held this out of every limit at
         /// <c>+oo</c> it appeared in, and of every limit at a finite point moved out to <c>+oo</c> with it: <c>ln(x) cos(x) - ln(x)</c> at 0 from the right, which is <c>ln(1/x) (1 - cos(1/x))</c>
         /// there and tends to 0, was left unevaluated, where with <c>e^x</c> in place of the cosine it was answered.
         /// https://github.com/asc-community/AngouriMath/issues/2690
+        /// </para>
+        /// <para>
+        /// The antiderivative of <c>ln(x) Shi(x)</c> at 0 is <c>ln(x) (x Shi(x) - cosh(x)) + ln(x)</c> and terms with a
+        /// finite limit once its <c>Chi(x)</c> is read as <c>eulergamma + ln(x)</c>, an infinity less an infinity that
+        /// nothing else settled within twenty seconds, and the hyperbolic sine integral in it held the algorithm out.
+        /// https://github.com/asc-community/AngouriMath/issues/2694
         /// </para>
         /// </remarks>
         private static Entity? AnalyticWhereItsArgumentEndsUp(Entity e, Variable x)
@@ -457,6 +464,8 @@ namespace AngouriMath.Functions.Algebra
                 Erff(var u) => u,
                 Erfcf(var u) => u,
                 Erfif(var u) => u,
+                Sif(var u) => u,
+                Shif(var u) => u,
                 _ => null
             };
             if (argument is null || !argument.ContainsNode(x))
