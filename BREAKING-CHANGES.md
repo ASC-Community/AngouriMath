@@ -354,6 +354,47 @@ Of 8400 values of `cos`, `sin`, `tan`, `sec`, `csc`, `cot`, `cosh`, `sinh`, `tan
 16 imaginary parts of `tanh` are now right, and of the rows right on master only the last digit of
 `sinh(10^4 ± pi/4 i)` moved.
 
+### tanh, coth, sech and csch off the real line, and a reciprocal near 1e-13, keep their small parts and digits
+
+**Silent: wrong numbers become right ones.** `tanh` and `coth` are spelled `(e^(2 z) ∓ 1)/(e^(2 z) ± 1)`, and `sech`
+and `csch` as reciprocals of `(e^z ± e^(-z))/2`. Evaluated as written, a part small beside the two powers cancelled in
+the quotient or the sum and was dropped, and `e^(2 z) - 1` read its imaginary part against the 1, so `tanh(-100 + i)`
+had half its imaginary part. Off the real line each is now taken as the trigonometric function of `i z`, `tanh z` as
+`-i tan(i z)`, whose parts cancel nothing but a residual of a multiple of `pi/2`, and `e^u - 1` reads each part
+against what it is a sum of. `tan` and `cot` off the real line now read a sine or a cosine that is a residual of the
+real part as 0, as `sin` and `cos` do, and `tan`'s denominator is `cos^2 x + sinh^2 y` where it was
+`cos 2x + cosh 2y`, a residual itself near a pole. A real quotient below 0.1 was divided to a hundred decimal places
+and kept down to 86 digits, so `sec(1/2 - 30 i)`, the reciprocal of a cosine near `5e12`, kept 88; it keeps 99.
+`tanh(100 + i)`, which has the imaginary part `2.5E-87`, below `1e-50` of its modulus, was 1 and now keeps it, as
+`tanh(-100 + i)` does: the part is no residual, and `tanh` is odd. Measured on master (0ce20c5a8) and on this
+branch; the true values are mpmath's at 450 and 1000 digits ([#2701](https://github.com/asc-community/AngouriMath/issues/2701)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `tanh(10^(-60) + i)` | `1.557407…i` | `3.425518…E-60 + 1.557407…i` |
+| `coth(10^(-60) + i)` | `-0.642092…i` | `1.412282…E-60 - 0.642092…i` |
+| `tanh(-100 + i)` | `-1 + 1.258373…E-87i` | `-1 + 2.516747…E-87i` |
+| `tanh(-100 + 1/3 * i)` | `-1 + 8.557598…E-88i` | `-1 + 1.711519…E-87i` |
+| `tanh(100 + i)` | `1` | `1 + 2.516747…E-87i` |
+| `sech(10^(-60) + i)` | `1.850815…` | `1.850815… - 2.882474…E-60i` |
+| `tanh(10^(-60) * i)` | `1E-120 + 1E-60i` | `1E-60i` |
+| `tanh(10^(-60) + pi/2 * i)` | `NaN` | `1E+60` |
+| `tan(pi/2 + 10^(-60) * i)` | `-oo + +ooi` | `1E+60i` |
+| `cot(pi + 10^(-30) * i)` | `1.785190…E-41 - 1E+30i` | `-1E+30i` |
+| `sec(1/2 - 30 * i)` | 88 digits | 99 digits |
+
+Of 3798 values of `tanh`, `coth`, `sech`, `csch`, `tan`, `cot`, `sec`, `csc` and `1/z` at `a + b i`, for `a` in
+`±10^(-k)` (`k` in 20, 40, 60, 80, 99, 120), `±1/3`, `±1`, `±10`, `±100` and `±1000` and `b` in `±1`, `±1/3`,
+`±pi/4` and `±10^(-k)`, and at 26 ordinary and large arguments, master had 3040 right to a relative `1e-95` in each
+part, 39 wrong, 289 with a small part dropped, 314 with a part right to fewer digits (96 of them to fewer than 85),
+100 with a part within `1e-50` of an integer, which the downcasting makes that integer, and the other part right to
+fewer than 95 digits, and 16 `NaN`. This branch has 3716 right, none wrong, 10 `NaN` (four poles, and `sech` and
+`csch` past the exponents, as before) and 72 with a part made an integer and the other right to 80 digits, 16 of
+which, `sech` near 0, had that part dropped. No part right on master is further than `2.1e-99` from
+its value now. The last digit of the real part of `tan(3 ± 2 i)`, which was pinned, is now the correctly rounded
+one, `…418949` where it was `…418947`; the true value is `…4189487`. Of the 8400 values of #2700's sweep, master had 12 wrong and 12 `NaN`, `tanh` of `-100 + b i` and of
+`2 10^5 + b i`, and this branch has every one right.
+
 ### A number past the working digits is not taken for an exact one
 
 **Not silent: wrong answers become exact ones.** At the default hundred digits, a product past about `10^50`

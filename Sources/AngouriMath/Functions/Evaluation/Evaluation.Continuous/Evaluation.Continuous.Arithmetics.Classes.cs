@@ -135,6 +135,8 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
             {
+                if (!isExact && Functions.HyperbolicSpellings.Cosh(Augend, Addend) is { } cosh)
+                    return cosh;
                 SimplifyALongLeftSpineFirst(this, isExact);
                 return ExpandOnTwoArguments(Augend, Addend,
                     (augend, addend) => (augend, addend) switch
@@ -198,6 +200,8 @@ namespace AngouriMath
             /// </summary>
             private static Entity? DifferenceOfExponentials(Entity minuend, Entity subtrahend)
             {
+                if (Functions.HyperbolicSpellings.Sinh(minuend, subtrahend) is { } sinh)
+                    return sinh;
                 if (ExponentOfE(minuend) is not { } u || ExponentOfE(subtrahend) is not { } v)
                     return null;
                 if ((u - v).Evaled is not Complex d || v.Evaled is not Complex exponent || !d.IsFinite || !exponent.IsFinite)
@@ -253,6 +257,7 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact) =>
+                !isExact && Functions.HyperbolicSpellings.TanhOrCoth(Dividend, Divisor) is { } quotient ? quotient :
                 ExpandOnTwoArguments(Dividend, Divisor,
                 (a, b) => (a, b) switch
                 {
