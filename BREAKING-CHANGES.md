@@ -533,6 +533,43 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
 
+### Shader source: a number a float cannot hold, a negated negative number, and a reserved variable name
+
+**Silent in part: printed code that did not compile, or computed something else, compiles and computes the value;
+some of it is now declined.** `MathS.Shaders.Hlsl` and `Glsl` changed in five ways. Measured on master `2a7247653`,
+whose printer is unchanged since 2.10.0, and on this branch, with every printed shader compiled by glslang 16.2.0
+and DXC 1.10.2611.
+
+- A number past the largest `float` printed `Infinity.0` or a literal a `float` overflows on, and a number other than 0
+  below the smallest normal `float` printed a literal a GPU may flush to zero. Both are declined, naming the number
+  ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- A number is written as the `float` that holds it, rounded once from its exact value, where it was the nearest double:
+  the same value in a shader, but different digits ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- The negative of a negative number printed `--`, the decrement operator, which neither language compiles
+  ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- An exponent with no variable in it, such as `-g` with `g = 2` substituted, is taken at its value, and a whole power
+  past `2^31` keeps the sign of its base: both were `pow` of the base, which has no value in a shader at a negative
+  base ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- A variable whose own name a shader cannot declare -- a keyword or reserved word of HLSL or GLSL, a name beginning
+  `gl_` or `GL_`, or a function the code calls -- is printed as `am_` and its name, with `am_` repeated until no other
+  name in the code is the same. A name given in `names` is not renamed; a reserved one is declined
+  ([#2726](https://github.com/asc-community/AngouriMath/issues/2726)).
+
+| `MathS.Shaders.Glsl` of the output `r` | Was (2.10.0) | Now |
+|---|---|---|
+| `x * a`, `a = 10^400` | `r = (x * Infinity.0);` | declined at the number, 1 and 400 zeros: past the largest float |
+| `x * a`, `a = 1E+40` | `r = (x * 1e+40);` | declined at `1E+40` |
+| `x * a`, `a = 1E-40` | `r = (x * 1e-40);` | declined at `1E-40`, below the smallest normal float |
+| `x * a`, `a = 1/3` | `r = (x * 0.3333333333333333);` | `r = (x * 0.33333334);` |
+| `-g`, `g = -9.81` | `r = (--9.81);` | `r = (-(-9.81));` |
+| `-1 * -2 * x` | `r = ((--2.0) * x);` | `r = ((-(-2.0)) * x);` |
+| `x^(-g)`, `g = 2` | `r = pow(x, (-2.0));` | `r = (1.0 / (x * x));` |
+| `x^(2^2)` | `r = pow(x, (2.0 * 2.0));` | `r = ((x * x) * (x * x));` |
+| `x^2147483648` | `r = pow(x, 2147483648.0);` | `r = pow(abs(x), 2.1474836e+09);` |
+| `ln(output * output + 1)` | `r = log(((output * output) + 1.0));` | `r = log(((am_output * am_output) + 1.0));` |
+| `line + 2 am_line` | `r = (line + (2.0 * am_line));` | `r = (am_am_line + (2.0 * am_line));` |
+| `x + 1`, `x` named `output` in `names` | `r = (output + 1.0);` | declined at `x`: `output` is reserved in GLSL |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and
