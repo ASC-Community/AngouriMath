@@ -10,6 +10,7 @@ namespace AngouriMath
     using AngouriMath.Core.Exceptions;
     using AngouriMath.Core.Multithreading;
     using Core;
+    using System.Collections.Generic;
     using System.Linq;
     using static Functions.Algebra.LimitFunctional;
     partial record Entity
@@ -770,22 +771,35 @@ namespace AngouriMath
             if (limit.Evaled is Real { IsFinite: false, IsNaN: false } infinity)
             {
                 var upwards = !infinity.IsNegative;
-                return node switch
-                {
-                    Erff => upwards ? Integer.One : Integer.MinusOne,
-                    Erfcf => upwards ? Integer.Zero : Integer.Create(2),
-                    Erfif or Shif => upwards ? Real.PositiveInfinity : Real.NegativeInfinity,
-                    Sif => upwards ? MathS.pi / 2 : -MathS.pi / 2,
-                    Cif => upwards ? Integer.Zero : null,
-                    Chif or Lif => upwards ? Real.PositiveInfinity : null,
-                    Eif => upwards ? Real.PositiveInfinity : Integer.Zero,
-                    _ => null
-                };
+                // An argument off the real line tends to the same infinity with an imaginary part beside it, which some of
+                // these read: Ei(z) is -E1(-z) + i pi sgn(Im z) and E1(-z) tends to 0 as Re z tends to -oo, so Ei(2 ln(-x))
+                // at 0 from the right, where the argument is -oo + 2 pi i, tends to i pi, and was 0. Erf, erfc, Si and Ci
+                // at +oo tend to their values for any such part; Ei at +oo, Shi, Chi, li and erfi do not, and are not
+                // answered. https://github.com/asc-community/AngouriMath/issues/2716
+                if (ImaginarySignBeside(argument, x, dist, side) is { } imaginary and not 0)
+                    return node switch
+                    {
+                        Eif when !upwards => imaginary * MathS.pi * MathS.i,
+                        Erff or Erfcf or Sif => OfAnErrorOrIntegralFunctionAtInfinity(node, upwards),
+                        Cif when upwards => Integer.Zero,
+                        _ => null
+                    };
+                return OfAnErrorOrIntegralFunctionAtInfinity(node, upwards);
             }
             if (limit.Evaled is not Number { IsFinite: true, IsNaN: false } value)
                 return null;
             if (AtTheLogarithmicSingularity(node, argument, value, x, dist, side) is { } singular)
                 return singular;
+            // li(u) = Ei(ln u) tends to 0 as u tends to 0 through the positive numbers, and to i pi sgn(arg u) from
+            // anywhere else, where ln u is -oo + i arg u. https://github.com/asc-community/AngouriMath/issues/2716
+            if (node is Lif && value == Integer.Zero)
+                return (RealSignBeside(argument, x, dist, side), ImaginarySignBeside(argument, x, dist, side)) switch
+                {
+                    (1, _) => Integer.Zero,
+                    (-1, _) => MathS.pi * MathS.i,
+                    (_, int imaginary and not 0) => imaginary * MathS.pi * MathS.i,
+                    _ => null
+                };
             var entire = node is Erff or Erfcf or Erfif or Sif or Shif;
             if (!entire && !(value is Real { IsPositive: true } && !(node is Lif && value == Integer.One)))
                 return null;
@@ -804,6 +818,74 @@ namespace AngouriMath
             };
         }
 
+        /// <summary>What an error function or an exponential or trigonometric integral tends to at a real infinity.</summary>
+        private static Entity? OfAnErrorOrIntegralFunctionAtInfinity(Entity node, bool upwards)
+            => node switch
+            {
+                Erff => upwards ? Integer.One : Integer.MinusOne,
+                Erfcf => upwards ? Integer.Zero : Integer.Create(2),
+                Erfif or Shif => upwards ? Real.PositiveInfinity : Real.NegativeInfinity,
+                Sif => upwards ? MathS.pi / 2 : -MathS.pi / 2,
+                Cif => upwards ? Integer.Zero : null,
+                Chif or Lif => upwards ? Real.PositiveInfinity : null,
+                Eif => upwards ? Real.PositiveInfinity : Integer.Zero,
+                _ => null
+            };
+
+        /// <summary>
+        /// The points beside <paramref name="dist"/> on the side approached at which an argument is read, 10^-6 and
+        /// 10^-9 away from a finite one and 10^2 and 10^3 out towards an infinity; none where it is not a real number.
+        /// Witnesses, not proofs.
+        /// </summary>
+        private static IEnumerable<Entity> ReadBeside(Entity dist, ApproachFrom side)
+        {
+            if (dist.Evaled is not Real { IsNaN: false } at)
+                yield break;
+            if (!at.IsFinite)
+            {
+                yield return at.IsNegative ? -100 : 100;
+                yield return at.IsNegative ? -1000 : 1000;
+                yield break;
+            }
+            foreach (var sign in side switch { ApproachFrom.Left => new[] { -1 }, ApproachFrom.Right => new[] { 1 }, _ => new[] { -1, 1 } })
+            {
+                yield return at + Rational.Create(sign, 1_000_000);
+                yield return at + Rational.Create(sign, 1_000_000_000);
+            }
+        }
+
+        /// <summary>
+        /// The sign of <paramref name="argument"/>'s imaginary part beside the destination, 0 where it is real there, or
+        /// <see langword="null"/> where its values there are not finite numbers or their imaginary parts differ in sign.
+        /// </summary>
+        private static int? ImaginarySignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
+        {
+            int? sign = null;
+            foreach (var point in ReadBeside(dist, side))
+            {
+                if (argument.Substitute(x, point).Evaled is not Complex { IsFinite: true, IsNaN: false } value)
+                    return null;
+                var here = value.ImaginaryPart.EDecimal.Sign;
+                if (sign is { } earlier && earlier != here)
+                    return null;
+                sign = here;
+            }
+            return sign;
+        }
+
+        /// <summary>
+        /// 1 where <paramref name="argument"/> is a positive real number at each point beside the destination, -1 where
+        /// it is a negative one at each, and <see langword="null"/> otherwise.
+        /// </summary>
+        private static int? RealSignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
+        {
+            var values = ReadBeside(dist, side).Select(point => argument.Substitute(x, point).Evaled).ToList();
+            if (values.Count == 0 || values.Any(value => value is not Real { IsFinite: true, IsZero: false }))
+                return null;
+            var signs = values.Select(value => ((Real)value).IsPositive ? 1 : -1).Distinct().ToList();
+            return signs.Count == 1 ? signs[0] : null;
+        }
+
         /// <summary>
         /// <c>-oo</c> for an exponential, cosine or hyperbolic cosine integral whose argument tends to 0, and a
         /// logarithmic integral whose argument tends to 1, where the logarithm in it tends to <c>-oo</c> along the
@@ -813,7 +895,7 @@ namespace AngouriMath
         /// <c>Ei(u) = gamma + ln|u| + O(u)</c> for real <c>u</c> of either sign, and <c>li(u) = Ei(ln u)</c>, so each
         /// tends to <c>-oo</c> as <c>u</c> reaches its singularity along the real line. <c>Ci(u)</c> and <c>Chi(u)</c>
         /// are <c>gamma + ln u + O(u^2)</c> with the principal logarithm, which is <c>-oo</c> from above and
-        /// <c>-oo + pi i</c> from below, so only the approach from above is answered. Undecided, Ei at 0 was asked again
+        /// <c>-oo + pi i</c> from below, the infinity <c>ln(x)</c> tends to at 0 from the left. Undecided, Ei at 0 was asked again
         /// by every rewrite the search for a limit holding it made: the antiderivative of <c>erf(x) ln(x)</c> at 0
         /// asked the limit of <c>Ei(-1/x^2)</c> at <c>+oo</c> 574 times of the 2000 its budget allows, and the
         /// integral over <c>[0, 1]</c> took sixteen seconds to be left as written. Checked against mpmath at
@@ -822,16 +904,17 @@ namespace AngouriMath
         /// </remarks>
         private static Entity? AtTheLogarithmicSingularity(Entity node, Entity argument, Number value, Variable x, Entity dist, ApproachFrom side)
         {
-            var (logarithmOf, bothSigns) = node switch
+            Entity? logarithmOf = node switch
             {
-                Eif when value == Integer.Zero => (argument, true),
-                Cif or Chif when value == Integer.Zero => (argument, false),
-                Lif when value == Integer.One => ((Entity)MathS.Ln(argument), true),
-                _ => (null, false)
+                Eif or Cif or Chif when value == Integer.Zero => argument,
+                Lif when value == Integer.One => MathS.Ln(argument),
+                _ => null
             };
-            if (logarithmOf is null)
-                return null;
-            return SignOnEachSide(logarithmOf, x, dist, side) is { } sign && (sign is 1 || bothSigns && sign is -1)
+            // Ci and Chi below 0 are the same infinity with i pi beside it, as ln(x) is at 0 from the left, and each is
+            // the infinity ln(u) tends to, ln|u| plus a bounded imaginary part, where u comes off the real line.
+            // https://github.com/asc-community/AngouriMath/issues/2716
+            return logarithmOf is not null
+                && (SignOnEachSide(logarithmOf, x, dist, side) is 1 or -1 || ImaginarySignBeside(logarithmOf, x, dist, side) is 1 or -1)
                 ? Real.NegativeInfinity
                 : null;
         }

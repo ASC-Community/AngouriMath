@@ -1,0 +1,115 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using AngouriMath.Core;
+using AngouriMath.Extensions;
+using Xunit;
+using static AngouriMath.Entity;
+
+namespace AngouriMath.Tests.Calculus
+{
+    /// <summary>
+    /// <c>Ei</c>, <c>Ci</c> and <c>Chi</c> are <c>ln(abs(u))</c> plus a continuous part near <c>u = 0</c>, and <c>li</c>
+    /// near <c>u = 1</c>; <c>Ci</c>, <c>Chi</c> and <c>li</c> also step by <c>i pi</c> there or at <c>u = 0</c>. A
+    /// definite integral was taken through them as though they were continuous, so the integral of <c>e^x/x</c> over
+    /// <c>[-1, 2]</c> was <c>Ei(2) - Ei(-1)</c> where it diverges, and that of <c>x li(sqrt(x))</c> over <c>[-2, 2]</c>
+    /// was <c>pi/2</c> off in its imaginary part. Values checked against mpmath.
+    /// https://github.com/asc-community/AngouriMath/issues/2716
+    /// </summary>
+    [Trait("Area", "Calculus")]
+    public sealed class AnIntegralAcrossALogarithmicSingularityOfASpecialFunctionTest
+    {
+        [Theory]
+        [InlineData("exp(x)/x", "-1", "2")]
+        [InlineData("exp(2x)/x", "-1", "2")]
+        [InlineData("exp(-x)/x", "-1", "1")]
+        [InlineData("exp(x + 1)/(1 + x)", "-2", "2")]
+        [InlineData("1/ln(x)", "1/2", "3/2")]
+        [InlineData("1/ln(x)", "1/2", "2")]
+        [InlineData("x/ln(x)", "1/2", "2")]
+        [InlineData("cos(x)/x", "-1", "1")]
+        [InlineData("cos(x)/x", "-1", "2")]
+        [InlineData("cosh(x)/x", "-1", "2")]
+        [InlineData("cos(x^2)/x", "-pi", "pi")]
+        public void ADivergentIntegralHasNoValue(string integrand, string from, string to)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.True(integral.Evaled.IsNaN, $"{integrand} over [{from}, {to}] was {integral}");
+        }
+
+        [Theory]
+        [InlineData("exp(x)/x", "0", "2", "+oo")]
+        [InlineData("exp(x)/x", "-2", "0", "-oo")]
+        [InlineData("cos(x)/x", "0", "1", "+oo")]
+        public void AnIntegralDivergingToOneSideIsThatInfinity(string integrand, string from, string to, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify().Evaled);
+
+        [Theory]
+        [InlineData("sin(x)/x", "-1", "1", "1.89216614073437", "0")]
+        [InlineData("sinh(x)/x", "-1", "2", "3.55881830873070", "0")]
+        [InlineData("(exp(x) - 1)/x", "-1", "2", "4.48047110983747", "0")]
+        [InlineData("Ei(x)", "-1", "1", "-0.674668505327186", "0")]
+        [InlineData("Ci(x)", "-1", "1", "-1.00813412381386", "3.14159265358979")]
+        [InlineData("Chi(x)", "-1", "1", "-0.674668505327186", "3.14159265358979")]
+        [InlineData("li(x)", "0", "2", "-0.877257534804065", "0")]
+        [InlineData("x * li(sqrt(x))", "-2", "2", "-3.33120060698478", "-5.91009570163854")]
+        [InlineData("x * li(sqrt(x))", "0", "2", "-2.22050315016790", "0")]
+        [InlineData("Ci(sqrt(x))", "-1", "1", "0.161377014376582", "1.57079632679490")]
+        [InlineData("x * Ci(sqrt(x))", "-1", "1", "-0.166759267132961", "-0.785398163397448")]
+        [InlineData("abs(x - 1/2) * Chi(-x)", "-1", "1", "-0.195621447040727", "0.785398163397448")]
+        [InlineData("ln(ln(x))", "0", "2", "-1.77818962128082", "3.14159265358979")]
+        public void AConvergentIntegralIsItsValue(string integrand, string from, string to, string re, string im)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral.EvalNumerical() - Number.Complex.Create(re.ToEntity().EvalNumerical().RealPart,
+                im.ToEntity().EvalNumerical().RealPart)).Abs();
+            Assert.True(difference < 1e-12, $"{integrand} over [{from}, {to}] was {integral}");
+        }
+
+        /// <summary>
+        /// The limits the integrals above are taken through, at the singular point from a side where the argument is
+        /// off the positive reals.
+        /// </summary>
+        [Theory]
+        [InlineData("Ei(2 ln(-x))", "0", ApproachFrom.Right, "i pi")]
+        [InlineData("Ei(5 ln(sqrt(x)))", "0", ApproachFrom.Left, "i pi")]
+        [InlineData("Ei(-1/x + i)", "0", ApproachFrom.Right, "i pi")]
+        [InlineData("Ei(-1/x - i)", "0", ApproachFrom.Right, "-i pi")]
+        [InlineData("li(x)", "0", ApproachFrom.Left, "i pi")]
+        [InlineData("li(x)", "0", ApproachFrom.Right, "0")]
+        [InlineData("x li(-x) + Ei(2 ln(-x))", "0", ApproachFrom.Right, "i pi")]
+        [InlineData("Ci(x)", "0", ApproachFrom.Left, "-oo")]
+        [InlineData("Chi(x)", "0", ApproachFrom.Left, "-oo")]
+        [InlineData("Ci(x) - ln(x)", "0", ApproachFrom.Left, "eulergamma")]
+        [InlineData("Chi(x) - ln(x)", "0", ApproachFrom.Left, "eulergamma")]
+        public void ALimitThroughTheSingularity(string expr, string dest, ApproachFrom side, string expected)
+        {
+            var limit = expr.ToEntity().Limit("x", dest.ToEntity(), side);
+            Assert.DoesNotContain(limit.Nodes, node => node is Limitf);
+            Assert.True(limit.Evaled == expected.ToEntity().Evaled
+                || (limit - expected.ToEntity()).EvalNumerical().Abs() < 1e-12, $"{expr} at {dest} from the {side} was {limit}");
+        }
+
+        /// <summary>
+        /// A step function's integral over a unit interval, found for every step at once, was 0 times an infinity at
+        /// one step.
+        /// </summary>
+        [Theory]
+        [InlineData("floor(x)/x", "0", "1", "0")]
+        [InlineData("floor(x)/x", "0", "3", "1.50407739677627")]
+        [InlineData("floor(x) * Si(1/x)", "-pi", "pi", "5.79731491914639")]
+        public void AStepTimesAPoleAtItsZeroIsItsValue(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            Assert.True((integral - expected.ToEntity()).EvalNumerical().Abs() < 1e-12,
+                $"{integrand} over [{from}, {to}] was {integral}");
+        }
+    }
+}

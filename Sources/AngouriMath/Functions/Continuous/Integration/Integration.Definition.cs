@@ -342,6 +342,34 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds <c>Ei</c>, <c>Ci</c>, <c>Chi</c> or <c>li</c> of an argument that
+        /// is an infinity at the finite <paramref name="bound"/>, or <c>li</c> of one that is 0 there.
+        /// </summary>
+        /// <remarks>
+        /// There the function's value is its limit along the real line, and an argument off it tends to another: the
+        /// antiderivative of <c>li(-x)</c> holds <c>Ei(2 ln(-x))</c>, which is <c>Ei(-oo) = 0</c> at 0 and tends to
+        /// <c>i pi</c> from the right, where <c>2 ln(-x)</c> is <c>-oo + 2 pi i</c>, and the integral over <c>[0, 1]</c> was
+        /// <c>i pi</c> off. So the limit from inside the range is taken.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        private static bool AtABranchPointOfAnIntegralFunction(Entity antiderivative, Variable x, Entity bound)
+        {
+            if (bound.Evaled is not Number.Real { IsFinite: true })
+                return false;
+            return antiderivative.Nodes.Any(node => node switch
+            {
+                Eif(var argument) => IsAnInfinityThere(argument),
+                Cif(var argument) => IsAnInfinityThere(argument),
+                Chif(var argument) => IsAnInfinityThere(argument),
+                Lif(var argument) => IsAnInfinityThere(argument)
+                    || argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsZero: true },
+                _ => false
+            });
+            bool IsAnInfinityThere(Entity argument)
+                => argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsFinite: false, IsNaN: false };
+        }
+
+        /// <summary>
         /// The antiderivative's value at one bound of a definite integral: its value there, and
         /// where that is undefined, its limit as the bound is approached from inside the range,
         /// which is what an improper integral is.
@@ -370,7 +398,7 @@ namespace AngouriMath
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
-            if (!value.InnerSimplified.IsNaN)
+            if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
                 return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
             // The bounds' values, so that a bound written as pi or 2 pi is placed as well as 3.
             ApproachFrom? side = (bound.Evaled, otherBound.Evaled) switch

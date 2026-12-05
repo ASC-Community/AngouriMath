@@ -600,6 +600,44 @@ checked against mpmath's quadrature to forty digits
 | `"ln(x) * Shi(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * Shi(x), x, 0)` | `0` |
 | `"x * (Shi(1/x) - 1/x) * x^2".Limit("x", "+oo")` | unevaluated | `1/18` |
 
+### A definite integral across a singularity of Ei, Ci, Chi or li diverges, and li below 0 has its limits
+
+**Not silent: wrong values become `NaN`, the right value, or no answer.** `Ei(u)`, `Ci(u)` and `Chi(u)` are `ln|u|`
+plus a continuous part near `u = 0`, and `li(u)` near `u = 1`, and `Ci`, `Chi` and `li` also step by `i pi` there or at
+`u = 0`. A definite integral was taken through them as though they were continuous, so a divergent integral across the
+singularity had a value, `cos(x)/x` over `[-1, 1]` a complex one, and a convergent one across a step of `Chi` was off
+by it. They are now points where the antiderivative is taken piece by piece, as a pole is, and a divergent integral
+there has no value, as `1/x` over `[-1, 1]` has none. `Ei(u)` tends to `i pi sgn(Im u)`, not 0, as `u` tends to `-oo`
+off the real line, and `li(u)` to `i pi sgn(arg u)` as `u` tends to 0 off the positive reals. `Ci` and `Chi` at 0 from
+below are `-oo`, as `ln(x)` is, and a sum holding `Ei`, `Ci`, `Chi` or `li` at its singularity is read through
+`eulergamma + ln(u)` from below and off the real line as it was from above, with `eulergamma` times its coefficient
+taken out before the limit, which a sum holding the constant beside two logarithms did not reach. A step function's
+integral over a unit interval found for every step at once can be 0 times an infinity at one step, and where the sum is
+`NaN` over finitely many steps each is integrated on its own. Measured on master `409d68805` and on this branch; values
+checked against mpmath ([#2716](https://github.com/asc-community/AngouriMath/issues/2716)).
+
+| `.Integrate("x", a, b).Simplify()` or `.Limit` | Was (`409d68805`) | Now |
+|---|---|---|
+| `e^x/x` over `[-1, 2]` | `Ei(2) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 3/2]` | `li(3/2) - li(1/2)` | `NaN` |
+| `cos(x)/x` over `[-1, 1]` | `Ci(1) - Ci(-1)`, which is `-pi i` | `NaN` |
+| `cosh(x)/x` over `[-1, 2]` | `Chi(2) - Chi(-1)` | `NaN` |
+| `cos(x^2)/x` over `[-pi, pi]` | `0` | `NaN` |
+| `abs(x - 1/2) Chi(-x)` over `[-1, 1]` | `-0.1956 + 0.3927i` | `-0.1956214470 + 0.7853981634i` |
+| `(e^x - 1)/x` over `[-1, 2]` | `integral((e ^ x - 1) / x, x, -1, 2)` | `Ei(2) - Ei(-1) - ln(2)` |
+| `ln(x) li(x)` over `[0, 1]` | `integral(li(x) * ln(x), x, 0, 1)` | `-1/2 + ln(2)` |
+| `ln(ln(x))` over `[0, 2]` | `integral(ln(ln(x)), x, 0, 2)` | `2 ln(ln(2)) - li(2) + i pi` |
+| `x li(sqrt(x))` over `[-2, 2]` | `-3.3312 - 4.3393i` | `-3.3312006070 - 5.9100957016i` |
+| `floor(x)/x` over `[0, 1]` | `NaN` | `0` |
+| `floor(x)/x` over `[-2, 1]` | `NaN` | `+oo` |
+| `floor(x) Si(1/x)` over `[-pi, pi]` | `NaN` | `5.7973149191...` |
+| `ceil(x)/x` over `[-1, 0]` | `NaN` | `0` |
+| `"Ei(2 ln(-x))".Limit("x", 0, ApproachFrom.Right)` | `0` | `i pi` |
+| `"li(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(li(x), x, 0)` | `i pi` |
+| `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | `-oo` |
+| `"Ci(x) - ln(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x) - ln(x), x, 0)` | `eulergamma` |
+| `sin(x)/x` over `[-1, 1]` | `Si(1) - Si(-1)` | unchanged |
+
 ### A real root beside a pole is found by the numeric search
 
 **More roots in the same finite set.** Where no analytical route answers, `Solve` gives the roots Newton's method
