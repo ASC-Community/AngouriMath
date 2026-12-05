@@ -15952,13 +15952,17 @@ namespace AngouriMath.Functions.Algebra
             Gather(expr, 1);
             foreach (var (@base, exponent) in factors)
             {
+                // A constant base under an exponent in x is no constant: `e^x/(x^2 sqrt(1 + x))` was
+                // answered as `e^x` times the antiderivative of the rest, and below by parts that made
+                // the antiderivative of `e^(-x) arsinh(sqrt(x))` a constant.
+                // https://github.com/asc-community/AngouriMath/issues/2717
+                if (exponent.ContainsNode(x))
+                    return null;
                 if (!@base.ContainsNode(x))
                 {
                     constant *= MathS.Pow(@base, exponent);
                     continue;
                 }
-                if (exponent.ContainsNode(x))
-                    return null;
                 if (TreeAnalyzer.TryGetPolyLinear(@base, x, out var slope, out _) && !TreeAnalyzer.IsZero(slope))
                 {
                     var index = linears.FindIndex(pair => pair.Base == @base);
