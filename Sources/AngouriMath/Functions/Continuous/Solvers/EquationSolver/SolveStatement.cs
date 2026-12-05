@@ -264,8 +264,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // members, as the principal root alone was before the family was written: a member
             // that fails is evidence against the family, and one that passes proves nothing
             // about the rest, so the family is kept. https://github.com/asc-community/AngouriMath/issues/2319
+            // So is a family the modulus is inverted into, |u| = c being u = c e^(i r) for every real r,
+            // where the equation has x only inside that one modulus: there it is a function of |u|,
+            // which is c at every member, so every member is a root or none is. Raising
+            // sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was answered, whose members all have
+            // sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
             if (root.Vars.Any())
-                return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
+                return SolutionParameters.AtAMember(root, angles: HasXOnlyInsideOneModulus(equation, x)) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
                     ? verdict
                     : RootVerdict.Kept;
             var substituted = equation.Substitute(x, root);
@@ -394,6 +399,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // An integer parsed is held digit for digit, with no exponent; a number worked out is rounded to
             // the working digits, which below one leaves it a part below its point and above them an exponent.
             return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
+        }
+
+        /// <summary>
+        /// Whether every <paramref name="x"/> in <paramref name="equation"/> is inside a modulus, and
+        /// every modulus with <paramref name="x"/> in it, outermost, is the same one.
+        /// </summary>
+        private static bool HasXOnlyInsideOneModulus(Entity equation, Variable x)
+        {
+            Entity? modulus = null;
+            bool Walk(Entity node)
+            {
+                if (node is Absf && node.ContainsNode(x))
+                {
+                    modulus ??= node;
+                    return modulus == node;
+                }
+                if (node == x)
+                    return false;
+                var children = node.DirectChildren;
+                for (var i = 0; i < children.Count; i++)
+                    if (!Walk(children[i]))
+                        return false;
+                return true;
+            }
+            return Walk(equation) && modulus is not null;
         }
 
         /// <summary>What <see cref="WithoutSpuriousRoots"/> does with a root.</summary>

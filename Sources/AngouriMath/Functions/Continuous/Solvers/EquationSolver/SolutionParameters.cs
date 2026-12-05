@@ -247,15 +247,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// <paramref name="root"/> at one member of its family: each symbol in it a whole
         /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
-        /// <see langword="null"/> where a symbol is anything else.
+        /// <see langword="null"/> where a symbol is anything else. With
+        /// <paramref name="angles"/>, a real parameter, the angle a modulus is inverted with, is
+        /// put at 0 as well.
         /// </summary>
-        internal static Entity? AtAMember(Entity root)
+        internal static Entity? AtAMember(Entity root, bool angles = false)
         {
             if (current is not { } scope)
                 return null;
             foreach (var parameter in root.Vars.Distinct().ToList())
             {
-                if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
+                if (scope.SetOf(parameter) is not { } set || !(IsWhole(set) || angles && set == MathS.Sets.R))
                     return null;
                 Entity? value = null;
                 foreach (var candidate in Nearest)

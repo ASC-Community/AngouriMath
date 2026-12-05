@@ -713,6 +713,26 @@ multiple of `pi/3` for large x, so no finite set answers them and they are left 
 | `"e^(-x) = sin(3x)".Solve("x")` | stack overflow after about 2.5 min | `{ x : e ^ (-x) = sin(3 * x) }`, 0.6 s |
 | `"e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2".Solve("x")` | did not finish in 60 s | `{ x : e ^ (-x) + sin(x) ^ 3 = 3 * sin(x) * cos(x) ^ 2 }`, 0.8 s |
 
+### A root of a modulus raised to a negative number has no roots
+
+**Silent: a circle of non-roots becomes `{ }`.** A root of `abs(u)` is real and not negative, but raising
+`sqrt(abs(x)) = -1` gives `abs(x) = 1`, and its roots `e^(i r)` were answered. Each was checked by substituting it, and a
+family with a real parameter was not, so it was kept. Where `x` is only inside one modulus the equation depends on
+`|u|` alone, which is the same at every member of such a family, so one member is now checked
+([#2712](https://github.com/asc-community/AngouriMath/issues/2712)).
+
+Measured over 90 equations of an even or fractional root of a modulus, on `409d68805` and on this branch: 27 answers
+changed, each to `{ }` or to the old answer without its non-roots. Every root left was checked with mpmath.
+
+| `.Solve("x")` | Was (`409d68805`) | Now |
+|---|---|---|
+| `sqrt(abs(x)) = -1` | `{ e ^ (i * r_1) provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x - 4) - 3) = -5` | `{ 28 * e ^ (i * r_1) + 4 provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x) + 1) = -1` | `{ 0 provided r_1 in RR }` | `{ }` |
+| `abs(x)^(3/2) = -8` | `{ 4 * e ^ (i * r_1) provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x)) = abs(x) - 2` | `{ e ^ (i * r_1) provided r_1 in RR, 4 * e ^ (i * r_1) provided r_1 in RR }` | `{ 4 * e ^ (i * r_1) provided r_1 in RR }` |
+| `sqrt(abs(x)) = -abs(x)` | `{ 0 provided r_1 in RR, e ^ (i * r_1) provided r_1 in RR }` | `{ 0 provided r_1 in RR }` |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a
