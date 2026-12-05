@@ -14,6 +14,45 @@ namespace AngouriMath
     using static Functions.Algebra.LimitFunctional;
     partial record Entity
     {
+        /// <summary>
+        /// Whether <paramref name="expr"/> is real near <paramref name="dist"/> on each side approached, decided
+        /// structurally: a power to an exponent that is not whole, and a logarithm, of a base and an argument real and
+        /// positive there, by <see cref="SignNear"/>, a factorial of a real argument, and otherwise
+        /// <see cref="Functions.TreeAnalyzer.IsRealValued"/> or <see cref="Functions.TreeAnalyzer.WhereRealValued"/>'s
+        /// condition holding near the point. Not <see cref="IsRealOnBothSides"/>, which counts a constant that is not
+        /// real as the same on each side, and so reads <c>i ln(x)</c> as real. Unlisted is not real, which costs
+        /// coverage and never correctness. https://github.com/asc-community/AngouriMath/issues/2708
+        /// </summary>
+        internal static bool IsRealNear(Entity expr, Variable x, Entity dist, ApproachFrom side)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Real { IsNaN: false };
+            if (Functions.TreeAnalyzer.IsRealValued(expr, x)
+                || Functions.TreeAnalyzer.WhereRealValued(expr, x) is { } whereReal
+                   && Sides(dist, side).All(oneSide => HoldsNear(whereReal, x, dist, oneSide) is true))
+                return true;
+            return expr switch
+            {
+                Variable => true,
+                Sumf(var augend, var addend) => Near(augend) && Near(addend),
+                Minusf(var minuend, var subtrahend) => Near(minuend) && Near(subtrahend),
+                Mulf(var multiplier, var multiplicand) => Near(multiplier) && Near(multiplicand),
+                Divf(var dividend, var divisor) => Near(dividend) && Near(divisor),
+                Powf(var @base, Integer) => Near(@base),
+                Powf(var @base, var exponent) => Near(@base) && Near(exponent) && Positive(@base),
+                Logf(var @base, var antilogarithm) => Near(@base) && Near(antilogarithm) && Positive(@base) && Positive(antilogarithm),
+                Factorialf(var argument) => Near(argument),
+                Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf or Erff or Erfcf or Erfif
+                    or Sif or Shif => Near(expr.DirectChildren[0]),
+                Absf => true,
+                _ => false
+            };
+            bool Near(Entity part) => IsRealNear(part, x, dist, side);
+            bool Positive(Entity part)
+                => !part.ContainsNode(x) ? part.Evaled is Real { IsPositive: true }
+                   : Sides(dist, side).All(oneSide => SignNear(part, x, dist, oneSide) is 1);
+        }
+
         partial record Number
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side) => this;
@@ -598,6 +637,47 @@ namespace AngouriMath
         partial record Powf
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => ComputeLimitDivideEtImperaCore(x, dist, side) is var limit
+                   && !Base.ContainsNode(x) && Exponent.ContainsNode(x)
+                   && limit is { Evaled: Complex { IsFinite: false, IsNaN: false } }
+                    ? WhereThePhaseSettles(limit, x, dist, side)
+                    : limit;
+
+            /// <summary>
+            /// An infinity found for a constant to a power that grows, kept only where the argument of the power settles.
+            /// </summary>
+            /// <remarks>
+            /// The modulus of <c>b^g</c> is <c>e^Re(g ln b)</c> and its argument <c>Im(g ln b)</c>, so a limit of the exponent
+            /// in a direction says how the modulus grows and nothing about the argument: <c>ln(x)^2</c> at <c>-oo</c> is
+            /// <c>+oo</c>, rightly, and <c>exp(ln(x)^2)</c> was <c>+oo</c> where its argument <c>2 pi ln|x|</c> keeps turning
+            /// (arg/pi 0.05, 0.66, -0.74 at x = -1e10, -1e11, -1e12, by mpmath). For a positive base the argument is that of
+            /// <c>b^v</c>, where <c>v</c> is what is left of the exponent once the addends real near the point are taken out,
+            /// and it settles where <c>v</c> has a finite limit: <c>exp(x + pi i)</c> at <c>+oo</c> is <c>-oo</c> and
+            /// <c>exp(x + i/x)</c> is <c>+oo</c>, while <c>exp(x + i)</c> settles off the axes and <c>exp((1 + i) x)</c> turns,
+            /// and both are left unevaluated.
+            /// https://github.com/asc-community/AngouriMath/issues/2708
+            /// </remarks>
+            private Entity? WhereThePhaseSettles(Entity infinity, Variable x, Entity dist, ApproachFrom side)
+            {
+                if (Base.Evaled is not Real { IsPositive: true, IsFinite: true })
+                    return null;
+                Entity? turning = null;
+                foreach (var addend in Sumf.LinearChildren(Exponent))
+                    if (!IsRealNear(addend, x, dist, side))
+                        turning = turning is null ? addend : turning + addend;
+                if (turning is null)
+                    return infinity;
+                if (turning.ComputeLimitDivideEtImpera(x, dist, side) is not { IsFinite: true } settled
+                    || New(Base, settled).Evaled is not Complex { IsFinite: true, IsNaN: false, IsZero: false } direction)
+                    return null;
+                if (direction.ImaginaryPart.IsZero)
+                    return direction.RealPart.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity;
+                if (direction.RealPart.IsZero)
+                    return Complex.Create(Integer.Zero, direction.ImaginaryPart.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
+                return null;
+            }
+
+            private Entity? ComputeLimitDivideEtImperaCore(Variable x, Entity dist, ApproachFrom side)
             {
                 // A base tending to a positive number or to +oo, to a constant real exponent that is
                 // not 0, is continuous there: the power tends to the base's limit to that exponent,
@@ -946,6 +1026,18 @@ namespace AngouriMath
             // to an infinity there whose sign depends on the side, so putting the argument's limit in
             // would only write the pole down. x! at -1 came back (-1)! once that limit arrived as -1.
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => ComputeLimitDivideEtImperaCore(x, dist, side) is var limit
+                   && limit is { Evaled: Complex { IsFinite: false, IsNaN: false } }
+                   && !IsRealNear(Argument, x, dist, side)
+                    ? null
+                    : limit;
+
+            // An infinity is kept only for an argument real near the point. Along a path off the real line the argument of
+            // z! keeps turning, by Stirling's formula as about Im(z) ln|z|: gamma(x + i) at +oo was +oo where its argument
+            // is ln(x) (arg/pi 0.72, -0.54, 0.20, 0.40 at x = 10, 100, 1e3, 1e6, by mpmath), and gamma(ln(x)) at -oo, whose
+            // argument tends to +oo with the imaginary part pi, was +oo too.
+            // https://github.com/asc-community/AngouriMath/issues/2708
+            private Entity? ComputeLimitDivideEtImperaCore(Variable x, Entity dist, ApproachFrom side)
             {
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return lim;

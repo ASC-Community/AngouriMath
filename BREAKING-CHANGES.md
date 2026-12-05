@@ -776,6 +776,38 @@ and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d48113
 | `x^(1/2 + x) / x` at 0 | `NaN` | unevaluated |
 | `x^(x - 1)` at 0 from the right; `x^x`, `x^(x - 1) * x` at 0 from the left | `+oo`; `1`, `1` | unchanged |
 
+### A constant to a power, or a gamma function, whose argument keeps turning has no limit
+
+**Silent: a wrong `+oo` becomes an unevaluated limit.** The limit of an exponent says how the modulus of `e^g`
+grows and nothing about its argument, which is the imaginary part of `g`: `ln(x)^2` at `-oo` is `+oo`, rightly, and
+`exp(ln(x)^2)` there was `+oo` where its argument `2 pi ln|x|` keeps turning (arg/pi 0.05, 0.66, -0.74 at
+`x = -1e10, -1e11, -1e12`, by mpmath). A constant to a power whose exponent grows now keeps an infinity only where the
+argument settles on an axis: the exponent is real near the point, or what is left of it once the addends real there
+are taken out has a finite limit, as `pi i` for `exp(x + pi i)`, which is `-oo`. The gamma function along a path off
+the real line turns as `Im(z) ln|z|`, and keeps an infinity only for an argument real near the point;
+`gamma(x + i/x)` at `+oo`, whose argument does settle, is now left unevaluated with the rest. So are two limits that
+need only the modulus: a two-sided limit with one such side, `NaN` before where the other side is `+oo` or `0` and
+unevaluated now, as `x^(1/x)` at 0 already was, and `x tanh(ln((1 + 1/x)^x))` at -1, whose tangent tends to 1 for
+any argument. Of the 6314 limits of the sweep that found this, 18 answers changed: 14 wrong `+oo` are unevaluated,
+and so are the four above, the `NaN`s and the `-1`. Measured on master `409d68805`
+and on this branch ([#2708](https://github.com/asc-community/AngouriMath/issues/2708)).
+
+| `.Limit(x, ...)` | Was (`409d68805`) | Now |
+|---|---|---|
+| `exp((1 + i) x)`, `exp(x + i)`, `exp(x + i ln(x))`, `2^(x + i)`, `gamma(x + i)` at `+oo` | `+oo` | unevaluated |
+| `exp(x + 2 i)` at `+oo` | `-oo` | unevaluated |
+| `exp(ln(x)^2)`, `exp(-x ln(x))`, `gamma(ln(x))` at `-oo` | `+oo` | unevaluated |
+| `exp(ln(x) / x)`, `exp(ln(x)^2)`, `gamma(-ln(x))` at 0 from the left | `+oo` | unevaluated |
+| `gamma(ln(ln(x)))`, `exp(1/x + i)` at 0 from the right | `+oo` | unevaluated |
+| `exp((x - 1) ln(x))` at 0 from the left | `+oo` | `-oo` |
+| `exp(-ln(x) / 2)` at 0 from the left | `+oo` | `-ooi` |
+| `2^(x + pi i / ln(2))` at `+oo` | `+oo` | `-oo` |
+| `exp((1 + i) x) / x` at `+oo` | `+oo + +ooi` | unevaluated |
+| `gamma(x + i/x)` at `+oo` | `+oo` | unevaluated |
+| `exp(ln(x) / x)`, `exp(ln(2 x) / (2 x))`, `exp(ln(sqrt(x)) ln(x))` at 0 | `NaN` | unevaluated |
+| `x tanh(ln((1 + 1/x)^x))` at -1 | `-1` | unevaluated |
+| `exp(x + pi i)`, `exp(x + i/x)`, `gamma(x)` at `+oo`; `exp(-ln(x))`, `x^(x - 1)` at 0 from the left | `-oo`, `+oo`, `+oo`; `-oo`, `-oo` | unchanged |
+
 ### A limit on a side that is not real is the infinity its direction settles in
 
 **Not silent: an unevaluated limit becomes a directed infinity, and a wrong `+oo` becomes an unevaluated limit.** Where
