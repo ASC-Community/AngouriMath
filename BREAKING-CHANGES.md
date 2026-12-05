@@ -815,6 +815,39 @@ whose quotient of derivatives tends to 0 where the quotient tends to 1, is left 
 | `x^(x - 1) * ln(x)` at 0 | unevaluated | `NaN` |
 | `x^(x - 1) / x` at 0; `x^(x - 1/3)` at 0 from the left; `x^x`, `sin(x)^x` there | `NaN`; unevaluated; `1`, `1` | unchanged |
 
+### (1 + u)^(1/u) is not e where its error is multiplied by something that grows
+
+**Silent: wrong limits become right ones, and unevaluated ones values.** `(1 + u)^(1/u)` tends to `e` with an error of
+order `u`, and two readings put `e` in its place where that error mattered. The second remarkable limit rewrote every
+such power inside the expression, not only the expression itself, so `(e - (1 + 1/x)^x) x` at `+oo` was `(e - e) x`, 0,
+where it is `e/2`. It now rewrites only the whole expression, whose limit that rewrite keeps. And Gruntz's algorithm read
+a constant term its series had not been carried far enough to see as 0: `x^2 ln(1 + 1/x) - x` was known only to `w^0`
+once its `w^(-1)` terms cancelled, so its exponential was 1, and `(1 + 1/x)^(x^2) / e^x` at `+oo` was 1 where it is
+`e^(-1/2)`. A series now keeps only the terms it knows, and a part whose result falls short is expanded further, which
+also answers limits the series used to give up on, as `(Shi(x) - x) / x^3` at 0 from the right, `1/18`. The floor of a
+power tending to `e`, which the rewrite inside the expression used to answer, is now read as real by its structure:
+`floor((1 + 1/x)^x)` at `+oo` is `2`, as before. Values by mpmath at 80 digits. Measured on master `409d68805` and on this branch
+([#2706](https://github.com/asc-community/AngouriMath/issues/2706)).
+
+| `.Limit(x, ...)` | Was (`409d68805`) | Now |
+|---|---|---|
+| `(1 + 1/x)^(x^2) / exp(x)`, `(1 - 1/x)^(x^2) exp(x)`, `exp(x^2 ln(1 + 1/x) - x)` at `+oo` or `-oo` | `1` | `e^(-1/2)` |
+| `(1 + 2/x)^(x^2) / exp(2x)` at `+oo` or `-oo` | `1` | `e^(-2)` |
+| `(x/(x + 1))^(x^2) exp(x)`, `(1 + 1/x + 1/x^2)^(x^2) / exp(x)` at `+oo` or `-oo` | `e` | `e^(1/2)` |
+| `(e - (1 + 1/x)^x) x` at `+oo` | `0` | `e/2` |
+| `x ((1 + 1/x)^x - e)` at `+oo` | `0` | `-e/2` |
+| `x ln((1 + 1/x)^x / e)` at `+oo` | `0` | `-1/2` |
+| `((1 + x)^(1/x) - e) / x` at 0, from either side or both | `0` | `-e/2` |
+| `(1 + x)^(1/x^2) / exp(1/x)`, `((1 + x)^(1/x) / e)^(1/x)` at 0 | `1` | `e^(-1/2)` |
+| `(1 + x + x^2)^(1/x^2) / exp(1/x)` at 0 | `e` | `e^(1/2)` |
+| `(1 + x)^(1/x^3) / exp(1/x^2 - 1/(2x))` at 0 from the right; from the left | `+oo`; `0` | `e^(1/3)` |
+| `(1 + x)^(1/x^2) (1 - x)^(1/x^2)` at 0 | `1` | `e^(-1)` |
+| `((1 + x)^(1/x) (1 - x)^(1/x) - 1) / x^2` at 0 | `0` | `NaN` (`-oo` from the right, `+oo` from the left) |
+| `cos(x)^(1/x^4) exp(1/(2 x^2))` at 0 | unevaluated | `e^(-1/12)` |
+| `1 / log(x^2, cos(x))` at 0 | unevaluated | `+oo` |
+| `(Shi(x) - x) / x^3` at 0 from the right | unevaluated | `1/18` |
+| `(sin(x) - (x - x^3/6 + x^5/120)) / x^5` at 0 from the right | unevaluated | `0` |
+
 ### A two-sided limit is NaN only where its sides say so
 
 **Not silent: a wrong answer becomes an unevaluated limit.** A two-sided limit came back `NaN`, the claim that it does
