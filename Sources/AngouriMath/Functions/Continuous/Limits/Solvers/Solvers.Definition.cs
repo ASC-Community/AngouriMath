@@ -805,6 +805,14 @@ namespace AngouriMath.Functions.Algebra
                     : VanishesNear(divisor, x, dest, side)))
                 return MathS.NaN;
 
+            // Every reading below of an arcsine on the negative half of its cut takes the other side of it from its value
+            // there. Not the function alone, which its own reading answers from the value, and which rewritten would be
+            // read at an infinity as arcsin(+oo) - pi rather than as the angle.
+            // https://github.com/asc-community/AngouriMath/issues/2709
+            if (expr is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf)
+                && expr.Nodes.Any(static node => node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf))
+                expr = expr.Replace(node => OnThePositiveHalfOfTheCut(node, x, dest, side));
+
             expr = expr.Replace(ExpandLogarithm);
             expr = expr.Replace(node => LogarithmOfAPower(node, x, dest, side));
             expr = expr.Replace(node => PowerOfAPower(node, x, dest, side));

@@ -42,6 +42,33 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A limit at an inverse trigonometric cut takes the side it arrives from
+
+**Silent: wrong limits become right ones, and one whose side keeps changing becomes unevaluated.** `arcsin` and `arccos` take their value past
+1 and -1 from below (`arcsin(2) = pi/2 - 1.317i`, `arccos(-2) = pi + 1.317i`), `arcsec` and `arccsc` past 0 and 1 from
+above, and `arccot` on the imaginary axis between `-i` and `i` from the left above 0 and from the right below it. A
+limit whose argument arrived there from the other side was answered with that value. It is now answered from the side
+the argument comes from, or left unevaluated where that side cannot be read, as `ln(-1 + i/x)` already is. Along the
+negative half of the cut, limits read through derivatives took the other side from the function's own value: `arccos(-x)`
+is `pi + i arcosh(x)`, and `arccos(-x) / ln(x)` at `+oo` was `-i`. Values checked against mpmath. Measured on master
+`409d68805` and on this branch ([#2709](https://github.com/asc-community/AngouriMath/issues/2709)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `arcsin(2 + i/x)` at `+oo` | `arcsin(2)`, `pi/2 - 1.317i` | `pi - arcsin(2)`, `pi/2 + 1.317i` |
+| `arccos(2 + i/x)` at `+oo` | `arccos(2)`, `1.317i` | `-arccos(2)` |
+| `arccos(-2 + i x)` at `0` from the right | `arccos(-2)`, `pi + 1.317i` | `2 pi - arccos(-2)`, `pi - 1.317i` |
+| `arcsin(x + i)` at `+oo` | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arcsec(1/2 - i/x)` at `+oo` | `arcsec(1/2)`, `1.317i` | `-arcsec(1/2)` |
+| `arccotan(i/2 + 1/x)` at `+oo` | `arccotan(i/2)`, `-pi/2 - 0.549i` | `arccotan(i/2) + pi`, `pi/2 - 0.549i` |
+| `arccos(-x) / ln(x)` at `+oo` | `-i` | `i` |
+| `arcsin(-x) / ln(x)` at `+oo` | `i` | `-i` |
+| `(1/x) / arccos(1/x)` at `0` from the left | `-ooi` | `+ooi` |
+| `arcsec(-x) / ln(x)` at `0` from the right | `i` | `-i` |
+| `(arcsin(-1 - x) + pi/2) / sqrt(x)` at `0` from the right | `i sqrt(2)` | `-i sqrt(2)` |
+| `(arcsin(-2 + x) - arcsin(-2)) / x` at `0` | `1 / sqrt(-3)`, `-i/sqrt(3)` | `-1 / sqrt(-3)`, `i/sqrt(3)` |
+| `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only

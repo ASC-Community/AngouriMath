@@ -89,7 +89,13 @@ namespace AngouriMath.Functions.Algebra
                     return limit.RealPart; // TODO: sometimes we get { oo + value * i } so we assume it is just infinity
                 if (limit == Integer.Zero) return limit;
 
-                return res;
+                // An arcsine or arccosine of an infinity is the angle it tends to, which is what it evaluates to, written
+                // as that angle: arcsin(+oo) - pi is -pi/2 - ooi.
+                return res.Nodes.Any(static node => node is Arcsinf or Arccosf)
+                    ? res.Replace(static node => node is Arcsinf or Arccosf
+                                                 && LimitFunctional.InverseTrigonometryAtInfinity(node, node.DirectChildren[0]) is { } angle
+                                                 ? angle : node)
+                    : res;
             }
             return null;
         }
