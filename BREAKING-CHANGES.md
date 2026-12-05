@@ -498,6 +498,25 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A family of roots through n = 0 is kept, and its undefined member left out
+
+**Silent: missing real roots come back.** Solving `f(g(x)) = c` for a periodic `f` gives a family `c n` with
+no offset, whose member at `n = 0` is `1/0` through a reciprocal and has `arg(0)` in its condition through a
+root. A family is checked at one member, and that member dropped it whole: `tan(1/x) = 0` was `{ }`. Through a
+reciprocal the family now runs over `n in ZZ \ { 0 }`, so `cos(pi/x) = 1` no longer lists `pi/0`. Measured on
+master (409d68805) and on this branch
+([#2710](https://github.com/asc-community/AngouriMath/issues/2710)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(1/x) = 0` | `{ }` | `union({ 1 / (pi * n) }, n in ZZ \ { 0 })` |
+| `sin(1/x) = 0` | `union({ 1 / (pi + 2 * pi * n) }, n in ZZ)` | `union({ 1 / (2 * pi * n) }, n in ZZ \ { 0 }) \/ union({ 1 / (pi + 2 * pi * n) }, n in ZZ)` |
+| `cos(pi/x) = 1` | `union({ pi / (2 * pi * n) }, n in ZZ)` | `union({ pi / (2 * pi * n) }, n in ZZ \ { 0 })` |
+| `cos(sqrt(x)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 2 provided 2 * pi * n = 0 or -1/2 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/2 * pi }, n in ZZ)` |
+| `e^(sqrt(x)) = 1` | `{ }` | `union({ (2 * pi * i * n) ^ 2 provided 2 * pi * i * n = 0 or -1/2 * pi < arg(2 * pi * i * n) and arg(2 * pi * i * n) <= 1/2 * pi }, n in ZZ)` |
+| `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
+| `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
+
 ### An odd root of a negative number is real with downcasting off as well
 
 **Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
