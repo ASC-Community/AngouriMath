@@ -134,8 +134,10 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             Constant c when c == MathS.pi || c == MathS.e => null,
             Constant c => $"the constant {c} has no literal here",
             Variable v => NameRefusal(v),
-            Integer or Rational => null,
-            Real { EDecimal: var d } => d.IsFinite ? null : $"{node} is not a finite real number",
+            Real { EDecimal.IsFinite: false } => $"{node} is not a finite real number",
+            // Its literal would be the double's infinity, which neither language can spell: 10^400 was printed as
+            // Infinity.0. https://github.com/asc-community/AngouriMath/issues/2720
+            Real r => double.IsInfinity(ValueOf(r)) ? $"{node} is beyond the range of a double" : null,
             Number => $"{node} is not a real number, and the shader computes the real-valued reading",
             Entity.Boolean => null,
 
@@ -242,14 +244,19 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             Constant c when c == MathS.pi => Literal(Math.PI),
             Constant c when c == MathS.e => Literal(Math.E),
             Variable v => NameOf(v),
-            Integer i => Literal(EDecimal.FromEInteger(i.EInteger)),
-            Rational r => Literal(r.ERational.ToEDecimal(EContext.Binary64)),
-            Real { EDecimal: var d } => Literal(d),
+            Real r => Literal(ValueOf(r)),
             Entity.Boolean b => (bool)b ? "true" : "false",
             _ => throw new AngouriBugException($"{e} passed the shader's check and has no literal"),
         };
 
         private static string Literal(EDecimal d) => Literal(d.ToDouble());
+
+        private static double ValueOf(Real r) => r switch
+        {
+            Integer i => EDecimal.FromEInteger(i.EInteger).ToDouble(),
+            Rational q => q.ERational.ToEDecimal(EContext.Binary64).ToDouble(),
+            _ => r.EDecimal.ToDouble(),
+        };
 
         // The shortest text that reads back as the same double, always with a point or an
         // exponent, so that neither language takes it for an integer.

@@ -533,6 +533,29 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
 
+### A compiled integer of 2^63 or more is its nearest double, and a BigInteger converts to the nearest double
+
+**Not silent: an exception becomes a value. Silent: wrong values become right ones.** `Compile<TIn, TOut>` read every
+integer constant as a `long`, so one of 2^63 or more threw `OverflowException` whatever type was compiled to. It is now
+a `BigInteger`, exact over `BigInteger`, and over `double` and `Complex` the nearest double, `±Infinity` beyond their
+range, which is what evaluating it and casting to `double` give. A `BigInteger` argument or value converted to `double`,
+`float` or `Complex` was truncated by the runtime's conversion; it is rounded to the nearest now. Over a matrix of `int`
+a constant past `int` was wrapped, and over one of `long` a constant past `long` threw; the matrix is widened to the
+constant's type now, as it already was beside a `double`. The shaders printed a constant beyond `double` as
+`Infinity.0`; they decline it. Measured on master `2a7247653` and on this branch ([#2720](https://github.com/asc-community/AngouriMath/issues/2720)).
+
+| | Was | Now |
+|---|---|---|
+| `"100000000000000000000 * x".Compile<double, double>("x")(2)`, and over `Complex` | throws `OverflowException` | `2E+20` |
+| `"x + 12345678901234567890"` over `double` at 0 | throws `OverflowException` | `1.2345678901234567E+19` |
+| `10^400` written out, `* x` over `double` at 2 | throws `OverflowException` | `+Infinity` |
+| `"x".Compile<BigInteger, double>("x")` at `2^63 - 1` | `9.223372036854775E+18` | `9.223372036854776E+18` |
+| the same at `10^40` | `9.999999999999999E+39` | `1E+40` |
+| `"trace(A * 4294967296)".Compile<int[,], double>("A")` at `[[1, 2], [3, 4]]` | `0` | `21474836480` |
+| `"trace(A * 2147483648)"`, the same | `-2147483648` | `10737418240` |
+| `"trace(A * 100000000000000000000)"` over `long[,]` | throws `OverflowException` | `5E+20` |
+| `MathS.Shaders.Glsl` of `x + ` `10^400` written out | `r = (x + Infinity.0);` | declined: beyond the range of a double |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and

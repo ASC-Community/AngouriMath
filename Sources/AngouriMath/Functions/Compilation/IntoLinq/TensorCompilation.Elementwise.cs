@@ -53,7 +53,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         }
 
         // Each element type onto itself, and the widenings a number takes: onto double from the narrower real types,
-        // and onto Complex from every real one.
+        // onto Complex from every real one, and among the whole numbers onto the wider. A matrix over int beside an
+        // integer past int had it wrapped, 2^32 to 0, and one over long beside an integer past long threw.
+        // https://github.com/asc-community/AngouriMath/issues/2720
         [ConstantField]
         private static readonly Dictionary<(Type From, Type To), MapKit> mapKits = new[]
         {
@@ -72,6 +74,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             MapKit.For<int, Int32Operations, Complex, ComplexOperations>(),
             MapKit.For<long, Int64Operations, Complex, ComplexOperations>(),
             MapKit.For<BigInteger, BigIntegerOperations, Complex, ComplexOperations>(),
+            MapKit.For<int, Int32Operations, long, Int64Operations>(),
+            MapKit.For<int, Int32Operations, BigInteger, BigIntegerOperations>(),
+            MapKit.For<long, Int64Operations, BigInteger, BigIntegerOperations>(),
         }.ToDictionary(pair => pair.Key, pair => pair.Value);
 
         /// <summary>The closed methods for a vector, a one-dimensional array, of one element type.</summary>

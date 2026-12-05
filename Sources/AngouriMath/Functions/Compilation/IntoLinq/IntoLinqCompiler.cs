@@ -160,7 +160,10 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         private static bool Holds(Type type, Number number)
             => number switch
             {
-                Number.Integer => true,
+                // An integer beyond the range of int or long is not held by it: converting it there wrapped it, as
+                // 2^32 over int was 0. https://github.com/asc-community/AngouriMath/issues/2720
+                Number.Integer { EInteger: var integer } => type == typeof(int) ? integer.CanFitInInt32()
+                    : type == typeof(long) ? integer.CanFitInInt64() : true,
                 Number.Real => type == typeof(double) || type == typeof(float) || type == typeof(System.Numerics.Complex),
                 _ => type == typeof(System.Numerics.Complex),
             };
@@ -248,6 +251,11 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
                 var other => protocol.ConvertOtherNode(other.DirectChildren.Select(c => BuildTree(c, cachedSubexpressions, variableAssignments, newLocalVars, protocol, constantType)), expr)
             };
+
+            // An integer beyond long stays a constant, so that where it meets a double it is converted once, as it is
+            // compiled, rather than on every call. https://github.com/asc-community/AngouriMath/issues/2720
+            if (subTree is ConstantExpression { Value: System.Numerics.BigInteger })
+                return subTree;
 
             var newVar = Expression.Variable(subTree.Type);
             variableAssignments.Add(Expression.Assign(newVar, subTree));

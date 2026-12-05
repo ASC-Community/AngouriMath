@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -291,6 +291,12 @@ namespace AngouriMath.Tests.Common
         [InlineData("trace(A ^ (-1))")]
         [InlineData("det(A ^ (-2))")]
         [InlineData("trace(2 / A + A / 4)")]
+        // A constant beyond int was wrapped over int, 2^32 to 0, and one beyond long threw OverflowException.
+        // https://github.com/asc-community/AngouriMath/issues/2720
+        [InlineData("trace(A * 4294967296)")]
+        [InlineData("trace(A) + 2147483648")]
+        [InlineData("trace(A * 100000000000000000000)")]
+        [InlineData("det(A) * 18446744073709551616")]
         public void ANumberOfAMatrixOfWholeNumbersAgreesWithEvaluation(string expression)
         {
             var e = expression.ToEntity();
