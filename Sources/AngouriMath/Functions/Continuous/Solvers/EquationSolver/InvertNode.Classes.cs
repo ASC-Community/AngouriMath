@@ -99,8 +99,11 @@ namespace AngouriMath
                 Dividend.ContainsNode(x)
                 // x / a = value => x = a * value
                 ? Dividend.Invert(value * Divisor, x)
-                // a / x = value => x = a / value
-                : Divisor.Invert(Dividend / value, x);
+                // a / x = value => x = a / value, where value is not 0, which a / x never is for
+                // a number a other than 0: tan(1/x) = 0 is 1/x = pi n, so x = 1/(pi k) for a whole
+                // k other than 0, and the family was dropped whole for its member 1/0.
+                // https://github.com/asc-community/AngouriMath/issues/2710
+                : Divisor.Invert(Dividend / (Dividend.Evaled is Complex { IsZero: false } ? Powf.WhereAPowerCanBe(value, false) : value), x);
         }
 
         partial record Modf
@@ -150,8 +153,14 @@ namespace AngouriMath
                             return null;
                         if (pow.Sign < 0 && value.Evaled is Complex { IsZero: true })
                             return Enumerable.Empty<Entity>();
+                        // And x^(-2) = 2 pi n is the same away from n = 0.
+                        // https://github.com/asc-community/AngouriMath/issues/2710
+                        if (pow.Sign < 0)
+                            value = WhereAPowerCanBe(value, false);
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
+                    if (Exponent.Evaled is Real { IsNegative: true })
+                        value = WhereAPowerCanBe(value, false);
                     var principal = Base.Invert(MathS.Pow(value, 1 / Exponent), x)
                         ?.Select(root => root.Provided(InTheRange(value)));
                     // With an even numerator a negative base has a positive power, (-8)^(2/3) = 4,
@@ -211,7 +220,7 @@ namespace AngouriMath
             /// another root, as the two of a sine are.
             /// https://github.com/asc-community/AngouriMath/issues/2319
             /// </summary>
-            private static Entity WhereAPowerCanBe(Entity value, bool positive)
+            internal static Entity WhereAPowerCanBe(Entity value, bool positive)
             {
                 if (SolutionParameters.Current is not { } scope)
                     return value;
