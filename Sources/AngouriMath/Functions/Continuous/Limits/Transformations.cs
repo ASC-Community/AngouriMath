@@ -980,7 +980,7 @@ namespace AngouriMath.Functions.Algebra
         /// <see cref="TreeAnalyzer.IsRealValued"/>'s, and unlisted is not real, which costs
         /// coverage and never correctness.
         /// </summary>
-        private static bool IsRealOnTheApproach(Entity expr, Variable x, Entity dest)
+        internal static bool IsRealOnTheApproach(Entity expr, Variable x, Entity dest)
         {
             if (dest.Evaled is not Real)
                 return false;

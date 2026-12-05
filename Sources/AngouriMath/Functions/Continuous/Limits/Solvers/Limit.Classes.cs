@@ -1167,7 +1167,10 @@ namespace AngouriMath
             // imaginary part's side, or to declining, never to an answer of its own.
             Entity? ImaginaryStep()
             {
-                if (Functions.TreeAnalyzer.IsRealValued(argument, x) || IsRealJustOff())
+                // Decided by structure as well, where the sample has no value: (1 + 1/x)^x at 10^6 is a rational power
+                // too large to evaluate, and floor of it at +oo, which is 2, was left unevaluated.
+                // https://github.com/asc-community/AngouriMath/issues/2706
+                if (Functions.TreeAnalyzer.IsRealValued(argument, x) || IsRealOnTheApproach(argument, x, dist) || IsRealJustOff())
                     return Integer.Zero;
                 return SignNear(MathS.Im(argument), x, dist, side) is { } arrivesFrom && arrivesFrom != 0
                     ? atAJump(Integer.Zero, arrivesFrom)

@@ -93,7 +93,7 @@ namespace AngouriMath.Functions.Algebra
                 secondRemarkableRereads++;
                 try
                 {
-                    if (expr.Replace(node => ApplySecondRemarkable(node, x, Real.PositiveInfinity)) is var reread
+                    if (ApplySecondRemarkable(expr, x, Real.PositiveInfinity) is var reread
                         && reread != expr
                         && ComputeLimit(reread, x, Real.PositiveInfinity) is { } byRemarkable
                         && byRemarkable.Evaled != MathS.NaN)
@@ -818,7 +818,7 @@ namespace AngouriMath.Functions.Algebra
             expr = expr.Replace(a => TrivialTrigonometricReplacement(a, x));
             expr = ApplyTrivialTransformations(expr, x, dest, side, (_, exprLim) => exprLim);
             expr = ApplyFirstRemarkableOverFactors(expr, x, dest, side);
-            expr = expr.Replace(c => ApplySecondRemarkable(c, x, dest));
+            expr = ApplySecondRemarkable(expr, x, dest);
             // A tangent is a quotient as much as a cosecant is a reciprocal, and leaving it
             // written as one function makes it opaque to everything that reads quotients --
             // including the split that puts a difference of fractions over one denominator,
