@@ -382,7 +382,7 @@ namespace AngouriMath
             /// The rational <c>q</c> with <paramref name="expr"/> exactly <c>q pi</c>, or <see langword="null"/>,
             /// computed on <see cref="PeterO.Numbers.ERational"/> so that no decimal is involved.
             /// </summary>
-            private static PeterO.Numbers.ERational? MultipleOfPi(Entity expr)
+            private protected static PeterO.Numbers.ERational? MultipleOfPi(Entity expr)
                 => expr switch
                 {
                     Variable when expr == MathS.pi => PeterO.Numbers.ERational.One,
@@ -394,6 +394,128 @@ namespace AngouriMath
                     Divf(var a, Rational r) when !r.ERational.IsZero => MultipleOfPi(a) is { } p ? p.Divide(r.ERational) : null,
                     _ => null,
                 };
+
+            /// <summary>
+            /// The real values of an inverse trigonometric function: the multiples <c>q pi</c> with
+            /// <c>q</c> from <paramref name="Low"/> to <paramref name="High"/>, each end among them where
+            /// its flag says so, and <paramref name="Except"/> not. Its complex values have their real
+            /// parts between the two ends.
+            /// </summary>
+            private protected sealed record PrincipalRange(int Low, bool LowIn, int High, bool HighIn, int? Except, int Over)
+            {
+                private PeterO.Numbers.ERational At(int multiple) => PeterO.Numbers.ERational.Create(multiple, Over);
+
+                /// <summary>
+                /// Whether <paramref name="angle"/> is not a value of the function: for a real angle
+                /// against the range itself, decided exactly where the angle is a rational multiple of
+                /// pi; for a complex one where its real part is outside both ends. An angle that cannot
+                /// be told apart from an end, or not evaluated, is not ruled out.
+                /// </summary>
+                internal bool RulesOut(Entity angle)
+                {
+                    if (MultipleOfPi(angle) is { } q)
+                        return q.CompareTo(At(Low)) is var low && (low < 0 || low == 0 && !LowIn)
+                            || q.CompareTo(At(High)) is var high && (high > 0 || high == 0 && !HighIn)
+                            || Except is { } except && q.CompareTo(At(except)) == 0;
+                    if (angle.Evaled is not Complex value)
+                        return false;
+                    var context = PeterO.Numbers.EContext.ForPrecision(50);
+                    var pi = MathS.DecimalConst.pi;
+                    var margin = PeterO.Numbers.EDecimal.FromString("1e-30");
+                    var re = value.RealPart.EDecimal;
+                    return re.CompareTo(At(Low).ToEDecimal(context).Multiply(pi, context).Subtract(margin, context)) < 0
+                        || re.CompareTo(At(High).ToEDecimal(context).Multiply(pi, context).Add(margin, context)) > 0;
+                }
+
+                /// <summary>
+                /// The members of <paramref name="value"/>, a line <c>a n + b</c> in a whole
+                /// parameter <c>n</c> the equation being solved minted, that are values of the function;
+                /// or <see langword="null"/> where it is no such line. A line whose real part moves with
+                /// <c>n</c> crosses the range in finitely many members; one whose real part stays has
+                /// all of its members or none.
+                /// </summary>
+                internal List<Entity>? Members(Entity value)
+                {
+                    if (SolutionParameters.Current is not { } scope
+                        || value.Vars.Distinct().ToList() is not { Count: 1 } vars
+                        || vars[0] is not Variable n
+                        || !scope.IsOwnWholeParameter(n)
+                        || scope.SetOf(n) is not { } over
+                        || Line(value, n) is not var (slope, constant)
+                        || slope.IsZero)
+                        return null;
+                    var context = PeterO.Numbers.EContext.ForPrecision(50);
+                    var pi = MathS.DecimalConst.pi;
+                    var a = slope.RealPart.EDecimal;
+                    var b = constant.RealPart.EDecimal;
+                    if (a.IsZero)
+                        return RulesOut(constant) ? new List<Entity>() : null;
+                    // a n + b runs from Low pi to High pi between these two, one member wider each way.
+                    var first = At(Low).ToEDecimal(context).Multiply(pi, context).Subtract(b, context).Divide(a, context);
+                    var last = At(High).ToEDecimal(context).Multiply(pi, context).Subtract(b, context).Divide(a, context);
+                    if (first.CompareTo(last) > 0)
+                        (first, last) = (last, first);
+                    var from = first.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.Floor)).ToEInteger().Subtract(1);
+                    var to = last.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.Ceiling)).ToEInteger().Add(1);
+                    if (to.Subtract(from).CompareTo(64) > 0)
+                        return null;
+                    var members = new List<Entity>();
+                    for (var k = from; k.CompareTo(to) <= 0; k = k.Add(1))
+                    {
+                        var whole = Integer.Create(k);
+                        if (!over.TryContains(whole, out var contains))
+                            return null;
+                        if (!contains)
+                            continue;
+                        var member = value.Substitute(n, whole).InnerSimplified;
+                        if (!RulesOut(member))
+                            members.Add(member);
+                    }
+                    return members;
+                }
+            }
+
+            /// <summary>
+            /// The numbers <c>a</c> and <c>b</c> where <paramref name="value"/> is <c>a n + b</c> in
+            /// <paramref name="n"/>, read through sums, differences, and products and quotients by
+            /// numbers; otherwise <see langword="null"/>. <c>sin(2 arccos(x)) = -1/2</c> asks for
+            /// <c>arccos(x) = (-pi/6 + 2 pi n) / 2</c>, a quotient.
+            /// </summary>
+            private static (Complex Slope, Complex Constant)? Line(Entity value, Variable n)
+            {
+                if (value == n)
+                    return (Integer.One, Integer.Zero);
+                if (!value.ContainsNode(n))
+                    return value.Evaled is Complex number ? (Integer.Zero, number) : null;
+                switch (value)
+                {
+                    case Sumf(var a, var b) when Line(a, n) is var (p, q) && Line(b, n) is var (r, t):
+                        return (p + r, q + t);
+                    case Minusf(var a, var b) when Line(a, n) is var (p, q) && Line(b, n) is var (r, t):
+                        return (p - r, q - t);
+                    case Mulf(var a, var b) when Line(a, n) is var (p, q) && Line(b, n) is var (r, t):
+                        return p.IsZero ? (q * r, q * t) : r.IsZero ? (p * t, q * t) : null;
+                    case Divf(var a, var b) when Line(a, n) is var (p, q) && Line(b, n) is var (r, t)
+                        && r.IsZero && !t.IsZero:
+                        return (p / t, q / t);
+                    default:
+                        return null;
+                }
+            }
+
+            /// <summary>
+            /// The preimages of <paramref name="value"/> under an inverse trigonometric function whose
+            /// values are <paramref name="range"/> and whose argument is <paramref name="argument"/>,
+            /// <paramref name="forward"/> being the function it inverts; or <see langword="null"/> where
+            /// <paramref name="value"/> is not a family the range cuts. <c>tan(arcsin(x)) = 1</c> is
+            /// <c>arcsin(x) = pi/4 + pi n</c>, and only <c>pi/4</c> is a value of arcsin: the family
+            /// <c>sin(pi/4 + pi n)</c> had <c>-sqrt(2)/2</c> in it, where the tangent is -1, and a family
+            /// is judged by its member at 0. https://github.com/asc-community/AngouriMath/issues/2711
+            /// </summary>
+            private protected static IEnumerable<Entity>? InvertWithin(PrincipalRange range, Entity argument, System.Func<Entity, Entity> forward, Entity value, Entity x)
+                => range.Members(value) is { } members
+                    ? Together(members.Select(member => argument.Invert(forward(member), x)))
+                    : null;
         }
 
         partial record Sinf
@@ -462,27 +584,36 @@ namespace AngouriMath
         {
             [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
+            // [-pi/2; pi/2]: arcsin(-1) = -pi/2, arcsin(0) = 0, arcsin(1) = pi/2.
+            [ConstantField] private static readonly PrincipalRange Values = new(-1, true, 1, true, null, 2);
             // arcsin(x) = value => x = sin(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Sin(value), x) : Enumerable.Empty<Entity>();
+                InvertWithin(Values, Argument, MathS.Sin, value, x)
+                ?? (EntityInBounds(value, From, To) ? Argument.Invert(MathS.Sin(value), x) : Enumerable.Empty<Entity>());
         }
 
         partial record Arccosf
         {
             [ConstantField] private static readonly Complex From = Complex.Create(0, Real.NegativeInfinity.EDecimal);
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi, Real.PositiveInfinity.EDecimal);
+            // [0; pi]: arccos(1) = 0, arccos(0) = pi/2, arccos(-1) = pi.
+            [ConstantField] private static readonly PrincipalRange Values = new(0, true, 1, true, null, 1);
             // arccos(x) = value => x = cos(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cos(value), x) : Enumerable.Empty<Entity>();
+                InvertWithin(Values, Argument, MathS.Cos, value, x)
+                ?? (EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cos(value), x) : Enumerable.Empty<Entity>());
         }
         
         partial record Arctanf
         {
             [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
+            // (-pi/2; pi/2): arctan(-2) = -1.107, arctan(0) = 0, arctan(2) = 1.107.
+            [ConstantField] private static readonly PrincipalRange Values = new(-1, false, 1, false, null, 2);
             // arctan(x) = value => x = tan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Tan(value), x) : Enumerable.Empty<Entity>();
+                InvertWithin(Values, Argument, MathS.Tan, value, x)
+                ?? (EntityInBounds(value, From, To) ? Argument.Invert(MathS.Tan(value), x) : Enumerable.Empty<Entity>());
         }
 
         partial record Arccotanf
@@ -490,9 +621,12 @@ namespace AngouriMath
             // TODO: Range should exclude Re(z) = 0
             [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
+            // (-pi/2; pi/2] without 0: arccotan(-2) = -0.464, arccotan(0) = pi/2, arccotan(2) = 0.464.
+            [ConstantField] private static readonly PrincipalRange Values = new(-1, false, 1, true, 0, 2);
             // arccotan(x) = value => x = cotan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cotan(value), x) : Enumerable.Empty<Entity>();
+                InvertWithin(Values, Argument, MathS.Cotan, value, x)
+                ?? (EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cotan(value), x) : Enumerable.Empty<Entity>());
         }
 
         partial record Arcsecantf
@@ -500,8 +634,10 @@ namespace AngouriMath
             // arcsec(f(x)) = value
             // f(x) = sec(value)
             // x = f(x).Invert(sec(value))
+            // [0; pi] without pi/2: arcsec(1) = 0, arcsec(2) = pi/3, arcsec(-2) = 2/3 pi, arcsec(-1) = pi.
+            [ConstantField] private static readonly PrincipalRange Values = new(0, true, 2, true, 1, 2);
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Argument.Invert(value.Sec(), x);
+                InvertWithin(Values, Argument, MathS.Sec, value, x) ?? Argument.Invert(value.Sec(), x);
         }
 
         partial record Arccosecantf
@@ -509,8 +645,10 @@ namespace AngouriMath
             // arccsc(f(x)) = value
             // f(x) = csc(value)
             // x = f(x).Invert(csc(value))
+            // [-pi/2; pi/2] without 0: arccosec(-1) = -pi/2, arccosec(2) = pi/6, arccosec(1) = pi/2.
+            [ConstantField] private static readonly PrincipalRange Values = new(-1, true, 1, true, 0, 2);
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Argument.Invert(value.Cosec(), x);
+                InvertWithin(Values, Argument, MathS.Cosec, value, x) ?? Argument.Invert(value.Cosec(), x);
         }
 
         partial record Factorialf
