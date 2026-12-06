@@ -67,9 +67,9 @@ namespace AngouriMath
             /// <c>out</c> parameter, a swizzle such as <c>n.x</c> — and the expression it gets.</param>
             /// <param name="names">
             /// What each variable is called in the shader, such as <c>p.x</c> for <c>x</c>. A
-            /// variable not listed keeps its own name, which has to be an identifier; where HLSL or
-            /// GLSL reserves it, or the code calls a function by it, it is printed as <c>am_</c> and
-            /// its name, as <c>Docs/Usage/Shaders.md</c> sets out.
+            /// variable not listed keeps its own name, which has to be an identifier. A name the
+            /// language reserves, or that the code calls a function by, is declined, as
+            /// <c>Docs/Usage/Shaders.md</c> sets out.
             /// </param>
             /// <returns>The source, or which subexpression could not be printed faithfully and why.</returns>
             /// <example>

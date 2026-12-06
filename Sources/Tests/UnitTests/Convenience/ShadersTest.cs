@@ -372,34 +372,38 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2724_AWholePowerPast2To31KeepsItsSign(string exponent, double atMinusOne)
             => Assert.Equal(atMinusOne, Printed(new Powf("x", Integer.Create(EInteger.FromString(exponent))))(-1, 0));
 
+        // Each language's own: output is reserved only in GLSL, line only in HLSL, and log is a function
+        // the code calls in both.
         [Theory]
-        [InlineData("output", "am_output")]
-        [InlineData("line", "am_line")]
-        [InlineData("log", "am_log")]
-        [InlineData("matrix", "am_matrix")]
-        [InlineData("half", "am_half")]
-        [InlineData("point", "am_point")]
-        [InlineData("precision", "am_precision")]
-        [InlineData("gl_x", "am_gl_x")]
-        public void Issue2726_AReservedNameIsRenamedTheSameInBothLanguages(string name, string renamed)
+        [InlineData("output", true, false)]
+        [InlineData("line", false, true)]
+        [InlineData("log", true, true)]
+        [InlineData("max", true, true)]
+        [InlineData("matrix", false, true)]
+        [InlineData("half", true, true)]
+        [InlineData("point", false, true)]
+        [InlineData("precision", true, false)]
+        [InlineData("sample", true, true)]
+        [InlineData("gl_x", true, false)]
+        public void Issue2726_AVariableNamedByAReservedWordIsDeclined(string name, bool glsl, bool hlsl)
         {
             var v = MathS.Var(name);
             var expr = MathS.Ln(v * v + 1) + "y";
-            foreach (var source in new[] { MathS.Shaders.Hlsl([new("r", expr)]), MathS.Shaders.Glsl([new("r", expr)]) })
-                Assert.Equal($"r = (log((({renamed} * {renamed}) + 1.0)) + y);\n", source.Code);
-            // The C# check prints the same name, and with it read as x computes the value.
-            var check = ShaderSource.Emit(SourceDialect.CSharpCheck, [new("r", expr)], null);
-            Assert.Equal(Math.Log(1.25 * 1.25 + 1) + 2, Run(check.Code!.Replace(renamed, "x"))(1.25, 2), 12);
-        }
-
-        [Fact]
-        public void Issue2726_ARenamedVariableTakesNoOtherName()
-        {
-            // am_line is a variable, and an output: line takes the next name free.
-            var source = MathS.Shaders.Hlsl([new("am_am_line", "line + 2 am_line")]);
-            Assert.Equal("am_am_line = (am_am_am_line + (2.0 * am_line));\n", source.Code);
-            var mapped = MathS.Shaders.Glsl([new("r", "line + output")], new Dictionary<Variable, string> { ["output"] = "am_line" });
-            Assert.Equal("r = (am_am_line + am_line);\n", mapped.Code);
+            foreach (var (declined, source) in new[] { (glsl, MathS.Shaders.Glsl([new("r", expr)])), (hlsl, MathS.Shaders.Hlsl([new("r", expr)])) })
+            {
+                Assert.Equal(!declined, source.Succeeded);
+                if (declined)
+                {
+                    Assert.Equal(v, source.At);
+                    Assert.Contains("names", source.Reason);
+                }
+                else
+                    Assert.Equal($"r = (log((({name} * {name}) + 1.0)) + y);\n", source.Code);
+            }
+            // Mapped through the names, it prints.
+            var mapped = new Dictionary<Variable, string> { [v] = "u_" + name };
+            Assert.True(MathS.Shaders.Glsl([new("r", expr)], mapped).Succeeded);
+            Assert.True(MathS.Shaders.Hlsl([new("r", expr)], mapped).Succeeded);
         }
 
         [Theory]

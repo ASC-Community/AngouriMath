@@ -56,7 +56,6 @@ namespace AngouriMath.Functions.Compilation.IntoSource
     {
         private readonly SourceDialect dialect;
         private readonly IReadOnlyDictionary<Variable, string> names;
-        private readonly Dictionary<Variable, string> renamed = new();
         private readonly Dictionary<Entity, int> uses = new();
         private readonly Dictionary<Entity, string> locals = new();
         private readonly HashSet<Entity> sinCosDone = new();
@@ -82,7 +81,6 @@ namespace AngouriMath.Functions.Compilation.IntoSource
                     return new GeneratedSource(null, refusal.At, refusal.Reason);
                 prepared.Add(new(output.Key, expression));
             }
-            emitter.Rename(prepared);
             foreach (var output in prepared)
                 emitter.Count(output.Value);
             var lines = new StringBuilder();
@@ -188,23 +186,19 @@ namespace AngouriMath.Functions.Compilation.IntoSource
 
         private string? NameRefusal(Variable v)
         {
-            // A name given in the names is printed as given, or declined; a variable's own name that a
-            // shader cannot declare is renamed instead, by Rename.
-            if (names.TryGetValue(v, out var given))
-            {
-                // A swizzle or a member such as p.x is a legitimate target name.
-                if (!given.Split('.').All(IsIdentifier))
-                    return $"{given} is not an identifier; map it to one through the names";
-                if (IsLocalName(given))
-                    return $"{given} is the name of a local this code declares";
-                if (given.Split('.').FirstOrDefault(part => IsReserved(dialect, part)) is { } word)
-                    return $"{word} is reserved in {DialectName} or names a function the code calls; map {v} to another name through the names";
-                return null;
-            }
-            if (!v.Name.Split('.').All(IsIdentifier))
-                return $"{v.Name} is not an identifier; map it to one through the names";
-            if (v.Name.IndexOf('.') >= 0 && v.Name.Split('.').FirstOrDefault(part => IsLocalName(part) || IsReservedAnywhere(part)) is { } reserved)
-                return $"{reserved} is reserved in HLSL or GLSL or names a local or a function the code calls; map {v} to another name through the names";
+            var name = NameOf(v);
+            // A swizzle or a member such as p.x is a legitimate target name.
+            if (!name.Split('.').All(IsIdentifier))
+                return $"{name} is not an identifier; map it to one through the names";
+            if (IsLocalName(name))
+                return $"{name} is the name of a local this code declares; map {v} to another name through the names";
+            // A shader cannot declare a variable by a word its language reserves, and one named as a function
+            // the printed code calls hides it. Declined rather than renamed, since a caller binds the inputs
+            // by the names it asked for. https://github.com/asc-community/AngouriMath/issues/2726
+            if (name.Split('.').FirstOrDefault(part => IsReserved(dialect, part)) is { } word)
+                return PrintedFunctions.Contains(word)
+                    ? $"{word} is a function the code calls, which a variable of that name would hide; map {v} to another name through the names"
+                    : $"{word} is reserved in {DialectName}; map {v} to another name through the names";
             return null;
         }
 
@@ -212,37 +206,7 @@ namespace AngouriMath.Functions.Compilation.IntoSource
 
         private string DialectName => dialect switch { SourceDialect.Glsl => "GLSL", SourceDialect.Hlsl => "HLSL", _ => "HLSL or GLSL" };
 
-        // A variable whose own name a shader cannot declare -- a keyword or reserved word of either language,
-        // a function the printed code calls, or a local's name -- is printed as am_ and its name, with am_
-        // repeated until no other name in the code is the same. It is the same in HLSL and GLSL, so that one
-        // formula reads the same inputs in both.
-        // https://github.com/asc-community/AngouriMath/issues/2726
-        private void Rename(IReadOnlyList<KeyValuePair<string, Entity>> outputs)
-        {
-            var variables = outputs.SelectMany(output => output.Value.Vars).Distinct().ToList();
-            var toRename = variables
-                .Where(v => !names.ContainsKey(v) && v.Name.IndexOf('.') < 0 && (IsLocalName(v.Name) || IsReservedAnywhere(v.Name)))
-                .OrderBy(v => v.Name, StringComparer.Ordinal).ToList();
-            if (toRename.Count == 0)
-                return;
-            var taken = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var v in variables.Except(toRename))
-                taken.Add(NameOf(v).Split('.')[0]);
-            foreach (var output in outputs)
-                taken.Add(output.Key.Split('.')[0]);
-            foreach (var v in toRename)
-            {
-                // Two underscores in a row are reserved in both languages, so runs of them are collapsed and
-                // trimmed; what that merges, the check against the names taken tells apart.
-                var core = string.Join("_", v.Name.Split(new[] { '_' }, StringSplitOptions.RemoveEmptyEntries));
-                var name = "am_" + (core.Length > 0 ? core : "v");
-                while (!taken.Add(name))
-                    name = "am_" + name;
-                renamed[v] = name;
-            }
-        }
-
-        private string NameOf(Variable v) => names.TryGetValue(v, out var n) ? n : renamed.TryGetValue(v, out var r) ? r : v.Name;
+        private string NameOf(Variable v) => names.TryGetValue(v, out var n) ? n : v.Name;
 
         private static bool IsReservedAnywhere(string name) => IsReserved(SourceDialect.Glsl, name) || IsReserved(SourceDialect.Hlsl, name);
 

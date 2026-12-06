@@ -159,22 +159,21 @@ A variable keeps its own name unless `names` maps it to another, so `x` can be r
 joined by `.`; a name that is not one, such as `θ` for `theta`, is declined. The locals the printer declares are `am0`, `am1`, ..., and a variable mapped
 to one of those names is declined as well. The output names are written as given.
 
-A variable whose own name a shader cannot declare is renamed: a keyword or reserved word of HLSL
-or GLSL, such as `output`, `line` or `sample`, a vector or matrix type such as `float2`, a name
-beginning `gl_` or `GL_` or holding two underscores in a row, the name of a function the printed
-code calls, such as `log`, and a name of the form `am0`. It is printed as `am_` and its name, with
-runs of underscores collapsed, and `am_` is repeated until no other name in the code, input or
-output, is the same. The rule is the same for HLSL and GLSL, so one formula reads the same inputs
-in both. A name given in `names` is never renamed: a reserved one is declined, with a reason.
+A name the language being printed reserves is declined as well, whether it is the variable's own
+or given in `names`: a keyword or reserved word, such as `output` or `sample` in GLSL and `line`,
+`point` or `matrix` in HLSL, a vector or matrix type, a name beginning `gl_` or `GL_` in GLSL, one
+holding two underscores in a row, and the name of a function the printed code calls, such as
+`log` or `max`, which a variable of that name would hide. Each language has its own list, so a name
+reserved only in HLSL prints in GLSL. Map the variable to another name through `names`.
 
 ```cs
-Console.Write(MathS.Shaders.Glsl([new("r", MathS.Var("output") + 1)]).Code);
+Console.WriteLine(MathS.Shaders.Glsl([new("r", MathS.Var("output") + 1)]));
 ```
 
 Output:
 
 ```
-r = (am_output + 1.0);
+Declined at output: output is reserved in GLSL; map output to another name through the names
 ```
 
 ```cs
@@ -254,6 +253,8 @@ or a finite set is the comparisons it stands for; and `(b^v + c1) / (b^v + c2)`,
 **What is declined**, with the node named, rather than printed approximately:
 
 - a number that is not real, such as `i`, and a constant other than `pi` and `e`;
+- a variable whose name the language reserves, or names a function the code calls; see
+  *Naming the variables*;
 - a number a `float` cannot hold: past `3.4028235E+38`, which a `float` rounds to an infinity,
   or other than 0 and below `1.1754944E-38`, the smallest normal `float`, which it rounds to
   zero or to a subnormal a GPU may flush to zero;

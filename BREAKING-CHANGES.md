@@ -535,8 +535,8 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 
 ### Shader source: a number a float cannot hold, a negated negative number, and a reserved variable name
 
-**Silent in part: printed code that did not compile, or computed something else, compiles and computes the value;
-some of it is now declined.** `MathS.Shaders.Hlsl` and `Glsl` changed in five ways. Measured on master `2a7247653`,
+**Silent in part: printed code that did not compile, or computed something else, compiles and computes the value,
+or is declined.** `MathS.Shaders.Hlsl` and `Glsl` changed in five ways. Measured on master `2a7247653`,
 whose printer is unchanged since 2.10.0, and on this branch, with every printed shader compiled by glslang 16.2.0
 and DXC 1.10.2611.
 
@@ -550,9 +550,10 @@ and DXC 1.10.2611.
 - An exponent with no variable in it, such as `-g` with `g = 2` substituted, is taken at its value, and a whole power
   past `2^31` keeps the sign of its base: both were `pow` of the base, which has no value in a shader at a negative
   base ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
-- A variable whose own name a shader cannot declare -- a keyword or reserved word of HLSL or GLSL, a name beginning
-  `gl_` or `GL_`, or a function the code calls -- is printed as `am_` and its name, with `am_` repeated until no other
-  name in the code is the same. A name given in `names` is not renamed; a reserved one is declined
+- A variable named by a word the language being printed reserves -- a keyword or reserved word, a type, a name
+  beginning `gl_` or `GL_` in GLSL or holding `__`, or a function the code calls -- was printed as given, and the
+  shader could not declare it. It is declined, whether the name is the variable's own or given in `names`, with a
+  reason pointing at `names`; each language has its own list
   ([#2726](https://github.com/asc-community/AngouriMath/issues/2726)).
 
 | `MathS.Shaders.Glsl` of the output `r` | Was (2.10.0) | Now |
@@ -566,8 +567,9 @@ and DXC 1.10.2611.
 | `x^(-g)`, `g = 2` | `r = pow(x, (-2.0));` | `r = (1.0 / (x * x));` |
 | `x^(2^2)` | `r = pow(x, (2.0 * 2.0));` | `r = ((x * x) * (x * x));` |
 | `x^2147483648` | `r = pow(x, 2147483648.0);` | `r = pow(abs(x), 2.1474836e+09);` |
-| `ln(output * output + 1)` | `r = log(((output * output) + 1.0));` | `r = log(((am_output * am_output) + 1.0));` |
-| `line + 2 am_line` | `r = (line + (2.0 * am_line));` | `r = (am_am_line + (2.0 * am_line));` |
+| `ln(output * output + 1)` | `r = log(((output * output) + 1.0));` | declined at `output`: reserved in GLSL |
+| `ln(line * line + 1)` | `r = log(((line * line) + 1.0));` | `r = log(((line * line) + 1.0));`, and declined in HLSL |
+| `ln(log * log + 1)` | `r = log(((log * log) + 1.0));` | declined at `log`: a function the code calls |
 | `x + 1`, `x` named `output` in `names` | `r = (output + 1.0);` | declined at `x`: `output` is reserved in GLSL |
 
 ### A singular matrix is not inverted because its determinant is not written as 0
