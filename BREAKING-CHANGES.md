@@ -503,6 +503,32 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### A finite set holds a member written another way
+
+**Silent: wrong answers become right ones.** A finite set looked its members up by their hundred-digit evaluations,
+and one number written two ways can evaluate to decimals that differ in the last digit: `sqrt(8)` ends `...283145` and
+`2 sqrt(2)` ends `...283146`. A miss on the decimal was taken for "not a member", so a set rejected its own element,
+kept it twice, and did not take it out. Members whose evaluations agree that far are now compared as numbers: the same
+where their difference simplifies to 0, different where enclosures in twice the working digits are apart, and otherwise
+undecided. An evaluated set has only the decimals, which decide nothing at that distance, so an operation on two such
+sets stays written where it gave a wrong set. Measured on master `578680eed` and on this branch
+([#2755](https://github.com/asc-community/AngouriMath/issues/2755)).
+
+| | Was (`578680eed`) | Now |
+|---|---|---|
+| `TryContains`: `sqrt(8)` in `{ 2 sqrt(2) }` | decided, not a member | decided, a member |
+| `TryContains`: `sqrt(8)` in `{ x, 2 sqrt(2) }` | undecided | decided, a member |
+| `(sqrt(8) in { -2 sqrt(2), 2 sqrt(2) }).Simplify()` | `False` | `True` |
+| `(cos(pi/5) in { (1 + sqrt(5))/4 }).Evaled` | `False` | `True` |
+| `{ (1 + sqrt(2))^2, 3 + 2 sqrt(2) }.Simplify()` | `{ (1 + sqrt(2)) ^ 2, 3 + 2 * sqrt(2) }` | `{ 3 + 2 * sqrt(2) }` |
+| `({ (1 + sqrt(2))^2 } \ { 3 + 2 sqrt(2) }).Simplify()` | `{ (1 + sqrt(2)) ^ 2 }` | `{ }` |
+| `({ (1 + sqrt(2))^2 } /\ { 3 + 2 sqrt(2) }).Simplify()` | `{ }` | `{ (1 + sqrt(2)) ^ 2 }` |
+| `({ sin(pi/3) } = { sqrt(3)/2 }).Simplify()` | `False` | `True` |
+| `({ sqrt(8) } \ { 2 sqrt(2) }).Evaled` | `{ 2.8284...283145 }` | the difference of the two evaluated sets, unevaluated |
+
+Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
+`True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
