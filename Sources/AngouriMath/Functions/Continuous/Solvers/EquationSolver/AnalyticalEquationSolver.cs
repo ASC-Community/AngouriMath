@@ -165,6 +165,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return new ConditionalSet(x, residual.Equalizes(0));
             }
 
+            // tan(arcsin(x)) = i has no root, since tan(w) = i for no w; the spellings tried for it
+            // went on to Newton's method and answered points far out where it nearly holds.
+            // https://github.com/asc-community/AngouriMath/issues/2763
+            if (!compensateSolving && OmittedValueSolver.Solve(expr, x) is { } neverTaken)
+                return neverTaken;
+
             // Over the reals an equation in moduli of linear functions is solved by cases, between
             // the kinks: |x - 2| = |x - 3| is x = 5/2, Sullivan and Mackey's Prob 1.5.16.
             // https://github.com/asc-community/AngouriMath/issues/1573

@@ -237,7 +237,11 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // https://github.com/asc-community/AngouriMath/issues/1420
             if (forTheSolver && !AreIsolated(distinct, f))
                 return null;
-            return new HashSet<Complex>(distinct.Select(root => Refined(function, derivative, v, root)));
+            var refined = new HashSet<Complex>();
+            foreach (var root in distinct)
+                if (Refined(function, derivative, v, root) is { } kept)
+                    refined.Add(kept);
+            return refined;
         }
 
         /// <summary>
@@ -250,7 +254,9 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
 
         /// <summary>
         /// <paramref name="root"/>, found in <c>double</c>, carried to the working precision by Newton's
-        /// steps in the library's own evaluation, and given to the digits the error left is known to.
+        /// steps in the library's own evaluation, and given to the digits the error left is known to; or
+        /// <see langword="null"/> where the first of those steps is longer than a thousandth of the root's
+        /// size, at least 1, so that no root is near it.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -272,7 +278,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <see cref="DoubleDigits"/> a <c>double</c> is sure of.
         /// </para>
         /// </remarks>
-        private static Complex Refined(Entity function, Entity derivative, Entity.Variable v, Complex root)
+        private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root)
         {
             var context = MathS.Settings.DecimalPrecisionContext.Value;
             if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
@@ -293,6 +299,17 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             {
                 if (Step(current, System.Math.Min(digits, working)) is not var (next, step))
                     return RoundedTo(root, DoubleDigits);
+                // A root is where the Newton step from it is short, and not only where the value is small: a
+                // function that tends to 0 far out is under any tolerance there, and the step from such a point
+                // is as long as the point. x - i cos(arcsin(x)) is 1 / (2x) for large x, and points of size 10^8
+                // were answered as roots of it; in double it is 0 there outright. At a root found in double the
+                // first step is the error left, about 10^-16 of its size, and at a root of order m about the m-th
+                // root of that over m, inside a thousandth up to m = 6. A first step of 0 can be the value read as 0
+                // below the downcasting floor at these digits, as 1 / (2x) is at 10^31, and is taken again at all
+                // of them. https://github.com/asc-community/AngouriMath/issues/2763
+                if (count == 0 && (step.IsZero && working < digits && Step(current, digits) is var (_, again) ? again : step) is var first
+                    && first.Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -3))) > 0)
+                    return null;
                 current = next;
                 last = step;
                 if (working >= digits && step.Abs().EDecimal.CompareTo(current.Abs().EDecimal.Multiply(enough)) <= 0)
