@@ -474,6 +474,10 @@ within that distance of where its answer changes is read from the enclosure, or 
 | `round(1/2 + e^(-200))` | `0` | `1` |
 | `(-e^(-1000)) mod 1` | `1` | `1 + (-1) / e ^ 1000` |
 | `(7/2 - e^(-200)) mod 1` | `1/2` | `1/2 + (-1) / e ^ 200` |
+| `{ sqrt(1 + 10^(-60)), sqrt(1 - 10^(-60)), 1 }` | `{ 1 }` | the three members |
+
+A finite set keys such a member by itself rather than by its rounded value, so `(x^2 - 1)^2 = 10^(-120)`, left
+unsolved before, is solved with its four roots `+-sqrt(1 +- 10^(-60))`, not two.
 
 ### A complex number with exact parts keeps them exact
 
