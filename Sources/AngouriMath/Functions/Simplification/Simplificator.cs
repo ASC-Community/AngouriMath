@@ -36,6 +36,26 @@ namespace AngouriMath.Functions
         /// </remarks>
         private static int CandidateLevel(int level) => Math.Min(Math.Abs(level), 2);
 
+        /// <summary>
+        /// How many times the best candidate's rate an expansion may rate and still be simplified
+        /// as a candidate after the loop.
+        /// </summary>
+        /// <remarks>
+        /// Simplifying an expansion is a nested search over it, and a long sum of quotients is
+        /// the costliest thing that search meets: the common-denominator pass gathers it a pair of
+        /// fractions at a time, simplifying each growing numerator in full. A letter stays one
+        /// atom when a power of a sum is multiplied out, a quotient does not:
+        /// <c>tanh(-2)</c> is <c>(1/e^4 - 1)/(1/e^4 + 1)</c>, and <c>((x + tanh(-2) - 2y)^2)^3</c>
+        /// expanded rates 12488 against the input's 61, where <c>((x + c - 2y)^2)^3</c> rates 708.
+        /// Simplifying it took 10 s of the 10.1 s the call took, 98% of that in the
+        /// common-denominator pass, and it lost.
+        /// Over the unit suite, CasBench, SimpSweep and CanonCheck, 15,000 expansions won and
+        /// none of them rated more than 3.6 times the best candidate before it was simplified; the
+        /// 45 that rated above eight times it all lost, and cost 26 s of the suite's 737 s of
+        /// expansions. https://github.com/asc-community/AngouriMath/issues/2722
+        /// </remarks>
+        private const int MostAnExpansionOutgrowsTheBest = 8;
+
         internal static Entity PickSimplest(Entity one, Entity another)
             => one.SimplifiedRate < another.SimplifiedRate ? one : another;
 
@@ -199,39 +219,63 @@ namespace AngouriMath.Functions
         private static Entity FactorsInPrintOrder(Entity.Mulf product)
         {
             // Read before anything is built: this runs on every answer, and most products are
-            // in order already.
+            // in order already, with one number at most and no quotient by a number's worth.
             var highest = 0;
-            if (InOrder(product, ref highest))
+            var numbers = 0;
+            if (InOrder(product, ref highest, ref numbers))
                 return product;
             var factors = new System.Collections.Generic.List<Entity>();
             Gather(product, factors);
             // A product with a transpose or a vector product in it, or a factor built from one, is a product of
             // matrices, which do not commute. https://github.com/asc-community/AngouriMath/issues/2147
-            if (factors.Exists(static factor => factor is Entity.Transposef or Entity.Powf(Entity.Transposef, _)
-                    || ProductsOfMatrices.IsAMatrixNotWrittenOut(factor)))
+            if (factors.Exists(static factor => IsAMatrixFactor(factor)
+                    || factor is Entity.Divf(var dividend, var divisor) && (IsAMatrixFactor(dividend) || IsAMatrixFactor(divisor))))
                 return product;
-            var ordered = new System.Collections.Generic.List<Entity>(factors.Count);
+            // The numbers multiplied together, and a factor over something taken as a division by
+            // it: 2 * y * 2 is 4 y, and 3 * (1 / s) is 3 / s. Both are the same value with the
+            // same domain in fewer nodes, which is what the search would have preferred had it met
+            // that shape; it met the factors apart, or a quotient beside them, and only this pass
+            // brings them together. Left as they were, Simplify asked again of its own answer
+            // gave a different one. https://github.com/asc-community/AngouriMath/issues/2725
+            Entity? coefficient = null;
+            var divisors = new System.Collections.Generic.List<Entity>();
+            var rest = new System.Collections.Generic.List<Entity>(factors.Count);
+            foreach (var factor in factors)
+            {
+                var numerator = factor;
+                if (factor is Entity.Divf(var dividend, var divisor) && dividend is Entity.Number)
+                {
+                    divisors.Add(divisor);
+                    numerator = dividend;
+                }
+                if (numerator is Entity.Number number)
+                    coefficient = coefficient is null ? number : (coefficient * number).InnerSimplified;
+                else
+                    rest.Add(numerator);
+            }
+            var ordered = new System.Collections.Generic.List<Entity>(rest.Count + 1);
+            if (coefficient is not null && (coefficient != Entity.Number.Integer.One || rest.Count == 0))
+                ordered.Add(coefficient);
             for (var rank = 0; rank <= 2; rank++)
-                foreach (var factor in factors)
+                foreach (var factor in rest)
                     if (FactorRank(factor) == rank)
                         ordered.Add(factor);
-            // A number brought to the front of a quotient over a number is that quotient's
-            // numerator: 2 * (1 / s) is written 2 / s rather than 2 * 1 / s.
-            if (ordered.Count > 1 && ordered[0] is Entity.Number number
-                && ordered[1] is Entity.Divf(Entity.Number numerator, var divisor))
-            {
-                ordered[1] = new Entity.Divf((number * numerator).InnerSimplified, divisor);
-                ordered.RemoveAt(0);
-            }
             Entity rebuilt = ordered[0];
             for (var j = 1; j < ordered.Count; j++)
                 rebuilt = new Entity.Mulf(rebuilt, ordered[j]);
+            foreach (var divisor in divisors)
+                rebuilt = new Entity.Divf(rebuilt, divisor);
             return rebuilt;
 
-            static bool InOrder(Entity node, ref int highest)
+            static bool IsAMatrixFactor(Entity factor)
+                => factor is Entity.Transposef or Entity.Powf(Entity.Transposef, _) || ProductsOfMatrices.IsAMatrixNotWrittenOut(factor);
+
+            static bool InOrder(Entity node, ref int highest, ref int numbers)
             {
                 if (node is Entity.Mulf(var left, var right))
-                    return InOrder(left, ref highest) && InOrder(right, ref highest);
+                    return InOrder(left, ref highest, ref numbers) && InOrder(right, ref highest, ref numbers);
+                if (node is Entity.Divf(Entity.Number, _) || node is Entity.Number && ++numbers > 1)
+                    return false;
                 var rank = FactorRank(node);
                 if (rank < highest)
                     return false;
@@ -589,7 +633,11 @@ namespace AngouriMath.Functions
             if (level > 0) // if level < 0 we don't check whether expanded version is better
             {
                 var expandMark = recording?.Mark() ?? 0;
-                AddHistory(Noted(recording, res, Expanded(res), nameof(Entity.Expand), expandMark).Simplify(-CandidateLevel(level)));
+                // Simplified only where it might win: see MostAnExpansionOutgrowsTheBest.
+                // https://github.com/asc-community/AngouriMath/issues/2722
+                var expansion = Expanded(res);
+                if (expansion.SimplifiedRate <= MostAnExpansionOutgrowsTheBest * history.Keys.Min())
+                    AddHistory(Noted(recording, res, expansion, nameof(Entity.Expand), expandMark).Simplify(-CandidateLevel(level)));
                 var factorizeMark = recording?.Mark() ?? 0;
                 // The **rule-based** factorisation, not `Entity.Factorize` -- which now also asks
                 // the polynomial layer, and whose answers must not become candidates here. The
