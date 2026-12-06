@@ -212,10 +212,34 @@ namespace AngouriMath
         };
 
         /// <summary>
+        /// Verdicts of <see cref="EnclosureExcludes"/> by node, value and working digits. A simplification asks it of one
+        /// constant many times over, each a new instance of the same tree: integrating <c>sin(x) / (x^3 + 1)^2</c> asked it
+        /// 483 times of 73 trees, some of 28000 nodes, and took 4.8 s where it took 3.5 s without the enclosures.
+        /// Cleared, rather than evicted, when full.
+        /// </summary>
+        [ThreadStatic] private static Dictionary<(Entity Node, Complex Exact, int Digits), bool>? enclosureVerdicts;
+
+        /// <summary>The most verdicts <see cref="enclosureVerdicts"/> holds.</summary>
+        private const int MaxEnclosureVerdicts = 1024;
+
+        /// <summary>
         /// Whether an enclosure of <paramref name="node"/>, which has no variables, excludes the rational or complex
         /// rational <paramref name="exact"/>. See <see cref="IsARationalOnlyRoundingMade"/>.
         /// </summary>
         private static bool EnclosureExcludes(Entity node, Complex exact)
+        {
+            var key = (node, exact, WorkingDigits());
+            var verdicts = enclosureVerdicts ??= new();
+            if (verdicts.TryGetValue(key, out var known))
+                return known;
+            var verdict = EnclosureExcludesUncached(node, exact);
+            if (verdicts.Count >= MaxEnclosureVerdicts)
+                verdicts.Clear();
+            verdicts[key] = verdict;
+            return verdict;
+        }
+
+        private static bool EnclosureExcludesUncached(Entity node, Complex exact)
         {
             var (rest, offset) = RationalTermsApart(node);
             if (rest is null || (exact - offset) is not Complex { RealPart: Rational re, ImaginaryPart: Rational im })
@@ -272,8 +296,7 @@ namespace AngouriMath
         /// </summary>
         private static int DigitsToEnclose(Entity expr)
         {
-            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
-            var working = !precision.IsZero && precision.CanFitInInt32() ? precision.ToInt32Unchecked() : 100;
+            var working = WorkingDigits();
             var spread = 0.0;
             foreach (var part in expr.Nodes)
                 if (part.Evaled is Complex value)
@@ -281,6 +304,13 @@ namespace AngouriMath
             // Rounded up to a hundred, so that the contexts, and the constants cached by context, are shared.
             var digits = System.Math.Min(System.Math.Max(2.0 * working, 50) + 2 * spread, MaxEnclosureDigits);
             return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
+        }
+
+        /// <summary>The digits of the decimal context in force, or 100 where it does not bound them.</summary>
+        private static int WorkingDigits()
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            return !precision.IsZero && precision.CanFitInInt32() ? precision.ToInt32Unchecked() : 100;
         }
 
         /// <summary>The magnitude of the decimal exponent of <paramref name="value"/>, about; 0 for 0 and an infinity.</summary>

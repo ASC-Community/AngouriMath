@@ -101,15 +101,17 @@ namespace AngouriMath.Tests.Common
         /// Members that evaluate to one rational only by rounding are kept apart, and apart from the rational: the four
         /// roots <c>+-sqrt(1 +- 10^-60)</c> of <c>(x^2 - 1)^2 = 10^-120</c> were two members, and 1 one of them.
         /// </summary>
-        [Fact]
-        public void MembersRoundedOntoOneRationalStayApart()
+        [Theory]
+        [InlineData("(x^2 - 1)^2 - 10^(-120)", 4)]
+        [InlineData("x^2 - 1 - 2 * 10^(-70)", 2)]
+        public void MembersRoundedOntoOneRationalStayApart(string expression, int count)
         {
-            var roots = Assert.IsType<Entity.Set.FiniteSet>("(x^2 - 1)^2 - 10^(-120) = 0".ToEntity().Solve("x"));
-            Assert.Equal(4, roots.Count);
+            var roots = Assert.IsType<Entity.Set.FiniteSet>((expression + " = 0").ToEntity().Solve("x"));
+            Assert.Equal(count, roots.Count);
             using (var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(1000)))
                 foreach (var root in roots)
                 {
-                    var residual = Assert.IsAssignableFrom<Number.Complex>(("(x^2 - 1)^2 - 10^(-120)".ToEntity().Substitute("x", root)).EvalNumerical());
+                    var residual = Assert.IsAssignableFrom<Number.Complex>(expression.ToEntity().Substitute("x", root).EvalNumerical());
                     Assert.True(residual.Abs().EDecimal.CompareTo(EDecimal.FromString("1E-300")) < 0, $"{root}: {residual}");
                 }
             Assert.False(roots.TryContains(1, out var contains) && contains);
