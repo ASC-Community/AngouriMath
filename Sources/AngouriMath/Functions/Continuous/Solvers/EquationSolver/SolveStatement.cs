@@ -266,11 +266,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // about the rest, so the family is kept. https://github.com/asc-community/AngouriMath/issues/2319
             // So is a family the modulus is inverted into, |u| = c being u = c e^(i r) for every real r,
             // where the equation has x only inside that one modulus: there it is a function of |u|,
-            // which is c at every member, so every member is a root or none is. Raising
-            // sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was answered, whose members all have
-            // sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
-            // A member where the root has no value, or its own condition excludes it, is no evidence
-            // either way, and the next angle is tried: abs((x + 1) / (x - 1)) = 1 is answered
+            // which is c wherever u is. Raising sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was
+            // answered, whose members all have sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
+            // But the inverse of what is inside the modulus can be one branch of many, so the family is
+            // dropped only where no member at a few angles is a root: abs(arctan(x)) = 2 is answered
+            // tan(2 e^(i r)), whose member tan(2) at r = 0 fails, as arctan(tan(2)) = 2 - pi, and whose
+            // member i tanh(2) at r = pi/2 is a root. A member where the root has no value, or its own
+            // condition excludes it, is no evidence either way: abs((x + 1) / (x - 1)) = 1 is answered
             // -(e^(i r) + 1) / (1 - e^(i r)), the imaginary axis, which at r = 0 is -2 / 0.
             if (root.Vars.Any())
             {
@@ -278,15 +280,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
                         ? verdict
                         : RootVerdict.Kept;
+                RootVerdict? against = null;
                 foreach (var angle in Angles)
                 {
                     if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
                         return RootVerdict.Kept;
                     if (member.Evaled is not Complex { IsFinite: true })
                         continue;
-                    return Verdict(equation, x, member) is var verdict and not RootVerdict.Kept ? verdict : RootVerdict.Kept;
+                    var verdict = Verdict(equation, x, member);
+                    if (verdict is RootVerdict.Kept)
+                        return RootVerdict.Kept;
+                    against ??= verdict;
                 }
-                return RootVerdict.Kept;
+                return against ?? RootVerdict.Kept;
             }
             var substituted = equation.Substitute(x, root);
             if (IsUndefinedExactly(substituted))
@@ -416,8 +422,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
         }
 
-        /// <summary>The angles a family a modulus is inverted into is judged at, the first where its member has a value.</summary>
-        [ConstantField] private static readonly Entity[] Angles = { 0, MathS.pi / 2, MathS.pi, -MathS.pi / 2, 1, 2 };
+        /// <summary>The angles a family a modulus is inverted into is judged at: it is dropped where no member at them with a value is a root.</summary>
+        [ConstantField] private static readonly Entity[] Angles = { 0, MathS.pi / 2, MathS.pi, -MathS.pi / 2, MathS.pi / 4, 3 * MathS.pi / 4, 1, 2 };
 
         /// <summary>
         /// Whether every <paramref name="x"/> in <paramref name="equation"/> is inside a modulus, and

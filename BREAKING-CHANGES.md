@@ -717,9 +717,9 @@ multiple of `pi/3` for large x, so no finite set answers them and they are left 
 
 **Silent: a circle of non-roots becomes `{ }`.** A root of `abs(u)` is real and not negative, but raising
 `sqrt(abs(x)) = -1` gives `abs(x) = 1`, and its roots `e^(i r)` were answered. Each was checked by substituting it, and a
-family with a real parameter was not, so it was kept. Where `x` is only inside one modulus the equation depends on
-`|u|` alone, which is the same at every member of such a family, so one member is now checked: the first, of a few
-angles, where the root has a value ([#2712](https://github.com/asc-community/AngouriMath/issues/2712)).
+family with a real parameter was not, so it was kept. Where `x` is only inside one modulus, the family's members at a
+few angles are now checked, and it is dropped where none of them is a root
+([#2712](https://github.com/asc-community/AngouriMath/issues/2712)).
 
 Measured over 90 equations of an even or fractional root of a modulus, on `409d68805` and on this branch: 27 answers
 changed, each to `{ }` or to the old answer without its non-roots. Every root left was checked with mpmath.

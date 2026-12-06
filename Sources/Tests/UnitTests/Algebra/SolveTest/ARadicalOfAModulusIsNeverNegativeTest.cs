@@ -16,8 +16,8 @@ namespace AngouriMath.Tests.Algebra
     /// <summary>
     /// A root of a modulus is real and not negative, so raising <c>sqrt(abs(x)) = -1</c> to
     /// <c>abs(x) = 1</c> adds the circle <c>e^(i r)</c>, none of whose members is a root. The equation
-    /// has <c>x</c> only inside the modulus, so one member decides the family: the first, by angle, where
-    /// the root has a value.
+    /// has <c>x</c> only inside the modulus, so the family is judged by its members at a few angles, and
+    /// dropped where none of those with a value is a root.
     /// https://github.com/asc-community/AngouriMath/issues/2712
     /// </summary>
     [Trait("Area", "Algebra")]
@@ -74,6 +74,23 @@ namespace AngouriMath.Tests.Algebra
                 Assert.Equal(0, member.RealPart.EDecimal.ToDouble(), 12);
                 Assert.Equal(0, ((Entity.Number.Complex)residual.ToEntity().Substitute("x", member).Evaled).Abs().EDecimal.ToDouble(), 12);
             }
+        }
+
+        // The inverse of what is inside the modulus is one branch of many, so only some members of the
+        // family are roots: tan(2 e^(i r)) at r = 0 is tan(2), and arctan(tan(2)) = 2 - pi, while at
+        // r = pi/2 it is i tanh(2), and arctan(i tanh(2)) = 2i. sin(3 e^(i r)) is the same at r = 0
+        // and r = pi/2, with arcsin(sin(3)) = pi - 3 and arcsin(i sinh(3)) = 3i.
+        [Theory]
+        [InlineData("abs(arctan(x)) - 2")]
+        [InlineData("abs(arcsin(x)) - 3")]
+        public void KeepsACircleWithSomeMembersRoots(string residual)
+        {
+            var answer = residual.ToEntity().Equalizes(0).Solve("x");
+            Assert.NotEqual(Set.Empty, answer);
+            var root = Assert.Single(Assert.IsType<Set.FiniteSet>(answer));
+            var member = (Entity.Number.Complex)root.Vars.Aggregate(root, (at, parameter) => at.Substitute(parameter, "pi / 2".ToEntity())).Evaled;
+            Assert.Equal(0, member.RealPart.EDecimal.ToDouble(), 12);
+            Assert.Equal(0, ((Entity.Number.Complex)residual.ToEntity().Substitute("x", member).Evaled).Abs().EDecimal.ToDouble(), 12);
         }
     }
 }
