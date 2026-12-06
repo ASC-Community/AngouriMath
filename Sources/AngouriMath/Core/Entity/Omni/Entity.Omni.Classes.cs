@@ -81,7 +81,7 @@ namespace AngouriMath
                         else
                             dict[elem.Evaled] = dict.TryGetValue(elem.Evaled, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
                     }
-                    return dict;
+                    return noCheck ? dict : WithRespelledMembersMerged(dict);
                 }
 
                 /// <summary>
@@ -130,7 +130,25 @@ namespace AngouriMath
                     var constantSets = A.Vars.Count == 0 && B.Vars.Count == 0;
                     var dict = BuildDictionaryFromElements(A.Elements, noCheck: true);
                     foreach (var el in B)
-                        if (!dict.Remove(el.Evaled) && !constantSets) { resultSet = null; return false; }
+                    {
+                        if (dict.Remove(el.Evaled))
+                            continue;
+                        if (!constantSets) { resultSet = null; return false; }
+                        // A member of B written otherwise than in A is taken out of A where it is
+                        // the same number, and leaves the difference as written where that is
+                        // not decided. https://github.com/asc-community/AngouriMath/issues/2755
+                        if (el.Evaled is not Complex value)
+                            continue;
+                        switch (MemberWithTheValueOf(dict, el, value, out var key))
+                        {
+                            case true:
+                                dict.Remove(key!);
+                                break;
+                            case null:
+                                resultSet = null;
+                                return false;
+                        }
+                    }
                     resultSet = new FiniteSet(dict.Values, noCheck: true); // we didn't add anything
                     return true;
                 }
@@ -142,21 +160,28 @@ namespace AngouriMath
                     contains = elements.ContainsKey(entity.Evaled);
                     // x in { x, 2 } and 2 in { x, 2 } are both unambiguously true
                     if (contains) return true;
-                    // Two spellings of one real number round apart in their last digits, so
-                    // they miss each other's key: 1/sqrt(2) in { sqrt(2)/2 } was decided no.
-                    // They are compared by value, and too close to tell apart is not decided.
-                    // https://github.com/asc-community/AngouriMath/issues/2756
-                    if (entity.Evaled is Real { IsNaN: false })
-                        foreach (var pair in elements)
-                            if (pair.Key is Real { IsNaN: false })
-                                switch (SetOperators.Order(pair.Value, entity))
-                                {
-                                    case 0:
-                                        contains = true;
-                                        return true;
-                                    case null:
-                                        return false;
-                                }
+                    // The keys are evaluations rounded to the working digits, and sqrt(8) in
+                    // { 2 sqrt(2) } misses its key in the last digit, so the members near it are
+                    // compared as numbers, and a set as an element with the sets among the members.
+                    // One shown the same makes it a member whatever the others are:
+                    // sqrt(8) in { x, 2 sqrt(2) }. One not shown either way leaves it undecided.
+                    // https://github.com/asc-community/AngouriMath/issues/2755
+                    if (entity.Vars.Count == 0)
+                    {
+                        var byValue = entity.Evaled switch
+                        {
+                            FiniteSet listed => MemberWithTheMembersOf(elements, entity as FiniteSet ?? listed),
+                            Complex value => MemberWithTheValueOf(elements, entity, value, out _),
+                            _ => false,
+                        };
+                        if (byValue is true)
+                        {
+                            contains = true;
+                            return true;
+                        }
+                        if (byValue is null)
+                            return false;
+                    }
                     // however, 1 in { x, 2 }, y in { x, 2 } are both unknown
                     // meanwhile, 2 in { 1, 3 } is unambiguously false
                     return entity.Vars.Count == 0 && elements.Keys.All(el => el.Vars.Count == 0);
@@ -179,8 +204,10 @@ namespace AngouriMath
                         return false;
                     if (other.Count != Count)
                         return false;
+                    // Equality of entities compares the members' evaluations and proves nothing:
+                    // it is not the membership, which can simplify to decide.
                     foreach (var pair in elements)
-                        if (!other.TryContains(pair.Key, out var contains) || !contains)
+                        if (!other.elements.ContainsKey(pair.Key))
                             return false;
                     return true;
                 }

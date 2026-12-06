@@ -36,6 +36,7 @@ namespace AngouriMath.Tests.Core.Sets
         [InlineData("{ a, b, { 1, b } }", "2b", false, false)]
         [InlineData("{ 1, 2 }", "x^3", false, false)]
         [InlineData("{ 1, 2, { x } }", "x^3", false, false)]
+        [InlineData("{ x, 2 sqrt(2) }", "sqrt(2)", false, false)]
         [InlineData("[0; 3)", "2", true)]
         [InlineData("[3; -3]", "0", false)]
         [InlineData("[2; 2]", "2", true)]
@@ -122,6 +123,55 @@ namespace AngouriMath.Tests.Core.Sets
             Assert.Equal(tryContainsExpected, actual.TryContains(simplified, out var containsActual));
             Assert.Equal(containsExpected, containsActual);
         }
+
+        // A finite set keys its members by their hundred-digit evaluations, and one number written
+        // two ways can differ in the last digit: a miss on the key was "not a member".
+        // https://github.com/asc-community/AngouriMath/issues/2755
+        [Theory]
+        [InlineData("sqrt(8)", "{ 2 sqrt(2) }", true)]
+        [InlineData("1/sqrt(2)", "{ sqrt(2) / 2 }", true)]
+        [InlineData("sin(pi/4)", "{ sqrt(2) / 2 }", true)]
+        [InlineData("sin(pi/3)", "{ sqrt(3) / 2 }", true)]
+        [InlineData("sqrt(3)/3", "{ 1/sqrt(3) }", true)]
+        [InlineData("(1 + sqrt(2))^2", "{ 3 + 2 sqrt(2) }", true)]
+        [InlineData("1/2 + sqrt(5)/2", "{ (1 + sqrt(5)) / 2 }", true)]
+        [InlineData("sqrt(8)", "{ -2 sqrt(2), 2 sqrt(2) }", true)]
+        [InlineData("sqrt(-8)", "{ 2 sqrt(2) * i }", true)]
+        [InlineData("sqrt(8) - 2 sqrt(2)", "{ 0 }", true)]
+        [InlineData("sqrt(8)", "{ x, 2 sqrt(2) }", true)]
+        [InlineData("{ sqrt(8) }", "{ { 2 sqrt(2) }, 1 }", true)]
+        [InlineData("{ sqrt(8), 1 }", "{ { 2 sqrt(2) }, { 1 } }", false)]
+        // Near in the evaluations and different numbers: told apart, not left undecided.
+        [InlineData("pi + 10^(-60)", "{ pi }", false)]
+        [InlineData("pi * 10^(-80)", "{ e * 10^(-80) }", false)]
+        [InlineData("-2 sqrt(2)", "{ 2 sqrt(2) }", false)]
+        public void ARespelledMemberIsAMember(string element, string set, bool expected)
+        {
+            var finite = Assert.IsType<Set.FiniteSet>(set.ToEntity());
+            Assert.True(finite.TryContains(element.ToEntity(), out var contains));
+            Assert.Equal(expected, contains);
+            Assert.Equal(expected ? Boolean.True : Boolean.False, $"{element} in {set}".ToEntity().Evaled);
+            Assert.Equal(expected ? Boolean.True : Boolean.False, $"{element} in {set}".ToEntity().Simplify());
+        }
+
+        [Theory]
+        [InlineData("{ sqrt(8), 2 sqrt(2) }", 1)]
+        [InlineData("{ (1 + sqrt(2))^2, 3 + 2 sqrt(2), 1 }", 2)]
+        [InlineData("{ 1/sqrt(2) } \\/ { sqrt(2) / 2 }", 1)]
+        [InlineData("{ (1 + sqrt(2))^2 } \\ { 3 + 2 sqrt(2) }", 0)]
+        [InlineData("{ (1 + sqrt(2))^2, 1 } \\ { 3 + 2 sqrt(2) }", 1)]
+        [InlineData("{ (1 + sqrt(2))^2 } /\\ { 3 + 2 sqrt(2) }", 1)]
+        [InlineData("{ pi, pi + 10^(-60) }", 2)]
+        public void ARespelledMemberIsOneMember(string set, int count)
+            => Assert.Equal(count, Assert.IsType<Set.FiniteSet>(set.ToEntity().Simplify()).Count);
+
+        // Evaluated, the members are decimals that differ in the last digits, which decide
+        // nothing: the operation stays written rather than keeping a member it took out.
+        [Theory]
+        [InlineData("{ sqrt(8) } \\ { 2 sqrt(2) }")]
+        [InlineData("{ (1 + sqrt(2))^2 } /\\ { 3 + 2 sqrt(2) }")]
+        public void AnEvaluatedRespellingIsNotDecided(string operation)
+            => Assert.IsNotType<Set.FiniteSet>(operation.ToEntity().Evaled);
 
         [Theory]
         [InlineData("{ x : x = a and x > a }", "a", false)]
