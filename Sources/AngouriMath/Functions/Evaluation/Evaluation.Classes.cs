@@ -56,29 +56,81 @@ namespace AngouriMath
                && (node is Mulf or Divf or Powf && CannotBeZero(node) || node is Sumf or Minusf && SignOfANonzero(node) is not null);
 
         /// <summary>
-        /// Whether <paramref name="value"/> is an infinity that only the decimals made. A sum, a product or a
-        /// power of exact finite numbers, the power's base not zero, is exact and finite, and is an infinity only
-        /// where the context's exponent range rounds it onto one: an exact power too large to build is the
-        /// decimal, and a complex product's parts are decimals, so <c>2^(10^10)</c> and <c>(3 + 4i)^2000</c> are
-        /// infinite as evaluated. An infinity counts as exact, and every expression holding one was simplified to
-        /// it. An operand that is a decimal already is not asked about: its power past the range is the
-        /// decimal's <c>+oo</c>, as it was. Asked only of a value that is not finite.
+        /// Whether <paramref name="value"/>, the exact number or boolean <paramref name="node"/> evaluates to, is one the
+        /// decimals' exponent range made rather than the value of <paramref name="node"/>: a zero that only rounding made,
+        /// or a value resting on a part flushed to 0 or saturated to an infinity. Every exact shortcut asks it, of one, two
+        /// and three arguments alike. A function's shortcut asked none of it, so <c>abs(e^(-400000))</c> was simplified to 0,
+        /// <c>abs(e^400000)</c> to <c>+oo</c> and <c>arccsc(e^400000)</c> to 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool IsAValueOnlyRoundingMade(Entity node, Entity value)
+            => IsAZeroOnlyRoundingMade(node, value) || HasAPartRoundedPastTheRange(node);
+
+        /// <summary>
+        /// Whether the value of <paramref name="expr"/> is one only the decimals' exponent range made, so that a rule reading
+        /// it as exact reads another number: <c>sin(e^(-400000))</c> looked its argument up in the table of sines as 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        internal static bool RestsOnARounding(Entity expr)
+            => expr is not Number && expr.Evaled is (Number or Boolean) and var value && IsAValueOnlyRoundingMade(expr, value);
+
+        /// <summary>
+        /// Whether <paramref name="part"/> is finite as written and an infinity, or <c>NaN</c>, as evaluated. A sum, a
+        /// product or a power of exact finite numbers, the power's base not zero, is exact and finite, and is an infinity
+        /// only where the context's exponent range rounds it onto one: an exact power too large to build is the decimal,
+        /// and a complex product's parts are decimals, so <c>2^(10^10)</c> and <c>(3 + 4i)^2000</c> are infinite as
+        /// evaluated. An infinity counts as exact, and every expression holding one was simplified to it. An operand that
+        /// is a decimal already is not asked about: its power past the range is the decimal's <c>+oo</c>, as it was.
         /// <para>
         /// An operand written exactly whose value is a decimal, <c>sqrt(2)</c> or <c>pi</c>, is finite all the same:
         /// <c>2^4000 sqrt(2)</c> is about <c>1.9e1204</c>, past the range, and its <c>+oo</c> was taken as the
         /// value of the product, so <c>Simplify</c> answered <c>+oo</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2615
         /// </para>
+        /// <para>
+        /// So is a quotient, and a <c>NaN</c> such an infinity made: <c>e^400000</c> evaluates to <c>+oo</c>, so
+        /// <c>e^400000 / e^399999</c> evaluated to <c>+oo / +oo</c>, which is <c>NaN</c>, and was simplified to it, where
+        /// it is <c>e</c>. https://github.com/asc-community/AngouriMath/issues/2753
+        /// </para>
         /// </summary>
-        private static bool IsAnInfinityOnlyRoundingMade(Entity node, Entity value)
-            => value is Complex number && !Number.PartsAreFinite(number) && !value.IsNaN && node.Nodes.Any(IsFiniteRoundedOntoAnInfinity);
-
         private static bool IsFiniteRoundedOntoAnInfinity(Entity part)
-            => part is Sumf or Minusf or Mulf or Powf
-               && part.Evaled is Complex { IsFinite: false } evaluated && !evaluated.IsNaN
-               && part.DirectChildren.All(static operand => operand.Evaled is Complex finite && IsFiniteExactly(finite)
-                   && (finite.IsExact || !operand.Nodes.Any(static node => node is Number { IsExact: false })))
-               && !(part is Powf(var @base, _) && @base.Evaled is Complex { IsZero: true });
+            => part is Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff
+               && part.Evaled is Complex evaluated && !Number.PartsAreFinite(evaluated)
+               && IsFiniteAsWritten(part);
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a finite number whatever its decimals evaluate to: its value is finite, or it
+        /// is written of exact numbers and constants by sums, differences and products of finite parts, quotients by parts
+        /// that cannot be 0, powers of parts that cannot be 0 to finite exponents, and the functions that are finite at
+        /// every finite argument but their poles: the factorial, and so the gamma function, away from the negative
+        /// integers, and sine, cosine and erf everywhere. <c>e^400000</c> is about
+        /// <c>1e173717</c>, past the decimals' exponent range, and evaluates to <c>+oo</c>; it is no more infinite than
+        /// <c>e^400000 + 1</c> or <c>1 / e^(-400000)</c>. A part with a decimal in it is not asked about: its value past the
+        /// range is the decimal's <c>+oo</c>, as it was. <c>gamma(300000.5) / gamma(299999.5)</c> evaluated to
+        /// <c>+oo / +oo</c> and was simplified to <c>NaN</c>, where it is <c>299999.5</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool IsFiniteAsWritten(Entity expr)
+            => expr.Evaled is Complex value && IsFiniteExactly(value)
+               || expr is Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff
+                  && IsOfExactNumbers(expr) && IsFiniteByStructure(expr);
+
+        /// <summary><see cref="IsFiniteAsWritten"/> of an expression of exact numbers, read through its structure.</summary>
+        private static bool IsFiniteByStructure(Entity expr) => expr switch
+        {
+            _ when expr.Evaled is Complex value && IsFiniteExactly(value) => true,
+            Sumf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Minusf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Mulf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Divf(var dividend, var divisor) => IsFiniteByStructure(dividend) && CannotBeZero(divisor),
+            Powf(var @base, var exponent) => CannotBeZero(@base) && IsFiniteByStructure(@base) && IsFiniteByStructure(exponent),
+            Factorialf(var argument) => argument.Evaled is Complex value && IsFiniteExactly(value)
+                                        && !(value is Integer { EInteger.Sign: < 0 }),
+            Sinf(var argument) => IsFiniteByStructure(argument),
+            Cosf(var argument) => IsFiniteByStructure(argument),
+            Erff(var argument) => IsFiniteByStructure(argument),
+            _ => false
+        };
 
         /// <summary>
         /// Whether <paramref name="expr"/> is a number or a constant that is not zero, or a product,
@@ -93,8 +145,12 @@ namespace AngouriMath
             Complex number => !number.IsZero && IsFiniteExactly(number),
             Variable { IsConstant: true } constant => constant.Evaled is Complex { IsZero: false } value && IsFiniteExactly(value),
             Mulf(var left, var right) => CannotBeZero(left) && CannotBeZero(right),
-            Divf(var dividend, var divisor) => CannotBeZero(dividend) && divisor.Evaled is Complex value && IsFiniteExactly(value),
-            Powf(var @base, var exponent) => CannotBeZero(@base) && exponent.Evaled is Complex value && IsFiniteExactly(value),
+            // A divisor or an exponent past the decimals' exponent range is finite all the same: 1 / e^400000 evaluates
+            // to 0, and was simplified to it. https://github.com/asc-community/AngouriMath/issues/2753
+            Divf(var dividend, var divisor) => CannotBeZero(dividend) && IsFiniteAsWritten(divisor),
+            Powf(var @base, var exponent) => CannotBeZero(@base) && IsFiniteAsWritten(exponent),
+            // The gamma function has no zeros, and is finite away from its poles.
+            Factorialf => IsFiniteAsWritten(expr),
             _ => SignOfANonzero(expr) is not null
         };
 
@@ -142,8 +198,12 @@ namespace AngouriMath
         /// <c>-Q/2 + sqrt(Q^2/4 + P^3/27)</c>, the square root about <c>1.6e-180</c>, evaluated to the rational <c>-Q/2</c>, and
         /// the quartic formula wrote the roots of another quartic. Walked only where the whole evaluates to an exact
         /// number. https://github.com/asc-community/AngouriMath/issues/2650
+        /// <para>
+        /// Or a part that is finite and evaluates to an infinity, <see cref="IsFiniteRoundedOntoAnInfinity"/>: an exact value
+        /// resting on one is no more the whole's value. https://github.com/asc-community/AngouriMath/issues/2753
+        /// </para>
         /// </summary>
-        private static bool HasARootRoundedOntoZero(Entity node)
+        private static bool HasAPartRoundedPastTheRange(Entity node)
         {
             // Recursive and with the arithmetic nodes read directly, so that the walk allocates nothing: it runs on every
             // exact shortcut, and a stack and the children's enumerators were 1.5 KB on each differentiation.
@@ -153,20 +213,22 @@ namespace AngouriMath
                     return false;
                 case Mulf or Divf or Powf when node.Evaled is Integer { IsZero: true } && CannotBeZero(node) && IsOfExactNumbers(node):
                     return true;
+                case Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff when IsFiniteRoundedOntoAnInfinity(node):
+                    return true;
                 case Sumf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Minusf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Mulf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Divf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Powf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 default:
                     var children = node.DirectChildren;
                     for (var i = 0; i < children.Count; i++)
-                        if (HasARootRoundedOntoZero(children[i]))
+                        if (HasAPartRoundedPastTheRange(children[i]))
                             return true;
                     return false;
             }
@@ -227,8 +289,7 @@ namespace AngouriMath
             bool propagateSet = true,
             bool settlesNaN = false)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAZeroOnlyRoundingMade(this, n)
-                && !IsAnInfinityOnlyRoundingMade(this, n) && !HasARootRoundedOntoZero(this))
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
             left = left.InnerSimplified(isExact);
             right = right.InnerSimplified(isExact);
@@ -251,8 +312,7 @@ namespace AngouriMath
             {
                 if (operation(a, b) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a, b) is var built && built.Evaled is Number { IsExact: true } n && !IsAZeroOnlyRoundingMade(built, n)
-                    && !IsAnInfinityOnlyRoundingMade(built, n) && !HasARootRoundedOntoZero(built))
+                if (isExact && defaultCtor(this, a, b) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a, b);
             }
@@ -507,7 +567,7 @@ namespace AngouriMath
         private Entity ExpandOnOneArgument(Entity expr, Func<Entity, Entity?> operation, Func<Entity, Entity, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n)
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
 
             expr = expr.InnerSimplified(isExact);
@@ -518,7 +578,7 @@ namespace AngouriMath
             {
                 if (operation(a) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a).Evaled is Number { IsExact: true } n)
+                if (isExact && defaultCtor(this, a) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a);
             }
@@ -539,7 +599,7 @@ namespace AngouriMath
         private Entity ExpandOnTwoAndTArguments<T>(Entity left, Entity right, T third, Func<Entity, Entity, T, Entity?> operation, Func<Entity, Entity, Entity, T, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n)
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
 
             left = left.InnerSimplified(isExact);
@@ -551,7 +611,7 @@ namespace AngouriMath
             {
                 if (operation(a, b, third) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a, b, third).Evaled is Number { IsExact: true } n)
+                if (isExact && defaultCtor(this, a, b, third) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a, b, third);
             }

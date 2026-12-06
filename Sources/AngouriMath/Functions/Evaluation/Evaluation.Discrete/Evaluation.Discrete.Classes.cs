@@ -332,7 +332,9 @@ namespace AngouriMath
                     // told apart from a number or another such power where its sign, exponent or magnitude decides it.
                     // https://github.com/asc-community/AngouriMath/issues/1448
                     : OrderOfUnbuiltPowers(left, right) is { } order ? order == 0
-                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) ? null : ConstantsAreEqual(left, right))
+                    // Nor is a side whose value the decimals' exponent range made: e^(-400000) = 0 was True, the
+                    // left side flushed to 0. https://github.com/asc-community/AngouriMath/issues/2753
+                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) || RestsOnARounding(left) || RestsOnARounding(right) ? null : ConstantsAreEqual(left, right))
                     : left is Set setLeft && right is Set setRight ? SetsAreEqual(setLeft, setRight, isExact)
                     : null,
                     (@this, a, b) => ((Equalsf)@this).New(a, b), isExact,
