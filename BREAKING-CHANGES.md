@@ -125,6 +125,28 @@ mpmath's at 4500 digits.
 | `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
 | `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
 
+### Simplify's answer is its own answer
+
+**Silent: same values, shorter forms.** `Simplify` gave answers that a second `Simplify` shortened. Numbers in a
+product were left unmultiplied, a factor over something was left beside the product, a factor shared by a
+quotient was cancelled only in one order of the divisor, and `c ^ (k log(c, a))` became `a ^ k` only where the
+logarithm was one of the top two factors of the exponent. Every changed answer has the value it had. A symbolic base
+of the logarithm carries `not a = 0 and not a = 1`, as the existing rule does. Of 16,684 generated and random
+expressions, 333 gave answers that changed when simplified again; now 11 do, and each of those is the search finding
+a different candidate. Measured on master `2a7247653` and on this branch
+([#2725](https://github.com/asc-community/AngouriMath/issues/2725)).
+
+| `Simplify` | Was | Now |
+|---|---|---|
+| `e - (2 * y) * 2` | `e - 2 * 2 * y` | `e - 4 * y` |
+| `((-1) - y / 3)^(-1)` | `(-3) * 1 / (3 + y)` | `(-3) / (3 + y)` |
+| `((x * 3) * (-1)) / (x * x - 3)` | `3 * (-1) * x / (x ^ 2 - 3)` | `(-3) * x / (x ^ 2 - 3)` |
+| `x * ((5 * 3) / pi)` | `x * 15 / pi` | `15 * x / pi` |
+| `(e^2)^(1/2) / ((5 - e) * e)` | `e / (e * (5 - e))` | `1 / (5 - e)` |
+| `cosh(y * ln(y))` | `(e ^ (-y * ln(y)) + y ^ y) / 2` | `(y ^ y + y ^ (-y)) / 2` |
+| `e^(-x * ln(y))` | `e ^ (-x * ln(y))` | `y ^ (-x)` |
+| `a^(-x * log(a, y))` | `a ^ (-x * log(a, y))` | `y ^ (-x) provided not a = 0 and not a = 1` |
+
 ### A complex value past 10^50 keeps every part of it
 
 **Silent: wrong numbers become right ones.** The complex paths of the exponential, the trigonometric functions and the

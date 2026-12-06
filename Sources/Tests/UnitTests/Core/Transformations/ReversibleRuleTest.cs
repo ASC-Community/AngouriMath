@@ -123,6 +123,7 @@ namespace AngouriMath.Tests.Core.Transformations
             Assert.Equal(
                 new[]
                 {
+                    "a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm: ReplacementIsCode",
                     "a-binomial-coefficient-whose-lower-index-is-the-complement-is-the-symmetric-one: ReplacementIsCode",
                     "a-chain-of-greaters-implies-its-own-ends: ReplacementIsCode",
                     "a-chain-of-lesss-implies-its-own-ends: ReplacementIsCode",
@@ -158,6 +159,7 @@ namespace AngouriMath.Tests.Core.Transformations
                     "a-doubled-sine-times-a-cosecant-is-twice-the-cosine: ReplacementIsCode",
                     "a-equals-with-a-number-on-the-left-turns-round: ReplacementIsCode",
                     "a-equals-with-zero-on-the-left-turns-round: ReplacementIsCode",
+                    "a-factor-cancels-out-of-a-product-it-divides: ReplacementIsCode",
                     "a-factor-repeated-across-a-product-squares: ReplacementIsCode",
                     "a-factor-shared-by-a-product-and-a-quotient-added-comes-out: ReplacementIsCode",
                     "a-factor-shared-by-a-quotient-and-a-product-added-comes-out: ReplacementIsCode",
