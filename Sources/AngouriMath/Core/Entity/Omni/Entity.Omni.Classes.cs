@@ -81,7 +81,7 @@ namespace AngouriMath
                         else
                             dict[elem.Evaled] = dict.TryGetValue(elem.Evaled, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
                     }
-                    return dict;
+                    return noCheck ? dict : WithRespelledMembersMerged(dict);
                 }
 
                 /// <summary>
@@ -130,7 +130,25 @@ namespace AngouriMath
                     var constantSets = A.Vars.Count == 0 && B.Vars.Count == 0;
                     var dict = BuildDictionaryFromElements(A.Elements, noCheck: true);
                     foreach (var el in B)
-                        if (!dict.Remove(el.Evaled) && !constantSets) { resultSet = null; return false; }
+                    {
+                        if (dict.Remove(el.Evaled))
+                            continue;
+                        if (!constantSets) { resultSet = null; return false; }
+                        // A member of B written otherwise than in A is taken out of A where it is
+                        // the same number, and leaves the difference as written where that is
+                        // not decided. https://github.com/asc-community/AngouriMath/issues/2755
+                        if (el.Evaled is not Complex value)
+                            continue;
+                        switch (MemberWithTheValueOf(dict, el, value, out var key))
+                        {
+                            case true:
+                                dict.Remove(key!);
+                                break;
+                            case null:
+                                resultSet = null;
+                                return false;
+                        }
+                    }
                     resultSet = new FiniteSet(dict.Values, noCheck: true); // we didn't add anything
                     return true;
                 }
@@ -142,6 +160,28 @@ namespace AngouriMath
                     contains = elements.ContainsKey(entity.Evaled);
                     // x in { x, 2 } and 2 in { x, 2 } are both unambiguously true
                     if (contains) return true;
+                    // The keys are evaluations rounded to the working digits, and sqrt(8) in
+                    // { 2 sqrt(2) } misses its key in the last digit, so the members near it are
+                    // compared as numbers, and a set as an element with the sets among the members.
+                    // One shown the same makes it a member whatever the others are:
+                    // sqrt(8) in { x, 2 sqrt(2) }. One not shown either way leaves it undecided.
+                    // https://github.com/asc-community/AngouriMath/issues/2755
+                    if (entity.Vars.Count == 0)
+                    {
+                        var byValue = entity.Evaled switch
+                        {
+                            FiniteSet listed => MemberWithTheMembersOf(elements, entity as FiniteSet ?? listed),
+                            Complex value => MemberWithTheValueOf(elements, entity, value, out _),
+                            _ => false,
+                        };
+                        if (byValue is true)
+                        {
+                            contains = true;
+                            return true;
+                        }
+                        if (byValue is null)
+                            return false;
+                    }
                     // however, 1 in { x, 2 }, y in { x, 2 } are both unknown
                     // meanwhile, 2 in { 1, 3 } is unambiguously false
                     return entity.Vars.Count == 0 && elements.Keys.All(el => el.Vars.Count == 0);
@@ -164,8 +204,10 @@ namespace AngouriMath
                         return false;
                     if (other.Count != Count)
                         return false;
+                    // Equality of entities compares the members' evaluations and proves nothing:
+                    // it is not the membership, which can simplify to decide.
                     foreach (var pair in elements)
-                        if (!other.TryContains(pair.Key, out var contains) || !contains)
+                        if (!other.elements.ContainsKey(pair.Key))
                             return false;
                     return true;
                 }
@@ -262,44 +304,30 @@ namespace AngouriMath
                     => func(New(Left.Replace(func), Right.Replace(func)));
 
                 /// <inheritdoc/>
+                /// <remarks>
+                /// A point is a member where it is above the left end, or at it and the end is
+                /// closed, and below the right end likewise; failing either side decides it is not
+                /// one, whatever the other end is. The ends are compared by value. An end itself is
+                /// a member only where the interval is not empty: <c>a in [a; b]</c> holds for
+                /// <c>a &lt;= b</c> alone, and was decided yes, so <c>{ a } \/ (a; b)</c> was
+                /// closed into <c>[a; b)</c>, which loses <c>a</c> where <c>b &lt;= a</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2756
+                /// </remarks>
                 public override bool TryContains(Entity entity, out bool contains)
                 {
                     contains = false;
-                    var element = entity;
-                    entity = entity.Evaled;
-                    if (entity is Complex and not Real)
-                    {
-                        contains = false;
+                    if (entity.Evaled is Complex and not Real)
                         return true;
-                    }
                     if (Left == Right && !(LeftClosed && RightClosed))
-                    {
-                        contains = false;
                         return true;
-                    }
-                    if (!IsNumeric)
-                    {
-                        if (entity == Left)
-                        {
-                            contains = LeftClosed;
-                            return true;
-                        }
-                        if (entity == Right)
-                        {
-                            contains = RightClosed;
-                            return true;
-                        }
-                    }
-                    if (entity is not Real re)
+                    // An end is below an infinity at the far side, whatever its value.
+                    var fromLeft = Left == Real.NegativeInfinity && entity == Right ? -1 : SetOperators.Order(Left, entity);
+                    var toRight = Right == Real.PositiveInfinity && entity == Left ? -1 : SetOperators.Order(entity, Right);
+                    if (fromLeft > 0 || fromLeft == 0 && !LeftClosed || toRight > 0 || toRight == 0 && !RightClosed)
+                        return true;
+                    if (fromLeft is null || toRight is null)
                         return false;
-                    if (!IsNumeric)
-                        return false;
-                    // By value, and at an end by whether it is that number, however it is written:
-                    // https://github.com/asc-community/AngouriMath/issues/2732
-                    if (SetOperators.Order(Left, LeftReal, element, re) is not { } fromLeft
-                        || SetOperators.Order(element, re, Right, RightReal) is not { } toRight)
-                        return false;
-                    contains = (fromLeft < 0 || LeftClosed && fromLeft == 0) && (toRight < 0 || RightClosed && toRight == 0);
+                    contains = true;
                     return true;
                 }
 
@@ -326,7 +354,11 @@ namespace AngouriMath
                 public override bool IsSetFinite => false;
 
                 /// <inheritdoc/>
-                public override bool IsSetEmpty => false;
+                /// <remarks>
+                /// Known to be empty: the left end above the right, or at it with an end open.
+                /// https://github.com/asc-community/AngouriMath/issues/2756
+                /// </remarks>
+                public override bool IsSetEmpty => SetOperators.IsEmpty(this);
 
                 /// <inheritdoc/>
                 public override Set Filter(Entity predicate, Variable over) => new ConditionalSet(over, predicate & over.In(this));

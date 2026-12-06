@@ -481,6 +481,34 @@ them wrong past a relative `1e-90`; this branch has all 5300 exact and right. Of
 part, and none that was right on master changed. The 177 left `NaN` are `cos`, `sin` and `tan` of
 `10^k i` from `k = 10`, `NaN` on master too, where `cosh(10^k)` is past the exponents.
 
+### A point at the end of an empty interval is kept, and an end is a member only of an interval known not to be empty
+
+**Silent: wrong answers become right ones.** Uniting a point with an interval closed the interval's end at it without
+asking whether the interval was empty, so the point was lost where the interval was reversed; with ends that are not
+numbers, `a in [a; b]` was decided yes, which holds only for `a <= b`. An empty interval now adds nothing and meets
+nothing before anything else is asked of it, and a point stays beside an interval that may be empty. The ends are
+compared by value: two spellings of one number, which round apart in their last digits, are equal where their
+difference simplifies to 0, values closer than the working digits are told apart by enclosures in more digits, and
+what neither settles is left undecided. Measured on master `a3f3b9ed1` and on this branch
+([#2756](https://github.com/asc-community/AngouriMath/issues/2756)).
+
+| | Was | Now |
+|---|---|---|
+| `{ 2 } \/ (2; 1)` | `[2; 1)`, which is empty | `{ 2 }` |
+| `{ 1 } \/ (2; 1)` | `(2; 1]` | `{ 1 }` |
+| `{ -sqrt(3), 22/7, sqrt(2) / 2 } \/ (sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7 } \/ [sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7, sqrt(2) / 2 }` |
+| `{ a } \/ (a; b)` | `[a; b)` | `{ a } \/ (a; b)` |
+| `{ a } /\ [a; b]` | `{ a }` | `{ a } /\ [a; b]` |
+| `[2; 1] /\ [0; 2]` | `{ 2 }` | `{ }` |
+| `[1/2; 0] /\ (-oo; 1/2]` | `{ 1/2 }` | `{ }` |
+| `[0; sqrt(2) / 2] \/ [1/sqrt(2); 1]` | as written | `[0; 1]` |
+| `Interval.TryContains`: `a` in `[a; b]` | decided, yes | not decided |
+| `Interval.TryContains`: `3` in `[a; 2]` | not decided | decided, no |
+| `Interval.TryContains`: `1/sqrt(2)` in `[0; sqrt(2)/2)` | decided, yes | decided, no |
+| `Interval.TryContains`: `pi + 10^(-120)` in `[0; pi]` | decided, yes | decided, no |
+| `Interval.TryContains`: `pi - 10^(-120)` in `(0; pi)` | decided, no | decided, yes |
+| `Interval.IsSetEmpty` of `[2; 1]` or `[a; a)` | `false` | `true` |
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
@@ -502,6 +530,32 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `exp(-240000) = exp(-240000.5)` | `True` | stays written |
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
+
+### A finite set holds a member written another way
+
+**Silent: wrong answers become right ones.** A finite set looked its members up by their hundred-digit evaluations,
+and one number written two ways can evaluate to decimals that differ in the last digit: `sqrt(8)` ends `...283145` and
+`2 sqrt(2)` ends `...283146`. A miss on the decimal was taken for "not a member", so a set rejected its own element,
+kept it twice, and did not take it out. Members whose evaluations agree that far are now compared as numbers: the same
+where their difference simplifies to 0, different where enclosures in twice the working digits are apart, and otherwise
+undecided. An evaluated set has only the decimals, which decide nothing at that distance, so an operation on two such
+sets stays written where it gave a wrong set. Measured on master `578680eed` and on this branch
+([#2755](https://github.com/asc-community/AngouriMath/issues/2755)).
+
+| | Was (`578680eed`) | Now |
+|---|---|---|
+| `TryContains`: `sqrt(8)` in `{ 2 sqrt(2) }` | decided, not a member | decided, a member |
+| `TryContains`: `sqrt(8)` in `{ x, 2 sqrt(2) }` | undecided | decided, a member |
+| `(sqrt(8) in { -2 sqrt(2), 2 sqrt(2) }).Simplify()` | `False` | `True` |
+| `(cos(pi/5) in { (1 + sqrt(5))/4 }).Evaled` | `False` | `True` |
+| `{ (1 + sqrt(2))^2, 3 + 2 sqrt(2) }.Simplify()` | `{ (1 + sqrt(2)) ^ 2, 3 + 2 * sqrt(2) }` | `{ 3 + 2 * sqrt(2) }` |
+| `({ (1 + sqrt(2))^2 } \ { 3 + 2 sqrt(2) }).Simplify()` | `{ (1 + sqrt(2)) ^ 2 }` | `{ }` |
+| `({ (1 + sqrt(2))^2 } /\ { 3 + 2 sqrt(2) }).Simplify()` | `{ }` | `{ (1 + sqrt(2)) ^ 2 }` |
+| `({ sin(pi/3) } = { sqrt(3)/2 }).Simplify()` | `False` | `True` |
+| `({ sqrt(8) } \ { 2 sqrt(2) }).Evaled` | `{ 2.8284...283145 }` | the difference of the two evaluated sets, unevaluated |
+
+Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
+`True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
 
 ### A rational function in nine to sixteen variables has a canonical form
 

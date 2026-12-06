@@ -153,8 +153,17 @@ namespace AngouriMath.Core.Sets
             return fsb.IsEmpty ? undecided : fsb.ToFiniteSet().Unite(undecided);
         }
 
+        /// <summary>The intersection of two intervals.</summary>
+        /// <remarks>
+        /// An empty interval meets nothing, which is decided before whether the two touch:
+        /// <c>[2; 1] /\ [0; 2]</c> was <c>{ 2 }</c>, the reversed interval read as touching the
+        /// other at 2. The ends are compared by value, so <c>sqrt(2)/2</c> is read as a number,
+        /// and kept as written. https://github.com/asc-community/AngouriMath/issues/2756
+        /// </remarks>
         internal static Set IntersectIntervalAndInterval(Interval A, Interval B)
         {
+            if (IsEmpty(A) || IsEmpty(B))
+                return Empty;
             if (A.Left == B.Left && A.Right == B.Right)
                 return new Interval(A.Left, A.LeftClosed && B.LeftClosed, A.Right, A.RightClosed && B.RightClosed);
             // Compared by what the endpoints are worth, not by whether they are written as
@@ -163,35 +172,24 @@ namespace AngouriMath.Core.Sets
             // https://github.com/asc-community/AngouriMath/issues/415. The bounds of the result
             // are taken from the original expressions, so the answer keeps them exact
             // rather than turning them into a hundred decimal places.
-            if (A.Left.Evaled is not Real aLeft ||
-                A.Right.Evaled is not Real aRight ||
-                B.Left.Evaled is not Real bLeft ||
-                B.Right.Evaled is not Real bRight)
+            if (Order(A.Left, A.Right) is not { } aWidth ||
+                Order(B.Left, B.Right) is not { } bWidth ||
+                Order(A.Left, B.Left) is not { } lefts ||
+                Order(A.Right, B.Right) is not { } rights ||
+                Order(A.Left, B.Right) is not { } aAfterB ||
+                Order(B.Left, A.Right) is not { } bAfterA)
                 return Rays(A, B) ?? Rays(B, A) ?? A.Intersect(B);
-            // The ends are ordered as numbers, and an end written two ways is one end: the decimals
-            // of two spellings can differ in the last digit, and [a; r] /\ [r'; b] was empty.
-            // https://github.com/asc-community/AngouriMath/issues/2732
-            if (Order(A.Left, aLeft, B.Right, bRight) is not { } aLeftToBRight
-                || Order(B.Left, bLeft, A.Right, aRight) is not { } bLeftToARight
-                || Order(A.Left, aLeft, A.Right, aRight) is not { } aWidth
-                || Order(B.Left, bLeft, B.Right, bRight) is not { } bWidth
-                || Order(A.Left, aLeft, B.Left, bLeft) is not { } lefts
-                || Order(A.Right, aRight, B.Right, bRight) is not { } rights)
-                return A.Intersect(B);
-            if (aLeftToBRight == 0)
+            // Neither is empty, so one whose ends are equal is a point closed at both, and that
+            // is what it meets the other in.
+            if (aWidth == 0)
+                return IntersectFiniteSetAndSet(new FiniteSet(A.Left), B);
+            if (bWidth == 0)
+                return IntersectFiniteSetAndSet(new FiniteSet(B.Left), A);
+            if (aAfterB == 0)
                 return A.LeftClosed && B.RightClosed ? new FiniteSet(A.Left) : Empty;
-            if (bLeftToARight == 0)
+            if (bAfterA == 0)
                 return A.RightClosed && B.LeftClosed ? new FiniteSet(B.Left) : Empty;
-            // An interval whose ends are reversed holds nothing, and one closed at a single
-            // point holds that point, so that is what it meets the other in. Returning the other
-            // interval is what the union does, and is right there: (3; 1) /\ [0; 5] was [0; 5].
-            if (aWidth >= 0)
-                return aWidth == 0 && A.LeftClosed && A.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(A.Left), B) : Empty;
-            if (bWidth >= 0)
-                return bWidth == 0 && B.LeftClosed && B.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(B.Left), A) : Empty;
-            if (aLeftToBRight > 0)
-                return Empty;
-            if (bLeftToARight > 0)
+            if (aAfterB > 0 || bAfterA > 0)
                 return Empty;
             var (left, leftClosed) =
                lefts == 0 ?
