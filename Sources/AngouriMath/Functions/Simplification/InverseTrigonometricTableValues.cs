@@ -155,9 +155,18 @@ namespace AngouriMath.Functions
                 // Near a table value is not the same as being one: 0.4999999 must come back
                 // unanswered rather than as pi/6, so the sieve hit is checked against the exact
                 // value at the precision the caller asked for.
-                if (value.Evaled is not Real { EDecimal: var exact })
+                if (value.Evaled is not Real { EDecimal: var exact } exactValue)
                     return false;
-                if (!TrigonometryTableValues.AgreesToTheWorkingDigits(exact, negative ? given.Negate() : given, exact.Abs().Add(EDecimal.One)))
+                // A rational argument is a rational entry exactly or not at all, and never an irrational one: arctan of
+                // 1/10^150 agreed with the entry 0 to the working digits, and was 0.
+                // https://github.com/asc-community/AngouriMath/issues/2775
+                if (arg is Rational || exactValue is Rational)
+                {
+                    if (arg is not Rational { ERational: var argument } || exactValue is not Rational { ERational: var entry }
+                        || argument.Abs().CompareTo(entry) != 0)
+                        return false;
+                }
+                else if (!TrigonometryTableValues.AgreesToTheWorkingDigits(exact, negative ? given.Negate() : given, exact.Abs().Add(EDecimal.One)))
                     return false;
                 // Both functions in the table are odd, so a negative argument is the same angle
                 // the other way round.

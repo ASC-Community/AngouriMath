@@ -442,6 +442,39 @@ integer. Exact large integers are unchanged
 | `"integral(exp(x), x, 0, 300)".Simplify()` | `1942426395…4199999…9` | `e ^ 300 - 1` |
 | `"2^340 * sqrt(2)".Evaled` | an `Integer` | `3.167477390…E+102`, a `Real` |
 
+### A constant near a rational is not taken for it
+
+**Silent: wrong answers become right ones, or stay written.** Evaluation rounds a value within `1e-50` of a small
+rational onto it, at the default hundred digits, so that a cancellation such as `cosh(1)^2 - sinh(1)^2` comes out as
+the integer it is. `Simplify` took that rational as the exact value of any constant that is only near one, and the
+trigonometric tables read an angle that near a table angle as it. Such a value is now held to an interval
+enclosure in twice the working digits, and more where the parts are large or small. It is taken only where the
+enclosure holds it; where the enclosure excludes it the constant stays written. An equality or an order of such a
+side is decided by the enclosures. A tangent, cotangent, secant or cosecant of an argument whose period the working
+digits cannot place is left written instead of `NaN`. A floor, a ceiling, a rounding or a remainder whose argument is
+within that distance of where its answer changes is read from the enclosure, or left written
+([#2775](https://github.com/asc-community/AngouriMath/issues/2775)).
+
+| `.Simplify()` | Was (`a3f3b9ed1`) | Now |
+|---|---|---|
+| `1 - e^(-200)` | `1` | `1 - 1 / e ^ 200` |
+| `sinh(60)/cosh(60)` | `1` | `(e ^ 60 + (-1) / e ^ 60) / (e ^ 60 + 1 / e ^ 60)` |
+| `sqrt(10^120 + 1) / 10^60` | `1` | `sqrt(10…01) / 10…0` |
+| `1/3 + e^(-200)` | `1/3` | `1/3 + 1 / e ^ 200` |
+| `cos(1/10^60)` | `1` | `cos(1/10…0)` |
+| `sin(1/10^99)` | `0` | `sin(1/10…0)` |
+| `arctan(1/10^150)` | `0` | `arctan(1/10…0)` |
+| `sin(pi + 1/10^150)` | `0` | `sin(1/10…0 + pi)` |
+| `tan(e^1000)` | `NaN` | `tan(e ^ 1000)` |
+| `csc(e^1000)^2 - cot(e^1000)^2` | `NaN` | `1` |
+| `1 - e^(-200) = 1` | `True` | `False` |
+| `cos(1/10^30) < 1` | `False` | `True` |
+| `floor(1 - e^(-200))` | `1` | `0` |
+| `ceil(1 + e^(-200))` | `1` | `2` |
+| `round(1/2 + e^(-200))` | `0` | `1` |
+| `(-e^(-1000)) mod 1` | `1` | `1 + (-1) / e ^ 1000` |
+| `(7/2 - e^(-200)) mod 1` | `1/2` | `1/2 + (-1) / e ^ 200` |
+
 ### A complex number with exact parts keeps them exact
 
 **Silent: wrong numbers become right ones.** A sum, difference, product or quotient of two complex numbers, and so a

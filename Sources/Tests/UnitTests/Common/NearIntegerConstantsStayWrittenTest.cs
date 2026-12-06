@@ -1,0 +1,124 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using AngouriMath.Extensions;
+using PeterO.Numbers;
+using Xunit;
+using static AngouriMath.Entity;
+
+namespace AngouriMath.Tests.Common
+{
+    /// <summary>
+    /// Evaluation rounds a value within 1e-50 of a small rational onto it, and <c>Simplify</c> took that rational for the
+    /// value of a constant that is only near it: <c>1 - e^(-200)</c> was 1, <c>sin(1/10^99)</c> 0, and <c>tan(e^1000)</c>,
+    /// whose argument the working digits cannot place within its period, <c>NaN</c>.
+    /// https://github.com/asc-community/AngouriMath/issues/2775
+    /// </summary>
+    [Trait("Area", "Common")]
+    public sealed class NearIntegerConstantsStayWrittenTest
+    {
+        /// <summary>
+        /// The answer is not a number, and in a thousand digits it is on the side of <paramref name="near"/> the constant
+        /// is: the values are 1e-50 to 1e-348 from it.
+        /// </summary>
+        [Theory]
+        [InlineData("1 - e^(-200)", "1", -1)]
+        [InlineData("1 + e^(-150)", "1", 1)]
+        [InlineData("sinh(60)/cosh(60)", "1", -1)]
+        [InlineData("sinh(400)/cosh(400)", "1", -1)]
+        [InlineData("(e^200 - 1)/e^200", "1", -1)]
+        [InlineData("sqrt(10^120 + 1) / 10^60", "1", 1)]
+        [InlineData("sqrt(10^120 - 1) / 10^60", "1", -1)]
+        [InlineData("1/3 + e^(-200)", "1/3", 1)]
+        [InlineData("(1 + e^(-200)) - 1", "0", 1)]
+        [InlineData("cos(1/10^60)", "1", -1)]
+        [InlineData("ln(1 + e^(-200))", "0", 1)]
+        [InlineData("sin(1/10^99)", "0", 1)]
+        [InlineData("tan(1/10^150)", "0", 1)]
+        [InlineData("arctan(1/10^150)", "0", 1)]
+        [InlineData("arcsin(1/10^150)", "0", 1)]
+        [InlineData("arctan(e^(-276))", "0", 1)]
+        [InlineData("sin(pi + 1/10^150)", "0", -1)]
+        [InlineData("sin(e^(-1000))", "0", 1)]
+        [InlineData("sin(pi/6 + 1/10^90)", "1/2", 1)]
+        [InlineData("tan(pi/4 + 1/10^90)", "1", 1)]
+        [InlineData("(-e^(-1000)) mod 1", "1", -1)]
+        [InlineData("(7/2 - e^(-200)) mod 1", "1/2", -1)]
+        [InlineData("(1 + e^(-200)) mod 1", "0", 1)]
+        [InlineData("(5 - e^(-200)) mod 2", "1", -1)]
+        public void TheConstantIsNotTheRationalNearIt(string expression, string near, int side)
+        {
+            var simplified = expression.ToEntity().Simplify();
+            Assert.False(simplified is Number, $"{expression} simplified to the number {simplified}");
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(1000));
+            var difference = (simplified - near.ToEntity()).EvalNumerical();
+            Assert.True(difference is Number.Real real && real.EDecimal.Sign == side, $"{expression} - {near} is {difference}");
+        }
+
+        /// <summary>
+        /// A trigonometric function of an argument the working digits cannot place within its period has a value all the
+        /// same, and is left written rather than <c>NaN</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("tan(e^1000)")]
+        [InlineData("cot(e^1000)")]
+        [InlineData("sec(e^1000)")]
+        [InlineData("csc(e^1000)")]
+        [InlineData("1/cos(e^1000) + x")]
+        public void ALargeArgumentIsNotNaN(string expression)
+            => Assert.False(expression.ToEntity().Simplify().IsNaN, $"{expression} simplified to NaN");
+
+        /// <summary>
+        /// The identity holds where the sine is not 0, which an enclosure in more digits shows, rather than its provision
+        /// being taken for false.
+        /// </summary>
+        [Fact]
+        public void AnIdentityAtALargeArgumentHolds()
+            => Assert.Equal(Number.Integer.One, "csc(e^1000)^2 - cot(e^1000)^2".ToEntity().Simplify());
+
+        /// <summary>Constants that are the rational, written irrationally, still simplify to it.</summary>
+        [Theory]
+        [InlineData("sqrt(10^120) / 10^60", "1")]
+        [InlineData("cosh(1)^2 - sinh(1)^2", "1")]
+        [InlineData("cosh(200)^2 - sinh(200)^2", "1")]
+        [InlineData("e^(ln(3))", "3")]
+        [InlineData("sqrt(2)^2", "2")]
+        [InlineData("(sqrt(3) + 1) * (sqrt(3) - 1)", "2")]
+        [InlineData("sqrt(8) - 2 * sqrt(2)", "0")]
+        [InlineData("sin(pi)", "0")]
+        [InlineData("sin(pi/6)", "1/2")]
+        [InlineData("arcsin(1/2)", "pi/6")]
+        [InlineData("arctan(sqrt(3))", "pi/3")]
+        [InlineData("tan(pi/12)", "2 - sqrt(3)")]
+        public void ARationalWrittenIrrationallyIsStillIt(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().InnerSimplified, expression.ToEntity().Simplify());
+
+        /// <summary>A floor, a ceiling and a rounding at the integer or the half the argument is near are decided by its value.</summary>
+        [Theory]
+        [InlineData("floor(1 - e^(-200))", 0)]
+        [InlineData("floor(cos(1/10^60))", 0)]
+        [InlineData("ceil(1 + e^(-200))", 2)]
+        [InlineData("ceil(sqrt(10^120 + 1) / 10^60)", 2)]
+        [InlineData("round(1/2 + e^(-200))", 1)]
+        [InlineData("round(1/2 - e^(-200))", 0)]
+        [InlineData("floor(sqrt(2))", 1)]
+        [InlineData("ceil(pi)", 4)]
+        public void AnIntegerPartAtItsBoundaryIsDecidedByTheValue(string expression, int expected)
+            => Assert.Equal(Number.Integer.Create(expected), expression.ToEntity().Simplify());
+
+        /// <summary>An equality or an order of such a constant and the rational is decided by their values.</summary>
+        [Theory]
+        [InlineData("1 - e^(-200) = 1", false)]
+        [InlineData("1 - e^(-200) < 1", true)]
+        [InlineData("1 + e^(-200) <= 1", false)]
+        [InlineData("cos(1/10^30) < 1", true)]
+        [InlineData("cos(1/10^30) >= 1", false)]
+        [InlineData("cosh(3)^2 - sinh(3)^2 = 1", true)]
+        public void AComparisonIsDecidedByTheValues(string expression, bool expected)
+            => Assert.Equal((Entity)expected, expression.ToEntity().Simplify());
+    }
+}

@@ -40,6 +40,26 @@ namespace AngouriMath
     
     partial record Entity
     {
+        /// <summary>
+        /// Whether <paramref name="value"/>, read off a table of the function <paramref name="function"/> for an angle the
+        /// evaluation of <paramref name="argument"/> agrees with to the working digits, is its value at the argument. An
+        /// argument written as a rational number of half turns is the table's angle exactly; any other is held to an
+        /// enclosure, since one nearer the angle than the working digits reach was read as it: <c>sin(1/10^99)</c> and
+        /// <c>sin(pi + 1/10^150)</c> were 0. https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        private static bool TableValueHolds(System.Func<Entity, Entity> function, Entity argument, Entity value)
+            => argument is Integer { IsZero: true }
+               || MathS.UnsafeAndInternal.DivideByEntityStrict(argument, MathS.pi) is { } turns && IsRationalArithmetic(turns)
+               || !IsShownNotToBe(function(argument), value);
+
+        /// <summary>
+        /// <see cref="TableValueHolds"/> for the inverse functions, whose tables are read by the argument: a rational one
+        /// was compared exactly by the table, and any other is held to an enclosure, as <c>arctan(e^(-1000))</c> is not 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        private static bool InverseTableValueHolds(System.Func<Entity, Entity> function, Entity argument, Entity value)
+            => argument.Evaled is Rational || !IsShownNotToBe(function(argument), value);
+
         public partial record Sinf
         {
             private protected override Entity IntrinsicCondition => Boolean.True;
@@ -49,7 +69,7 @@ namespace AngouriMath
                     a => a switch
                     {
                         Complex n when !isExact => Number.Sin(n),
-                        { Evaled: Complex n } arg when isExact && !RestsOnARounding(arg) && TrigonometryTableValues.PullSin(n, out var res) => res,
+                        { Evaled: Complex n } arg when isExact && !RestsOnARounding(arg) && TrigonometryTableValues.PullSin(n, out var res) && TableValueHolds(static x => new Sinf(x), arg, res) => res,
                         _ when Functions.Boolean.QuantifierFacts.WithoutWholePeriods(a, 2, static x => new Sinf(x), "Complex.sin_add_int_mul_two_pi") is { } reduced => reduced.InnerSimplified(isExact),
                         _ => null
                     },
@@ -65,7 +85,7 @@ namespace AngouriMath
                     a => a switch
                     {
                         Complex n when !isExact => Number.Cos(n),
-                        { Evaled: Complex n } when isExact && !RestsOnARounding(a) && TrigonometryTableValues.PullCos(n, out var res) => res,
+                        { Evaled: Complex n } when isExact && !RestsOnARounding(a) && TrigonometryTableValues.PullCos(n, out var res) && TableValueHolds(static x => new Cosf(x), a, res) => res,
                         _ when Functions.Boolean.QuantifierFacts.WithoutWholePeriods(a, 2, static x => new Cosf(x), "Complex.cos_add_int_mul_two_pi") is { } reduced => reduced.InnerSimplified(isExact),
                         _ => null
                     },
@@ -83,7 +103,7 @@ namespace AngouriMath
                     {
                         { Evaled: Complex n } when !isExact || !RestsOnARounding(a) =>
                             isExact
-                            ? TrigonometryTableValues.PullCos(n, out var res)
+                            ? TrigonometryTableValues.PullCos(n, out var res) && TableValueHolds(static x => new Cosf(x), a, res)
                               ? (1 / res).InnerSimplified
                               : null
                             : Secant(n),
@@ -104,7 +124,7 @@ namespace AngouriMath
                     {
                         { Evaled: Complex n } when !isExact || !RestsOnARounding(a) =>
                             isExact
-                            ? TrigonometryTableValues.PullSin(n, out var res)
+                            ? TrigonometryTableValues.PullSin(n, out var res) && TableValueHolds(static x => new Sinf(x), a, res)
                               ? (1 / res).InnerSimplified
                               : null
                             : Cosecant(n),
@@ -161,7 +181,7 @@ namespace AngouriMath
                     {
                         { Evaled: Complex n } when !isExact || !RestsOnARounding(a) =>
                             isExact
-                            ? TrigonometryTableValues.PullTan(n, out var res) ? res : null
+                            ? TrigonometryTableValues.PullTan(n, out var res) && TableValueHolds(static x => new Tanf(x), a, res) ? res : null
                             : Number.Tan(n),
                         _ when Functions.Boolean.QuantifierFacts.WithoutWholePeriods(a, 1, static x => new Tanf(x), "Complex.tan_add_int_mul_pi") is { } reduced => reduced.InnerSimplified(isExact),
                         _ => null
@@ -180,7 +200,7 @@ namespace AngouriMath
                     {
                         { Evaled: Complex n } when !isExact || !RestsOnARounding(a) =>
                             isExact
-                            ? TrigonometryTableValues.PullTan(n, out var res) ? (1 / res).InnerSimplified : null
+                            ? TrigonometryTableValues.PullTan(n, out var res) && TableValueHolds(static x => new Tanf(x), a, res) ? (1 / res).InnerSimplified : null
                             : Number.Cotan(n),
                         _ when Functions.Boolean.QuantifierFacts.WithoutWholePeriods(a, 1, static x => new Cotanf(x), "Complex.tan_add_int_mul_pi") is { } reduced => reduced.InnerSimplified(isExact),
                         _ => null
@@ -200,7 +220,7 @@ namespace AngouriMath
                 a => a switch
                 {
                     Complex n when !isExact => Number.Arcsin(n),
-                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArcsin(n, out var res) => res,
+                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArcsin(n, out var res) && InverseTableValueHolds(static x => new Arcsinf(x), a, res) => res,
                     // Increasing on [-1; 1]. https://github.com/asc-community/AngouriMath/issues/322
                     Set.Interval interval when IntervalArithmetic.MonotoneOn(interval, -1, 1, increasing: true, MathS.Arcsin, isExact) is { } image => image,
                     _ => null
@@ -220,7 +240,7 @@ namespace AngouriMath
                 a => a switch
                 {
                     Complex n when !isExact => Number.Arccos(n),
-                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArccos(n, out var res) => res,
+                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArccos(n, out var res) && InverseTableValueHolds(static x => new Arccosf(x), a, res) => res,
                     // Decreasing on [-1; 1]. https://github.com/asc-community/AngouriMath/issues/322
                     Set.Interval interval when IntervalArithmetic.MonotoneOn(interval, -1, 1, increasing: false, MathS.Arccos, isExact) is { } image => image,
                     _ => null
@@ -250,7 +270,7 @@ namespace AngouriMath
                     // pi/4 stopped one step short of it.
                     Integer(1) => MathS.pi / 4,
                     Integer(-1) => -MathS.pi / 4,
-                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArctan(n, out var res) => res,
+                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArctan(n, out var res) && InverseTableValueHolds(static x => new Arctanf(x), a, res) => res,
                     // Increasing everywhere. https://github.com/asc-community/AngouriMath/issues/322
                     Set.Interval interval when IntervalArithmetic.Monotone(interval, increasing: true, MathS.Arctan, isExact) is { } image => image,
                     _ => null
@@ -270,7 +290,7 @@ namespace AngouriMath
                 a => a switch
                 {
                     Complex n when !isExact => Number.Arccotan(n),
-                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArccotan(n, out var res) => res,
+                    { Evaled: Complex n } when isExact && !RestsOnARounding(a) && InverseTrigonometricTableValues.PullArccotan(n, out var res) && InverseTableValueHolds(static x => new Arccotanf(x), a, res) => res,
                     _ => null
                 },
                 (@this, a) => ((Arccotanf)@this).New(a), isExact);
