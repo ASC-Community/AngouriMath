@@ -883,6 +883,35 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### A definite integral through ln of a negative number keeps its imaginary part
+
+**Not silent: wrong values, and an `abs` integrated to 0 or a negative number.** The entry above takes `ln(u)` of
+`abs(u)` in an antiderivative. That drops `i pi` where `u < 0`, which is a constant only where `ln(u)` stands alone with
+a constant coefficient. It was done wherever `ln` appeared, so `x ln(x) - x`, the antiderivative of `ln(x)`, lost
+`i pi x`, and `ln(x)` over `[-2, -1]` came out real. Now it is done only when every such logarithm stands alone, so
+`1/x` over `[-2, -1]` is still `-ln(2)`. An antiderivative holding `abs(u)` or `sgn(u)` of an argument off the real line
+in the range is not an antiderivative, and such integrals are now left unevaluated. `Ei(u)` tends to `i pi sgn(Im u)`,
+not 0, as `Re u` tends to `-oo` off the real line. A bound where a logarithm's argument is 0 is taken as a limit from
+inside the range. So the integrals of `li(x)` over negative ranges have values. Measured on master `409d68805` and on
+this branch; every value checked against mpmath's quadrature
+([#2715](https://github.com/asc-community/AngouriMath/issues/2715),
+[#2716](https://github.com/asc-community/AngouriMath/issues/2716)).
+
+| simplified | Was (`409d68805`) | Now |
+|---|---|---|
+| `integral(ln(x), x, -2, -1)` | `2 * ln(2) - 1` | `2 * ln(-2) - 1 + (-i) * pi`, `0.3863 + 3.1416i` |
+| `integral(ln(x), x, -1, 1)` | `-2` | `i * pi - 2` |
+| `integral(ln(x)^2, x, -2, -1)` | `2 + 2 * ln(2) ^ 2 + (-4) * ln(2)` | `-9.6813 + 2.4272i` |
+| `integral(x ln(x), x, -1, 0)` | `1/4` | `1/4 + (-1/2 * i) * pi` |
+| `integral(log(10, x), x, -2, -1)` | `(2 * ln(2) - 1) / ln(10)` | `0.1678 + 1.3644i` |
+| `integral(artanh(x), x, 2, 3)` | `0.4315` | `0.4315 + 1.5708i` |
+| `integral(abs(ln(x)), x, -1, 1)` | `0` | unevaluated (it is `4.4092`) |
+| `integral(abs(ln(x - 1/2)), x, -pi, pi)` | `-1.1405` | unevaluated (it is `13.9351`) |
+| `integral(sgn(ln(x))/sqrt(x), x, -pi, pi)` | `2 * (sqrt(pi) - sqrt(-pi))` | unevaluated |
+| `integral(li(-x), x, 0, 1)` | `li(-1) - +oo` | `li(-1) + Ei(2i * pi) + (-i) * pi`, `0.0511 + 3.2701i` |
+| `integral(li(x^3), x, -1, 0)` | `li(-1) - +oo` | `0.0277 + 3.2026i` |
+| `limit(Ei(2 ln(-x)), x, 0, right)` | `0` | `i * pi` |
+
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
 **An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over

@@ -1279,6 +1279,27 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// The sign of the imaginary part of <paramref name="expr"/> at the points beside the destination on each side
+        /// approached: 0 where it is real at all of them, 1 or -1 where it is off the real line on one side of it at all of
+        /// them, and <see langword="null"/> where they disagree or a value is not a finite number. A witness, not a proof.
+        /// </summary>
+        internal static int? ImaginarySignBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            int? sign = null;
+            foreach (var (nearer, further) in PointsBeside(dest, side))
+                foreach (var point in new[] { nearer, further })
+                {
+                    if (expr.Substitute(x, point).Evaled is not Complex { IsFinite: true, IsNaN: false } value)
+                        return null;
+                    var here = value.ImaginaryPart.EDecimal.Sign;
+                    if (sign is { } earlier && earlier != here)
+                        return null;
+                    sign = here;
+                }
+            return sign;
+        }
+
+        /// <summary>
         /// Whether the values of <paramref name="expr"/> at two points beside the destination point in directions that
         /// differ, so that it is not a constant times a real function there.
         /// https://github.com/asc-community/AngouriMath/issues/2697
