@@ -5198,6 +5198,19 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// A logarithm or an inverse trigonometric function, or a positive whole power of one: a
+        /// factor whose antiderivative holds the factor again.
+        /// </summary>
+        private static bool IsALogarithmOrAnInverseFunction(Entity factor)
+            => factor switch
+            {
+                Logf or Entity.Arcsinf or Entity.Arccosf or Entity.Arctanf or Entity.Arccotanf
+                    or Entity.Arcsecantf or Entity.Arccosecantf => true,
+                Powf(var repeated, Number.Integer power) when power.EInteger.Sign > 0 => IsALogarithmOrAnInverseFunction(repeated),
+                _ => false
+            };
+
+        /// <summary>
         /// Whether <paramref name="factor"/> is one of the functions integration by parts
         /// differentiates rather than integrates when the other factor is a polynomial.
         /// </summary>
@@ -5559,8 +5572,16 @@ namespace AngouriMath.Functions.Algebra
                 if (!IsDifferentiatedBeforeAPolynomial(f) && !IsDifferentiatedBeforeAPolynomial(g)
                     && !IsAnExponential(f) && !IsAnExponential(g))
                     return null;
-                if (TryIntegrateByPartsOnce(f, g, x, wholeSize, wholePower) is { } result1) return result1;
-                if (TryIntegrateByPartsOnce(g, f, x, wholeSize, wholePower) is { } result2) return result2;
+                // Beside an exponential, a logarithm or an inverse function is the factor
+                // differentiated, never the one integrated: its antiderivative holds it again, so
+                // the remainder is the same function times the exponential and a larger factor,
+                // no nearer an answer. `e^(-x) arsinh(sqrt(x))` spent a second and a half of its
+                // decline on that remainder, `e^(-x) ((2x + 1) arsinh(sqrt(x)) - sqrt(x (x + 1)))/2`.
+                // https://github.com/asc-community/AngouriMath/issues/2717
+                if (!(IsAnExponential(f) && IsALogarithmOrAnInverseFunction(g))
+                    && TryIntegrateByPartsOnce(f, g, x, wholeSize, wholePower) is { } result1) return result1;
+                if (!(IsAnExponential(g) && IsALogarithmOrAnInverseFunction(f))
+                    && TryIntegrateByPartsOnce(g, f, x, wholeSize, wholePower) is { } result2) return result2;
                 return null;
             }
 
@@ -15952,13 +15973,17 @@ namespace AngouriMath.Functions.Algebra
             Gather(expr, 1);
             foreach (var (@base, exponent) in factors)
             {
+                // A constant base under an exponent in x is no constant: `e^x/(x^2 sqrt(1 + x))` was
+                // answered as `e^x` times the antiderivative of the rest, and below by parts that made
+                // the antiderivative of `e^(-x) arsinh(sqrt(x))` a constant.
+                // https://github.com/asc-community/AngouriMath/issues/2717
+                if (exponent.ContainsNode(x))
+                    return null;
                 if (!@base.ContainsNode(x))
                 {
                     constant *= MathS.Pow(@base, exponent);
                     continue;
                 }
-                if (exponent.ContainsNode(x))
-                    return null;
                 if (TreeAnalyzer.TryGetPolyLinear(@base, x, out var slope, out _) && !TreeAnalyzer.IsZero(slope))
                 {
                     var index = linears.FindIndex(pair => pair.Base == @base);
@@ -39949,6 +39974,12 @@ namespace AngouriMath.Functions.Algebra
             if (!expr.Nodes.Any(node => node is Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf or Logf
                     && node.Nodes.Any(inner => SignOfTheTwoRoots(inner, radicands) != (0, 0))))
                 return null;
+            // And not beside an exponential of x, which in v is an exponential of
+            // `((v - k/v)^2/4 - n2)/m`, read by no rule: `e^(-x) ln(sqrt(x + 1) + sqrt(x))` spent
+            // two seconds of its decline there.
+            // https://github.com/asc-community/AngouriMath/issues/2717
+            if (expr.Nodes.Any(node => node is Powf(var constantBase, var exponent) && !constantBase.ContainsNode(x) && exponent.ContainsNode(x)))
+                return null;
             var k = (n1 - n2).InnerSimplified;
             var v = Variable.CreateUnique(expr, "v_roots");
             var roots = new[] { (v + k / v) / 2, (v - k / v) / 2 };
@@ -49871,6 +49902,19 @@ namespace AngouriMath.Functions.Algebra
         [System.ThreadStatic] private static bool renamingLinearly;
 
         /// <summary>
+        /// Whether <paramref name="before"/> holds an exponential of a linear in <paramref name="x"/>
+        /// and <paramref name="after"/>, the integrand under a substitution, holds an exponential
+        /// whose exponent is not a polynomial in <paramref name="u"/>.
+        /// </summary>
+        private static bool WritesALinearExponentialAsANonPolynomialOne(Entity before, Entity after, Entity.Variable x, Entity.Variable u)
+        {
+            if (!before.Nodes.Any(node => node is Powf(var b, var e) && !b.ContainsNode(x) && e.ContainsNode(x) && TreeAnalyzer.TryGetPolyLinear(e, x, out _, out _)))
+                return false;
+            return after.Nodes.Any(node => node is Powf(var b, var e) && !b.ContainsNode(u) && e.ContainsNode(u)
+                && !(TreeAnalyzer.TryGetPolynomial(e, u, out var read) && read.Keys.All(k => k.Sign >= 0)));
+        }
+
+        /// <summary>
         /// Attempts to solve an integral using u-substitution.
         /// Looks for patterns where f(g(x)) * g'(x) can be integrated as F(g(x)).
         /// </summary>
@@ -50248,6 +50292,13 @@ namespace AngouriMath.Functions.Algebra
                     continue;
 
                 if (integrandInU.ContainsNode(x))
+                    continue;
+                // Nor one that writes an exponential of a linear as an exponential of something
+                // that is not a polynomial in u: the rules for exponentials read a linear or a
+                // quadratic exponent, and `e^(-1/u^2)` under `u = 1/sqrt(x)` is a search no rule
+                // ends. The remainder by parts of `e^(-x) arsinh(sqrt(x))` spent two seconds there.
+                // https://github.com/asc-community/AngouriMath/issues/2717
+                if (WritesALinearExponentialAsANonPolynomialOne(asWritten, integrandInU, x, uSub))
                     continue;
                 // Under a linear candidate the integrand is the same question with its argument
                 // renamed, and is asked as one, at the depth it was asked at: the rules scoped to the
