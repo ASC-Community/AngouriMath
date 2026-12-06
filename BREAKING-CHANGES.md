@@ -42,6 +42,28 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A definite integral takes a sign at its bound from inside the range
+
+**Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
+`sgn` and `abs` of `u`, was taken at a bound where `u` is zero, so `sgn(u)` there was 0. The integral takes the
+antiderivative's limit from inside the range, where `sgn(u)` is the sign of `u` next to the bound. A sign whose zeros
+are too many to list in the range, or infinitely many, is no longer taken across them uncounted, and such an integral is
+left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpmath
+([#2714](https://github.com/asc-community/AngouriMath/issues/2714)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(exp(x) * sgn(x), x, 0, 1/2)` | `sqrt(e)` | `sqrt(e) - 1` |
+| `integral(exp(x) * abs(x), x, 0, 1/2)` | `-1/2 * sqrt(e)` | `1 - 1/2 * sqrt(e)` |
+| `integral(abs(ln(x)), x, 1, 2)` | `2 * ln(2) - 2` | `2 * ln(2) - 1` |
+| `integral(sgn(1 - x^2) * x^2, x, 0, 1)` | `0` | `1/3` |
+| `integral(exp(-x) * abs(sin(x)), x, 0, pi)` | `0` | `(1 + e^(-pi))/2` |
+| `integral(sgn(sin(x)) * cosh(x), x, 0, 2 pi)` | `e^pi - e^(-pi)` | `2 sinh(pi) - sinh(2 pi)` |
+| `integral(Si(x) * sgn(1 - x), x, -1, 1)` | `Si(-1) - cos(-1)` | `0` |
+| `integral(exp(-x) * sgn(x), x, 0, +oo)` | `0` | `1` |
+| `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
+| `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
