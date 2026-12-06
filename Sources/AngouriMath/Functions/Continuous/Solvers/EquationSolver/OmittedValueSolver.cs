@@ -41,16 +41,24 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         internal static Set? Solve(Entity expr, Variable x)
         {
-            var occurrences = expr.CountNode(x);
+            // Only numbers besides x, so that only numbers are left besides t: a tan(x^2) = i a holds
+            // everywhere at a = 0. Asked first, as it is the cheapest: most equations with a parameter
+            // end here, before any node is looked at.
+            foreach (var variable in expr.Vars)
+                if (variable != x)
+                    return null;
+            int? occurrences = null;
             foreach (var node in expr.Nodes)
             {
                 if (OmittedValues(node, x) is not { } omitted
-                    || expr.CountNode(node) * node.CountNode(x) != occurrences)
+                    || expr.CountNode(node) * node.CountNode(x) != (occurrences ??= expr.CountNode(x)))
                     continue;
                 var t = Variable.CreateTemp(expr.Vars);
                 var inT = expr.Substitute(node, t);
-                // Only numbers besides t: a tan(x^2) = i a holds everywhere at a = 0.
-                if (inT.Vars.Any(variable => variable != t) || !IsPolynomialIn(inT, t)
+                // A polynomial all of whose roots are omitted values vanishes at one of them; most do not,
+                // and are let go before their roots are looked for.
+                if (!IsPolynomialIn(inT, t)
+                    || !omitted.Any(value => inT.Substitute(t, value).Evaled is Complex { IsZero: true })
                     || PolynomialSolver.SolveAsPolynomial(inT, t, out var isIdentity) is not { } roots
                     || isIdentity)
                     return null;
