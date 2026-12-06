@@ -387,6 +387,30 @@ namespace AngouriMath
                 };
         }
 
+        partial record Function
+        {
+            /// <summary>
+            /// <paramref name="roots"/>, each provided <paramref name="value"/> is a value of the
+            /// inverse function being inverted, which <paramref name="values"/> states of its real
+            /// and imaginary parts. <c>abs(arctan(x)) = 2</c> is <c>arctan(x) = 2 e ^ (i r)</c>, and
+            /// <c>tan(2 e ^ (i r))</c> is no preimage where <c>|Re(2 e ^ (i r))| &gt; pi/2</c>. A value
+            /// that is a number is decided by its bounds before this.
+            /// https://github.com/asc-community/AngouriMath/issues/2713
+            /// </summary>
+            private protected static IEnumerable<Entity>? WithinItsValues(IEnumerable<Entity>? roots, Entity value, System.Func<Entity, Entity, Entity> values)
+            {
+                // A line in a parameter of the solve, pi / 4 + pi n, is the family a periodic
+                // function gives, and which of its members are values is a question about a line,
+                // not this condition. https://github.com/asc-community/AngouriMath/issues/2711
+                if (roots is null || value.Evaled is Complex
+                    || value.Vars.Distinct().ToList() is { Count: 1 } vars && SolutionParameters.Current?.SetOf(vars[0]) is { }
+                       && SolutionParameters.NumericLine(value, vars[0]) is not null)
+                    return roots;
+                var condition = values(MathS.Re(value), MathS.Im(value));
+                return roots.Select(root => root.Provided(condition));
+            }
+        }
+
         partial record Sinf
         {
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
@@ -444,9 +468,63 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 Base.ContainsNode(x)
                 // log_x(a) = value => a = x ^ value => x = a ^ (1 / value)
-                ? Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x)
+                ? Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), InTheStrip(MathS.Ln(Antilogarithm) / value))
                 // log_a(x) = value => x = a ^ value
-                : Antilogarithm.Invert(MathS.Pow(Base, value), x);
+                : Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+
+            private static IEnumerable<Entity>? Within(IEnumerable<Entity>? roots, Entity condition)
+                => condition is Boolean { Value: false } ? Enumerable.Empty<Entity>() : roots?.Select(root => root.Provided(condition));
+
+            // ln(z) has its imaginary part in (-pi, pi], so e ^ w is a preimage of ln(x) = w only
+            // there: e ^ (ln(x) ^ 2) = 1 is ln(x) = sqrt(2 pi i n), and at n = 5 that is
+            // 3.96 + 3.96i, which ln never takes. A value with a number for its imaginary part is
+            // decided by the check of a finite answer, and a real one is in the strip.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            private static Entity InTheStrip(Entity logarithm)
+            {
+                if (MathS.Settings.Codomain.Value == Core.Domain.Real || logarithm.Evaled is Complex
+                    || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
+                    return Boolean.True;
+                if (OnALine(logarithm) is { } decided)
+                    return decided;
+                var imaginary = MathS.Im(logarithm);
+                return new Lessf(-MathS.pi, imaginary) & new LessOrEqualf(imaginary, MathS.pi);
+            }
+
+            /// <summary>
+            /// Whether a logarithm <c>a n + b</c>, for a parameter <c>n</c> of the solve, is in the
+            /// strip, where that does not depend on <c>n</c>; otherwise <see langword="null"/>. With
+            /// <c>a</c> real its imaginary part is <c>Im(b)</c> throughout, as in sin(ln(x)) = 0. With
+            /// <c>2 pi i</c> a whole multiple <c>m a</c> and <c>n</c> whole, the member at <c>n</c> is
+            /// the member at <c>n - m</c>, so each is the exponential of a logarithm in the strip:
+            /// e ^ ln(x) = 2 is <c>ln(2) + 2 pi i n</c>, and every member of it is 2.
+            /// </summary>
+            private static Boolean? OnALine(Entity logarithm)
+            {
+                if (SolutionParameters.Current is not { } scope
+                    || logarithm.Vars.Distinct().ToList() is not { Count: 1 } vars
+                    || scope.SetOf(vars[0]) is not { } set
+                    || SolutionParameters.NumericLine(logarithm, vars[0]) is not var (slope, constant))
+                    return null;
+                var context = PeterO.Numbers.EContext.ForPrecision(50);
+                var margin = PeterO.Numbers.EDecimal.FromString("1E-30");
+                if (slope.ImaginaryPart.IsZero)
+                {
+                    var im = constant.ImaginaryPart.EDecimal;
+                    var pi = MathS.DecimalConst.pi;
+                    if (im.CompareTo(pi.Negate().Add(margin, context)) > 0 && im.CompareTo(pi.Subtract(margin, context)) < 0)
+                        return Boolean.True;
+                    if (im.CompareTo(pi.Negate().Subtract(margin, context)) < 0 || im.CompareTo(pi.Add(margin, context)) > 0)
+                        return Boolean.False;
+                    return null;
+                }
+                if (set != MathS.Sets.Z || !slope.RealPart.IsZero)
+                    return null;
+                // 2 pi i / a for a = i t is 2 pi / t.
+                var turns = MathS.DecimalConst.pi.Multiply(PeterO.Numbers.EDecimal.FromInt32(2), context).Divide(slope.ImaginaryPart.EDecimal, context);
+                var whole = turns.RoundToIntegerNoRoundedFlag(context);
+                return !whole.IsZero && turns.Subtract(whole, context).Abs().CompareTo(margin) < 0 ? Boolean.True : null;
+            }
         }
 
         partial record Arcsinf
@@ -455,7 +533,14 @@ namespace AngouriMath
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // arcsin(x) = value => x = sin(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Sin(value), x) : Enumerable.Empty<Entity>();
+                EntityInBounds(value, From, To) ? WithinItsValues(Argument.Invert(MathS.Sin(value), x), value, Values) : Enumerable.Empty<Entity>();
+
+            // Re in (-pi/2, pi/2), and on either edge the values below the real line, as
+            // evaluated: arcsin(2) = pi/2 - 1.317i and arcsin(-2) = -pi/2 - 1.317i.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            private static Entity Values(Entity re, Entity im)
+                => new Lessf(-MathS.pi / 2, re) & new Lessf(re, MathS.pi / 2)
+                   | (re.EqualTo(MathS.pi / 2) | re.EqualTo(-MathS.pi / 2)) & new LessOrEqualf(im, 0);
         }
 
         partial record Arccosf
@@ -464,7 +549,14 @@ namespace AngouriMath
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi, Real.PositiveInfinity.EDecimal);
             // arccos(x) = value => x = cos(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cos(value), x) : Enumerable.Empty<Entity>();
+                EntityInBounds(value, From, To) ? WithinItsValues(Argument.Invert(MathS.Cos(value), x), value, Values) : Enumerable.Empty<Entity>();
+
+            // Re in (0, pi), and on either edge the values above the real line, as evaluated:
+            // arccos(2) = 1.317i and arccos(-2) = pi + 1.317i.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            private static Entity Values(Entity re, Entity im)
+                => new Lessf(0, re) & new Lessf(re, MathS.pi)
+                   | (re.EqualTo(0) | re.EqualTo(MathS.pi)) & new GreaterOrEqualf(im, 0);
         }
         
         partial record Arctanf
@@ -473,7 +565,16 @@ namespace AngouriMath
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // arctan(x) = value => x = tan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Tan(value), x) : Enumerable.Empty<Entity>();
+                EntityInBounds(value, From, To) ? WithinItsValues(Argument.Invert(MathS.Tan(value), x), value, Values) : Enumerable.Empty<Entity>();
+
+            // Re in (-pi/2, pi/2), with pi/2 above the real line and -pi/2 below it, the images
+            // of the cuts: arctan(2i) = pi/2 + 0.549i and arctan(-2i) = -pi/2 - 0.549i. Neither
+            // edge meets the real line, where tan has a pole.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            internal static Entity Values(Entity re, Entity im)
+                => new Lessf(-MathS.pi / 2, re) & new Lessf(re, MathS.pi / 2)
+                   | re.EqualTo(MathS.pi / 2) & new Greaterf(im, 0)
+                   | re.EqualTo(-MathS.pi / 2) & new Lessf(im, 0);
         }
 
         partial record Arccotanf
@@ -483,7 +584,14 @@ namespace AngouriMath
             [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // arccotan(x) = value => x = cotan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                EntityInBounds(value, From, To) ? Argument.Invert(MathS.Cotan(value), x) : Enumerable.Empty<Entity>();
+                EntityInBounds(value, From, To) ? WithinItsValues(Argument.Invert(MathS.Cotan(value), x), value, Values) : Enumerable.Empty<Entity>();
+
+            // arccotan(z) is arctan(1 / z), with arccotan(0) = pi/2: arctan's values and pi/2,
+            // without 0, where cotan has a pole. arccotan(0.5i) = -pi/2 - 0.549i.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            private static Entity Values(Entity re, Entity im)
+                => Arctanf.Values(re, im) & !(re.EqualTo(0) & im.EqualTo(0))
+                   | re.EqualTo(MathS.pi / 2) & im.EqualTo(0);
         }
 
         partial record Arcsecantf
