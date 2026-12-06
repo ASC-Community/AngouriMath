@@ -559,12 +559,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return Unsolved(expr, x);
 
             // Over the reals, a polynomial in x and in moduli of polynomials is solved by cases, above, each piece a
-            // polynomial; where that declined, a root of a piece was not decided, and Newton's method misses what the
-            // cases could not decide: both roots near 10^-70 of x^4 - 10 x^2 - |x| + 10^-70 = 0 were left out, and
-            // |x| + x^2 = 10^-120 was answered with six numbers off the real line. Left unsolved.
+            // polynomial; where that declined, a root of a piece was not decided, and Newton's method can miss what the
+            // cases could not decide. Its answer is kept only where every number in it is real and a root: for
+            // x^4 - 10 x^2 - |x| + 10^-70 = 0 it came back with 0 beside the roots near 3.21, which is none, in place of
+            // the two near 10^-70, and |x| + x^2 = 10^-120 with six numbers off the real line. Those are left unsolved;
+            // |x - 1| + x^2 = 1 + 10^-40, whose roots it finds, is still answered.
             // https://github.com/asc-community/AngouriMath/issues/2777
-            if (MathS.Settings.Codomain.Value == Core.Domain.Real && ModulusSolver.IsAPolynomialInModuliOfPolynomials(expr, x))
-                return Unsolved(expr, x);
+            var solvedByCases = MathS.Settings.Codomain.Value == Core.Domain.Real && ModulusSolver.IsAPolynomialInModuliOfPolynomials(expr, x);
 
             // A numerical search that comes back with nothing has not shown there is
             // nothing to find: Newton's method is started from finitely many points inside
@@ -576,9 +577,28 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
                 return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
                        && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
+                       && (!solvedByCases || AreRealRootsEach(found, expr, x))
                     ? found : Unsolved(expr, x);
 
             return Unsolved(expr, x);
+        }
+
+        /// <summary>
+        /// Whether every member of <paramref name="found"/> is a real number that the check every solve's roots pass
+        /// keeps as a root of <paramref name="expr"/>, and a rational one is a root exactly.
+        /// </summary>
+        private static bool AreRealRootsEach(FiniteSet found, Entity expr, Variable x)
+        {
+            foreach (var root in found)
+            {
+                if (root.Evaled is not Complex { IsFinite: true } value || !(value is Real || value.ImaginaryPart.EDecimal.IsZero))
+                    return false;
+                // A rational is a root exactly or not at all, and the equation at it is a rational: |x - 1| + x^2 = 1 + 10^-98
+                // was answered { 0, 1 }, each leaving 10^-98, which the check below reads beside terms of 1 as rounding.
+                if (root is Rational rational && expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
+                    return false;
+            }
+            return StatementSolver.WithoutSpuriousRoots(found, expr, x) is FiniteSet kept && kept.Count == found.Count;
         }
 
         /// <summary>

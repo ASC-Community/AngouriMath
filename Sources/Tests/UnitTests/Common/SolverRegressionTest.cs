@@ -811,6 +811,29 @@ namespace AngouriMath.Tests.Common
                 Assert.Contains(values, value => value.Subtract(root).Abs().CompareTo(root.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-25"))) <= 0);
         }
 
+        // Over the reals, where the solver by cases declines an equation in x and moduli of polynomials, Newton's
+        // method is kept only where every number it answers is a real root: it answered |x| + x^2 = 10^-120 with
+        // numbers off the real line, and |x - 1| + x^2 = 1 + 10^-98 with { 0, 1 }, each of which leaves 10^-98 exactly.
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData("abs(x) + x^2 - 10^(-120) = 0")]
+        [InlineData("abs(x - 1) + x^2 - 1 - 10^(-98) = 0")]
+        [InlineData("abs(x - 1) + x^2 - 1 + 10^(-150) = 0")]
+        public void Issue2777_NewtonsAnswerToAModulusEquationIsKeptOnlyWhereEachIsARealRoot(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var parsed = (Entity.Equalsf)equation.ToEntity();
+            if (parsed.Solve("x") is not Entity.Set.FiniteSet roots)
+                return;
+            foreach (var root in roots)
+            {
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(root.Evaled);
+                Assert.True(value.ImaginaryPart.EDecimal.IsZero, root.Stringize());
+                if (root is Entity.Number.Rational exact)
+                    Assert.Equal(Entity.Number.Integer.Zero, (parsed.Left - parsed.Right).Substitute("x", exact).InnerSimplified);
+            }
+        }
+
         // Newton's method is run from every sign change its scan of the real line brackets, at points 0.2 apart. A root
         // beside a pole, or beside a point the expression has no value at, has no sign change between it and the next
         // point of the scan: tan(x) = 2x is -0.34 at 4.6 and -21 at 4.8, with its root at 4.6042 and the pole at 3pi/2
