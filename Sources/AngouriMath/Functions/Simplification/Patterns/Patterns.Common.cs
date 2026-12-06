@@ -228,6 +228,16 @@ namespace AngouriMath.Functions
             Divf(Mulf(var any2, var any1), Mulf(var any2a, var any3)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
             Divf(Mulf(var any2, var any1), Mulf(var any3, var any2a)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
 
+            // c / (c * d) and c / (d * c): the factor shared with the whole numerator, under the
+            // same two assumptions as (a * c) / c. Without it the cancellation depended on the
+            // order the divisor's factors came in, and Simplify left pi / ((5 - pi) * pi) as it
+            // was and cancelled pi / (pi * (5 - pi)), which is the same tree in print order.
+            // https://github.com/asc-community/AngouriMath/issues/2725
+            Divf(var any2, Mulf(var any2a, var any1)) when any2 == any2a =>
+                (1 / any1).Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
+            Divf(var any2, Mulf(var any1, var any2a)) when any2 == any2a =>
+                (1 / any1).Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
+
             // ({1} - {2}) / ({2} - {1})
             Divf(Minusf(var any1, var any2), Minusf(var any2a, var any1a) denom) when (any1, any2) == (any1a, any2a) => new Providedf(-1, !denom.EqualTo(0)),
 

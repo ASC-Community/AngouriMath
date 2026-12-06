@@ -264,10 +264,36 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // members, as the principal root alone was before the family was written: a member
             // that fails is evidence against the family, and one that passes proves nothing
             // about the rest, so the family is kept. https://github.com/asc-community/AngouriMath/issues/2319
+            // So is a family the modulus is inverted into, |u| = c being u = c e^(i r) for every real r,
+            // where the equation has x only inside that one modulus: there it is a function of |u|,
+            // which is c wherever u is. Raising sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was
+            // answered, whose members all have sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
+            // But the inverse of what is inside the modulus can be one branch of many, so the family is
+            // dropped only where no member at a few angles is a root: abs(arctan(x)) = 2 is answered
+            // tan(2 e^(i r)), whose member tan(2) at r = 0 fails, as arctan(tan(2)) = 2 - pi, and whose
+            // member i tanh(2) at r = pi/2 is a root. A member where the root has no value, or its own
+            // condition excludes it, is no evidence either way: abs((x + 1) / (x - 1)) = 1 is answered
+            // -(e^(i r) + 1) / (1 - e^(i r)), the imaginary axis, which at r = 0 is -2 / 0.
             if (root.Vars.Any())
-                return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
-                    ? verdict
-                    : RootVerdict.Kept;
+            {
+                if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
+                    return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
+                        ? verdict
+                        : RootVerdict.Kept;
+                RootVerdict? against = null;
+                foreach (var angle in Angles)
+                {
+                    if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
+                        return RootVerdict.Kept;
+                    if (member.Evaled is not Complex { IsFinite: true })
+                        continue;
+                    var verdict = Verdict(equation, x, member);
+                    if (verdict is RootVerdict.Kept)
+                        return RootVerdict.Kept;
+                    against ??= verdict;
+                }
+                return against ?? RootVerdict.Kept;
+            }
             var substituted = equation.Substitute(x, root);
             if (IsUndefinedExactly(substituted))
                 return RootVerdict.Spurious;
@@ -394,6 +420,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // An integer parsed is held digit for digit, with no exponent; a number worked out is rounded to
             // the working digits, which below one leaves it a part below its point and above them an exponent.
             return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
+        }
+
+        /// <summary>The angles a family a modulus is inverted into is judged at: it is dropped where no member at them with a value is a root.</summary>
+        [ConstantField] private static readonly Entity[] Angles = { 0, MathS.pi / 2, MathS.pi, -MathS.pi / 2, MathS.pi / 4, 3 * MathS.pi / 4, 1, 2 };
+
+        /// <summary>
+        /// Whether every <paramref name="x"/> in <paramref name="equation"/> is inside a modulus, and
+        /// every modulus with <paramref name="x"/> in it, outermost, is the same one.
+        /// </summary>
+        private static bool HasXOnlyInsideOneModulus(Entity equation, Variable x)
+        {
+            Entity? modulus = null;
+            bool Walk(Entity node)
+            {
+                if (node is Absf && node.ContainsNode(x))
+                {
+                    modulus ??= node;
+                    return modulus == node;
+                }
+                if (node == x)
+                    return false;
+                var children = node.DirectChildren;
+                for (var i = 0; i < children.Count; i++)
+                    if (!Walk(children[i]))
+                        return false;
+                return true;
+            }
+            return Walk(equation) && modulus is not null;
         }
 
         /// <summary>What <see cref="WithoutSpuriousRoots"/> does with a root.</summary>
@@ -1403,6 +1457,43 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 : Solve(u >= 0 & Comparison(w, true, strict, Integer.Zero) & Comparison(u, false, strict, squared), x);
         }
 
+        /// <summary>
+        /// The real members of an equation's roots: a listed root kept where it is a real number, left
+        /// out where an enclosure shows its imaginary part is not zero, and left intersected with the
+        /// reals where neither is decided, as <c>sqrt(a)</c> is. Roots that are not listed are
+        /// intersected with the reals as a whole.
+        /// https://github.com/asc-community/AngouriMath/issues/2733
+        /// </summary>
+        private static Set RealRoots(Set roots)
+        {
+            switch (roots)
+            {
+                case FiniteSet listed:
+                    var real = new List<Entity>();
+                    List<Entity>? undecided = null;
+                    foreach (var root in listed)
+                        if (root.Evaled is Real)
+                            real.Add(root);
+                        else if (!IsShownNotReal(root))
+                            (undecided ??= new()).Add(root);
+                    if (real.Count == listed.Count)
+                        return listed;
+                    Set kept = new FiniteSet(real);
+                    return undecided is null ? kept : MathS.Union(kept, MathS.Intersection(new FiniteSet(undecided), MathS.Sets.R));
+                case Unionf(Set left, Set right):
+                    return MathS.Union(RealRoots(left), RealRoots(right));
+                default:
+                    return roots.IsSetEmpty ? roots : MathS.Intersection(roots, MathS.Sets.R);
+            }
+
+            static bool IsShownNotReal(Entity root)
+                => !root.Vars.Any() && root.Evaled is Complex
+                   && Numerics.PreciseEvaluation.Of(root, RealnessDigits) is { Im: var im } && (im.Low.Sign > 0 || im.High.Sign < 0);
+        }
+
+        /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
+        private const int RealnessDigits = 60;
+
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
         internal static Set? Solve(Entity expr, Variable x)
             => expr switch
@@ -1451,12 +1542,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Greaterf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x),
+                // An inequality is over the reals, so of the equation's roots only the real ones
+                // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
                 LessOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(AnalyticalEquationSolver.Solve(Minus(left, right), x)), Minus(left, right), x),
+                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x),
                 GreaterOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, AnalyticalEquationSolver.Solve(Minus(left, right), x)) : null, Minus(left, right), x),
+                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x),
 
                 Lessf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x),

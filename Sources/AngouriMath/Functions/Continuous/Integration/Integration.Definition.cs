@@ -164,17 +164,31 @@ namespace AngouriMath
                 acrossTheCuts = -acrossTheCuts;
             // Added only where a cut was crossed, so that an answer with none is written as it was.
             Entity WithTheCuts(Entity value) => crossings.Count > 0 ? value + acrossTheCuts : value;
-            if (breaks is not { Count: > 0 })
-                // An empty list is a range the antiderivative was read to be continuous across; no list, one where a
-                // break could not be listed.
-                return AtTheBound(antiderivative, x, to, from, continuousInside: breaks is not null) is { } atTheTop
-                    && AtTheBound(antiderivative, x, from, to, continuousInside: breaks is not null) is { } atTheBottom
+            // A sign whose argument's zeros are of a kind that is listed, but were not listed in this range -- too many,
+            // or infinitely many -- jumps at them uncounted: e^(-x) abs(sin(x)) over [0, +oo), whose antiderivative holds
+            // sgn(sin(x)), was 0. One whose zeros are of no kind that is listed is left to the antiderivative as before:
+            // sgn(sin(x^2)) x integrates to arctan(tan(x^2/2)) sgn(sin(x^2)), which is continuous.
+            // https://github.com/asc-community/AngouriMath/issues/2714
+            if (breaks is null && antiderivative.Nodes.Any(node => node is Signumf(var argument) && argument.ContainsNode(x)
+                    && AntiderivativeBreaks.ZerosOf(argument, x, Integer.Zero, Integer.One, new List<(Entity At, Number.Real Value)>())))
+                return null;
+            if (breaks is null)
+                // A break could not be listed, and no point is known to have none between it and a bound.
+                return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
+                    && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
+                    ? WithTheCuts(atTheTop - atTheBottom)
+                    : null;
+            if (breaks.Count == 0)
+                // A range the antiderivative was read to be continuous across.
+                return AtTheBound(FromInside(antiderivative, x, upper, lower), x, to, from, continuousInside: true) is { } atTheTop
+                    && AtTheBound(FromInside(antiderivative, x, lower, upper), x, from, to, continuousInside: true) is { } atTheBottom
                     ? WithTheCuts(atTheTop - atTheBottom)
                     : null;
             if (lower > upper)
                 breaks.Reverse();
             // Not across a break of an antiderivative in the incomplete gamma function: see AtTheBound.
-            if (HoldsAnIncompleteGammaFunction(antiderivative) || AtTheBound(antiderivative, x, from, to, continuousInside: true) is not { } atTheStart)
+            if (HoldsAnIncompleteGammaFunction(antiderivative)
+                || AtTheBound(FromInside(antiderivative, x, lower, breaks[0].Value), x, from, to, continuousInside: true) is not { } atTheStart)
                 return null;
             var total = WithTheCuts(-atTheStart);
             foreach (var (at, _) in breaks)
@@ -193,7 +207,38 @@ namespace AngouriMath
                     return null;
                 total += before - after;
             }
-            return AtTheBound(antiderivative, x, to, from, continuousInside: true) is { } atTheEnd ? total + atTheEnd : null;
+            return AtTheBound(FromInside(antiderivative, x, upper, breaks[breaks.Count - 1].Value), x, to, from, continuousInside: true) is { } atTheEnd
+                ? total + atTheEnd
+                : null;
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> as it nears the finite <paramref name="bound"/> from inside the range, toward
+        /// <paramref name="inside"/>, with no break between the two: each <c>sgn(u)</c> whose value at the bound is not
+        /// the sign of <c>u</c> between them is replaced by that sign.
+        /// </summary>
+        /// <remarks>
+        /// <c>sgn(u)</c> is 0 where <c>u</c> is, and the integral takes the antiderivative's limit from inside the range,
+        /// where it is the sign of <c>u</c> next to the bound. That sign is constant up to the nearest break, which the
+        /// zeros of <c>u</c> are among, and is read at the midpoint. Taken at the bound, <c>e^x sgn(x)</c> over
+        /// <c>[0, 1/2]</c> was <c>sqrt(e)</c> where it is <c>sqrt(e) - 1</c>, and <c>abs(ln(x))</c> over <c>[1, 2]</c>,
+        /// whose antiderivative is <c>x (abs(ln(x)) - sgn(ln(x)))</c>, was negative.
+        /// https://github.com/asc-community/AngouriMath/issues/2714
+        /// </remarks>
+        private static Entity FromInside(Entity antiderivative, Variable x, Number.Real bound, Number.Real inside)
+        {
+            if (!bound.IsFinite || bound == inside)
+                return antiderivative;
+            var between = inside.IsFinite
+                ? ((bound + inside) / 2).InnerSimplified
+                : (bound + (inside > bound ? Integer.One : Integer.MinusOne)).InnerSimplified;
+            return antiderivative.Replace(node =>
+                node is Signumf(var argument) && argument.ContainsNode(x)
+                && argument.Substitute(x, between).Evaled is Number.Real { IsFinite: true, IsZero: false } there
+                && (there.IsPositive ? Integer.One : Integer.MinusOne) is var sign
+                && MathS.Signum(argument.Substitute(x, bound)).Evaled != sign
+                    ? sign
+                    : node);
         }
 
         /// <summary>

@@ -22,11 +22,11 @@ namespace AngouriMath.Functions
     /// whether <c>sqrt(2) - a</c> is zero is as hard as the problem that sent us here, and
     /// a divisor wrongly believed nonzero produces a wrong cancellation rather than a
     /// missing one. Anything outside <c>Q</c> is refused at the door by
-    /// <see cref="TryParse"/>.
+    /// <see cref="TryParse(Entity, IReadOnlyDictionary{Variable, int})"/>.
     /// </para>
     /// <para>
-    /// An exponent vector is packed into one <see cref="ulong"/>, a byte to a variable,
-    /// the first variable in the most significant byte. Comparing packed monomials is then
+    /// An exponent vector is a <see cref="Functions.Monomial"/>, a byte to a variable, the
+    /// first variable in the most significant byte. Comparing packed monomials is then
     /// exactly the lexicographic order on exponents that <see cref="DivideExact(MultivariatePolynomial, int)"/> needs,
     /// and looking a monomial up costs one hash.
     /// </para>
@@ -47,7 +47,19 @@ namespace AngouriMath.Functions
     /// </remarks>
     internal sealed partial class MultivariatePolynomial
     {
-        /// <summary>One byte of the packed monomial each, so eight of them fit.</summary>
+        /// <summary>
+        /// The most variables the solvers, the integrator, the evaluator and the quantifier
+        /// rules ask this about, and what <see cref="TryParse(Entity, IReadOnlyDictionary{Variable, int})"/>
+        /// reads unless told otherwise.
+        /// </summary>
+        /// <remarks>
+        /// It was the most a packed monomial held, one byte each in one word. A
+        /// <see cref="Functions.Monomial"/> holds <see cref="Monomial.Capacity"/> now, and only
+        /// the rational canonical form reads that many: what it does with a polynomial is bounded
+        /// by the term count, while the searches the other callers run grow with the number of
+        /// variables, and none of them has been measured past eight.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </remarks>
         internal const int MaxVariables = 8;
 
         /// <summary>
@@ -84,28 +96,25 @@ namespace AngouriMath.Functions
         /// </remarks>
         internal const int MaxIntermediateTerms = 4096;
 
-        private const int BitsPerVariable = 8;
-        private const ulong PowerMask = 0xFF;
-
         /// <summary>Monomial to its coefficient. A zero coefficient is never stored.</summary>
-        private readonly Dictionary<ulong, ERational> terms;
+        private readonly Dictionary<Monomial, ERational> terms;
 
         internal int VariableCount { get; }
 
-        private MultivariatePolynomial(int variableCount, Dictionary<ulong, ERational> terms)
+        private MultivariatePolynomial(int variableCount, Dictionary<Monomial, ERational> terms)
         {
             VariableCount = variableCount;
             this.terms = terms;
         }
 
         internal static MultivariatePolynomial Zero(int variableCount)
-            => new(variableCount, new Dictionary<ulong, ERational>());
+            => new(variableCount, new Dictionary<Monomial, ERational>());
 
         internal static MultivariatePolynomial Constant(int variableCount, ERational value)
         {
-            var terms = new Dictionary<ulong, ERational>();
+            var terms = new Dictionary<Monomial, ERational>();
             if (!value.IsZero)
-                terms[0] = value.InLowestTerms();
+                terms[Functions.Monomial.One] = value.InLowestTerms();
             return new(variableCount, terms);
         }
 
@@ -113,22 +122,19 @@ namespace AngouriMath.Functions
             => Constant(variableCount, ERational.One);
 
         internal static MultivariatePolynomial Monomial(int variableCount, int variable)
-            => new(variableCount, new Dictionary<ulong, ERational> { [Pack(variable, 1)] = ERational.One });
+            => new(variableCount, new Dictionary<Monomial, ERational> { [Pack(variable, 1)] = ERational.One });
 
         internal bool IsZero => terms.Count == 0;
 
-        internal bool IsConstant => terms.Count == 0 || (terms.Count == 1 && terms.ContainsKey(0));
+        internal bool IsConstant => terms.Count == 0 || (terms.Count == 1 && terms.ContainsKey(Functions.Monomial.One));
 
         internal int TermCount => terms.Count;
 
-        private static int ShiftOf(int variable) => (MaxVariables - 1 - variable) * BitsPerVariable;
+        internal static int PowerOf(Monomial monomial, int variable) => monomial.PowerOf(variable);
 
-        internal static int PowerOf(ulong monomial, int variable)
-            => (int)((monomial >> ShiftOf(variable)) & PowerMask);
+        private static Monomial Pack(int variable, int power) => Functions.Monomial.Of(variable, power);
 
-        private static ulong Pack(int variable, int power) => (ulong)power << ShiftOf(variable);
-
-        private static ulong Without(ulong monomial, int variable) => monomial & ~Pack(variable, (int)PowerMask);
+        private static Monomial Without(Monomial monomial, int variable) => monomial.Without(variable);
 
         /// <summary>
         /// The highest power of <paramref name="variable"/> occurring. Zero both for a
@@ -160,9 +166,9 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>The greatest monomial in lexicographic order; zero if there is none.</summary>
-        private ulong LeadingMonomial()
+        private Monomial LeadingMonomial()
         {
-            ulong leading = 0;
+            var leading = Functions.Monomial.One;
             foreach (var monomial in terms.Keys)
                 if (monomial > leading)
                     leading = monomial;
@@ -175,13 +181,13 @@ namespace AngouriMath.Functions
 
         private MultivariatePolynomial Combine(MultivariatePolynomial other, bool subtract)
         {
-            var result = new Dictionary<ulong, ERational>(terms);
+            var result = new Dictionary<Monomial, ERational>(terms);
             foreach (var term in other.terms)
                 Accumulate(result, term.Key, subtract ? term.Value.Negate() : term.Value);
             return new(VariableCount, result);
         }
 
-        private static void Accumulate(Dictionary<ulong, ERational> into, ulong monomial, ERational value)
+        private static void Accumulate(Dictionary<Monomial, ERational> into, Monomial monomial, ERational value)
         {
             if (!into.TryGetValue(monomial, out var existing))
             {
@@ -200,7 +206,7 @@ namespace AngouriMath.Functions
         {
             if (IsZero || other.IsZero)
                 return Zero(VariableCount);
-            var result = new Dictionary<ulong, ERational>();
+            var result = new Dictionary<Monomial, ERational>();
             foreach (var left in terms)
                 foreach (var right in other.terms)
                 {
@@ -238,13 +244,13 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>The packed monomial of <paramref name="variable"/> to the first power.</summary>
-        internal static ulong MonomialOf(int variable) => Pack(variable, 1);
+        internal static Monomial MonomialOf(int variable) => Pack(variable, 1);
 
         internal MultivariatePolynomial ScaleBy(ERational factor)
         {
             if (factor.IsZero)
                 return Zero(VariableCount);
-            var result = new Dictionary<ulong, ERational>(terms.Count);
+            var result = new Dictionary<Monomial, ERational>(terms.Count);
             foreach (var term in terms)
                 result[term.Key] = term.Value.Multiply(factor).InLowestTerms();
             return new(VariableCount, result);
@@ -255,7 +261,7 @@ namespace AngouriMath.Functions
         {
             if (power == 0)
                 return this;
-            var result = new Dictionary<ulong, ERational>(terms.Count);
+            var result = new Dictionary<Monomial, ERational>(terms.Count);
             foreach (var term in terms)
             {
                 var raised = PowerOf(term.Key, variable) + power;
@@ -267,7 +273,7 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>The terms, each as its packed monomial and its coefficient.</summary>
-        internal IEnumerable<KeyValuePair<ulong, ERational>> Terms => terms;
+        internal IEnumerable<KeyValuePair<Monomial, ERational>> Terms => terms;
 
         /// <summary>Whether every coefficient is a whole number.</summary>
         internal bool HasIntegerCoefficients
@@ -311,12 +317,12 @@ namespace AngouriMath.Functions
         /// </summary>
         internal Dictionary<int, MultivariatePolynomial> CoefficientsIn(int variable)
         {
-            var buckets = new Dictionary<int, Dictionary<ulong, ERational>>();
+            var buckets = new Dictionary<int, Dictionary<Monomial, ERational>>();
             foreach (var term in terms)
             {
                 var power = PowerOf(term.Key, variable);
                 if (!buckets.TryGetValue(power, out var bucket))
-                    buckets[power] = bucket = new Dictionary<ulong, ERational>();
+                    buckets[power] = bucket = new Dictionary<Monomial, ERational>();
                 bucket[Without(term.Key, variable)] = term.Value;
             }
             var result = new Dictionary<int, MultivariatePolynomial>(buckets.Count);
@@ -332,7 +338,7 @@ namespace AngouriMath.Functions
         /// </summary>
         internal MultivariatePolynomial DerivativeIn(int variable)
         {
-            var result = new Dictionary<ulong, ERational>();
+            var result = new Dictionary<Monomial, ERational>();
             foreach (var term in terms)
             {
                 var power = PowerOf(term.Key, variable);
@@ -403,7 +409,7 @@ namespace AngouriMath.Functions
         /// </summary>
         internal MultivariatePolynomial Truncated(IReadOnlyList<int> bounds)
         {
-            var result = new Dictionary<ulong, ERational>(terms.Count);
+            var result = new Dictionary<Monomial, ERational>(terms.Count);
             foreach (var term in terms)
             {
                 var keep = true;
@@ -418,7 +424,7 @@ namespace AngouriMath.Functions
         internal MultivariatePolynomial LeadingCoefficientIn(int variable)
         {
             var degree = DegreeIn(variable);
-            var result = new Dictionary<ulong, ERational>();
+            var result = new Dictionary<Monomial, ERational>();
             foreach (var term in terms)
                 if (PowerOf(term.Key, variable) == degree)
                     result[Without(term.Key, variable)] = term.Value;
@@ -462,11 +468,11 @@ namespace AngouriMath.Functions
             if (IsZero)
                 return Zero(VariableCount);
             if (divisor.IsConstant)
-                return ScaleBy(ERational.One.Divide(divisor.terms[0]));
+                return ScaleBy(ERational.One.Divide(divisor.terms[Functions.Monomial.One]));
 
             var divisorLead = divisor.LeadingMonomial();
             var divisorValue = divisor.terms[divisorLead];
-            var quotient = new Dictionary<ulong, ERational>();
+            var quotient = new Dictionary<Monomial, ERational>();
             var rest = this;
             for (var step = 0; step <= maxTerms; step++)
             {
@@ -495,9 +501,9 @@ namespace AngouriMath.Functions
             return null;
         }
 
-        private MultivariatePolynomial? MultiplyByTerm(ulong monomial, ERational value)
+        private MultivariatePolynomial? MultiplyByTerm(Monomial monomial, ERational value)
         {
-            var result = new Dictionary<ulong, ERational>(terms.Count);
+            var result = new Dictionary<Monomial, ERational>(terms.Count);
             foreach (var term in terms)
             {
                 if (!TryMultiplyMonomials(term.Key, monomial, VariableCount, out var product))
@@ -507,30 +513,13 @@ namespace AngouriMath.Functions
             return new(VariableCount, result);
         }
 
-        private static bool TryMultiplyMonomials(ulong left, ulong right, int variableCount, out ulong product)
-        {
-            product = 0;
-            for (var i = 0; i < variableCount; i++)
-            {
-                var power = PowerOf(left, i) + PowerOf(right, i);
-                if (power > MaxDegree)
-                    return false;
-                product |= Pack(i, power);
-            }
-            return true;
-        }
+        private static bool TryMultiplyMonomials(Monomial left, Monomial right, int variableCount, out Monomial product)
+            => Functions.Monomial.TryMultiply(left, right, out product);
 
-        private static bool TryDivideMonomials(ulong dividend, ulong divisor, int variableCount, out ulong quotient)
+        private static bool TryDivideMonomials(Monomial dividend, Monomial divisor, int variableCount, out Monomial quotient)
         {
-            quotient = 0;
-            for (var i = 0; i < variableCount; i++)
-            {
-                var power = PowerOf(dividend, i) - PowerOf(divisor, i);
-                if (power < 0)
-                    return false;
-                quotient |= Pack(i, power);
-            }
-            return true;
+            quotient = dividend - divisor;
+            return divisor.Divides(dividend);
         }
 
         /// <summary>
@@ -592,12 +581,23 @@ namespace AngouriMath.Functions
         /// before it is built rather than after.
         /// </remarks>
         internal static MultivariatePolynomial? TryParse(Entity expr, IReadOnlyDictionary<Variable, int> variables)
-            // A ninth variable has no byte of the packed monomial to live in, and the shift
-            // that would address it is negative, which the language turns into a shift by
-            // 56 -- the first variable's byte. So it would not fail, it would silently be
-            // the first variable, and x_1 - x_9 would read as the zero polynomial. Refused
-            // here rather than guarded at each caller, since the packing is this type's.
-            => variables.Count > MaxVariables ? null : expr switch
+            => TryParse(expr, variables, MaxVariables);
+
+        /// <summary>
+        /// <see cref="TryParse(Entity, IReadOnlyDictionary{Variable, int})"/>, in up to
+        /// <paramref name="mostVariables"/> variables, which may be as many as
+        /// <see cref="Monomial.Capacity"/>.
+        /// </summary>
+        internal static MultivariatePolynomial? TryParse(Entity expr, IReadOnlyDictionary<Variable, int> variables, int mostVariables)
+            // A variable past the capacity has no byte of the packed monomial to live in, and
+            // the shift that would address it wraps round to another variable's byte. So it
+            // would not fail, it would silently be that variable, and x_1 - x_17 would read as
+            // the zero polynomial. Refused here rather than guarded at each caller, since the
+            // packing is this type's.
+            => variables.Count > System.Math.Min(mostVariables, Functions.Monomial.Capacity) ? null : Parse(expr, variables);
+
+        private static MultivariatePolynomial? Parse(Entity expr, IReadOnlyDictionary<Variable, int> variables)
+            => expr switch
             {
                 // Integer is a Rational, so this arm takes both.
                 Rational rational => Constant(variables.Count, rational.ERational),
@@ -605,17 +605,17 @@ namespace AngouriMath.Functions
                     ? Monomial(variables.Count, index)
                     : null,
                 Sumf(var augend, var addend) =>
-                    TryParse(augend, variables) is { } left && TryParse(addend, variables) is { } right
+                    Parse(augend, variables) is { } left && Parse(addend, variables) is { } right
                     ? left.Add(right) : null,
                 Minusf(var subtrahend, var minuend) =>
-                    TryParse(subtrahend, variables) is { } left && TryParse(minuend, variables) is { } right
+                    Parse(subtrahend, variables) is { } left && Parse(minuend, variables) is { } right
                     ? left.Subtract(right) : null,
                 Mulf(var multiplier, var multiplicand) =>
-                    TryParse(multiplier, variables) is { } left && TryParse(multiplicand, variables) is { } right
+                    Parse(multiplier, variables) is { } left && Parse(multiplicand, variables) is { } right
                     ? left.Multiply(right) : null,
                 Divf(var dividend, var divisor) =>
-                    TryParse(divisor, variables) is { IsConstant: true, IsZero: false } bottom
-                    && TryParse(dividend, variables) is { } top
+                    Parse(divisor, variables) is { IsConstant: true, IsZero: false } bottom
+                    && Parse(dividend, variables) is { } top
                     ? top.ScaleBy(ERational.One.Divide(bottom.ConstantValue)) : null,
                 Powf(var @base, Integer exponent) => ParsePower(@base, exponent, variables),
                 _ => null
@@ -629,7 +629,7 @@ namespace AngouriMath.Functions
             var power = exponent.EInteger.ToInt32Checked();
             if (power > MaxDegree || power < -MaxDegree)
                 return null;
-            if (TryParse(@base, variables) is not { } parsed)
+            if (Parse(@base, variables) is not { } parsed)
                 return null;
             if (power >= 0)
                 return parsed.Power(power);
@@ -644,7 +644,7 @@ namespace AngouriMath.Functions
             return Constant(variables.Count, result);
         }
 
-        private ERational ConstantValue => terms.Count == 0 ? ERational.Zero : terms[0];
+        private ERational ConstantValue => terms.Count == 0 ? ERational.Zero : terms[Functions.Monomial.One];
 
         internal Entity ToEntity(IReadOnlyList<Variable> variables)
         {
