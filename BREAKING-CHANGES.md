@@ -555,6 +555,29 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
 
+### A union or a product that opens with a set difference or a mod prints in brackets
+
+**Silent**, in what is printed. A union printed its right operand flat when that operand was a
+union, and a product its right operand when it was a product or a quotient, because both operators
+are associative. But `\` shares a precedence level with `\/`, and `mod` with `*` and `/`, and the
+parser folds each level to the left, so an operand that *opens* with one of them was read back
+with the outer operator inside it: the printed form named a different set or number. The entity
+was always right; `Stringize` and, for unions, `Latexize` now bracket such an operand.
+[#2758](https://github.com/asc-community/AngouriMath/issues/2758)
+
+| Expression | Before (`578680eed`) | Now |
+|---|---|---|
+| `A \/ ((B \ C) \/ D)` | `A \/ B \ C \/ D`, read back as `((A \/ B) \ C) \/ D` | `A \/ (B \ C \/ D)` |
+| `{ 1 } \/ (({ 2 } \ { 1 }) \/ { 3 })` | `{ 1 } \/ { 2 } \ { 1 } \/ { 3 }`, which is `{ 2, 3 }` | `{ 1 } \/ ({ 2 } \ { 1 } \/ { 3 })` |
+| Simplify of `({ -1, 1 } \ [-2; +oo)) \/ (QQ \/ { pi })` | `{ pi } \/ { -1, 1 } \ [-2; +oo) \/ QQ`, which has no `pi` | `{ pi } \/ ({ -1, 1 } \ [-2; +oo) \/ QQ)` |
+| `Latexize` of `A \/ ((B \ C) \/ D)` | `A \cup B \setminus C \cup D` | `A \cup \left(B \setminus C \cup D\right)` |
+| `2 * ((3 mod 2) * 4)` | `2 * 3 mod 2 * 4`, which is 0 | `2 * (3 mod 2 * 4)`, which is 8 |
+| `x * ((y mod z) / w)` | `x * y mod z / w` | `x * (y mod z / w)` |
+| `-((y mod z) * w)` | `-y mod z * w`, read as `((-y) mod z) * w` | `-(y mod z * w)` |
+
+A right operand made only of unions, or only of products and quotients, still prints flat. The LaTeX
+of a product already bracketed each `\bmod` factor and is unchanged.
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and
