@@ -116,6 +116,22 @@ namespace AngouriMath.Tests.Calculus
                 Assert.Equal(im, value.ImaginaryPart.AsDouble(), 10);
         }
 
+        // An arcsine or arccosine of an argument real on the approach and past 1 or -1 is on the cut from below or from
+        // above: arccos(-1 - x) at 0 from the right is pi + i arcosh(1 + x), so arcsin of it comes from above, to
+        // pi/2 + 1.812i, where arcsin(pi) = pi/2 - 1.812i. An imaginary part of a root real on the side approached is read
+        // too, and an odd root of a negative argument is real. Values by mpmath at 10^-30 from the destination.
+        [Theory]
+        [InlineData("arcsin(arccos(-1 - x))", "0", ApproachFrom.Right, HalfPi, 1.8115262724608531)]
+        [InlineData("arccos(arccos(-1 - x))", "0", ApproachFrom.Right, 0, -1.8115262724608531)]
+        [InlineData("arcsin(arcsin(1 + sqrt(x)))", "0", ApproachFrom.Right, HalfPi, -1.0232274785475506)]
+        [InlineData("arcsin(-2 + i sqrt(x))", "0", ApproachFrom.Right, -HalfPi, ArcoshOfTwo)]
+        [InlineData("arcsin(x^(1/3))", "-oo", ApproachFrom.BothSides, -HalfPi, double.NegativeInfinity)]
+        // An arcsine off the real line is on its argument's side of it: arcsin(-1 - h + i h) is above.
+        [InlineData("arcsin(arcsin(-x + i (x - 1)))", "1", ApproachFrom.Right, -HalfPi, 1.0232274785475506)]
+        [InlineData("arcsin(arcsin(-x - i (x - 1)))", "1", ApproachFrom.Right, -HalfPi, -1.0232274785475506)]
+        public void Issue2709_ReadsTheSideOfAnArgumentRealOnTheApproach(string input, string destination, ApproachFrom side, double re, double im)
+            => Issue2709_ReadsAFactorialAsRealOnTheApproach(input, destination, side, re, im);
+
         // A side that keeps changing is not read.
         [Fact]
         public void Issue2709_IsLeftUnevaluatedWithoutASide()

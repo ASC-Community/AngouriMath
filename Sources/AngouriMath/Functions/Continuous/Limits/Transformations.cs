@@ -1013,6 +1013,9 @@ namespace AngouriMath.Functions.Algebra
                 Mulf(var multiplier, var multiplicand) => Along(multiplier) && Along(multiplicand),
                 Divf(var dividend, var divisor) => Along(dividend) && Along(divisor),
                 Powf(var @base, Integer) => Along(@base),
+                // A power to a fraction of odd denominator below 10 is the real root of a negative base, as it evaluates:
+                // (-8)^(1/3) = -2.
+                Powf(var @base, var exponent) when Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent) is not null => Along(@base),
                 Powf(var @base, var exponent) => Along(@base) && Along(exponent) && PositiveThere(@base),
                 Logf(var @base, var antilogarithm) => Along(@base) && Along(antilogarithm)
                                                       && PositiveThere(@base) && PositiveThere(antilogarithm),
@@ -1192,14 +1195,9 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         private static bool? TakesTheValuesSide(Entity function, Entity argument, Complex at, Variable x, Entity dest, ApproachFrom side)
         {
-            if (RealAndImaginaryParts(argument, x, dest, side) is not var (realPart, imaginaryPart))
-                return null;
-            var reading = function is Arccotanf ? realPart : imaginaryPart;
             // A reading that is 0 all the way in is an argument along the cut, which takes the value there.
-            var arrivesFrom = reading.ContainsNode(x)
-                ? SignOnEachSide(reading, x, dest, side)
-                : reading.Evaled is Real { IsNaN: false } constant ? (constant.IsZero ? 0 : constant.IsNegative ? -1 : 1) : null;
-            if (arrivesFrom is not { } sign)
+            if ((function is Arccotanf ? RealPartsSignNear(argument, x, dest, side) : ImaginaryPartsSignNear(argument, x, dest, side))
+                is not { } sign)
                 return null;
             return sign == 0 || function switch
             {
@@ -1208,6 +1206,49 @@ namespace AngouriMath.Functions.Algebra
                 _ => sign == (at.ImaginaryPart.IsNegative ? 1 : -1)
             };
         }
+
+        // The sign of the real part of an argument near the destination, or null.
+        private static int? RealPartsSignNear(Entity argument, Variable x, Entity dest, ApproachFrom side)
+            => RealAndImaginaryParts(argument, x, dest, side) is var (realPart, _) ? SignOf(realPart, x, dest, side) : null;
+
+        /// <summary>
+        /// The sign of the imaginary part of <paramref name="argument"/> near the destination, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// The sine maps the half-strip of real part between -pi/2 and pi/2 and positive imaginary part onto the upper
+        /// half-plane, so an arcsine of an argument off the real line is on the argument's side of it, and an arccosine,
+        /// pi/2 less the arcsine, on the other side. Past the end of its own cut along the real line this library reads an
+        /// arcsine from below and an arccosine from above, which is the sign of -arcosh(t) and arcosh(t), read here
+        /// without asking for it: arcsin(arcsin(x^2)) at 1 from the right took a second to read that -arcosh(x^2) is
+        /// negative. Anything else is read off its imaginary part, by <see cref="RealAndImaginaryParts"/>.
+        /// </remarks>
+        private static int? ImaginaryPartsSignNear(Entity argument, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (argument is Arcsinf or Arccosf && argument.DirectChildren[0] is var inner && inner.ContainsNode(x))
+            {
+                if (PastTheCutsEnd(argument, x, dest, side) is not null)
+                    return argument is Arcsinf ? -1 : 1;
+                if (!IsRealOnTheApproach(inner, x, dest) && !IsRealWithoutComplexConstants(inner, x, dest, side)
+                    && ImaginaryPartsSignNear(inner, x, dest, side) is { } innerSign && innerSign != 0)
+                    return argument is Arcsinf ? innerSign : -innerSign;
+            }
+            return RealAndImaginaryParts(argument, x, dest, side) is var (_, imaginaryPart) ? SignOf(imaginaryPart, x, dest, side) : null;
+        }
+
+        private static int? SignOf(Entity part, Variable x, Entity dest, ApproachFrom side)
+            => part.ContainsNode(x)
+                ? SignOnEachSide(part, x, dest, side)
+                : part.Evaled is Real { IsNaN: false } constant ? (constant.IsZero ? 0 : constant.IsNegative ? -1 : 1) : null;
+
+        /// <summary>
+        /// 1 where <paramref name="node"/> is an arcsine or an arccosine of an argument real near the destination and past
+        /// 1 there, -1 where past -1, and <see langword="null"/> otherwise.
+        /// </summary>
+        private static int? PastTheCutsEnd(Entity node, Variable x, Entity dest, ApproachFrom side)
+            => node is Arcsinf or Arccosf && node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+               && IsRealWithoutComplexConstants(argument, x, dest, side)
+               ? SignOnEachSide(argument - 1, x, dest, side) is 1 ? 1 : SignOnEachSide(argument + 1, x, dest, side) is -1 ? -1 : null
+               : null;
 
         /// <summary>
         /// <paramref name="expr"/> as a real part and an imaginary part, each real as <paramref name="x"/> runs along the
@@ -1218,10 +1259,21 @@ namespace AngouriMath.Functions.Algebra
         {
             if (!expr.ContainsNode(x))
                 return expr.Evaled is Complex { IsFinite: true, IsNaN: false } number ? (number.RealPart, number.ImaginaryPart) : null;
-            if (IsRealOnTheApproach(expr, x, dest))
+            if (IsRealOnTheApproach(expr, x, dest) || IsRealWithoutComplexConstants(expr, x, dest, side))
                 return (expr, Integer.Zero);
             switch (expr)
             {
+                // An arcsine or an arccosine of an argument real near the destination, past 1 or -1 there, is the value on
+                // the cut, taken from below: arcsin(t) = pi/2 - i arcosh(t) for t > 1 and -pi/2 - i arcosh(-t) for t < -1,
+                // and arccos(t) = i arcosh(t) and pi + i arcosh(-t).
+                case Arcsinf or Arccosf when PastTheCutsEnd(expr, x, dest, side) is { } past:
+                {
+                    var argument = expr.DirectChildren[0];
+                    var arcosh = MathS.Hyperbolic.Arcosh(past > 0 ? argument : (-argument).InnerSimplified);
+                    return expr is Arcsinf
+                        ? (past > 0 ? MathS.pi / 2 : -MathS.pi / 2, -arcosh)
+                        : (past > 0 ? Integer.Zero : MathS.pi, arcosh);
+                }
                 case Sumf(var augend, var addend)
                     when RealAndImaginaryParts(augend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest, side) is var (br, bi):
                     return ((ar + br).InnerSimplified, (ai + bi).InnerSimplified);
