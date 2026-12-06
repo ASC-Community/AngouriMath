@@ -435,11 +435,25 @@ namespace AngouriMath
             /// A symbolic exponent is asked for its real part too: <c>w &gt; 0</c> had no value at
             /// <c>0^(1 + i)</c>, which is 0. Over the reals the exponent is real, and is its own real part.
             /// <a href="https://github.com/asc-community/AngouriMath/issues/2740">#2740</a>
+            /// So is a real number, which is not wrapped: <c>Re(-1/2)</c> was 4% more allocation for a derivative.
             /// </summary>
             private Entity WhereZeroIsDefined
                 => (Exponent is Complex ? Exponent : Exponent.Vars.Any() ? null : Exponent.Evaled) is Complex exponent and not Real
                    ? exponent.RealPart.IsPositive ? Boolean.True : !Base.EqualTo(0)
-                   : !Base.EqualTo(0) | (Codomain < Domain.Complex ? Exponent : new Ref(Exponent)) > 0;
+                   : !Base.EqualTo(0) | (Codomain < Domain.Complex || Exponent is Real ? Exponent > 0 : TheRealPartIsPositive(Exponent));
+
+            /// <summary>
+            /// <c>Re(w) &gt; 0</c>, simplified, kept per exponent. A simplification builds many powers
+            /// over one exponent and asks each for its condition, and a fresh <c>Re</c> is simplified
+            /// from the start every time: carried through a sum, each part asked whether it is real.
+            /// Unkept it was 9% more allocation for the benchmark's SimplifyHard. Kept under the
+            /// settings it was simplified in, as a node's own simplification is.
+            /// </summary>
+            private static Entity TheRealPartIsPositive(Entity exponent)
+                => realPartIsPositive.GetValue(exponent, static _ => new()).Value
+                   .GetValue(static e => (new Ref(e) > 0).InnerSimplified, exponent);
+
+            [ConcurrentField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, System.Runtime.CompilerServices.StrongBox<Convenience.SettingsDependent<Entity>>> realPartIsPositive = new();
 
             /// <summary>
             /// Over the reals, where a negative base has a real power: anywhere, for a whole exponent
