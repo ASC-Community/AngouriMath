@@ -125,6 +125,28 @@ mpmath's at 4500 digits.
 | `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
 | `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
 
+### Simplify's answer is its own answer
+
+**Silent: same values, shorter forms.** `Simplify` gave answers that a second `Simplify` shortened. Numbers in a
+product were left unmultiplied, a factor over something was left beside the product, a factor shared by a
+quotient was cancelled only in one order of the divisor, and `c ^ (k log(c, a))` became `a ^ k` only where the
+logarithm was one of the top two factors of the exponent. Every changed answer has the value it had. A symbolic base
+of the logarithm carries `not a = 0 and not a = 1`, as the existing rule does. Of 16,684 generated and random
+expressions, 333 gave answers that changed when simplified again; now 11 do, and each of those is the search finding
+a different candidate. Measured on master `2a7247653` and on this branch
+([#2725](https://github.com/asc-community/AngouriMath/issues/2725)).
+
+| `Simplify` | Was | Now |
+|---|---|---|
+| `e - (2 * y) * 2` | `e - 2 * 2 * y` | `e - 4 * y` |
+| `((-1) - y / 3)^(-1)` | `(-3) * 1 / (3 + y)` | `(-3) / (3 + y)` |
+| `((x * 3) * (-1)) / (x * x - 3)` | `3 * (-1) * x / (x ^ 2 - 3)` | `(-3) * x / (x ^ 2 - 3)` |
+| `x * ((5 * 3) / pi)` | `x * 15 / pi` | `15 * x / pi` |
+| `(e^2)^(1/2) / ((5 - e) * e)` | `e / (e * (5 - e))` | `1 / (5 - e)` |
+| `cosh(y * ln(y))` | `(e ^ (-y * ln(y)) + y ^ y) / 2` | `(y ^ y + y ^ (-y)) / 2` |
+| `e^(-x * ln(y))` | `e ^ (-x * ln(y))` | `y ^ (-x)` |
+| `a^(-x * log(a, y))` | `a ^ (-x * log(a, y))` | `y ^ (-x) provided not a = 0 and not a = 1` |
+
 ### A complex value past 10^50 keeps every part of it
 
 **Silent: wrong numbers become right ones.** The complex paths of the exponential, the trigonometric functions and the
@@ -770,6 +792,25 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### A derivative through an argument that is constant by its spelling is not NaN
+
+**Silent: a NaN derivative now has its value.** The chain rule writes `f'(u) u'`. Where `u` is constant but
+written with the variable, as `x - x`, `x / x` or `1 - sin(x)^2 - cos(x)^2` are, `u'` is 0, but `f'(u)` can have
+no value: `sqrt`'s at 0, `arccos`'s at 1, the modulus's and the sign's at 0. Zero times that factor kept its
+condition, which is false everywhere, so the whole derivative was NaN. Where `u'` is proved zero, the term is now
+zero. A `u'` that is zero only at some points keeps the term. Measured on master (2a7247653) and on this branch
+([#2734](https://github.com/asc-community/AngouriMath/issues/2734)).
+
+| `.Differentiate("x").Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x - x) + x^2` | `NaN` | `2 * x` |
+| `abs(x - x) + x` | `NaN` | `1` |
+| `arccos(x / x) + x` | `NaN` | `1 provided not x = 0` |
+| `sqrt(1 - sin(x)^2 - cos(x)^2) + x^2` | `NaN` | `2 * x` |
+| `sgn(x - x) + x`, `floor(x - x) + x` | `NaN` | `1` |
+| `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
+| `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
+
 ### Ei, Ci, Chi and li have limits at their logarithmic singularity
 
 Unevaluated limits become values. `Ei(u)`, `Ci(u)` and `Chi(u)` are `eulergamma` plus the logarithm of `u` plus what
@@ -817,6 +858,30 @@ checked against mpmath's quadrature to forty digits
 | `"integral(ln(x) * Si(2 * x), x, 0, 1)".Simplify()` | `integral(ln(x) * Si(2 * x), x, 0, 1)` | `(1 - (Ci(2) + cos(2) + 2 * Si(2)) + ln(2) + eulergamma) / 2`, `-0.4736485501...` |
 | `"ln(x) * Shi(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * Shi(x), x, 0)` | `0` |
 | `"x * (Shi(1/x) - 1/x) * x^2".Limit("x", "+oo")` | unevaluated | `1/18` |
+
+### An exponential of the variable beside powers of two linears is not taken out as a constant
+
+**Silent: wrong antiderivatives and definite integrals are left unevaluated.** The rule for a negative whole power of a
+linear beside a power of another took any factor with a constant base out of the integral, `e^x` and `2^x` among them,
+and answered the rest. So `e^x/(x^2 sqrt(1 + x))` was answered as `e^x` times the antiderivative of
+`1/(x^2 sqrt(1 + x))`. Below integration by parts the same fault made the antiderivative of `e^(-x) arsinh(sqrt(x))` a
+constant, and its definite integral `0` on every interval. These integrals are not elementary, and they are now left
+unevaluated. Three searches that ran long on these integrands once by parts no longer answered them are not tried
+beside an exponential of the variable: by parts with a logarithm or inverse function as the factor integrated, the
+substitution of the sum of two roots, and a substitution that leaves an exponent which is not a polynomial. The
+issue's integral declines in 6.6 s, where the wrong `0` took 7.2 s; `exp(-x) arsinh(sqrt(2 x))` from 0 to 1 declines
+in 19 s, where its wrong `0` took 15 s. Measured on master `409d68805` and on this branch, each value checked against
+mpmath's quadrature
+([#2717](https://github.com/asc-community/AngouriMath/issues/2717)).
+
+| `.Simplify()` | Was (`409d68805`) | Now | Value |
+|---|---|---|---|
+| `integral(exp(-x) * arsinh(sqrt(x)), x, 0, 1)` | `0` | unevaluated | `0.3526065850...` |
+| `integral(exp(-x) * ln(sqrt(x + 1) + sqrt(x)), x, 1, 2)` | `0` | unevaluated | `0.2335110726...` |
+| `integral(exp(-x) * ln(sqrt(x + 2) + sqrt(x)), x, 0, 1)` | `0.2190762915...` | unevaluated | `0.4766731655...` |
+| `integral(exp(x) / (x^2 * sqrt(1 + x)), x, 1, 2)` | `-0.0851631790...` | unevaluated | `1.3326495259...` |
+| `integral(2^x / ((x + 1)^3 * sqrt(x + 2)), x, 0, 1)` | `0.1857837807...` | unevaluated | `0.3129531028...` |
+| `"exp(x)/(x^2*sqrt(1+x))".Integrate("x")` | `e ^ x * (-1 / x * sqrt(1 + x) - …)` | unevaluated | |
 
 ### A real root beside a pole is found by the numeric search
 
