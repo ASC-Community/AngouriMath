@@ -541,8 +541,11 @@ a `BigInteger`, exact over `BigInteger`, and over `double` and `Complex` the nea
 range, which is what evaluating it and casting to `double` give. A `BigInteger` argument or value converted to `double`,
 `float` or `Complex` was truncated by the runtime's conversion; it is rounded to the nearest now. Over a matrix of `int`
 a constant past `int` was wrapped, and over one of `long` a constant past `long` threw; the matrix is widened to the
-constant's type now, as it already was beside a `double`. The shaders printed a constant beyond `double` as
-`Infinity.0`; they decline it. Measured on master `2a7247653` and on this branch ([#2720](https://github.com/asc-community/AngouriMath/issues/2720)).
+constant's type now, as it already was beside a `double`. The same holds for a `long` argument: an `int[,]` beside it
+is a `long[,]`, so a compile that asks for an `int[,]` result throws `UncompilableNodeException`. It used to convert the
+argument to `int`, which was right while the argument fitted and wrapped past it; it now refuses at every value. Ask
+for `long[,]`, which used to be refused. Measured on master `2a7247653` and on this branch
+([#2720](https://github.com/asc-community/AngouriMath/issues/2720)).
 
 | | Was | Now |
 |---|---|---|
@@ -554,7 +557,11 @@ constant's type now, as it already was beside a `double`. The shaders printed a 
 | `"trace(A * 4294967296)".Compile<int[,], double>("A")` at `[[1, 2], [3, 4]]` | `0` | `21474836480` |
 | `"trace(A * 2147483648)"`, the same | `-2147483648` | `10737418240` |
 | `"trace(A * 100000000000000000000)"` over `long[,]` | throws `OverflowException` | `5E+20` |
-| `MathS.Shaders.Glsl` of `x + ` `10^400` written out | `r = (x + Infinity.0);` | declined: beyond the range of a double |
+| `"A * n".Compile<int[,], long, int[,]>("A", "n")` at `[[1, 2], [3, 4]]`, `n = 3` | `[[3, 6], [9, 12]]` | throws `UncompilableNodeException` |
+| the same at `n = 4294967296` | `[[0, 0], [0, 0]]` | throws `UncompilableNodeException` |
+| `"A * n".Compile<int[,], long, long[,]>("A", "n")` at `n = 4294967296` | throws `UncompilableNodeException` | `[[4294967296, 8589934592], [12884901888, 17179869184]]` |
+| `"trace(A * n)".Compile<int[,], long, double>("A", "n")` at `n = 2147483648` | `-2147483648` | `10737418240` |
+| `"A * 4294967296".Compile<int[,], int[,]>("A")` | `[[0, 0], [0, 0]]` | throws `UncompilableNodeException` |
 
 ### A singular matrix is not inverted because its determinant is not written as 0
 

@@ -84,6 +84,19 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(2.0, f(1, 2, 3, 4));
         }
 
+        // A matrix of int beside a long is a matrix of long, as beside a double it is one of double. The long was
+        // converted to int, so 2^32 * A was 0. https://github.com/asc-community/AngouriMath/issues/2720
+        [Fact]
+        public void AMatrixOfIntBesideALongIsAMatrixOfLong()
+        {
+            var a = new int[,] { { 1, 2 }, { 3, 4 } };
+            var product = "A * n".ToEntity().Compile<int[,], long, long[,]>("A", "n")(a, 4294967296);
+            Assert.Equal(new long[,] { { 4294967296, 8589934592 }, { 12884901888, 17179869184 } }, product);
+            Assert.Equal(10737418240.0, "trace(A * n)".ToEntity().Compile<int[,], long, double>("A", "n")(a, 2147483648));
+            Assert.Throws<UncompilableNodeException>(() => "A * n".ToEntity().Compile<int[,], long, int[,]>("A", "n"));
+            Assert.Throws<UncompilableNodeException>(() => "A * 4294967296".ToEntity().Compile<int[,], int[,]>("A"));
+        }
+
         [Fact]
         public void ComplexAndIntegerElementsHaveTheirOwnTensors()
         {

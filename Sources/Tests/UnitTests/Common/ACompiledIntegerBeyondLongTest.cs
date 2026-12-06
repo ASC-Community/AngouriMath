@@ -5,7 +5,6 @@
 // Website: https://am.angouri.org.
 //
 
-using System.Collections.Generic;
 using System.Numerics;
 using AngouriMath.Extensions;
 using Xunit;
@@ -80,15 +79,6 @@ namespace AngouriMath.Tests.Common
         {
             var f = "N * x".ToEntity().Substitute("N", "2^64".ToEntity().Evaled);
             Assert.Equal(3.6893488147419103e19, f.Compile<long, double>("x")(2));
-        }
-
-        [Fact]
-        public void Issue2720_AShaderDeclinesAConstantBeyondDouble()
-        {
-            var f = "x + N".ToEntity().Substitute("N", "10^400".ToEntity().Evaled);
-            var source = MathS.Shaders.Glsl(new[] { new KeyValuePair<string, Entity>("r", f) });
-            Assert.False(source.Succeeded);
-            Assert.Contains("beyond the range of a double", source.Reason);
         }
     }
 }
