@@ -36,6 +36,26 @@ namespace AngouriMath.Functions
         /// </remarks>
         private static int CandidateLevel(int level) => Math.Min(Math.Abs(level), 2);
 
+        /// <summary>
+        /// How many times the best candidate's rate an expansion may rate and still be simplified
+        /// as a candidate after the loop.
+        /// </summary>
+        /// <remarks>
+        /// Simplifying an expansion is a nested search over it, and a long sum of quotients is
+        /// the costliest thing that search meets: the common-denominator pass gathers it a pair of
+        /// fractions at a time, simplifying each growing numerator in full. A letter stays one
+        /// atom when a power of a sum is multiplied out, a quotient does not:
+        /// <c>tanh(-2)</c> is <c>(1/e^4 - 1)/(1/e^4 + 1)</c>, and <c>((x + tanh(-2) - 2y)^2)^3</c>
+        /// expanded rates 12488 against the input's 61, where <c>((x + c - 2y)^2)^3</c> rates 708.
+        /// Simplifying it took 10 s of the 10.1 s the call took, 98% of that in the
+        /// common-denominator pass, and it lost.
+        /// Over the unit suite, CasBench, SimpSweep and CanonCheck, 15,000 expansions won and
+        /// none of them rated more than 3.6 times the best candidate before it was simplified; the
+        /// 45 that rated above eight times it all lost, and cost 26 s of the suite's 737 s of
+        /// expansions. https://github.com/asc-community/AngouriMath/issues/2722
+        /// </remarks>
+        private const int MostAnExpansionOutgrowsTheBest = 8;
+
         internal static Entity PickSimplest(Entity one, Entity another)
             => one.SimplifiedRate < another.SimplifiedRate ? one : another;
 
@@ -589,7 +609,11 @@ namespace AngouriMath.Functions
             if (level > 0) // if level < 0 we don't check whether expanded version is better
             {
                 var expandMark = recording?.Mark() ?? 0;
-                AddHistory(Noted(recording, res, Expanded(res), nameof(Entity.Expand), expandMark).Simplify(-CandidateLevel(level)));
+                // Simplified only where it might win: see MostAnExpansionOutgrowsTheBest.
+                // https://github.com/asc-community/AngouriMath/issues/2722
+                var expansion = Expanded(res);
+                if (expansion.SimplifiedRate <= MostAnExpansionOutgrowsTheBest * history.Keys.Min())
+                    AddHistory(Noted(recording, res, expansion, nameof(Entity.Expand), expandMark).Simplify(-CandidateLevel(level)));
                 var factorizeMark = recording?.Mark() ?? 0;
                 // The **rule-based** factorisation, not `Entity.Factorize` -- which now also asks
                 // the polynomial layer, and whose answers must not become candidates here. The
