@@ -255,6 +255,43 @@ namespace AngouriMath.Tests.Core.Transformations
             Assert.Null(Canonical($"x_17 / ({Sum(1, 16)}) + 1 / x_1"));
         }
 
+        /// <summary>
+        /// A refusal says why: a bound reached, which one and the value that passed it, or the
+        /// part that is not a rational function over Q. The printed result carries it after the
+        /// input. Seventeen variables is a bound, <c>sin(x)</c> is not a rational function.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Theory]
+        [InlineData("sin(x) / y + 1", "not a rational function over Q: sin(x)")]
+        [InlineData("pi / x + 1 / y", "not a rational function over Q: pi")]
+        [InlineData("(1 / x + 1) ^ 40", "a quotient to the power 40, above the bound of 32")]
+        [InlineData("x ^ 100 * x ^ 100 / y", "degree 200 in x, above the bound of 127")]
+        [InlineData("(a + b + c + d + f + g) ^ 9 / h", "a polynomial of more than 512 terms")]
+        [InlineData("x / (y - y)", "the denominator is the zero polynomial")]
+        public void Issue2721ARefusalSaysWhy(string expression, string refusal)
+        {
+            var result = Transformation.RationalCanonicalization.Apply(expression.ToEntity());
+            Assert.False(result.Succeeded);
+            Assert.Equal(refusal, result.Refusal);
+            Assert.EndsWith(": " + refusal, result.ToString());
+        }
+
+        /// <summary>The two bounds checked before anything is read: variables and size.</summary>
+        [Fact]
+        public void Issue2721ARefusalForABoundNamesItsValue()
+        {
+            var seventeen = string.Join(" + ", System.Linq.Enumerable.Range(1, 17).Select(i => $"x_{i}")) + " / x_1";
+            Assert.Equal("17 variables, above the bound of 16", Transformation.RationalCanonicalization.Apply(seventeen.ToEntity()).Refusal);
+
+            var large = (Entity)"1 / x";
+            for (var i = 0; i < 60; i++)
+                large += $"x ^ 2 * y + {i}".ToEntity() / "y + 1".ToEntity();
+            var refused = Transformation.RationalCanonicalization.Apply(large);
+            Assert.Equal($"complexity {large.Complexity}, above the bound of 256", refused.Refusal);
+
+            Assert.Null(Transformation.RationalCanonicalization.Apply("1 / x + 1 / y".ToEntity()).Refusal);
+        }
+
         /// <summary>Nothing applies it behind the caller's back.</summary>
         [Fact]
         public void NothingRunsItByDefault()

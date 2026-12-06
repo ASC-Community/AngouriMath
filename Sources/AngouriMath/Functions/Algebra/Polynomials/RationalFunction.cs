@@ -56,7 +56,7 @@ namespace AngouriMath.Functions
         /// A quotient larger than this is left alone. On node count, and a refusal rather
         /// than an approximation.
         /// </summary>
-        private const int MaxComplexity = 256;
+        internal const int MaxComplexity = 256;
 
         /// <summary>
         /// Raising a quotient to a power is where a gathered quotient explodes, so a power of
@@ -64,7 +64,7 @@ namespace AngouriMath.Functions
         /// power has <see cref="MultivariatePolynomial.Power"/>'s own bound on the number of
         /// terms.
         /// </summary>
-        private const int MaxExponent = 32;
+        internal const int MaxExponent = 32;
 
         /// <summary>
         /// <paramref name="expr"/> as a canonical quotient of polynomials over <c>Q</c>, or
@@ -79,10 +79,27 @@ namespace AngouriMath.Functions
         /// either way, and still one tree per function; the monic form is the specification's,
         /// and this is the one written for a reader, as <c>Simplify</c> offers it.</param>
         internal static bool TryCanonicalize(Entity expr, [NotNullWhen(true)] out Entity? canonical, bool wholeCoefficients = false)
+            => TryCanonicalizeExplained(expr, out canonical, out _, wholeCoefficients);
+
+        /// <summary>
+        /// <see cref="TryCanonicalize"/>, saying why there is no answer: a bound reached, which
+        /// one and its value, or a part that is not a rational function over <c>Q</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        /// <remarks>
+        /// The refusal is a value and not a string, so that <c>Simplify</c>, which asks this on
+        /// every rational function it meets and only wants the answer, formats nothing.
+        /// </remarks>
+        internal static bool TryCanonicalizeExplained(Entity expr, [NotNullWhen(true)] out Entity? canonical,
+            out RationalRefusal refusal, bool wholeCoefficients = false)
         {
             canonical = null;
+            refusal = default;
             if (expr.Complexity > MaxComplexity)
+            {
+                refusal = new(RationalRefusalKind.Complexity, expr.Complexity);
                 return false;
+            }
 
             var variables = expr.Vars
                 .OrderBy(variable => variable.Name, StringComparer.Ordinal)
@@ -92,18 +109,24 @@ namespace AngouriMath.Functions
             // Simplify to rules whose reach depends on how the names sort.
             // https://github.com/asc-community/AngouriMath/issues/2721
             if (variables.Length > Monomial.Capacity)
+            {
+                refusal = new(RationalRefusalKind.Variables, variables.Length);
                 return false;
+            }
             var indices = new Dictionary<Variable, int>(variables.Length);
             for (var i = 0; i < variables.Length; i++)
                 indices[variables[i]] = i;
             var variableCount = variables.Length;
 
-            if (!TryGather(expr, indices, variableCount, out var numerator, out var denominator, out var excluded))
+            if (!TryGather(expr, indices, variableCount, out var numerator, out var denominator, out var excluded, out refusal))
                 return false;
             // A vanishing denominator is not a rational function. A vanishing numerator is zero
             // wherever the expression has a value: everywhere its denominator does not vanish.
             if (denominator.IsZero)
+            {
+                refusal = new(RationalRefusalKind.ZeroDenominator);
                 return false;
+            }
             var order = new int[variableCount];
             for (var i = 0; i < order.Length; i++)
                 order[i] = i;
@@ -111,27 +134,38 @@ namespace AngouriMath.Functions
             {
                 if (excluded.Multiply(denominator) is not { } wholeDenominator
                     || Conditioned(Integer.Create(0), wholeDenominator, MultivariatePolynomial.One(variableCount), order, variables) is not { } zero)
+                {
+                    refusal = new(RationalRefusalKind.Divisor);
                     return false;
+                }
                 canonical = zero;
                 return true;
             }
 
-            if (variableCount > 0
-                && PolynomialGcd.Gcd(numerator, denominator, order, 0) is { } divisor
-                && !divisor.IsConstant)
+            // A greatest common divisor the machinery declined to compute is a refusal, not a
+            // divisor of 1: the quotient would come out uncancelled, and two writings of one
+            // function would then not meet, which is the one thing a canonical form promises.
+            MultivariatePolynomial? divisor = null;
+            if (variableCount > 0 && (divisor = PolynomialGcd.Gcd(numerator, denominator, order, 0)) is null)
             {
-                if (numerator.DivideExact(divisor) is not { } reducedTop
-                    || denominator.DivideExact(divisor) is not { } reducedBottom)
-                    return false;
+                refusal = new(RationalRefusalKind.Divisor);
+                return false;
+            }
+            if (divisor is { IsConstant: false })
+            {
                 // Multiplied back independently of the division that produced them, as
                 // PolynomialGcd does for the same reason: an incomplete cancellation is a
                 // tolerable answer and a wrong one is not.
-                if (reducedTop.Multiply(divisor) is not { } checkedTop || !checkedTop.SameAs(numerator)
+                if (numerator.DivideExact(divisor) is not { } reducedTop
+                    || denominator.DivideExact(divisor) is not { } reducedBottom
+                    || reducedTop.Multiply(divisor) is not { } checkedTop || !checkedTop.SameAs(numerator)
                     || reducedBottom.Multiply(divisor) is not { } checkedBottom
-                    || !checkedBottom.SameAs(denominator))
+                    || !checkedBottom.SameAs(denominator)
+                    || excluded.Multiply(divisor) is not { } withTheCancelled)
+                {
+                    refusal = new(RationalRefusalKind.Divisor);
                     return false;
-                if (excluded.Multiply(divisor) is not { } withTheCancelled)
-                    return false;
+                }
                 numerator = reducedTop;
                 denominator = reducedBottom;
                 excluded = withTheCancelled;
@@ -143,7 +177,10 @@ namespace AngouriMath.Functions
             // unit, and nothing obliges the machinery to take the 2 out.
             var leading = denominator.LeadingCoefficient(MonomialOrder.Lexicographic);
             if (leading.IsZero)
+            {
+                refusal = new(RationalRefusalKind.ZeroDenominator);
                 return false;
+            }
             if (leading.CompareTo(ERational.One) != 0)
             {
                 var inverse = ERational.One.Divide(leading).InLowestTerms();
@@ -161,6 +198,8 @@ namespace AngouriMath.Functions
                 ? numerator.ToEntity(variables)
                 : numerator.ToEntity(variables) / denominator.ToEntity(variables);
             canonical = Conditioned(quotient, excluded, denominator, order, variables);
+            if (canonical is null)
+                refusal = new(RationalRefusalKind.Divisor);
             return canonical is not null;
         }
 
@@ -218,29 +257,167 @@ namespace AngouriMath.Functions
             Entity expr, IReadOnlyDictionary<Variable, int> indices, int variableCount,
             [NotNullWhen(true)] out MultivariatePolynomial? numerator,
             [NotNullWhen(true)] out MultivariatePolynomial? denominator,
-            [NotNullWhen(true)] out MultivariatePolynomial? excluded)
+            [NotNullWhen(true)] out MultivariatePolynomial? excluded,
+            out RationalRefusal refusal)
         {
             numerator = denominator = excluded = null;
+            refusal = default;
+            if (NotRational(expr, indices) is { } offending)
+            {
+                refusal = new(RationalRefusalKind.NotRational, offending: offending);
+                return false;
+            }
             foreach (var node in expr.Nodes)
                 if (node is Powf(var @base, Integer power)
                     && power.EInteger.Abs().CompareTo(EInteger.FromInt32(MaxExponent)) > 0
                     && MultivariatePolynomial.TryParse(@base, indices, Monomial.Capacity) is null)
+                {
+                    refusal = new(RationalRefusalKind.Exponent, power.EInteger.CanFitInInt32() ? power.EInteger.ToInt32Checked() : int.MaxValue);
                     return false;
+                }
             var carried = new List<Entity>();
             var (top, bottom) = SingleQuotient.OverLeastCommonDenominator(expr, carried);
-            if (MultivariatePolynomial.TryParse(top, indices, Monomial.Capacity) is not { } parsedTop
-                || MultivariatePolynomial.TryParse(bottom, indices, Monomial.Capacity) is not { } parsedBottom)
+            if (MultivariatePolynomial.TryParse(top, indices, Monomial.Capacity) is not { } parsedTop)
+            {
+                refusal = TooLarge(top);
                 return false;
+            }
+            if (MultivariatePolynomial.TryParse(bottom, indices, Monomial.Capacity) is not { } parsedBottom)
+            {
+                refusal = TooLarge(bottom);
+                return false;
+            }
             var product = MultivariatePolynomial.One(variableCount);
             foreach (var turnedOver in carried)
             {
-                if (MultivariatePolynomial.TryParse(turnedOver, indices, Monomial.Capacity) is not { } parsed
-                    || product.Multiply(parsed) is not { } next)
+                if (MultivariatePolynomial.TryParse(turnedOver, indices, Monomial.Capacity) is not { } parsed)
+                {
+                    refusal = TooLarge(turnedOver);
                     return false;
+                }
+                if (product.Multiply(parsed) is not { } next)
+                {
+                    refusal = new(RationalRefusalKind.Terms, MultivariatePolynomial.MaxTerms);
+                    return false;
+                }
                 product = next;
             }
             (numerator, denominator, excluded) = (parsedTop, parsedBottom, product);
             return true;
         }
+
+        /// <summary>
+        /// The first part of <paramref name="expr"/> that is not a number in <c>Q</c>, one of
+        /// the variables, or a sum, difference, product, quotient or whole power of such parts;
+        /// <see langword="null"/> where there is none.
+        /// </summary>
+        private static Entity? NotRational(Entity expr, IReadOnlyDictionary<Variable, int> indices)
+            => expr switch
+            {
+                Rational => null,
+                Variable variable => indices.ContainsKey(variable) ? null : variable,
+                Sumf(var left, var right) => NotRational(left, indices) ?? NotRational(right, indices),
+                Minusf(var left, var right) => NotRational(left, indices) ?? NotRational(right, indices),
+                Mulf(var left, var right) => NotRational(left, indices) ?? NotRational(right, indices),
+                Divf(var left, var right) => NotRational(left, indices) ?? NotRational(right, indices),
+                Powf(var @base, Integer) => NotRational(@base, indices),
+                _ => expr
+            };
+
+        /// <summary>
+        /// Why a polynomial made only of rational parts was not read: an exponent past
+        /// <see cref="MultivariatePolynomial.MaxDegree"/>, written or reached by multiplying out,
+        /// or else more terms than <see cref="MultivariatePolynomial.MaxTerms"/>.
+        /// </summary>
+        private static RationalRefusal TooLarge(Entity polynomial)
+        {
+            var degree = DegreeBound(polynomial, out var variable);
+            return degree > MultivariatePolynomial.MaxDegree
+                ? new(RationalRefusalKind.Degree, degree, variable)
+                : new(RationalRefusalKind.Terms, MultivariatePolynomial.MaxTerms);
+        }
+
+        /// <summary>
+        /// The highest power of one variable that multiplying <paramref name="node"/> out as
+        /// written reaches, and that variable; a written exponent of a number counts as itself,
+        /// since the parse refuses it as it refuses a degree.
+        /// </summary>
+        private static int DegreeBound(Entity node, out Entity? variable)
+        {
+            variable = null;
+            var worst = 0;
+            foreach (var candidate in node.Vars)
+            {
+                var degree = DegreeIn(node, candidate);
+                if (degree > worst)
+                    (worst, variable) = (degree, candidate);
+            }
+            foreach (var power in node.Nodes)
+                if (power is Powf(_, Integer exponent) && !exponent.EInteger.Abs().CanFitInInt32())
+                    return int.MaxValue;
+                else if (power is Powf(var @base, Integer small) && small.EInteger.Abs().ToInt32Checked() is var magnitude
+                    && magnitude > worst && magnitude > MultivariatePolynomial.MaxDegree)
+                    (worst, variable) = (magnitude, @base);
+            return worst;
+        }
+
+        private static int DegreeIn(Entity node, Variable variable)
+            => node switch
+            {
+                Variable other => other == variable ? 1 : 0,
+                Sumf(var left, var right) => Math.Max(DegreeIn(left, variable), DegreeIn(right, variable)),
+                Minusf(var left, var right) => Math.Max(DegreeIn(left, variable), DegreeIn(right, variable)),
+                Mulf(var left, var right) => Saturated((long)DegreeIn(left, variable) + DegreeIn(right, variable)),
+                Divf(var left, _) => DegreeIn(left, variable),
+                Powf(var @base, Integer exponent) when exponent.EInteger.Sign > 0 =>
+                    exponent.EInteger.CanFitInInt32() ? Saturated((long)DegreeIn(@base, variable) * exponent.EInteger.ToInt32Checked()) : int.MaxValue,
+                _ => 0
+            };
+
+        private static int Saturated(long value) => value > int.MaxValue ? int.MaxValue : (int)value;
+    }
+
+    internal enum RationalRefusalKind
+    {
+        /// <summary>There was an answer.</summary>
+        None,
+        Complexity,
+        Variables,
+        NotRational,
+        Exponent,
+        Degree,
+        Terms,
+        Divisor,
+        ZeroDenominator,
+    }
+
+    /// <summary>
+    /// Why <see cref="RationalFunction.TryCanonicalizeExplained"/> gave no answer: a bound, with
+    /// the value that passed it, or the part that is not a rational function over <c>Q</c>.
+    /// https://github.com/asc-community/AngouriMath/issues/2721
+    /// </summary>
+    internal readonly struct RationalRefusal
+    {
+        internal RationalRefusal(RationalRefusalKind kind, int value = 0, Entity? offending = null)
+            => (Kind, Value, Offending) = (kind, value, offending);
+
+        internal RationalRefusalKind Kind { get; }
+
+        internal int Value { get; }
+
+        internal Entity? Offending { get; }
+
+        public override string ToString() => Kind switch
+        {
+            RationalRefusalKind.NotRational => $"not a rational function over Q: {Offending?.Stringize()}",
+            RationalRefusalKind.Complexity => $"complexity {Value}, above the bound of {RationalFunction.MaxComplexity}",
+            RationalRefusalKind.Variables => $"{Value} variables, above the bound of {Monomial.Capacity}",
+            RationalRefusalKind.Exponent => $"a quotient to the power {Value}, above the bound of {RationalFunction.MaxExponent}",
+            RationalRefusalKind.Degree => $"degree {Value} in {Offending?.Stringize()}, above the bound of {MultivariatePolynomial.MaxDegree}",
+            RationalRefusalKind.Terms => $"a polynomial of more than {Value} terms",
+            RationalRefusalKind.Divisor => $"the greatest common divisor passed its bound of {MultivariatePolynomial.MaxIntermediateTerms} intermediate terms or {PolynomialGcd.MaxSteps} steps",
+            RationalRefusalKind.ZeroDenominator => "the denominator is the zero polynomial",
+            _ => ""
+        };
     }
 }

@@ -498,6 +498,17 @@ With `D = a^2 * (m + n) * n - (a * c * n)^2` and `E = n / D * (n * w^2 * S + u) 
 | `E` with `x` for `S`, `.Simplify()` | `E`, unchanged | `(-a ^ 2 * c * v ^ 2 * x - a * c * r - n * w ^ 2 * x - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
 | `RationalCanonicalization.Apply(E)`, either name | no answer | the quotient above |
 
+A refusal now says why, in the new `TransformationResult.Refusal` and after the input in `ToString()`. It names the
+bound reached and the value that passed it, or the part that is not a rational function over `Q`. A greatest common
+divisor that passes its bounds is now a refusal. Before, the quotient came back uncancelled, so two writings of one
+function could give different trees.
+
+| `RationalCanonicalization.Apply(...).ToString()` | Was | Now |
+|---|---|---|
+| `sin(x) / y + 1` | `rational-canonical-form: no answer for sin(x) / y + 1` | the same, then `: not a rational function over Q: sin(x)` |
+| `(1 / x + 1) ^ 40` | `…: no answer for …` | `…: a quotient to the power 40, above the bound of 32` |
+| 17 variables | `…: no answer for …` | `…: 17 variables, above the bound of 16` |
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
