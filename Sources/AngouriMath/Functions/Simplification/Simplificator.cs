@@ -199,39 +199,63 @@ namespace AngouriMath.Functions
         private static Entity FactorsInPrintOrder(Entity.Mulf product)
         {
             // Read before anything is built: this runs on every answer, and most products are
-            // in order already.
+            // in order already, with one number at most and no quotient by a number's worth.
             var highest = 0;
-            if (InOrder(product, ref highest))
+            var numbers = 0;
+            if (InOrder(product, ref highest, ref numbers))
                 return product;
             var factors = new System.Collections.Generic.List<Entity>();
             Gather(product, factors);
             // A product with a transpose or a vector product in it, or a factor built from one, is a product of
             // matrices, which do not commute. https://github.com/asc-community/AngouriMath/issues/2147
-            if (factors.Exists(static factor => factor is Entity.Transposef or Entity.Powf(Entity.Transposef, _)
-                    || ProductsOfMatrices.IsAMatrixNotWrittenOut(factor)))
+            if (factors.Exists(static factor => IsAMatrixFactor(factor)
+                    || factor is Entity.Divf(var dividend, var divisor) && (IsAMatrixFactor(dividend) || IsAMatrixFactor(divisor))))
                 return product;
-            var ordered = new System.Collections.Generic.List<Entity>(factors.Count);
+            // The numbers multiplied together, and a factor over something taken as a division by
+            // it: 2 * y * 2 is 4 y, and 3 * (1 / s) is 3 / s. Both are the same value with the
+            // same domain in fewer nodes, which is what the search would have preferred had it met
+            // that shape; it met the factors apart, or a quotient beside them, and only this pass
+            // brings them together. Left as they were, Simplify asked again of its own answer
+            // gave a different one. https://github.com/asc-community/AngouriMath/issues/2725
+            Entity? coefficient = null;
+            var divisors = new System.Collections.Generic.List<Entity>();
+            var rest = new System.Collections.Generic.List<Entity>(factors.Count);
+            foreach (var factor in factors)
+            {
+                var numerator = factor;
+                if (factor is Entity.Divf(var dividend, var divisor) && dividend is Entity.Number)
+                {
+                    divisors.Add(divisor);
+                    numerator = dividend;
+                }
+                if (numerator is Entity.Number number)
+                    coefficient = coefficient is null ? number : (coefficient * number).InnerSimplified;
+                else
+                    rest.Add(numerator);
+            }
+            var ordered = new System.Collections.Generic.List<Entity>(rest.Count + 1);
+            if (coefficient is not null && (coefficient != Entity.Number.Integer.One || rest.Count == 0))
+                ordered.Add(coefficient);
             for (var rank = 0; rank <= 2; rank++)
-                foreach (var factor in factors)
+                foreach (var factor in rest)
                     if (FactorRank(factor) == rank)
                         ordered.Add(factor);
-            // A number brought to the front of a quotient over a number is that quotient's
-            // numerator: 2 * (1 / s) is written 2 / s rather than 2 * 1 / s.
-            if (ordered.Count > 1 && ordered[0] is Entity.Number number
-                && ordered[1] is Entity.Divf(Entity.Number numerator, var divisor))
-            {
-                ordered[1] = new Entity.Divf((number * numerator).InnerSimplified, divisor);
-                ordered.RemoveAt(0);
-            }
             Entity rebuilt = ordered[0];
             for (var j = 1; j < ordered.Count; j++)
                 rebuilt = new Entity.Mulf(rebuilt, ordered[j]);
+            foreach (var divisor in divisors)
+                rebuilt = new Entity.Divf(rebuilt, divisor);
             return rebuilt;
 
-            static bool InOrder(Entity node, ref int highest)
+            static bool IsAMatrixFactor(Entity factor)
+                => factor is Entity.Transposef or Entity.Powf(Entity.Transposef, _) || ProductsOfMatrices.IsAMatrixNotWrittenOut(factor);
+
+            static bool InOrder(Entity node, ref int highest, ref int numbers)
             {
                 if (node is Entity.Mulf(var left, var right))
-                    return InOrder(left, ref highest) && InOrder(right, ref highest);
+                    return InOrder(left, ref highest, ref numbers) && InOrder(right, ref highest, ref numbers);
+                if (node is Entity.Divf(Entity.Number, _) || node is Entity.Number && ++numbers > 1)
+                    return false;
                 var rank = FactorRank(node);
                 if (rank < highest)
                     return false;
