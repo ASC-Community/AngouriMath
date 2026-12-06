@@ -832,9 +832,10 @@ direction of `e^L`: `gamma(x + i/x)` stays `+oo`, `gamma(x + pi i / ln(x))` is `
 which settles at the argument 1, and `gamma(x + i)`, which turns as `ln(x)`, are unevaluated. A two-sided limit with
 one such side, `NaN` before where the other side is `+oo` or `0`, is unevaluated, as `x^(1/x)` at 0 already was. Of the
 6314 limits of the sweep that found this, 15 answers changed: 12 wrong `+oo` and three `NaN` are unevaluated.
-Measured on master `9b75a2678` and on this branch ([#2708](https://github.com/asc-community/AngouriMath/issues/2708)).
+Measured on master `9b75a2678`, and the rows that become `0` and `1` on master `a3f3b9ed1`, where an exponent tending
+to infinity off the axes is no longer read as a real one, against this branch ([#2708](https://github.com/asc-community/AngouriMath/issues/2708)).
 
-| `.Limit(x, ...)` | Was (`9b75a2678`) | Now |
+| `.Limit(x, ...)` | Was | Now |
 |---|---|---|
 | `exp((1 + i) x)`, `exp(x + i)`, `exp(x + i ln(x))`, `2^(x + i)`, `gamma(x + i)`, `gamma(x + i / ln(x))` at `+oo` | `+oo` | unevaluated |
 | `exp(x + 2 i)` at `+oo` | `-oo` | unevaluated |
@@ -847,6 +848,8 @@ Measured on master `9b75a2678` and on this branch ([#2708](https://github.com/as
 | `gamma(x + pi/2 i / ln(x))`, `gamma(x - pi/2 i / ln(x))` at `+oo` | `+oo` | `+ooi`, `-ooi` |
 | `exp(ln((1 + 1/x)^x))`, `exp(3 ln((1 + 1/x)^x))` at -1 from the right | `+oo` | `-oo` |
 | `exp((1 + i) x) / x` at `+oo` | `+oo + +ooi` | unevaluated |
+| `exp(-(1 + i) x)`, `(1/2)^((1 + i) x)`, `exp(-x + i x^2)`, `exp(i x - x) sin(x)` at `+oo` | unevaluated | `0` |
+| `tanh((1 + i) x)`, `coth((1 + i) x)` at `+oo` | unevaluated | `1` |
 | `exp(ln(x) / x)`, `exp(ln(2 x) / (2 x))`, `exp(ln(sqrt(x)) ln(x))` at 0 | `NaN` | unevaluated |
 | `exp(x + pi i)`, `exp(x + i/x)`, `gamma(x + i/x)`, `gamma(x)` at `+oo`; `exp(-ln(x))`, `x^(x - 1)` at 0 from the left; `x tanh(ln((1 + 1/x)^x))` at -1; `tanh(ln(x)^4)` at `-oo` | `-oo`, `+oo`, `+oo`, `+oo`; `-oo`, `-oo`; `-1`; `1` | unchanged |
 

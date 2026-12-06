@@ -101,9 +101,21 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("tanh(ln(x)^4)", "-oo")]
         [InlineData("tanh(cosh(x) * ln(x)^2)", "-oo")]
         [InlineData("tanh((1 + i) * x)", "+oo")]
+        [InlineData("coth((1 + i) * x)", "+oo")]
         [InlineData("(exp((1 + i) * x) - 1) / (exp((1 + i) * x) + 3)", "+oo")]
         public void Issue2708_TheHyperbolicTangentNeedsOnlyTheModulus(string input, string destination)
             => Assert.Equal(Integer.One, MathS.FromString(input).Limit("x", MathS.FromString(destination)));
+
+        // The modulus of b^g is e^(Re(g) ln b), which tends to 0 wherever that tends to -oo, whatever the argument does:
+        // |exp(-(1 + i) x)| is e^-x. The exponent itself tends to infinity off the axes and has no limit to read.
+        [Theory]
+        [InlineData("exp(-(1 + i) * x)")]
+        [InlineData("2^(-(1 + i) * x)")]
+        [InlineData("(1/2)^((1 + i) * x)")]
+        [InlineData("exp(-x + i * x^2)")]
+        [InlineData("exp(i * x - x) * sin(x)")]
+        public void Issue2708_AModulusThatVanishesIsZeroWhateverTheArgumentDoes(string input)
+            => Assert.Equal(Integer.Zero, MathS.FromString(input).Limit("x", Real.PositiveInfinity));
 
         // e^(k ln(w)) is w^k, which points as (-1)^k there: arg/pi of e^(3 ln(w)) is -1.0 at x = -1 + 1e-12 ... 1e-48.
         [Theory]

@@ -903,7 +903,50 @@ namespace AngouriMath
                    && !Base.ContainsNode(x) && Exponent.ContainsNode(x)
                    && limit is { Evaled: Complex { IsFinite: false, IsNaN: false } }
                     ? KeptAsWritten(limit, WhereThePhaseSettles(limit, x, dist, side))
-                    : limit;
+                    : limit?.Evaled is Number and not Complex { IsNaN: true } ? limit : WhereTheModulusVanishes(x, dist, side) ?? limit;
+
+            /// <summary>
+            /// 0 for a positive constant to a power whose exponent's real part, times the base's logarithm, tends to -oo,
+            /// whatever the imaginary part does; otherwise <see langword="null"/>.
+            /// </summary>
+            /// <remarks>
+            /// The modulus of <c>b^g</c> is <c>e^(Re(g) ln b)</c>. An exponent tending to infinity off the axes, as
+            /// <c>-(1 + i) x</c> at <c>+oo</c>, has no limit the library writes, so its parts gave <c>e^(-oo - ooi)</c>, NaN, and
+            /// <c>exp(-(1 + i) x)</c> was left unevaluated where it is 0; and with it the reading of
+            /// <c>tanh((1 + i) x)</c> as 1, which asks whether <c>e^(-2 (1 + i) x)</c> vanishes.
+            /// https://github.com/asc-community/AngouriMath/issues/2708
+            /// </remarks>
+            private Entity? WhereTheModulusVanishes(Variable x, Entity dist, ApproachFrom side)
+            {
+                if (Base.ContainsNode(x) || !Exponent.ContainsNode(x) || Base.Evaled is not Real { IsPositive: true, IsFinite: true }
+                    || RealPart(Exponent) is not { } real
+                    || (real * MathS.Ln(Base)).ComputeLimitDivideEtImpera(x, dist, side)?.Evaled != Real.NegativeInfinity)
+                    return null;
+                return Integer.Zero;
+
+                // The real part of an expression by its structure: a sum by its addends, a product of a constant and a
+                // part real near the point by the constant's real part.
+                Entity? RealPart(Entity part)
+                {
+                    if (!part.ContainsNode(x))
+                        return part.Evaled is Complex { IsFinite: true } constant ? constant.RealPart : null;
+                    if (IsRealNear(part, x, dist, side))
+                        return part;
+                    return part switch
+                    {
+                        Sumf(var augend, var addend) => RealPart(augend) is { } a && RealPart(addend) is { } b ? a + b : null,
+                        Minusf(var minuend, var subtrahend) => RealPart(minuend) is { } a && RealPart(subtrahend) is { } b ? a - b : null,
+                        Mulf(var left, var right) when !left.ContainsNode(x) => Scaled(left, right),
+                        Mulf(var left, var right) when !right.ContainsNode(x) => Scaled(right, left),
+                        _ => null
+                    };
+                }
+                // A real constant times the real part of the rest, or a constant times a part real near the point.
+                Entity? Scaled(Entity constant, Entity rest)
+                    => constant.Evaled is Real { IsFinite: true } real ? RealPart(rest) is { } r ? real * r : null
+                       : IsRealNear(rest, x, dist, side) && constant.Evaled is Complex { IsFinite: true } c ? c.RealPart * rest
+                       : null;
+            }
 
             // The limit as the parts wrote it where the direction found is the infinity it evaluates to: e^(2 +oo) - 1
             // over e^(2 +oo) + 1 is 1 to the quotient that reads it, where +oo - 1 over +oo + 1 is a form, and
