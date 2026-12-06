@@ -567,6 +567,35 @@ master (409d68805) and on this branch
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
 
+### A power's domain condition: a negative base over the reals, a zero base off the real line
+
+**Silent: wrong conditions become right ones.** Over the reals (`DomainConditionIn(Domain.Real)`, `domain(..., RR)`)
+a negative base has a real power only where the exponent is a whole number or a fraction of odd denominator below 10,
+whose real root the library takes. The condition restricted the base only for a literal even root, so `x^pi`, `x^x`
+and `(-1)^x` were taken as defined at points where their real reading is `NaN`
+([#2739](https://github.com/asc-community/AngouriMath/issues/2739)). It now says `x >= 0` for any other number, and for
+a symbolic exponent `e` names the fractions: `x >= 0 or 5 e in ZZ or 7 e in ZZ or 9 e in ZZ`. A literal odd denominator
+from 11 up takes the principal root, which is not real, and `x^(1/11)` now needs `x >= 0` too.
+
+Off the real line, `0^w` is 0 where `Re(w) > 0`, and the condition of a power whose exponent is not a number said `w > 0`,
+which has no value at a non-real `w`: at `0^(1 + i)`, which is 0, it was `NaN`. It now reads `Re(w) > 0`, and so does
+the incomplete gamma function's at a lower limit of 0, and `0^x` simplifies to `0 provided Re(x) > 0` where it was
+`0 provided x * (1 + 1 / sgn(x) ^ 2) > 0`, which had no value at 0
+([#2740](https://github.com/asc-community/AngouriMath/issues/2740)). Measured on `9b75a2678` and on this branch.
+
+| | Was (`9b75a2678`) | Now |
+|---|---|---|
+| `domain(x^pi, RR)` | `True` | `x >= 0` |
+| `domain(x^sqrt(2), RR)` | `True` | `x >= 0` |
+| `domain(x^(1/11), RR)` | `True` | `x >= 0` |
+| `domain((-1)^x, RR)` | `True` | `5 * x in ZZ or 7 * x in ZZ or 9 * x in ZZ` |
+| `domain(x^x, RR)` | `not x = 0 or x > 0` | `(x >= 0 or 5 * x in ZZ or 7 * x in ZZ or 9 * x in ZZ) and (not x = 0 or x > 0)` |
+| `domain(x^(1/2), RR)`, `domain(x^(1/3), RR)`, `domain(e^x, RR)` | `x >= 0`, `True`, `True` | unchanged |
+| `domain(0^x)` | `x > 0` | `Re(x) > 0` |
+| `domain(x^y)` | `not x = 0 or y > 0` | `not x = 0 or Re(y) > 0` |
+| `domain(gamma(x, 0))` | `x > 0` | `Re(x) > 0` |
+| `(0^x).Simplify()` | `0 provided x * (1 + 1 / sgn(x) ^ 2) > 0` | `0 provided Re(x) > 0` |
+
 ### A non-strict inequality keeps its irrational ends, and leaves out the equation's complex roots
 
 **Silent: lost endpoints come back and complex "solutions" go.** `f <= c` is solved as `f < c` together with the
