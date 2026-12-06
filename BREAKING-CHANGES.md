@@ -579,6 +579,27 @@ Still made: `e^(1/2 ln(x))` is `sqrt(x)`, `x^(1/3) * x^(2/3)` is `x`, `x^(1/2) *
 `(2^(1/2))^(1/3)` is `2^(1/6)`, and `(x^(2/3) - 1)/(x^(1/3) - 1)` is `x^(1/3) + 1`. With a symbolic exponent the
 power is read as principal, so `e^(k ln x)` is still `x^k`.
 
+### Antiderivatives of powers keep the base's reading
+
+**Silent: wrong antiderivatives are replaced by right ones.** `Integrate` gathered and flattened powers before
+integrating them as though every power were principal: `x^a x^b` as `x^(a+b)`, `(x^a)^b` as `x^(a b)`, `e^(a ln x)` as
+`x^a`, `(e^u)^a` as `e^(a u)`, and `(-x)^(1/11)` split as `(-1)^(1/11) x^(1/11)`. Where a real root meets a principal
+power, or `a Arg u` leaves `(-pi, pi]`, the answer's derivative is not the integrand at a negative `x` or off the real line.
+Each step is made now only where it holds, and a product of powers of one linear `u` is answered as
+`u g/((1 + sum a_i) u')`, which holds on every branch. Was measured on 9ddcaa0bb, the commit of #2779 this builds on;
+each value of the derivative against the integrand by mpmath with the real-root convention
+([#2780](https://github.com/asc-community/AngouriMath/issues/2780)).
+
+| | Was (9ddcaa0bb) | Now | derivative of Was, integrand, at |
+|---|---|---|---|
+| `integrate(x^(1/3) * x^(1/2))` | `x ^ (11/6) / (11/6)` | `x * x ^ (1/3) * sqrt(x) / (11/6)` | -0.866 + 0.5i, -i, x = -1 |
+| `integrate(x^(7/6) / x^(1/5))` | `x ^ (59/30) / (59/30)` | `x * x ^ (7/6) / x ^ (1/5) / (59/30)` | -0.995 + 0.105i, 0.866 + 0.5i, x = -1 |
+| `integrate(exp((1/3) * ln(x)))` | `x ^ (4/3) / (4/3)` | `e ^ (1/3 * ln(x) + ln(x)) / (4/3)` | -2, 1 + 1.732i, x = -8 |
+| `integrate((x^(5/3))^(5/3))` | `x ^ (34/9) / (34/9)` | `x * (x ^ (5/3)) ^ (5/3) / (34/9)` | -0.766 + 0.643i, -1, x = -1 |
+| `integrate(((-x)^(1/11))^(3/2))` | `11 * ((-1) ^ (1/11) * x ^ (1/11)) ^ (3/2) * (x ^ (1/11)) ^ 11 / (25/2)` | `-(-x) ^ (25/22) / (25/22)` | 0.655 + 0.756i, 1, x = -1 |
+| `integrate(sqrt(exp(x)))` | `e ^ (x / 2) / (1/2)` | `sqrt(e ^ x) / (1/2)` | -0.416 + 0.909i, 0.416 - 0.909i, x = 4i |
+| `integrate(exp(3 * i * x)^(5/3))` | `e ^ (5/3 * 3i * x) / (5i)` | `(-1/3 * i) * (e ^ (3i * x)) ^ (5/3) / (5/3)` | 0.960 - 0.279i, -0.238 + 0.971i, x = 1.2 |
+
 ### A family of roots through n = 0 is kept, and its undefined member left out
 
 **Silent: missing real roots come back.** Solving `f(g(x)) = c` for a periodic `f` gives a family `c n` with

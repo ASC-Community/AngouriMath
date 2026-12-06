@@ -30181,18 +30181,43 @@ namespace AngouriMath.Functions.Algebra
                         MathS.Pow(k, whole) * MathS.Pow(b, (whole * p).InnerSimplified),
                     _ => null
                 };
-            var flattened = expr.Replace(node => node switch
+            var back = new List<(Variable Constant, Entity Value)>();
+            var flattened = expr.Replace(node =>
             {
-                Powf(Powf(var @base, var inner), var outer)
-                    when IsAnExponential(@base, inner) && !outer.ContainsNode(x) && outer.Evaled is Number.Real =>
-                    MathS.Pow(@base, (outer * inner).InnerSimplified),
-                Powf(Mulf(var left, var right), Number.Integer whole) => Distributed(left, right, whole) ?? node,
-                _ => node
+                switch (node)
+                {
+                    case Powf(Powf(var @base, var inner), var outer)
+                        when IsAnExponential(@base, inner) && !outer.ContainsNode(x) && outer.Evaled is Number.Real:
+                        var flat = MathS.Pow(@base, (outer * inner).InnerSimplified);
+                        if (Functions.Patterns.APowerOfAPowerMultiplies(@base, inner, outer))
+                            return flat;
+                        // A positive base is not enough where the inner exponent can leave the
+                        // real line: `(e^x)^(1/3)` is not `e^(x/3)` at x = 4i, nor `(e^(3 i x))^(1/2)`
+                        // `e^(3/2 i x)` at x = 2. The quotient K of the two has the logarithmic
+                        // derivative 0, so it is constant between the cuts, goes in front of the
+                        // integral as a symbol, and is written back into the answer.
+                        // https://github.com/asc-community/AngouriMath/issues/2780
+                        if (!TreeAnalyzer.TryGetPolyLinear(inner, x, out var slope, out _) || TreeAnalyzer.IsZero(slope))
+                            return node;
+                        var constant = Variable.CreateUnique(back.Aggregate(expr, (all, pair) => all + pair.Constant), "k_pow");
+                        back.Add((constant, node / flat));
+                        return constant * flat;
+                    case Powf(Mulf(var left, var right), Number.Integer whole):
+                        return Distributed(left, right, whole) ?? node;
+                    default:
+                        return node;
+                }
             });
             // The same question in another spelling, asked as one of its own, so that the
             // closed rules that answer only at the top -- the exponential times a
             // trigonometric -- are consulted for it.
-            return flattened == expr ? null : Integration.ComputeAsAQuestionOfItsOwn(flattened, x, integrateByParts);
+            if (flattened == expr || Integration.ComputeAsAQuestionOfItsOwn(flattened, x, integrateByParts) is not { } answer)
+                return null;
+            if (back.Count > 0 && answer.Nodes.Any(inside => inside is Integralf))
+                return null;
+            foreach (var (constant, value) in back)
+                answer = answer.Substitute(constant, value);
+            return answer;
         }
 
         /// <summary>
@@ -30229,7 +30254,8 @@ namespace AngouriMath.Functions.Algebra
             bool IsAnExponential(Entity node) => node is Powf(var b, var p) && !b.ContainsNode(x) && p.ContainsNode(x);
             var powers = expr.Nodes.Where(node => node is Powf(Powf(var @base, var inner), var outer)
                     && !@base.ContainsNode(x) && inner.ContainsNode(x) && !outer.ContainsNode(x)
-                    && !((@base == MathS.e || @base.Evaled is Number.Real { IsPositive: true }) && outer.Evaled is Number.Real))
+                    && !((@base == MathS.e || @base.Evaled is Number.Real { IsPositive: true }) && outer.Evaled is Number.Real
+                         && Functions.Patterns.APowerOfAPowerMultiplies(@base, inner, outer)))
                 .Distinct().ToList();
             if (powers.Count == 0)
                 return null;
@@ -30488,10 +30514,18 @@ namespace AngouriMath.Functions.Algebra
             // `(sqrt(q))^n`, whose nesting the rules below read as a different question --
             // `e^(n acoth(a x))/(c - a^2 c x^2)^4` was a search of fifty seconds written that
             // way and is declined in three written flat.
+            //
+            // Every power written here stands for the principal e^(power ln base), which is what
+            // the power is unless a negative base takes the real root: e^(1/3 ln x) is not x^(1/3)
+            // at x = -8, where the one is 1 + 1.732i and the other -2. Such a fold is not made.
+            // https://github.com/asc-community/AngouriMath/issues/2780
             static Entity? Raised(Entity? folded, Entity power)
-                => folded is null ? null
-                    : folded is Powf(var @base, var inner) ? MathS.Pow(@base, (inner * power).InnerSimplified)
-                    : MathS.Pow(folded, power);
+            {
+                if (folded is null)
+                    return null;
+                var (@base, exponent) = folded is Powf(var b, var inner) ? (b, (inner * power).InnerSimplified) : (folded, power);
+                return Functions.Patterns.ThePowerIsPrincipal(@base, exponent) ? MathS.Pow(@base, exponent) : null;
+            }
         }
 
         /// <summary>
@@ -40937,7 +40971,9 @@ namespace AngouriMath.Functions.Algebra
                 // exactly -- Timofeev's, and the binomial rule's from there.
                 // The degree bound is on what is left under the root, and where every
                 // polynomial factor comes out nothing polynomial is left.
-                var oddRoot = !exponent.ERational.Denominator.IsEven;
+                // An odd root is the real root only below ten: `(-x)^(1/11)` is the principal power,
+                // and `(-1)^(1/11) x^(1/11)` is not it at a negative x (#2780).
+                var oddRoot = Functions.Patterns.ReadingOf(exponent) is Functions.Patterns.NegativeBaseReading.RealRoot;
                 var onlyWhereTheRootIsReal = false;
                 var everyFactorComesOut = oddRoot || AnEvenRootOfAProductSplits(above, below, exponent.ERational.Denominator, out onlyWhereTheRootIsReal);
                 if (everyFactorComesOut || OfModestDegreeOrNotAPolynomial(above) && OfModestDegreeOrNotAPolynomial(below))
@@ -45150,7 +45186,10 @@ namespace AngouriMath.Functions.Algebra
             static (Entity Base, Entity Exponent) AsAPower(Entity factor)
                 => factor switch
                 {
-                    Powf(Powf(var inner, var innerExponent), var outerExponent) => (inner, (innerExponent * outerExponent).InnerSimplified),
+                    // Where the power of a power is the one power (#2780).
+                    Powf(Powf(var inner, var innerExponent), var outerExponent)
+                        when Functions.Patterns.APowerOfAPowerMultiplies(inner, innerExponent, outerExponent)
+                        => (inner, (innerExponent * outerExponent).InnerSimplified),
                     Powf(var @base, var exponent) => (@base, exponent),
                     _ => (factor, Number.Integer.One),
                 };
@@ -46685,6 +46724,78 @@ namespace AngouriMath.Functions.Algebra
             => DistributeAFractionalPower(expr, x, integrateByParts, constantAlone: false, negativeArm: false);
 
         /// <summary>
+        /// A product of powers of one linear <c>u</c>, each written as <c>u^a</c> or as
+        /// <c>e^(a ln u)</c>, with numeric exponents not all whole: the integral of
+        /// <c>g = u^(a_1) ... u^(a_k)</c> is <c>u g/((1 + a_1 + ... + a_k) u')</c>.
+        /// </summary>
+        /// <remarks>
+        /// <c>d/dx u^a = a u' u^a/u</c> on every branch, for a real root and a principal power
+        /// alike, so <c>(u g)' = u' g (1 + sum a_i)</c> wherever <c>g</c> is continuous, at a
+        /// negative <c>u</c> and off the real line. Gathering the powers first is what does not
+        /// hold there: <c>x^(1/3) x^(1/2)</c> is not <c>x^(5/6)</c> at a negative <c>x</c>, where a
+        /// real root meets a principal power, and was answered as <c>x^(11/6)/(11/6)</c>; with the
+        /// gathering guarded it was answered for <c>x &gt;= 0</c> only.
+        /// https://github.com/asc-community/AngouriMath/issues/2780
+        /// </remarks>
+        internal static Entity? SolveByAProductOfPowersOfOneLinear(Entity expr, Entity.Variable x)
+        {
+            if (expr is not (Mulf or Divf))
+                return null;
+            Entity? linear = null;
+            var sum = (Entity)Number.Integer.One;
+            var powers = 0;
+            var aFractionalOne = false;
+            if (!Read(expr, false))
+                return null;
+            if (linear is null || powers < 2 || !aFractionalOne
+                || !TreeAnalyzer.TryGetPolyLinear(linear, x, out var slope, out _) || slope.ContainsNode(x)
+                || sum.InnerSimplified is not Number.Real total || total.IsZero)
+                return null;
+            var answer = linear * expr / (total * slope).InnerSimplified;
+            return Functions.PartialFractions.DerivativeHoldsAtSampledPoints(answer, expr, x) ? answer : null;
+
+            bool Read(Entity node, bool below)
+            {
+                switch (node)
+                {
+                    case Mulf(var left, var right):
+                        return Read(left, below) && Read(right, below);
+                    case Divf(var dividend, var divisor):
+                        return Read(dividend, below) && Read(divisor, !below);
+                    case var free when !free.ContainsNode(x):
+                        return true;
+                }
+                var (@base, exponent) = node switch
+                {
+                    Powf(var e, var power) when e == MathS.e && AnExponentOfALogarithm(power) is var (u, a) => (u, a),
+                    Powf(var b, var power) when power.Evaled is Number.Real => (b, power.Evaled),
+                    _ => (node, (Entity)Number.Integer.One)
+                };
+                if (linear is null)
+                    linear = @base;
+                else if (linear != @base)
+                    return false;
+                // Whole powers alone are the rules' for a polynomial; a decimal exponent is not read.
+                if (exponent is not Number.Rational)
+                    return false;
+                if (exponent is Number.Rational { ERational.Denominator: var denominator } && !denominator.Abs().Equals(EInteger.One))
+                    aFractionalOne = true;
+                sum = below ? sum - exponent : sum + exponent;
+                powers++;
+                return true;
+            }
+
+            static (Entity, Entity)? AnExponentOfALogarithm(Entity power) => power switch
+            {
+                Logf(var b, var u) when b == MathS.e => (u, Number.Integer.One),
+                Mulf(var a, Logf(var b, var u)) when b == MathS.e && a.Evaled is Number.Real => (u, a.Evaled),
+                Mulf(Logf(var b, var u), var a) when b == MathS.e && a.Evaled is Number.Real => (u, a.Evaled),
+                Divf(Logf(var b, var u), var a) when b == MathS.e && a.Evaled is Number.Real { IsZero: false } => (u, (1 / a).Evaled),
+                _ => null
+            };
+        }
+
+        /// <summary>
         /// A constant taken out of a fractional power of a factor in which <c>x</c> enters only
         /// through trigonometric functions: <c>sqrt(b sec(x))</c> is <c>sqrt(b) sqrt(sec(x))</c>
         /// and <c>sqrt(a - a sin(x)^2)</c> is <c>sqrt(a) sqrt(1 - sin(x)^2)</c>, for a positive
@@ -46850,7 +46961,12 @@ namespace AngouriMath.Functions.Algebra
                 // K = (c x^n)^b / x^(n b) is constant wherever the power is continuous, for every
                 // c, n and b, so for a factor of the integrand it goes in front of the integral as
                 // a constant and is written back into the answer. See the remarks.
-                if (split && degree!.Evaled is not Number && factorsOfTheIntegrand.Contains(node))
+                // And a fractional n where `(x^n)^b` is not `x^(n b)`: a real root and a principal
+                // power read a negative x differently, and `n Arg x` leaves the strip for |n| > 1,
+                // so `(x^(5/3))^(5/3)` was answered as `x^(34/9)/(34/9)`, wrong at a negative x and
+                // off the real line. https://github.com/asc-community/AngouriMath/issues/2780
+                if (split && (degree!.Evaled is not Number || !Functions.Patterns.APowerOfAPowerOfAnyBaseMultiplies(degree.Evaled, exponent))
+                    && factorsOfTheIntegrand.Contains(node))
                 {
                     var power = SimplifiedExponent((degree * exponent).InnerSimplified);
                     var name = Variable.CreateUnique(named.Aggregate(expr, (all, pair) => all + pair.Name), "k_monomial");
@@ -46858,6 +46974,8 @@ namespace AngouriMath.Functions.Algebra
                     changed = true;
                     return name * MathS.Pow(x, power);
                 }
+                if (split && degree!.Evaled is Number numericDegree && !Functions.Patterns.APowerOfAPowerOfAnyBaseMultiplies(numericDegree, exponent))
+                    return node;
                 // Taking the constant out rewrites the question, and the rewritten question is
                 // asked at the same depth, so the rewrite has to be one that brings the answer
                 // closer or it multiplies the search at every level. It does where the rest is a
