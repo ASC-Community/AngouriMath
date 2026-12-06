@@ -360,7 +360,7 @@ namespace AngouriMath
         /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
         /// https://github.com/asc-community/AngouriMath/issues/2664
         /// </remarks>
-        private static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right)
+        internal static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right)
         {
             if (leftWritten == rightWritten)
                 return 0;

@@ -481,6 +481,32 @@ them wrong past a relative `1e-90`; this branch has all 5300 exact and right. Of
 part, and none that was right on master changed. The 177 left `NaN` are `cos`, `sin` and `tan` of
 `10^k i` from `k = 10`, `NaN` on master too, where `cosh(10^k)` is past the exponents.
 
+### A point at the end of an empty interval is kept, and an end is a member only of an interval known not to be empty
+
+**Silent: wrong answers become right ones.** Uniting a point with an interval closed the interval's end at it without
+asking whether the interval was empty, so the point was lost where the interval was reversed; with ends that are not
+numbers, `a in [a; b]` was decided yes, which holds only for `a <= b`. An empty interval now adds nothing and meets
+nothing before anything else is asked of it, and a point stays beside an interval that may be empty. The ends are
+compared by value, so two spellings of one number, which round apart in their last digits, are equal, and too close to
+tell apart is left undecided. Measured on master `a3f3b9ed1` and on this branch
+([#2756](https://github.com/asc-community/AngouriMath/issues/2756)).
+
+| | Was | Now |
+|---|---|---|
+| `{ 2 } \/ (2; 1)` | `[2; 1)`, which is empty | `{ 2 }` |
+| `{ 1 } \/ (2; 1)` | `(2; 1]` | `{ 1 }` |
+| `{ -sqrt(3), 22/7, sqrt(2) / 2 } \/ (sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7 } \/ [sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7, sqrt(2) / 2 }` |
+| `{ a } \/ (a; b)` | `[a; b)` | `{ a } \/ (a; b)` |
+| `{ a } /\ [a; b]` | `{ a }` | `{ a } /\ [a; b]` |
+| `[2; 1] /\ [0; 2]` | `{ 2 }` | `{ }` |
+| `[1/2; 0] /\ (-oo; 1/2]` | `{ 1/2 }` | `{ }` |
+| `[0; sqrt(2) / 2] \/ [1/sqrt(2); 1]` | as written | `[0; 1]` |
+| `Interval.TryContains`: `a` in `[a; b]` | decided, yes | not decided |
+| `Interval.TryContains`: `3` in `[a; 2]` | not decided | decided, no |
+| `Interval.TryContains`: `1/sqrt(2)` in `[0; sqrt(2)/2)` | decided, yes | decided, no |
+| `FiniteSet.TryContains`: `1/sqrt(2)` in `{ sqrt(2)/2 }` | decided, no | decided, yes |
+| `Interval.IsSetEmpty` of `[2; 1]` or `[a; a)` | `false` | `true` |
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
