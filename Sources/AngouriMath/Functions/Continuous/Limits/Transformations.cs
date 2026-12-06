@@ -1016,6 +1016,9 @@ namespace AngouriMath.Functions.Algebra
                 Powf(var @base, var exponent) => Along(@base) && Along(exponent) && PositiveThere(@base),
                 Logf(var @base, var antilogarithm) => Along(@base) && Along(antilogarithm)
                                                       && PositiveThere(@base) && PositiveThere(antilogarithm),
+                // The gamma function is real on the real line between its poles, so a factorial is wherever its
+                // argument is. https://github.com/asc-community/AngouriMath/issues/2709
+                Factorialf(var argument) => Along(argument),
                 _ => TreeAnalyzer.IsRealValued(expr, x)
             };
             bool Along(Entity part) => IsRealOnTheApproach(part, x, dest);
@@ -1102,8 +1105,10 @@ namespace AngouriMath.Functions.Algebra
         private static bool OnTheInverseTrigonometricCut(Entity function, Complex at)
             => function switch
             {
+                // Not an infinity beside an imaginary part that is not 0, which is off the cut and evaluates to the side
+                // it is on: arcsin(+oo + i pi) is pi/2 + ooi, and arcsin(+oo - i pi) is pi/2 - ooi.
                 Arcsinf or Arccosf => at is Real real && (real > 1 || real < -1)
-                                      || !at.RealPart.IsFinite && !at.RealPart.IsNaN && at.ImaginaryPart.IsFinite,
+                                      || !at.RealPart.IsFinite && !at.RealPart.IsNaN && at.ImaginaryPart.IsZero,
                 Arcsecantf or Arccosecantf => at is Real { IsFinite: true, IsZero: false } real && real < 1 && real > -1,
                 Arccotanf => at is not Real && at.IsFinite && at.RealPart.IsZero
                              && at.ImaginaryPart < 1 && at.ImaginaryPart > -1,
@@ -1187,7 +1192,7 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         private static bool? TakesTheValuesSide(Entity function, Entity argument, Complex at, Variable x, Entity dest, ApproachFrom side)
         {
-            if (RealAndImaginaryParts(argument, x, dest) is not var (realPart, imaginaryPart))
+            if (RealAndImaginaryParts(argument, x, dest, side) is not var (realPart, imaginaryPart))
                 return null;
             var reading = function is Arccotanf ? realPart : imaginaryPart;
             // A reading that is 0 all the way in is an argument along the cut, which takes the value there.
@@ -1209,7 +1214,7 @@ namespace AngouriMath.Functions.Algebra
         /// real line to <paramref name="dest"/>, read through sums, differences, products, and quotients by a real
         /// divisor, of parts real on the approach and of numbers; <see langword="null"/> for anything else.
         /// </summary>
-        private static (Entity Real, Entity Imaginary)? RealAndImaginaryParts(Entity expr, Variable x, Entity dest)
+        private static (Entity Real, Entity Imaginary)? RealAndImaginaryParts(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (!expr.ContainsNode(x))
                 return expr.Evaled is Complex { IsFinite: true, IsNaN: false } number ? (number.RealPart, number.ImaginaryPart) : null;
@@ -1218,17 +1223,26 @@ namespace AngouriMath.Functions.Algebra
             switch (expr)
             {
                 case Sumf(var augend, var addend)
-                    when RealAndImaginaryParts(augend, x, dest) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest) is var (br, bi):
+                    when RealAndImaginaryParts(augend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest, side) is var (br, bi):
                     return ((ar + br).InnerSimplified, (ai + bi).InnerSimplified);
                 case Minusf(var minuend, var subtrahend)
-                    when RealAndImaginaryParts(minuend, x, dest) is var (ar, ai) && RealAndImaginaryParts(subtrahend, x, dest) is var (br, bi):
+                    when RealAndImaginaryParts(minuend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(subtrahend, x, dest, side) is var (br, bi):
                     return ((ar - br).InnerSimplified, (ai - bi).InnerSimplified);
                 case Mulf(var multiplier, var multiplicand)
-                    when RealAndImaginaryParts(multiplier, x, dest) is var (ar, ai) && RealAndImaginaryParts(multiplicand, x, dest) is var (br, bi):
+                    when RealAndImaginaryParts(multiplier, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(multiplicand, x, dest, side) is var (br, bi):
                     return ((Times(ar, br) - Times(ai, bi)).InnerSimplified, (Times(ar, bi) + Times(ai, br)).InnerSimplified);
                 case Divf(var dividend, var divisor)
-                    when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest) is var (ar, ai):
+                    when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai):
                     return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                // A logarithm of an argument real and negative near the destination is the logarithm of its modulus plus
+                // i pi, over the logarithm of the base: ln(1 + x) at -oo, ln(ln(x)) at 0 from the right.
+                case Logf(var @base, var antilogarithm)
+                    when !@base.ContainsNode(x) && @base.Evaled is Real { IsPositive: true, IsFinite: true, IsNaN: false } baseValue
+                         && baseValue != Integer.One
+                         && IsRealOnEachSide(antilogarithm, x, dest, side) && SignOnEachSide(antilogarithm, x, dest, side) is { } sign
+                         && sign != 0:
+                    return sign > 0 ? (expr, Integer.Zero)
+                        : (MathS.Log(@base, (-antilogarithm).InnerSimplified), (MathS.pi / MathS.Ln(@base)).InnerSimplified);
                 default:
                     return null;
             }

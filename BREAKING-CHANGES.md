@@ -59,6 +59,9 @@ is `pi + i arcosh(x)`, and `arccos(-x) / ln(x)` at `+oo` was `-i`. Values checke
 | `arccos(2 + i/x)` at `+oo` | `arccos(2)`, `1.317i` | `-arccos(2)` |
 | `arccos(-2 + i x)` at `0` from the right | `arccos(-2)`, `pi + 1.317i` | `2 pi - arccos(-2)`, `pi - 1.317i` |
 | `arcsin(x + i)` at `+oo` | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arcsin(ln(1 + x))` at `-oo` | `pi/2 - ooi` | `pi/2 + ooi`: `ln(1 + x)` tends to `+oo + i pi` |
+| `arccos(ln(1 + x))` at `-oo` | `+ooi` | `-ooi` |
+| `arcsin(ln(ln(x)))` at `0` from the right | `pi/2 - ooi` | `pi/2 + ooi` |
 | `arcsec(1/2 - i/x)` at `+oo` | `arcsec(1/2)`, `1.317i` | `-arcsec(1/2)` |
 | `arccotan(i/2 + 1/x)` at `+oo` | `arccotan(i/2)`, `-pi/2 - 0.549i` | `arccotan(i/2) + pi`, `pi/2 - 0.549i` |
 | `arccos(-x) / ln(x)` at `+oo` | `-i` | `i` |

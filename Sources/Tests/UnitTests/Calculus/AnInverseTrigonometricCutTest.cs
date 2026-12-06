@@ -82,6 +82,40 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(im, value.ImaginaryPart.AsDouble());
         }
 
+        // A logarithm of a negative argument tends to +oo + i pi, above the cut: arcsin(ln(1 + x)) at x = -1e1000 is
+        // 1.569 + 8.435i and arccos of it 0.001 - 8.435i, by mpmath.
+        [Theory]
+        [InlineData("arcsin(ln(1 + x))", "-oo", ApproachFrom.BothSides, HalfPi, double.PositiveInfinity)]
+        [InlineData("arccos(ln(1 + x))", "-oo", ApproachFrom.BothSides, 0, double.NegativeInfinity)]
+        [InlineData("arcsin(-ln(1 + x))", "-oo", ApproachFrom.BothSides, -HalfPi, double.NegativeInfinity)]
+        [InlineData("arcsin(ln(ln(x)))", "0", ApproachFrom.Right, HalfPi, double.PositiveInfinity)]
+        [InlineData("arcsin(arcsin(ln(1 + x)))", "-oo", ApproachFrom.BothSides, 0, double.PositiveInfinity)]
+        [InlineData("erf(exp(1/x)) - arcsin(ln(ln(x)))", "0", ApproachFrom.Right, 1 - HalfPi, double.NegativeInfinity)]
+        public void Issue2709_ReadsTheSideOfALogarithmOfANegativeArgument(string input, string destination, ApproachFrom side, double re, double im)
+        {
+            var value = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", destination, side).Evaled);
+            Assert.Equal(re, value.RealPart.AsDouble(), 10);
+            Assert.Equal(im, value.ImaginaryPart.AsDouble());
+        }
+
+        // A factorial of an argument real on the approach is real, and its arcsine takes the value there:
+        // arcsin(gamma(1/e)) = pi/2 - 1.530i and arcsin(pi/2 gamma(pi/2)) = pi/2 - 0.866i, by mpmath.
+        [Theory]
+        [InlineData("arcsin(gamma(exp(-x)))", "1", ApproachFrom.Left, HalfPi, -1.5302403227076945)]
+        [InlineData("arcsin(x * gamma(x * sin(x)))", "pi / 2", ApproachFrom.Right, HalfPi, -0.8658806897036168)]
+        [InlineData("arcsin(gamma(exp(x)))", "+oo", ApproachFrom.BothSides, HalfPi, double.NegativeInfinity)]
+        public void Issue2709_ReadsAFactorialAsRealOnTheApproach(string input, string destination, ApproachFrom side, double re, double im)
+        {
+            var limit = MathS.FromString(input).Limit("x", destination, side);
+            Assert.IsNotType<Entity.Limitf>(limit);
+            var value = Assert.IsAssignableFrom<Complex>(limit.Evaled);
+            Assert.Equal(re, value.RealPart.AsDouble(), 10);
+            if (double.IsInfinity(im))
+                Assert.Equal(im, value.ImaginaryPart.AsDouble());
+            else
+                Assert.Equal(im, value.ImaginaryPart.AsDouble(), 10);
+        }
+
         // A side that keeps changing is not read.
         [Fact]
         public void Issue2709_IsLeftUnevaluatedWithoutASide()
