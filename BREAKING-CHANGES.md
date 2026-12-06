@@ -574,6 +574,31 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A listed set less a listed set keeps a member that may equal one taken out
+
+**Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
+side by its key, and kept every other member of the left as though it differed from all of them. A member with a
+variable can equal a member taken out: `{ a, 1 } \ { 1 }` was `{ a }`, which holds `1` at `a = 1`. A member of the left
+is now taken out where it is shown to be a member of the right, kept where it is shown not to be one, and kept under
+the difference where that is not decided, with only the members of the right it may equal. A member set written
+another way is the same member, in a difference and when the set is built. Measured on master `8b4f507c1`, and for
+the member sets on [#2755](https://github.com/asc-community/AngouriMath/issues/2755)'s branch `76a2f4a3c`, against
+this branch ([#2770](https://github.com/asc-community/AngouriMath/issues/2770),
+[#2773](https://github.com/asc-community/AngouriMath/issues/2773)).
+
+| | Was | Now |
+|---|---|---|
+| `({ a, 1 } \ { 1 }).Simplify()` | `{ a }` | `{ a } \ { 1 }` |
+| `({ a, -1 } \ { a }).Simplify()` | `{ -1 }` | `{ -1 } \ { a }` |
+| `({ 22/7, b, 2 } \ { 2 }).Simplify()` | `{ 22/7, b }` | `{ 22/7, b } \ { 2 }` |
+| `({ a, b } \ { a }).Simplify()` | `{ b }` | `{ b } \ { a }` |
+| `({ a, 1 } \ { 1, 2 }).Simplify()` | `{ a, 1 } \ { 1, 2 }` | `{ a } \ { 1, 2 }` |
+| `({ 1, 2, 3 } \ { 2, a }).Simplify()` | `{ 1, 2, 3 } \ { 2, a }` | `{ 1, 3 } \ { a }` |
+| `(x \/ { 1 } = { y, 1 }).Solve("x")` | `{ { y }, { y, 1 } }`, without `{ }` at `y = 1` | `{ x : x \/ { 1 } = { y, 1 } }` |
+| `({ { (1 + sqrt(2))^2 }, 1 } \ { { 3 + 2 sqrt(2) } }).InnerSimplified` | `{ { (1 + sqrt(2)) ^ 2 }, 1 }` | `{ 1 }` |
+| `({ { sqrt(8) }, 1 } \ { { 2 sqrt(2) } }).Evaled` | `{ { 2.8284...283145 }, 1 }` | the difference of the two evaluated sets, unevaluated |
+| `{ { sqrt(8) }, { 2 * sqrt(2) } }`, parsed | two members | `{ { sqrt(8) } }` |
+
 ### A family of roots through n = 0 is kept, and its undefined member left out
 
 **Silent: missing real roots come back.** Solving `f(g(x)) = c` for a periodic `f` gives a family `c n` with
