@@ -31,7 +31,8 @@ namespace AngouriMath.Functions.Algebra
     /// <para>
     /// The places read are where a node of the antiderivative stops being continuous: the zeros
     /// of a denominator, of a base raised to a negative power, of a logarithm's argument, of the
-    /// argument of <c>sgn</c>, <c>arccot</c>, <c>arcsec</c> and <c>arccsc</c>, and the zeros of the
+    /// argument of <c>sgn</c>, <c>arccot</c>, <c>arcsec</c>, <c>arccsc</c>, <c>Ei</c>, <c>Ci</c> and
+    /// <c>Chi</c>, the zeros of the argument of <c>li</c> and where it is 1, and the zeros of the
     /// cosine or the sine under a tangent, secant, cotangent or cosecant of a linear argument.
     /// Where one of them cannot be listed -- a root with a symbol in it, a periodic argument
     /// that is not linear, more breaks than <see cref="MostBreaks"/> -- the caller is told so,
@@ -87,6 +88,16 @@ namespace AngouriMath.Functions.Algebra
                     Arccotanf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arcsecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arccosecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    // Ei, Ci and Chi are ln(abs(u)) plus a continuous part near u = 0, and Ci and Chi take i pi more
+                    // below it; li(u) = Ei(ln(u)) is ln(abs(u - 1)) plus a continuous part near u = 1, and steps by
+                    // i pi at u = 0. Taken across one, the integral of e^x/x over [-1, 2] was Ei(2) - Ei(-1), and that
+                    // of cos(x)/x over [-1, 1] was -i pi, where both diverge.
+                    // https://github.com/asc-community/AngouriMath/issues/2716
+                    Eif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    Cif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    Chif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    Lif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks)
+                        && ZerosOf((argument - 1).InnerSimplified, x, lower, upper, breaks),
                     Tanf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
                     Secantf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
                     Cotanf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: false, breaks),

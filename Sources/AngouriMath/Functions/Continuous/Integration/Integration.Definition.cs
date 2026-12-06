@@ -258,15 +258,41 @@ namespace AngouriMath
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            return antiderivative.Replace(node =>
+            var taken = new HashSet<Logf>(antiderivative.Nodes.OfType<Logf>().Where(node =>
                 node is Logf(var @base, var argument) and not Logf(_, Absf)
                 && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
                 && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
-                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true })
-                    ? new Logf(@base, new Absf(argument))
-                    : node);
+                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
+                );
+            // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
+            // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
+            // with some of them taken of the modulus they were left undecided.
+            // https://github.com/asc-community/AngouriMath/issues/2715
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative : antiderivative.Replace(node =>
+                node is Logf(var @base, var argument) && taken.Contains(node) ? new Logf(@base, new Absf(argument)) : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> is <c>c node + G</c>, with <c>c</c> a constant and <c>G</c> free of
+        /// <paramref name="node"/>, so that a constant added to <paramref name="node"/> moves it by a constant.
+        /// </summary>
+        /// <remarks>
+        /// Only then is <c>i pi</c> taken off a logarithm a constant taken off the antiderivative. The antiderivative of
+        /// <c>ln(x)</c> is <c>x ln(x) - x</c>, and with <c>ln(abs(x))</c> it is <c>i pi x</c> off over <c>[-2, -1]</c>:
+        /// the integral there, <c>2 ln(2) - 1 + i pi</c>, was <c>2 ln(2) - 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool StandsAlone(Entity antiderivative, Entity node, Variable x)
+        {
+            var standIn = Variable.CreateUnique(antiderivative, "u");
+            var coefficient = antiderivative.Substitute(node, standIn).Differentiate(standIn).InnerSimplified;
+            // A sign is constant between the breaks, where it jumps: 1/x sgn(sin(x)) over [-1, 0] is +oo, through
+            // sgn(sin(x)) ln(x). The derivative's conditions say where it has a value, not what the value is.
+            return !coefficient.ContainsNode(standIn)
+                && !coefficient.Replace(part => part switch { Providedf provided => provided.Expression, Signumf => Integer.One, _ => part })
+                    .ContainsNode(x);
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>
@@ -387,6 +413,34 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds <c>Ei</c>, <c>Ci</c>, <c>Chi</c> or <c>li</c> of an argument that
+        /// is an infinity at the finite <paramref name="bound"/>, or <c>li</c> of one that is 0 there.
+        /// </summary>
+        /// <remarks>
+        /// There the function's value is its limit along the real line, and an argument off it tends to another: the
+        /// antiderivative of <c>li(-x)</c> holds <c>Ei(2 ln(-x))</c>, which is <c>Ei(-oo) = 0</c> at 0 and tends to
+        /// <c>i pi</c> from the right, where <c>2 ln(-x)</c> is <c>-oo + 2 pi i</c>, and the integral over <c>[0, 1]</c> was
+        /// <c>i pi</c> off. So the limit from inside the range is taken.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        private static bool AtABranchPointOfAnIntegralFunction(Entity antiderivative, Variable x, Entity bound)
+        {
+            if (bound.Evaled is not Number.Real { IsFinite: true })
+                return false;
+            return antiderivative.Nodes.Any(node => node switch
+            {
+                Eif(var argument) => IsAnInfinityThere(argument),
+                Cif(var argument) => IsAnInfinityThere(argument),
+                Chif(var argument) => IsAnInfinityThere(argument),
+                Lif(var argument) => IsAnInfinityThere(argument)
+                    || argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsZero: true },
+                _ => false
+            });
+            bool IsAnInfinityThere(Entity argument)
+                => argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsFinite: false, IsNaN: false };
+        }
+
+        /// <summary>
         /// The antiderivative's value at one bound of a definite integral: its value there, and
         /// where that is undefined, its limit as the bound is approached from inside the range,
         /// which is what an improper integral is.
@@ -415,7 +469,7 @@ namespace AngouriMath
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
-            if (!value.InnerSimplified.IsNaN)
+            if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
                 return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
             // The bounds' values, so that a bound written as pi or 2 pi is placed as well as 3.
             ApproachFrom? side = (bound.Evaled, otherBound.Evaled) switch
