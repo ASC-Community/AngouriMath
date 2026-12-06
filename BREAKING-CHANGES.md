@@ -548,6 +548,37 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### Powers are combined only where both sides read the base alike
+
+**Silent: wrong answers are left as written.** A negative real base takes the real root under an exact exponent of odd
+denominator below 10, as `(-8)^(1/3)` is -2, and the principal power under any other. `Simplify` and `Expand` combined
+powers as though every power were principal: `e^(k ln u)` became `u^k`, `u^a * u^b` became `u^(a+b)`, `(u^a)^n` became
+`u^(a n)`, and a long division in fractional powers added and subtracted their exponents, each of which changes the value
+at a negative `u` wherever a real root meets a principal power. They are made now only where the exponents read the base
+alike, or the base is a positive number. And `(b^u)^a` became `b^(a u)` for any positive `b`, which needs `Im(u ln b)`
+inside `(-pi, pi]` as well: it is made now only for a real `u`, or a numeric one inside that strip. Measured on master
+(8b4f507c1) and on this branch; each value checked against mpmath with the real-root convention
+([#2735](https://github.com/asc-community/AngouriMath/issues/2735),
+[#2736](https://github.com/asc-community/AngouriMath/issues/2736)).
+
+| | Was (8b4f507c1) | Now | at |
+|---|---|---|---|
+| `simplify(exp((1/3) * ln(x)))` | `x ^ (1/3)`: -2 | `e ^ (ln(x) / 3)`: 1 + 1.732i | x = -8 |
+| `simplify(x^(1/3) * x^(1/2))` | `x ^ (5/6)`: -0.866 + 0.5i | `x ^ (1/3) * sqrt(x)`: -i | x = -1 |
+| `simplify(x^(1/2) / x^(1/3))` | `x ^ (1/6) provided not x = 0` | `sqrt(x) / x ^ (1/3)` | x = -1 |
+| `simplify((x^(1/6))^2)` | `x ^ (1/3)`: -1 | `(x ^ (1/6)) ^ 2`: 0.5 + 0.866i | x = -1 |
+| `simplify((1/x)^(1/11) * x)` | `x ^ (10/11)` | `x * (1 / x) ^ (1/11)` | x = -1 |
+| `simplify((x^(3/5) + 2 * x^(3/10) + 1) / (x^(3/10) + 1))` | `1 + x ^ (3/10) provided ...` | unchanged | x = -2 |
+| `simplify(exp(i * x)^(5/3))` | `e ^ (5/3 * i * x)`: 0.754 + 0.657i | `(e ^ (i * x)) ^ (5/3)`: -0.946 + 0.324i | x = 4.2 |
+| `simplify(sqrt(exp(x)))` | `e ^ (x / 2)` | `sqrt(e ^ x)` | x = 4i |
+| `simplify((2^x)^(1/2))` | `2 ^ (x / 2)` | `sqrt(2 ^ x)` | x = 10i |
+| `expand(x^(1/3) * x^(1/2) - x)` | `x ^ (5/6) + -x` | `sqrt(x) * x ^ (1/3) + -x` | x = -1 |
+| `expand(exp(i * x)^(5/3) - x)` | `e ^ (i * x * 5/3) + -x` | `(e ^ (i * x)) ^ (5/3) + -x` | x = 4.2 |
+
+Still made: `e^(1/2 ln(x))` is `sqrt(x)`, `x^(1/3) * x^(2/3)` is `x`, `x^(1/2) * x^(1/2)` is `x`, `(x^(1/2))^2` is `x`,
+`(2^(1/2))^(1/3)` is `2^(1/6)`, and `(x^(2/3) - 1)/(x^(1/3) - 1)` is `x^(1/3) + 1`. With a symbolic exponent the
+power is read as principal, so `e^(k ln x)` is still `x^k`.
+
 ### A family of roots through n = 0 is kept, and its undefined member left out
 
 **Silent: missing real roots come back.** Solving `f(g(x)) = c` for a periodic `f` gives a family `c n` with
