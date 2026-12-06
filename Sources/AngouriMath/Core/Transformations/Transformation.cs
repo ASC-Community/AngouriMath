@@ -89,7 +89,19 @@ namespace AngouriMath.Core.Transformations
         {
             if (input is null)
                 throw new ArgumentNullException(nameof(input));
-            return new TransformationResult(this, input, ApplyCore(input));
+            var output = ApplyCore(input, out var refusal);
+            return new TransformationResult(this, input, output, output is null ? refusal : null);
+        }
+
+        /// <summary>
+        /// <see cref="ApplyCore(Entity)"/>, with why there is no answer where the transformation
+        /// can say: a bound it reached, or a part of the input outside what it reads.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        private protected virtual Entity? ApplyCore(Entity input, out string? refusal)
+        {
+            refusal = null;
+            return ApplyCore(input);
         }
 
         /// <summary>

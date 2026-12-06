@@ -503,6 +503,34 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### A rational function in nine to sixteen variables has a canonical form
+
+**Silent: a sum of fractions is gathered and cancelled whatever its variables are called.** A monomial held eight
+variables, so `Transformation.RationalCanonicalization` had no answer for an expression with nine. `Simplify` then
+had only rules that meet two terms where the names sort them side by side, and its answer depended on a variable's
+name. A monomial holds sixteen variables now, and the canonical form reads that many. Seventeen or more are still
+refused. The solvers, the integrator and the evaluator still read at most eight. Measured on master
+(`2a7247653`) and on this branch ([#2721](https://github.com/asc-community/AngouriMath/issues/2721)).
+
+With `D = a^2 * (m + n) * n - (a * c * n)^2` and `E = n / D * (n * w^2 * S + u) + n * a * c / D * (a * v^2 * S + r)`:
+
+| | Was (`2a7247653`) | Now |
+|---|---|---|
+| `E` with `t` for `S`, `.Simplify()` | `a * c * (a * t * v ^ 2 + r) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) + (n * t * w ^ 2 + u) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) provided not n = 0` | `(-a ^ 2 * c * t * v ^ 2 - a * c * r - n * t * w ^ 2 - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `E` with `x` for `S`, `.Simplify()` | `E`, unchanged | `(-a ^ 2 * c * v ^ 2 * x - a * c * r - n * w ^ 2 * x - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `RationalCanonicalization.Apply(E)`, either name | no answer | the quotient above |
+
+A refusal now says why, in the new `TransformationResult.Refusal` and after the input in `ToString()`. It names the
+bound reached and the value that passed it, or the part that is not a rational function over `Q`. A greatest common
+divisor that passes its bounds is now a refusal. Before, the quotient came back uncancelled, so two writings of one
+function could give different trees.
+
+| `RationalCanonicalization.Apply(...).ToString()` | Was | Now |
+|---|---|---|
+| `sin(x) / y + 1` | `rational-canonical-form: no answer for sin(x) / y + 1` | the same, then `: not a rational function over Q: sin(x)` |
+| `(1 / x + 1) ^ 40` | `…: no answer for …` | `…: a quotient to the power 40, above the bound of 32` |
+| 17 variables | `…: no answer for …` | `…: 17 variables, above the bound of 16` |
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
@@ -538,6 +566,30 @@ master (409d68805) and on this branch
 | `e^(sqrt(x)) = 1` | `{ }` | `union({ (2 * pi * i * n) ^ 2 provided 2 * pi * i * n = 0 or -1/2 * pi < arg(2 * pi * i * n) and arg(2 * pi * i * n) <= 1/2 * pi }, n in ZZ)` |
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
+
+### A non-strict inequality keeps its irrational ends, and leaves out the equation's complex roots
+
+**Silent: lost endpoints come back and complex "solutions" go.** `f <= c` is solved as `f < c` together with the
+roots of `f = c`. A root and the interval's end were the same number written two ways, `(-1 - sqrt(5)) / 2` and
+`-1/2 + -1/2 * sqrt(5)`, whose decimals differ in the last digit, so the open interval was taken to hold the root and
+the end stayed open. Interval membership, union and intersection now compare ends by an enclosure of their
+difference, and as equal only where it simplifies to 0; a comparison neither decides leaves the set as written. The
+equation's roots were also kept when they were not real. Only real roots are kept now; a root whose realness is not
+decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2a7247653) and on this branch
+([#2732](https://github.com/asc-community/AngouriMath/issues/2732),
+[#2733](https://github.com/asc-community/AngouriMath/issues/2733)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `"(1 + sqrt(5)) / 2 in (0; 1/2 + sqrt(5) / 2)".EvalBoolean()` | `True` | `False` |
+| `"sqrt(2) - 10^(-120) in (0; sqrt(2))".EvalBoolean()` | `False` | `True` |
+| `"[0; (1 + sqrt(5)) / 2] /\ [1/2 + sqrt(5) / 2; 3]".Simplify()` | `{ }` | `{ (sqrt(5) + 1) / 2 }` |
+| `"x^2 + x <= 1".Solve("x")` | `{ (-1 + sqrt(5)) / 2 } \/ (-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2)` | `[-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2]` |
+| `"6*x^2 + 22*x - 9 >= 0".Solve("x")` | `(-oo; -5/6 * sqrt(7) - 11/6) \/ (5/6 * sqrt(7) - 11/6; +oo)` | `(-oo; -5/6 * sqrt(7) - 11/6] \/ [(-22 + 10 * sqrt(7)) / 12; +oo)` |
+| `"x^2 + 1 <= 0".Solve("x")` | `{ i, -i }` | `{ }` |
+| `"x^2 + 1 >= 0".Solve("x")` | `{ i, -i } \/ RR` | `RR` |
+| `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
+| `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
 
 ### A value tan, cotan, tanh, sec, cosec or a power never takes has no roots, and a far-out near-root is not one
 
@@ -577,6 +629,45 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-32)^(1/5)` | `1.618… + 1.175…i` | `-2.000…` |
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
+
+### Shader source: a number a float cannot hold, a negated negative number, and a reserved variable name
+
+**Silent in part: printed code that did not compile, or computed something else, compiles and computes the value,
+or is declined.** `MathS.Shaders.Hlsl` and `Glsl` changed in five ways. Measured on master `2a7247653`,
+whose printer is unchanged since 2.10.0, and on this branch, with every printed shader compiled by glslang 16.2.0
+and DXC 1.10.2611.
+
+- A number past the largest `float` printed `Infinity.0` or a literal a `float` overflows on, and a number other than 0
+  below the smallest normal `float` printed a literal a GPU may flush to zero. Both are declined, naming the number
+  ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- A number is written as the `float` that holds it, rounded once from its exact value, where it was the nearest double:
+  the same value in a shader, but different digits ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- The negative of a negative number printed `--`, the decrement operator, which neither language compiles
+  ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- An exponent with no variable in it, such as `-g` with `g = 2` substituted, is taken at its value, and a whole power
+  past `2^31` keeps the sign of its base: both were `pow` of the base, which has no value in a shader at a negative
+  base ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- A variable named by a word the language being printed reserves -- a keyword or reserved word, a type, a name
+  beginning `gl_` or `GL_` in GLSL or holding `__`, or a function the code calls -- was printed as given, and the
+  shader could not declare it. It is declined, whether the name is the variable's own or given in `names`, with a
+  reason pointing at `names`; each language has its own list
+  ([#2726](https://github.com/asc-community/AngouriMath/issues/2726)).
+
+| `MathS.Shaders.Glsl` of the output `r` | Was (2.10.0) | Now |
+|---|---|---|
+| `x * a`, `a = 10^400` | `r = (x * Infinity.0);` | declined at the number, 1 and 400 zeros: past the largest float |
+| `x * a`, `a = 1E+40` | `r = (x * 1e+40);` | declined at `1E+40` |
+| `x * a`, `a = 1E-40` | `r = (x * 1e-40);` | declined at `1E-40`, below the smallest normal float |
+| `x * a`, `a = 1/3` | `r = (x * 0.3333333333333333);` | `r = (x * 0.33333334);` |
+| `-g`, `g = -9.81` | `r = (--9.81);` | `r = (-(-9.81));` |
+| `-1 * -2 * x` | `r = ((--2.0) * x);` | `r = ((-(-2.0)) * x);` |
+| `x^(-g)`, `g = 2` | `r = pow(x, (-2.0));` | `r = (1.0 / (x * x));` |
+| `x^(2^2)` | `r = pow(x, (2.0 * 2.0));` | `r = ((x * x) * (x * x));` |
+| `x^2147483648` | `r = pow(x, 2147483648.0);` | `r = pow(abs(x), 2.1474836e+09);` |
+| `ln(output * output + 1)` | `r = log(((output * output) + 1.0));` | declined at `output`: reserved in GLSL |
+| `ln(line * line + 1)` | `r = log(((line * line) + 1.0));` | `r = log(((line * line) + 1.0));`, and declined in HLSL |
+| `ln(log * log + 1)` | `r = log(((log * log) + 1.0));` | declined at `log`: a function the code calls |
+| `x + 1`, `x` named `output` in `names` | `r = (output + 1.0);` | declined at `x`: `output` is reserved in GLSL |
 
 ### A singular matrix is not inverted because its determinant is not written as 0
 
