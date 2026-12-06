@@ -588,8 +588,12 @@ linear beside a power of another took any factor with a constant base out of the
 and answered the rest. So `e^x/(x^2 sqrt(1 + x))` was answered as `e^x` times the antiderivative of
 `1/(x^2 sqrt(1 + x))`. Below integration by parts the same fault made the antiderivative of `e^(-x) arsinh(sqrt(x))` a
 constant, and its definite integral `0` on every interval. These integrals are not elementary, and they are now left
-unevaluated. The issue's own integral now searches for 35 s before it declines, where the wrong `0` took 7 s. Measured
-on master `409d68805` and on this branch, each value checked against mpmath's quadrature
+unevaluated. Three searches that ran long on these integrands once by parts no longer answered them are not tried
+beside an exponential of the variable: by parts with a logarithm or inverse function as the factor integrated, the
+substitution of the sum of two roots, and a substitution that leaves an exponent which is not a polynomial. The
+issue's integral declines in 6.6 s, where the wrong `0` took 7.2 s; `exp(-x) arsinh(sqrt(2 x))` from 0 to 1 declines
+in 19 s, where its wrong `0` took 15 s. Measured on master `409d68805` and on this branch, each value checked against
+mpmath's quadrature
 ([#2717](https://github.com/asc-community/AngouriMath/issues/2717)).
 
 | `.Simplify()` | Was (`409d68805`) | Now | Value |
