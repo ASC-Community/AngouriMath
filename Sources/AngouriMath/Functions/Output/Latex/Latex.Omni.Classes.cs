@@ -74,11 +74,10 @@ namespace AngouriMath
             {
                 /// <inheritdoc/>
                 // CSharpMath.Evaluation reads \cup and \setminus at one precedence level and folds
-                // them to the left, exactly as the grammar here does, so a \setminus on the right
-                // needs bracketing or it comes back as the outer operator. Union with union is
-                // associative and stays flat.
+                // them left, exactly as the grammar here does. Keep a set difference at the start
+                // of the right operand grouped with that operand; plain right unions stay flat.
                 private protected override string LatexizeNode()
-                    => $@"{Left.Latexize(Left.LatexPriority < LatexPriority)} \cup {Right.Latexize(Right.LatexPriority < LatexPriority || Right is SetMinusf)}";
+                    => $@"{Left.Latexize(Left.LatexPriority < LatexPriority)} \cup {Right.Latexize(Right.LatexPriority < LatexPriority || StartsWithSetDifference(Right))}";
             }
 
             partial record Intersectionf
