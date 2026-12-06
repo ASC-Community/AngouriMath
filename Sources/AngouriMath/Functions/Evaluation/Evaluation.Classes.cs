@@ -193,7 +193,10 @@ namespace AngouriMath
 
         /// <summary>
         /// Whether <paramref name="expr"/> is written of rational and complex rational numbers by sums, differences,
-        /// products, quotients and integer powers, whose value the evaluation computes exactly.
+        /// products, quotients and integer powers, whose value the evaluation computes exactly. A power to an exponent
+        /// of that kind is 1 where the exponent is 0, whatever the base, and where the base is 1: <c>e ^ (0 * i)</c>, which
+        /// the solver writes for <c>cos(0)</c>, and <c>sqrt(1)</c>. Each was held to an enclosure that could not exclude 1,
+        /// on every pass: 1.7 MB of the 7.9 MB <c>SolveHard</c> allocated.
         /// </summary>
         private static bool IsRationalArithmetic(Entity expr) => expr switch
         {
@@ -203,6 +206,8 @@ namespace AngouriMath
             Mulf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
             Divf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
             Powf(var @base, Integer) => IsRationalArithmetic(@base),
+            Powf(var @base, var exponent) => IsRationalArithmetic(exponent)
+                && (exponent.Evaled is Integer { IsZero: true } || IsRationalArithmetic(@base) && @base.Evaled == Integer.One),
             _ => false
         };
 
