@@ -696,11 +696,15 @@ namespace AngouriMath
                 // Asked in front of the substitution, which for a diverging argument does answer
                 // -- with arcsec(+oo), a right angle written as a function of an infinity rather
                 // than as the right angle it is.
-                if (InverseTrigonometryAtInfinity(this, Argument.ComputeLimitDivideEtImpera(x, dist, side)) is { } atInfinity)
+                var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
+                if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
+                // Before the argument's limit is put in, which is the limit only from the side the function is
+                // continuous on its cut from. https://github.com/asc-community/AngouriMath/issues/2709
+                if (InverseTrigonometryOnTheCut(this, Argument, argumentLimit, x, dist, side) is (true, var onTheCut))
+                    return onTheCut;
                 return ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                    : ComputeLimitImpl(New(
-                        Argument.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Argument),
+                    : ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument),
                         x, dist, side);
             }
         }
@@ -711,11 +715,15 @@ namespace AngouriMath
             {
                 // A diverging argument first, as for the arcsecant: substituting it leaves the
                 // function of an infinity rather than the angle it tends to.
-                if (InverseTrigonometryAtInfinity(this, Argument.ComputeLimitDivideEtImpera(x, dist, side)) is { } atInfinity)
+                var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
+                if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
+                // Before the argument's limit is put in, which is the limit only from the side the function is
+                // continuous on its cut from. https://github.com/asc-community/AngouriMath/issues/2709
+                if (InverseTrigonometryOnTheCut(this, Argument, argumentLimit, x, dist, side) is (true, var onTheCut))
+                    return onTheCut;
                 return ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                    : ComputeLimitImpl(New(
-                        Argument.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Argument),
+                    : ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument),
                         x, dist, side);
             }
         }
@@ -904,11 +912,15 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
-                if (InverseTrigonometryAtInfinity(this, Argument.ComputeLimitDivideEtImpera(x, dist, side)) is { } atInfinity)
+                var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
+                // Before the argument's limit is put in, which is the limit only from the side the function is
+                // continuous on its cut from. https://github.com/asc-community/AngouriMath/issues/2709
+                if (InverseTrigonometryOnTheCut(this, Argument, argumentLimit, x, dist, side) is (true, var onTheCut))
+                    return onTheCut;
+                if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
                 return ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                    : ComputeLimitImpl(New(
-                        Argument.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Argument),
+                    : ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument),
                         x, dist, side);
             }
         }
@@ -917,11 +929,15 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
-                if (InverseTrigonometryAtInfinity(this, Argument.ComputeLimitDivideEtImpera(x, dist, side)) is { } atInfinity)
+                var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
+                // Before the argument's limit is put in, which is the limit only from the side the function is
+                // continuous on its cut from. https://github.com/asc-community/AngouriMath/issues/2709
+                if (InverseTrigonometryOnTheCut(this, Argument, argumentLimit, x, dist, side) is (true, var onTheCut))
+                    return onTheCut;
+                if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
                 return ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                    : ComputeLimitImpl(New(
-                        Argument.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Argument),
+                    : ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument),
                         x, dist, side);
             }
         }
@@ -1093,6 +1109,10 @@ namespace AngouriMath
                 var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
                 if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
+                // Before the argument's limit is put in, which is the limit only from the side the function is
+                // continuous on its cut from. https://github.com/asc-community/AngouriMath/issues/2709
+                if (InverseTrigonometryOnTheCut(this, Argument, argumentLimit, x, dist, side) is (true, var onTheCut))
+                    return onTheCut;
                 // At 0 the arccotangent jumps: it is arctan(1/t), with range (-pi/2, pi/2], so
                 // arccot(0.001) = 1.5698, arccot(-0.001) = -1.5698 and arccot(0) = pi/2. A
                 // one-sided limit there is taken from the side the argument arrives from, as for

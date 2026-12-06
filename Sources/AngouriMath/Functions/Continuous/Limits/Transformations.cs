@@ -975,6 +975,14 @@ namespace AngouriMath.Functions.Algebra
                 // the approach reaches, and its value there is the limit from one side only:
                 // arctan(log(2, x)) at -1+ has its argument arriving at i pi / ln(2) from the left
                 // half-plane, and tends to -pi/2 + 0.224i, where the value there is pi/2 + 0.224i.
+                // The other inverse trigonometric functions' cuts, which an argument real on the approach arrives along
+                // and takes the value on. https://github.com/asc-community/AngouriMath/issues/2709
+                Arcsinf or Arccosf or Arcsecantf or Arccosecantf or Arccotanf
+                    => node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+                       && argument.Substitute(x, dest).Evaled is Complex { IsNaN: false } at
+                       && OnTheInverseTrigonometricCut(node, at) && !IsRealOnTheApproach(argument, x, dest)
+                       && !IsRealWithoutComplexConstants(argument, x, dest, ApproachFrom.BothSides)
+                       && TakesTheValuesSide(node, argument, at, x, dest, ApproachFrom.BothSides) is not true,
                 Arctanf(var argument) => argument.ContainsNode(x)
                     && argument.Substitute(x, dest).Evaled is Complex { RealPart.IsZero: true, ImaginaryPart: var imaginary }
                     && imaginary.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0,
@@ -1081,6 +1089,198 @@ namespace AngouriMath.Functions.Algebra
                 Arctanf => diverging.IsNegative ? -MathS.pi / 2 : MathS.pi / 2,
                 Arccotanf or Arccosecantf => Integer.Zero,
                 _ => null
+            };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="at"/>, an argument's limit, lies on the cut of the inverse trigonometric
+        /// <paramref name="function"/>: past 1 or -1 on the real line, or at its end, an infinity, for the arcsine and the
+        /// arccosine; between -1 and 1, but for 0, for the arcsecant and the arccosecant, which are those two of the
+        /// reciprocal; and on the imaginary axis between -i and i, but for 0, for the arccotangent, the arctangent of the
+        /// reciprocal.
+        /// </summary>
+        private static bool OnTheInverseTrigonometricCut(Entity function, Complex at)
+            => function switch
+            {
+                Arcsinf or Arccosf => at is Real real && (real > 1 || real < -1)
+                                      || !at.RealPart.IsFinite && !at.RealPart.IsNaN && at.ImaginaryPart.IsFinite,
+                Arcsecantf or Arccosecantf => at is Real { IsFinite: true, IsZero: false } real && real < 1 && real > -1,
+                Arccotanf => at is not Real && at.IsFinite && at.RealPart.IsZero
+                             && at.ImaginaryPart < 1 && at.ImaginaryPart > -1,
+                _ => false
+            };
+
+        /// <summary>
+        /// The limit of an inverse trigonometric function whose argument arrives on its cut off the real line, read from
+        /// the side the argument arrives from. <c>OnTheCut</c> is false where the argument does not do that, and the limit
+        /// is <see langword="null"/> where the side cannot be read.
+        /// </summary>
+        /// <remarks>
+        /// The function is continuous on its cut from one side only, and its value there is the limit from that side.
+        /// This library takes the arcsine and the arccosine past 1 and -1 from below -- arcsin(2) = pi/2 - 1.317i and
+        /// arcsin(-2) = -pi/2 - 1.317i, arccos(2) = 1.317i and arccos(-2) = pi + 1.317i -- and so the arcsecant and the
+        /// arccosecant, whose reciprocal arguments cross the real line the other way, from above: arcsec(1/2) = 1.317i,
+        /// arcsec(-1/2) = pi + 1.317i, arccsc(1/2) = pi/2 - 1.317i, arccsc(-1/2) = -pi/2 - 1.317i. The arccotangent of
+        /// i/2 is -pi/2 - 0.549i, the limit from the left, and of -i/2 is pi/2 + 0.549i, the limit from the right. From
+        /// the other side the value is the one across the jump, which is the complex conjugate for the first four and the
+        /// value less or plus pi for the arccotangent: arcsin(2 + i/x) at +oo tends to pi/2 + 1.317i, where reading off the
+        /// value at 2 answered pi/2 - 1.317i. Each value was checked against mpmath at 10^-30 off the cut.
+        /// <para/>
+        /// The side is the sign of the argument's imaginary part, or for the arccotangent of its real part, near the
+        /// destination, read where the argument is a sum, product or quotient by a real part of parts real on the approach
+        /// and constants; anything else is declined, as the logarithm declines an argument arriving on its cut off the real
+        /// line. An argument real on the approach arrives along the cut and takes the value there, and is not read here.
+        /// https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static (bool OnTheCut, Entity? Limit) InverseTrigonometryOnTheCut(Entity function, Entity argument, Entity? argumentLimit,
+            Variable x, Entity dest, ApproachFrom side)
+        {
+            if (function is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf or Arccotanf)
+                || !argument.ContainsNode(x) || argumentLimit is null || argumentLimit.ContainsNode(x)
+                || argumentLimit.Evaled is not Complex { IsNaN: false } at
+                || !OnTheInverseTrigonometricCut(function, at)
+                || IsRealOnTheApproach(argument, x, dest) || IsRealWithoutComplexConstants(argument, x, dest, side))
+                return (false, null);
+            if (TakesTheValuesSide(function, argument, at, x, dest, side) is not { } fromItsSide)
+                return (true, null);
+            // At the cut's end, an infinity, the imaginary part grows without bound with the sign of the side.
+            if (!at.IsFinite)
+            {
+                var imaginaryInfinity = MathS.i * Real.PositiveInfinity;
+                return (true, function switch
+                {
+                    Arcsinf when fromItsSide => (at.RealPart.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) - imaginaryInfinity,
+                    Arcsinf => (at.RealPart.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) + imaginaryInfinity,
+                    Arccosf when fromItsSide => (at.RealPart.IsNegative ? MathS.pi : 0) + imaginaryInfinity,
+                    Arccosf => (at.RealPart.IsNegative ? MathS.pi : 0) - imaginaryInfinity,
+                    _ => null
+                });
+            }
+            Entity value = function switch
+            {
+                Arcsinf => MathS.Arcsin(argumentLimit),
+                Arccosf => MathS.Arccos(argumentLimit),
+                Arcsecantf => MathS.Arcsec(argumentLimit),
+                Arccosecantf => MathS.Arccosec(argumentLimit),
+                _ => MathS.Arccotan(argumentLimit)
+            };
+            if (fromItsSide)
+                return (true, value);
+            var positive = at is Real real ? real.IsPositive : !at.ImaginaryPart.IsNegative;
+            return (true, function switch
+            {
+                Arcsinf or Arccosecantf => (positive ? MathS.pi : -MathS.pi) - value,
+                Arccosf or Arcsecantf => positive ? -value : 2 * MathS.pi - value,
+                _ => positive ? value + MathS.pi : value - MathS.pi
+            });
+        }
+
+        // Real near the destination by the readings of IsRealOnEachSide, which count a complex constant as real since it is
+        // the same on each side; an argument holding one is not real for that.
+        private static bool IsRealWithoutComplexConstants(Entity argument, Variable x, Entity dest, ApproachFrom side)
+            => !argument.Nodes.Any(static node => node is Complex and not Real) && IsRealOnEachSide(argument, x, dest, side);
+
+        /// <summary>
+        /// Whether an argument arriving at <paramref name="at"/> on the cut of <paramref name="function"/> off the real line
+        /// comes from the side the function takes its value there from, by the sign of its imaginary part, or for the
+        /// arccotangent of its real part, near the destination; <see langword="null"/> where that sign cannot be read.
+        /// </summary>
+        private static bool? TakesTheValuesSide(Entity function, Entity argument, Complex at, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (RealAndImaginaryParts(argument, x, dest) is not var (realPart, imaginaryPart))
+                return null;
+            var reading = function is Arccotanf ? realPart : imaginaryPart;
+            // A reading that is 0 all the way in is an argument along the cut, which takes the value there.
+            var arrivesFrom = reading.ContainsNode(x)
+                ? SignOnEachSide(reading, x, dest, side)
+                : reading.Evaled is Real { IsNaN: false } constant ? (constant.IsZero ? 0 : constant.IsNegative ? -1 : 1) : null;
+            if (arrivesFrom is not { } sign)
+                return null;
+            return sign == 0 || function switch
+            {
+                Arcsinf or Arccosf => sign < 0,
+                Arcsecantf or Arccosecantf => sign > 0,
+                _ => sign == (at.ImaginaryPart.IsNegative ? 1 : -1)
+            };
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> as a real part and an imaginary part, each real as <paramref name="x"/> runs along the
+        /// real line to <paramref name="dest"/>, read through sums, differences, products, and quotients by a real
+        /// divisor, of parts real on the approach and of numbers; <see langword="null"/> for anything else.
+        /// </summary>
+        private static (Entity Real, Entity Imaginary)? RealAndImaginaryParts(Entity expr, Variable x, Entity dest)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Complex { IsFinite: true, IsNaN: false } number ? (number.RealPart, number.ImaginaryPart) : null;
+            if (IsRealOnTheApproach(expr, x, dest))
+                return (expr, Integer.Zero);
+            switch (expr)
+            {
+                case Sumf(var augend, var addend)
+                    when RealAndImaginaryParts(augend, x, dest) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest) is var (br, bi):
+                    return ((ar + br).InnerSimplified, (ai + bi).InnerSimplified);
+                case Minusf(var minuend, var subtrahend)
+                    when RealAndImaginaryParts(minuend, x, dest) is var (ar, ai) && RealAndImaginaryParts(subtrahend, x, dest) is var (br, bi):
+                    return ((ar - br).InnerSimplified, (ai - bi).InnerSimplified);
+                case Mulf(var multiplier, var multiplicand)
+                    when RealAndImaginaryParts(multiplier, x, dest) is var (ar, ai) && RealAndImaginaryParts(multiplicand, x, dest) is var (br, bi):
+                    return ((Times(ar, br) - Times(ai, bi)).InnerSimplified, (Times(ar, bi) + Times(ai, br)).InnerSimplified);
+                case Divf(var dividend, var divisor)
+                    when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest) is var (ar, ai):
+                    return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                default:
+                    return null;
+            }
+            // A part that is 0 stays 0, where 0 / x is not simplified to it, x possibly being 0.
+            static Entity Times(Entity a, Entity b) => a is Integer { IsZero: true } || b is Integer { IsZero: true } ? Integer.Zero : a * b;
+            static Entity Over(Entity a, Entity b) => a is Integer { IsZero: true } ? Integer.Zero : a / b;
+        }
+
+        /// <summary>
+        /// An arcsine or arccosine of an argument real on the approach and below -1 near the destination, or an
+        /// arcsecant or arccosecant of one between -1 and 0, written through the function of the negated argument, which
+        /// lies on the positive half of the cut; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// This library reads the arcsine on both halves of its cut from below (see
+        /// <see cref="InverseTrigonometryOnTheCut"/>), and its derivative, 1 / sqrt(1 - t^2), and its logarithmic form,
+        /// -i ln(i t + sqrt(1 - t^2)), take the principal square root of the negative 1 - t^2, which is the reading from
+        /// below past 1 and from above past -1. So every reading of a limit through derivatives or series took the other
+        /// side on the negative half: arcsin(-x) / ln(x) at +oo was answered i, where arcsin(-x) is
+        /// -pi/2 - i arcosh(x) and the limit is -i, and (1/x) / arccos(1/x) at 0 from the left -ooi, where it is +ooi.
+        /// For real t below -1 the value is arcsin(-t) - pi, and arccos(t) = pi + arccos(-t), and on the positive half
+        /// every one of those readings agrees with the value; arcsec(t) = pi + arcsec(-t) and arccsc(t) = arccsc(-t) - pi
+        /// for t between -1 and 0 likewise.
+        /// https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static Entity OnThePositiveHalfOfTheCut(Entity node, Variable x, Entity dest, ApproachFrom side)
+        {
+            var (argument, belowMinusOne) = node switch
+            {
+                Arcsinf(var a) => (a, true),
+                Arccosf(var a) => (a, true),
+                Arcsecantf(var a) => (a, false),
+                Arccosecantf(var a) => (a, false),
+                _ => (null, false)
+            };
+            if (argument is null || !argument.ContainsNode(x) || !IsRealOnTheApproach(argument, x, dest)
+                || EvalAssumingContinuous(ComputeLimit(argument, x, dest, side) ?? MathS.NaN) is not Real { IsNaN: false } limit)
+                return node;
+            var onTheNegativeHalf = belowMinusOne
+                ? limit < -1 || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is -1
+                : limit > -1 && limit < 0
+                  || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is 1
+                  || limit.IsZero && SignOnEachSide(argument, x, dest, side) is -1;
+            if (!onTheNegativeHalf)
+                return node;
+            var negated = (-argument).InnerSimplified;
+            return node switch
+            {
+                Arcsinf => MathS.Arcsin(negated) - MathS.pi,
+                Arccosf => MathS.pi + MathS.Arccos(negated),
+                Arcsecantf => MathS.pi + MathS.Arcsec(negated),
+                _ => MathS.Arccosec(negated) - MathS.pi
             };
         }
 
