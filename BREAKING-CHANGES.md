@@ -552,6 +552,25 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### A derivative through an argument that is constant by its spelling is not NaN
+
+**Silent: a NaN derivative now has its value.** The chain rule writes `f'(u) u'`. Where `u` is constant but
+written with the variable, as `x - x`, `x / x` or `1 - sin(x)^2 - cos(x)^2` are, `u'` is 0, but `f'(u)` can have
+no value: `sqrt`'s at 0, `arccos`'s at 1, the modulus's and the sign's at 0. Zero times that factor kept its
+condition, which is false everywhere, so the whole derivative was NaN. Where `u'` is proved zero, the term is now
+zero. A `u'` that is zero only at some points keeps the term. Measured on master (2a7247653) and on this branch
+([#2734](https://github.com/asc-community/AngouriMath/issues/2734)).
+
+| `.Differentiate("x").Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x - x) + x^2` | `NaN` | `2 * x` |
+| `abs(x - x) + x` | `NaN` | `1` |
+| `arccos(x / x) + x` | `NaN` | `1 provided not x = 0` |
+| `sqrt(1 - sin(x)^2 - cos(x)^2) + x^2` | `NaN` | `2 * x` |
+| `sgn(x - x) + x`, `floor(x - x) + x` | `NaN` | `1` |
+| `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
+| `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
+
 ### Ei, Ci, Chi and li have limits at their logarithmic singularity
 
 Unevaluated limits become values. `Ei(u)`, `Ci(u)` and `Chi(u)` are `eulergamma` plus the logarithm of `u` plus what

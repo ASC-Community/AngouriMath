@@ -430,6 +430,42 @@ namespace AngouriMath.Tests.Calculus
         public void AConstantThatSaysMoreThanAValueKeepsIt(string exprRaw, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), exprRaw.ToEntity().Differentiate(x).Simplify());
 
+        /// <summary>
+        /// An argument that varies only by its spelling is a constant, and where its value is a
+        /// point at which the outer derivative has none, the chain rule's <c>f'(u) * 0</c> kept the
+        /// factor's condition, false everywhere: <c>sqrt(x - x) + x^2</c> differentiated to NaN.
+        /// Pinned by value at <c>x = 7/10</c>, checked against mpmath.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2734">#2734</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x - x) + x^2", "7/5")]
+        [InlineData("sqrt(x * 0) + x", "1")]
+        [InlineData("abs(x - x) + x", "1")]
+        [InlineData("arccos(x / x) + x", "1")]
+        [InlineData("arcsin(x / x) * x", "pi / 2")]
+        [InlineData("sqrt(1 - sin(x)^2 - cos(x)^2) + x^2", "7/5")]
+        [InlineData("sqrt(x) * sqrt(x - x) + x", "1")]
+        [InlineData("(x - x)^(1/3) + x", "1")]
+        [InlineData("sgn(x - x) + x", "1")]
+        [InlineData("floor(x - x) + x", "1")]
+        [InlineData("sqrt(floor(x)) + x", "1")]
+        [InlineData("arcsec(x / x) + x", "1")]
+        // and an argument that varies keeps the factor: its derivative is zero at a point at most
+        [InlineData("arccos(x^2 - x^2 + x)", "-1 / sqrt(51/100)")]
+        [InlineData("sqrt(sin(x)^2 + cos(x)^2 + x)", "1 / (2 sqrt(17/10))")]
+        [InlineData("sqrt((x - 7/10)^2)", "NaN")]
+        public void Issue2734_AnArgumentConstantByItsSpellingDifferentiatesThroughTheChainRule(string exprRaw, string expected)
+        {
+            var derivative = exprRaw.ToEntity().Differentiate(x).Substitute(x, "7/10".ToEntity()).Evaled;
+            var want = expected.ToEntity().Evaled;
+            if (want.IsNaN)
+                Assert.True(derivative.IsNaN, $"{exprRaw} differentiated to {derivative} at 7/10, where it has no derivative");
+            else
+                Assert.True((derivative - want).Evaled is Number.Complex difference
+                    && ((Number.Real)difference.Abs()).EDecimal.ToDouble() < 1e-30,
+                    $"{exprRaw} differentiated to {derivative} at 7/10, where it is {want}");
+        }
+
         [Fact] public void AWrittenNaNStaysNaN()
         {
             Assert.True((MathS.Sqr(x) + MathS.NaN).Differentiate(x).Evaled.IsNaN);
