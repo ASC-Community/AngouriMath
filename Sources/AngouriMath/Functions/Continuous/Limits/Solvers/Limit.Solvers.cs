@@ -85,8 +85,13 @@ namespace AngouriMath.Functions.Algebra
                 // lim x->+oo (x!)^(1/x) came back 1 where it is +oo.
                 // https://github.com/asc-community/AngouriMath/issues/754
                 if (LimitFunctional.HoldsAnIndeterminatePowerForm(res)) return null;
+                // An infinite real part beside a finite imaginary one is that real infinity: the imaginary part stays
+                // bounded while the modulus grows. Beside an infinite imaginary part it says nothing, since which of
+                // the two dominates is a comparison of rates the arithmetic did not make: i x + ln(x) is +oo + +ooi
+                // here, and it was answered +oo where it is +ooi.
+                // https://github.com/asc-community/AngouriMath/issues/2707
                 if (!limit.RealPart.IsFinite)
-                    return limit.RealPart; // TODO: sometimes we get { oo + value * i } so we assume it is just infinity
+                    return limit.ImaginaryPart.IsFinite ? limit.RealPart : null;
                 if (limit == Integer.Zero) return limit;
 
                 // An arcsine or arccosine of an infinity is the angle it tends to, which is what it evaluates to, written

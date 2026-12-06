@@ -93,7 +93,7 @@ namespace AngouriMath.Functions.Algebra
                 secondRemarkableRereads++;
                 try
                 {
-                    if (expr.Replace(node => ApplySecondRemarkable(node, x, Real.PositiveInfinity)) is var reread
+                    if (ApplySecondRemarkable(expr, x, Real.PositiveInfinity) is var reread
                         && reread != expr
                         && ComputeLimit(reread, x, Real.PositiveInfinity) is { } byRemarkable
                         && byRemarkable.Evaled != MathS.NaN)
@@ -721,7 +721,7 @@ namespace AngouriMath.Functions.Algebra
             var enclosingApproach = EnterApproach(x, dest);
             var (outerComparing, outerRoot, outerCompared) = (comparingSides, descentRoot, comparedRoot);
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
-            try { return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN); }
+            try { return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found) ? found : null; }
             finally
             {
                 (comparingSides, descentRoot, comparedRoot) = (outerComparing, outerRoot, outerCompared);
@@ -826,7 +826,7 @@ namespace AngouriMath.Functions.Algebra
             expr = expr.Replace(a => TrivialTrigonometricReplacement(a, x));
             expr = ApplyTrivialTransformations(expr, x, dest, side, (_, exprLim) => exprLim);
             expr = ApplyFirstRemarkableOverFactors(expr, x, dest, side);
-            expr = expr.Replace(c => ApplySecondRemarkable(c, x, dest));
+            expr = ApplySecondRemarkable(expr, x, dest);
             // A tangent is a quotient as much as a cosecant is a reciprocal, and leaving it
             // written as one function makes it opaque to everything that reads quotients --
             // including the split that puts a difference of fractions over one denominator,
@@ -856,7 +856,7 @@ namespace AngouriMath.Functions.Algebra
                 Entity? oneSided;
                 try { oneSided = expr.ComputeLimitDivideEtImpera(x, dest, side); }
                 finally { descentRoot = null; }
-                if (oneSided is { } found && (acceptNaN || found.Evaled != MathS.NaN))
+                if (oneSided is { } found && (acceptNaN || found.Evaled != MathS.NaN) && !HasNoDirection(found))
                     return oneSided;
                 // The same rule the two-sided path falls through to, asked with the side it was
                 // given. l'Hopital's rule is stated one-sidedly to begin with -- the two-sided
@@ -902,7 +902,7 @@ namespace AngouriMath.Functions.Algebra
                     Entity? atInfinity;
                     try { atInfinity = expr.ComputeLimitDivideEtImpera(x, dest, ApproachFrom.Left); }
                     finally { descentRoot = null; }
-                    if (atInfinity is { } found && found.Evaled != MathS.NaN)
+                    if (atInfinity is { } found && found.Evaled != MathS.NaN && !HasNoDirection(found))
                         return found;
                     // l'Hopital's rule was only ever reached for a finite destination, so the
                     // textbook oo/oo cases at infinity -- ln(x) / x, x / e^x, ln(x) / sqrt(x) --
@@ -1026,6 +1026,17 @@ namespace AngouriMath.Functions.Algebra
                 finally { (comparingSides, comparedRoot) = (false, null); }
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="limit"/> evaluates to a number whose real and imaginary parts are both infinite, which
+        /// is no answer: it says the modulus grows and not in which direction, since which part dominates is a
+        /// comparison of rates the arithmetic of the two infinities does not make. Left as the answer, e^x + sqrt(-x)
+        /// at <c>+oo</c> was <c>+oo + +ooi</c>, where it is <c>+oo</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        internal static bool HasNoDirection(Entity limit)
+            => limit.Evaled is Complex { RealPart: { IsFinite: false } real, ImaginaryPart: { IsFinite: false } imaginary }
+               && !real.IsNaN && !imaginary.IsNaN;
 
         internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
         {
