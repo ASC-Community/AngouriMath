@@ -53,7 +53,10 @@ namespace AngouriMath
         /// </remarks>
         private static bool IsAZeroOnlyRoundingMade(Entity node, Entity value)
             => value is Integer { IsZero: true }
-               && (node is Mulf or Divf or Powf && CannotBeZero(node) || node is Sumf or Minusf && SignOfANonzero(node) is not null);
+               && (node is Mulf or Divf or Powf && CannotBeZero(node) || node is Sumf or Minusf && SignOfANonzero(node) is not null
+                   // x mod 1 of an x its parts prove strictly between -1 and 1 and not 0 is not 0: e^(-1000) mod 1, about
+                   // 5e-435, was rounded onto it. https://github.com/asc-community/AngouriMath/issues/2753
+                   || node is Modf(var dividend, Integer(1)) && SignWithMagnitudeBelow(dividend, Integer.One) is not null);
 
         /// <summary>
         /// Whether <paramref name="value"/>, the exact number or boolean <paramref name="node"/> evaluates to, is one the
@@ -73,6 +76,102 @@ namespace AngouriMath
         /// </summary>
         internal static bool RestsOnARounding(Entity expr)
             => expr is not Number && expr.Evaled is (Number or Boolean) and var value && IsAValueOnlyRoundingMade(expr, value);
+
+        /// <summary>
+        /// The sign of <paramref name="expr"/> where its parts prove it a nonzero real of magnitude below
+        /// <paramref name="bound"/>, a rational in (0, 1]; <see langword="null"/> where they do not. Read from the
+        /// structure and never from the decimals, which flush <c>e^(-400000)</c> to 0: a power of a base above 1 to a
+        /// negative exponent, a power of a base inside the bound to an exponent of at least 1, a rational at most 1 in
+        /// magnitude over a part above <c>1 / bound</c>, and products of those. It is what <c>floor</c>, <c>ceil</c>,
+        /// <c>round</c> and <c>mod 1</c> of such a value need, and the decimal that was read for it was 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        internal static int? SignWithMagnitudeBelow(Entity expr, Rational bound)
+        {
+            switch (expr)
+            {
+                case Rational r:
+                    return !r.ERational.IsZero && r.ERational.Abs().CompareTo(bound.ERational) < 0 ? r.ERational.Sign : null;
+                case Variable { IsConstant: true } constant:
+                    return constant.Evaled is Real { IsFinite: true } value && !value.IsZero
+                        && PeterO.Numbers.ERational.FromEDecimal(value.EDecimal.Abs()).CompareTo(bound.ERational) < 0 ? value.EDecimal.Sign : null;
+                case Powf(var @base, var exponent):
+                    if (Exceeds(@base, Integer.One) && SignOfANonzero(exponent) == -1
+                        && (bound.ERational.CompareTo(PeterO.Numbers.ERational.One) == 0
+                            || exponent is Rational atMostMinusOne && atMostMinusOne.ERational.CompareTo(PeterO.Numbers.ERational.FromInt32(-1)) <= 0
+                               && Exceeds(@base, (Rational)(Integer.One / bound))))
+                        return 1;
+                    if (SignWithMagnitudeBelow(@base, bound) == 1 && exponent is Rational atLeastOne
+                        && atLeastOne.ERational.CompareTo(PeterO.Numbers.ERational.One) >= 0)
+                        return 1;
+                    return null;
+                case Divf(var numerator, var denominator):
+                    if (SignOfANonzero(numerator) is { } sign && MagnitudeAtMost(numerator) is { } most
+                        && Exceeds(denominator, Rational.Create(most.Divide(bound.ERational))))
+                        return sign;
+                    return Exceeds(denominator, Integer.One) ? SignWithMagnitudeBelow(numerator, bound) : null;
+                case Mulf(Integer { EInteger: var minusOne }, var factor) when minusOne.Equals(PeterO.Numbers.EInteger.FromInt32(-1)):
+                    return -SignWithMagnitudeBelow(factor, bound);
+                case Mulf(var left, var right):
+                    return SignWithMagnitudeBelow(left, bound) * SignWithMagnitudeBelow(right, Integer.One);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether <c>base ^ exponent</c>, for a base above 1 and an exponent of at least 1, is above <paramref name="bound"/>:
+        /// a rational below the base and above 1, to the whole part of the exponent, is, where the exponent's whole part
+        /// is at least the base-2 logarithm of the bound, bounded above by its bits, over that of the rational, bounded
+        /// below. <c>e^400000</c> is above 3 though <c>e</c> is not.
+        /// </summary>
+        private static bool PowerExceeds(Entity @base, PeterO.Numbers.ERational exponent, PeterO.Numbers.ERational bound)
+        {
+            if (!Exceeds(@base, Integer.One) || MagnitudeAtMost(@base) is null || @base.Evaled is not Real { IsFinite: true } value)
+                return false;
+            // Halfway from 1 to the base, which its hundred digits cannot have rounded past.
+            var below = 1 + (value.EDecimal.ToDouble() - 1) / 2;
+            if (!(below > 1) || double.IsInfinity(below))
+                return false;
+            var boundBits = bound.Numerator.GetUnsignedBitLengthAsInt64() - bound.Denominator.GetUnsignedBitLengthAsInt64() + 1;
+            var whole = exponent.Numerator.Divide(exponent.Denominator);
+            var needed = Math.Ceiling(Math.Max(boundBits, 1) / Math.Log(below, 2)) + 1;
+            return needed < 1e15 && whole.CompareTo(PeterO.Numbers.EInteger.FromInt64((long)needed)) >= 0;
+        }
+
+        /// <summary>
+        /// A whole number at least the magnitude of <paramref name="expr"/>, a real of exact numbers and constants whose
+        /// value is finite and its own: the rational's own magnitude, or one more than the floor of the decimal's, which a
+        /// hundred digits cannot have rounded past. <see langword="null"/> otherwise.
+        /// </summary>
+        private static PeterO.Numbers.ERational? MagnitudeAtMost(Entity expr)
+            => expr switch
+            {
+                Rational r => r.ERational.Abs(),
+                _ when expr.Evaled is Real { IsFinite: true } value && IsOfExactNumbers(expr) && !RestsOnARounding(expr)
+                    => PeterO.Numbers.ERational.FromEInteger(value.EDecimal.Abs().Floor().ToEInteger().Add(PeterO.Numbers.EInteger.One)),
+                _ => null
+            };
+
+        /// <summary>
+        /// Whether the parts of <paramref name="expr"/> prove it a real above <paramref name="bound"/>, a rational of at
+        /// least 1: a rational or a constant above it, a power of a base above it to an exponent of at least 1, a product
+        /// of a part above it and one above 1, or a sum of a part above it and a positive one.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool Exceeds(Entity expr, Rational bound) => expr switch
+        {
+            Rational r => r.ERational.CompareTo(bound.ERational) > 0,
+            Variable { IsConstant: true } constant => constant.Evaled is Real { IsFinite: true } value
+                && PeterO.Numbers.ERational.FromEDecimal(value.EDecimal).CompareTo(bound.ERational) > 0,
+            Powf(var @base, Rational exponent) => exponent.ERational.CompareTo(PeterO.Numbers.ERational.One) >= 0
+                && (Exceeds(@base, bound) || PowerExceeds(@base, exponent.ERational, bound.ERational)),
+            Powf(var @base, var exponent) => bound.ERational.CompareTo(PeterO.Numbers.ERational.One) == 0
+                && Exceeds(@base, Integer.One) && SignOfANonzero(exponent) == 1,
+            Mulf(var left, var right) => Exceeds(left, bound) && Exceeds(right, Integer.One) || Exceeds(right, bound) && Exceeds(left, Integer.One),
+            Sumf(var left, var right) => Exceeds(left, bound) && SignOfANonzero(right) == 1 || Exceeds(right, bound) && SignOfANonzero(left) == 1,
+            _ => false
+        };
 
         /// <summary>
         /// Whether <paramref name="part"/> is finite as written and an infinity, or <c>NaN</c>, as evaluated. A sum, a

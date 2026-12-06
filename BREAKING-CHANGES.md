@@ -533,10 +533,14 @@ since it used to take a second or more to write out. A quotient of two factorial
 | `"e^400000 = e^400001".Simplify()` | `True` | `e ^ 400000 = e ^ 400001` |
 | `"gamma(100001/2)".Simplify()` | `+oo` | `(99999/2)!` |
 | `"cos(e^(-400000))".Simplify()` | `1`, which is not its value | `cos(1 / e ^ 400000)` |
-| `"floor(e^(-400000))".Simplify()` | `0`, right by luck | `floor(1 / e ^ 400000)`, now unevaluated |
+| `"floor(-e^(-400000))".Simplify()` | `0` | `-1` |
+| `"ceil(e^(-400000))".Simplify()` | `0` | `1` |
+| `"(-e^(-400000)) mod 1".Simplify()` | `0` | `1 - 1 / e ^ 400000` |
 
-The last row is a loss: `0` was the right answer, reached by reading a flushed value. The sign of such a value is still
-decided by its parts, so `sgn(e^400000)` is `1` as before.
+`floor`, `ceil`, `round` and `mod 1` of such a value are read from its sign and a bound its parts prove: a power of a
+base above 1 to a negative exponent, or a bounded constant over such a power, lies strictly between -1 and 1. So
+`floor(e^(-400000))` is `0` as before, but no longer because the value flushed to 0. The
+sign of such a value is decided by its parts too, so `sgn(e^400000)` is `1` as before.
 
 ### A square system is answered exactly whichever order its equations are in
 

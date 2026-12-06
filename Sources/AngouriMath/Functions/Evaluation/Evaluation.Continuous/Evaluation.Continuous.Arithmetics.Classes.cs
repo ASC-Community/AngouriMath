@@ -419,7 +419,10 @@ namespace AngouriMath
                         n0.Evaled is Complex c
                         ? c.IsZero ? MathS.NaN : 0
                         : new Providedf(0, new Notf(new Equalsf(n0, 0))),
-                    (var n1, Integer(1)) when n1.Evaled is Integer => 0,
+                    // x mod 1 of a nonzero real below 1 in magnitude, as its parts prove it: x, or x + 1 below 0.
+                    // https://github.com/asc-community/AngouriMath/issues/2753
+                    (var n1, Integer(1)) when SignWithMagnitudeBelow(n1, Integer.One) is { } side => side > 0 ? n1 : (n1 + 1).InnerSimplified(isExact),
+                    (var n1, Integer(1)) when n1.Evaled is Integer && !RestsOnARounding(n1) => 0,
                     // a % a = 0 wherever a % a means anything at all, which is wherever a is
                     // not zero -- and where it is, the whole node is undefined in any case.
                     (var n1, var n2) when n1 == n2 => new Providedf(0, new Notf(new Equalsf(n2, 0))),
@@ -2274,6 +2277,10 @@ namespace AngouriMath
                         // floor(10^120 - 1/3) came out 10^120.
                         // https://github.com/asc-community/AngouriMath/issues/1807
                         Rational n => Integer.Create(RoundedQuotient(n.ERational, up: false)),
+                        // A nonzero real below 1 in magnitude, as its parts prove it, and not as its decimal reads:
+                        // e^(-400000) flushes to 0, and its floor is 0 by its sign and bound, not by that.
+                        // https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.Zero : Integer.MinusOne,
                         Real n when !isExact => Integer.Create(n.EDecimal.Floor().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Floor(), n.ImaginaryPart.EDecimal.Floor()),
@@ -2329,6 +2336,8 @@ namespace AngouriMath
                         // As in Floorf: https://github.com/asc-community/AngouriMath/issues/830
                         Real { IsFinite: false } n => n,
                         Rational n => Integer.Create(RoundedQuotient(n.ERational, up: true)),
+                        // As in Floorf. https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.One : Integer.Zero,
                         Real n when !isExact => Integer.Create(n.EDecimal.Ceiling().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Ceiling(), n.ImaginaryPart.EDecimal.Ceiling()),
@@ -2356,6 +2365,8 @@ namespace AngouriMath
                         // https://github.com/asc-community/AngouriMath/issues/2282
                         Real { IsFinite: false } n => n,
                         Rational n => Integer.Create(RoundedHalfEven(n.ERational)),
+                        // Below a half in magnitude, as its parts prove it. https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Rational.Create(1, 2)) is not null => Integer.Zero,
                         Real n when !isExact => Integer.Create(n.EDecimal.RoundHalfEven().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.RoundHalfEven(), n.ImaginaryPart.EDecimal.RoundHalfEven()),

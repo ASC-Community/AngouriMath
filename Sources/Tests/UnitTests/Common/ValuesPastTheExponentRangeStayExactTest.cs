@@ -76,6 +76,34 @@ namespace AngouriMath.Tests.Common
         public void TheSignIsKept(string expression, int sign)
             => Assert.Equal(Number.Integer.Create(sign), expression.ToEntity().Simplify());
 
+        /// <summary>
+        /// The whole numbers around such a value are read from its sign and a bound its parts prove, never from the
+        /// decimal it flushed to: <c>e^(-400000)</c> is in (0, 1), and its floor is 0 and its ceiling 1.
+        /// </summary>
+        [Theory]
+        [InlineData("floor(e^(-400000))", "0")]
+        [InlineData("floor(1 / e^400000)", "0")]
+        [InlineData("floor(-e^(-400000))", "-1")]
+        [InlineData("floor(3 / e^400000)", "0")]
+        [InlineData("floor(pi / e^400000)", "0")]
+        [InlineData("floor(e^(-400000) * sqrt(2))", "0")]
+        [InlineData("ceil(e^(-400000))", "1")]
+        [InlineData("ceil(-e^(-400000))", "0")]
+        [InlineData("ceil(-pi / e^400000)", "0")]
+        [InlineData("ceil(5 * 2^(-400000))", "1")]
+        [InlineData("round(e^(-400000))", "0")]
+        [InlineData("round(10^99 / e^400000)", "0")]
+        [InlineData("e^(-400000) mod 1", "1 / e^400000")]
+        [InlineData("(-e^(-400000)) mod 1", "1 - 1 / e^400000")]
+        [InlineData("e^(-1000) mod 1", "1 / e^1000")]
+        [InlineData("floor(8 / e^2)", "1")]
+        [InlineData("floor(3 / e^2)", "0")]
+        public void TheRoundingIsReadFromTheBound(string expression, string expected)
+        {
+            var simplified = expression.ToEntity().Simplify();
+            Assert.Equal(Number.Integer.Zero, (simplified - expected.ToEntity()).Simplify());
+        }
+
         /// <summary>A quotient of factorials too large to write out is still read exactly, and within reach as before.</summary>
         [Theory]
         [InlineData("gamma(20001/2) / gamma(19999/2)", "19999/2")]
