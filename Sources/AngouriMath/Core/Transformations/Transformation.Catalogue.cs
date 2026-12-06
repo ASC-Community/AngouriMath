@@ -868,6 +868,17 @@ namespace AngouriMath.Core.Transformations
 
             protected override Entity? ApplyCore(Entity input)
                 => RationalFunction.TryCanonicalize(input, out var canonical) ? canonical : null;
+
+            private protected override Entity? ApplyCore(Entity input, out string? refusal)
+            {
+                if (RationalFunction.TryCanonicalizeExplained(input, out var canonical, out var why))
+                {
+                    refusal = null;
+                    return canonical;
+                }
+                refusal = why.ToString();
+                return null;
+            }
         }
 
         private sealed class PolynomialFactorizationTransformation : Transformation
