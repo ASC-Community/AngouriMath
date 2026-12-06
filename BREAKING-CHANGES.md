@@ -551,6 +551,29 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### A system keeps the solutions where it divided by zero
+
+**Silent: an incomplete answer becomes the whole solution set, or no answer.** Solving a system that the Gröbner
+basis does not take, such as one with fewer equations than unknowns or one that is not polynomial, an equation was solved for its last unknown by dividing by a coefficient in the
+others, and the solutions where that coefficient is zero were dropped. A factor free of that unknown is now
+solved apart, and where the leading coefficient can be zero the system is solved again with it zero. Where a
+root divides by another unknown and that case cannot be solved, the system is declined. Measured on master
+`9b75a2678` and on this branch ([#2738](https://github.com/asc-community/AngouriMath/issues/2738)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x*y - x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [t_2, 1]]` |
+| `x*y - x` for `y, x` | `[[t_1, 0]]` | `[[1, t_1], [t_2, 0]]` |
+| `x^2 + x*y - x + y - 2` for `x, y` | `[[t_1, -(t_1 ^ 2 + -t_1 + -2) / (t_1 + 1)]]` | `[[-1, t_1], [t_2, -(t_2 + -2)]]` |
+| `x*z + 2*x`, `y - 2` for `x, y, z` | `[[t_1, 2, -2 * t_1 / t_1]]` | `[[0, 2, t_1], [t_2, 2, -2]]` |
+| `x*z + y` for `x, y, z` | `[[t_1, t_2, -t_2 / t_1]]` | `[[t_2, t_3, -t_3 / t_2], [0, 0, t_1]]` |
+| `sin(x)*y - sin(x)` for `x, y` | `[[t_1, sin(t_1) / sin(t_1)]]` | `[[t_2, sin(t_2) / sin(t_2)], [2 * pi * n_1, t_1], [pi + 2 * pi * n_1, t_1]]` |
+| `y^x - 2` for `x, y` | `[[t_1, 2 ^ (1 / t_1)]]` | `null` |
+| `x*y - x`, `2*x*y - 2*x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [0, 1], [t_1, 1]]` |
+| `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
+| `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
+| `e^x*y - 2*e^x + x*y - 2*x`, `x - y` for `x, y` | `[[2, 2]]`, without `x = y = -W(1)` | `null` |
+
 ### A rational function in nine to sixteen variables has a canonical form
 
 **Silent: a sum of fractions is gathered and cancelled whatever its variables are called.** A monomial held eight
