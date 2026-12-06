@@ -258,14 +258,14 @@ namespace AngouriMath
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            var taken = antiderivative.Nodes.OfType<Logf>().Distinct().Where(node =>
+            var taken = new HashSet<Logf>(antiderivative.Nodes.OfType<Logf>().Where(node =>
                 node is Logf(var @base, var argument) and not Logf(_, Absf)
                 && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
                 && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
                 && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
-                .ToHashSet();
+                );
             // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
             // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
             // with some of them taken of the modulus they were left undecided.
