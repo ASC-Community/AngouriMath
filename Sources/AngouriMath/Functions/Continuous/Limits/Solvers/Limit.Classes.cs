@@ -40,6 +40,8 @@ namespace AngouriMath
                 var (augendLimit, addendLimit) = (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side));
                 if (AnInfinityBesideAConstant(augendLimit, addendLimit, x) is { } infinite)
                     return infinite;
+                if (AnInfinityOnEachAxis(Augend, augendLimit, Addend, addendLimit, subtracting: false, x, dist, side) is (true, var byRates))
+                    return byRates;
                 var (augend, addend) =
                     (augendLimit, addendLimit) switch
                     {
@@ -62,6 +64,8 @@ namespace AngouriMath
                 var (minuendLimit, subtrahendLimit) = (Minuend.ComputeLimitDivideEtImpera(x, dist, side), Subtrahend.ComputeLimitDivideEtImpera(x, dist, side));
                 if (AnInfinityBesideAConstant(minuendLimit, subtrahendLimit is Real { IsFinite: false, IsNaN: false } infinity ? (-infinity).Evaled : subtrahendLimit, x) is { } infinite)
                     return infinite;
+                if (AnInfinityOnEachAxis(Minuend, minuendLimit, Subtrahend, subtrahendLimit, subtracting: true, x, dist, side) is (true, var byRates))
+                    return byRates;
                 var (minuend, subtrahend) =
                     (minuendLimit, subtrahendLimit) switch
                     {
@@ -95,6 +99,179 @@ namespace AngouriMath
             if (IsARealInfinity(first) && IsAConstant(second, x)) return first;
             if (IsARealInfinity(second) && IsAConstant(first, x)) return second;
             return null;
+        }
+
+        /// <summary>
+        /// The direction of an infinite limit that settles on one of the axes, as (real, imaginary) with one of them
+        /// 1 or -1 and the other 0: an infinite real part beside a finite imaginary one, as <c>+oo + 3i</c>, or the
+        /// other way round, as arcsin(x) at <c>+oo</c>, <c>pi/2 - +ooi</c>. <see langword="null"/> for anything else,
+        /// including both parts infinite, which is no direction.
+        /// https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        private static (int Real, int Imaginary)? AxisOfAnInfinity(Entity? limit)
+        {
+            if (limit is null || limit.Nodes.Any(static node => node is Limitf)
+                || limit.Evaled is not Complex { IsNaN: false } value
+                || value.RealPart.IsNaN || value.ImaginaryPart.IsNaN)
+                return null;
+            return (value.RealPart.IsFinite, value.ImaginaryPart.IsFinite) switch
+            {
+                (false, true) => (value.RealPart.IsNegative ? -1 : 1, 0),
+                (true, false) => (0, value.ImaginaryPart.IsNegative ? -1 : 1),
+                _ => null
+            };
+        }
+
+        private static Entity TheInfinityAlong((int Real, int Imaginary) axis)
+            => axis switch
+            {
+                (> 0, _) => Real.PositiveInfinity,
+                (< 0, _) => Real.NegativeInfinity,
+                (_, > 0) => Complex.Create(Integer.Zero, Real.PositiveInfinity),
+                _ => Complex.Create(Integer.Zero, Real.NegativeInfinity)
+            };
+
+        [System.ThreadStatic] private static int ratesBeingCompared;
+
+        /// <summary>
+        /// How many limits the quotient of two terms may take to compare their rates. A quotient the machinery settles
+        /// is settled within it: across the 394 sums of the sweep behind
+        /// https://github.com/asc-community/AngouriMath/issues/2707, none settled without it and declined with it,
+        /// while unbudgeted the quotient of arccos(1/x) and sqrt(-1/x) at 0 from the left took 4 s and more each way
+        /// up, for a sum that was answered in 40 ms.
+        /// </summary>
+        private const int LimitsToCompareRates = 20;
+
+        /// <summary>
+        /// The limit of a sum or a difference of a term tending to a real infinity and one tending to an imaginary one,
+        /// or <c>(false, null)</c> where the terms are not of that shape.
+        /// </summary>
+        /// <remarks>
+        /// Which term dominates is a comparison of rates, and it is made by the limit of their quotient: where it is 0,
+        /// the sum tends to the first term's infinity; where it is infinite, to the second's; where it is finite and not
+        /// 0, the quotient is imaginary, the sum's direction is off the axes, and the library writes no infinity there,
+        /// so the limit is declined, as for anything the quotient's limit does not settle. The arithmetic of the two
+        /// infinities makes none of this comparison: <c>+oo + +ooi</c> was read as <c>+oo</c>, which answered
+        /// i x + ln(x) at <c>+oo</c> with <c>+oo</c> where it is <c>+ooi</c>, and i x + x, whose direction is
+        /// (1 + i) / sqrt(2), with <c>+oo</c> too; or it was left as the answer, as for e^x + sqrt(-x), which is
+        /// <c>+oo</c>. https://github.com/asc-community/AngouriMath/issues/2707
+        /// </remarks>
+        private static (bool Asked, Entity? Limit) AnInfinityOnEachAxis(Entity first, Entity? firstLimit, Entity second, Entity? secondLimit,
+            bool subtracting, Variable x, Entity dist, ApproachFrom side)
+        {
+            if (AxisOfAnInfinity(firstLimit) is not { } firstAxis || AxisOfAnInfinity(secondLimit) is not { } secondAxis
+                || (firstAxis.Real == 0) == (secondAxis.Real == 0))
+                return (false, null);
+            if (subtracting)
+                secondAxis = (-secondAxis.Real, -secondAxis.Imaginary);
+            // The quotient's limit asks for the terms' limits again, which are remembered; a comparison nested in it
+            // past this depth is declined rather than followed.
+            if (ratesBeingCompared >= 2)
+                return (true, null);
+            ratesBeingCompared++;
+            try
+            {
+                // Asked both ways up, since the machinery can settle one quotient and not its reciprocal:
+                // (-x)^(1/4) / ln(x) at +oo is left unevaluated, and ln(x) / (-x)^(1/4) is 0.
+                var order = OrderOfTheQuotient(second / first, x, dist, side) ?? -OrderOfTheQuotient(first / second, x, dist, side)
+                    ?? (OfTheSameModulus(first, x, dist, side) is var firstModulus && OfTheSameModulus(second, x, dist, side) is var secondModulus
+                        && (firstModulus is not null || secondModulus is not null)
+                        ? OrderOfTheQuotient((secondModulus ?? second) / (firstModulus ?? first), x, dist, side)
+                          ?? -OrderOfTheQuotient((firstModulus ?? first) / (secondModulus ?? second), x, dist, side)
+                        : null)
+                    ?? OrderOfTheLogarithms(MathS.Ln(second) / MathS.Ln(first), x, dist, side)
+                    ?? -OrderOfTheLogarithms(MathS.Ln(first) / MathS.Ln(second), x, dist, side);
+                return (true, order switch
+                {
+                    < 0 => TheInfinityAlong(firstAxis),
+                    > 0 => TheInfinityAlong(secondAxis),
+                    _ => null
+                });
+            }
+            finally { ratesBeingCompared--; }
+
+            // -1 where the quotient tends to 0, 1 where it tends to an infinity, 0 where to a finite number other than
+            // 0, and null where its limit is not settled.
+            static int? OrderOfTheQuotient(Entity quotient, Variable x, Entity dist, ApproachFrom side)
+            {
+                if (WithinABudget(LimitsToCompareRates, () => ComputeLimit(quotient, x, dist, side)) is not { } ratio || ratio.Nodes.Any(static node => node is Limitf)
+                    || ratio.Evaled is not Complex { IsNaN: false } value || value.RealPart.IsNaN || value.ImaginaryPart.IsNaN)
+                    return null;
+                if (!value.RealPart.IsFinite || !value.ImaginaryPart.IsFinite)
+                    return 1;
+                return value.IsZero ? -1 : 0;
+            }
+
+            // The term with each inverse trigonometric factor of an argument growing without bound replaced by the
+            // logarithm of the argument, or null where it has no such factor. arcsin(u) and arccos(u) have a real part in
+            // [-pi/2, pi] and an imaginary part of modulus ln(2|u|) + o(1) as |u| grows, in any direction, and |ln(u)| is
+            // ln|u| + o(1); arcsec(v) and arccsc(v) are those of 1/v. Only factors are replaced, through products,
+            // quotients and real constant powers, so the modulus of the term changes by a factor tending to 1, and a
+            // quotient of two terms tends to 0 or to an infinity exactly when the quotient of what replaces them does.
+            // arcsin(e^x) / x^2 at +oo is left unevaluated either way up, and x / x^2 is 0.
+            static Entity? OfTheSameModulus(Entity term, Variable x, Entity dist, ApproachFrom side)
+            {
+                switch (term)
+                {
+                    case Mulf(var multiplier, var multiplicand):
+                        {
+                            var (a, b) = (OfTheSameModulus(multiplier, x, dist, side), OfTheSameModulus(multiplicand, x, dist, side));
+                            return a is null && b is null ? null : (a ?? multiplier) * (b ?? multiplicand);
+                        }
+                    case Divf(var dividend, var divisor):
+                        {
+                            var (a, b) = (OfTheSameModulus(dividend, x, dist, side), OfTheSameModulus(divisor, x, dist, side));
+                            return a is null && b is null ? null : (a ?? dividend) / (b ?? divisor);
+                        }
+                    case Powf(var @base, var exponent) when !exponent.ContainsNode(x) && exponent.Evaled is Real:
+                        return OfTheSameModulus(@base, x, dist, side) is { } baseModulus ? MathS.Pow(baseModulus, exponent) : null;
+                    case Arcsinf(var argument): return OfAnUnboundedArgument(argument);
+                    case Arccosf(var argument): return OfAnUnboundedArgument(argument);
+                    case Arcsecantf(var argument): return OfAnUnboundedArgument(1 / argument);
+                    case Arccosecantf(var argument): return OfAnUnboundedArgument(1 / argument);
+                    default: return null;
+                }
+
+                Entity? OfAnUnboundedArgument(Entity argument)
+                    => argument.ContainsNode(x)
+                       && WithinABudget(LimitsToCompareRates, () => ComputeLimit(argument, x, dist, side)) is { } limit
+                       && !limit.Nodes.Any(static node => node is Limitf)
+                       && limit.Evaled is Complex { IsNaN: false } value && !value.RealPart.IsNaN && !value.ImaginaryPart.IsNaN
+                       && (!value.RealPart.IsFinite || !value.ImaginaryPart.IsFinite)
+                        ? MathS.Ln(argument)
+                        : null;
+            }
+
+            // Where neither quotient settles, the quotient of the logarithms may: both terms grow in modulus and their
+            // arguments stay within (-pi, pi], so ln(b) / ln(a) has the limit of ln|b| / ln|a|, and a limit c other than
+            // 1 makes |b| / |a| = |a|^(c - 1 + o(1)), which tends to 0 below 1 and to +oo above it. arcsin(x) / x^x at
+            // +oo is left unevaluated either way up, and ln(arcsin(x)) / ln(x^x) is 0.
+            static int? OrderOfTheLogarithms(Entity quotient, Variable x, Entity dist, ApproachFrom side)
+            {
+                if (WithinABudget(LimitsToCompareRates, () => ComputeLimit(quotient, x, dist, side)) is not { } ratio || ratio.Nodes.Any(static node => node is Limitf)
+                    || ratio.Evaled is not Complex { IsNaN: false } value || value.RealPart.IsNaN || !value.ImaginaryPart.IsZero)
+                    return null;
+                if (!value.RealPart.IsFinite)
+                    return value.RealPart.IsNegative ? null : 1;
+                return value.RealPart.Evaled is Real real && (real - 1).Evaled is Real { IsZero: false } offOne
+                    ? offOne.IsNegative ? -1 : 1
+                    : null;
+            }
+        }
+
+        /// <summary>
+        /// The limit of a product of two factors tending to infinities on the axes, not both real, or <c>(false, null)</c>
+        /// otherwise. Its direction is the product of theirs, and the arithmetic of the two does not give it:
+        /// arcsin(x) ln(x) at <c>+oo</c> is <c>(pi/2 - +ooi) * +oo</c>, which evaluates to <c>+oo - +ooi</c>, the
+        /// finite real part of the first multiplied out to an infinity, and it was answered <c>+oo</c> where it is
+        /// <c>-ooi</c>. https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        private static (bool Asked, Entity? Limit) AProductOfInfinitiesOnTheAxes(Entity? firstLimit, Entity? secondLimit)
+        {
+            if (AxisOfAnInfinity(firstLimit) is not { } a || AxisOfAnInfinity(secondLimit) is not { } b
+                || a.Imaginary == 0 && b.Imaginary == 0)
+                return (false, null);
+            return (true, TheInfinityAlong((a.Real * b.Real - a.Imaginary * b.Imaginary, a.Real * b.Imaginary + a.Imaginary * b.Real)));
         }
 
         /// <summary>
@@ -154,6 +331,8 @@ namespace AngouriMath
                         return byMultiplier;
                     if (AnInfinityTimesASign(Multiplicand, Multiplier, multiplierLimit, dividing: false, x, dist, side) is { } byMultiplicand)
                         return byMultiplicand;
+                    if (AProductOfInfinitiesOnTheAxes(multiplierLimit, multiplicandLimit) is (true, var byDirections))
+                        return byDirections;
                     // 0 * oo from one side, with a quotient for one factor, is asked as that quotient
                     // with the other factor in its dividend, its whole limit once. Read as a product,
                     // nothing settles the form, and the rewriting solvers took x * (ln(x) / ln(2 + x)) at
@@ -1167,7 +1346,10 @@ namespace AngouriMath
             // imaginary part's side, or to declining, never to an answer of its own.
             Entity? ImaginaryStep()
             {
-                if (Functions.TreeAnalyzer.IsRealValued(argument, x) || IsRealJustOff())
+                // Decided by structure as well, where the sample has no value: (1 + 1/x)^x at 10^6 is a rational power
+                // too large to evaluate, and floor of it at +oo, which is 2, was left unevaluated.
+                // https://github.com/asc-community/AngouriMath/issues/2706
+                if (Functions.TreeAnalyzer.IsRealValued(argument, x) || IsRealOnTheApproach(argument, x, dist) || IsRealJustOff())
                     return Integer.Zero;
                 return SignNear(MathS.Im(argument), x, dist, side) is { } arrivesFrom && arrivesFrom != 0
                     ? atAJump(Integer.Zero, arrivesFrom)

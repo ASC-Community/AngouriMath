@@ -524,6 +524,25 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A family of roots through n = 0 is kept, and its undefined member left out
+
+**Silent: missing real roots come back.** Solving `f(g(x)) = c` for a periodic `f` gives a family `c n` with
+no offset, whose member at `n = 0` is `1/0` through a reciprocal and has `arg(0)` in its condition through a
+root. A family is checked at one member, and that member dropped it whole: `tan(1/x) = 0` was `{ }`. Through a
+reciprocal the family now runs over `n in ZZ \ { 0 }`, so `cos(pi/x) = 1` no longer lists `pi/0`. Measured on
+master (409d68805) and on this branch
+([#2710](https://github.com/asc-community/AngouriMath/issues/2710)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(1/x) = 0` | `{ }` | `union({ 1 / (pi * n) }, n in ZZ \ { 0 })` |
+| `sin(1/x) = 0` | `union({ 1 / (pi + 2 * pi * n) }, n in ZZ)` | `union({ 1 / (2 * pi * n) }, n in ZZ \ { 0 }) \/ union({ 1 / (pi + 2 * pi * n) }, n in ZZ)` |
+| `cos(pi/x) = 1` | `union({ pi / (2 * pi * n) }, n in ZZ)` | `union({ pi / (2 * pi * n) }, n in ZZ \ { 0 })` |
+| `cos(sqrt(x)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 2 provided 2 * pi * n = 0 or -1/2 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/2 * pi }, n in ZZ)` |
+| `e^(sqrt(x)) = 1` | `{ }` | `union({ (2 * pi * i * n) ^ 2 provided 2 * pi * i * n = 0 or -1/2 * pi < arg(2 * pi * i * n) and arg(2 * pi * i * n) <= 1/2 * pi }, n in ZZ)` |
+| `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
+| `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
+
 ### An odd root of a negative number is real with downcasting off as well
 
 **Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
@@ -783,6 +802,36 @@ and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d48113
 | `x^(1/2 + x) / x` at 0 | `NaN` | unevaluated |
 | `x^(x - 1)` at 0 from the right; `x^x`, `x^(x - 1) * x` at 0 from the left | `+oo`; `1`, `1` | unchanged |
 
+### A limit with a real and an imaginary infinity in it takes the one that grows faster
+
+**Silent: a wrong `+oo` or `-oo` becomes `+ooi`, `-ooi` or an unevaluated limit, and `+oo + +ooi` an answer or an
+unevaluated limit.** A limit whose real and imaginary parts both grow without bound was answered with the real part's
+infinity whichever grew faster, or left as `+oo + +ooi`. The rates are now compared, by the limit of the quotient of
+the two terms, of the same quotient with `arcsin(u)`, `arccos(u)` of an unbounded `u` read as `ln(u)`, whose modulus
+grows at the same rate, or of the quotient of their logarithms: where one dominates the limit is that one's infinity,
+and where they grow at the same rate the direction is off the axes, where the library writes no infinity, and the
+limit is left unevaluated, as it is for `x^(x - 1/3)` at 0 from the left. `+oo + +ooi` is not taken for a direction:
+it is also the value of `(1 + 2i) * +oo`. A product of two infinities on the axes points in the product of their
+directions, where `(pi/2 - +ooi) * +oo` was `+oo - +ooi`. A quotient whose numerator grows without a direction on the
+axes is still read as oo/oo by l'Hopital's rule, so `(3 + 4i) x / abs((3 + 4i) x)` at `+oo` stays `3/5 + 4/5 i`.
+Directions checked against mpmath at `x` up to `1e40`. Measured on master `409d68805` and on this branch
+([#2707](https://github.com/asc-community/AngouriMath/issues/2707)).
+
+| `.Limit(x, +oo)` | Was (`409d68805`) | Now |
+|---|---|---|
+| `i * x + ln(x)`, `i * x - ln(x)` | `+oo`, `-oo` | `+ooi` |
+| `2 * ln(x) + sqrt(-x)` | `+oo + +ooi` | `+ooi` |
+| `(i * ln(x) + 1) * x` | `+oo` | `+ooi` |
+| `arcsin(x) * ln(x)`, `arcsin(x) - ln(ln(x))` | `+oo`, `-oo` | `-ooi` |
+| `exp(x) + sqrt(-x)` | `+oo + +ooi` | `+oo` |
+| `i * x + x`, `(1 + i) * x`, `arcsin(x) + ln(x)`, `sqrt(arcsin(x) * x)` | `+oo` | unevaluated |
+| `sqrt(x) + sqrt(-x)`, `(-x)^(1/4)` | `+oo + +ooi` | unevaluated |
+| `arcsin(exp(x)) + sqrt(x)`, `arcsin(exp(x)) + ln(ln(x))`, `ln(1 - x) + arcsin(exp(x))` | `+oo` | `-ooi` |
+| `sqrt(x) - arcsin(exp(x))`, `arccos(exp(x)) + ln(x)` | `+oo` | `+ooi` |
+| `arcsin(x) + arcosh(-exp(x))`, `arcsin(x) - arcosh(-exp(x))` | `+oo - +ooi`, `-oo - +ooi` | `+oo`, `-oo` |
+| `arcsin(exp(x)) + x`, `2 * ln(x) + arccos(x)`, `arccos(x) + (-x)^(1/4)` | `+oo`, `+oo`, `+oo + +ooi` | unevaluated |
+| `x^2 + arcsin(exp(x))`, `arcsin(exp(x)) - x^2` | `+oo`, `-oo` | unchanged |
+
 ### A limit on a side that is not real is the infinity its direction settles in
 
 **Not silent: an unevaluated limit becomes a directed infinity, and a wrong `+oo` becomes an unevaluated limit.** Where
@@ -821,6 +870,39 @@ whose quotient of derivatives tends to 0 where the quotient tends to 1, is left 
 | `sin(x)^(x - 1) * x` at 0 from the left | unevaluated | `1` |
 | `x^(x - 1) * ln(x)` at 0 | unevaluated | `NaN` |
 | `x^(x - 1) / x` at 0; `x^(x - 1/3)` at 0 from the left; `x^x`, `sin(x)^x` there | `NaN`; unevaluated; `1`, `1` | unchanged |
+
+### (1 + u)^(1/u) is not e where its error is multiplied by something that grows
+
+**Silent: wrong limits become right ones, and unevaluated ones values.** `(1 + u)^(1/u)` tends to `e` with an error of
+order `u`, and two readings put `e` in its place where that error mattered. The second remarkable limit rewrote every
+such power inside the expression, not only the expression itself, so `(e - (1 + 1/x)^x) x` at `+oo` was `(e - e) x`, 0,
+where it is `e/2`. It now rewrites only the whole expression, whose limit that rewrite keeps. And Gruntz's algorithm read
+a constant term its series had not been carried far enough to see as 0: `x^2 ln(1 + 1/x) - x` was known only to `w^0`
+once its `w^(-1)` terms cancelled, so its exponential was 1, and `(1 + 1/x)^(x^2) / e^x` at `+oo` was 1 where it is
+`e^(-1/2)`. A series now keeps only the terms it knows, and a part whose result falls short is expanded further, which
+also answers limits the series used to give up on, as `(Shi(x) - x) / x^3` at 0 from the right, `1/18`. The floor of a
+power tending to `e`, which the rewrite inside the expression used to answer, is now read as real by its structure:
+`floor((1 + 1/x)^x)` at `+oo` is `2`, as before. Values by mpmath at 80 digits. Measured on master `409d68805` and on this branch
+([#2706](https://github.com/asc-community/AngouriMath/issues/2706)).
+
+| `.Limit(x, ...)` | Was (`409d68805`) | Now |
+|---|---|---|
+| `(1 + 1/x)^(x^2) / exp(x)`, `(1 - 1/x)^(x^2) exp(x)`, `exp(x^2 ln(1 + 1/x) - x)` at `+oo` or `-oo` | `1` | `e^(-1/2)` |
+| `(1 + 2/x)^(x^2) / exp(2x)` at `+oo` or `-oo` | `1` | `e^(-2)` |
+| `(x/(x + 1))^(x^2) exp(x)`, `(1 + 1/x + 1/x^2)^(x^2) / exp(x)` at `+oo` or `-oo` | `e` | `e^(1/2)` |
+| `(e - (1 + 1/x)^x) x` at `+oo` | `0` | `e/2` |
+| `x ((1 + 1/x)^x - e)` at `+oo` | `0` | `-e/2` |
+| `x ln((1 + 1/x)^x / e)` at `+oo` | `0` | `-1/2` |
+| `((1 + x)^(1/x) - e) / x` at 0, from either side or both | `0` | `-e/2` |
+| `(1 + x)^(1/x^2) / exp(1/x)`, `((1 + x)^(1/x) / e)^(1/x)` at 0 | `1` | `e^(-1/2)` |
+| `(1 + x + x^2)^(1/x^2) / exp(1/x)` at 0 | `e` | `e^(1/2)` |
+| `(1 + x)^(1/x^3) / exp(1/x^2 - 1/(2x))` at 0 from the right; from the left | `+oo`; `0` | `e^(1/3)` |
+| `(1 + x)^(1/x^2) (1 - x)^(1/x^2)` at 0 | `1` | `e^(-1)` |
+| `((1 + x)^(1/x) (1 - x)^(1/x) - 1) / x^2` at 0 | `0` | `NaN` (`-oo` from the right, `+oo` from the left) |
+| `cos(x)^(1/x^4) exp(1/(2 x^2))` at 0 | unevaluated | `e^(-1/12)` |
+| `1 / log(x^2, cos(x))` at 0 | unevaluated | `+oo` |
+| `(Shi(x) - x) / x^3` at 0 from the right | unevaluated | `1/18` |
+| `(sin(x) - (x - x^3/6 + x^5/120)) / x^5` at 0 from the right | unevaluated | `0` |
 
 ### A two-sided limit is NaN only where its sides say so
 

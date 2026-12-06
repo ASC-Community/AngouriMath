@@ -24,10 +24,10 @@ namespace AngouriMath.Tests.Calculus
         // in AStepOfAnUnboundedArgumentTimesAVanishingFactorTest.
         [InlineData("floor(1/x) / floor(2/x)")]
         // A side that stops at 0 / 0, or at c / 0, of an expression real beside the point is undecided too:
-        // erf(abs(x)) / x^4 is +oo from each side, 1 / log(x^2, cos(x)) is +oo, abs(x)^erf(x) is 1.
+        // erf(abs(x)) / x^4 is +oo from each side, abs(x)^erf(x) is 1. 1 / log(x^2, cos(x)), +oo, is answered now, and is
+        // pinned in TheCorrectionToTheSecondRemarkableLimitTest.
         [InlineData("erf(abs(x)) / x^4")]
         [InlineData("erf(abs(x)) / (x^3 * sinh(x))")]
-        [InlineData("1 / log(x^2, cos(x))")]
         [InlineData("abs(x)^erf(x)")]
         [InlineData("tan(1/2 + x) + abs(x)^erf(x)")]
         [InlineData("1 / (x * arccot(x))")]

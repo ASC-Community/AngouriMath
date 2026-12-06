@@ -669,10 +669,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             static bool IsExact(Entity argument)
                 => argument.Evaled is Complex value && value.RealPart is Rational && value.ImaginaryPart is Rational;
-            foreach (var node in substituted.Nodes)
+            // A connective that is decided is decided whatever has no value under it: the condition
+            // (2 pi n) ^ 2 is provided at n = 0, 0 = 0 or -pi/2 < arg(0) <= pi/2, is true, and the
+            // arg(0) in it dropped the family of cos(sqrt(x)) = 1 whole.
+            // https://github.com/asc-community/AngouriMath/issues/2710
+            var pending = new Stack<Entity>();
+            pending.Push(substituted);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (node is Orf or Andf or Impliesf && node.Evaled is Entity.Boolean)
+                    continue;
                 if (node.DirectChildren.Count > 0 && node.DirectChildren.All(IsExact)
                     && node.Evaled is Complex { IsFinite: false })
                     return true;
+                foreach (var child in node.DirectChildren)
+                    pending.Push(child);
+            }
             return false;
         }
 
