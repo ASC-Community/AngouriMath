@@ -102,6 +102,96 @@ namespace AngouriMath
             => node is Set or Matrix or Providedf or Piecewise || node.IsNaN;
 
         /// <summary>
+        /// The chain rule's product <c>f'(u) u'</c>, or zero where <paramref name="inner"/>, the
+        /// derivative <c>u'</c> of <paramref name="argument"/>, is zero identically: see
+        /// <see cref="IdenticallyZero(Entity, Variable)"/>.
+        /// </summary>
+        private static Entity ChainRule(Entity outer, Entity argument, Entity inner, Variable variable)
+            => MayBeConstantIn(argument, variable) && IdenticallyZero(inner, variable) is { } zero ? zero : outer * inner;
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, which mentions <paramref name="variable"/>, can be a
+        /// constant in it: where it mentions it twice, as <c>x - x</c> does, or holds what can make
+        /// one occurrence flat -- a zero, as in <c>x * 0</c>, a step, as <c>floor(x)</c> is, or a
+        /// part. One occurrence through anything else varies, and asking is not paid for on the
+        /// common path.
+        /// </summary>
+        private static bool MayBeConstantIn(Entity argument, Variable variable)
+            => argument.CountNode(variable) > 1 || argument.AnyNode(MayBeFlat);
+
+        private static bool MayBeFlat(Entity node)
+            => node is Number.Complex { IsZero: true } or Floorf or Ceilf or Roundf or Signumf or Imf or Ref or Argf or Modf
+            || SaysMoreThanAValue(node);
+
+        /// <summary>
+        /// Zero where the derivative <paramref name="derivative"/> of an argument <c>u</c> is
+        /// proved zero for every value of the variable -- or zero <c>provided</c> its condition,
+        /// where it is zero wherever it has a value -- and null otherwise.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Where <c>u</c> varies only by its spelling, <c>x - x</c>, <c>x / x</c>,
+        /// <c>1 - sin(x)^2 - cos(x)^2</c>, its value can be the point where the outer function's
+        /// derivative has none: <c>sqrt</c>'s at 0, <c>arccos</c>'s at 1, the modulus's at 0. The
+        /// rule wrote <c>f'(u) * 0</c>, which keeps the factor's condition, false everywhere, so
+        /// <c>sqrt(x - x) + x^2</c> differentiated to <c>2 x provided not x - x = 0</c>, NaN, where
+        /// <c>f(u)</c> is a constant and the derivative is <c>2 x</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2734
+        /// </para>
+        /// <para>
+        /// Only an identical zero is dropped. A <c>u'</c> zero at a point, or on an interval, is
+        /// not: there <c>f'(u) u'</c> is a value to compute, or has none. So a value at sampled
+        /// points only says no, and a yes needs <c>u'</c> to simplify to zero. The value is an
+        /// interval in doubles, which is cheap and still a proof when it excludes zero; the decimal
+        /// evaluation is asked only where the interval cannot read a node. Asked only by the rules
+        /// whose outer derivative has no value at a point where the function has one.
+        /// </para>
+        /// </remarks>
+        private static Entity? IdenticallyZero(Entity derivative, Variable variable)
+        {
+            var inner = derivative.InnerSimplified;
+            if (ZeroWhereDefined(inner) is { } zero)
+                return zero;
+            if (inner is Number || inner.AnyNode(SaysMoreThanAValue))
+                return null;
+            var vars = inner.Vars.ToList();
+            if (vars.Count == 0)
+                return null;
+            for (var point = 0; point < samplePins.Length; point++)
+            {
+                var pins = samplePins[point];
+                var pinned = inner;
+                var index = 0;
+                foreach (var symbol in vars)
+                    if (symbol != variable)
+                        pinned = pinned.Substitute(symbol, pins[++index % pins.Length]);
+                var interval = Numerics.IntervalEvaluation.Over(pinned, variable,
+                    Numerics.Interval.Exactly(variablePins[point]));
+                if (interval is { } enclosure)
+                {
+                    if (enclosure.Re.Mignitude > 0 || enclosure.Im.Mignitude > 0)
+                        return null;
+                }
+                else if (pinned.Substitute(variable, pins[0]).Evaled is Complex { IsNaN: false } value && !value.IsZero)
+                    return null;
+            }
+            return ZeroWhereDefined(inner.Simplify());
+
+            static Entity? ZeroWhereDefined(Entity e)
+                => e == Integer.Zero ? Integer.Zero
+                : e is Providedf { Expression: var expression } && expression == Integer.Zero ? e
+                : null;
+        }
+
+        // The first of each is the variable's, also as the double the interval is read at.
+        [ConstantField] private static readonly Rational[][] samplePins =
+        {
+            new[] { Rational.Create(137, 100), Rational.Create(61, 100), Rational.Create(223, 100) },
+            new[] { Rational.Create(-83, 100), Rational.Create(191, 100), Rational.Create(113, 100) },
+        };
+        [ConstantField] private static readonly double[] variablePins = { 1.37, -0.83 };
+
+        /// <summary>
         /// This node's own rule of differentiation. Parts are differentiated by
         /// <see cref="DerivativeOver(Variable)"/>, which answers zero for a constant before a rule
         /// is asked.
@@ -320,8 +410,15 @@ namespace AngouriMath
             // The exponent's value where it is exact, and the exponent as written where it is not:
             // pi, sqrt(2) and ln(2) evaluate to decimals, and x^pi differentiated to
             // 3.14159... * x^2.14159..., which nothing reads as pi again.
+            //
+            // Below a whole exponent the factor has no value where the base is zero, so a base
+            // whose derivative is zero identically contributes zero rather than that factor. A
+            // written NaN exponent stays NaN.
+            // https://github.com/asc-community/AngouriMath/issues/2734
             private Entity ByThePowerRule(Entity exponent, Variable variable)
-                => exponent * Base.Pow((exponent - 1).InnerSimplified) * Base.DerivativeOver(variable);
+                => exponent is Integer || exponent.IsNaN
+                ? exponent * Base.Pow((exponent - 1).InnerSimplified) * Base.DerivativeOver(variable)
+                : ChainRule(exponent * Base.Pow((exponent - 1).InnerSimplified), Base, Base.DerivativeOver(variable), variable);
 
             // (a ^ b)' = e ^ (ln(a) * b) * (a' * b / a + ln(a) * b')
             // (a ^ const)' = const * a ^ (const - 1) * a'
@@ -513,7 +610,7 @@ namespace AngouriMath
             // asec(a) = 1 / (sqrt(1 - 1 / a2)a2) * a'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => 1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)) * Argument.Differentiate(variable);
+                => ChainRule(1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)), Argument, Argument.Differentiate(variable), variable);
         }
 
         partial record Arccosecantf
@@ -521,7 +618,7 @@ namespace AngouriMath
             // asec(a) = 1 / (sqrt(1 - 1 / a2)a2) * a'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => -1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)) * Argument.Differentiate(variable);
+                => ChainRule(-1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)), Argument, Argument.Differentiate(variable), variable);
         }
 
         partial record Cotanf
@@ -547,7 +644,7 @@ namespace AngouriMath
             // arcsin(x)' = 1 / sqrt(1 - x^2) * x'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                1 / MathS.Sqrt(1 - MathS.Sqr(Argument)) * Argument.DerivativeOver(variable);
+                ChainRule(1 / MathS.Sqrt(1 - MathS.Sqr(Argument)), Argument, Argument.DerivativeOver(variable), variable);
         }
 
         partial record Arccosf
@@ -555,7 +652,7 @@ namespace AngouriMath
             // arccos(x)' = -1 / sqrt(1 - x^2) * x'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                -1 / MathS.Sqrt(1 - MathS.Sqr(Argument)) * Argument.DerivativeOver(variable);
+                ChainRule(-1 / MathS.Sqrt(1 - MathS.Sqr(Argument)), Argument, Argument.DerivativeOver(variable), variable);
         }
 
         partial record Arctanf
@@ -723,6 +820,7 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
+                    : MayBeConstantIn(Argument, variable) && IdenticallyZero(Argument.DerivativeOver(variable), variable) is { } zero ? zero
                     : TreeAnalyzer.IsRealValued(Argument, variable)
                     ? Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero))
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
@@ -748,17 +846,22 @@ namespace AngouriMath
             // https://github.com/asc-community/AngouriMath/issues/1186
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero
+            {
+                if (IsConstantIn(variable))
+                    return Integer.Zero;
+                var inner = Argument.DerivativeOver(variable);
+                return MayBeConstantIn(Argument, variable) && IdenticallyZero(inner, variable) is { } zero ? zero
                     : TreeAnalyzer.TryTakeNumericModulusOut(Argument, out var withoutThePhase)
                     ? withoutThePhase.DerivativeOver(variable)
                     : TreeAnalyzer.IsRealValued(Argument, variable)
-                    ? MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero)) * Argument.DerivativeOver(variable)
+                    ? MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero)) * inner
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
                     ? MathS.Piecewise(
                         (MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero))
                             * TreeAnalyzer.Assuming(real, () => Argument.DerivativeOver(variable)), real),
                         (MathS.Derivative(this, variable), Boolean.True))
                     : MathS.Derivative(this, variable);
+            }
         }
 
         partial record Maxf
@@ -802,14 +905,16 @@ namespace AngouriMath
             // has Providedf to say more with.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
         }
 
         partial record Ceilf
         {
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
         }
 
         partial record Roundf
@@ -818,7 +923,8 @@ namespace AngouriMath
             // jumps where the argument is exactly a half, not where it is an integer.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!(Argument - Rational.Create(1, 2)).In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? Integer.Zero.Provided(!(Argument - Rational.Create(1, 2)).In(MathS.Sets.Z));
         }
 
         partial record Providedf

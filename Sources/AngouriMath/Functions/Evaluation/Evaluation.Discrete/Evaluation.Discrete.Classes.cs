@@ -614,7 +614,12 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Element, SupSet,
+                    // A constant in an interval is decided as written, before its parts are evaluated:
+                    // two spellings of an end evaluate to decimals that can differ in the last digit.
+                    // https://github.com/asc-community/AngouriMath/issues/2732
+                    => SupSet is Interval interval && !Element.Vars.Any() && interval.TryContains(Element, out var inside)
+                        ? (inside ? True : False)
+                        : ExpandOnTwoArguments(Element, SupSet,
                         (a, b) => (a, b) switch
                         {
                             (var el, Set set) when set.TryContains(el, out var contains) => contains,
