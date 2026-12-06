@@ -98,7 +98,7 @@ namespace AngouriMath
                     get
                     {
                         var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
-                        return precision.CanFitInInt32() ? System.Math.Clamp(2 * precision.ToInt32Unchecked(), 50, 2000) : 2000;
+                        return precision.CanFitInInt32() ? System.Math.Min(System.Math.Max(2 * precision.ToInt32Unchecked(), 50), 2000) : 2000;
                     }
                 }
 
@@ -246,7 +246,10 @@ namespace AngouriMath
                     var leading = (double)mantissa.ShiftRight(shift).ToInt64Unchecked();
                     if (!value.Exponent.CanFitInInt32())
                         return value.Exponent.Sign > 0 ? leading * double.PositiveInfinity : 0;
-                    return System.Math.ScaleB(leading, shift) * System.Math.Pow(10, value.Exponent.ToInt32Unchecked());
+                    // 2^shift written into the exponent bits, exact for every shift a double can hold;
+                    // past that the value is beyond the doubles' range.
+                    var twoToTheShift = shift <= 1023 ? System.BitConverter.Int64BitsToDouble((long)(shift + 1023) << 52) : double.PositiveInfinity;
+                    return leading * twoToTheShift * System.Math.Pow(10, value.Exponent.ToInt32Unchecked());
                 }
 
                 /// <summary>A key that is a rational, or has rational parts: it is the number exactly.</summary>
