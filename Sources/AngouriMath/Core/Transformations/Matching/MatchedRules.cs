@@ -233,7 +233,7 @@ namespace AngouriMath.Core.Transformations.Matching
         /// <para>
         /// The third set expressed here, and the one that exercises the last piece of the
         /// design: a <b>condition about the match as a whole</b> rather than about one hole.
-        /// <c>(a^b)^c = a^(b*c)</c> is true for a positive base whatever the exponents, and for
+        /// <c>(a^b)^c = a^(b*c)</c> is true for a positive base and a real inner exponent, and for
         /// any base when the outer exponent is whole — and false outside those two, which is
         /// <a href="https://github.com/asc-community/AngouriMath/issues/752">#752</a>: applied
         /// unconditionally it turned <c>sqrt(x^2)</c> into <c>x</c>, which at -0.63 is -0.63
@@ -261,8 +261,7 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Mulf>(MatchPattern.Any("b"), MatchPattern.Any("c"))),
                 Soundness.SoundUnderAssumptions,
                 // Two bindings at once, which no predicate on a single hole can express.
-                when: bound => bound["c"] is Integer
-                    || bound["a"].Evaled is Real { IsPositive: true }));
+                when: bound => Functions.Patterns.MayMultiplyExponents(bound["a"], bound["b"], bound["c"])));
 
         /// <summary>
         /// <c>k*p + k*q = k*(p + q)</c>, written once, where the <c>switch</c> writes it four
@@ -3019,7 +3018,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 // -2 for a base of one node and more for a larger one.
                 growth: RewriteRuleGrowth.Collects),
 
-            // True for a positive base whatever the exponents, and for any base when the outer
+            // True for a positive base and a real inner exponent, and for any base when the outer
             // exponent is whole. Outside those two it moves the branch, which is what #752
             // measured: sqrt(x^2) came back as x, and at -0.63 that is the negation.
             // https://github.com/asc-community/AngouriMath/issues/752
@@ -3030,8 +3029,7 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Any("m")),
                 bound => new Powf(bound["a"], bound["n"] * bound["m"]),
                 Soundness.SoundUnderAssumptions,
-                when: bound => bound["m"] is Integer
-                               || bound["a"].Evaled is Real { IsPositive: true },
+                when: bound => Functions.Patterns.MayMultiplyExponents(bound["a"], bound["n"], bound["m"]),
                 description: "(a ^ n) ^ m = a ^ (n * m)",
                 // Two binary operators and three holes on each side, every hole used once: the
                 // nesting moves from the base to the exponent and nothing is added or dropped.

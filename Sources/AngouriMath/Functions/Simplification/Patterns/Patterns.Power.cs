@@ -60,6 +60,17 @@ namespace AngouriMath.Functions
             d is Integer || IsWholeOrAnOddRoot(d) && c is Real { IsPositive: true };
 
         /// <summary>
+        /// Whether <c>(a ^ b) ^ c</c> is <c>a ^ (b c)</c>: where <c>c</c> is whole, since then
+        /// <c>(a ^ b) ^ c</c> is a product of <c>a ^ b</c>s however <c>a</c> is signed, or where
+        /// <c>ln(a ^ b)</c> is <c>b ln(a)</c>, which needs <c>a</c> positive and <c>b</c> real.
+        /// A positive <c>a</c> alone is not enough: <c>sqrt(e ^ (2x))</c> is not <c>e ^ x</c> at
+        /// <c>x = 2.1 - 1.7i</c>, where <c>2x</c> leaves ln's strip.
+        /// https://github.com/asc-community/AngouriMath/issues/2713
+        /// </summary>
+        internal static bool MayMultiplyExponents(Entity @base, Entity inner, Entity outer)
+            => outer is Integer || @base.Evaled is Real { IsPositive: true } && MayBeTakenAsReal(inner);
+
+        /// <summary>
         /// A whole number, or a rational whose denominator is odd: an exponent under which a
         /// negative base takes its real root, so that powers of it combine as they do on the
         /// positive axis.
@@ -91,16 +102,14 @@ namespace AngouriMath.Functions
 
             // ({} ^ {}) ^ {} = {} ^ ({} * {})
             //
-            // True for a positive base whatever the exponents, and for any base when the
-            // outer exponent is a whole number -- (a^b)^3 is a^b * a^b * a^b however a is
-            // signed. Outside those two it is false, and it was applied unconditionally:
+            // Where MayMultiplyExponents says so. Applied unconditionally it was false:
             //
             //     sqrt(x^2)      came back as x,    which at -0.63 is -0.63 where it is 0.63
             //     (x^2)^(3/2)    came back as x^3,  which at -2 is -8 where it is 8
             //
             // https://github.com/asc-community/AngouriMath/issues/752
             Powf(Powf(var any1, var any2), var any3)
-                when any3 is Integer || any1.Evaled is Real { IsPositive: true }
+                when MayMultiplyExponents(any1, any2, any3)
                 => new Powf(any1, any2 * any3),
 
             // {1} ^ n * {2} ^ n = ({1} * {2}) ^ n
@@ -513,7 +522,7 @@ namespace AngouriMath.Functions
             if (factor is not Powf(var @base, var exponent))
                 return (factor, 1);
             while (@base is Powf(var inner, var innerExponent)
-                   && (exponent is Integer || inner.Evaled is Real { IsPositive: true }))
+                   && MayMultiplyExponents(inner, innerExponent, exponent))
             {
                 exponent = innerExponent * exponent;
                 @base = inner;

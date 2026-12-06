@@ -732,6 +732,27 @@ multiple of `pi/3` for large x, so no finite set answers them and they are left 
 | `"e^(-x) = sin(3x)".Solve("x")` | stack overflow after about 2.5 min | `{ x : e ^ (-x) = sin(3 * x) }`, 0.6 s |
 | `"e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2".Solve("x")` | did not finish in 60 s | `{ x : e ^ (-x) + sin(x) ^ 3 = 3 * sin(x) * cos(x) ^ 2 }`, 0.8 s |
 
+### Inverting ln or an inverse trigonometric function keeps the value in its range, and (e^a)^c needs a real a
+
+**Silent: wrong complex roots and values go.** `ln(x) = w` has a root only where `Im(w)` is in `(-pi, pi]`, and
+`arctan(x) = w` only where `Re(w)` is in `(-pi/2, pi/2)` (or on an edge, where the cuts land: `arctan(2i)` is
+`pi/2 + 0.549i`); `arcsin`, `arccos` and `arccotan` likewise. A value that is not a number now carries that
+condition; at `n = 5`, `e^(ln(x)^2) - 1` was `27337 + 13573i` at the old root. And `(a^b)^c = a^(bc)` for a positive
+`a` and a fractional `c` now needs `b` real as well: `sqrt(e^(2x))` is `-e^x` at `x = 2.1 - 1.7i`. Over the reals
+(`MathS.Settings.Codomain` set to `Domain.Real`) it is applied as before. Measured on master (409d68805) and on this
+branch ([#2713](https://github.com/asc-community/AngouriMath/issues/2713)).
+
+| Input | Was (master) | Now |
+|---|---|---|
+| `e^(ln(x)^2) = 1` | `union({ e ^ sqrt(2 * pi * i * n), … }, n in ZZ)` | each member `provided -pi < Im(sqrt(2 * pi * i * n)) and Im(sqrt(2 * pi * i * n)) <= pi` |
+| `abs(arctan(x)) = 2` | `{ tan(2 * e ^ (i * r_1)) provided r_1 in RR }` | `… and (-pi / 2 < 2 * Re(e ^ (i * r_1)) and 2 * Re(e ^ (i * r_1)) < pi / 2 or …)` |
+| `ln(x) = a` | `{ e ^ a }` | `{ e ^ a provided -pi < Im(a) and Im(a) <= pi }` |
+| `log(b, x) = 2` | `{ b ^ 2 }` | `{ b ^ 2 provided -pi < 2 * Im(ln(b)) and 2 * Im(ln(b)) <= pi }` |
+| `arctan(x) = a` | `{ tan(a) }` | `{ tan(a) provided -pi / 2 < Re(a) and Re(a) < pi / 2 or Re(a) = pi / 2 and Im(a) > 0 or Re(a) = -pi / 2 and Im(a) < 0 }` |
+| `sqrt(e^(2x)).Simplify()` | `e ^ x` | `sqrt(e ^ (2 * x))` |
+| `(e^(2x))^(1/4)` | `e ^ (x / 2)` | `(e ^ (2 * x)) ^ (1/4)` |
+| `sqrt(2^x)` | `2 ^ (x / 2)` | `sqrt(2 ^ x)` |
+
 ### The whole part of a large rational power is taken out
 
 **Silent, in the printed form only.** A rational raised to a rational power was written as a whole part times a
