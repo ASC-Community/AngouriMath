@@ -81,7 +81,7 @@ namespace AngouriMath
                         else
                             dict[elem.Evaled] = dict.TryGetValue(elem.Evaled, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
                     }
-                    return dict;
+                    return noCheck ? dict : WithRespelledSetsMerged(WithRespelledMembersMerged(dict));
                 }
 
                 /// <summary>
@@ -124,15 +124,102 @@ namespace AngouriMath
                 internal static FiniteSet Unite(FiniteSet A, FiniteSet B)
                     => new FiniteSet(A.Elements.Concat(B.Elements));
 
-                // It could be written with one chain request, but readability > one line
+                /// <summary>
+                /// <paramref name="A"/> without the members of <paramref name="B"/>, where each
+                /// member of <paramref name="A"/> is decided to be one of <paramref name="B"/>'s or not.
+                /// </summary>
                 internal static bool TryFullSubtract(FiniteSet A, FiniteSet B, [NotNullWhen(true)] out FiniteSet? resultSet)
                 {
-                    var constantSets = A.Vars.Count == 0 && B.Vars.Count == 0;
-                    var dict = BuildDictionaryFromElements(A.Elements, noCheck: true);
-                    foreach (var el in B)
-                        if (!dict.Remove(el.Evaled) && !constantSets) { resultSet = null; return false; }
-                    resultSet = new FiniteSet(dict.Values, noCheck: true); // we didn't add anything
-                    return true;
+                    var left = WithoutMembersOf(A, B, out var decided);
+                    resultSet = decided ? left : null;
+                    return decided;
+                }
+
+                /// <summary>
+                /// <paramref name="A"/> without each member that is decided to be a member of
+                /// <paramref name="B"/>; <paramref name="decided"/> says whether every member it
+                /// keeps is decided not to be one.
+                /// </summary>
+                /// <remarks>
+                /// A member is taken out by membership, as <see cref="TryContains"/> decides it, by
+                /// value for a number or a set written another way, and is kept only where it is
+                /// shown not to be in <paramref name="B"/>. Each member used to be kept unless its key
+                /// was one of <paramref name="B"/>'s, as though a member with a variable differed
+                /// from every member taken out: <c>{ a, 1 } \ { 1 }</c> was <c>{ a }</c>, which is
+                /// <c>{ }</c> at <c>a = 1</c>. Such a member is kept undecided, and the difference
+                /// stays written for it: <c>{ a } \ { 1 }</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2770
+                /// </remarks>
+                internal static FiniteSet WithoutMembersOf(FiniteSet A, FiniteSet B, out bool decided)
+                {
+                    decided = true;
+                    List<Entity>? kept = null;
+                    var removedAny = false;
+                    foreach (var member in A.elements.Values)
+                    {
+                        if (!B.TryContains(member, out var contains))
+                            decided = false;
+                        if (contains)
+                            removedAny = true;
+                        else
+                            (kept ??= new()).Add(member);
+                    }
+                    return removedAny ? new FiniteSet((IEnumerable<Entity>?)kept ?? Array.Empty<Entity>(), noCheck: true) : A;
+                }
+
+                /// <summary>
+                /// <paramref name="members"/> with the members that are the same set written two
+                /// ways made one, the simplest of the spellings at the place of the first: each
+                /// holds the other's members, as <c>{ sqrt(8) }</c> and <c>{ 2 sqrt(2) }</c> do.
+                /// Member sets whose inclusion is not decided are both kept.
+                /// https://github.com/asc-community/AngouriMath/issues/2773
+                /// </summary>
+                /// <remarks>
+                /// A member set is keyed by its evaluation, a set of decimals rounded one by one,
+                /// so the two spellings above were two keys and the set kept both, where
+                /// <see cref="WithRespelledMembersMerged"/> merges numbers.
+                /// </remarks>
+                private static Dictionary<Entity, Entity> WithRespelledSetsMerged(Dictionary<Entity, Entity> members)
+                {
+                    if (members.Count < 2)
+                        return members;
+                    List<int>? sets = null;
+                    var index = 0;
+                    foreach (var member in members.Values)
+                    {
+                        if (member is FiniteSet { Vars.Count: 0 })
+                            (sets ??= new()).Add(index);
+                        index++;
+                    }
+                    if (sets is null || sets.Count < 2)
+                        return members;
+                    var entries = members.ToArray();
+                    bool[]? merged = null;
+                    for (var i = 0; i < sets.Count; i++)
+                    {
+                        if (merged is not null && merged[sets[i]])
+                            continue;
+                        for (var j = i + 1; j < sets.Count; j++)
+                        {
+                            if (merged is not null && merged[sets[j]])
+                                continue;
+                            var first = (FiniteSet)entries[sets[i]].Value;
+                            var second = (FiniteSet)entries[sets[j]].Value;
+                            if (first.Count != second.Count
+                                || !first.TryIsSubsetOf(second, out var inside) || !inside
+                                || !second.TryIsSubsetOf(first, out inside) || !inside)
+                                continue;
+                            (merged ??= new bool[entries.Length])[sets[j]] = true;
+                            entries[sets[i]] = new(entries[sets[i]].Key, Simplificator.PickSimplest(first, second));
+                        }
+                    }
+                    if (merged is null)
+                        return members;
+                    var result = new Dictionary<Entity, Entity>(members.Count);
+                    for (var k = 0; k < entries.Length; k++)
+                        if (!merged[k])
+                            result[entries[k].Value.Evaled] = entries[k].Value;
+                    return result;
                 }
 
                 /// <inheritdoc/>
@@ -142,6 +229,28 @@ namespace AngouriMath
                     contains = elements.ContainsKey(entity.Evaled);
                     // x in { x, 2 } and 2 in { x, 2 } are both unambiguously true
                     if (contains) return true;
+                    // The keys are evaluations rounded to the working digits, and sqrt(8) in
+                    // { 2 sqrt(2) } misses its key in the last digit, so the members near it are
+                    // compared as numbers, and a set as an element with the sets among the members.
+                    // One shown the same makes it a member whatever the others are:
+                    // sqrt(8) in { x, 2 sqrt(2) }. One not shown either way leaves it undecided.
+                    // https://github.com/asc-community/AngouriMath/issues/2755
+                    if (entity.Vars.Count == 0)
+                    {
+                        var byValue = entity.Evaled switch
+                        {
+                            FiniteSet listed => MemberWithTheMembersOf(elements, entity as FiniteSet ?? listed),
+                            Complex value => MemberWithTheValueOf(elements, entity, value, out _),
+                            _ => false,
+                        };
+                        if (byValue is true)
+                        {
+                            contains = true;
+                            return true;
+                        }
+                        if (byValue is null)
+                            return false;
+                    }
                     // however, 1 in { x, 2 }, y in { x, 2 } are both unknown
                     // meanwhile, 2 in { 1, 3 } is unambiguously false
                     return entity.Vars.Count == 0 && elements.Keys.All(el => el.Vars.Count == 0);
@@ -164,8 +273,10 @@ namespace AngouriMath
                         return false;
                     if (other.Count != Count)
                         return false;
+                    // Equality of entities compares the members' evaluations and proves nothing:
+                    // it is not the membership, which can simplify to decide.
                     foreach (var pair in elements)
-                        if (!other.TryContains(pair.Key, out var contains) || !contains)
+                        if (!other.elements.ContainsKey(pair.Key))
                             return false;
                     return true;
                 }

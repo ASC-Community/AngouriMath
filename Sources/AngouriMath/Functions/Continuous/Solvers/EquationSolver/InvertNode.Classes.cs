@@ -1119,9 +1119,13 @@ namespace AngouriMath
                     var (withX, withoutX) = Left.ContainsNode(x) ? (Left, Right) : (Right, Left);
                     if (value is FiniteSet valueFiniteSet && withoutX is FiniteSet A)
                     {
-                        if (A.TryIsSubsetOf(valueFiniteSet, out var isSub) && isSub &&
-                            FiniteSet.TryFullSubtract(valueFiniteSet, A, out var sub))
+                        if (A.TryIsSubsetOf(valueFiniteSet, out var isSub) && isSub)
                         {
+                            // What is left of the value is a listed set only where each of its
+                            // members is decided to be in A or not; otherwise the preimages are
+                            // not listed here. https://github.com/asc-community/AngouriMath/issues/2770
+                            if (!FiniteSet.TryFullSubtract(valueFiniteSet, A, out var sub))
+                                return null;
                             var answers = new List<Entity>();
                             foreach (var ans in A.GetPowerSet())
                             {
