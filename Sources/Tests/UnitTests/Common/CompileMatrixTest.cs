@@ -84,17 +84,17 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(2.0, f(1, 2, 3, 4));
         }
 
-        // A matrix of int beside a long is a matrix of long, as beside a double it is one of double. The long was
-        // converted to int, so 2^32 * A was 0. https://github.com/asc-community/AngouriMath/issues/2720
+        // A matrix of int beside a constant past int is a matrix of long, as beside a double it is one of double. The
+        // constant was converted to int, so 2^32 * A was 0. Beside a long argument it keeps its type, and a compile
+        // asking for int[,] still answers. https://github.com/asc-community/AngouriMath/issues/2720
         [Fact]
-        public void AMatrixOfIntBesideALongIsAMatrixOfLong()
+        public void AMatrixOfIntBesideAConstantPastIntIsAMatrixOfLong()
         {
             var a = new int[,] { { 1, 2 }, { 3, 4 } };
-            var product = "A * n".ToEntity().Compile<int[,], long, long[,]>("A", "n")(a, 4294967296);
+            var product = "A * 4294967296".ToEntity().Compile<int[,], long[,]>("A")(a);
             Assert.Equal(new long[,] { { 4294967296, 8589934592 }, { 12884901888, 17179869184 } }, product);
-            Assert.Equal(10737418240.0, "trace(A * n)".ToEntity().Compile<int[,], long, double>("A", "n")(a, 2147483648));
-            Assert.Throws<UncompilableNodeException>(() => "A * n".ToEntity().Compile<int[,], long, int[,]>("A", "n"));
             Assert.Throws<UncompilableNodeException>(() => "A * 4294967296".ToEntity().Compile<int[,], int[,]>("A"));
+            Assert.Equal(new int[,] { { 3, 6 }, { 9, 12 } }, "A * n".ToEntity().Compile<int[,], long, int[,]>("A", "n")(a, 3));
         }
 
         [Fact]

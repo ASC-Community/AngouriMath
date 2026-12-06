@@ -253,8 +253,11 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             };
 
             // An integer beyond long stays a constant, so that where it meets a double it is converted once, as it is
-            // compiled, rather than on every call. https://github.com/asc-community/AngouriMath/issues/2720
-            if (subTree is ConstantExpression { Value: System.Numerics.BigInteger })
+            // compiled, rather than on every call; and so does a number beside matrix arguments, so that a matrix of
+            // whole numbers can tell it from an argument (TensorCompilation.WidenedBeside).
+            // https://github.com/asc-community/AngouriMath/issues/2720
+            if (subTree is ConstantExpression { Value: System.Numerics.BigInteger }
+                || constantType is not null && expr is Number && subTree is ConstantExpression)
                 return subTree;
 
             var newVar = Expression.Variable(subTree.Type);
