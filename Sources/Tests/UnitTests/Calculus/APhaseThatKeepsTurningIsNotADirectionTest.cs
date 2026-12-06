@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -21,7 +21,8 @@ namespace AngouriMath.Tests.Calculus
     public sealed class APhaseThatKeepsTurningIsNotADirectionTest
     {
         // arg/pi of exp((1 + i) x) is x/pi; of exp(x + i ln(x)) ln(x)/pi; of gamma(x + i) 0.72, -0.54, 0.20, 0.40
-        // at x = 10, 100, 1e3, 1e6. exp(x + i) settles at 1, off the axes.
+        // at x = 10, 100, 1e3, 1e6. exp(x + i) and gamma(x + i/ln(x)) settle at 1, off the axes (arg/pi 0.3183 for the
+        // gamma at x = 1e8 ... 1e32).
         [Theory]
         [InlineData("exp((1 + i) * x)")]
         [InlineData("exp(x + i * ln(x))")]
@@ -29,6 +30,7 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("2^((1 + i) * x)")]
         [InlineData("gamma(x + i)")]
         [InlineData("gamma(x + i * ln(x))")]
+        [InlineData("gamma(x + i / ln(x))")]
         public void Issue2708_AtPositiveInfinity(string input)
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", Real.PositiveInfinity));
 
@@ -52,11 +54,15 @@ namespace AngouriMath.Tests.Calculus
         public void Issue2708_AtZero(string input, ApproachFrom side)
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, side));
 
-        // Where the argument settles on an axis the infinity stays: exp(x + pi i) is -e^x, and exp(x + i/x) has the
-        // argument 1/x. A gamma function of an argument real on the way is real.
+        // Where the argument settles on an axis the infinity stays: exp(x + pi i) is -e^x, exp(x + i/x) has the
+        // argument 1/x, and gamma(x + i/x) about ln(x)/x (arg/pi 2.9e-4, 5.9e-8, 1.2e-15 at x = 1e4, 1e8, 1e16).
+        // A gamma function of an argument real on the way is real.
         [Theory]
         [InlineData("exp(x + pi * i)", "-oo")]
         [InlineData("exp(x + i / x)", "+oo")]
+        [InlineData("gamma(x + i / x)", "+oo")]
+        [InlineData("gamma(x + i / sqrt(x))", "+oo")]
+        [InlineData("gamma(x + 1 / x)", "+oo")]
         [InlineData("gamma(x)", "+oo")]
         [InlineData("x!", "+oo")]
         public void Issue2708_ASettledDirectionStays(string input, string expected)
@@ -67,6 +73,14 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(Complex.Create(Integer.Zero, Real.PositiveInfinity),
                 MathS.FromString("exp(x + pi / 2 * i)").Limit("x", Real.PositiveInfinity));
 
+        // gamma(x + c i / ln(x)) grows as x! x^(c i / ln(x)) = x! e^(c i): arg/pi 1.0 and 0.5 at x = 1e8 ... 1e32.
+        [Theory]
+        [InlineData("gamma(x + pi * i / ln(x))", "-oo")]
+        [InlineData("gamma(x + pi / 2 * i / ln(x))", "+ooi")]
+        [InlineData("gamma(x - pi / 2 * i / ln(x))", "-ooi")]
+        public void Issue2708_AGammaFunctionSettlingOnAnAxisPointsAlongIt(string input, string expected)
+            => Assert.Equal(expected, MathS.FromString(input).Limit("x", Real.PositiveInfinity).ToString());
+
         [Theory]
         [InlineData("exp(-ln(x))", "-oo")]
         [InlineData("exp(-2 * ln(x))", "+oo")]
@@ -75,5 +89,28 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x^(x - 2)", "+oo")]
         public void Issue2708_OnTheLeftOfZeroADirectionStays(string input, string expected)
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+
+        // e^(2 ln(w)) is w^2: on the right of -1, w = (1 + 1/x)^x tends to -oo, and the tanh to 1 from each side.
+        [Fact]
+        public void Issue2708_APowerWrittenThroughItsLogarithmKeepsItsDirection()
+            => Assert.Equal(MathS.FromString("-1"), MathS.FromString("x * tanh(ln((1 + 1/x)^x))").Limit("x", -1));
+
+        // tanh(z) tends to 1 wherever the real part of z grows, whatever its imaginary part does: of z = ln(x)^4 at -oo
+        // it is 4 pi ln|x|^3 (|tanh - 1| 2e-1972 at x = -1e4, by mpmath), and of z = (1 + i) x it is x.
+        [Theory]
+        [InlineData("tanh(ln(x)^4)", "-oo")]
+        [InlineData("tanh(cosh(x) * ln(x)^2)", "-oo")]
+        [InlineData("tanh((1 + i) * x)", "+oo")]
+        [InlineData("(exp((1 + i) * x) - 1) / (exp((1 + i) * x) + 3)", "+oo")]
+        public void Issue2708_TheHyperbolicTangentNeedsOnlyTheModulus(string input, string destination)
+            => Assert.Equal(Integer.One, MathS.FromString(input).Limit("x", MathS.FromString(destination)));
+
+        // e^(k ln(w)) is w^k, which points as (-1)^k there: arg/pi of e^(3 ln(w)) is -1.0 at x = -1 + 1e-12 ... 1e-48.
+        [Theory]
+        [InlineData("exp(ln((1 + 1/x)^x))", "-oo")]
+        [InlineData("exp(2 * ln((1 + 1/x)^x))", "+oo")]
+        [InlineData("exp(3 * ln((1 + 1/x)^x))", "-oo")]
+        public void Issue2708_AWholePowerOfAPoleOnTheCutPointsAsThePowerOfItsDirection(string input, string expected)
+            => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", -1, ApproachFrom.Right));
     }
 }
