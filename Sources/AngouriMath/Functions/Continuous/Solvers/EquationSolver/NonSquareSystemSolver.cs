@@ -391,9 +391,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (!TreeAnalyzer.TryGetPolynomial(equation, variable, out var monomials) || monomials.Keys.Any(power => power.Sign < 0))
                 return null;
             var coefficients = new SortedDictionary<EInteger, Entity>();
-            foreach (var (power, coefficient) in monomials)
-                if (!Vanishes(coefficient, WholeIn(coefficient)))
-                    coefficients[power] = coefficient;
+            foreach (var monomial in monomials)
+                if (!Vanishes(monomial.Value, WholeIn(monomial.Value)))
+                    coefficients[monomial.Key] = monomial.Value;
             return coefficients;
         }
 
