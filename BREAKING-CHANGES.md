@@ -42,6 +42,32 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### Through an inverse trigonometric function, only the angles in its range are roots
+
+**Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
+arccotan, arcsec and arccosec is `g(x) = w` for each `w` of the family `f` brings, and only a `w` that `g` takes
+gives a root. The whole family was kept: `tan(arcsin(x)) = 1` was `sin(pi/4 + pi n)`, whose odd members are
+`-sqrt(2)/2`, where the tangent is -1. A family is checked at its member at 0, so one whose member at 0 is out
+of the range was dropped whole: `tan(arccos(x)) = -1` was `{ }`. The family is now cut to the members in the
+range, which are finitely many. And an equation whose substitution has no roots has none:
+`cos(arcsin(2x - 1)) = -1/2` stays `{ }` rather than becoming unsolved. Measured on master (409d68805) and on
+this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(arcsin(x)) = 1` | `union({ sin(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arccos(x)) = 1` | `union({ cos(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arcsin(x)) = 1/2` | `union({ sin(arctan(1/2) + pi * n) }, n in ZZ)` | `{ sin(arctan(1/2)) }` |
+| `tan(arcsec(x)) = 1` | `union({ sec(pi / 4 + pi * n) }, n in ZZ)` | `{ 1 / (1/2 * sqrt(2)) }` |
+| `tan(arccos(x)) = -1` | `{ }` | `{ -1/2 * sqrt(2) }` |
+| `sin(2 arccos(x)) = -1/2` | `{ }` | `{ -1/4 * (sqrt(6) + sqrt(2)), cos((-5/6 * pi + 2 * pi) / 2) }` |
+| `sin(arctan(x)) = 1` | `union({ tan(pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `cos(arctan(x)) = 0` | `union({ tan(pi / 2 + 2 * pi * n), tan(-pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arccotan(x)) = 0` | `union({ cotan(pi + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arcsin(x)) = 1/2` | `union({ sin(pi / 6 + 2 * pi * n), sin(5/6 * pi + 2 * pi * n) }, n in ZZ)` | `{ 1/2 }` |
+| `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
+| `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
