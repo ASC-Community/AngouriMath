@@ -750,6 +750,28 @@ checked against mpmath ([#2716](https://github.com/asc-community/AngouriMath/iss
 | `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | `-oo` |
 | `"Ci(x) - ln(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x) - ln(x), x, 0)` | `eulergamma` |
 | `sin(x)/x` over `[-1, 1]` | `Si(1) - Si(-1)` | unchanged |
+| `e^(x + 1)/(1 + x)` over `[-2, 2]` | `Ei(3) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 2]` | `li(2) - li(1/2)` | `NaN` |
+| `cos(x^2)/x` over `[-2, 2]` | `0` | `NaN` |
+
+The logarithms of an antiderivative are taken of their argument's modulus, to keep a real integral real, only where
+each that is negative in the range stands alone in it, `c ln(u) + G` with `c` constant and `G` free of it. Taking
+`ln|u|` for `ln(u)` drops `i pi` times the coefficient, which is a constant between the breaks only where the
+coefficient is. It had been taken in every antiderivative, so an integral of the logarithm of a negative number lost
+its imaginary part (`x ln(x) - x` lost `i pi x`), and with the breaks above it reached `ln(x) li(2x)` over `[-pi, pi]`,
+which came out as `pi (li(-2 pi) + li(2 pi)) (ln(pi) - 1)` before this was found and is left unevaluated, as on master.
+Measured on master `2ddbc2e4d` and on this branch.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`2ddbc2e4d`) | Now |
+|---|---|---|
+| `ln(x)` over `[-2, -1]` | `2 ln(2) - 1` | `2 ln(-2) - 1 - i pi`, `0.3862943611 + 3.1415926536i` |
+| `x ln(x)` over `[-2, -1]` | `3/4 - 2 ln(2)` | `-0.6362943611 - 4.7123889804i` |
+| `ln(x)^2` over `[-2, -1]` | `2 + 2 ln(2)^2 - 4 ln(2)` | `-9.6812870955 + 2.4271590540i` |
+| `ln(x)/x` over `[-2, -1]` | `-ln(2)^2/2` | `-0.2402265070 - 2.1775860903i` |
+| `x^2 ln(x)` over `[-1, 1]` | `-2/9` | `-2/9 + i pi/3` |
+| `li(x)/x` over `[-2, -1/2]` | `li(-1/2) ln(1/2) - li(-2) ln(2) - 3/2` | `-0.0902310029 - 4.7805858066i` |
+| `artanh(x)` over `[1, 2]` | unevaluated | `0.9547712524 + 1.5707963268i` |
+| `1/x` over `[-2, -1]` | `-ln(2)` | unchanged |
 
 ### A real root beside a pole is found by the numeric search
 

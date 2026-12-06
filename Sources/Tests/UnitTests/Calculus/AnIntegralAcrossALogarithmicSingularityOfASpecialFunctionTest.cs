@@ -7,6 +7,7 @@
 
 using AngouriMath.Core;
 using AngouriMath.Extensions;
+using System.Linq;
 using Xunit;
 using static AngouriMath.Entity;
 
@@ -67,6 +68,30 @@ namespace AngouriMath.Tests.Calculus
         {
             var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral.EvalNumerical() - Number.Complex.Create(re.ToEntity().EvalNumerical().RealPart,
+                im.ToEntity().EvalNumerical().RealPart)).Abs();
+            Assert.True(difference < 1e-12, $"{integrand} over [{from}, {to}] was {integral}");
+        }
+
+        /// <summary>
+        /// A logarithm in the antiderivative was taken of its argument's modulus wherever the argument was negative in
+        /// the range, which drops <c>i pi</c> times its coefficient. That is a constant between the breaks only where the
+        /// coefficient is one. Through the breaks at the singularities of <c>li(2x)</c>, the integral of
+        /// <c>ln(x) li(2x)</c> over <c>[-pi, pi]</c> was <c>pi (li(-2 pi) + li(2 pi)) (ln(pi) - 1)</c>, 1.784 + 2.217i.
+        /// Left unevaluated is not wrong; a value must be the right one.
+        /// </summary>
+        [Theory]
+        [InlineData("ln(x) * li(2x)", "-pi", "pi", "-34.8874626534103", "2.17066986260916")]
+        [InlineData("ln(x) * li(2x)", "-pi", "-1", "-29.4941728019125", "5.26934525790215")]
+        [InlineData("ln(x) * li(2x)", "-1", "-1/2", "-5.63414529648856", "-0.446022010501057")]
+        [InlineData("x * ln(x)", "-2", "-1", "-0.636294361119891", "-4.71238898038469")]
+        [InlineData("ln(x)", "-2", "-1", "0.386294361119891", "3.14159265358979")]
+        [InlineData("1/x", "-2", "-1", "-0.693147180559945", "0")]
+        public void ALogarithmWithACoefficientKeepsItsImaginaryPart(string integrand, string from, string to, string re, string im)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            if (integral.Nodes.Any(node => node is Integralf))
+                return;
             var difference = (integral.EvalNumerical() - Number.Complex.Create(re.ToEntity().EvalNumerical().RealPart,
                 im.ToEntity().EvalNumerical().RealPart)).Abs();
             Assert.True(difference < 1e-12, $"{integrand} over [{from}, {to}] was {integral}");

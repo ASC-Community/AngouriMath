@@ -258,15 +258,41 @@ namespace AngouriMath
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            return antiderivative.Replace(node =>
+            var taken = antiderivative.Nodes.OfType<Logf>().Distinct().Where(node =>
                 node is Logf(var @base, var argument) and not Logf(_, Absf)
                 && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
                 && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
-                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true })
-                    ? new Logf(@base, new Absf(argument))
-                    : node);
+                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
+                .ToHashSet();
+            // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
+            // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
+            // with some of them taken of the modulus they were left undecided.
+            // https://github.com/asc-community/AngouriMath/issues/2715
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative : antiderivative.Replace(node =>
+                node is Logf(var @base, var argument) && taken.Contains(node) ? new Logf(@base, new Absf(argument)) : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> is <c>c node + G</c>, with <c>c</c> a constant and <c>G</c> free of
+        /// <paramref name="node"/>, so that a constant added to <paramref name="node"/> moves it by a constant.
+        /// </summary>
+        /// <remarks>
+        /// Only then is <c>i pi</c> taken off a logarithm a constant taken off the antiderivative. The antiderivative of
+        /// <c>ln(x)</c> is <c>x ln(x) - x</c>, and with <c>ln(abs(x))</c> it is <c>i pi x</c> off over <c>[-2, -1]</c>:
+        /// the integral there, <c>2 ln(2) - 1 + i pi</c>, was <c>2 ln(2) - 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool StandsAlone(Entity antiderivative, Entity node, Variable x)
+        {
+            var standIn = Variable.CreateUnique(antiderivative, "u");
+            var coefficient = antiderivative.Substitute(node, standIn).Differentiate(standIn).InnerSimplified;
+            // A sign is constant between the breaks, where it jumps: 1/x sgn(sin(x)) over [-1, 0] is +oo, through
+            // sgn(sin(x)) ln(x). The derivative's conditions say where it has a value, not what the value is.
+            return !coefficient.ContainsNode(standIn)
+                && !coefficient.Replace(part => part switch { Providedf provided => provided.Expression, Signumf => Integer.One, _ => part })
+                    .ContainsNode(x);
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>
