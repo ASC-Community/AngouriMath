@@ -82,6 +82,42 @@ namespace AngouriMath.Tests.Convenience
             Assert.Equal(Entity.Number.Integer.Create(0), provided.Expression);
         }
 
+        /// <summary>
+        /// The floor, the ceil and the round of a complex number are taken on each part, so
+        /// floor(x + i) is floor(x) + i, and jumps at every integer x: there is no derivative
+        /// there, though x + i is never an integer. Where a part does not move, it never
+        /// crosses a jump.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(x + i)", "1", "NaN")]
+        [InlineData("floor(x + i)", "-2", "NaN")]
+        [InlineData("floor(x + i)", "1/2", "0")]
+        [InlineData("ceil(i * x)", "1", "NaN")]
+        [InlineData("ceil(i * x)", "1/3", "0")]
+        [InlineData("round(x + i)", "1/2", "NaN")]
+        [InlineData("round(x + i)", "1", "0")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2/3", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "1/2", "0")]
+        [InlineData("floor(x / (1 + i))", "2", "NaN")]
+        [InlineData("floor(x / (1 + i))", "1", "0")]
+        [InlineData("floor(x^2 + 1/2 * i)", "sqrt(2)", "NaN")]
+        [InlineData("floor(x + i) + floor(-(x + i))", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1/2", "0")]
+        public void ADerivativeOffTheRealLineHasNoneWhereEitherPartJumps(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        // Printed as before where the argument is real.
+        [Theory]
+        [InlineData("floor(x)", "0 provided not x in ZZ")]
+        [InlineData("round(x)", "0 provided not x - 1/2 in ZZ")]
+        [InlineData("floor(x + i)", "0 provided not x in ZZ")]
+        public void TheConditionIsOnTheMovingParts(string input, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), input.ToEntity().Differentiate("x").Simplify());
+
         [Theory]
         [InlineData("floor(x)", @"\left\lfloor{x}\right\rfloor")]
         [InlineData("ceil(x)", @"\left\lceil{x}\right\rceil")]

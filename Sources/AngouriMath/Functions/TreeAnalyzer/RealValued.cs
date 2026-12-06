@@ -120,6 +120,84 @@ namespace AngouriMath.Functions
             return condition;
         }
 
+        /// <summary>
+        /// The real and the imaginary part of <paramref name="expr"/> along the real line of
+        /// <paramref name="x"/>, each real-valued there, or <see langword="false"/> where the
+        /// expression is not a sum, difference, product or quotient of what
+        /// <see cref="IsRealValued"/> reads as real and of constants. <c>x + i</c> is
+        /// <c>(x, 1)</c>, <c>i x</c> is <c>(0, x)</c> and <c>(2 + i) x^2</c> is
+        /// <c>(2 x^2, x^2)</c>. A constant that is not a number is split by <c>re</c> and
+        /// <c>im</c> nodes, which are constant in <paramref name="x"/> as it is.
+        /// </summary>
+        /// <remarks>
+        /// Asked by differentiation where floor, ceil and round are differentiated: this library
+        /// takes each of them on each part, so they jump where either part crosses a jump, and
+        /// <c>floor(x + i)</c> is <c>floor(x) + i</c>, which jumps at every integer <c>x</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </remarks>
+        internal static bool TrySplitIntoParts(Entity expr, Variable x, out Entity real, out Entity imaginary)
+        {
+            real = imaginary = Integer.Zero;
+            if (!TrySplit(expr, x, out var re, out var im))
+                return false;
+            real = re.InnerSimplified;
+            imaginary = im.InnerSimplified;
+            return true;
+
+            static bool IsZero(Entity e) => e is Integer { IsZero: true };
+            static Entity Times(Entity a, Entity b) => IsZero(a) || IsZero(b) ? Integer.Zero : a * b;
+            static Entity Plus(Entity a, Entity b) => IsZero(a) ? b : IsZero(b) ? a : a + b;
+            static Entity Less(Entity a, Entity b) => IsZero(b) ? a : IsZero(a) ? -b : a - b;
+
+            static bool TrySplit(Entity expr, Variable x, out Entity re, out Entity im)
+            {
+                re = im = Integer.Zero;
+                if (!expr.ContainsNode(x))
+                {
+                    if (expr.Evaled is Complex { IsNaN: false } number)
+                        (re, im) = (number.RealPart, number.ImaginaryPart);
+                    else
+                        (re, im) = (new Ref(expr), new Imf(expr));
+                    return true;
+                }
+                if (IsRealValued(expr, x))
+                {
+                    re = expr;
+                    return true;
+                }
+                switch (expr)
+                {
+                    case Sumf(var augend, var addend)
+                        when TrySplit(augend, x, out var ar, out var ai) && TrySplit(addend, x, out var br, out var bi):
+                        (re, im) = (Plus(ar, br), Plus(ai, bi));
+                        return true;
+                    case Minusf(var minuend, var subtrahend)
+                        when TrySplit(minuend, x, out var ar, out var ai) && TrySplit(subtrahend, x, out var br, out var bi):
+                        (re, im) = (Less(ar, br), Less(ai, bi));
+                        return true;
+                    case Mulf(var multiplier, var multiplicand)
+                        when TrySplit(multiplier, x, out var ar, out var ai) && TrySplit(multiplicand, x, out var br, out var bi):
+                        (re, im) = (Less(Times(ar, br), Times(ai, bi)), Plus(Times(ar, bi), Times(ai, br)));
+                        return true;
+                    // Divided by what is real, part by part; by a nonzero number off the real line,
+                    // as a product with its reciprocal.
+                    case Divf(var dividend, var divisor) when IsRealValued(divisor, x)
+                        && TrySplit(dividend, x, out var ar, out var ai):
+                        (re, im) = (IsZero(ar) ? ar : ar / divisor, IsZero(ai) ? ai : ai / divisor);
+                        return true;
+                    case Divf(var dividend, var divisor) when !divisor.ContainsNode(x)
+                        && divisor.Evaled is Complex { IsNaN: false, IsZero: false } number
+                        && TrySplit(dividend, x, out var ar, out var ai):
+                        var reciprocal = (Complex)(Integer.One / number).Evaled;
+                        var (cr, ci) = ((Entity)reciprocal.RealPart, (Entity)reciprocal.ImaginaryPart);
+                        (re, im) = (Less(Times(ar, cr), Times(ai, ci)), Plus(Times(ar, ci), Times(ai, cr)));
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        }
+
         // The shapes IsRealValued lists, with a power to a real exponent that is not whole read
         // as real where its base is positive. An inner base is gathered before the one it is in,
         // so `x > 0` is decided before `sqrt(x) - 1 > 0` is asked of a complex number.

@@ -716,6 +716,34 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### floor, ceil and round of a complex argument have no derivative where either part jumps, nor x mod c at its jumps
+
+**Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes
+`floor`, `ceil` and `round` of a complex number on each part, so `floor(x + i)` is `floor(x) + i` and jumps at every
+integer `x`. The derivative's condition asked whether the whole argument is an integer, which for a real `x` never
+holds off the real line, so the derivative was claimed as 0 at the jumps. It now excludes where a part that moves
+with the variable reaches a jump; a part that does not move is not asked, and where the parts are not read, `re` and
+`im` are. A real argument prints as before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
+derivative carried no condition at all. Measured on master 850b76d86 (these derivatives are unchanged since 2.10.0)
+and on this branch; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
+difference quotients, had 659 wrong answers and has none
+([#2785](https://github.com/asc-community/AngouriMath/issues/2785)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `floor(x + i)` | `0 provided not i + x in ZZ` | `0 provided not x in ZZ` |
+| `ceil(i * x)` | `0 provided not i * x in ZZ` | `0 provided not x in ZZ` |
+| `round(x + i)` | `0 provided not -1/2 + i + x in ZZ` | `0 provided not -1/2 + x in ZZ` |
+| `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
+| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
+| `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
+| `x mod 1` | `1` | `1 provided not x in ZZ` |
+| `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
+
+One kind of point is declined that was answered: where a moving part touches a jump without crossing it, as `x^2`
+does 0 at `x = 0`. The derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as the
+derivative of `floor(x^2)` already was.
+
 ### A derivative through an argument that is constant by its spelling is not NaN
 
 **Silent: a NaN derivative now has its value.** The chain rule writes `f'(u) u'`. Where `u` is constant but
