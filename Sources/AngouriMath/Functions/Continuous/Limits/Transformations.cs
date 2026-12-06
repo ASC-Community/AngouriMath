@@ -851,6 +851,17 @@ namespace AngouriMath.Functions.Algebra
             => expr.Nodes.Any(node => node is Limitf);
 
         /// <summary>
+        /// Whether <paramref name="part"/>, whose limit <paramref name="limit"/> is undecided, still grows without bound
+        /// in modulus, as a term tending to infinity off the axes does: (3 + 4i) x at <c>+oo</c> has no infinity the
+        /// library writes, and is still the numerator of an oo/oo form in (3 + 4i) x / abs((3 + 4i) x), whose limit is
+        /// 3/5 + 4/5 i. Asked only beside a part that diverges decidedly.
+        /// https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        private static bool GrowsWithoutADirectionOnTheAxes(Entity part, Entity limit, Variable x, Entity dest, ApproachFrom side)
+            => HoldsAnUndecidedLimit(limit)
+               && DivergesDecidedly(EvalAssumingContinuous(MathS.Abs(part).Limit(x, dest, side)));
+
+        /// <summary>
         /// Whether what the machinery handed back is an indeterminate form rather than a value:
         /// <c>0 / abs(0)</c>, <c>(+oo * 0)^2</c> -- a shape assembled out of the parts' limits
         /// that evaluates to NaN without any part of it being NaN. NaN is the claim that there
@@ -2262,7 +2273,9 @@ namespace AngouriMath.Functions.Algebra
                         && QuotientOfDeterminateLimits(numExact, numLimit, denExact, denLimit) is { } determinate)
                         return determinate;
                     if (numLimit == 0 && denLimit == 0 ||
-                            DivergesDecidedly(numLimit) && DivergesDecidedly(denLimit))
+                            DivergesDecidedly(numLimit) && DivergesDecidedly(denLimit)
+                            || DivergesDecidedly(denLimit) && GrowsWithoutADirectionOnTheAxes(num, numLimit, x, dest, side)
+                            || DivergesDecidedly(numLimit) && GrowsWithoutADirectionOnTheAxes(den, denLimit, x, dest, side))
                         if (num is not Number && den is not Number)
                             if (num.ContainsNode(x) && den.ContainsNode(x)
                                 && !HasAStepThatJumpsNear(expr, x, dest, side))
