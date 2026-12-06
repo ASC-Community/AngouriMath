@@ -1473,7 +1473,7 @@ namespace AngouriMath
                 }
                 var v = alphaPastOne.Add(alphaPastOne.Multiply(alpha.Increment(), context).SqrtByIntegerRoot(context), context)
                     .Increment().NaturalLogarithm(context);
-                return (re, (y.IsNegative || y.IsZero) ? v.Negate() : v);
+                return (re, BelowTheCut(x, y) ? v.Negate() : v);
             }
 
             /// <summary>
@@ -1544,6 +1544,20 @@ namespace AngouriMath
             }
 
             /// <summary>
+            /// Whether <c>arcsin</c> and <c>arccos</c> at <c>x + i y</c> take the value from below the real line: off it,
+            /// where <c>y</c> is negative, and on it, on the cut past 1. On the cut below -1 the value is the one from
+            /// above. That is counter-clockwise continuity, as SymPy, mpmath and Mathematica take it, and what
+            /// <c>-i ln(i z + sqrt(1 - z^2))</c> gives with the principal logarithm and root: <c>arcsin(-5/2)</c> is
+            /// <c>-pi/2 + 1.5668i</c> and <c>arcsin(5/2)</c> is <c>pi/2 - 1.5668i</c>, and <c>arcsin</c> is odd on its cut.
+            /// Both halves used to be read from below, so <c>arcsin(-5/2)</c> was <c>-pi/2 - 1.5668i</c>, and the
+            /// derivative <c>1 / sqrt(1 - x^2)</c>, the series and the integrator's antiderivatives, which all read the
+            /// arcsine this way, disagreed with its value on <c>(-oo, -1)</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2781
+            /// </summary>
+            private static bool BelowTheCut(EDecimal x, EDecimal y)
+                => y.IsZero ? !x.IsNegative : y.IsNegative;
+
+            /// <summary>
             /// <c>arcsin</c> or <c>arccos</c> of a non-real number from <see cref="ArcSinCosInner"/>, taken with the digits
             /// its <c>rho - sigma</c> and <c>alpha^2 - 1</c> cancel, twice those of the smaller part, and ten more, and
             /// each part a residual only against <c>alpha</c> less those digits: <c>arcsin(10^(-60) (1 + i))</c> was 0,
@@ -1564,7 +1578,7 @@ namespace AngouriMath
                     var turn = !y.IsFinite ? (!x.IsFinite ? consts.QuarterPi : EDecimal.Zero) : consts.HalfPi;
                     var real = cosine ? (x.IsNegative ? consts.Pi.Subtract(consts.HalfPi.Subtract(turn, context), context) : consts.HalfPi.Subtract(turn, context))
                         : (x.IsNegative ? turn.Negate() : turn);
-                    var infinity = (y.IsNegative || y.IsZero) != cosine ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
+                    var infinity = BelowTheCut(x, y) != cosine ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
                     return Complex.Create(real, infinity);
                 }
                 var work = Working(context, 10 + 2 * DigitsBelowOne(x, y));
