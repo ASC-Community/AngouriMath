@@ -248,16 +248,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <paramref name="root"/> at one member of its family: each symbol in it a whole
         /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
         /// <see langword="null"/> where a symbol is anything else. With
-        /// <paramref name="angles"/>, a real parameter, the angle a modulus is inverted with, is
-        /// put at 0 as well.
+        /// <paramref name="angle"/>, a real parameter, the angle a modulus is inverted with, is
+        /// put at <paramref name="angle"/>.
         /// </summary>
-        internal static Entity? AtAMember(Entity root, bool angles = false)
+        internal static Entity? AtAMember(Entity root, Entity? angle = null)
         {
             if (current is not { } scope)
                 return null;
             foreach (var parameter in root.Vars.Distinct().ToList())
             {
-                if (scope.SetOf(parameter) is not { } set || !(IsWhole(set) || angles && set == MathS.Sets.R))
+                if (angle is not null && scope.SetOf(parameter) is { } real && real == MathS.Sets.R)
+                {
+                    root = root.Substitute(parameter, angle);
+                    continue;
+                }
+                if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
                     return null;
                 Entity? value = null;
                 foreach (var candidate in Nearest)
@@ -274,6 +279,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         [ConstantField] private static readonly Integer[] Nearest = { 0, 1, -1, 2, -2 };
+
+        /// <summary>Whether a parameter of <paramref name="root"/> is real, an angle a modulus is inverted with.</summary>
+        internal static bool HasAnAngle(Entity root) =>
+            current is { } scope && root.Vars.Any(parameter => scope.SetOf(parameter) is { } set && set == MathS.Sets.R);
 
         /// <summary>
         /// Each root in <paramref name="roots"/>, with an index of an indexed union in it minted as

@@ -269,10 +269,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // which is c at every member, so every member is a root or none is. Raising
             // sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was answered, whose members all have
             // sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
+            // A member where the root has no value, or its own condition excludes it, is no evidence
+            // either way, and the next angle is tried: abs((x + 1) / (x - 1)) = 1 is answered
+            // -(e^(i r) + 1) / (1 - e^(i r)), the imaginary axis, which at r = 0 is -2 / 0.
             if (root.Vars.Any())
-                return SolutionParameters.AtAMember(root, angles: HasXOnlyInsideOneModulus(equation, x)) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
-                    ? verdict
-                    : RootVerdict.Kept;
+            {
+                if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
+                    return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
+                        ? verdict
+                        : RootVerdict.Kept;
+                foreach (var angle in Angles)
+                {
+                    if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
+                        return RootVerdict.Kept;
+                    if (member.Evaled is not Complex { IsFinite: true })
+                        continue;
+                    return Verdict(equation, x, member) is var verdict and not RootVerdict.Kept ? verdict : RootVerdict.Kept;
+                }
+                return RootVerdict.Kept;
+            }
             var substituted = equation.Substitute(x, root);
             if (IsUndefinedExactly(substituted))
                 return RootVerdict.Spurious;
@@ -400,6 +415,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // the working digits, which below one leaves it a part below its point and above them an exponent.
             return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
         }
+
+        /// <summary>The angles a family a modulus is inverted into is judged at, the first where its member has a value.</summary>
+        [ConstantField] private static readonly Entity[] Angles = { 0, MathS.pi / 2, MathS.pi, -MathS.pi / 2, 1, 2 };
 
         /// <summary>
         /// Whether every <paramref name="x"/> in <paramref name="equation"/> is inside a modulus, and

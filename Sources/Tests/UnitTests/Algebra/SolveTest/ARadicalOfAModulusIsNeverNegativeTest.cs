@@ -16,7 +16,8 @@ namespace AngouriMath.Tests.Algebra
     /// <summary>
     /// A root of a modulus is real and not negative, so raising <c>sqrt(abs(x)) = -1</c> to
     /// <c>abs(x) = 1</c> adds the circle <c>e^(i r)</c>, none of whose members is a root. The equation
-    /// has <c>x</c> only inside the modulus, so one member decides the family.
+    /// has <c>x</c> only inside the modulus, so one member decides the family: the first, by angle, where
+    /// the root has a value.
     /// https://github.com/asc-community/AngouriMath/issues/2712
     /// </summary>
     [Trait("Area", "Algebra")]
@@ -50,6 +51,27 @@ namespace AngouriMath.Tests.Algebra
             {
                 var member = root.Vars.Aggregate(root, (at, parameter) => at.Substitute(parameter, angle.ToEntity()));
                 Assert.Equal(0, ((Entity.Number.Complex)(MathS.Abs(member) - modulus).Evaled).Abs().EDecimal.ToDouble(), 12);
+                Assert.Equal(0, ((Entity.Number.Complex)residual.ToEntity().Substitute("x", member).Evaled).Abs().EDecimal.ToDouble(), 12);
+            }
+        }
+
+        // Every x on the imaginary axis is as far from 1 as from -1, so these are roots, 0 and i among
+        // them. The family the modulus is inverted into, -(e^(i r) + 1) / (1 - e^(i r)), has no value at
+        // r = 0, which is no evidence against it, and it is judged at a member that has one.
+        [Theory]
+        [InlineData("abs((x + 1) / (x - 1)) - 1")]
+        [InlineData("abs((x + 2) / (x - 2)) - 1")]
+        public void KeepsACircleWithNoValueAtAngleZero(string residual)
+        {
+            foreach (var x in new[] { "0", "i" })
+                Assert.Equal(0, ((Entity.Number.Complex)residual.ToEntity().Substitute("x", x.ToEntity()).Evaled).Abs().EDecimal.ToDouble(), 12);
+            var answer = residual.ToEntity().Equalizes(0).Solve("x");
+            Assert.NotEqual(Set.Empty, answer);
+            var root = Assert.Single(Assert.IsType<Set.FiniteSet>(answer));
+            foreach (var angle in new[] { "pi / 2", "1/3", "2", "-5/2" })
+            {
+                var member = (Entity.Number.Complex)root.Vars.Aggregate(root, (at, parameter) => at.Substitute(parameter, angle.ToEntity())).Evaled;
+                Assert.Equal(0, member.RealPart.EDecimal.ToDouble(), 12);
                 Assert.Equal(0, ((Entity.Number.Complex)residual.ToEntity().Substitute("x", member).Evaled).Abs().EDecimal.ToDouble(), 12);
             }
         }
