@@ -140,7 +140,7 @@ namespace AngouriMath.Functions
         internal static MultivariatePolynomial? Gcd(
             MultivariatePolynomial left, MultivariatePolynomial right, IReadOnlyList<int> variables, int depth)
         {
-            if (depth > MultivariatePolynomial.MaxVariables)
+            if (depth > Monomial.Capacity)
                 return null;
             if (left.IsZero)
                 return right.Normalized();

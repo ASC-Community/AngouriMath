@@ -23180,13 +23180,13 @@ namespace AngouriMath.Functions.Algebra
                 var monomial = term.Monomials.First();
                 var coefficient = term.CoefficientOf(monomial);
                 var powers = Enumerable.Range(0, count).Select(v => MultivariatePolynomial.PowerOfMonomial(monomial, v)).ToArray();
-                var divisors = new List<ulong> { 0 };
+                var divisors = new List<Functions.Monomial> { Functions.Monomial.One };
                 for (var v = 0; v < count; v++)
                 {
-                    var next = new List<ulong>();
+                    var next = new List<Functions.Monomial>();
                     foreach (var partial in divisors)
                         for (var k = 0; k <= powers[v]; k++)
-                            next.Add(partial | (k == 0 ? 0 : MultivariatePolynomial.PackMonomial(v, k)));
+                            next.Add(k == 0 ? partial : partial | MultivariatePolynomial.PackMonomial(v, k));
                     divisors = next;
                     if (divisors.Count > 256)
                         yield break;

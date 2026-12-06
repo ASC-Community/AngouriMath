@@ -8,6 +8,7 @@
 using AngouriMath;
 using AngouriMath.Core.Transformations;
 using AngouriMath.Extensions;
+using System.Linq;
 using Xunit;
 
 namespace AngouriMath.Tests.Core.Transformations
@@ -202,6 +203,56 @@ namespace AngouriMath.Tests.Core.Transformations
             var difference = (expression.ToEntity() - canonical).Simplify();
             while (difference is Entity.Providedf(var inner, _)) difference = inner;
             Assert.Equal(Entity.Number.Integer.Create(0), difference);
+        }
+
+        private static Entity Bare(Entity expression)
+        {
+            while (expression is Entity.Providedf(var inner, _)) expression = inner;
+            return expression;
+        }
+
+        /// <summary>One rational function in nine variables, with a variable to be named.</summary>
+        private const string Issue2721Shape
+            = "n / (a^2 * (m + n) * n - (a * c * n)^2) * (n * w^2 * S + u)"
+            + " + n * a * c / (a^2 * (m + n) * n - (a * c * n)^2) * (a * v^2 * S + r)";
+
+        /// <summary>
+        /// Nine variables have a form as eight do, and it does not depend on what one of them is
+        /// called: written with <c>x</c>, which sorts after <c>u</c>, <c>v</c> and <c>w</c>, and
+        /// renamed back to <c>t</c>, which sorts before them, it is the form of the expression
+        /// written with <c>t</c>. Eight was the most a packed monomial held.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Theory]
+        [InlineData("b")]
+        [InlineData("t")]
+        [InlineData("x")]
+        [InlineData("z")]
+        [InlineData("theta_1")]
+        public void Issue2721NineVariablesHaveAFormWhateverTheyAreCalled(string name)
+        {
+            var written = Required(Issue2721Shape.Replace("S", name));
+            var withT = Required(Issue2721Shape.Replace("S", "t"));
+            var renamedBack = Bare(written).Substitute(MathS.Var(name), MathS.Var("t"));
+            Assert.Equal(Bare(withT), Bare(Required(renamedBack.Stringize())));
+            Assert.Equal(withT is Entity.Providedf(_, var condition) ? condition : null,
+                written is Entity.Providedf(_, var conditionToo) ? conditionToo : null);
+        }
+
+        /// <summary>
+        /// Sixteen variables is what a monomial holds, and the bound is a refusal past it. The
+        /// sum cancels <c>x_1 + x_16</c> and gathers the rest over one denominator.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Fact]
+        public void Issue2721SixteenVariablesHaveAFormAndSeventeenAreRefused()
+        {
+            static string Sum(int from, int to)
+                => string.Join(" + ", System.Linq.Enumerable.Range(from, to - from + 1).Select(i => $"x_{i}"));
+            var sixteen = $"(x_1 + x_16) * ({Sum(2, 8)}) / ((x_1 + x_16) * x_2 * x_3) + ({Sum(9, 15)}) / (x_3 * x_2)";
+            var form = Required(sixteen);
+            Assert.Equal(Required($"({Sum(2, 15)}) / (x_2 * x_3)"), Bare(form));
+            Assert.Null(Canonical($"x_17 / ({Sum(1, 16)}) + 1 / x_1"));
         }
 
         /// <summary>Nothing applies it behind the caller's back.</summary>

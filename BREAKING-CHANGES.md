@@ -481,6 +481,23 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### A rational function in nine to sixteen variables has a canonical form
+
+**Silent: a sum of fractions is gathered and cancelled whatever its variables are called.** A monomial held eight
+variables, so `Transformation.RationalCanonicalization` had no answer for an expression with nine. `Simplify` then
+had only rules that meet two terms where the names sort them side by side, and its answer depended on a variable's
+name. A monomial holds sixteen variables now, and the canonical form reads that many. Seventeen or more are still
+refused. The solvers, the integrator and the evaluator still read at most eight. Measured on master
+(`2a7247653`) and on this branch ([#2721](https://github.com/asc-community/AngouriMath/issues/2721)).
+
+With `D = a^2 * (m + n) * n - (a * c * n)^2` and `E = n / D * (n * w^2 * S + u) + n * a * c / D * (a * v^2 * S + r)`:
+
+| | Was (`2a7247653`) | Now |
+|---|---|---|
+| `E` with `t` for `S`, `.Simplify()` | `a * c * (a * t * v ^ 2 + r) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) + (n * t * w ^ 2 + u) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) provided not n = 0` | `(-a ^ 2 * c * t * v ^ 2 - a * c * r - n * t * w ^ 2 - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `E` with `x` for `S`, `.Simplify()` | `E`, unchanged | `(-a ^ 2 * c * v ^ 2 * x - a * c * r - n * w ^ 2 * x - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `RationalCanonicalization.Apply(E)`, either name | no answer | the quotient above |
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last

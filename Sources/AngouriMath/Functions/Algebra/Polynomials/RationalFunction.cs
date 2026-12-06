@@ -87,7 +87,11 @@ namespace AngouriMath.Functions
             var variables = expr.Vars
                 .OrderBy(variable => variable.Name, StringComparer.Ordinal)
                 .ToArray();
-            if (variables.Length > MultivariatePolynomial.MaxVariables)
+            // As many variables as a monomial holds, and not the fewer the solvers ask about: a
+            // quotient in nine has a canonical form as much as one in eight, and refusing it left
+            // Simplify to rules whose reach depends on how the names sort.
+            // https://github.com/asc-community/AngouriMath/issues/2721
+            if (variables.Length > Monomial.Capacity)
                 return false;
             var indices = new Dictionary<Variable, int>(variables.Length);
             for (var i = 0; i < variables.Length; i++)
@@ -220,17 +224,17 @@ namespace AngouriMath.Functions
             foreach (var node in expr.Nodes)
                 if (node is Powf(var @base, Integer power)
                     && power.EInteger.Abs().CompareTo(EInteger.FromInt32(MaxExponent)) > 0
-                    && MultivariatePolynomial.TryParse(@base, indices) is null)
+                    && MultivariatePolynomial.TryParse(@base, indices, Monomial.Capacity) is null)
                     return false;
             var carried = new List<Entity>();
             var (top, bottom) = SingleQuotient.OverLeastCommonDenominator(expr, carried);
-            if (MultivariatePolynomial.TryParse(top, indices) is not { } parsedTop
-                || MultivariatePolynomial.TryParse(bottom, indices) is not { } parsedBottom)
+            if (MultivariatePolynomial.TryParse(top, indices, Monomial.Capacity) is not { } parsedTop
+                || MultivariatePolynomial.TryParse(bottom, indices, Monomial.Capacity) is not { } parsedBottom)
                 return false;
             var product = MultivariatePolynomial.One(variableCount);
             foreach (var turnedOver in carried)
             {
-                if (MultivariatePolynomial.TryParse(turnedOver, indices) is not { } parsed
+                if (MultivariatePolynomial.TryParse(turnedOver, indices, Monomial.Capacity) is not { } parsed
                     || product.Multiply(parsed) is not { } next)
                     return false;
                 product = next;

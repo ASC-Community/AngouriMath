@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using AngouriMath;
 using AngouriMath.Core.Transformations;
 using AngouriMath.Extensions;
@@ -439,11 +440,8 @@ namespace AngouriMath.Tests.Algebra.Polynomials
             AssertGcd("x ^ 2 - y ^ 2", "2 * x ^ 2 - 2 * y ^ 2", "3 * x ^ 2 - 3 * y ^ 2", "x", "y");
 
         /// <summary>
-        /// A ninth variable has no byte in the packed exponent vector, and the shift that
-        /// would address it is negative — which the language turns into a shift by 56, the
-        /// first variable's byte. Read that way <c>x_1 - x_9</c> is the zero polynomial, so
-        /// the parse is refused instead. Both callers check the count themselves, which is why
-        /// this never reached anybody; the refusal is at the door so the next one need not.
+        /// Unless told otherwise the parse reads the eight variables the solvers and the
+        /// integrator ask about, and refuses a ninth for the whole parse.
         /// </summary>
         [Fact]
         public void MoreVariablesThanFitAreRefused()
@@ -458,6 +456,34 @@ namespace AngouriMath.Tests.Algebra.Polynomials
             // polynomial in the first eight would still carry a variable count of nine into
             // every monomial multiplication, which reads the same aliased byte.
             Assert.Null(MultivariatePolynomial.TryParse("x_1 + x_2".ToEntity(), Index(nine)));
+        }
+
+        /// <summary>
+        /// A monomial holds sixteen variables, and the rational canonical form reads that many.
+        /// Past the capacity a variable would have no byte of its own and alias another one's --
+        /// <c>x_1 - x_17</c> read as the zero polynomial -- so the parse is refused instead.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Fact]
+        public void Issue2721SixteenVariablesFitAndASeventeenthIsRefused()
+        {
+            var names = Enumerable.Range(1, 17).Select(i => $"x_{i}").ToArray();
+            var sixteen = Index(names.Take(16).ToArray());
+            Assert.Equal(16, Monomial.Capacity);
+            Assert.Null(MultivariatePolynomial.TryParse("x_1 - x_9".ToEntity(), Index(names.Take(9).ToArray())));
+
+            foreach (var other in new[] { 2, 8, 9, 15, 16 })
+            {
+                var difference = MultivariatePolynomial.TryParse($"x_1 - x_{other}".ToEntity(), sixteen, Monomial.Capacity);
+                Assert.True(difference is { IsZero: false, TermCount: 2 }, $"x_1 - x_{other}");
+            }
+            Assert.Null(MultivariatePolynomial.TryParse("x_1 - x_17".ToEntity(), Index(names), Monomial.Capacity));
+
+            // The arithmetic carries the second word: the gcd of two products sharing x_9 x_16.
+            var left = MultivariatePolynomial.TryParse("(x_9 * x_16 + x_1) * (x_2 - x_12)".ToEntity(), sixteen, Monomial.Capacity)!;
+            var right = MultivariatePolynomial.TryParse("(x_9 * x_16 + x_1) * (x_3 + x_10 ^ 2)".ToEntity(), sixteen, Monomial.Capacity)!;
+            var expected = MultivariatePolynomial.TryParse("x_9 * x_16 + x_1".ToEntity(), sixteen, Monomial.Capacity)!;
+            Assert.True(PolynomialGcd.Gcd(left, right, Enumerable.Range(0, 16).ToArray(), 0)?.SameAs(expected) is true);
         }
 
         /// <summary>
