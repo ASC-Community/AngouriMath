@@ -869,6 +869,57 @@ namespace AngouriMath.Tests.Common
         public void Issue2690_TwoSidedTheConventionForALogarithmAtZeroStands()
             => Assert.IsType<Entity.Limitf>("ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));
 
+        // https://github.com/asc-community/AngouriMath/issues/2732
+        // An open interval decided its own endpoint was a member when the element was the same number
+        // written another way, because the two spellings evaluate to decimals that differ in the last digit.
+        [Theory]
+        [InlineData("(1 + sqrt(5)) / 2", "(0; 1/2 + sqrt(5) / 2)", false)]
+        [InlineData("(-1 - sqrt(5)) / 2", "(-1/2 + -1/2 * sqrt(5); 0)", false)]
+        [InlineData("(3 + sqrt(21)) / 2", "(0; 3/2 + sqrt(21) / 2)", false)]
+        [InlineData("(1 + sqrt(5)) / 2", "(0; 1/2 + sqrt(5) / 2]", true)]
+        [InlineData("(-1 - sqrt(5)) / 2", "[-1/2 + -1/2 * sqrt(5); 0)", true)]
+        [InlineData("sqrt(2)", "(sqrt(2); 3)", false)]
+        [InlineData("sqrt(2) + 10^(-120)", "(0; sqrt(2))", false)]
+        [InlineData("sqrt(2) - 10^(-120)", "(0; sqrt(2))", true)]
+        public void Issue2732_AnEndWrittenAnotherWayIsThatEnd(string element, string interval, bool expected)
+        {
+            var set = Assert.IsAssignableFrom<Entity.Set>(interval.ToEntity());
+            Assert.True(set.TryContains(element.ToEntity(), out var contains), $"{element} in {interval} undecided");
+            Assert.Equal(expected, contains);
+            Assert.Equal(expected, (bool)$"{element} in {interval}".ToEntity().EvalBoolean());
+        }
+
+        // Each answer checked at its ends, written as the roots are, and just inside and outside them.
+        [Theory]
+        [InlineData("x^2 + x <= 1", new[] { "(-1 - sqrt(5)) / 2", "(-1 + sqrt(5)) / 2" })]
+        [InlineData("x^2 - 3*x <= 3", new[] { "(3 - sqrt(21)) / 2", "(3 + sqrt(21)) / 2" })]
+        [InlineData("6*x^2 + 22*x - 9 >= 0", new[] { "(-11 - 5 sqrt(7)) / 6", "(-11 + 5 sqrt(7)) / 6" })]
+        [InlineData("sqrt(x^2 - 4) >= 1/2", new[] { "-sqrt(17) / 2", "sqrt(17) / 2" })]
+        public void Issue2732_ANonStrictInequalityHoldsItsIrrationalRoots(string inequality, string[] roots)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            foreach (var root in roots)
+                foreach (var offset in new[] { "0", "10^(-6)", "-10^(-6)" })
+                {
+                    var point = (root.ToEntity() + offset.ToEntity());
+                    var holds = (bool)inequality.ToEntity().Substitute("x", point).EvalBoolean();
+                    Assert.True(solved.TryContains(point, out var contains), $"{point} in {solved} undecided");
+                    Assert.True(holds == contains, $"{inequality} solved to {solved}, which disagrees with it at x = {point}");
+                }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2733
+        // An inequality is over the reals, and its non-strict form answered with the equation's complex roots.
+        [Theory]
+        [InlineData("x^2 + 1 <= 0", "{ }")]
+        [InlineData("-x^2 - 1 >= 0", "{ }")]
+        [InlineData("x^2 - 2*x + 1 <= -1", "{ }")]
+        [InlineData("exp(x^2 + 3/2) <= 4", "{ }")]
+        [InlineData("x^2 + 1 >= 0", "RR")]
+        [InlineData("x^2 + 1 >= 2", "(-oo; -1] \\/ [1; +oo)")]
+        public void Issue2733_ANonStrictInequalityHasOnlyRealSolutions(string inequality, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), inequality.ToEntity().Solve("x").Simplify());
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.
