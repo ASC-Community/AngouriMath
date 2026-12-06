@@ -76,6 +76,31 @@ namespace AngouriMath.Tests.Core.Sets
         }
 
         /// <summary>
+        /// Numbers that agree with an end to more digits than the evaluation keeps are not the end:
+        /// their difference evaluates to 0, which shows nothing, so they are told apart by
+        /// enclosures in more digits. <c>pi + 10^(-60) in [0; pi]</c> was decided yes by an
+        /// order that took a difference evaluating to 0 for equality.
+        /// </summary>
+        [Theory]
+        [InlineData("pi + 10^(-20)", "[0; pi]", false)]
+        [InlineData("pi + 10^(-60)", "[0; pi]", false)]
+        [InlineData("pi + 10^(-90)", "[0; pi]", false)]
+        [InlineData("pi + 10^(-120)", "[0; pi]", false)]
+        [InlineData("pi - 10^(-20)", "(0; pi)", true)]
+        [InlineData("pi - 10^(-60)", "(0; pi)", true)]
+        [InlineData("pi - 10^(-120)", "(0; pi)", true)]
+        [InlineData("-10^(-60)", "[0; pi]", false)]
+        [InlineData("10^(-60)", "(0; pi)", true)]
+        [InlineData("pi + 10^(-20)", "{ pi }", false)]
+        [InlineData("pi + 10^(-60)", "{ pi }", false)]
+        [InlineData("pi + 10^(-90)", "{ pi }", false)]
+        public void ANumberNearAnEndIsToldApartFromIt(string point, string set, bool member)
+        {
+            Assert.True(((Set)set.ToEntity()).TryContains(point.ToEntity(), out var contains));
+            Assert.Equal(member, contains);
+        }
+
+        /// <summary>
         /// Two spellings of one number round apart in their last digits, and are compared by value:
         /// <c>1/sqrt(2) in [0; sqrt(2)/2)</c> was decided yes, and <c>1/sqrt(2) in { sqrt(2)/2 }</c> no.
         /// </summary>
