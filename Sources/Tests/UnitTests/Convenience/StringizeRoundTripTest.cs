@@ -189,6 +189,8 @@ namespace AngouriMath.Tests.Common
         [InlineData(@"A \ (B \ C)")]
         [InlineData(@"(A \ B) \ C")]
         [InlineData(@"A \/ (B \ C)")]
+        [InlineData(@"A \/ ((B \ C) \/ D)")]
+        [InlineData(@"A \/ (((B \ C) \/ E) \/ D)")]
         [InlineData(@"A \ (B \/ C)")]
         [InlineData(@"(A \/ B) \ C")]
         [InlineData(@"A \ (B /\ C)")]
@@ -219,6 +221,7 @@ namespace AngouriMath.Tests.Common
         [InlineData(@"{ 1, 2, 3 } \ ({ 2, 3 } \ { 3 })")]
         [InlineData(@"{ 1, 2 } \ ({ 2 } \/ { 3 })")]
         [InlineData(@"{ 1, 2 } \/ ({ 3 } \ { 1, 2 })")]
+        [InlineData(@"{ 1 } \/ (({ 2 } \ { 1 }) \/ { 3 })")]
         [InlineData("2 * (3 mod 2)")]
         [InlineData("(3 in { 3 }) in BB")]
         public void AMisreadGroupingWouldChangeTheValue(string source)

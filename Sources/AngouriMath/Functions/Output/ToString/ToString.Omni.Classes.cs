@@ -114,13 +114,15 @@ namespace AngouriMath
             partial record Unionf
             {
                 /// <inheritdoc/>
-                // Union is associative, so a union on the right may stay unbracketed -- but `\/`
-                // and `\` share one precedence level and are folded by one loop in the grammar, so
-                // a *set difference* on the right must be bracketed or it is re-read as the outer
-                // operator: `{ 1, 2 } \/ ({ 3 } \ { 1, 2 })` is { 1, 2, 3 } and
-                // `({ 1, 2 } \/ { 3 }) \ { 1, 2 }` is { 3 }.
+                // Union is associative, so a plain union on the right may stay unbracketed. But
+                // `\/` and `\` share one precedence level and are folded left; a set difference
+                // at the start of the right operand must remain grouped with that operand.
+                private static bool StartsWithSetDifference(Entity entity)
+                    => entity is SetMinusf
+                       || entity is Unionf union && StartsWithSetDifference(union.Left);
+
                 private protected override string StringizeNode()
-                    => $@"{Left.Stringize(Left.Priority < Priority)} \/ {Right.Stringize(Right.Priority < Priority || Right is SetMinusf)}";
+                    => $@"{Left.Stringize(Left.Priority < Priority)} \/ {Right.Stringize(Right.Priority < Priority || StartsWithSetDifference(Right))}";
                 /// <inheritdoc/>
                 public override string ToString() => Stringize();
             }
