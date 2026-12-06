@@ -360,7 +360,7 @@ namespace AngouriMath
         /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
         /// https://github.com/asc-community/AngouriMath/issues/2664
         /// </remarks>
-        internal static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right)
+        private static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right)
         {
             if (leftWritten == rightWritten)
                 return 0;
@@ -612,7 +612,12 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Element, SupSet,
+                    // A constant in an interval is decided as written, before its parts are evaluated:
+                    // two spellings of an end evaluate to decimals that can differ in the last digit.
+                    // https://github.com/asc-community/AngouriMath/issues/2732
+                    => SupSet is Interval interval && !Element.Vars.Any() && interval.TryContains(Element, out var inside)
+                        ? (inside ? True : False)
+                        : ExpandOnTwoArguments(Element, SupSet,
                         (a, b) => (a, b) switch
                         {
                             // Evaluated, a member written otherwise than the element is a decimal

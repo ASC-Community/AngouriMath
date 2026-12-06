@@ -23,6 +23,9 @@ namespace AngouriMath.Core.Sets
         /// </summary>
         internal static Set? CanonicalUnion(Set set)
         {
+            // Ends are compared as numbers, not as their decimals, and a comparison that is not
+            // decided leaves the union as written. https://github.com/asc-community/AngouriMath/issues/2732
+            var undecided = false;
             var pieces = new List<(Entity Left, bool LeftClosed, Entity Right, bool RightClosed)>();
             bool Collect(Entity piece)
             {
@@ -31,7 +34,7 @@ namespace AngouriMath.Core.Sets
                     case Unionf(var left, var right):
                         return Collect(left) && Collect(right);
                     case Interval(var left, var leftClosed, var right, var rightClosed) when left.Evaled is Number.Real && right.Evaled is Number.Real:
-                        var order = At(left).CompareTo(At(right));
+                        var order = Compare(left, right, ref undecided);
                         if (order < 0 || order == 0 && leftClosed && rightClosed)
                             pieces.Add((left, leftClosed, right, rightClosed));
                         return true;
@@ -43,10 +46,23 @@ namespace AngouriMath.Core.Sets
                         return false;
                 }
             }
-            if (!Collect(set))
+            if (!Collect(set) || undecided)
                 return null;
             // By the left end, a closed end before an open one at the same point.
-            pieces.Sort(static (a, b) => At(a.Left).CompareTo(At(b.Left)) is var byLeft and not 0 ? byLeft : b.LeftClosed.CompareTo(a.LeftClosed));
+            // An insertion sort: the pieces are few, and a comparer passed as a delegate would have to capture.
+            for (var i = 1; i < pieces.Count; i++)
+            {
+                var moved = pieces[i];
+                var j = i - 1;
+                for (; j >= 0; j--)
+                {
+                    var byLeft = Compare(pieces[j].Left, moved.Left, ref undecided);
+                    if (byLeft < 0 || byLeft == 0 && (pieces[j].LeftClosed || !moved.LeftClosed))
+                        break;
+                    pieces[j + 1] = pieces[j];
+                }
+                pieces[j + 1] = moved;
+            }
             var merged = new List<(Entity Left, bool LeftClosed, Entity Right, bool RightClosed)>();
             foreach (var piece in pieces)
             {
@@ -56,20 +72,26 @@ namespace AngouriMath.Core.Sets
                     continue;
                 }
                 var last = merged[^1];
-                var gap = At(piece.Left).CompareTo(At(last.Right));
+                var gap = Compare(piece.Left, last.Right, ref undecided);
                 if (gap > 0 || gap == 0 && !last.RightClosed && !piece.LeftClosed)
                 {
                     merged.Add(piece);
                     continue;
                 }
-                var further = At(piece.Right).CompareTo(At(last.Right));
+                var further = Compare(piece.Right, last.Right, ref undecided);
                 merged[^1] = further > 0 ? (last.Left, last.LeftClosed, piece.Right, piece.RightClosed)
                     : further == 0 ? (last.Left, last.LeftClosed, last.Right, last.RightClosed || piece.RightClosed)
                     : last;
             }
-            var points = merged.Where(static piece => At(piece.Left).CompareTo(At(piece.Right)) == 0).Select(static piece => piece.Left).ToList();
-            var intervals = merged.Where(static piece => At(piece.Left).CompareTo(At(piece.Right)) != 0)
-                .Select(static piece => (Set)new Interval(piece.Left, piece.LeftClosed, piece.Right, piece.RightClosed)).ToList();
+            var points = new List<Entity>();
+            var intervals = new List<Set>();
+            foreach (var piece in merged)
+                if (Compare(piece.Left, piece.Right, ref undecided) == 0)
+                    points.Add(piece.Left);
+                else
+                    intervals.Add(new Interval(piece.Left, piece.LeftClosed, piece.Right, piece.RightClosed));
+            if (undecided)
+                return null;
             Set canonical = intervals.Count == 0 ? new FiniteSet(points)
                 : (points.Count == 0 ? intervals : intervals.Prepend(new FiniteSet(points)))
                     .Aggregate(static (left, right) => new Unionf(left, right));
@@ -77,6 +99,15 @@ namespace AngouriMath.Core.Sets
         }
 
         private static PeterO.Numbers.EDecimal At(Entity end) => ((Number.Real)end.Evaled).EDecimal;
+
+        /// <summary>The order of two ends by <see cref="Order(Entity, Entity)"/>, and by their decimals where that is not decided, which it records.</summary>
+        private static int Compare(Entity a, Entity b, ref bool undecided)
+        {
+            if (Order(a, b) is { } order)
+                return order;
+            undecided = true;
+            return At(a).CompareTo(At(b));
+        }
 
         /// <summary>
         /// The union of listed members and a set: the members the set does not hold, listed
