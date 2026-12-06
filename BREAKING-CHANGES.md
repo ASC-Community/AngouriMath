@@ -51,7 +51,7 @@ limit whose argument arrived there from the other side was answered with that va
 the argument comes from, or left unevaluated where that side cannot be read, as `ln(-1 + i/x)` already is. Along the
 negative half of the cut, limits read through derivatives took the other side from the function's own value: `arccos(-x)`
 is `pi + i arcosh(x)`, and `arccos(-x) / ln(x)` at `+oo` was `-i`. Values checked against mpmath. Measured on master
-`409d68805` and on this branch ([#2709](https://github.com/asc-community/AngouriMath/issues/2709)).
+`a3f3b9ed1` and on this branch ([#2709](https://github.com/asc-community/AngouriMath/issues/2709)).
 
 | Limit | Was | Now |
 |---|---|---|

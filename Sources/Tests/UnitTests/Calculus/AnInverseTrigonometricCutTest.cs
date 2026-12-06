@@ -116,5 +116,12 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(Complex.Create(Integer.Zero, Real.NegativeInfinity),
                 MathS.FromString("(1/x) / arcsin(1/x)").Limit("x", 0, ApproachFrom.Left));
         }
+
+        // arccos(-x) is pi + arccos(x) past -1, and the pi goes after the terms that vary, where the rates of
+        // arcosh(-e^x), about x + i pi, and arccos(x), about i ln(2x), are compared: the sum tends to +oo.
+        [Fact]
+        public void Issue2709_KeepsTheConstantOutOfTheComparedTerms()
+            => Assert.Equal(Real.PositiveInfinity,
+                MathS.FromString("arcosh(-exp(x)) + arccos(-x)").Limit("x", Real.PositiveInfinity).Evaled);
     }
 }
