@@ -45,16 +45,16 @@ namespace AngouriMath.Functions.Algebra.Groebner
         /// zero-dimensional — so running past the ceiling is how a system with infinitely
         /// many solutions, or simply too many, announces itself.
         /// </summary>
-        internal static List<ulong>? StandardMonomials(
+        internal static List<Monomial>? StandardMonomials(
             IReadOnlyList<MultivariatePolynomial> basis, int variableCount, MonomialOrder order, int ceiling)
         {
-            var leading = new List<ulong>(basis.Count);
+            var leading = new List<Monomial>(basis.Count);
             foreach (var element in basis)
                 leading.Add(element.LeadingMonomial(order));
 
-            var standard = new List<ulong>();
-            var queue = new SortedSet<ulong> { 0UL };
-            var seen = new HashSet<ulong> { 0UL };
+            var standard = new List<Monomial>();
+            var queue = new SortedSet<Monomial> { Monomial.One };
+            var seen = new HashSet<Monomial> { Monomial.One };
 
             while (queue.Count > 0)
             {
@@ -104,7 +104,7 @@ namespace AngouriMath.Functions.Algebra.Groebner
                 return null;
             }
 
-            var position = new Dictionary<ulong, int>(standard.Count);
+            var position = new Dictionary<Monomial, int>(standard.Count);
             for (var i = 0; i < standard.Count; i++)
                 position[standard[i]] = i;
 
@@ -114,15 +114,15 @@ namespace AngouriMath.Functions.Algebra.Groebner
             var rowVectors = new List<ERational[]>();
             var rowCombinations = new List<ERational[]>();
             var rowPivots = new List<int>();
-            var staircase = new List<ulong>();
+            var staircase = new List<Monomial>();
 
             var lexicographic = new List<MultivariatePolynomial>();
-            var lexicographicLeading = new List<ulong>();
+            var lexicographicLeading = new List<Monomial>();
 
-            // Lexicographic order is integer order under this packing, so a sorted set of the
+            // Lexicographic order is the order Monomial compares in, so a sorted set of the
             // packed monomials walks them smallest first, which is what FGLM wants.
-            var queue = new SortedSet<ulong> { 0UL };
-            var seen = new HashSet<ulong> { 0UL };
+            var queue = new SortedSet<Monomial> { Monomial.One };
+            var seen = new HashSet<Monomial> { Monomial.One };
 
             while (queue.Count > 0)
             {

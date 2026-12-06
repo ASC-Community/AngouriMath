@@ -441,18 +441,19 @@ namespace AngouriMath
         {
             // Power is undefined in two cases:
             // - 0^0 is indeterminate
-            // - 0^(negative) is undefined (division by zero)
+            // - 0^w with Re(w) <= 0 is undefined (division by zero, or no limit)
             //
-            // And over the reals there is a third, which is the whole of what `sqrt` is: an even
-            // root of a negative number is not real. `x ^ (1/2)` needs `x >= 0` and `x ^ (1/3)`
-            // needs nothing, so the exponent's *denominator* decides it and only a literal
-            // rational has one to read. A symbolic exponent is left with the condition above
-            // rather than given a guess: too strict is a wrong answer here, since this is what a
-            // rewrite consults before firing.
-            // https://github.com/asc-community/AngouriMath/issues/721
+            // And over the reals there is a third, which is the whole of what `sqrt` is: a negative
+            // base to an exponent that is not a fraction of odd denominator below 10 is not real.
+            // `x ^ (1/2)` needs `x >= 0` and `x ^ (1/3)` needs nothing, the library taking the real
+            // root there. https://github.com/asc-community/AngouriMath/issues/721
+            //
+            // A symbolic exponent asked nothing of the base, so x^pi and x^x were taken as real at a
+            // negative x; the condition says now which exponents take the real root.
+            // https://github.com/asc-community/AngouriMath/issues/2739
             private protected override Entity IntrinsicCondition =>
-                Codomain < Domain.Complex && IsEvenRoot
-                ? Base >= 0 & WhereZeroIsDefined
+                Codomain < Domain.Complex && WhereANegativeBaseIsReal is { } negativeBase
+                ? negativeBase & WhereZeroIsDefined
                 : WhereZeroIsDefined;
 
             /// <summary>
@@ -460,20 +461,45 @@ namespace AngouriMath
             /// <c>w &gt; 0</c> has no value, the complex numbers not being ordered, and made the
             /// whole condition NaN, so <c>0 b^i</c> was NaN; its real part is read instead.
             /// <a href="https://github.com/asc-community/AngouriMath/issues/1865">#1865</a>
+            /// A symbolic exponent is asked for its real part too: <c>w &gt; 0</c> had no value at
+            /// <c>0^(1 + i)</c>, which is 0. Over the reals the exponent is real, and is its own real part.
+            /// <a href="https://github.com/asc-community/AngouriMath/issues/2740">#2740</a>
+            /// So is a real number, which is not wrapped: <c>Re(-1/2)</c> was 4% more allocation for a derivative.
             /// </summary>
             private Entity WhereZeroIsDefined
                 => (Exponent is Complex ? Exponent : Exponent.Vars.Any() ? null : Exponent.Evaled) is Complex exponent and not Real
                    ? exponent.RealPart.IsPositive ? Boolean.True : !Base.EqualTo(0)
-                   : !Base.EqualTo(0) | Exponent > 0;
+                   : !Base.EqualTo(0) | (Codomain < Domain.Complex || Exponent is Real ? Exponent > 0 : TheRealPartIsPositive(Exponent));
 
             /// <summary>
-            /// Whether the exponent is a literal rational whose denominator is even — the case
-            /// where a negative base leaves the real line.
+            /// <c>Re(w) &gt; 0</c>, simplified, kept per exponent. A simplification builds many powers
+            /// over one exponent and asks each for its condition, and a fresh <c>Re</c> is simplified
+            /// from the start every time: carried through a sum, each part asked whether it is real.
+            /// Unkept it was 9% more allocation for the benchmark's SimplifyHard. Kept under the
+            /// settings it was simplified in, as a node's own simplification is.
             /// </summary>
-            private bool IsEvenRoot
-                => Exponent is Rational and not Integer and Rational ratio
-                   && ratio.ERational.Denominator.Remainder(2).IsZero;
-            
+            private static Entity TheRealPartIsPositive(Entity exponent)
+                => realPartIsPositive.GetValue(exponent, static _ => new()).Value
+                   .GetValue(static e => (new Ref(e) > 0).InnerSimplified, exponent);
+
+            [ConcurrentField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, System.Runtime.CompilerServices.StrongBox<Convenience.SettingsDependent<Entity>>> realPartIsPositive = new();
+
+            /// <summary>
+            /// Over the reals, where a negative base has a real power: anywhere, for a whole exponent
+            /// or a fraction of odd denominator below 10, whose real root is taken; nowhere for any
+            /// other number; and for a symbolic exponent, where it is one of those fractions, which are
+            /// the numbers some multiple of 5, 7 or 9 makes whole. Null where the base is not restricted,
+            /// or is a number that is not negative.
+            /// </summary>
+            private Entity? WhereANegativeBaseIsReal
+                => !Base.Vars.Any() && Base.Evaled is Real { IsNegative: false } notNegative && !notNegative.IsNaN ? null : Exponent.Evaled switch
+                {
+                    Integer => null,
+                    Rational fraction when Numerics.IntervalEvaluation.TheRealRootIsTaken(fraction) is not null => null,
+                    Complex => Base >= 0,
+                    _ => Base >= 0 | (5 * Exponent).In(MathS.Sets.Z) | (7 * Exponent).In(MathS.Sets.Z) | (9 * Exponent).In(MathS.Sets.Z)
+                };
+
             /// <summary>
             /// Whether an exact <paramref name="base"/> to a decimal <paramref name="exponent"/> would be a power too
             /// large to build were the exponent the whole number just past it.
@@ -523,9 +549,6 @@ namespace AngouriMath
             internal static bool MayHaveAnInverse(Matrix m)
                 => m.IsSquare && !m.IsSingular;
 
-            // Re(x) = x/2 * (1 + 1/sgn(x)^2)
-            internal static Entity Re(Entity x) => x / 2 * (1 + 1 / new Signumf(x).Pow(2));
-
             /// <summary>
             /// The real odd root of a negative base, where the exponent is written as an exact fraction of odd denominator
             /// below 10 and evaluates to a decimal, as it does with downcasting off: 1/3 is then a quotient of the whole
@@ -568,7 +591,9 @@ namespace AngouriMath
                         ? c.RealPart.IsPositive
                           ? 0
                           : MathS.NaN
-                        : new Providedf(0, Re(x) > 0),
+                        // The real part, as the condition reads it: x (1 + 1/sgn(x)^2) had no value at 0.
+                        // https://github.com/asc-community/AngouriMath/issues/2740
+                        : new Providedf(0, new Ref(x) > 0),
                     // An exact power too large to build stays a power. It is finite and not zero, and as
                     // the decimal it was +oo or 0, which then fed exact arithmetic: 2^(10^9) - 2^(10^9)
                     // was NaN, 0 * 2^(10^9) was NaN and 2^(10^9) > 2^(10^9 - 1) was False. Left written,
@@ -2108,8 +2133,10 @@ namespace AngouriMath
         {
             // Defined but at z = 0 where Re a <= 0, where the integral diverges at its lower limit.
             // https://github.com/asc-community/AngouriMath/issues/2075
+            // Re a > 0 off the real line, where a > 0 has no value.
+            // https://github.com/asc-community/AngouriMath/issues/2740
             private protected override Entity IntrinsicCondition =>
-                !LowerLimit.EqualTo(0) | Parameter > 0;
+                !LowerLimit.EqualTo(0) | (Codomain < Domain.Complex ? Parameter : new Ref(Parameter)) > 0;
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
