@@ -830,6 +830,31 @@ roots, scaled. 13 of the old ones lacked roots, and 3 were the same roots writte
 | `1 + (-2) (10^30 x) - 2 (10^30 x)^2 - 3 (10^30 x)^3 + 2 (10^30 x)^4 - 3 abs(3 (10^30 x))` | three roots | four: the one near `0.0893 10^-30` was missing |
 | `3 (x/10^30) - 2 (x/10^30)^2 + 3 (x/10^30)^3 + 2 abs(1 - 2 (x/10^30) - 3 (x/10^30)^2)` | `{ }` | `{ }` was wrong: its root near `-0.513 10^30` |
 
+### A polynomial root the formula loses to rounding is found numerically
+
+**Silent: wrong answers become right ones.** A root much smaller than the others is what is left of terms
+near the large ones cancelling, and the formula for the degree writes it as such a difference. Evaluated, the
+difference was 0, which failed the equation and was dropped, or near the edge of the rounding a number half
+the root's size, which was kept. Where the value of a formula root far below the largest misses the polynomial
+beside its own terms, the cubic or quartic is now answered by the Durand-Kerner iteration, all its roots in
+decimals, and left unsolved where that does not settle. A modulus whose piece is such a polynomial is then
+solved by cases rather than by Newton's method, which missed the roots near 0. Measured on master `8b4f507c1`
+and on this branch, each root checked against mpmath
+([#2777](https://github.com/asc-community/AngouriMath/issues/2777)).
+
+| solved for `x` | over | Was (`8b4f507c1`) | Now |
+|---|---|---|---|
+| `x^4 - 10 x^2 - abs(x) + 10^(-70) = 0` | reals | `{ -3.2111..., 3.2111... }` | `{ -9.99...e-71, -3.2111..., 3.2111..., 9.99...e-71 }` |
+| `x^4 - 10 x^2 - abs(x) + 10^(-150) = 0` | reals | `{ -3.2111..., 3.2111... }` | `{ -1.00...e-150, -3.2111..., 3.2111..., 1.00...e-150 }` |
+| `x^4 - 10 x^2 + x + 10^(-70) = 0` | reals | three quartic formulas, no root near `-10^-70` | `{ 3.1110..., -9.99...e-71, -3.2111..., 0.1001... }` |
+| `x^4 - 10 x^2 + x + 10^(-70) = 0` | complex | `{ x : x^4 - 10 x^2 + x + 10^(-70) = 0 }` | as over the reals |
+| `x^3 - 10 x + 10^(-70) = 0` | reals | two Cardano formulas, no root near `10^-71` | `{ 3.1622..., -3.1622..., 1.00...e-71 }` |
+| `x^3 - 10 x^2 + x - 10^(-50) = 0` | either | three Cardano formulas, one evaluating to `4.917...e-51` | `{ 9.8989..., 1.00...e-50, 0.1010... }` |
+
+The polynomials answered this way are answered in decimals where they were written with radicals. A root of
+the size of the others is not what a cancellation leaves, and is not checked, so the formulas stay for every
+polynomial whose roots are of one size.
+
 ### An equation that respells itself back is declined rather than overflowing the stack
 
 **A crash becomes a decline.** Writing an equation in sine alone, where it has `cos(x)^2` beside `sin(x)`, and the

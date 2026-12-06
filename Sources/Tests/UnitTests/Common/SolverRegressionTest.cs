@@ -783,6 +783,34 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A root much smaller than the others is what is left of terms near the large ones cancelling, and the formula
+        // for the degree writes it as such a difference: evaluated, it was 0, or for a root near 10^-50 a number half
+        // its size. The 0 failed the equation and was dropped, so the answer lacked the root; and on a piece of a
+        // modulus the solver by cases declined, and Newton's method missed both roots near 10^-70 of
+        // x^4 - 10 x^2 - |x| + 10^-70 = 0. The reference roots are mpmath's.
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-70) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "1E-70", "3.21113935327862652306867757873" })]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-150) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-150", "1E-150", "3.21113935327862652306867757873" })]
+        [InlineData("x^4 - 10 x^2 + x + 10^(-70) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "0.100100301205527443579551111418", "3.11103905207309907948912646731" })]
+        [InlineData("x^4 - 10 x^2 + x + 10^(-70) = 0", false,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "0.100100301205527443579551111418", "3.11103905207309907948912646731" })]
+        [InlineData("x^3 - 10 x^2 + x - 10^(-50) = 0", true,
+            new[] { "1E-50", "0.101020514433643803605431850588", "9.89897948556635619639456814941" })]
+        [InlineData("x^3 - 10 x + 10^(-70) = 0", false,
+            new[] { "-3.16227766016837933199889354443", "1E-71", "3.16227766016837933199889354443" })]
+        public void Issue2777_ARootTheFormulaLosesToRoundingIsAnswered(string equation, bool overTheReals, string[] expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var values = UnflooredValues(equation.ToEntity().Solve("x"));
+            Assert.Equal(expected.Length, values.Count);
+            foreach (var root in expected.Select(PeterO.Numbers.EDecimal.FromString))
+                Assert.Contains(values, value => value.Subtract(root).Abs().CompareTo(root.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-25"))) <= 0);
+        }
+
         // Newton's method is run from every sign change its scan of the real line brackets, at points 0.2 apart. A root
         // beside a pole, or beside a point the expression has no value at, has no sign change between it and the next
         // point of the scan: tan(x) = 2x is -0.34 at 4.6 and -21 at 4.8, with its root at 4.6042 and the pole at 3pi/2
