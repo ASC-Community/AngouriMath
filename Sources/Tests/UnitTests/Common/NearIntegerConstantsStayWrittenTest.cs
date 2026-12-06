@@ -97,6 +97,25 @@ namespace AngouriMath.Tests.Common
         public void ARationalWrittenIrrationallyIsStillIt(string expression, string expected)
             => Assert.Equal(expected.ToEntity().InnerSimplified, expression.ToEntity().Simplify());
 
+        /// <summary>
+        /// Members that evaluate to one rational only by rounding are kept apart, and apart from the rational: the four
+        /// roots <c>+-sqrt(1 +- 10^-60)</c> of <c>(x^2 - 1)^2 = 10^-120</c> were two members, and 1 one of them.
+        /// </summary>
+        [Fact]
+        public void MembersRoundedOntoOneRationalStayApart()
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>("(x^2 - 1)^2 - 10^(-120) = 0".ToEntity().Solve("x"));
+            Assert.Equal(4, roots.Count);
+            using (var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(1000)))
+                foreach (var root in roots)
+                {
+                    var residual = Assert.IsAssignableFrom<Number.Complex>(("(x^2 - 1)^2 - 10^(-120)".ToEntity().Substitute("x", root)).EvalNumerical());
+                    Assert.True(residual.Abs().EDecimal.CompareTo(EDecimal.FromString("1E-300")) < 0, $"{root}: {residual}");
+                }
+            Assert.False(roots.TryContains(1, out var contains) && contains);
+            Assert.Equal(3, "{ sqrt(1 + 10^(-60)), sqrt(1 - 10^(-60)), 1 }".ToEntity().Simplify() is Entity.Set.FiniteSet set ? set.Count : 0);
+        }
+
         /// <summary>A floor, a ceiling and a rounding at the integer or the half the argument is near are decided by its value.</summary>
         [Theory]
         [InlineData("floor(1 - e^(-200))", 0)]
