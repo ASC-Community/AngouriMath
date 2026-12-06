@@ -762,14 +762,15 @@ and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d48113
 **Silent: a wrong `+oo` or `-oo` becomes `+ooi`, `-ooi` or an unevaluated limit, and `+oo + +ooi` an answer or an
 unevaluated limit.** A limit whose real and imaginary parts both grow without bound was answered with the real part's
 infinity whichever grew faster, or left as `+oo + +ooi`. The rates are now compared, by the limit of the quotient of
-the two terms, or where that is not settled of the quotient of their logarithms: where one dominates the limit is that
-one's infinity, and where they grow at the same rate the direction is off the axes, where the library writes no
-infinity, and the limit is left unevaluated, as it is for `x^(x - 1/3)` at 0 from the left. `+oo + +ooi` is not taken
-for a direction: it is also the value of `(1 + 2i) * +oo`. A product of two infinities on the axes points in the
-product of their directions, where `(pi/2 - +ooi) * +oo` was `+oo - +ooi`. A quotient whose numerator grows without a
-direction on the axes is still read as oo/oo by l'Hopital's rule, so `(3 + 4i) x / abs((3 + 4i) x)` at `+oo` stays
-`3/5 + 4/5 i`. Directions checked against mpmath at `x` up to `1e40`. Measured on master `409d68805` and on this
-branch ([#2707](https://github.com/asc-community/AngouriMath/issues/2707)).
+the two terms, of the same quotient with `arcsin(u)`, `arccos(u)` of an unbounded `u` read as `ln(u)`, whose modulus
+grows at the same rate, or of the quotient of their logarithms: where one dominates the limit is that one's infinity,
+and where they grow at the same rate the direction is off the axes, where the library writes no infinity, and the
+limit is left unevaluated, as it is for `x^(x - 1/3)` at 0 from the left. `+oo + +ooi` is not taken for a direction:
+it is also the value of `(1 + 2i) * +oo`. A product of two infinities on the axes points in the product of their
+directions, where `(pi/2 - +ooi) * +oo` was `+oo - +ooi`. A quotient whose numerator grows without a direction on the
+axes is still read as oo/oo by l'Hopital's rule, so `(3 + 4i) x / abs((3 + 4i) x)` at `+oo` stays `3/5 + 4/5 i`.
+Directions checked against mpmath at `x` up to `1e40`. Measured on master `409d68805` and on this branch
+([#2707](https://github.com/asc-community/AngouriMath/issues/2707)).
 
 | `.Limit(x, +oo)` | Was (`409d68805`) | Now |
 |---|---|---|
@@ -780,8 +781,11 @@ branch ([#2707](https://github.com/asc-community/AngouriMath/issues/2707)).
 | `exp(x) + sqrt(-x)` | `+oo + +ooi` | `+oo` |
 | `i * x + x`, `(1 + i) * x`, `arcsin(x) + ln(x)`, `sqrt(arcsin(x) * x)` | `+oo` | unevaluated |
 | `sqrt(x) + sqrt(-x)`, `(-x)^(1/4)` | `+oo + +ooi` | unevaluated |
-| `x^2 + arcsin(exp(x))`, `x^2 - arcsin(exp(x))` | `+oo` | unevaluated, though `+oo` was right: neither quotient of the terms nor of their logarithms is settled |
-| `arcsin(exp(x)) + x^2`, `arcsin(exp(x)) - x^2` | `+oo`, `-oo` | unevaluated, though that was right, for the same reason |
+| `arcsin(exp(x)) + sqrt(x)`, `arcsin(exp(x)) + ln(ln(x))`, `ln(1 - x) + arcsin(exp(x))` | `+oo` | `-ooi` |
+| `sqrt(x) - arcsin(exp(x))`, `arccos(exp(x)) + ln(x)` | `+oo` | `+ooi` |
+| `arcsin(x) + arcosh(-exp(x))`, `arcsin(x) - arcosh(-exp(x))` | `+oo - +ooi`, `-oo - +ooi` | `+oo`, `-oo` |
+| `arcsin(exp(x)) + x`, `2 * ln(x) + arccos(x)`, `arccos(x) + (-x)^(1/4)` | `+oo`, `+oo`, `+oo + +ooi` | unevaluated |
+| `x^2 + arcsin(exp(x))`, `arcsin(exp(x)) - x^2` | `+oo`, `-oo` | unchanged |
 
 ### A limit on a side that is not real is the infinity its direction settles in
 

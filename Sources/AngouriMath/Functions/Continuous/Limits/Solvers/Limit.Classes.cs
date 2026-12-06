@@ -174,6 +174,11 @@ namespace AngouriMath
                 // Asked both ways up, since the machinery can settle one quotient and not its reciprocal:
                 // (-x)^(1/4) / ln(x) at +oo is left unevaluated, and ln(x) / (-x)^(1/4) is 0.
                 var order = OrderOfTheQuotient(second / first, x, dist, side) ?? -OrderOfTheQuotient(first / second, x, dist, side)
+                    ?? (OfTheSameModulus(first, x, dist, side) is var firstModulus && OfTheSameModulus(second, x, dist, side) is var secondModulus
+                        && (firstModulus is not null || secondModulus is not null)
+                        ? OrderOfTheQuotient((secondModulus ?? second) / (firstModulus ?? first), x, dist, side)
+                          ?? -OrderOfTheQuotient((firstModulus ?? first) / (secondModulus ?? second), x, dist, side)
+                        : null)
                     ?? OrderOfTheLogarithms(MathS.Ln(second) / MathS.Ln(first), x, dist, side)
                     ?? -OrderOfTheLogarithms(MathS.Ln(first) / MathS.Ln(second), x, dist, side);
                 return (true, order switch
@@ -195,6 +200,46 @@ namespace AngouriMath
                 if (!value.RealPart.IsFinite || !value.ImaginaryPart.IsFinite)
                     return 1;
                 return value.IsZero ? -1 : 0;
+            }
+
+            // The term with each inverse trigonometric factor of an argument growing without bound replaced by the
+            // logarithm of the argument, or null where it has no such factor. arcsin(u) and arccos(u) have a real part in
+            // [-pi/2, pi] and an imaginary part of modulus ln(2|u|) + o(1) as |u| grows, in any direction, and |ln(u)| is
+            // ln|u| + o(1); arcsec(v) and arccsc(v) are those of 1/v. Only factors are replaced, through products,
+            // quotients and real constant powers, so the modulus of the term changes by a factor tending to 1, and a
+            // quotient of two terms tends to 0 or to an infinity exactly when the quotient of what replaces them does.
+            // arcsin(e^x) / x^2 at +oo is left unevaluated either way up, and x / x^2 is 0.
+            static Entity? OfTheSameModulus(Entity term, Variable x, Entity dist, ApproachFrom side)
+            {
+                switch (term)
+                {
+                    case Mulf(var multiplier, var multiplicand):
+                        {
+                            var (a, b) = (OfTheSameModulus(multiplier, x, dist, side), OfTheSameModulus(multiplicand, x, dist, side));
+                            return a is null && b is null ? null : (a ?? multiplier) * (b ?? multiplicand);
+                        }
+                    case Divf(var dividend, var divisor):
+                        {
+                            var (a, b) = (OfTheSameModulus(dividend, x, dist, side), OfTheSameModulus(divisor, x, dist, side));
+                            return a is null && b is null ? null : (a ?? dividend) / (b ?? divisor);
+                        }
+                    case Powf(var @base, var exponent) when !exponent.ContainsNode(x) && exponent.Evaled is Real:
+                        return OfTheSameModulus(@base, x, dist, side) is { } baseModulus ? MathS.Pow(baseModulus, exponent) : null;
+                    case Arcsinf(var argument): return OfAnUnboundedArgument(argument);
+                    case Arccosf(var argument): return OfAnUnboundedArgument(argument);
+                    case Arcsecantf(var argument): return OfAnUnboundedArgument(1 / argument);
+                    case Arccosecantf(var argument): return OfAnUnboundedArgument(1 / argument);
+                    default: return null;
+                }
+
+                Entity? OfAnUnboundedArgument(Entity argument)
+                    => argument.ContainsNode(x)
+                       && WithinABudget(LimitsToCompareRates, () => ComputeLimit(argument, x, dist, side)) is { } limit
+                       && !limit.Nodes.Any(static node => node is Limitf)
+                       && limit.Evaled is Complex { IsNaN: false } value && !value.RealPart.IsNaN && !value.ImaginaryPart.IsNaN
+                       && (!value.RealPart.IsFinite || !value.ImaginaryPart.IsFinite)
+                        ? MathS.Ln(argument)
+                        : null;
             }
 
             // Where neither quotient settles, the quotient of the logarithms may: both terms grow in modulus and their
