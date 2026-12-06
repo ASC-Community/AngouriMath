@@ -615,6 +615,10 @@ namespace AngouriMath
                     => ExpandOnTwoArguments(Element, SupSet,
                         (a, b) => (a, b) switch
                         {
+                            // Evaluated, a member written otherwise than the element is a decimal
+                            // apart from the element's in the last digits, and is not decided by it:
+                            // the written set is asked instead.
+                            (Number or FiniteSet, FiniteSet set) when !isExact && !set.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
                             (var el, Set set) when set.TryContains(el, out var contains) => contains,
                             // A whole number, by what the quantifiers around it establish, is in
                             // ZZ* where it is not negative. https://github.com/asc-community/AngouriMath/issues/1409
@@ -623,6 +627,20 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b) => ((Inf)@this).New(a, b), isExact, propagateSet: false);
+
+                /// <summary>
+                /// Whether a constant element is in a finite set, decided on what they
+                /// are written as rather than on their evaluations, which round each member on its
+                /// own: <c>sqrt(8) in { 2 sqrt(2) }</c> evaluated to <c>False</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2755
+                /// </summary>
+                private Entity? ContainsAsWritten()
+                {
+                    if (Element.Vars.Count != 0)
+                        return null;
+                    return (SupSet as FiniteSet ?? SupSet.InnerSimplified as FiniteSet) is { } written
+                        && written.TryContains(Element, out var contains) ? contains : null;
+                }
             }
 
             partial record Subsetf
