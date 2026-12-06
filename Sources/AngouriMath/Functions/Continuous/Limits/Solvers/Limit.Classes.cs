@@ -770,6 +770,13 @@ namespace AngouriMath
             if (limit.Evaled is Real { IsFinite: false, IsNaN: false } infinity)
             {
                 var upwards = !infinity.IsNegative;
+                // An argument whose real part runs to an infinity off the real line is read as that infinity. Ei(u)
+                // is -E1(-u) + i pi sgn(Im u) there, and E1(-u) tends to 0 as Re u tends to -oo, so Ei tends to i pi
+                // or -i pi, not to 0: Ei(2 ln(-x)) at 0 from the right, in the antiderivative of li(-x), is i pi, and
+                // the integral of li(-x) over [0, 1] was short of it. The values of the others, off the line, are not
+                // claimed. https://github.com/asc-community/AngouriMath/issues/2715
+                if (argument.ContainsNode(x) && ImaginarySignBeside(argument, x, dist, side) is int offTheLine and (1 or -1))
+                    return node is Eif && !upwards ? Integer.Create(offTheLine) * MathS.i * MathS.pi : null;
                 return node switch
                 {
                     Erff => upwards ? Integer.One : Integer.MinusOne,

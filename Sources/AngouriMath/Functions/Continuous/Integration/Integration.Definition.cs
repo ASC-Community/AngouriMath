@@ -136,7 +136,12 @@ namespace AngouriMath
                 (lower, upper) = (null, null);
             var asFound = antiderivative;
             if (lower is not null && upper is not null)
-                antiderivative = WithRealLogarithms(antiderivative, x, lower < upper ? lower : upper, lower < upper ? upper : lower);
+            {
+                var (bottom, top) = lower < upper ? (lower, upper) : (upper, lower);
+                if (HoldsAModulusOffTheRealLine(antiderivative, x, bottom, top))
+                    return null;
+                antiderivative = WithRealLogarithms(antiderivative, x, bottom, top);
+            }
             // Where an argument off the real line crosses a branch cut, or may, the antiderivative jumps there although the
             // integrand does not. Between bounds that are not numbers any crossing is one that cannot be placed.
             // https://github.com/asc-community/AngouriMath/issues/2460
@@ -213,15 +218,65 @@ namespace AngouriMath
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            return antiderivative.Replace(node =>
+            var taken = antiderivative.Nodes.OfType<Logf>().Distinct().Where(node =>
                 node is Logf(var @base, var argument) and not Logf(_, Absf)
                 && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
                 && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
-                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true })
-                    ? new Logf(@base, new Absf(argument))
-                    : node);
+                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
+                .ToHashSet();
+            // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
+            // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
+            // with some of them taken of the modulus they were left undecided.
+            // https://github.com/asc-community/AngouriMath/issues/2715
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative : antiderivative.Replace(node =>
+                node is Logf(var @base, var argument) && taken.Contains(node) ? new Logf(@base, new Absf(argument)) : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> is <c>c node + G</c>, with <c>c</c> a constant and <c>G</c> free of
+        /// <paramref name="node"/>, so that a constant added to <paramref name="node"/> moves it by a constant.
+        /// </summary>
+        /// <remarks>
+        /// Only then is <c>i pi</c> taken off a logarithm a constant taken off the antiderivative. The antiderivative of
+        /// <c>ln(x)</c> is <c>x ln(x) - x</c>, and with <c>ln(abs(x))</c> it is <c>i pi x</c> off over <c>[-2, -1]</c>:
+        /// the integral there, <c>2 ln(2) - 1 + i pi</c>, was <c>2 ln(2) - 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool StandsAlone(Entity antiderivative, Entity node, Variable x)
+        {
+            var standIn = Variable.CreateUnique(antiderivative, "u");
+            var coefficient = antiderivative.Substitute(node, standIn).Differentiate(standIn).InnerSimplified;
+            // A sign is constant between the breaks, where it jumps: 1/x sgn(sin(x)) over [-1, 0] is +oo, through
+            // sgn(sin(x)) ln(x). The derivative's conditions say where it has a value, not what the value is.
+            return !coefficient.ContainsNode(standIn)
+                && !coefficient.Replace(part => part switch { Providedf provided => provided.Expression, Signumf => Integer.One, _ => part })
+                    .ContainsNode(x);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds the modulus or the sign of an argument in <paramref name="x"/>
+        /// seen to be off the real line in the range.
+        /// </summary>
+        /// <remarks>
+        /// The derivative of <c>abs(u)</c> is <c>sgn(u) u'</c> only where <c>u</c> is real, and that of <c>sgn(u)</c> is
+        /// 0 only there, so off the real line the antiderivative is not one. <c>abs(ln(x))</c> over <c>[-1, 1]</c>, whose
+        /// antiderivative is <c>(abs(ln(x)) - sgn(ln(x))) x</c>, was 0 where it is 4.4092..., and
+        /// <c>abs(ln(x - 1/2))</c> over <c>[-pi, pi]</c> was negative.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool HoldsAModulusOffTheRealLine(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
+        {
+            var arguments = antiderivative.Nodes
+                .Select(node => node switch { Absf(var argument) => argument, Signumf(var argument) => argument, _ => null })
+                .Where(argument => argument is not null && argument.ContainsNode(x)).Distinct().ToList();
+            if (arguments.Count == 0)
+                return false;
+            var samples = SamplePoints(lowest, highest);
+            return arguments.Any(argument => samples.Any(point =>
+                argument!.Substitute(x, point).Evaled is Number.Complex value and not Number.Real
+                && value.ImaginaryPart.EDecimal is { IsFinite: true } imaginary && !imaginary.IsZero));
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>
@@ -370,8 +425,6 @@ namespace AngouriMath
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
-            if (!value.InnerSimplified.IsNaN)
-                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
             // The bounds' values, so that a bound written as pi or 2 pi is placed as well as 3.
             ApproachFrom? side = (bound.Evaled, otherBound.Evaled) switch
             {
@@ -381,6 +434,21 @@ namespace AngouriMath
                 (Number.Real at, Number.Real other) when at < other => ApproachFrom.Right,
                 _ => null
             };
+            if (!value.InnerSimplified.IsNaN)
+            {
+                // A logarithm of 0 is -oo whichever side its argument comes from, and the side is what a function of it
+                // can depend on: Ei(2 ln(-x)), in the antiderivative of li(-x), tends to i pi at 0 from the right, and
+                // taken at 0 it was Ei(-oo), which is 0. So the limit from inside the range, where it is decided.
+                // https://github.com/asc-community/AngouriMath/issues/2716
+                if (side is { } within && bound.Evaled is Number.Real { IsFinite: true }
+                    && antiderivative.Nodes.Any(node => node is Logf(_, var argument) && argument.ContainsNode(x)
+                        && argument.Substitute(x, bound).Evaled == Integer.Zero)
+                    && !HoldsAnIncompleteGammaFunction(antiderivative)
+                    && LimitAtTheBound(antiderivative, x, bound, within) is var fromInside
+                    && !fromInside.Nodes.Any(node => node is Limitf) && !fromInside.IsNaN)
+                    return fromInside;
+                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
+            }
             if (side is not { } inside)
                 return value;
             // An antiderivative in the incomplete gamma function undefined at a bound is left as written rather than
