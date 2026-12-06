@@ -286,7 +286,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             if (!discriminant.IsConstant)
                 return null;
-            var sign = discriminant.CoefficientOf(0).Sign;
+            var sign = discriminant.ConstantCoefficient.Sign;
             if (sign == 0)
                 return null;
             switch (degree)
