@@ -168,29 +168,39 @@ namespace AngouriMath.Core.Sets
                 B.Left.Evaled is not Real bLeft ||
                 B.Right.Evaled is not Real bRight)
                 return Rays(A, B) ?? Rays(B, A) ?? A.Intersect(B);
-            if (aLeft == bRight)
+            // The ends are ordered as numbers, and an end written two ways is one end: the decimals
+            // of two spellings can differ in the last digit, and [a; r] /\ [r'; b] was empty.
+            // https://github.com/asc-community/AngouriMath/issues/2732
+            if (Order(A.Left, aLeft, B.Right, bRight) is not { } aLeftToBRight
+                || Order(B.Left, bLeft, A.Right, aRight) is not { } bLeftToARight
+                || Order(A.Left, aLeft, A.Right, aRight) is not { } aWidth
+                || Order(B.Left, bLeft, B.Right, bRight) is not { } bWidth
+                || Order(A.Left, aLeft, B.Left, bLeft) is not { } lefts
+                || Order(A.Right, aRight, B.Right, bRight) is not { } rights)
+                return A.Intersect(B);
+            if (aLeftToBRight == 0)
                 return A.LeftClosed && B.RightClosed ? new FiniteSet(A.Left) : Empty;
-            if (bLeft == aRight)
+            if (bLeftToARight == 0)
                 return A.RightClosed && B.LeftClosed ? new FiniteSet(B.Left) : Empty;
             // An interval whose ends are reversed holds nothing, and one closed at a single
             // point holds that point, so that is what it meets the other in. Returning the other
             // interval is what the union does, and is right there: (3; 1) /\ [0; 5] was [0; 5].
-            if (aLeft >= aRight)
-                return aLeft == aRight && A.LeftClosed && A.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(A.Left), B) : Empty;
-            if (bLeft >= bRight)
-                return bLeft == bRight && B.LeftClosed && B.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(B.Left), A) : Empty;
-            if (aLeft > bRight)
+            if (aWidth >= 0)
+                return aWidth == 0 && A.LeftClosed && A.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(A.Left), B) : Empty;
+            if (bWidth >= 0)
+                return bWidth == 0 && B.LeftClosed && B.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(B.Left), A) : Empty;
+            if (aLeftToBRight > 0)
                 return Empty;
-            if (bLeft > aRight)
+            if (bLeftToARight > 0)
                 return Empty;
             var (left, leftClosed) =
-               aLeft == bLeft ?
+               lefts == 0 ?
                (A.Left, A.LeftClosed && B.LeftClosed) :
-               (bLeft < aLeft ? (A.Left, A.LeftClosed) : (B.Left, B.LeftClosed));
+               (lefts > 0 ? (A.Left, A.LeftClosed) : (B.Left, B.LeftClosed));
             var (right, rightClosed) =
-                aRight == bRight ?
+                rights == 0 ?
                 (A.Right, A.RightClosed && B.RightClosed) :
-                (bRight > aRight ? (A.Right, A.RightClosed) : (B.Right, B.RightClosed));
+                (rights < 0 ? (A.Right, A.RightClosed) : (B.Right, B.RightClosed));
             return new Interval(left, leftClosed, right, rightClosed);
         }
 

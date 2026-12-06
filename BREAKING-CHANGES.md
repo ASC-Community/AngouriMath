@@ -517,6 +517,30 @@ master (409d68805) and on this branch
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
 
+### A non-strict inequality keeps its irrational ends, and leaves out the equation's complex roots
+
+**Silent: lost endpoints come back and complex "solutions" go.** `f <= c` is solved as `f < c` together with the
+roots of `f = c`. A root and the interval's end were the same number written two ways, `(-1 - sqrt(5)) / 2` and
+`-1/2 + -1/2 * sqrt(5)`, whose decimals differ in the last digit, so the open interval was taken to hold the root and
+the end stayed open. Interval membership, union and intersection now compare ends by an enclosure of their
+difference, and as equal only where it simplifies to 0; a comparison neither decides leaves the set as written. The
+equation's roots were also kept when they were not real. Only real roots are kept now; a root whose realness is not
+decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2a7247653) and on this branch
+([#2732](https://github.com/asc-community/AngouriMath/issues/2732),
+[#2733](https://github.com/asc-community/AngouriMath/issues/2733)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `"(1 + sqrt(5)) / 2 in (0; 1/2 + sqrt(5) / 2)".EvalBoolean()` | `True` | `False` |
+| `"sqrt(2) - 10^(-120) in (0; sqrt(2))".EvalBoolean()` | `False` | `True` |
+| `"[0; (1 + sqrt(5)) / 2] /\ [1/2 + sqrt(5) / 2; 3]".Simplify()` | `{ }` | `{ (sqrt(5) + 1) / 2 }` |
+| `"x^2 + x <= 1".Solve("x")` | `{ (-1 + sqrt(5)) / 2 } \/ (-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2)` | `[-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2]` |
+| `"6*x^2 + 22*x - 9 >= 0".Solve("x")` | `(-oo; -5/6 * sqrt(7) - 11/6) \/ (5/6 * sqrt(7) - 11/6; +oo)` | `(-oo; -5/6 * sqrt(7) - 11/6] \/ [(-22 + 10 * sqrt(7)) / 12; +oo)` |
+| `"x^2 + 1 <= 0".Solve("x")` | `{ i, -i }` | `{ }` |
+| `"x^2 + 1 >= 0".Solve("x")` | `{ i, -i } \/ RR` | `RR` |
+| `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
+| `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
+
 ### An odd root of a negative number is real with downcasting off as well
 
 **Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
