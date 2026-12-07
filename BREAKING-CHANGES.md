@@ -869,6 +869,31 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### The rank of a symbolic matrix whose rows are dependent is not full
+
+**Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
+`ReducedRowEchelonForm` divides by its pivots as quotients in lowest terms, which carried the condition that the pivot
+is not 0: the factor `-2 b / b` was `-2 provided not b = 0`. An entry made from such a factor was read as 0 by nothing,
+was taken for a pivot, and the rank came out full. The elimination is over the rational functions in the symbols, where
+a pivot is not 0, and the condition is dropped from the entries it makes; an entry that is a canonical `0 provided` its
+denominator is not 0, like `b / a - b / a`, is 0. An entry past the canonical quotient's bound on size, which a 4x4
+reaches, or one that is not a rational function, is decided by its values at three sets of values for the symbols
+where rigorous enclosures settle it, and simplified only where they do not. Measured on 2.10.0 and on this branch,
+against sympy's `Matrix.rank(simplify=True)` and `Matrix.rref`
+([#2757](https://github.com/asc-community/AngouriMath/issues/2757)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `Rank` of `[[b, d - 1], [-2 b, -2 d + 2]]` | 2 | 1 |
+| `Rank` of `[[1, 0, 1], [1, b, d], [-3, -2 b, -2 d - 1]]` | 3 | 2 |
+| `Rank` of `[[x, c, x], [x, b, d], [-3 x, -c - 2 b, -2 d - x]]` | 3 | 2 |
+| `ReducedRowEchelonForm` of the same | the identity | `[[1, 0, (b * x - c * d) / (b * x - c * x)], [0, 1, (d - x) / (b - c)], [0, 0, 0]]` |
+| `Rank` of `[[a + 1, a b, a + 1], [a + 1, b, a b], [-3 a - 3, -a b - 2 b, -2 a b - a - 1]]` | 3 | 2 |
+| `Rank` of `[[b / a - b / a, 1], [0, 1]]` | 2 | 1 |
+| `Rank` of `[[sqrt(b), sqrt(a) + 1, 3 a], [3 sqrt(a) + 3, 3 a sin(x), -3 (-a b + t^2)], [sqrt(a) + 1, a sin(x), a b - t^2]]` | 3 | 2 |
+| `Rank` of the 4x4 in `APivotsConditionDoesNotHideAZeroRowTest`, whose rows are dependent | 4 | 3 |
+| `Rank` of `[[a, b], [c, d]]` | 2 | unchanged |
+
 ### A derivative through an argument that is constant by its spelling is not NaN
 
 **Silent: a NaN derivative now has its value.** The chain rule writes `f'(u) u'`. Where `u` is constant but
