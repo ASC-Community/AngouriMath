@@ -88,9 +88,6 @@ namespace AngouriMath
                         EDecimal.Max(left.RealPart.EDecimal.Abs(), left.ImaginaryPart.EDecimal.Abs()),
                         EDecimal.Max(right.RealPart.EDecimal.Abs(), right.ImaginaryPart.EDecimal.Abs())));
 
-                private static bool Apart(PreciseInterval left, PreciseInterval right)
-                    => left.High.CompareTo(right.Low) < 0 || right.High.CompareTo(left.Low) < 0;
-
                 // Twice the working digits: two numbers the evaluations put within their last digit
                 // of each other, as pi and pi + 10^(-100) are, are told apart where they differ.
                 private static int EnclosureDigits
@@ -226,7 +223,7 @@ namespace AngouriMath
                     var merged = new Dictionary<Entity, Entity>(members.Count);
                     for (var k = 0; k < entries.Length; k++)
                         if (mergedInto[k] == k)
-                            merged[entries[k].Value.Evaled] = entries[k].Value;
+                            merged[KeyOf(entries[k].Value)] = entries[k].Value;
                     return merged;
                 }
 

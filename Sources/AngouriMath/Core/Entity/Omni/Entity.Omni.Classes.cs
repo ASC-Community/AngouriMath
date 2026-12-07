@@ -68,6 +68,16 @@ namespace AngouriMath
                 /// <inheritdoc/>
                 protected override Entity[] InitDirectChildren() => Elements.ToArray();
 
+                /// <summary>
+                /// What a member is keyed by: its evaluation, or the member itself where that evaluation is a rational
+                /// only rounding made. <c>sqrt(1 + 10^-60)</c> and <c>sqrt(1 - 10^-60)</c> both evaluate to 1, and as two
+                /// keys of 1 the roots of <c>(x^2 - 1)^2 = 10^-120</c> were two members where they are four, and 1 was a
+                /// member of the set. https://github.com/asc-community/AngouriMath/issues/2775
+                /// </summary>
+                private static Entity KeyOf(Entity element)
+                    => element is not Number && element.Evaled is Complex { RealPart: Rational, ImaginaryPart: Rational } value
+                       && IsARationalOnlyRoundingMade(element, value) ? element : element.Evaled;
+
                 private static Dictionary<Entity, Entity> BuildDictionaryFromElements(IEnumerable<Entity> elements, bool noCheck)
                 {
                     var enumerable = elements as Entity[] ?? elements.ToArray();
@@ -76,10 +86,11 @@ namespace AngouriMath
                     {
                         if (elem == MathS.NaN)
                             continue;
+                        var key = KeyOf(elem);
                         if (noCheck)
-                            dict[elem.Evaled] = elem;
+                            dict[key] = elem;
                         else
-                            dict[elem.Evaled] = dict.TryGetValue(elem.Evaled, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
+                            dict[key] = dict.TryGetValue(key, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
                     }
                     return noCheck ? dict : WithRespelledSetsMerged(WithRespelledMembersMerged(dict));
                 }
@@ -218,7 +229,7 @@ namespace AngouriMath
                     var result = new Dictionary<Entity, Entity>(members.Count);
                     for (var k = 0; k < entries.Length; k++)
                         if (!merged[k])
-                            result[entries[k].Value.Evaled] = entries[k].Value;
+                            result[KeyOf(entries[k].Value)] = entries[k].Value;
                     return result;
                 }
 
@@ -226,7 +237,7 @@ namespace AngouriMath
                 public override bool TryContains(Entity entity, out bool contains)
                 {
                     if (IsSetEmpty) { contains = false; return true; } // a in {} is unambiguously false
-                    contains = elements.ContainsKey(entity.Evaled);
+                    contains = elements.ContainsKey(KeyOf(entity));
                     // x in { x, 2 } and 2 in { x, 2 } are both unambiguously true
                     if (contains) return true;
                     // The keys are evaluations rounded to the working digits, and sqrt(8) in

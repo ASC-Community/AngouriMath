@@ -452,7 +452,9 @@ namespace AngouriMath
             {
                 if (predicate.Evaled == Boolean.True)
                     return expr;
-                if (predicate.Evaled == Boolean.False || predicate.Evaled.IsNaN)
+                // A NaN only the working digits made is no answer: not sin(e^1000) = 0 evaluates to NaN, as sin(e^1000)
+                // does, and holds. https://github.com/asc-community/AngouriMath/issues/2775
+                if (predicate.Evaled == Boolean.False || predicate.Evaled.IsNaN && !IsANaNOnlyLostDigitsMade(predicate, predicate.Evaled))
                     return MathS.NaN;
                 return New(expr, predicate);
             }
