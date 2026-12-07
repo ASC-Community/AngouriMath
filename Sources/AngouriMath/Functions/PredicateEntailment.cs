@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -225,7 +225,7 @@ namespace AngouriMath.Functions
         /// (<see cref="Entity.DomainConditionIn"/>): the condition excludes the zeros of
         /// <paramref name="e"/> where a conjunct <c>not d = 0</c> or <c>d &gt; 0</c> has <c>d</c>
         /// vanishing with <c>e</c>, or a disjunction has every side excluding them --
-        /// <c>x^x</c>'s <c>not x = 0 or x &gt; 0</c>.
+        /// <c>x^x</c>'s <c>not x = 0 or Re(x) &gt; 0</c>.
         /// </summary>
         private static bool IsUndefinedAtTheZerosOf(Entity expression, Entity e)
             => ExcludesTheZerosOf(expression.DomainConditionIn(MathS.Settings.Codomain), e);
@@ -244,7 +244,7 @@ namespace AngouriMath.Functions
         /// <summary>
         /// Whether <paramref name="d"/> is zero wherever <paramref name="e"/> is: <c>d</c> is
         /// <c>e</c>, a positive power of it, a product with such a factor, a sine, tangent,
-        /// arcsine or arctangent of such a thing, or -- for a variable <c>e</c> -- a polynomial
+        /// arcsine, arctangent or real part of such a thing, or -- for a variable <c>e</c> -- a polynomial
         /// in it without a constant term.
         /// </summary>
         private static bool VanishesWith(Entity d, Entity e)
@@ -255,6 +255,10 @@ namespace AngouriMath.Functions
             // at zero.
             if (d is Sinf or Tanf or Arcsinf or Arctanf)
                 return VanishesWith(d.DirectChildren[0], e);
+            // And a real part, which a power's condition reads off the real line: `x^x`'s is
+            // `not x = 0 or Re(x) > 0`. https://github.com/asc-community/AngouriMath/issues/2740
+            if (d is Ref(var argument))
+                return VanishesWith(argument, e);
             if (d is Powf(var @base, var power) && power.Evaled is Real { IsPositive: true })
                 return VanishesWith(@base, e);
             if (d is Mulf)

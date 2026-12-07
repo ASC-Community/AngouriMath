@@ -715,31 +715,127 @@ namespace AngouriMath
             /// <summary>
             /// An entry the elimination made, normalised: a number as it is, a rational function over the rationals as
             /// its canonical quotient, which keeps the entries from growing with each row operation, and anything else
-            /// as its inner simplification.
+            /// as its inner simplification; in each case without a condition on where it has a value.
             /// </summary>
+            /// <remarks>
+            /// The elimination is over the field of rational functions in the symbols, where a pivot is not 0 and
+            /// dividing by it is exact. The canonical quotient keeps the points where an expression has no value, so
+            /// the factor <c>-2 b / b</c> is <c>-2 provided not b = 0</c>, and the row operation made from it was an
+            /// entry no step could read: neither the canonical quotient, which takes no condition, nor
+            /// <c>Simplify</c>, which left <c>-2 d + 2 - (-2) (d - 1) provided not b = 0</c> as it was. It was taken
+            /// for a pivot, the rank of <c>[[b, d - 1], [-2 b, -2 d + 2]]</c> was 2, and the reduced form of
+            /// <c>[[x, c, x], [x, b, d], [-3 x, -c - 2 b, -2 d - x]]</c> was the identity. The condition is that a
+            /// pivot is not 0, which is what the forms and the rank already say they assume.
+            /// https://github.com/asc-community/AngouriMath/issues/2757
+            /// </remarks>
             private static Entity Normalised(Entity entry)
             {
-                var inner = entry.InnerSimplified;
+                var inner = Unconditioned(entry.InnerSimplified);
                 if (inner is Number)
                     return inner;
-                return Functions.RationalFunction.TryCanonicalize(inner, out var canonical, wholeCoefficients: true) ? canonical : inner;
+                return Functions.RationalFunction.TryCanonicalize(inner, out var canonical, wholeCoefficients: true)
+                    ? Unconditioned(canonical)
+                    : inner;
+            }
+
+            /// <summary><paramref name="entry"/> without the conditions on where it has a value.</summary>
+            private static Entity Unconditioned(Entity entry)
+            {
+                while (entry is Providedf(var expression, _))
+                    entry = expression;
+                return entry;
             }
 
             /// <summary>
             /// Whether an entry is 0: a number exactly, a rational function over the rationals by its canonical quotient,
-            /// and anything else once simplified, a condition on the zero set aside, since an entry that is 0 wherever
-            /// it has a value is no pivot to divide by.
+            /// anything else by its values at sampled points where they decide it, and otherwise once simplified, a
+            /// condition on the zero set aside, since an entry that is 0 wherever it has a value is no pivot to divide by.
             /// </summary>
+            /// <remarks>
+            /// The canonical quotient declines past its bound on size, and the entries of a 4x4 elimination pass it:
+            /// <c>Simplify</c> did not find the 0 in a quotient of a thousand nodes, and the rank of a singular 4x4 of
+            /// polynomials was 4. https://github.com/asc-community/AngouriMath/issues/2757
+            /// </remarks>
             private static bool IsZeroEntry(Entity entry)
             {
+                entry = Unconditioned(entry);
                 if (entry is Number.Complex number)
                     return number.IsZero;
+                // The canonical 0 of a quotient is 0 provided its denominator is not: b / a - b / a.
                 if (Functions.RationalFunction.TryCanonicalize(entry, out var canonical))
-                    return canonical is Number.Complex { IsZero: true };
-                var simplified = entry.Simplify();
-                while (simplified is Providedf(var expression, _))
-                    simplified = expression;
-                return simplified is Number.Complex { IsZero: true };
+                    return Unconditioned(canonical) is Number.Complex { IsZero: true };
+                if (IsZeroAtSampledPoints(entry) is { } byValue)
+                    return byValue;
+                return Unconditioned(entry.Simplify()) is Number.Complex { IsZero: true };
+            }
+
+            /// <summary>
+            /// Whether <paramref name="entry"/> is 0 at three sets of values for its symbols, distinct, off any short
+            /// decimal, and one of them with negative values: <see langword="false"/> where an enclosure of its value
+            /// at one of them excludes 0, <see langword="true"/> where at two or more it is within <c>1e-30</c> of 0
+            /// and at none away from it, and <see langword="null"/> where the evaluation cannot place it.
+            /// </summary>
+            /// <remarks>
+            /// The enclosures are rigorous, so a value away from 0 is a nonzero entry. A rational function that is not
+            /// 0 vanishes on a set of measure zero, and three points like these landing on it to thirty digits is not
+            /// a thing that happens by accident; for the elimination's purposes, which is the rank for general values
+            /// of the symbols, an entry 0 at all of them is 0.
+            /// </remarks>
+            private static bool? IsZeroAtSampledPoints(Entity entry)
+            {
+                var symbols = entry.Vars.Distinct().ToList();
+                var zeros = 0;
+                for (var set = 0; set < SampledValues.Length; set++)
+                {
+                    var pinned = entry;
+                    for (var i = 0; i < symbols.Count; i++)
+                    {
+                        var value = PeterO.Numbers.EDecimal.FromString(SampledValues[set][i % SampledValues[set].Length])
+                            .Add(PeterO.Numbers.EDecimal.FromInt32(i / SampledValues[set].Length));
+                        pinned = pinned.Substitute(symbols[i], Number.Real.Create(set == 2 && i % 2 == 1 ? value.Negate() : value));
+                    }
+                    switch (IsZeroAtAPoint(pinned))
+                    {
+                        case false:
+                            return false;
+                        case true:
+                            zeros++;
+                            break;
+                    }
+                    if (symbols.Count == 0)
+                        return zeros > 0 ? true : null;
+                }
+                return zeros >= 2 ? true : null;
+            }
+
+            [Core.ConstantField]
+            private static readonly string[][] SampledValues =
+            {
+                new[] { "1.3719264803", "0.6182947351", "2.2360917423", "1.9137402968", "0.8329471056", "1.1307846219" },
+                new[] { "0.7243918605", "1.5821036479", "1.0476293158", "2.6913584027", "1.2650719384", "0.9384152706" },
+                new[] { "1.8462075193", "0.5397162804", "1.6928403517", "0.9215847360", "2.1473960582", "1.4087625391" },
+            };
+
+            /// <summary>
+            /// Whether a number with no symbols is 0: <see langword="false"/> where an enclosure of it excludes 0,
+            /// <see langword="true"/> where one at forty or eighty digits is within <c>1e-30</c> of it, otherwise
+            /// <see langword="null"/>.
+            /// </summary>
+            private static bool? IsZeroAtAPoint(Entity value)
+            {
+                if (Numerics.IntervalEvaluation.Of(value) is { IsFinite: true } inDoubles
+                    && (!inDoubles.Re.ContainsZero || !inDoubles.Im.ContainsZero))
+                    return false;
+                foreach (var digits in new[] { 40, 80 })
+                    if (Numerics.PreciseEvaluation.Of(value, digits) is { IsFinite: true } inDecimals)
+                    {
+                        if (!inDecimals.Re.ContainsZero || !inDecimals.Im.ContainsZero)
+                            return false;
+                        if (PeterO.Numbers.EDecimal.Max(inDecimals.Re.Magnitude, inDecimals.Im.Magnitude)
+                                .CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) <= 0)
+                            return true;
+                    }
+                return null;
             }
 
             /// <summary>
