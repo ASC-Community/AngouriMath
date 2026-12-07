@@ -110,6 +110,31 @@ namespace AngouriMath.Tests.Convenience
             => Assert.Equal(expected.ToEntity().Evaled,
                 input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
 
+        /// <summary>
+        /// A part constant on an interval crosses no jump there, even where it sits on one:
+        /// arccos(x) is real on (-1, 1), x^x on x &gt; 0, and sqrt(x) + 1 is 1 plus an
+        /// imaginary number where x &lt; 0, so each part that moves is the only one asked.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(arccos(x) + 2 * e)", "2/5", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-7/10", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "1", "NaN")]
+        [InlineData("floor(x * arccos(x))", "2", "0")]
+        [InlineData("floor(x ^ x)", "2/5", "0")]
+        [InlineData("floor(x ^ x)", "13/10", "0")]
+        [InlineData("floor(x ^ x)", "2", "NaN")]
+        [InlineData("floor(sqrt(x) + 1)", "-2", "0")]
+        [InlineData("floor(sqrt(x) + 1)", "-4", "NaN")]
+        [InlineData("floor(cos(3/2) * sqrt(x))", "-3", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2/5", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2", "NaN")]
+        [InlineData("arcsin(floor(ln(x)))", "2/5", "0")]
+        [InlineData("arcsin(floor(ln(x)))", "-1", "NaN")]
+        public void APartConstantOnAnIntervalDoesNotJumpThere(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]

@@ -919,10 +919,8 @@ namespace AngouriMath
             // the three on each part of a complex number -- floor(0.99 + i) is i and floor(1 + i)
             // is 1 + i -- so they jump where either part crosses a jump, and asking whether the
             // whole argument is an integer excluded nothing off the real line: the derivative of
-            // floor(x + i) was 0 at every real x. A part constant in the variable never crosses
-            // one; where the parts are not read, re and im are asked, which is right everywhere
-            // and only declines more where a constant part sits on a jump. An argument real where
-            // the bases of its roots are positive keeps the real test there, as the sign's does.
+            // floor(x + i) was 0 at every real x. A part constant near the point never crosses
+            // one there, even where it sits on one, and is not asked.
             // https://github.com/asc-community/AngouriMath/issues/2785
             internal static Entity ZeroOffTheJumps(Entity argument, Variable variable, System.Func<Entity, Entity> onAJump)
             {
@@ -933,10 +931,36 @@ namespace AngouriMath
                     var jumps = new[] { real, imaginary }.Where(part => part.ContainsNode(variable)).Select(onAJump).ToList();
                     return jumps.Count is 0 ? Integer.Zero : Integer.Zero.Provided(!jumps.Aggregate((a, b) => a | b));
                 }
-                var byParts = Integer.Zero.Provided(!(onAJump(new Ref(argument)) | onAJump(new Imf(argument))));
-                return TreeAnalyzer.WhereRealValued(argument, variable) is { } whereReal
-                    ? MathS.Piecewise((Integer.Zero.Provided(!onAJump(argument)), whereReal), (byParts, Boolean.True))
-                    : byParts;
+                // Where the parts are not read, re and im are asked, except where a part is
+                // constant: arccos(x) is real where x^2 < 1, and its imaginary part 0 is on a jump
+                // there without crossing one. Which parts are constant is read off the argument and
+                // off its simplified form, which reads sqrt(x + i)^2 as x + i, without the condition
+                // it is provided on; the condition is written on the argument, so it has no value
+                // where the argument has none.
+                var simplified = argument.Simplify();
+                if (simplified is Providedf { Expression: var definedPart })
+                    simplified = definedPart;
+                if (simplified.ContainsNode(variable) && TreeAnalyzer.IsRealValued(simplified, variable))
+                    return Integer.Zero.Provided(!onAJump(argument));
+                var (realConstant, imaginaryConstant) = TreeAnalyzer.WherePartsAreConstant(argument, variable);
+                if (simplified != argument && simplified.ContainsNode(variable))
+                {
+                    var (r, i) = TreeAnalyzer.WherePartsAreConstant(simplified, variable);
+                    (realConstant, imaginaryConstant) = (Or(realConstant, r), Or(imaginaryConstant, i));
+                }
+                var crossings = new[] { Crossing(new Ref(argument), realConstant), Crossing(new Imf(argument), imaginaryConstant) }
+                    .Where(crossing => crossing != Boolean.False).ToList();
+                return crossings.Count is 0 ? Integer.Zero : Integer.Zero.Provided(!crossings.Aggregate((a, b) => a | b));
+
+                // The part on a jump, asked first so that the bound is not read off the line.
+                Entity Crossing(Entity part, Entity constant)
+                    => constant == Boolean.True ? Boolean.False
+                    : constant == Boolean.False ? onAJump(part)
+                    : onAJump(part) & !constant;
+
+                static Entity Or(Entity a, Entity b)
+                    => a == Boolean.True || b == Boolean.True ? Boolean.True
+                    : a == Boolean.False ? b : b == Boolean.False || a == b ? a : a | b;
             }
         }
 

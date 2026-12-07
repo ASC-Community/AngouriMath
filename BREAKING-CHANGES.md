@@ -1001,9 +1001,12 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 **Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes
 `floor`, `ceil` and `round` of a complex number on each part, so `floor(x + i)` is `floor(x) + i` and jumps at every
 integer `x`. The derivative's condition asked whether the whole argument is an integer, which for a real `x` never
-holds off the real line, so the derivative was claimed as 0 at the jumps. It now excludes where a part that moves
-with the variable reaches a jump; a part that does not move is not asked, and where the parts are not read, `re` and
-`im` are. A real argument prints as before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
+holds off the real line, so the derivative was claimed as 0 at the jumps. It now excludes where a part of the
+argument is on a jump, except where that part is constant near the point: a part that does not move with the
+variable is not asked, nor is the imaginary part where the argument is real (`arccos(x)` where `x^2 < 1`, `x^x`
+where `x > 0`), nor the real part where it is imaginary (`sqrt(x)` where `x < 0`). Which parts are constant is read
+off the argument and off its simplified form, which reads `sqrt(x + i)^2` as `x + i`. A real argument prints as
+before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
 derivative carried no condition at all. Measured on master 850b76d86 (these derivatives are unchanged since 2.10.0)
 and on this branch; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
 difference quotients, had 659 wrong answers and has none
@@ -1017,12 +1020,18 @@ difference quotients, had 659 wrong answers and has none
 | `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
 | `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
 | `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
+| `floor(arccos(x))` | `0 provided not arccos(x) in ZZ` | `0 provided (Im(arccos(x)) in ZZ implies x ^ 2 < 1) and (Re(arccos(x)) in ZZ implies x > 1)` |
+| `floor(sqrt(x) + 1)` | `0 provided not 1 + sqrt(x) in ZZ` | `0 provided (Im(sqrt(x)) in ZZ implies x > 0) and (1 + Re(sqrt(x)) in ZZ implies x < 0)` |
+| `floor(sqrt(x + i)^2)` | `0 provided not i + x in ZZ` | `0 provided not Re(x) in ZZ` |
 | `x mod 1` | `1` | `1 provided not x in ZZ` |
 | `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
 
-One kind of point is declined that was answered: where a moving part touches a jump without crossing it, as `x^2`
-does 0 at `x = 0`. The derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as the
-derivative of `floor(x^2)` already was.
+Two kinds of point are declined that were answered, isolated points in each case, as the real argument's
+derivative already declines them. Where a moving part touches a jump without crossing it, as `x^2` does 0 at
+`x = 0`: the derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as that of
+`floor(x^2)` already was. And where two floors jump together and the jumps cancel: `floor(x + i + 1) - floor(x + i)`
+is 1 everywhere, and its derivative, `0 provided not (1 + i + x in ZZ or i + x in ZZ)`, is now
+`0 provided not (1 + x in ZZ or x in ZZ)`, `NaN` at every integer, as that of `floor(x + 1) - floor(x)` already was.
 
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
