@@ -14,8 +14,16 @@ namespace AngouriMath.Core.Sets
     {
         internal static Set SetSubtractSetAndFiniteSet(Set set, FiniteSet finite)
         {
-            if (set is FiniteSet another && FiniteSet.TryFullSubtract(another, finite, out var result))
-                return result;
+            // The members shown to be in the subtrahend go, and the difference stays written for
+            // the rest that might be: { a, 1 } \ { 1 } is { a } \ { 1 }.
+            // https://github.com/asc-community/AngouriMath/issues/2770
+            if (set is FiniteSet another)
+            {
+                var left = FiniteSet.WithoutMembersOf(another, finite, out var decided);
+                if (decided)
+                    return left;
+                set = left;
+            }
             var fsb = new FiniteSetBuilder(finite);
             foreach (var el in finite)
                 if (set.TryContains(el, out var contains) && !contains)

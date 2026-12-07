@@ -628,6 +628,32 @@ function could give different trees.
 | `(1 / x + 1) ^ 40` | `…: no answer for …` | `…: a quotient to the power 40, above the bound of 32` |
 | 17 variables | `…: no answer for …` | `…: 17 variables, above the bound of 16` |
 
+### A finite set holds a member written another way
+
+**Silent: wrong answers become right ones.** A finite set looked its members up by their hundred-digit evaluations,
+and one number written two ways can evaluate to decimals that differ in the last digit: `sqrt(8)` ends `...283145` and
+`2 sqrt(2)` ends `...283146`. A miss on the decimal was taken for "not a member", so a set rejected its own element,
+kept it twice, and did not take it out. Members whose evaluations agree that far are now compared as numbers: the same
+where their difference simplifies to 0, different where enclosures in twice the working digits are apart, and otherwise
+undecided. An evaluated set has only the decimals, which decide nothing at that distance, so an operation on two such
+sets stays written where it gave a wrong set. Measured on master `578680eed` and on this branch
+([#2755](https://github.com/asc-community/AngouriMath/issues/2755)).
+
+| | Was (`578680eed`) | Now |
+|---|---|---|
+| `TryContains`: `sqrt(8)` in `{ 2 sqrt(2) }` | decided, not a member | decided, a member |
+| `TryContains`: `sqrt(8)` in `{ x, 2 sqrt(2) }` | undecided | decided, a member |
+| `(sqrt(8) in { -2 sqrt(2), 2 sqrt(2) }).Simplify()` | `False` | `True` |
+| `(cos(pi/5) in { (1 + sqrt(5))/4 }).Evaled` | `False` | `True` |
+| `{ (1 + sqrt(2))^2, 3 + 2 sqrt(2) }.Simplify()` | `{ (1 + sqrt(2)) ^ 2, 3 + 2 * sqrt(2) }` | `{ 3 + 2 * sqrt(2) }` |
+| `({ (1 + sqrt(2))^2 } \ { 3 + 2 sqrt(2) }).Simplify()` | `{ (1 + sqrt(2)) ^ 2 }` | `{ }` |
+| `({ (1 + sqrt(2))^2 } /\ { 3 + 2 sqrt(2) }).Simplify()` | `{ }` | `{ (1 + sqrt(2)) ^ 2 }` |
+| `({ sin(pi/3) } = { sqrt(3)/2 }).Simplify()` | `False` | `True` |
+| `({ sqrt(8) } \ { 2 sqrt(2) }).Evaled` | `{ 2.8284...283145 }` | the difference of the two evaluated sets, unevaluated |
+
+Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
+`True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
@@ -644,6 +670,31 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `e^x * e^y - 4`, `x - y` | `null` | `[[ln(2) + 2 * pi * i * n_1, …], [ln(-2) + 2 * pi * i * n_1, …]]` |
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
+
+### A listed set less a listed set keeps a member that may equal one taken out
+
+**Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
+side by its key, and kept every other member of the left as though it differed from all of them. A member with a
+variable can equal a member taken out: `{ a, 1 } \ { 1 }` was `{ a }`, which holds `1` at `a = 1`. A member of the left
+is now taken out where it is shown to be a member of the right, kept where it is shown not to be one, and kept under
+the difference where that is not decided, with only the members of the right it may equal. A member set written
+another way is the same member, in a difference and when the set is built. Measured on master `8b4f507c1`, and for
+the member sets on [#2755](https://github.com/asc-community/AngouriMath/issues/2755)'s branch `76a2f4a3c`, against
+this branch ([#2770](https://github.com/asc-community/AngouriMath/issues/2770),
+[#2773](https://github.com/asc-community/AngouriMath/issues/2773)).
+
+| | Was | Now |
+|---|---|---|
+| `({ a, 1 } \ { 1 }).Simplify()` | `{ a }` | `{ a } \ { 1 }` |
+| `({ a, -1 } \ { a }).Simplify()` | `{ -1 }` | `{ -1 } \ { a }` |
+| `({ 22/7, b, 2 } \ { 2 }).Simplify()` | `{ 22/7, b }` | `{ 22/7, b } \ { 2 }` |
+| `({ a, b } \ { a }).Simplify()` | `{ b }` | `{ b } \ { a }` |
+| `({ a, 1 } \ { 1, 2 }).Simplify()` | `{ a, 1 } \ { 1, 2 }` | `{ a } \ { 1, 2 }` |
+| `({ 1, 2, 3 } \ { 2, a }).Simplify()` | `{ 1, 2, 3 } \ { 2, a }` | `{ 1, 3 } \ { a }` |
+| `(x \/ { 1 } = { y, 1 }).Solve("x")` | `{ { y }, { y, 1 } }`, without `{ }` at `y = 1` | `{ x : x \/ { 1 } = { y, 1 } }` |
+| `({ { (1 + sqrt(2))^2 }, 1 } \ { { 3 + 2 sqrt(2) } }).InnerSimplified` | `{ { (1 + sqrt(2)) ^ 2 }, 1 }` | `{ 1 }` |
+| `({ { sqrt(8) }, 1 } \ { { 2 sqrt(2) } }).Evaled` | `{ { 2.8284...283145 }, 1 }` | the difference of the two evaluated sets, unevaluated |
+| `{ { sqrt(8) }, { 2 * sqrt(2) } }`, parsed | two members | `{ { sqrt(8) } }` |
 
 ### Powers are combined only where both sides read the base alike
 
