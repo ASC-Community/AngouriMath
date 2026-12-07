@@ -48,8 +48,14 @@ namespace AngouriMath.Tests.Core.Sets
         [InlineData("(2; 5)", "2", false)]
         [InlineData("[2; 5)", "2", true)]
         [InlineData("[2; a)", "a", false)]
-        [InlineData("[2; a]", "a", true)]
-        [InlineData("[b; a)", "b", true)]
+        // An end is in a closed interval only where the interval is not empty: a in [2; a] holds
+        // for a >= 2 alone, and b in [b; a) for b < a, so neither is decided.
+        // https://github.com/asc-community/AngouriMath/issues/2756
+        [InlineData("[2; a]", "a", false, false)]
+        [InlineData("[b; a)", "b", false, false)]
+        [InlineData("[a; +oo)", "a", true)]
+        [InlineData("[2; a]", "3", false, false)]
+        [InlineData("[2; a]", "1", false)]
         [InlineData("(b; a)", "b", false)]
         [InlineData("(b; a)", "x", false, false)]
         [InlineData("({1,2}; {3,4})", "x", false, false)]

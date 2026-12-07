@@ -61,27 +61,30 @@ namespace AngouriMath.Core.Sets
                 return Empty;
             if (A.Left == B.Left && A.Right == B.Right && A.LeftClosed.Implies(B.LeftClosed) && A.RightClosed.Implies(B.RightClosed))
                 return Empty;
-            if (A.Left.Evaled is not Real { IsNaN: false } aLeft ||
-                A.Right.Evaled is not Real { IsNaN: false } aRight ||
-                B.Left.Evaled is not Real { IsNaN: false } bLeft ||
-                B.Right.Evaled is not Real { IsNaN: false } bRight)
-                return A.SetSubtract(B);
-            if (aLeft > aRight || aLeft == aRight && !(A.LeftClosed && A.RightClosed))
+            if (IsEmpty(A))
                 return Empty;
-            if (bLeft > bRight || bLeft == bRight && !(B.LeftClosed && B.RightClosed))
+            if (IsEmpty(B))
                 return A;
+            // Every pair of the four ends ordered, which each part below is read by.
+            if (Order(A.Left, A.Right) is null ||
+                Order(B.Left, B.Right) is null ||
+                Order(A.Left, B.Left) is null ||
+                Order(A.Right, B.Right) is null ||
+                Order(A.Right, B.Left) is not { } aBeforeB ||
+                Order(A.Left, B.Right) is not { } aAfterB)
+                return A.SetSubtract(B);
             // Below B: from A's left end to whichever comes first, A's right end or B's left end.
-            var (belowEnd, belowEndValue, belowEndClosed) =
-                aRight < bLeft ? (A.Right, aRight, A.RightClosed) :
-                bLeft < aRight ? (B.Left, bLeft, !B.LeftClosed) :
-                (A.Right, aRight, A.RightClosed && !B.LeftClosed);
+            var (belowEnd, belowEndClosed) =
+                aBeforeB < 0 ? (A.Right, A.RightClosed) :
+                aBeforeB > 0 ? (B.Left, !B.LeftClosed) :
+                (A.Right, A.RightClosed && !B.LeftClosed);
             // Above B: from whichever comes last, A's left end or B's right end, to A's right end.
-            var (aboveStart, aboveStartValue, aboveStartClosed) =
-                aLeft > bRight ? (A.Left, aLeft, A.LeftClosed) :
-                bRight > aLeft ? (B.Right, bRight, !B.RightClosed) :
-                (A.Left, aLeft, A.LeftClosed && !B.RightClosed);
-            var below = Part(A.Left, aLeft, A.LeftClosed, belowEnd, belowEndValue, belowEndClosed);
-            var above = Part(aboveStart, aboveStartValue, aboveStartClosed, A.Right, aRight, A.RightClosed);
+            var (aboveStart, aboveStartClosed) =
+                aAfterB > 0 ? (A.Left, A.LeftClosed) :
+                aAfterB < 0 ? (B.Right, !B.RightClosed) :
+                (A.Left, A.LeftClosed && !B.RightClosed);
+            var below = Part(A.Left, A.LeftClosed, belowEnd, belowEndClosed);
+            var above = Part(aboveStart, aboveStartClosed, A.Right, A.RightClosed);
             return (below, above) switch
             {
                 (null, null) => Empty,
@@ -91,9 +94,11 @@ namespace AngouriMath.Core.Sets
                 ({ } low, { } high) => low.Unite(high),
             };
 
-            static Set? Part(Entity left, Real leftValue, bool leftClosed, Entity right, Real rightValue, bool rightClosed)
-                => leftValue < rightValue ? new Interval(left, leftClosed, right, rightClosed)
-                 : leftValue == rightValue && leftClosed && rightClosed ? new FiniteSet(left)
+            // A part's ends are ends of A and B, whose order is known; null where the part is empty.
+            static Set? Part(Entity left, bool leftClosed, Entity right, bool rightClosed)
+                => Order(left, right) is not { } order ? throw new System.InvalidOperationException("The ends of a part are ordered above")
+                 : order < 0 ? new Interval(left, leftClosed, right, rightClosed)
+                 : order == 0 && leftClosed && rightClosed ? new FiniteSet(left)
                  : null;
         }
 
