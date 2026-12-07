@@ -973,6 +973,30 @@ Measured on master `2ddbc2e4d` and on this branch.
 | `artanh(x)` over `[1, 2]` | unevaluated | `0.9547712524 + 1.5707963268i` |
 | `1/x` over `[-2, -1]` | `-ln(2)` | unchanged |
 
+An improper integral that diverges off the real line is the infinity in the direction its value takes, whichever way
+the bounds go, and `NaN` where that direction depends on how they go. At an infinite bound the antiderivative's terms
+were each taken to their own infinity and added one part at a time, so an `x^2` term beside an `i x^3` one gave
+`-oo + +ooi`, the direction `3 pi / 4`, where the value heads along `+i`. Such a bound is now taken as a limit. And the
+two ends, or the two sides of a break, are limits taken independently, so infinities in two directions there have no
+sum: `sqrt(x)` over `[-R1, R2]` is `2/3 (R2^(3/2) + i R1^(3/2))`, which heads anywhere between `1` and `i`. A finite
+part beside an infinity does not change its direction. Measured on master `4c56132c7` and on this branch, with the
+directions checked against mpmath over `[-R, a R]` for several `a`.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`4c56132c7`) | Now |
+|---|---|---|
+| `x^2 artanh(x + 1)` over `(-oo, +oo)` | did not return in 20 s | `+ooi` |
+| `x^2 artanh(x + 1)` over `(-oo, -3]` | `-oo` | `3/2 + +ooi + -9/2 ln(-1/3)`, along `+i` |
+| `artanh(x + 1)` over `[0, +oo)` | `+oo` | `+ooi - ln(2)`, along `+i` |
+| `x + i x^2` over `(-oo, +oo)` | `NaN` | `+ooi` |
+| `x + i x^2` over `[0, +oo)` | `+oo + +ooi` | `+ooi` |
+| `i x^2 - x` over `[0, +oo)` | `-oo + +ooi` | `+ooi` |
+| `x^2 + i x` over `(-oo, +oo)` | `NaN` | `+oo` |
+| `x + i` over `[0, +oo)` | `+oo + +ooi` | `+oo` |
+| `1/x + i` over `[1, +oo)` | `+oo + +ooi` | `+ooi` |
+| `sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `x^2 sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `(1 + i) x` over `[0, +oo)` | `+oo + +ooi` | unchanged |
+
 ### An exponential of the variable beside powers of two linears is not taken out as a constant
 
 **Silent: wrong antiderivatives and definite integrals are left unevaluated.** The rule for a negative whole power of a
