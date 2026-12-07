@@ -3281,6 +3281,19 @@ namespace AngouriMath.Core.Transformations.Matching
                 // product and the logarithm that go.
                 growth: RewriteRuleGrowth.Expands),
 
+            // The same three, with the logarithm a factor further down the product, as the sort
+            // leaves it: e ^ (-ln(y) * y) is e ^ ((-1 * ln(y)) * y).
+            // https://github.com/asc-community/AngouriMath/issues/2725
+            new MatchedRule(
+                "a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm",
+                MatchPattern.Node<Powf>(MatchPattern.Any("c"), MatchPattern.Any<Mulf>("p")),
+                bound => Functions.Patterns.PowerOfALogarithmAmongFactors(bound["c"], (Mulf)bound["p"])!,
+                Soundness.SoundUnderAssumptions,
+                when: bound => Functions.Patterns.PowerOfALogarithmAmongFactors(bound["c"], (Mulf)bound["p"]) is not null,
+                // Left Unknown: the helper rebuilds the multiplier from however many factors the
+                // product has, and a symbolic base adds a condition.
+                description: "a ^ ((m * log(a, b)) * n) = b ^ (m * n)"),
+
             // Four `switch` arms: the power on either side of a product, and the shared base in
             // either position inside it. A commutative pattern says both halves at once.
             new MatchedRule(
@@ -3948,6 +3961,18 @@ namespace AngouriMath.Core.Transformations.Matching
                 // Left Unknown: the condition attached carries a copy of c, so the delta is
                 // 2 - |c| -- larger at a leaf, smaller from three nodes up.
                 description: "(num * c) / (c * den) = num / den, provided c is not zero"),
+            new MatchedRule(
+                "a-factor-cancels-out-of-a-product-it-divides",
+                MatchPattern.Node<Divf>(MatchPattern.Any("c"), MatchPattern.Commutative<Mulf>(MatchPattern.Any("c"), MatchPattern.Any("den"))),
+                // The same two assumptions as (keep * c) / c. Without it the cancellation depended
+                // on the order of the divisor's factors.
+                // https://github.com/asc-community/AngouriMath/issues/2725
+                bound => (1 / bound["den"]).Provided(
+                    !bound["c"].EqualTo(Integer.Zero) & bound["c"].DomainCondition),
+                Soundness.SoundUnderAssumptions,
+                // Left Unknown: the condition attached carries a copy of c and c's own domain
+                // condition, whose size nothing here bounds.
+                description: "c / (c * den) = 1 / den, provided c is not zero and is defined"),
             new MatchedRule(
                 "a-difference-over-its-own-reverse-is-minus-one",
                 MatchPattern.Node<Divf>(MatchPattern.Node<Minusf>(MatchPattern.Any("a"), MatchPattern.Any("b")), MatchPattern.Node<Minusf>(MatchPattern.Any("b"), MatchPattern.Any("a"))),

@@ -352,6 +352,9 @@ namespace AngouriMath.Functions
             Powf(var base1, Mulf(Logf(var base1a, var any1), var k))
                 when base1 == base1a && base1 is not Number and not Constant && ThePowerIsPrincipal(any1, k)
                 => new Powf(any1, k).Provided(!base1.EqualTo(0) & !base1.EqualTo(1)),
+            // And with the logarithm a factor further down the product, as the sort leaves it:
+            // e ^ (-ln(y) * y) is (-1 * ln(y)) * y. https://github.com/asc-community/AngouriMath/issues/2725
+            Powf(var base1, Mulf exponent) when PowerOfALogarithmAmongFactors(base1, exponent) is { } power => power,
 
             Mulf(Powf(var any1, var any3), Mulf(var any1a, var any2)) when any1 == any1a => new Powf(any1, any3 + 1) * any2,
             Mulf(Powf(var any1, var any3), Mulf(var any2, var any1a)) when any1 == any1a => new Powf(any1, any3 + 1) * any2,
@@ -596,6 +599,51 @@ namespace AngouriMath.Functions
         /// </remarks>
         private static bool IsPositiveReal(Entity entity)
             => entity.Evaled is Real { EDecimal.IsFinite: true } value && value.IsPositive;
+
+        /// <summary>
+        /// <c>c ^ (k * log(c, a))</c> written <c>a ^ k</c> where the logarithm is a factor of the
+        /// product below its top, as in <c>(m * log(c, a)) * n</c>: the arms above read it only as
+        /// one of the top two operands. <see langword="null"/> where it is one of those, where no
+        /// factor or more than one is a logarithm to the base <c>c</c>, and where <c>c</c> is 0 or
+        /// 1. A symbolic base carries <c>c</c> neither 0 nor 1 as the answer's condition, as the
+        /// arms above do. https://github.com/asc-community/AngouriMath/issues/2725
+        /// </summary>
+        internal static Entity? PowerOfALogarithmAmongFactors(Entity @base, Mulf exponent)
+        {
+            if (exponent.Multiplier is Logf || exponent.Multiplicand is Logf
+                || @base is Number number && (number == Integer.Zero || number == Integer.One))
+                return null;
+            var factors = new System.Collections.Generic.List<Entity>();
+            Gather(exponent, factors);
+            var at = -1;
+            for (var i = 0; i < factors.Count; i++)
+                if (factors[i] is Logf(var logBase, _) && logBase == @base)
+                {
+                    if (at >= 0)
+                        return null;
+                    at = i;
+                }
+            if (at < 0)
+                return null;
+            var antilogarithm = ((Logf)factors[at]).Antilogarithm;
+            factors.RemoveAt(at);
+            var k = factors[0];
+            for (var i = 1; i < factors.Count; i++)
+                k *= factors[i];
+            var power = new Powf(antilogarithm, k);
+            return @base is Number or Constant ? power : power.Provided(!@base.EqualTo(0) & !@base.EqualTo(1));
+
+            static void Gather(Entity node, System.Collections.Generic.List<Entity> into)
+            {
+                if (node is Mulf(var left, var right))
+                {
+                    Gather(left, into);
+                    Gather(right, into);
+                }
+                else
+                    into.Add(node);
+            }
+        }
 
         /// <summary>
         /// Whether <paramref name="literal"/> lies strictly between 0 and 1, so that its logarithm

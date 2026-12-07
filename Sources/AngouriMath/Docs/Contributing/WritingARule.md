@@ -18,7 +18,7 @@ effect". This is how to supply those seven things.
 ## Where a rule goes
 
 `Core/Transformations/Matching/MatchedRules.cs`, as a value in a `MatchedRuleSet`. **33** sets and
-**343** rules live there today.
+**345** rules live there today.
 
 The `switch` statements in `Functions/Simplification/Patterns` are the older form. **All thirty
 registered sets now run as data and describe what they run**; none executes its `switch` any more.
@@ -64,7 +64,7 @@ in a name and putting the identity in brackets after it:
 2. Tangent is sine over cosine (tan(a) = sin(a) / cos(a)), so tan(x) becomes sin(x) / cos(x).
 ```
 
-So the name has to be a clause that survives being read that way. **All 314 distinct rule names are,
+So the name has to be a clause that survives being read that way. **All 316 distinct rule names are,
 and `StepAsASentenceTest` holds them to it** — a name with a capital, a bracket or an underscore
 fails that test rather than degrading the prose quietly.
 
@@ -91,7 +91,7 @@ debugged for an afternoon.
 | `Left.ToString()` | `Divf(var a, Divf(var b, var c))` — how the matcher spells it |
 
 Write the identity with `=`, not `->`: it is an equality, and the arrow belongs to the direction the
-rule happens to be applied in. **340** rules carry one today; a new rule should.
+rule happens to be applied in. **342** rules carry one today; a new rule should.
 
 ## The pattern language
 
@@ -123,7 +123,7 @@ matches and silently builds nothing. `BuildableNodeTypesTest` is the list.
 
 ## Replacement: a pattern, or code
 
-**42** of the 343 rules have a pattern on both sides. The rest build their answer in code, and both
+**42** of the 345 rules have a pattern on both sides. The rest build their answer in code, and both
 are legitimate — but the choice costs two things, so make it deliberately.
 
 A pattern replacement gets:
@@ -138,7 +138,7 @@ A pattern replacement gets:
 - **an exact growth**, counted from the two patterns rather than declared.
 
 A code replacement gets neither, and its growth is `Unknown` unless you declare one. That is the
-honest default — **126** rules sit at `Unknown` — but declare it where you can justify it:
+honest default — **128** rules sit at `Unknown` — but declare it where you can justify it:
 
 ```csharp
 // The Chebyshev expansion of sin(n * a) is a sum of n terms where the pattern is one node,
@@ -227,7 +227,7 @@ limit, against nothing for handing the node over.
 | `SoundUnderAssumptions` | holds given something the rule does not check |
 | `Heuristic` | usually right |
 
-**192** of the 343 rules are `Sound` and **151** are conditional. Every one of the thirty registered
+**192** of the 345 rules are `Sound` and **153** are conditional. Every one of the thirty registered
 *sets* declares `SoundUnderAssumptions`, because a set's tier is the **minimum** over its rules — so
 the set grain says nothing and the rule grain says everything. A derivation reports the rule's tier
 (`RewriteStep.Soundness`), which is why getting it right matters beyond the label.
@@ -244,7 +244,7 @@ first decides the answer**. Two cases, and only one of them is a decision:
 everything `Mulf(Divf(a, b), Divf(c, d))` matches and more, so the general rule would swallow the
 special one and the special one would never fire. `MatchPattern.Subsumes` computes this and
 `MatchedRuleSet.RulesByPriority` applies it: the specific rule is tried first because of what the two
-patterns *are*, not because of where you typed them. **30** rule pairs are ordered that way.
+patterns *are*, not because of where you typed them. **33** rule pairs are ordered that way.
 
 **Where neither subsumes the other, the order is a bare choice and nothing but your placement makes
 it.** There are **39** such conflicts, and `RulePriorityTest` records every one by name. If your rule
