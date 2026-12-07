@@ -189,7 +189,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // earlier unknown can leave an occurrence that cancels, and then the solve has
                 // nothing to say about this one.
                 // A family that comes as an indexed union is read with a parameter for its index.
-                if (SolutionParameters.Each(equations[i].SolveEquation(variable).InnerSimplified, equations[i]) is not { Count: > 0 } roots)
+                if (SolutionParameters.Each(AngouriMath.Functions.Algebra.EquationSolver.SolveBound(equations[i], variable).InnerSimplified, equations[i]) is not { Count: > 0 } roots)
                     continue;
                 var rest = new List<Entity>(equations);
                 rest.RemoveAt(i);

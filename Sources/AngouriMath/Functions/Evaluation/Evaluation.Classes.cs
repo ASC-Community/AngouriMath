@@ -53,32 +53,471 @@ namespace AngouriMath
         /// </remarks>
         private static bool IsAZeroOnlyRoundingMade(Entity node, Entity value)
             => value is Integer { IsZero: true }
-               && (node is Mulf or Divf or Powf && CannotBeZero(node) || node is Sumf or Minusf && SignOfANonzero(node) is not null);
+               && (node is Mulf or Divf or Powf && CannotBeZero(node) || node is Sumf or Minusf && SignOfANonzero(node) is not null
+                   // x mod 1 of an x its parts prove strictly between -1 and 1 and not 0 is not 0: e^(-1000) mod 1, about
+                   // 5e-435, was rounded onto it. https://github.com/asc-community/AngouriMath/issues/2753
+                   || node is Modf(var dividend, Integer(1)) && SignWithMagnitudeBelow(dividend, Integer.One) is not null);
 
         /// <summary>
-        /// Whether <paramref name="value"/> is an infinity that only the decimals made. A sum, a product or a
-        /// power of exact finite numbers, the power's base not zero, is exact and finite, and is an infinity only
-        /// where the context's exponent range rounds it onto one: an exact power too large to build is the
-        /// decimal, and a complex product's parts are decimals, so <c>2^(10^10)</c> and <c>(3 + 4i)^2000</c> are
-        /// infinite as evaluated. An infinity counts as exact, and every expression holding one was simplified to
-        /// it. An operand that is a decimal already is not asked about: its power past the range is the
-        /// decimal's <c>+oo</c>, as it was. Asked only of a value that is not finite.
+        /// Whether <paramref name="value"/>, the exact number or boolean <paramref name="node"/> evaluates to, is one the
+        /// decimals' exponent range made rather than the value of <paramref name="node"/>: a zero that only rounding made,
+        /// or a value resting on a part flushed to 0 or saturated to an infinity. Every exact shortcut asks it, of one, two
+        /// and three arguments alike. A function's shortcut asked none of it, so <c>abs(e^(-400000))</c> was simplified to 0,
+        /// <c>abs(e^400000)</c> to <c>+oo</c> and <c>arccsc(e^400000)</c> to 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool IsAValueOnlyRoundingMade(Entity node, Entity value)
+            => IsAZeroOnlyRoundingMade(node, value) || HasAPartRoundedPastTheRange(node)
+               || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
+               || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value);
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, the number a floor, a ceiling, a rounding or a remainder of a constant
+        /// evaluates to, was read from a decimal at the boundary where its answer changes: the argument, or the quotient of
+        /// a remainder, is within <see cref="MathS.Settings.DowncastingTolerance"/> of an integer, or of a half for a
+        /// rounding, which the decimal cannot tell it from. <c>floor(1 - e^(-200))</c> was 1 and <c>(-e^(-1000)) mod 1</c>
+        /// was 1. The node's own arms decide it by an enclosure instead, or leave it written.
+        /// https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        private static bool IsAnIntegerPartAtItsBoundary(Entity node, Entity value)
+            => value is Number && node switch
+            {
+                Floorf(var argument) => IsReadAtABoundary(argument, argument.Evaled, half: false),
+                Ceilf(var argument) => IsReadAtABoundary(argument, argument.Evaled, half: false),
+                Roundf(var argument) => IsReadAtABoundary(argument, argument.Evaled, half: true),
+                Modf(var dividend, var divisor) => divisor.Evaled is Real { IsZero: false } by && dividend.Evaled is Real of
+                    && IsReadAtABoundary(dividend, of / by, half: false),
+                _ => false
+            };
+
+        private static bool IsReadAtABoundary(Entity argument, Entity value, bool half)
+        {
+            if (value is not Real { IsFinite: true } real || IsRationalArithmetic(argument) || !IsOfExactNumbers(argument))
+                return false;
+            // An argument whose own value only rounding made is read wrongly wherever it is: (7/2 - e^(-200)) mod 1 was 1/2.
+            if (RestsOnARounding(argument))
+                return true;
+            var shifted = half ? real.EDecimal.Subtract(PeterO.Numbers.EDecimal.FromString("0.5")) : real.EDecimal;
+            var distance = shifted.Subtract(shifted.RoundHalfEven()).Abs();
+            return distance.CompareTo(MathS.Settings.DowncastingTolerance.Multiply(PeterO.Numbers.EDecimal.Max(PeterO.Numbers.EDecimal.One, shifted.Abs()))) <= 0;
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> less <paramref name="times"/> times <paramref name="unit"/>, taken off its rational terms,
+        /// so that <c>(7/2 - e^(-200)) mod 1</c> is <c>1/2 - 1 / e ^ 200</c>: a sum whose value is near a rational is not
+        /// gathered by its shortcut, which is how it stays written.
+        /// </summary>
+        internal static Entity LessAMultiple(Entity expr, Rational unit, Integer times)
+        {
+            var (rest, offset) = RationalTermsApart(expr);
+            var rational = offset - unit * times;
+            return rest is null ? rational : rational.IsZero ? rest : rational + rest;
+        }
+
+        /// <summary>
+        /// The integer <c>k</c> with <paramref name="expr"/>, a real constant, strictly between <c>k</c> and <c>k + 1</c>,
+        /// as an enclosure in the digits <see cref="IsARationalOnlyRoundingMade"/> takes shows it; null where the
+        /// enclosure does not. What a floor, a ceiling, a rounding and a remainder read at their boundary, where the
+        /// decimal does not tell. https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        internal static Integer? IntegerPartByEnclosure(Entity expr)
+        {
+            if (!IsOfExactNumbers(expr) || Numerics.PreciseEvaluation.Of(expr, DigitsToEnclose(expr)) is not { IsReal: true } enclosure)
+                return null;
+            var (low, high) = (enclosure.Re.Low, enclosure.Re.High);
+            var whole = low.ToEInteger();
+            if (low.Sign < 0 && !PeterO.Numbers.EDecimal.FromEInteger(whole).Equals(low))
+                whole -= PeterO.Numbers.EInteger.One;
+            var (lower, upper) = (PeterO.Numbers.EDecimal.FromEInteger(whole), PeterO.Numbers.EDecimal.FromEInteger(whole + PeterO.Numbers.EInteger.One));
+            return low.CompareTo(lower) > 0 && high.CompareTo(upper) < 0 ? Integer.Create(whole) : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, the boolean an equality or an order of two sides evaluates to, compares a side
+        /// whose value only rounding made: <c>1 - e^(-200) = 1</c> was <c>True</c> and <c>cos(1/10^30) &lt; 1</c>
+        /// <c>False</c>, the left sides evaluating to 1. https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        private static bool IsAComparisonOfARounding(Entity node, Entity value)
+            => value is Boolean
+               && node switch
+               {
+                   Equalsf(var left, var right) => (left, right),
+                   Lessf(var left, var right) => (left, right),
+                   LessOrEqualf(var left, var right) => (left, right),
+                   Greaterf(var left, var right) => (left, right),
+                   GreaterOrEqualf(var left, var right) => (left, right),
+                   _ => ((Entity?, Entity?)?)null
+               } is ({ } l, { } r)
+               && (RestsOnARounding(l) || RestsOnARounding(r));
+
+        /// <summary>
+        /// The sign of <paramref name="left"/> less <paramref name="right"/>, two real constants, where their enclosures in
+        /// the digits <see cref="IsARationalOnlyRoundingMade"/> takes are apart; null where they are not.
+        /// https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        internal static int? OrderByEnclosures(Entity left, Entity right)
+        {
+            var evaluation = Numerics.PreciseEvaluation.In(System.Math.Max(DigitsToEnclose(left), DigitsToEnclose(right)));
+            if (evaluation.ValueOf(left) is not { IsReal: true } l || evaluation.ValueOf(right) is not { IsReal: true } r)
+                return null;
+            return l.Re.High.CompareTo(r.Re.Low) < 0 ? -1 : r.Re.High.CompareTo(l.Re.Low) < 0 ? 1 : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, the rational or complex rational <paramref name="node"/> evaluates to, is one
+        /// the rounding onto a nearby small rational made, shown by an enclosure of <paramref name="node"/> that excludes it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Evaluation rounds a value within <see cref="MathS.Settings.DowncastingTolerance"/> of a small rational onto it,
+        /// ten to the minus fifty at the default hundred digits, so that a cancellation's residual, as in
+        /// <c>cosh(1)^2 - sinh(1)^2</c>, comes out as the integer it is. A value that only lies that near one came out as it
+        /// too, and was taken as exact: <c>1 - e^(-200)</c>, <c>sinh(60)/cosh(60)</c> and <c>sqrt(10^120 + 1)/10^60</c> were
+        /// simplified to 1. https://github.com/asc-community/AngouriMath/issues/2775
+        /// </para>
+        /// <para>
+        /// The rounding cannot tell the two apart, and the enclosure is what does: in twice the working digits, and twice
+        /// as many more as the largest decimal exponent of a part, as <c>e^(-400)</c> in <c>tanh(200)</c> puts the value
+        /// <c>e^(-400)</c> from 1 where its parts are near <c>e^200</c>. An enclosure that holds the value decides nothing,
+        /// and the value is taken as it was. Rational terms of a sum are moved to the other side first, so that
+        /// <c>1 + e^(-1000)</c> is told from 1 by the enclosure of <c>e^(-1000)</c>, which is as narrow as its digits make it.
+        /// Asked only of a node of exact numbers that is not rational arithmetic, whose value is exact as computed.
+        /// </para>
+        /// </remarks>
+        private static bool IsARationalOnlyRoundingMade(Entity node, Entity value)
+            => value is Complex { RealPart: Rational, ImaginaryPart: Rational } exact
+               && node is not Number
+               && !IsRationalArithmetic(node)
+               && IsOfExactNumbers(node)
+               && EnclosureExcludes(node, exact);
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is written of rational and complex rational numbers by sums, differences,
+        /// products, quotients and integer powers, whose value the evaluation computes exactly. A power to an exponent
+        /// of that kind is 1 where the exponent is 0, whatever the base, and where the base is 1: <c>e ^ (0 * i)</c>, which
+        /// the solver writes for <c>cos(0)</c>, and <c>sqrt(1)</c>. Each was held to an enclosure that could not exclude 1,
+        /// on every pass: 1.7 MB of the 7.9 MB <c>SolveHard</c> allocated.
+        /// </summary>
+        private static bool IsRationalArithmetic(Entity expr) => expr switch
+        {
+            Complex { RealPart: Rational, ImaginaryPart: Rational } => true,
+            Sumf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+            Minusf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+            Mulf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+            Divf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+            Powf(var @base, Integer) => IsRationalArithmetic(@base),
+            Powf(var @base, var exponent) => IsRationalArithmetic(exponent)
+                && (exponent.Evaled is Integer { IsZero: true } || IsRationalArithmetic(@base) && @base.Evaled == Integer.One),
+            _ => false
+        };
+
+        /// <summary>
+        /// Verdicts of <see cref="EnclosureExcludes"/> by node, value and working digits. A simplification asks it of one
+        /// constant many times over, each a new instance of the same tree: integrating <c>sin(x) / (x^3 + 1)^2</c> asked it
+        /// 483 times of 73 trees, some of 28000 nodes, and took 4.8 s where it took 3.5 s without the enclosures.
+        /// Cleared, rather than evicted, when full.
+        /// </summary>
+        [ThreadStatic] private static Dictionary<(Entity Node, Complex Exact, int Digits), bool>? enclosureVerdicts;
+
+        /// <summary>The most verdicts <see cref="enclosureVerdicts"/> holds.</summary>
+        private const int MaxEnclosureVerdicts = 1024;
+
+        /// <summary>
+        /// Whether an enclosure of <paramref name="node"/>, which has no variables, excludes the rational or complex
+        /// rational <paramref name="exact"/>. See <see cref="IsARationalOnlyRoundingMade"/>.
+        /// </summary>
+        private static bool EnclosureExcludes(Entity node, Complex exact)
+        {
+            var key = (node, exact, WorkingDigits());
+            var verdicts = enclosureVerdicts ??= new();
+            if (verdicts.TryGetValue(key, out var known))
+                return known;
+            var verdict = EnclosureExcludesUncached(node, exact);
+            if (verdicts.Count >= MaxEnclosureVerdicts)
+                verdicts.Clear();
+            verdicts[key] = verdict;
+            return verdict;
+        }
+
+        private static bool EnclosureExcludesUncached(Entity node, Complex exact)
+        {
+            var (rest, offset) = RationalTermsApart(node);
+            if (rest is null || (exact - offset) is not Complex { RealPart: Rational re, ImaginaryPart: Rational im })
+                return false;
+            return Numerics.PreciseEvaluation.Of(rest, DigitsToEnclose(rest)) is { } enclosure
+                   && (Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im));
+        }
+
+        private static bool Excludes(Numerics.PreciseInterval interval, Rational value)
+            => PeterO.Numbers.ERational.FromEDecimal(interval.Low).CompareTo(value.ERational) > 0
+               || PeterO.Numbers.ERational.FromEDecimal(interval.High).CompareTo(value.ERational) < 0;
+
+        /// <summary>
+        /// <paramref name="node"/> as the sum of its terms that are not rational, null where there are none, and of the
+        /// rational ones, added up. A node that is not a sum or a difference is its own first part.
+        /// </summary>
+        private static (Entity? NotRational, Complex Offset) RationalTermsApart(Entity node)
+        {
+            if (node is not (Sumf or Minusf))
+                return (node, Integer.Zero);
+            Entity? rest = null;
+            Complex offset = Integer.Zero;
+            void Add(Entity term, bool negated)
+            {
+                switch (term)
+                {
+                    case Sumf(var left, var right):
+                        Add(left, negated);
+                        Add(right, negated);
+                        break;
+                    case Minusf(var left, var right):
+                        Add(left, negated);
+                        Add(right, !negated);
+                        break;
+                    case Complex { RealPart: Rational, ImaginaryPart: Rational } number:
+                        offset = negated ? offset - number : offset + number;
+                        break;
+                    default:
+                        rest = rest is null ? (negated ? -term : term) : negated ? rest - term : rest + term;
+                        break;
+                }
+            }
+            Add(node, false);
+            return (rest, offset);
+        }
+
+        /// <summary>The most digits an enclosure of <see cref="IsARationalOnlyRoundingMade"/> is worked out to.</summary>
+        private const int MaxEnclosureDigits = 2000;
+
+        /// <summary>
+        /// Twice the working digits, and twice the largest decimal exponent, either way, of a value in
+        /// <paramref name="expr"/>, up to <see cref="MaxEnclosureDigits"/>: a value its parts' sizes cancel to is told
+        /// from a rational near it by as many digits as the cancellation takes.
+        /// </summary>
+        private static int DigitsToEnclose(Entity expr)
+        {
+            var working = WorkingDigits();
+            var spread = 0.0;
+            foreach (var part in expr.Nodes)
+                if (part.Evaled is Complex value)
+                    spread = System.Math.Max(spread, System.Math.Max(DecimalExponent(value.RealPart.EDecimal), DecimalExponent(value.ImaginaryPart.EDecimal)));
+            // Rounded up to a hundred, so that the contexts, and the constants cached by context, are shared.
+            var digits = System.Math.Min(System.Math.Max(2.0 * working, 50) + 2 * spread, MaxEnclosureDigits);
+            return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
+        }
+
+        /// <summary>The digits of the decimal context in force, or 100 where it does not bound them.</summary>
+        private static int WorkingDigits()
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            return !precision.IsZero && precision.CanFitInInt32() ? precision.ToInt32Unchecked() : 100;
+        }
+
+        /// <summary>The magnitude of the decimal exponent of <paramref name="value"/>, about; 0 for 0 and an infinity.</summary>
+        private static double DecimalExponent(PeterO.Numbers.EDecimal value)
+        {
+            if (!value.IsFinite || value.IsZero)
+                return 0;
+            if (!value.Exponent.CanFitInInt64())
+                return MaxEnclosureDigits;
+            return System.Math.Abs(value.Exponent.ToInt64Unchecked() + value.Mantissa.Abs().GetUnsignedBitLengthAsInt64() * 0.30103);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, the <c>NaN</c> <paramref name="node"/> evaluates to, is one only the working
+        /// digits made: a part of it is a trigonometric function of a finite argument whose sine is <c>NaN</c>, for want of
+        /// the digits that place the argument within its period. <c>e^1000</c> is about <c>2e434</c>, and in a hundred
+        /// digits its tangent, secant and cosecant were <c>NaN</c>, and were simplified to it, where each is a number.
+        /// https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        private static bool IsANaNOnlyLostDigitsMade(Entity node, Entity value)
+        {
+            if (!value.IsNaN)
+                return false;
+            foreach (var part in node.Nodes)
+                if (part is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
+                    && part.DirectChildren[0].Evaled is Complex number && Number.PartsAreFinite(number) && Number.Sin(number).IsNaN)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/> is shown not to be the value of <paramref name="expr"/>, which has no
+        /// variables: their enclosures, in the digits <see cref="IsARationalOnlyRoundingMade"/> takes, are apart. A table
+        /// of exact values is read by an evaluation that agrees with an entry to the working digits, and an angle nearer
+        /// than that to one was read as it: <c>sin(1/10^99)</c> was 0. https://github.com/asc-community/AngouriMath/issues/2775
+        /// </summary>
+        internal static bool IsShownNotToBe(Entity expr, Entity value)
+        {
+            var evaluation = Numerics.PreciseEvaluation.In(DigitsToEnclose(expr));
+            return evaluation.ValueOf(expr) is { } left && evaluation.ValueOf(value) is { } right
+                   && (Apart(left.Re, right.Re) || Apart(left.Im, right.Im));
+        }
+
+        private static bool Apart(Numerics.PreciseInterval left, Numerics.PreciseInterval right)
+            => left.High.CompareTo(right.Low) < 0 || right.High.CompareTo(left.Low) < 0;
+
+        /// <summary>
+        /// Whether the value of <paramref name="expr"/> is one only the decimals' exponent range made, so that a rule reading
+        /// it as exact reads another number: <c>sin(e^(-400000))</c> looked its argument up in the table of sines as 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        internal static bool RestsOnARounding(Entity expr)
+            => expr is not Number && expr.Evaled is (Number or Boolean) and var value && IsAValueOnlyRoundingMade(expr, value);
+
+        /// <summary>
+        /// The sign of <paramref name="expr"/> where its parts prove it a nonzero real of magnitude below
+        /// <paramref name="bound"/>, a rational in (0, 1]; <see langword="null"/> where they do not. Read from the
+        /// structure and never from the decimals, which flush <c>e^(-400000)</c> to 0: a power of a base above 1 to a
+        /// negative exponent, a power of a base inside the bound to an exponent of at least 1, a rational at most 1 in
+        /// magnitude over a part above <c>1 / bound</c>, and products of those. It is what <c>floor</c>, <c>ceil</c>,
+        /// <c>round</c> and <c>mod 1</c> of such a value need, and the decimal that was read for it was 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        internal static int? SignWithMagnitudeBelow(Entity expr, Rational bound)
+        {
+            switch (expr)
+            {
+                case Rational r:
+                    return !r.ERational.IsZero && r.ERational.Abs().CompareTo(bound.ERational) < 0 ? r.ERational.Sign : null;
+                case Variable { IsConstant: true } constant:
+                    return constant.Evaled is Real { IsFinite: true } value && !value.IsZero
+                        && PeterO.Numbers.ERational.FromEDecimal(value.EDecimal.Abs()).CompareTo(bound.ERational) < 0 ? value.EDecimal.Sign : null;
+                case Powf(var @base, var exponent):
+                    if (Exceeds(@base, Integer.One) && SignOfANonzero(exponent) == -1
+                        && (bound.ERational.CompareTo(PeterO.Numbers.ERational.One) == 0
+                            || exponent is Rational atMostMinusOne && atMostMinusOne.ERational.CompareTo(PeterO.Numbers.ERational.FromInt32(-1)) <= 0
+                               && Exceeds(@base, (Rational)(Integer.One / bound))))
+                        return 1;
+                    if (SignWithMagnitudeBelow(@base, bound) == 1 && exponent is Rational atLeastOne
+                        && atLeastOne.ERational.CompareTo(PeterO.Numbers.ERational.One) >= 0)
+                        return 1;
+                    return null;
+                case Divf(var numerator, var denominator):
+                    if (SignOfANonzero(numerator) is { } sign && MagnitudeAtMost(numerator) is { } most
+                        && Exceeds(denominator, Rational.Create(most.Divide(bound.ERational))))
+                        return sign;
+                    return Exceeds(denominator, Integer.One) ? SignWithMagnitudeBelow(numerator, bound) : null;
+                case Mulf(Integer { EInteger: var minusOne }, var factor) when minusOne.Equals(PeterO.Numbers.EInteger.FromInt32(-1)):
+                    return -SignWithMagnitudeBelow(factor, bound);
+                case Mulf(var left, var right):
+                    return SignWithMagnitudeBelow(left, bound) * SignWithMagnitudeBelow(right, Integer.One);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether <c>base ^ exponent</c>, for a base above 1 and an exponent of at least 1, is above <paramref name="bound"/>:
+        /// a rational below the base and above 1, to the whole part of the exponent, is, where the exponent's whole part
+        /// is at least the base-2 logarithm of the bound, bounded above by its bits, over that of the rational, bounded
+        /// below. <c>e^400000</c> is above 3 though <c>e</c> is not.
+        /// </summary>
+        private static bool PowerExceeds(Entity @base, PeterO.Numbers.ERational exponent, PeterO.Numbers.ERational bound)
+        {
+            if (!Exceeds(@base, Integer.One) || MagnitudeAtMost(@base) is null || @base.Evaled is not Real { IsFinite: true } value)
+                return false;
+            // Halfway from 1 to the base, which its hundred digits cannot have rounded past.
+            var below = 1 + (value.EDecimal.ToDouble() - 1) / 2;
+            if (!(below > 1) || double.IsInfinity(below))
+                return false;
+            var boundBits = bound.Numerator.GetUnsignedBitLengthAsInt64() - bound.Denominator.GetUnsignedBitLengthAsInt64() + 1;
+            var whole = exponent.Numerator.Divide(exponent.Denominator);
+            var needed = Math.Ceiling(Math.Max(boundBits, 1) / Math.Log(below, 2)) + 1;
+            return needed < 1e15 && whole.CompareTo(PeterO.Numbers.EInteger.FromInt64((long)needed)) >= 0;
+        }
+
+        /// <summary>
+        /// A whole number at least the magnitude of <paramref name="expr"/>, a real of exact numbers and constants whose
+        /// value is finite and its own: the rational's own magnitude, or one more than the floor of the decimal's, which a
+        /// hundred digits cannot have rounded past. <see langword="null"/> otherwise.
+        /// </summary>
+        private static PeterO.Numbers.ERational? MagnitudeAtMost(Entity expr)
+            => expr switch
+            {
+                Rational r => r.ERational.Abs(),
+                _ when expr.Evaled is Real { IsFinite: true } value && IsOfExactNumbers(expr) && !RestsOnARounding(expr)
+                    => PeterO.Numbers.ERational.FromEInteger(value.EDecimal.Abs().Floor().ToEInteger().Add(PeterO.Numbers.EInteger.One)),
+                _ => null
+            };
+
+        /// <summary>
+        /// Whether the parts of <paramref name="expr"/> prove it a real above <paramref name="bound"/>, a rational of at
+        /// least 1: a rational or a constant above it, a power of a base above it to an exponent of at least 1, a product
+        /// of a part above it and one above 1, or a sum of a part above it and a positive one.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool Exceeds(Entity expr, Rational bound) => expr switch
+        {
+            Rational r => r.ERational.CompareTo(bound.ERational) > 0,
+            Variable { IsConstant: true } constant => constant.Evaled is Real { IsFinite: true } value
+                && PeterO.Numbers.ERational.FromEDecimal(value.EDecimal).CompareTo(bound.ERational) > 0,
+            Powf(var @base, Rational exponent) => exponent.ERational.CompareTo(PeterO.Numbers.ERational.One) >= 0
+                && (Exceeds(@base, bound) || PowerExceeds(@base, exponent.ERational, bound.ERational)),
+            Powf(var @base, var exponent) => bound.ERational.CompareTo(PeterO.Numbers.ERational.One) == 0
+                && Exceeds(@base, Integer.One) && SignOfANonzero(exponent) == 1,
+            Mulf(var left, var right) => Exceeds(left, bound) && Exceeds(right, Integer.One) || Exceeds(right, bound) && Exceeds(left, Integer.One),
+            Sumf(var left, var right) => Exceeds(left, bound) && SignOfANonzero(right) == 1 || Exceeds(right, bound) && SignOfANonzero(left) == 1,
+            _ => false
+        };
+
+        /// <summary>
+        /// Whether <paramref name="part"/> is finite as written and an infinity, or <c>NaN</c>, as evaluated. A sum, a
+        /// product or a power of exact finite numbers, the power's base not zero, is exact and finite, and is an infinity
+        /// only where the context's exponent range rounds it onto one: an exact power too large to build is the decimal,
+        /// and a complex product's parts are decimals, so <c>2^(10^10)</c> and <c>(3 + 4i)^2000</c> are infinite as
+        /// evaluated. An infinity counts as exact, and every expression holding one was simplified to it. An operand that
+        /// is a decimal already is not asked about: its power past the range is the decimal's <c>+oo</c>, as it was.
         /// <para>
         /// An operand written exactly whose value is a decimal, <c>sqrt(2)</c> or <c>pi</c>, is finite all the same:
         /// <c>2^4000 sqrt(2)</c> is about <c>1.9e1204</c>, past the range, and its <c>+oo</c> was taken as the
         /// value of the product, so <c>Simplify</c> answered <c>+oo</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2615
         /// </para>
+        /// <para>
+        /// So is a quotient, and a <c>NaN</c> such an infinity made: <c>e^400000</c> evaluates to <c>+oo</c>, so
+        /// <c>e^400000 / e^399999</c> evaluated to <c>+oo / +oo</c>, which is <c>NaN</c>, and was simplified to it, where
+        /// it is <c>e</c>. https://github.com/asc-community/AngouriMath/issues/2753
+        /// </para>
         /// </summary>
-        private static bool IsAnInfinityOnlyRoundingMade(Entity node, Entity value)
-            => value is Complex number && !Number.PartsAreFinite(number) && !value.IsNaN && node.Nodes.Any(IsFiniteRoundedOntoAnInfinity);
-
         private static bool IsFiniteRoundedOntoAnInfinity(Entity part)
-            => part is Sumf or Minusf or Mulf or Powf
-               && part.Evaled is Complex { IsFinite: false } evaluated && !evaluated.IsNaN
-               && part.DirectChildren.All(static operand => operand.Evaled is Complex finite && IsFiniteExactly(finite)
-                   && (finite.IsExact || !operand.Nodes.Any(static node => node is Number { IsExact: false })))
-               && !(part is Powf(var @base, _) && @base.Evaled is Complex { IsZero: true });
+            => part is Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff
+               && part.Evaled is Complex evaluated && !Number.PartsAreFinite(evaluated)
+               && IsFiniteAsWritten(part);
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a finite number whatever its decimals evaluate to: its value is finite, or it
+        /// is written of exact numbers and constants by sums, differences and products of finite parts, quotients by parts
+        /// that cannot be 0, powers of parts that cannot be 0 to finite exponents, and the functions that are finite at
+        /// every finite argument but their poles: the factorial, and so the gamma function, away from the negative
+        /// integers, and sine, cosine and erf everywhere. <c>e^400000</c> is about
+        /// <c>1e173717</c>, past the decimals' exponent range, and evaluates to <c>+oo</c>; it is no more infinite than
+        /// <c>e^400000 + 1</c> or <c>1 / e^(-400000)</c>. A part with a decimal in it is not asked about: its value past the
+        /// range is the decimal's <c>+oo</c>, as it was. <c>gamma(300000.5) / gamma(299999.5)</c> evaluated to
+        /// <c>+oo / +oo</c> and was simplified to <c>NaN</c>, where it is <c>299999.5</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2753
+        /// </summary>
+        private static bool IsFiniteAsWritten(Entity expr)
+            => expr.Evaled is Complex value && IsFiniteExactly(value)
+               || expr is Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff
+                  && IsOfExactNumbers(expr) && IsFiniteByStructure(expr);
+
+        /// <summary><see cref="IsFiniteAsWritten"/> of an expression of exact numbers, read through its structure.</summary>
+        private static bool IsFiniteByStructure(Entity expr) => expr switch
+        {
+            _ when expr.Evaled is Complex value && IsFiniteExactly(value) => true,
+            Sumf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Minusf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Mulf(var left, var right) => IsFiniteByStructure(left) && IsFiniteByStructure(right),
+            Divf(var dividend, var divisor) => IsFiniteByStructure(dividend) && CannotBeZero(divisor),
+            Powf(var @base, var exponent) => CannotBeZero(@base) && IsFiniteByStructure(@base) && IsFiniteByStructure(exponent),
+            Factorialf(var argument) => argument.Evaled is Complex value && IsFiniteExactly(value)
+                                        && !(value is Integer { EInteger.Sign: < 0 }),
+            Sinf(var argument) => IsFiniteByStructure(argument),
+            Cosf(var argument) => IsFiniteByStructure(argument),
+            Erff(var argument) => IsFiniteByStructure(argument),
+            _ => false
+        };
 
         /// <summary>
         /// Whether <paramref name="expr"/> is a number or a constant that is not zero, or a product,
@@ -93,8 +532,12 @@ namespace AngouriMath
             Complex number => !number.IsZero && IsFiniteExactly(number),
             Variable { IsConstant: true } constant => constant.Evaled is Complex { IsZero: false } value && IsFiniteExactly(value),
             Mulf(var left, var right) => CannotBeZero(left) && CannotBeZero(right),
-            Divf(var dividend, var divisor) => CannotBeZero(dividend) && divisor.Evaled is Complex value && IsFiniteExactly(value),
-            Powf(var @base, var exponent) => CannotBeZero(@base) && exponent.Evaled is Complex value && IsFiniteExactly(value),
+            // A divisor or an exponent past the decimals' exponent range is finite all the same: 1 / e^400000 evaluates
+            // to 0, and was simplified to it. https://github.com/asc-community/AngouriMath/issues/2753
+            Divf(var dividend, var divisor) => CannotBeZero(dividend) && IsFiniteAsWritten(divisor),
+            Powf(var @base, var exponent) => CannotBeZero(@base) && IsFiniteAsWritten(exponent),
+            // The gamma function has no zeros, and is finite away from its poles.
+            Factorialf => IsFiniteAsWritten(expr),
             _ => SignOfANonzero(expr) is not null
         };
 
@@ -142,8 +585,12 @@ namespace AngouriMath
         /// <c>-Q/2 + sqrt(Q^2/4 + P^3/27)</c>, the square root about <c>1.6e-180</c>, evaluated to the rational <c>-Q/2</c>, and
         /// the quartic formula wrote the roots of another quartic. Walked only where the whole evaluates to an exact
         /// number. https://github.com/asc-community/AngouriMath/issues/2650
+        /// <para>
+        /// Or a part that is finite and evaluates to an infinity, <see cref="IsFiniteRoundedOntoAnInfinity"/>: an exact value
+        /// resting on one is no more the whole's value. https://github.com/asc-community/AngouriMath/issues/2753
+        /// </para>
         /// </summary>
-        private static bool HasARootRoundedOntoZero(Entity node)
+        private static bool HasAPartRoundedPastTheRange(Entity node)
         {
             // Recursive and with the arithmetic nodes read directly, so that the walk allocates nothing: it runs on every
             // exact shortcut, and a stack and the children's enumerators were 1.5 KB on each differentiation.
@@ -153,20 +600,22 @@ namespace AngouriMath
                     return false;
                 case Mulf or Divf or Powf when node.Evaled is Integer { IsZero: true } && CannotBeZero(node) && IsOfExactNumbers(node):
                     return true;
+                case Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff when IsFiniteRoundedOntoAnInfinity(node):
+                    return true;
                 case Sumf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Minusf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Mulf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Divf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 case Powf(var left, var right):
-                    return HasARootRoundedOntoZero(left) || HasARootRoundedOntoZero(right);
+                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 default:
                     var children = node.DirectChildren;
                     for (var i = 0; i < children.Count; i++)
-                        if (HasARootRoundedOntoZero(children[i]))
+                        if (HasAPartRoundedPastTheRange(children[i]))
                             return true;
                     return false;
             }
@@ -227,8 +676,7 @@ namespace AngouriMath
             bool propagateSet = true,
             bool settlesNaN = false)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAZeroOnlyRoundingMade(this, n)
-                && !IsAnInfinityOnlyRoundingMade(this, n) && !HasARootRoundedOntoZero(this))
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
             left = left.InnerSimplified(isExact);
             right = right.InnerSimplified(isExact);
@@ -251,8 +699,7 @@ namespace AngouriMath
             {
                 if (operation(a, b) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a, b) is var built && built.Evaled is Number { IsExact: true } n && !IsAZeroOnlyRoundingMade(built, n)
-                    && !IsAnInfinityOnlyRoundingMade(built, n) && !HasARootRoundedOntoZero(built))
+                if (isExact && defaultCtor(this, a, b) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a, b);
             }
@@ -507,7 +954,7 @@ namespace AngouriMath
         private Entity ExpandOnOneArgument(Entity expr, Func<Entity, Entity?> operation, Func<Entity, Entity, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n)
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
 
             expr = expr.InnerSimplified(isExact);
@@ -518,7 +965,7 @@ namespace AngouriMath
             {
                 if (operation(a) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a).Evaled is Number { IsExact: true } n)
+                if (isExact && defaultCtor(this, a) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a);
             }
@@ -539,7 +986,7 @@ namespace AngouriMath
         private Entity ExpandOnTwoAndTArguments<T>(Entity left, Entity right, T third, Func<Entity, Entity, T, Entity?> operation, Func<Entity, Entity, Entity, T, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n)
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
                 return n;
 
             left = left.InnerSimplified(isExact);
@@ -551,7 +998,7 @@ namespace AngouriMath
             {
                 if (operation(a, b, third) is { } res)
                     return res;
-                if (isExact && defaultCtor(this, a, b, third).Evaled is Number { IsExact: true } n)
+                if (isExact && defaultCtor(this, a, b, third) is var built && built.Evaled is Number { IsExact: true } n && !IsAValueOnlyRoundingMade(built, n))
                     return n;
                 return defaultCtor(this, a, b, third);
             }

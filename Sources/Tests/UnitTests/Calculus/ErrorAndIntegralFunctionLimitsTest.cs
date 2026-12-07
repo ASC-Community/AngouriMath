@@ -49,18 +49,24 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(MathS.NaN, MathS.FromString("erf(1/x)").Limit("x", 0));
         }
 
-        // Nothing is claimed on Ci's cut, nor at its singularity from below, where it is -oo + pi i.
+        // Nothing is claimed on Ci's cut.
         [Theory]
         [InlineData("Ci(x)", "-2")]
         [InlineData("Ci(x)", "-oo")]
         public void IsNotAnsweredOnACut(string input, string destination)
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", destination));
 
+        /// <summary>
+        /// From below the cut Ci and Chi are <c>eulergamma + ln(x)</c> with the principal logarithm, <c>ln|x| + pi i</c>,
+        /// plus what tends to 0: the infinity <c>ln(x)</c> tends to, and <c>eulergamma + pi i</c> beside <c>ln(-x)</c>, as
+        /// mpmath's <c>chi(-1e-20) - log(1e-20)</c> is. https://github.com/asc-community/AngouriMath/issues/2716
+        /// </summary>
         [Fact]
-        public void IsNotAnsweredAtTheSingularityFromBelowTheCut()
+        public void IsAnsweredAtTheSingularityFromBelowTheCut()
         {
-            Assert.IsType<Entity.Limitf>(MathS.FromString("Ci(x)").Limit("x", 0, ApproachFrom.Left));
-            Assert.IsType<Entity.Limitf>(MathS.FromString("Chi(x) - ln(-x)").Limit("x", 0, ApproachFrom.Left));
+            Assert.Equal(Entity.Number.Real.NegativeInfinity, MathS.FromString("Ci(x)").Limit("x", 0, ApproachFrom.Left).Evaled);
+            var belowTheCut = MathS.FromString("Chi(x) - ln(-x)").Limit("x", 0, ApproachFrom.Left);
+            Assert.True((belowTheCut - MathS.FromString("eulergamma + i pi")).EvalNumerical().Abs() < 1e-12, $"{belowTheCut}");
         }
 
         private static ApproachFrom Side(string side)

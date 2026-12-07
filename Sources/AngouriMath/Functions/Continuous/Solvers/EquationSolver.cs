@@ -26,6 +26,13 @@ namespace AngouriMath.Functions.Algebra
             => SolutionParameters.Bound((equation, x), static question => Solve(question.equation, question.x));
 
         /// <summary>
+        /// <see cref="SolveBound"/> as a caller asked it, in the codomain: over the reals, without
+        /// the roots that are not real. See <see cref="StatementSolver.InTheCodomain"/>.
+        /// </summary>
+        internal static Set SolveInTheCodomain(Entity equation, Variable x)
+            => StatementSolver.InTheCodomain(SolveBound(equation, x), equation is Equalsf(var left, var right) ? left - right : equation, x);
+
+        /// <summary>
         /// Solves one equation, with a parameter a family of roots brings left free: the
         /// <c>n_1</c> of <c>sin(x) = 0</c>, <c>2 pi n_1</c>, which a caller inside the library
         /// substitutes for and a system's row carries.
@@ -498,7 +505,7 @@ namespace AngouriMath.Functions.Algebra
             var var = vars[^1];
             if (equations.Count == 1)
             {
-                var solutions = equations[0].InnerSimplified.SolveEquation(var).InnerSimplified;
+                var solutions = SolveBound(equations[0].InnerSimplified, var).InnerSimplified;
                 // A family that comes as an indexed union is a row with a parameter for its index.
                 if (SolutionParameters.Each(solutions, nameSource + equations[0]) is { } els)
                     return els.Select(sol => new List<Entity> { sol }).ToList();
@@ -549,7 +556,7 @@ namespace AngouriMath.Functions.Algebra
             for (int i = 0; i < equations.Count; i++)
                 if (equations[i].ContainsNode(var))
                 {
-                    if (SolutionParameters.Each(equations[i].SolveEquation(var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
+                    if (SolutionParameters.Each(SolveBound(equations[i], var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
                         continue;
 
                     var rest = new List<Entity>(equations);

@@ -332,7 +332,13 @@ namespace AngouriMath
                     // told apart from a number or another such power where its sign, exponent or magnitude decides it.
                     // https://github.com/asc-community/AngouriMath/issues/1448
                     : OrderOfUnbuiltPowers(left, right) is { } order ? order == 0
-                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) ? null : ConstantsAreEqual(left, right))
+                    // Nor is a side whose value the decimals' exponent range made: e^(-400000) = 0 was True, the
+                    // left side flushed to 0. https://github.com/asc-community/AngouriMath/issues/2753
+                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) ? null
+                        // A side that only rounding made the value it evaluates to is told from the other by enclosures,
+                        // or not at all: 1 - e^(-200) = 1 was True. https://github.com/asc-community/AngouriMath/issues/2775
+                        : RestsOnARounding(left) || RestsOnARounding(right) ? (IsShownNotToBe(left, right) ? false : null)
+                        : ConstantsAreEqual(left, right))
                     : left is Set setLeft && right is Set setRight ? SetsAreEqual(setLeft, setRight, isExact)
                     : null,
                     (@this, a, b) => ((Equalsf)@this).New(a, b), isExact,
@@ -367,6 +373,10 @@ namespace AngouriMath
             // First, since a flushed value comes back as the exact 0.
             if (IsFlushedOrSaturated(leftWritten, left) || IsFlushedOrSaturated(rightWritten, right))
                 return null;
+            // A side whose value only rounding made is ordered by enclosures, or not at all: cos(1/10^30) < 1 was False,
+            // the cosine evaluating to 1. https://github.com/asc-community/AngouriMath/issues/2775
+            if (RestsOnARounding(leftWritten) || RestsOnARounding(rightWritten))
+                return OrderByEnclosures(leftWritten, rightWritten);
             if (left is Number.Rational { ERational: var exactLeft } && right is Number.Rational { ERational: var exactRight })
                 return exactLeft.CompareTo(exactRight);
             var (a, b) = (left.EDecimal, right.EDecimal);
@@ -534,6 +544,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign > 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign > 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign > 0,
                         _ => null
                     },
                     (@this, a, b) => ((Greaterf)@this).New(a, b), isExact);
@@ -556,6 +568,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign >= 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign >= 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign >= 0,
                         _ => null
                     },
                     (@this, a, b) => ((GreaterOrEqualf)@this).New(a, b), isExact);
@@ -578,6 +592,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign < 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign < 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign < 0,
                         _ => null
                     },
                     (@this, a, b) => ((Lessf)@this).New(a, b), isExact);
@@ -599,6 +615,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign <= 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign <= 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign <= 0,
                         _ => null
                     },
                     (@this, a, b) => ((LessOrEqualf)@this).New(a, b), isExact);

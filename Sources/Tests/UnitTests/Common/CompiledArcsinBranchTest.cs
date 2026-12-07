@@ -113,19 +113,28 @@ namespace AngouriMath.Tests.Common
                 $"at {re}+{im}i: got {"arcsin(x) + arccos(x)".Compile(x).Call(new Complex(re, im))}");
 
         /// <summary>
-        /// The side of the cut the library takes, kept as it was. This is the one thing the old
-        /// unconditional conjugate got right, and it stays right: arcsin(3) is pi/2 - 1.7627i
-        /// here, where System.Numerics.Complex.Asin gives pi/2 + 1.7627i.
+        /// The side of the cut the library takes: arcsin(3) is pi/2 - 1.7627i here, where
+        /// System.Numerics.Complex.Asin gives pi/2 + 1.7627i, and arcsin(-3) is -pi/2 + 1.7627i,
+        /// counter-clockwise continuity, as SymPy and mpmath take it. Arccosine is pi/2 minus it.
+        /// https://github.com/asc-community/AngouriMath/issues/2781
         /// </summary>
         [Theory]
         [InlineData(3.0)]
         [InlineData(-3.0)]
         [InlineData(1.5)]
-        public void TheLibrarysSideOfTheCutIsUnchanged(double re)
+        [InlineData(-1.5)]
+        public void TheLibrarysSideOfTheCut(double re)
         {
             var compiled = "arcsin(x)".Compile(x).Call(new Complex(re, 0));
-            Assert.True(compiled.Imaginary < 0, $"arcsin({re}) came out as {compiled}");
+            Assert.True(Math.Sign(compiled.Imaginary) == -Math.Sign(re), $"arcsin({re}) came out as {compiled}");
             Assert.True(Complex.Abs(Evaled("arcsin(x)", re, 0) - compiled) < 1e-9);
+            foreach (var function in new[] { "arccos(x)", "arcsec(1/x)", "arccsc(1/x)" })
+            {
+                Assert.True(Complex.Abs(Evaled(function, re, 0) - function.Compile(x).Call(new Complex(re, 0))) < 1e-9,
+                    $"FE compiler on {function} at {re}");
+                Assert.True(Complex.Abs(Evaled(function, re, 0) - function.ToEntity().Compile<Complex, Complex>("x")(new Complex(re, 0))) < 1e-9,
+                    $"Linq compiler on {function} at {re}");
+            }
         }
     }
 }

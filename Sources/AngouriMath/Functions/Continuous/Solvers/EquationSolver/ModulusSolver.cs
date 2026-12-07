@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -165,6 +165,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // The pieces between neighbouring kinks, closed where they end at one, and on each the
             // sign every modulus takes, read at a point inside it.
             Set answer = Set.Empty;
+            var taken = new List<Point>();
             for (var i = 0; i <= ends.Count; i++)
             {
                 Point? left = i == 0 ? null : ends[i - 1];
@@ -227,6 +228,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         case null:
                             return null;
                         case true:
+                            // A finite set keys its members by their evaluations, and two roots a cancellation leaves
+                            // within the rounding of each other evaluate alike: the roots near 10^-71 and -10^-71 of
+                            // x^4 - 10 x^2 - |x| + 10^-70 were one member, and the answer lacked a root. Two such roots
+                            // not shown to be one number decline. https://github.com/asc-community/AngouriMath/issues/2775
+                            foreach (var other in taken)
+                                if (other.Exact.Evaled == root.Exact.Evaled && Compare(other, root) != 0)
+                                    return null;
+                            taken.Add(root);
                             answer = answer.Unite(new FiniteSet(root.Exact));
                             break;
                     }

@@ -439,7 +439,7 @@ namespace AngouriMath
             public Set? Eigenvalues => eigenvalues.GetValue(static @this =>
             {
                 var lambda = Variable.CreateUnique(@this, "lambda");
-                return @this.CharacteristicPolynomial(lambda) is { } polynomial ? polynomial.SolveEquation(lambda) : null;
+                return @this.CharacteristicPolynomial(lambda) is { } polynomial ? AngouriMath.Functions.Algebra.EquationSolver.SolveBound(polynomial, lambda) : null;
             }, this);
             // Computed by arithmetic on the entries, which the settings round: https://github.com/asc-community/AngouriMath/issues/2479
             private Convenience.SettingsDependent<Set?> eigenvalues;

@@ -178,7 +178,7 @@ namespace AngouriMath.Functions
             if (expected > 2 && !(PolynomialFactorization.FactorComplete(polynomial, w) is { } factored
                     && factored.Parts.All(static part => part.Factor.Degree <= 2 || IsBinomial(part.Factor))))
                 return null;
-            if (polynomial.SolveEquation(w) is not FiniteSet solutions
+            if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(polynomial, w) is not FiniteSet solutions
                 || Distinct(solutions.Elements.Select(static root => root.InnerSimplified)) is not { } roots)
                 return null;
             return roots.Count == expected ? roots : null;
