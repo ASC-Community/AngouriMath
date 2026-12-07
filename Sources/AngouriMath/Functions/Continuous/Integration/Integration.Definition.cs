@@ -853,7 +853,11 @@ namespace AngouriMath.Functions.Algebra
                 // inside the other. A fractional inner power only: `((1 + x^2)^(-1))^4` is
                 // spelled so by the rules that read it, and flattened it sent Timofeev's
                 // `x^3 arctan(x)^2/(1 + x^2)^3` from 0.1 s to 8.
+                // Unless the inner power is principal and the product a real root, as for
+                // `(x^(1/6))^2` and `x^(1/3)` at a negative x.
+                // https://github.com/asc-community/AngouriMath/issues/2780
                 .Replace(node => node is Entity.Powf(Entity.Powf(var @base, var inner), Entity.Number.Integer whole) && inner is Entity.Number.Rational && inner is not Entity.Number.Integer && @base.ContainsNode(x)
+                    && Patterns.APowerOfAPowerMultiplies(@base, inner, whole)
                     ? MathS.Pow(@base, (inner * whole).InnerSimplified)
                     : node)
                 // A zeroth power of anything with the variable in it is one but where its base is
@@ -1367,6 +1371,8 @@ namespace AngouriMath.Functions.Algebra
                     ? new Entity.Providedf(underIt, condition)
                     : null;
             if ((IntegralPatterns.TryStandardIntegrals(expr, x)) is { } answer) return answer;
+            // A product of powers of one linear, before anything gathers them (#2780).
+            if ((answer = IndefiniteIntegralSolver.SolveByAProductOfPowersOfOneLinear(expr, x)) is { }) return answer;
             // The flag has to be handed on. Every one of these recurses, and a solver that
             // dropped it re-enabled integration by parts one level below the call that
             // switched it off -- which is a cycle, since by parts calls back into here.

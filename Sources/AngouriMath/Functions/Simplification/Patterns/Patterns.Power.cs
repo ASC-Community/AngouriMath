@@ -82,13 +82,21 @@ namespace AngouriMath.Functions
         internal enum NegativeBaseReading { Whole, RealRoot, Principal }
 
         /// <summary>See <see cref="NegativeBaseReading"/>.</summary>
-        internal static NegativeBaseReading ReadingOf(Entity exponent) => exponent switch
+        internal static NegativeBaseReading ReadingOf(Entity exponent) => AsANumber(exponent) switch
         {
             Integer => NegativeBaseReading.Whole,
             Rational { ERational.Denominator: var denominator } when denominator.Abs().Equals(EInteger.One) => NegativeBaseReading.Whole,
-            _ when Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent) is not null => NegativeBaseReading.RealRoot,
+            var folded when Numerics.IntervalEvaluation.TheRealRootIsTaken(folded) is not null => NegativeBaseReading.RealRoot,
             _ => NegativeBaseReading.Principal
         };
+
+        /// <summary>
+        /// A constant exponent as the number it evaluates to, as the power reads it: an exponent
+        /// read off a divisor is <c>1/5 * (-1)</c>, a product, and the power of it is the real
+        /// root all the same. https://github.com/asc-community/AngouriMath/issues/2780
+        /// </summary>
+        private static Entity AsANumber(Entity exponent)
+            => exponent is Number || exponent.Vars.Any() || exponent.Evaled is not Number folded ? exponent : folded;
 
         /// <summary>
         /// Whether <c>u^a * u^b = u^(a + b)</c> (or <c>u^a / u^b = u^(a - b)</c>) keeps its value
@@ -108,6 +116,8 @@ namespace AngouriMath.Functions
         {
             var one = ReadingOf(first);
             var other = ReadingOf(second);
+            first = AsANumber(first);
+            second = AsANumber(second);
             var combined = first is Number a && second is Number b
                 ? ReadingOf(subtract ? a - b : a + b)
                 : one is NegativeBaseReading.Whole ? other
@@ -136,6 +146,29 @@ namespace AngouriMath.Functions
                || @base.Evaled is Real { IsPositive: true };
 
         /// <summary>
+        /// Whether <c>(u^n)^m = u^(n m)</c> for numeric exponents whatever <c>u</c> is, the
+        /// integrator's question for a power of its variable. Beyond what
+        /// <see cref="APowerOfAPowerMultiplies"/> says for a base it knows nothing of, it holds
+        /// for <c>-1 &lt; n &lt;= 1</c>, where <c>n Arg u</c> stays inside <c>(-pi, pi]</c>, if the
+        /// three exponents read a negative base alike: <c>(x^(1/2))^(1/2)</c> is <c>x^(1/4)</c>,
+        /// <c>(x^(1/3))^(1/3)</c> is <c>x^(1/9)</c>, and <c>(x^(5/3))^(5/3)</c> is not
+        /// <c>x^(25/9)</c> at <c>x = -1.5 + 0.75i</c>, nor <c>(x^(1/3))^(1/5)</c> <c>x^(1/15)</c> at
+        /// <c>x = -1</c>. https://github.com/asc-community/AngouriMath/issues/2780
+        /// </summary>
+        internal static bool APowerOfAPowerOfAnyBaseMultiplies(Entity inner, Entity outer)
+        {
+            inner = AsANumber(inner);
+            outer = AsANumber(outer);
+            if (outer is Integer whole)
+                return inner is not Number innerNumber
+                       || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
+                       || ReadingOf(innerNumber * whole) is not NegativeBaseReading.RealRoot;
+            return inner is Rational { ERational: var n } && outer is Rational { ERational: var m }
+                   && n.CompareTo(ERational.FromInt32(-1)) > 0 && n.CompareTo(ERational.One) <= 0
+                   && ReadAlike(ReadingOf(inner), ReadingOf(outer), ReadingOf(Rational.Create(n.Multiply(m))));
+        }
+
+        /// <summary>
         /// Whether <c>(a^n)^m = a^(n m)</c> keeps its value.
         /// </summary>
         /// <remarks>
@@ -159,6 +192,8 @@ namespace AngouriMath.Functions
         /// </remarks>
         internal static bool APowerOfAPowerMultiplies(Entity @base, Entity inner, Entity outer)
         {
+            inner = AsANumber(inner);
+            outer = AsANumber(outer);
             if (outer is Integer)
                 return inner is not Number innerNumber
                        || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
@@ -480,11 +515,12 @@ namespace AngouriMath.Functions
         /// normalises without sorting does.
         /// </para>
         /// <para>
-        /// <c>a^n * a^m = a^(n+m)</c> needs no condition: with <c>a^n</c> read as
-        /// <c>e^(n Log a)</c> on the principal branch, the two sides are
-        /// <c>e^(n Log a) * e^(m Log a)</c> and <c>e^((n+m) Log a)</c>, which are equal for
-        /// every complex <c>n</c> and <c>m</c>. This is what makes it unlike
-        /// <c>(a^b)^c = a^(b*c)</c>, which moves the branch and is guarded above.
+        /// <c>a^n * a^m = a^(n+m)</c> holds for the principal power: the two sides are
+        /// <c>e^(n Log a) * e^(m Log a)</c> and <c>e^((n+m) Log a)</c>. But a negative base takes
+        /// the real root under an exponent of odd denominator below 10, and a real root beside a
+        /// principal power is not one power: <c>x^(1/3) * x^(1/2)</c> is not <c>x^(5/6)</c> at
+        /// x = -1. So the two are gathered only where <see cref="PowersOfOneBaseCombine"/> says
+        /// both sides read the base alike. https://github.com/asc-community/AngouriMath/issues/2780
         /// The one point it does not cover is <c>a = 0</c> with a negative exponent, where
         /// <c>0^2 * 0^(-1)</c> is undefined and <c>0^1</c> is 0 -- so this is applied to
         /// integrands, where an antiderivative may differ on a measure-zero set, and not in
@@ -511,7 +547,8 @@ namespace AngouriMath.Functions
                 }
                 var found = false;
                 for (var i = 0; i < factors.Count; i++)
-                    if (factors[i].Exponent is { } already && factors[i].Base == @base)
+                    if (factors[i].Exponent is { } already && factors[i].Base == @base
+                        && PowersOfOneBaseCombine(@base, already, exponent, subtract: false))
                     {
                         // Only the exponent is folded, never the product around it.
                         // InnerSimplified on the whole expression rewrites x^(-2) back into
@@ -670,8 +707,10 @@ namespace AngouriMath.Functions
         {
             if (factor is not Powf(var @base, var exponent))
                 return (factor, 1);
+            // And under the conditions APowerOfAPowerMultiplies states, which a positive base alone
+            // does not meet: https://github.com/asc-community/AngouriMath/issues/2780
             while (@base is Powf(var inner, var innerExponent)
-                   && (exponent is Integer || inner.Evaled is Real { IsPositive: true }))
+                   && APowerOfAPowerMultiplies(inner, innerExponent, exponent))
             {
                 exponent = innerExponent * exponent;
                 @base = inner;
