@@ -22,14 +22,13 @@ namespace AngouriMath.Core.Compilation
         /// </summary>
         /// <remarks>
         /// <see cref="System.Numerics.Complex.Asin(System.Numerics.Complex)"/> agrees with
-        /// <see cref="Entity.Evaled"/> everywhere except on the two branch cuts, the real
-        /// arguments outside [-1, 1], where it takes the upper side and the library takes the
-        /// lower one: the library reads arcsin(3) as pi/2 - 1.7627i, and
-        /// <see cref="System.Numerics.Complex"/> as pi/2 + 1.7627i.
+        /// <see cref="Entity.Evaled"/> everywhere except on the branch cut past 1, where it takes
+        /// the upper side and the library the lower one: the library reads arcsin(3) as
+        /// pi/2 - 1.7627i, and <see cref="System.Numerics.Complex"/> as pi/2 + 1.7627i. Below -1
+        /// both take the upper side, counter-clockwise continuity
+        /// (https://github.com/asc-community/AngouriMath/issues/2781).
         /// <para/>
-        /// Conjugating on the cut is the whole of the difference. Measured over a grid of 63
-        /// points spanning both cuts, both sides of each and the interval between them, this
-        /// agrees with <see cref="Entity.Evaled"/> at every one.
+        /// Conjugating on that half of the cut is the whole of the difference.
         /// <para/>
         /// The FE compiler used to conjugate <em>unconditionally</em>, which is right on the
         /// cut -- the only place anything tested it -- and wrong everywhere else. It made
@@ -39,7 +38,7 @@ namespace AngouriMath.Core.Compilation
         /// see https://github.com/asc-community/AngouriMath/issues/115.
         /// </remarks>
         public static NumericsComplex Arcsin(NumericsComplex a)
-            => (a = Unsigned(a)).Imaginary == 0 && Math.Abs(a.Real) > 1
+            => (a = Unsigned(a)).Imaginary == 0 && a.Real > 1
                 ? NumericsComplex.Conjugate(NumericsComplex.Asin(a))
                 : NumericsComplex.Asin(a);
 
@@ -65,13 +64,21 @@ namespace AngouriMath.Core.Compilation
                 ? new NumericsComplex(double.NaN, 0)
                 : RealProducts.Quotient(NumericsComplex.Log(Unsigned(value)), NumericsComplex.Log(Unsigned(@base)));
 
-        public static NumericsComplex Arccos(NumericsComplex a) => NumericsComplex.Acos(Unsigned(a));
+        /// <summary>
+        /// The arccosine the library evaluates to, <c>pi/2 - arcsin</c>: <see cref="System.Numerics.Complex.Acos(System.Numerics.Complex)"/>
+        /// takes the side of the cut below -1 that <see cref="Arcsin"/> does not, and is conjugated there.
+        /// https://github.com/asc-community/AngouriMath/issues/2781
+        /// </summary>
+        public static NumericsComplex Arccos(NumericsComplex a)
+            => (a = Unsigned(a)).Imaginary == 0 && a.Real < -1
+                ? NumericsComplex.Conjugate(NumericsComplex.Acos(a))
+                : NumericsComplex.Acos(a);
 
         public static NumericsComplex Arctan(NumericsComplex a) => NumericsComplex.Atan(Unsigned(a));
 
         public static NumericsComplex Arccotan(NumericsComplex a) => NumericsComplex.Atan(Unsigned(1 / a));
 
-        public static NumericsComplex Arcsecant(NumericsComplex a) => NumericsComplex.Acos(Unsigned(1 / a));
+        public static NumericsComplex Arcsecant(NumericsComplex a) => Arccos(1 / a);
 
         /// <summary>
         /// The arccosecant the library evaluates to, which is <see cref="Arcsin"/> of the
