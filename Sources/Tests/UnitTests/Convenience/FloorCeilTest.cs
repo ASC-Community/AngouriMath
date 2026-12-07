@@ -119,7 +119,7 @@ namespace AngouriMath.Tests.Convenience
         [Theory]
         [InlineData("floor(arccos(x) + 2 * e)", "2/5", "0")]
         [InlineData("floor(arccos(x) + 2 * e)", "-7/10", "0")]
-        [InlineData("floor(arccos(x) + 2 * e)", "1", "NaN")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-1", "NaN")]
         [InlineData("floor(x * arccos(x))", "2", "0")]
         [InlineData("floor(x ^ x)", "2/5", "0")]
         [InlineData("floor(x ^ x)", "13/10", "0")]
@@ -134,6 +134,46 @@ namespace AngouriMath.Tests.Convenience
         public void APartConstantOnAnIntervalDoesNotJumpThere(string input, string at, string expected)
             => Assert.Equal(expected.ToEntity().Evaled,
                 input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        /// <summary>
+        /// Floors of one argument shifted by a whole number jump together, so
+        /// floor(u + 1) - floor(u) is 1 and has a derivative where each floor jumps; and a
+        /// floor whose part sits on a whole number it does not go below on either side does not
+        /// jump there: x arccos(x) is -pi at -1, with an imaginary part 0 on the right and
+        /// positive on the left. The expected values are mpmath's one-sided difference quotients,
+        /// which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "1", 1.0, 0.0)]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "-2", 1.0, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "2", -0.5, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "-3", 1.0 / 3, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-1", 1.0, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-4", 1.0, 0.0)]
+        [InlineData("exp(x ^ 2 - 1) * exp(floor((x + i) + 1) - floor(x + i))", "1", 5.43656365691809, 0.0)]
+        [InlineData("(sin(2 * cos(x)) / sin(cos(x))) / (floor(i * x + 1) - floor(i * x))", "1", 0.865696557915117, 0.0)]
+        [InlineData("ceil(x + i + 2) - ceil(x + i) + x", "1", 1.0, 0.0)]
+        [InlineData("floor(x * arccos(x)) / arctan(x ^ 5) * cosh(x ^ 3)", "-1", 7.05972942680103, 0.0)]
+        [InlineData("floor(arccos(x) + 2 * e)", "1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "-1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "1", double.NaN, 0.0)]
+        [InlineData("floor(i * x + 1) + floor(i * x)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x + 1/2) - floor(x)", "1", double.NaN, 0.0)]
+        [InlineData("round(x + 1) - round(x)", "1/2", double.NaN, 0.0)]
+        public void Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(string input, string at, double re, double im)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(re))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            var number = (System.Numerics.Complex)value;
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-5 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-5 * (1 + System.Math.Abs(im)), $"{number}");
+        }
 
         // Printed as before where the argument is real.
         [Theory]

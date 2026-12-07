@@ -338,6 +338,69 @@ namespace AngouriMath.Functions
             }
         }
 
+        /// <summary>
+        /// Where, along the real line of <paramref name="x"/>, the imaginary part of
+        /// <paramref name="expr"/> keeps the sign <paramref name="sign"/>, +1 or -1, or is 0, on an
+        /// open set around the point: <see cref="Entity.Boolean.True"/> where it does everywhere,
+        /// a condition on <paramref name="x"/>, or <see cref="Entity.Boolean.False"/> where nothing
+        /// is known. <c>arccos(x)</c> is <c>1.3170 i</c> at 2, <c>pi - 1.3170 i</c> at -2 and
+        /// real between, so its imaginary part is not negative where <c>x &gt; -1</c>;
+        /// <c>sqrt(x)</c>'s is never negative.
+        /// </summary>
+        /// <remarks>
+        /// Asked by differentiation where floor and ceil are differentiated: floor of a part that
+        /// is 0 at the point and not negative beside it is 0 on both sides, so it does not jump
+        /// there. <c>x arccos(x)</c> tends to <c>-pi</c> from both sides of -1, with an imaginary
+        /// part 0 on the right and positive on the left, and floor of it is <c>-4</c> on both.
+        /// A sufficient condition only.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </remarks>
+        internal static Entity WhereImaginaryPartKeepsSign(Entity expr, Variable x, int sign)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Complex { IsNaN: false } number
+                    && (number.ImaginaryPart.IsZero || number.ImaginaryPart.IsPositive == sign > 0)
+                    ? Entity.Boolean.True : Entity.Boolean.False;
+            if (IsRealValued(expr, x))
+                return Entity.Boolean.True;
+            switch (expr)
+            {
+                case Sumf(var a, var b):
+                    return Both(WhereImaginaryPartKeepsSign(a, x, sign), WhereImaginaryPartKeepsSign(b, x, sign));
+                case Minusf(var a, var b):
+                    return Both(WhereImaginaryPartKeepsSign(a, x, sign), WhereImaginaryPartKeepsSign(b, x, -sign));
+                // The imaginary part of a w, a real, is a Im(w).
+                case Mulf(var a, var w) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                case Mulf(var w, var a) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                case Divf(var w, var a) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                // arccos(t) is pi - 1.3170 i at t = -2 and 1.3170 i at t = 2, and arcsin(t) is
+                // -pi/2 + 1.3170 i and pi/2 - 1.3170 i: real between -1 and 1.
+                case Arccosf(var t) when IsRealValued(t, x):
+                    return sign > 0 ? Bound(t, new Greaterf(t, Integer.MinusOne), x) : Bound(t, new Lessf(t, Integer.One), x);
+                case Arcsinf(var t) when IsRealValued(t, x):
+                    return sign > 0 ? Bound(t, new Lessf(t, Integer.One), x) : Bound(t, new Greaterf(t, Integer.MinusOne), x);
+                // sqrt(-4) is 2 i.
+                case Powf(var @base, var exponent) when IsRealValued(@base, x)
+                        && exponent.Evaled == Rational.Create(1, 2):
+                    return sign > 0 ? Entity.Boolean.True : Bound(@base, new Greaterf(@base, Integer.Zero), x);
+                default:
+                    return WhereReal(expr, x);
+            }
+
+            static Entity TimesAReal(Entity a, Entity w, Variable x, int sign)
+            {
+                if (!a.ContainsNode(x))
+                    return a.Evaled is Complex { RealPart: var value } && !value.IsZero
+                        ? WhereImaginaryPartKeepsSign(w, x, value.IsPositive ? sign : -sign) : Entity.Boolean.True;
+                return Either(WhereReal(w, x), Either(
+                    Both(Bound(a, new Greaterf(a, Integer.Zero), x), WhereImaginaryPartKeepsSign(w, x, sign)),
+                    Both(Bound(a, new Lessf(a, Integer.Zero), x), WhereImaginaryPartKeepsSign(w, x, -sign))));
+            }
+        }
+
         // A bound on what is continuous wherever it is real: one through a part, a sign or a step
         // can hold at a point and fail beside it, and then the set it holds on is not open.
         private static Entity Bound(Entity on, Entity bound, Variable x)
