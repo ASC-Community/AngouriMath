@@ -134,9 +134,28 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (RootsOverASquareDiscriminant(a, b, c) is { } exact)
                 return exact;
             var D = MathS.Sqr(b) - 4 * a * c;
-            return new[] { ((-b - MathS.Sqrt(D)) / (2 * a)).InnerSimplified,
-                           ((-b + MathS.Sqrt(D)) / (2 * a)).InnerSimplified };
+            return new[] { WithoutTheCancellation(((-b - MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: true),
+                           WithoutTheCancellation(((-b + MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: false) };
         }
+
+        /// <summary>
+        /// <paramref name="root"/>, or where its value is 0 though <paramref name="c"/> is not 0,
+        /// the same root written as <c>2c / (-b + sqrt(D))</c>, or with <c>-sqrt(D)</c>, which cancels
+        /// nothing. The product of the roots is <c>c / a</c>, so neither is 0, and a 0 is what evaluation made
+        /// of <c>-b - sqrt(D)</c> where the two nearly cancel: in <c>x^2 - s x + 2</c> with <c>s = 10^60 + 7</c>
+        /// the root near <c>2e-60</c> was 0, and <c>x + 2/x = s</c> and the system <c>x y = 2, x + y = s</c>
+        /// were answered with the other root alone. Asked of the value, not of the simplified root: where
+        /// simplification keeps a value that only rounding makes an integer written, the root stays
+        /// <c>(s - sqrt(D)) / 2</c>, and is still 0 when evaluated.
+        /// The 0 is downcasting's, which v3 removes, and the check with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2793
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static Entity WithoutTheCancellation(Entity root, Entity b, Entity D, Entity c, bool plus)
+            => root.Evaled is Complex { IsZero: true } && c.InnerSimplified is Complex exactly && exactly.IsExact
+                    && !(exactly.RealPart is Rational { ERational.IsZero: true } && exactly.ImaginaryPart is Rational { ERational.IsZero: true })
+                ? (2 * c / (plus ? -b + MathS.Sqrt(D) : -b - MathS.Sqrt(D))).InnerSimplified
+                : root;
 
         /// <summary>
         /// The two roots, written without a radical, where the coefficients are polynomials and

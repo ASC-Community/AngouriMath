@@ -1028,6 +1028,30 @@ decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2
 | `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
 | `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
 
+### An integer written out is exact, and a polynomial does not lose a root near zero
+
+**Silent: wrong answers become right ones or no answer.** An integer written out with more digits than half the
+working precision, 51 at the default hundred, was parsed as a decimal, so `-1/10^60` written out was a decimal and
+not the rational `-1/10^60`. With a coefficient that small, a cubic's discriminant was read as 0 and Cardano's roots
+came out as 0. Those failed the equation. Over the complex numbers the equation was then left unsolved, and over the
+reals the roots that passed were answered alone. A whole number written in digits is now that integer. Over the
+reals, a polynomial with a real candidate that fails is left unsolved, as it is over the complex numbers. A quadratic's
+root near zero, `(-b - sqrt(D)) / (2a)` where the two nearly cancel, also evaluated to 0. That root is now written
+`2c / (-b + sqrt(D))` where it came out as 0, so `x + 2/x = s` and the system `x y = 2, x + y = s` keep both roots.
+Measured on master (c893d97c6) and on this branch, under `Codomain = Real` where marked RR
+([#2793](https://github.com/asc-community/AngouriMath/issues/2793)).
+
+| Expression, `Z` the 61 digits of `10^60` | Was (master) | Now |
+|---|---|---|
+| `"Z".ToEntity().Evaled` | a `Real` | an `Integer` |
+| `"x^3 + x^2 + (-1/Z)*x + (-1/Z) = 0".Solve("x")`, RR | `{ -1 }` | `{ 1/10^30, -1, -1/10^30 }` |
+| the same | unsolved | `{ 1/10^30, -1, -1/10^30 }` |
+| `"x^2 + x - 1e-60 = 0".Solve("x")`, RR | `{ -1 }` | unsolved |
+| `"x^3 + x^2 - 1e-60 x - 1e-60 = 0".Solve("x")`, RR | `{ -1 }` | unsolved |
+| `"x + 2/x - (10^60 + 7) = 0".Solve("x")`, `S = 10^60 + 7`, `N = S^2 - 8` | `{ (S + sqrt(N)) / 2 }` | `{ 4 / (S + sqrt(N)), (S + sqrt(N)) / 2 }` |
+| `"x^2 - (10^60 + 7) x + 2 = 0".Solve("x")` | unsolved | `{ 4 / (S + sqrt(N)), (S + sqrt(N)) / 2 }` |
+| `MathS.Equations("x y - 2", "x + y - (10^60 + 7)").Solve("x", "y")` | one row, `x = (S + sqrt(N)) / 2` | both rows |
+
 ### A value tan, cotan, tanh, sec, cosec or a power never takes has no roots, and a far-out near-root is not one
 
 **Silent: numbers that were not roots are gone.** `tan(w)` is `i` only where `e^(2 i w) = 0`, which is nowhere, and

@@ -58,6 +58,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (finite.Count == 0)
                 return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
             List<Entity>? survivors = null;
+            var failedARealCandidate = false;
             var index = 0;
             foreach (var root in finite)
             {
@@ -67,6 +68,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return Unsolved(equation, x);
                     case RootVerdict.Spurious:
                         survivors ??= finite.Take(index).ToList();
+                        failedARealCandidate |= IsARealNumber(root);
                         break;
                     default:
                         survivors?.Add(root);
@@ -85,7 +87,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b a / 4. And where some pass, they are an answer with roots missing: a degree-twelve
             // polynomial with roots near 1e-12 had eleven numerical candidates fail and was answered
             // with the twelfth alone. Left unsolved, which says only that the roots were not found.
-            if (IsAPolynomialWithARoot(equation, x))
+            if (IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
                 return Unsolved(equation, x);
             return survivors.ToSet();
         }
@@ -266,6 +268,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Powf(var @base, Integer { EInteger: var power }) when power.Sign > 0 => IsPolynomialArithmetic(@base, x),
                 _ => false,
             };
+
+        /// <summary>
+        /// Whether <paramref name="equation"/> is, over the reals, a polynomial in <paramref name="x"/> with
+        /// real numbers for coefficients and a degree of one or more: <see cref="IsAPolynomialWithARoot"/>
+        /// where the codomain is <see cref="Core.Domain.Real"/>.
+        /// </summary>
+        /// <remarks>
+        /// Asked where a candidate that is a real number fails the equation. Such a polynomial has no root
+        /// a rewrite added, so that candidate is the solver's number for a root it did not find, and the
+        /// roots that pass are not all of them, over the reals as over the complex numbers. A candidate
+        /// that is not real, or has no value over the reals, still fails there and is dropped, since a
+        /// real polynomial need not have a real root. With a decimal coefficient below the zero range, the
+        /// small roots the formulas give come out as 0, a cubic's because its discriminant is taken for
+        /// zero: <c>x^2 + x - 1e-60 = 0</c> and <c>x^3 + x^2 - 1e-60 x - 1e-60 = 0</c> were answered
+        /// <c>{ -1 }</c> over the reals, and left unsolved over the complex numbers.
+        /// https://github.com/asc-community/AngouriMath/issues/2793
+        /// </remarks>
+        private static bool IsARealPolynomial(Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value == Core.Domain.Real
+                && TreeAnalyzer.TryGetPolynomial(Functions.PartialFractions.Bare(equation), x, out var monomials)
+                && monomials.Keys.All(power => power.Sign >= 0)
+                && monomials.Where(monomial => monomial.Key.Sign > 0)
+                    .Any(monomial => monomial.Value.Evaled is Real { IsZero: false })
+                && monomials.Values.All(coefficient => coefficient.Evaled is Real { IsFinite: true });
+
+        /// <summary>Whether <paramref name="root"/> is a number with a real value.</summary>
+        private static bool IsARealNumber(Entity root)
+            => !root.Vars.Any() && root.Evaled is Real { IsFinite: true };
 
         /// <summary>
         /// Answers the condition itself where a root denies the independence the calculus
