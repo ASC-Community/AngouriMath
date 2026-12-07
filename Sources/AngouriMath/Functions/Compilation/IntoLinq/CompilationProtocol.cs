@@ -472,10 +472,17 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             return piecewiseExpr;
         }
         
+        // An integer outside the range of long is a BigInteger, which holds it exactly: the cast to long threw
+        // OverflowException from 2^63 on, whatever type was being compiled to. Over double and Complex it is the
+        // nearest double, by BigIntegerConversions. https://github.com/asc-community/AngouriMath/issues/2720
         private static object DownCast(Number num)
         {
-            if (num is Integer)
-                return (long)num;
+            if (num is Integer integer)
+            {
+                if (integer.EInteger.CanFitInInt64())
+                    return integer.EInteger.ToInt64Unchecked();
+                return integer.EInteger.ToBigInteger();
+            }
             if (num is Real)
                 return (double)num;
             if (num is Number.Complex)
@@ -524,7 +531,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
                 { (typeof(long), typeof(System.Numerics.Complex)), Conv<long, System.Numerics.Complex>(v => (System.Numerics.Complex)v) },
                 { (typeof(float), typeof(System.Numerics.Complex)), Conv<float, System.Numerics.Complex>(v => (System.Numerics.Complex)v) },
                 { (typeof(double), typeof(System.Numerics.Complex)), Conv<double, System.Numerics.Complex>(v => (System.Numerics.Complex)v) },
-                { (typeof(BigInteger), typeof(System.Numerics.Complex)), Conv<BigInteger, System.Numerics.Complex>(v => (System.Numerics.Complex)v) },
+                // The nearest value, where the runtime's conversions truncate past the longs.
+                // https://github.com/asc-community/AngouriMath/issues/2720
+                { (typeof(BigInteger), typeof(System.Numerics.Complex)), Through<BigInteger, System.Numerics.Complex>(v => BigIntegerConversions.ToComplex(v)) },
 
                 { (typeof(int), typeof(BigInteger)), Conv<int, BigInteger>(v => (BigInteger)v) },
                 { (typeof(long), typeof(BigInteger)), Conv<long, BigInteger>(v => (BigInteger)v) },
@@ -533,8 +542,8 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
                 { (typeof(BigInteger), typeof(int)), Conv<BigInteger, int>(v => (int)v) },
                 { (typeof(BigInteger), typeof(long)), Conv<BigInteger, long>(v => (long)v) },
-                { (typeof(BigInteger), typeof(float)), Conv<BigInteger, float>(v => (float)v) },
-                { (typeof(BigInteger), typeof(double)), Conv<BigInteger, double>(v => (double)v) },
+                { (typeof(BigInteger), typeof(float)), Through<BigInteger, float>(v => BigIntegerConversions.ToSingle(v)) },
+                { (typeof(BigInteger), typeof(double)), Through<BigInteger, double>(v => BigIntegerConversions.ToDouble(v)) },
             };
 
         /// <summary>
@@ -557,6 +566,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         // ldtoken for the call or the conversion inside it, which resolves the overload at compile
         // time and roots the member for the trimmer.
         private static MethodInfo Named<T>(Expression<Func<T, bool>> e)
+            => ((MethodCallExpression)e.Body).Method;
+
+        private static MethodInfo Through<TFrom, TTo>(Expression<Func<TFrom, TTo>> e)
             => ((MethodCallExpression)e.Body).Method;
 
         private static MethodInfo Conv<TFrom, TTo>(Expression<Func<TFrom, TTo>> e)
@@ -675,6 +687,17 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         {
             var from = Nullable.GetUnderlyingType(expr.Type) ?? expr.Type;
             var to = Nullable.GetUnderlyingType(type) ?? type;
+            // An integer constant beyond long, widened once here rather than on every call, by the conversion the
+            // call would make. https://github.com/asc-community/AngouriMath/issues/2720
+            if (expr is ConstantExpression { Value: BigInteger big })
+            {
+                if (to == typeof(double))
+                    return Expression.Constant(BigIntegerConversions.ToDouble(big), type);
+                if (to == typeof(float))
+                    return Expression.Constant(BigIntegerConversions.ToSingle(big), type);
+                if (to == typeof(System.Numerics.Complex))
+                    return Expression.Constant(BigIntegerConversions.ToComplex(big), type);
+            }
             return conversionOperators.TryGetValue((from, to), out var op)
                 ? Expression.Convert(expr, type, op)
                 : Expression.Convert(expr, type);

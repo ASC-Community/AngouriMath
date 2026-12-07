@@ -1066,5 +1066,50 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(defined ? Entity.Boolean.True : Entity.Boolean.False,
                 condition.Substitute("x", at.ToEntity()).Evaled);
         }
+
+        // https://github.com/asc-community/AngouriMath/issues/2725
+        // Simplify gave answers that a second Simplify shortened. The pass that puts the answer's
+        // products in print order left their numbers apart and a quotient by a number's worth
+        // beside them -- e - 2 * 2 * y, (-3) * 1 / (3 + y) -- a factor shared by a quotient was
+        // cancelled only where it came first in the divisor, and e ^ (k ln(a)) became a ^ k only
+        // where the logarithm was one of the top two factors of the exponent. Each row is checked
+        // by value against its input, and its answer must be Simplify's own answer to itself.
+        [Theory]
+        [InlineData("e - (2 * y) * 2")]
+        [InlineData("1/2 - (2 * y) * 5")]
+        [InlineData("(e^2)^(1/2) / ((5 - e) * e)")]
+        [InlineData("((-1) - y / 3)^(-1)")]
+        [InlineData("((x * 3) * (-1)) / (x * x - 3)")]
+        [InlineData("e / ((x * 2) * (pi * (-1)))")]
+        [InlineData("cosh(y * ln(y))")]
+        [InlineData("pi / ((5 - pi) * pi)")]
+        [InlineData("e ^ (-x * ln(y))")]
+        [InlineData("sqrt(2) - (3 * x) * (-2)")]
+        public void Issue2725_SimplifyIsItsOwnAnswerToItsAnswer(string input)
+        {
+            var simplified = input.Simplify();
+            Assert.Equal(simplified, simplified.Simplify());
+            foreach (var (x, y) in new[] { (7, 3), (-2, 5) })
+            {
+                var expected = input.ToEntity().Substitute("x", x).Substitute("y", y).EvalNumerical();
+                var actual = simplified.Substitute("x", x).Substitute("y", y).EvalNumerical();
+                Assert.True(MathS.Abs(expected - actual).EvalNumerical() is Entity.Number.Real difference
+                    && difference.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1e-20")) < 0,
+                    $"{input} is {expected} at x = {x}, y = {y}; its answer {simplified} is {actual}");
+            }
+        }
+
+        // And the numbers of the answer's products are one number, with nothing divided by a
+        // number's worth left as a factor beside the rest.
+        [Theory]
+        [InlineData("e - (2 * y) * 2", "e - 4 * y")]
+        [InlineData("1/2 - (2 * y) * 5", "1/2 - 10 * y")]
+        [InlineData("((-1) - y / 3)^(-1)", "(-3) / (3 + y)")]
+        [InlineData("((x * 3) * (-1)) / (x * x - 3)", "(-3) * x / (x ^ 2 - 3)")]
+        [InlineData("e / ((x * 2) * (pi * (-1)))", "e / ((-2) * x * pi)")]
+        [InlineData("(e^2)^(1/2) / ((5 - e) * e)", "1 / (5 - e)")]
+        [InlineData("cosh(y * ln(y))", "(y ^ y + y ^ (-y)) / 2")]
+        public void Issue2725_TheAnswerIsTheShorterForm(string input, string expected)
+            => Assert.Equal(expected.ToEntity().Complexity, input.Simplify().Complexity);
     }
 }
