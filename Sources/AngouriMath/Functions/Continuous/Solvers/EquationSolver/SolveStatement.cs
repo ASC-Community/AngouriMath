@@ -1457,6 +1457,43 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 : Solve(u >= 0 & Comparison(w, true, strict, Integer.Zero) & Comparison(u, false, strict, squared), x);
         }
 
+        /// <summary>
+        /// The real members of an equation's roots: a listed root kept where it is a real number, left
+        /// out where an enclosure shows its imaginary part is not zero, and left intersected with the
+        /// reals where neither is decided, as <c>sqrt(a)</c> is. Roots that are not listed are
+        /// intersected with the reals as a whole.
+        /// https://github.com/asc-community/AngouriMath/issues/2733
+        /// </summary>
+        private static Set RealRoots(Set roots)
+        {
+            switch (roots)
+            {
+                case FiniteSet listed:
+                    var real = new List<Entity>();
+                    List<Entity>? undecided = null;
+                    foreach (var root in listed)
+                        if (root.Evaled is Real)
+                            real.Add(root);
+                        else if (!IsShownNotReal(root))
+                            (undecided ??= new()).Add(root);
+                    if (real.Count == listed.Count)
+                        return listed;
+                    Set kept = new FiniteSet(real);
+                    return undecided is null ? kept : MathS.Union(kept, MathS.Intersection(new FiniteSet(undecided), MathS.Sets.R));
+                case Unionf(Set left, Set right):
+                    return MathS.Union(RealRoots(left), RealRoots(right));
+                default:
+                    return roots.IsSetEmpty ? roots : MathS.Intersection(roots, MathS.Sets.R);
+            }
+
+            static bool IsShownNotReal(Entity root)
+                => !root.Vars.Any() && root.Evaled is Complex
+                   && Numerics.PreciseEvaluation.Of(root, RealnessDigits) is { Im: var im } && (im.Low.Sign > 0 || im.High.Sign < 0);
+        }
+
+        /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
+        private const int RealnessDigits = 60;
+
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
         internal static Set? Solve(Entity expr, Variable x)
             => expr switch
@@ -1505,12 +1542,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Greaterf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x),
+                // An inequality is over the reals, so of the equation's roots only the real ones
+                // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
                 LessOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(AnalyticalEquationSolver.Solve(Minus(left, right), x)), Minus(left, right), x),
+                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x),
                 GreaterOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, AnalyticalEquationSolver.Solve(Minus(left, right), x)) : null, Minus(left, right), x),
+                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x),
 
                 Lessf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x),

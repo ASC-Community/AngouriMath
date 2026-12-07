@@ -835,7 +835,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             {
                 if (node is Entity.Powf)
                     return Expression.Call(leftKit!.Power, left, Exponent(right, convert));
-                left = WidenedBeside(left, right.Type, convert);
+                left = WidenedBeside(left, right, convert);
                 leftKit = kitsByTensor[left.Type];
                 var scalar = convert(right, ElementOf(left.Type));
                 return node switch
@@ -847,7 +847,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
                     _ => null,
                 };
             }
-            right = WidenedBeside(right, left.Type, convert);
+            right = WidenedBeside(right, left, convert);
             rightKit = kitsByTensor[right.Type];
             var value = convert(left, ElementOf(right.Type));
             return node switch
