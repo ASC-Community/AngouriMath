@@ -134,8 +134,8 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             Constant c when c == MathS.pi || c == MathS.e => null,
             Constant c => $"the constant {c} has no literal here",
             Variable v => NameRefusal(v),
-            Integer or Rational => null,
-            Real { EDecimal: var d } => d.IsFinite ? null : $"{node} is not a finite real number",
+            Number.Real { EDecimal.IsFinite: false } => $"{node} is not a finite real number",
+            Integer or Rational or Number.Real => RangeRefusal(node),
             Number => $"{node} is not a real number, and the shader computes the real-valued reading",
             Entity.Boolean => null,
 
@@ -161,18 +161,144 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             _ => $"`{node.Stringize()}` has no intrinsic in HLSL or GLSL and no straight-line form",
         };
 
+        // A number the shader's float cannot hold: past the largest float it is an infinity, and below the
+        // smallest normal one it is zero or a subnormal, which a GPU may flush to zero, so that x / 1e-40 would
+        // be an infinity. Neither is the number, and no wider type runs on every target.
+        // https://github.com/asc-community/AngouriMath/issues/2723
+        private static string? RangeRefusal(Entity node)
+        {
+            var (single, zero) = node switch
+            {
+                Integer { EInteger: var i } => (EDecimal.FromEInteger(i).ToSingle(), i.IsZero),
+                Rational { ERational: var r } => (r.ToSingle(), r.IsZero),
+                Number.Real { EDecimal: var d } => (d.ToSingle(), d.IsZero),
+                _ => throw new AngouriBugException($"{node} is not a real number"),
+            };
+            if (float.IsInfinity(single))
+                return $"{node} is past the largest float, 3.4028235E+38, and the shader computes in float";
+            if (!zero && Math.Abs(single) < SmallestNormalFloat)
+                return $"{node} is below the smallest normal float, 1.1754944E-38, which a GPU may flush to zero";
+            return null;
+        }
+
+        // 2^-126; float.MinNormal is not in netstandard2.0.
+        private const float SmallestNormalFloat = 1.17549435E-38f;
+
         private string? NameRefusal(Variable v)
         {
             var name = NameOf(v);
             // A swizzle or a member such as p.x is a legitimate target name.
             if (!name.Split('.').All(IsIdentifier))
                 return $"{name} is not an identifier; map it to one through the names";
-            if (name.Length > 2 && name.StartsWith("am") && name.Skip(2).All(char.IsDigit))
-                return $"{name} is the name of a local this code declares";
+            if (IsLocalName(name))
+                return $"{name} is the name of a local this code declares; map {v} to another name through the names";
+            // A shader cannot declare a variable by a word its language reserves, and one named as a function
+            // the printed code calls hides it. Declined rather than renamed, since a caller binds the inputs
+            // by the names it asked for. https://github.com/asc-community/AngouriMath/issues/2726
+            if (name.Split('.').FirstOrDefault(part => IsReserved(dialect, part)) is { } word)
+                return PrintedFunctions.Contains(word)
+                    ? $"{word} is a function the code calls, which a variable of that name would hide; map {v} to another name through the names"
+                    : $"{word} is reserved in {DialectName}; map {v} to another name through the names";
             return null;
         }
 
+        private static bool IsLocalName(string name) => name.Length > 2 && name.StartsWith("am") && name.Skip(2).All(char.IsDigit);
+
+        private string DialectName => dialect switch { SourceDialect.Glsl => "GLSL", SourceDialect.Hlsl => "HLSL", _ => "HLSL or GLSL" };
+
         private string NameOf(Variable v) => names.TryGetValue(v, out var n) ? n : v.Name;
+
+        private static bool IsReservedAnywhere(string name) => IsReserved(SourceDialect.Glsl, name) || IsReserved(SourceDialect.Hlsl, name);
+
+        private static bool IsReserved(SourceDialect dialect, string name)
+            => PrintedFunctions.Contains(name) || name.Contains("__") || dialect switch
+            {
+                // GLSL reserves the prefix gl_ for its built-in variables and GL_ for its macros.
+                SourceDialect.Glsl => GlslWords.Contains(name) || name.StartsWith("gl_", StringComparison.Ordinal) || name.StartsWith("GL_", StringComparison.Ordinal),
+                // An underscore and a capital begin a name C++ reserves, and DXC is a C++ front end.
+                SourceDialect.Hlsl => HlslWords.Contains(name) || name.Length > 1 && name[0] == '_' && char.IsUpper(name[1]),
+                _ => IsReservedAnywhere(name),
+            };
+
+        // The functions the printed code calls, which a variable of the same name would hide.
+        [ConstantField]
+        private static readonly HashSet<string> PrintedFunctions = new(
+            "sqrt rsqrt inversesqrt sin cos tan asin acos atan exp log abs sign floor ceil max min pow sincos float".Split(' '),
+            StringComparer.Ordinal);
+
+        // GLSL 4.60's keywords and the words it reserves (its section 3.6), GLSL ES's and the Vulkan
+        // dialect's, and its vector, matrix, sampler, image and texture types.
+        [ConstantField]
+        private static readonly HashSet<string> GlslWords = Words("""
+            const uniform buffer shared attribute varying coherent volatile restrict readonly writeonly atomic_uint layout
+            centroid flat smooth noperspective patch sample invariant precise break continue do for while switch case default
+            if else subroutine in out inout int void bool true false float double uint discard return lowp mediump highp
+            precision struct demote terminateInvocation common partition active asm class union enum typedef template this
+            resource goto inline noinline public static extern external interface long short half fixed unsigned superp input
+            output filter sizeof cast namespace using sampler3DRect sampler samplerShadow samplerExternalOES subpassInput
+            isubpassInput usubpassInput subpassInputMS isubpassInputMS usubpassInputMS attachmentEXT iattachmentEXT uattachmentEXT
+            """, GlslTypes());
+
+        // HLSL's keywords and reserved words, as its language reference lists them, and its numeric types
+        // with their vector and matrix spellings.
+        [ConstantField]
+        private static readonly HashSet<string> HlslWords = Words("""
+            AppendStructuredBuffer asm asm_fragment BlendState bool break Buffer ByteAddressBuffer case cbuffer centroid class
+            column_major compile compile_fragment CompileShader const continue ComputeShader ConsumeStructuredBuffer default
+            DepthStencilState DepthStencilView discard do double DomainShader dword else export extern false float for fxgroup
+            GeometryShader groupshared half Hullshader HullShader if in inline inout InputPatch int interface line lineadj
+            linear LineStream matrix namespace nointerpolation noperspective NULL out OutputPatch packoffset pass pixelfragment
+            PixelShader point PointStream precise RasterizerState RenderTargetView return register row_major RWBuffer
+            RWByteAddressBuffer RWStructuredBuffer RWTexture1D RWTexture1DArray RWTexture2D RWTexture2DArray RWTexture3D sample
+            sampler SamplerState SamplerComparisonState sampler_state shared snorm stateblock stateblock_state static string
+            struct switch StructuredBuffer tbuffer technique Technique technique10 technique11 texture Texture1D Texture1DArray
+            Texture2D Texture2DArray Texture2DMS Texture2DMSArray Texture3D TextureCube TextureCubeArray true typedef triangle
+            triangleadj TriangleStream uniform unorm unsigned vector vertexfragment VertexShader void volatile while auto catch
+            char const_cast delete dynamic_cast enum explicit friend goto long mutable new operator private protected public
+            reinterpret_cast short signed sizeof static_cast template this throw try typename union using virtual
+            """, HlslTypes());
+
+        private static HashSet<string> Words(string words, IEnumerable<string> types)
+            => new(words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Concat(types), StringComparer.Ordinal);
+
+        private static IEnumerable<string> GlslTypes()
+        {
+            foreach (var p in new[] { "", "i", "u", "b", "d" })
+                for (var n = 2; n <= 4; n++)
+                    yield return $"{p}vec{n}";
+            foreach (var p in new[] { "", "d" })
+                for (var n = 2; n <= 4; n++)
+                {
+                    yield return $"{p}mat{n}";
+                    for (var m = 2; m <= 4; m++)
+                        yield return $"{p}mat{n}x{m}";
+                }
+            var dims = new[] { "1D", "2D", "3D", "Cube", "2DRect", "1DArray", "2DArray", "CubeArray", "Buffer", "2DMS", "2DMSArray" };
+            foreach (var p in new[] { "", "i", "u" })
+                foreach (var kind in new[] { "sampler", "image", "texture" })
+                    foreach (var d in dims)
+                        yield return p + kind + d;
+            foreach (var p in new[] { "i64", "u64" })
+                foreach (var d in dims)
+                    yield return p + "image" + d;
+            foreach (var d in new[] { "1D", "2D", "Cube", "1DArray", "2DArray", "CubeArray", "2DRect" })
+                yield return $"sampler{d}Shadow";
+        }
+
+        private static IEnumerable<string> HlslTypes()
+        {
+            foreach (var b in new[] { "bool", "int", "uint", "dword", "half", "float", "double", "min10float", "min16float", "min12int",
+                "min16int", "min16uint", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "float16_t", "float32_t", "float64_t" })
+            {
+                yield return b;
+                for (var n = 1; n <= 4; n++)
+                {
+                    yield return $"{b}{n}";
+                    for (var m = 1; m <= 4; m++)
+                        yield return $"{b}{n}x{m}";
+                }
+            }
+        }
 
         private string Real => dialect == SourceDialect.CSharpCheck ? "double" : "float";
 
@@ -243,21 +369,36 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             Constant c when c == MathS.e => Literal(Math.E),
             Variable v => NameOf(v),
             Integer i => Literal(EDecimal.FromEInteger(i.EInteger)),
-            Rational r => Literal(r.ERational.ToEDecimal(EContext.Binary64)),
-            Real { EDecimal: var d } => Literal(d),
+            Rational r => Literal(r.ERational),
+            Number.Real { EDecimal: var d } => Literal(d),
             Entity.Boolean b => (bool)b ? "true" : "false",
             _ => throw new AngouriBugException($"{e} passed the shader's check and has no literal"),
         };
 
-        private static string Literal(EDecimal d) => Literal(d.ToDouble());
+        // A shader computes in float, so its literal is the number rounded once, straight to a float:
+        // through a double first, a number just under half an ulp past the largest float became the
+        // double half an ulp past it, which a float takes as an infinity.
+        // https://github.com/asc-community/AngouriMath/issues/2723
+        private string Literal(EDecimal d) => dialect == SourceDialect.CSharpCheck ? Written(d.ToDouble()) : Written(d.ToSingle());
 
-        // The shortest text that reads back as the same double, always with a point or an
-        // exponent, so that neither language takes it for an integer.
-        private static string Literal(double d)
+        private string Literal(ERational r)
+            => dialect == SourceDialect.CSharpCheck ? Written(r.ToEDecimal(EContext.Binary64).ToDouble()) : Written(r.ToSingle());
+
+        private string Literal(double d) => dialect == SourceDialect.CSharpCheck ? Written(d) : Written((float)d);
+
+        // The shortest text that reads back as the same float, or failing that the float's exact
+        // double, which reads back as it whether a compiler parses straight to a float or through
+        // a double.
+        private static string Written(float f)
         {
-            var s = d.ToString("R", CultureInfo.InvariantCulture);
-            return s.Contains(".") || s.Contains("E") ? s.Replace("E", "e") : s + ".0";
+            var s = f.ToString("R", CultureInfo.InvariantCulture);
+            return WithPoint((float)double.Parse(s, CultureInfo.InvariantCulture) == f ? s : ((double)f).ToString("R", CultureInfo.InvariantCulture));
         }
+
+        private static string Written(double d) => WithPoint(d.ToString("R", CultureInfo.InvariantCulture));
+
+        // Always with a point or an exponent, so that neither language takes it for an integer.
+        private static string WithPoint(string s) => s.Contains(".") || s.Contains("E") ? s.Replace("E", "e") : s + ".0";
 
         private string One => Literal(1.0);
 
@@ -265,7 +406,7 @@ namespace AngouriMath.Functions.Compilation.IntoSource
         {
             Sumf(var a, var b) => $"({Value(a)} + {Value(b)})",
             Minusf(var a, var b) => $"({Value(a)} - {Value(b)})",
-            Mulf(Integer { EInteger: var k }, var b) when k.Equals(EInteger.FromInt32(-1)) => $"(-{Value(b)})",
+            Mulf(Integer { EInteger: var k }, var b) when k.Equals(EInteger.FromInt32(-1)) => Negated(Value(b)),
             Mulf(var a, var b) => $"({Value(a)} * {Value(b)})",
             Divf(var a, var b) => $"({Value(a)} / {Value(b)})",
             Powf(var b, var p) => Power(b, p),
@@ -321,6 +462,11 @@ namespace AngouriMath.Functions.Compilation.IntoSource
             _ => throw new AngouriBugException($"{e.GetType().Name} passed the shader's check and has no printed form"),
         };
 
+        // A negative number is printed with its sign, and two minus signs together are the decrement
+        // operator in both languages, which does not apply to a value.
+        // https://github.com/asc-community/AngouriMath/issues/2724
+        private static string Negated(string operand) => operand.StartsWith("-", StringComparison.Ordinal) ? $"(-({operand}))" : $"(-{operand})";
+
         private string Power(Entity b, Entity p)
         {
             if (b is Constant c && c == MathS.e)
@@ -333,33 +479,38 @@ namespace AngouriMath.Functions.Compilation.IntoSource
                 var magnitude = $"pow(abs({x}), {Value(p)})";
                 return ratio.Numerator.IsEven ? magnitude : $"({ToReal($"sign({x})")} * {magnitude})";
             }
+            // An exponent that is a number once evaluated, such as -g with g = 2 substituted, is that number:
+            // pow(x, -2.0) has no value at a negative x, where x^(-2) does.
+            // https://github.com/asc-community/AngouriMath/issues/2724
+            if (p is not Rational && p.Vars.Count == 0 && p.Evaled is Rational evaluated && RangeRefusal(evaluated) is null)
+                p = evaluated;
             if (p is not Rational q)
                 return $"pow({Value(b)}, {Value(p)})";
-            if (q is Integer { EInteger: var k } && k.CanFitInInt32())
+            // Of any size: pow of a negative base is undefined, so past 2^31 as below it the magnitude is taken
+            // of abs(x) and the sign put back for an odd power.
+            if (q is Integer { EInteger: var k })
             {
-                var n = k.ToInt32Checked();
-                switch (n)
-                {
-                    case 0: return One;
-                    case 1: return Value(b);
-                    case -1: return $"({One} / {Value(b)})";
-                }
+                var size = k.Abs();
+                if (size.IsZero)
+                    return One;
+                if (size.Equals(EInteger.One))
+                    return k.Sign > 0 ? Value(b) : $"({One} / {Value(b)})";
                 var x = Once(b);
-                var magnitude = Math.Abs(n) switch
+                var magnitude = size.CompareTo(EInteger.FromInt32(4)) switch
                 {
-                    2 => $"({x} * {x})",
-                    3 => $"({x} * {x} * {x})",
-                    4 => $"(({x} * {x}) * ({x} * {x}))",
-                    var m when m % 2 == 0 => $"pow(abs({x}), {Literal((double)m)})",
-                    var m => $"({ToReal($"sign({x})")} * pow(abs({x}), {Literal((double)m)}))",
+                    > 0 when size.IsEven => $"pow(abs({x}), {Literal(EDecimal.FromEInteger(size))})",
+                    > 0 => $"({ToReal($"sign({x})")} * pow(abs({x}), {Literal(EDecimal.FromEInteger(size))}))",
+                    _ when size.Equals(EInteger.FromInt32(2)) => $"({x} * {x})",
+                    _ when size.Equals(EInteger.FromInt32(3)) => $"({x} * {x} * {x})",
+                    _ => $"(({x} * {x}) * ({x} * {x}))",
                 };
-                return n > 0 ? magnitude : $"({One} / {magnitude})";
+                return k.Sign > 0 ? magnitude : $"({One} / {magnitude})";
             }
             if (q.ERational.CompareTo(ERational.Create(1, 2)) == 0)
                 return $"sqrt({Value(b)})";
             if (q.ERational.CompareTo(ERational.Create(-1, 2)) == 0)
                 return dialect == SourceDialect.Glsl ? $"inversesqrt({Value(b)})" : $"rsqrt({Value(b)})";
-            return $"pow({Value(b)}, {Literal(q.ERational.ToEDecimal(EContext.Binary64))})";
+            return $"pow({Value(b)}, {Literal(q.ERational)})";
         }
 
         private string ToReal(string integer)

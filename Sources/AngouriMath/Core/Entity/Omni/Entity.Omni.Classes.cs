@@ -289,9 +289,6 @@ namespace AngouriMath
                 private Real RightReal => fRight.GetValue(static @this => @this.Right.EvaluableNumerical && @this.Right.Evaled is Real re ? re : Real.NaN, this);
                 private Convenience.SettingsDependent<Real> fRight;
 
-                private static bool IsALessThanB(Real A, Real B, bool closed)
-                    => A < B || closed && A == B;
-
                 internal Interval New(Entity left, Entity right)
                     => ReferenceEquals(Left, left) 
                     && ReferenceEquals(Right, right)
@@ -310,6 +307,7 @@ namespace AngouriMath
                 public override bool TryContains(Entity entity, out bool contains)
                 {
                     contains = false;
+                    var element = entity;
                     entity = entity.Evaled;
                     if (entity is Complex and not Real)
                     {
@@ -338,7 +336,12 @@ namespace AngouriMath
                         return false;
                     if (!IsNumeric)
                         return false;
-                    contains = IsALessThanB(LeftReal, re, LeftClosed) && IsALessThanB(re, RightReal, RightClosed);
+                    // By value, and at an end by whether it is that number, however it is written:
+                    // https://github.com/asc-community/AngouriMath/issues/2732
+                    if (SetOperators.Order(Left, LeftReal, element, re) is not { } fromLeft
+                        || SetOperators.Order(element, re, Right, RightReal) is not { } toRight)
+                        return false;
+                    contains = (fromLeft < 0 || LeftClosed && fromLeft == 0) && (toRight < 0 || RightClosed && toRight == 0);
                     return true;
                 }
 

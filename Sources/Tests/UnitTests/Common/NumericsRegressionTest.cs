@@ -305,7 +305,9 @@ namespace AngouriMath.Tests.Common
             "Determinant" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Determinant!),
             "Rank" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Rank),
             "Inverse" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => (object?)((Entity.Matrix)e).Inverse ?? "none"),
-            "Interval ends" => (MathS.FromString("[1/3 - 0.33333333333333333333; 1]", useCache: false), e => ((Entity.Set)e).Contains(0)),
+            // An end the zero range reads as 0, against a member 10^-15 from it: an element at the end
+            // itself is decided exactly, whatever the decimals say (https://github.com/asc-community/AngouriMath/issues/2732).
+            "Interval ends" => (MathS.FromString("[1/3 - 0.333333333333; 1]", useCache: false), e => ((Entity.Set)e).Contains(MathS.FromString("1/10^15"))),
             _ => throw new System.ArgumentException(cache),
         };
 
