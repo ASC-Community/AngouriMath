@@ -722,6 +722,29 @@ decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2
 | `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
 | `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
 
+### A value tan, cotan, tanh, sec, cosec or a power never takes has no roots, and a far-out near-root is not one
+
+**Silent: numbers that were not roots are gone.** `tan(w)` is `i` only where `e^(2 i w) = 0`, which is nowhere, and
+likewise `tan` and `cotan` never take `-i`, `tanh` and `coth` never take `-1`, `sec` and `cosec` never take 0, and a
+power of a number that is not 0 never takes 0. An equation through one of these at such a value has no roots whatever
+is inside; it went on past the analytical answer to Newton's method, which answered points where the equation only
+tends to hold, `x - i cos(arcsin(x))` being `1 / (2x)` far out. Such an equation is now `{ }`, and Newton's method
+keeps a point only where the Newton step from it is shorter than a thousandth of its size (at least 1). Measured on
+master (a3f3b9ed1) and on this branch; every one of 90 changed rows in a sweep of 1408 is such an equation
+([#2763](https://github.com/asc-community/AngouriMath/issues/2763)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(arcsin(x)) = i` | `{ -24258808.638504 + 87745223.784967i, 24258808.638504 + 87745223.784967i }` | `{ }` |
+| `cotan(arccos(x)) = i` | three points of size about 10^8 | `{ }` |
+| `tan(x^2 + 1) = i` | forty points from `-8.04 - 8.00i` to `10.05 + 8.02i` | `{ }` |
+| `tan(arcsec(x)) = i` | dozens of points `5.9E-10i` to `5.1E-9i` | `{ }` |
+| `tan(sinh(x)) = i` | `union({ ln(-204.20823846791 + 40.00362744916i) + 2 * pi * i * n, … }, n in ZZ)` | `{ }` |
+| `tanh(cosh(x)) = -1` | `{ -8 - 10i, -8 - 4i, …, 10 + 10i }`, twenty points of the search's grid | `{ }` |
+| `tan(ln(x)) = i` | `{ x : tan(ln(x)) = i }` | `{ }` |
+| `e^(artanh(x)) = 0` | `{ -1 }`, where `artanh` has no value | `{ }` |
+| `x - i cos(arcsin(x)) = 0` | `{ -24258808.638504 + 87745223.784967i, 24258808.638504 + 87745223.784967i }` | `{ x : x - i * cos(arcsin(x)) = 0 }` |
+
 ### An odd root of a negative number is real with downcasting off as well
 
 **Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
