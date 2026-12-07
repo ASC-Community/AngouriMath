@@ -281,6 +281,10 @@ namespace AngouriMath.Functions
                 case Powf(var constantBase, var exponent) when !constantBase.ContainsNode(x)
                         && IsARealNumber(constantBase.Evaled) && ((Complex)constantBase.Evaled).RealPart.IsPositive:
                     return WhereReal(exponent, x);
+                // A real base to an odd root below 10 is real: (-8)^(1/3) is -2.
+                // https://github.com/asc-community/AngouriMath/issues/2799
+                case Powf(var @base, var exponent) when Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent) is not null:
+                    return WhereReal(@base, x);
                 // A positive base to a real power is real.
                 case Powf(var @base, var exponent):
                     return Both(Both(WhereReal(@base, x), Bound(@base, new Greaterf(@base, Integer.Zero), x)), WhereReal(exponent, x));
@@ -401,12 +405,41 @@ namespace AngouriMath.Functions
             }
         }
 
-        // A bound on what is continuous wherever it is real: one through a part, a sign or a step
-        // can hold at a point and fail beside it, and then the set it holds on is not open.
+        // A bound on what is continuous at the point: one through a part, a sign or a step can
+        // hold at a point and fail beside it, and then the set it holds on is not open. A sign or
+        // a step of a real argument is continuous off its jumps, so a bound through one is written
+        // with them excluded: x floor(x) > 0 holds around 8/5, and at 1 it holds while 0 beside it.
+        // https://github.com/asc-community/AngouriMath/issues/2799
         private static Entity Bound(Entity on, Entity bound, Variable x)
-            => on.Nodes.All(node => !node.ContainsNode(x) || node is Variable or Sumf or Minusf or Mulf or Divf or Powf
-                or Logf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf or Arcsinf or Arccosf)
-                ? bound : Entity.Boolean.False;
+        {
+            var continuous = WhereContinuous(on, x);
+            return continuous == Entity.Boolean.False ? Entity.Boolean.False : Both(bound, continuous);
+        }
+
+        // Where every node of `on` is continuous at the point, as far as the bound needs: the
+        // nodes below are continuous wherever they are real, and floor, ceil, round and sgn of a
+        // real argument off their jumps.
+        private static Entity WhereContinuous(Entity on, Variable x)
+        {
+            if (!on.ContainsNode(x))
+                return Entity.Boolean.True;
+            switch (on)
+            {
+                case Floorf(var t) when IsRealValued(t, x):
+                    return Both(WhereContinuous(t, x), !t.In(MathS.Sets.Z));
+                case Ceilf(var t) when IsRealValued(t, x):
+                    return Both(WhereContinuous(t, x), !t.In(MathS.Sets.Z));
+                case Roundf(var t) when IsRealValued(t, x):
+                    return Both(WhereContinuous(t, x), !(t - Rational.Create(1, 2)).In(MathS.Sets.Z));
+                case Signumf(var t) when IsRealValued(t, x):
+                    return Both(WhereContinuous(t, x), !t.EqualTo(Integer.Zero));
+                case Variable or Sumf or Minusf or Mulf or Divf or Powf or Absf or Logf or Sinf or Cosf or Tanf or Cotanf
+                        or Secantf or Cosecantf or Arctanf or Arccotanf or Arcsinf or Arccosf:
+                    return on.DirectChildren.Aggregate((Entity)Entity.Boolean.True, (all, child) => Both(all, WhereContinuous(child, x)));
+                default:
+                    return Entity.Boolean.False;
+            }
+        }
 
         // Conjunction and disjunction that fold the constant truth values, the left one asked first.
         private static Entity Both(Entity a, Entity b)

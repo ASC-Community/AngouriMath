@@ -1217,6 +1217,26 @@ One kind of point is declined that was answered, isolated points, as the real ar
 declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
 derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as that of `floor(x^2)` already was.
 
+### floor, ceil and round of an argument real between its own steps have a derivative there again
+
+**Silent: `NaN` becomes the derivative, as it was before the entry above.** Since that change, an argument that is
+real but not read as real had its imaginary part asked, and that part is 0, a whole number, so the derivative was
+`NaN` wherever the argument is real: `sqrt(x floor(x))` where `x floor(x) > 0`, `arccos(1 - x floor(x))`, and the
+cube root of any real, which this library takes as the real root. Where the argument is real on a neighbourhood its
+imaginary part does not jump. A bound through `floor`, `ceil`, `round` or `sgn` of a real argument is now read with
+their jumps excluded, and an odd root below 10 of a real is real. The jumps keep no derivative. Measured on master
+3bebdd0ff and on this branch; before the entry above (591819d52) each of these was answered, with the condition
+written on the whole argument. A sweep of 4900 derivatives of compositions with a step inside, judged by mpmath, had
+834 wrong and has 774, none newly wrong; the 2880 derivatives of the entry above are unchanged
+([#2799](https://github.com/asc-community/AngouriMath/issues/2799)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `ceil(sqrt(x * floor(x)))` | `0 provided not (Im(sqrt(x * floor(x))) in ZZ or Re(sqrt(x * floor(x))) in ZZ)` | `0 provided (x * floor(x) > 0 and not x in ZZ or not Im(sqrt(x * floor(x))) in ZZ) and (x * floor(x) < 0 and not x in ZZ or not Re(sqrt(x * floor(x))) in ZZ)` |
+| `floor((x * floor(x) + x)^(1/3))` | `0 provided not (Im((x * (1 + floor(x))) ^ (1/3)) in ZZ or Re(…) in ZZ)` | `0 provided not Re((x * (1 + floor(x))) ^ (1/3)) in ZZ` |
+| the derivative of `ceil(sqrt(x * floor(x))) * x + x` at `8/5` | `NaN` | `3` |
+| the derivative of `sin(ceil((x^2 * floor(x))^(1/3))) + x` at `-27/10` | `NaN` | `1` |
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and

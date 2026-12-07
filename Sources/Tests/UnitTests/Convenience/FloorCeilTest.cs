@@ -175,6 +175,38 @@ namespace AngouriMath.Tests.Convenience
             Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-5 * (1 + System.Math.Abs(im)), $"{number}");
         }
 
+        /// <summary>
+        /// An argument that is real where its steps hold it on one side of a bound, without being
+        /// read as real: <c>sqrt(x floor(x))</c> is real where <c>x floor(x) &gt; 0</c>, and the
+        /// cube root of a real is real everywhere. Its imaginary part is 0 there, a whole number it
+        /// never leaves, and the derivative was NaN at every such point. The expected values are
+        /// mpmath's; the jumps, at 1 and 2, keep no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2799">#2799</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ceil(sqrt(x * floor(x))) * x + x", "8/5", 3.0)]
+        [InlineData("ceil(sqrt(x * floor(x))) * x + x", "-27/10", 4.0)]
+        [InlineData("floor((x * floor(x) + x)^(1/3)) + x^2", "3/2", 3.0)]
+        [InlineData("exp(floor(arccos(1 - x * floor(x)))) * x", "-11/20", 2.71828182845905)]
+        [InlineData("ceil(arccos(1 - (x + 1) * floor(x / 2))) + cos(x)", "-13/10", 0.963558185417193)]
+        [InlineData("sin(ceil((x^2 * floor(x))^(1/3))) + x", "-27/10", 1.0)]
+        [InlineData("sin(ceil((x^2 * floor(x))^(1/3))) + x", "-11/20", 1.0)]
+        [InlineData("ceil(sqrt(x * floor(x)))", "1", double.NaN)]
+        [InlineData("ceil(sqrt(x * floor(x)))", "2", double.NaN)]
+        public void Issue2799_AnArgumentRealBetweenItsStepsHasADerivativeThere(string input, string at, double expected)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(expected))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            var number = (System.Numerics.Complex)value;
+            Assert.True(System.Math.Abs(number.Real - expected) < 1e-9 * (1 + System.Math.Abs(expected)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary) < 1e-9, $"{number}");
+        }
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]
