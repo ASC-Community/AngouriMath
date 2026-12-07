@@ -872,6 +872,24 @@ master (409d68805) and on this branch
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
 
+### A true root whose residual cancels past the digits is kept
+
+**Silent: lost roots come back.** Over the reals, a root was dropped as spurious when its residual read large beside
+the terms of the equation, and a term can be a value that is itself a sum cancelling at the root. In
+`|x^3 - 10 x + 10^-70| = 10^-71`, `x^3` and `10 x` are near 31.6 at the roots near `±sqrt(10)` and cancel to about
+`10^-70`, which evaluation took for zero; the residual read as `9e-71` against terms of `10^-71`. A residual under the
+rounding of the largest value in the tree is now read again with the digits that cancellation takes, and a decimal
+root is kept where Newton's method finds a root within half the working digits of it. Measured on master `850b76d86`
+and on this branch, over the reals ([#2783](https://github.com/asc-community/AngouriMath/issues/2783)); the roots
+near `10^-71` are #2777's.
+
+| `Solve` | Was | Now |
+|---|---|---|
+| `abs(x^3 - 10 x + 10^(-70)) - 10^(-71) = 0` | `{ }` | the four roots near `±3.16227766` |
+| `abs(x^3 - 10 x + 10^(-50)) - 10^(-51) = 0` | two of the four roots near `±3.16227766` | all four |
+| `abs(x^2 - 2 + 10^(-70)) - abs(x - 1) * 10^(-71) = 0` | `{ }` | the four roots near `±1.41421356` |
+| `10^(90) * abs(x^4 - 10 x^2 + 1 + 10^(-90)) - 1/2 = 0` | `{ }` | the eight roots near `±0.3178` and `±3.1462` |
+
 ### A power's domain condition: a negative base over the reals, a zero base off the real line
 
 **Silent: wrong conditions become right ones.** Over the reals (`DomainConditionIn(Domain.Real)`, `domain(..., RR)`)
@@ -1115,6 +1133,37 @@ zero. A `u'` that is zero only at some points keeps the term. Measured on master
 | `sgn(x - x) + x`, `floor(x - x) + x` | `NaN` | `1` |
 | `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
 | `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
+
+### arcsin and arccos below -1 are taken from above, as SymPy and mpmath take them
+
+**Silent: values on the cut change.** The library took `arcsin` and `arccos` on both halves of their cut from
+below, so `arcsin(-5/2)` was `-pi/2 - 1.5668i` where SymPy, mpmath and Mathematica give `-pi/2 + 1.5668i`, and
+`arcsin` was not odd there. Everything else in the library reads the arcsine counter-clockwise continuous, from
+above below -1 and from below past 1: the derivative `1 / sqrt(1 - x^2)`, the series the limits are taken through,
+the logarithmic form `-i ln(i x + sqrt(1 - x^2))`, and the antiderivatives the integrator writes. So the derivative
+had the wrong sign against the value on `(-oo, -1)`, and `arcsec`'s and `arccsc`'s on `(-1, 0)`. The value below
+-1 is now the one from above; past 1 nothing changes. `arcsec(x)` and `arccsc(x)` are `arccos(1/x)` and
+`arcsin(1/x)` and move with them on `(-1, 0)`, and the compiled functions agree. Measured on master (850b76d86) and
+on this branch, against mpmath ([#2781](https://github.com/asc-community/AngouriMath/issues/2781)).
+
+| | Was (master) | Now | mpmath |
+|---|---|---|---|
+| `arcsin(-5/2)` | `-pi/2 - 1.5668i` | `-pi/2 + 1.5668i` | `-pi/2 + 1.5668i` |
+| `arccos(-5/2)` | `pi + 1.5668i` | `pi - 1.5668i` | `pi - 1.5668i` |
+| `arcsec(-2/5)`, `arccsc(-2/5)` | `pi + 1.5668i`, `-pi/2 - 1.5668i` | `pi - 1.5668i`, `-pi/2 + 1.5668i` | the same as now |
+| `arcsin(5/2)`, `arccos(5/2)` | `pi/2 - 1.5668i`, `1.5668i` | unchanged | `pi/2 - 1.5668i`, `1.5668i` |
+| `arcsin(-oo)`, `arccos(-oo)` | `-pi/2 - ooi`, `pi + ooi` | `-pi/2 + ooi`, `pi - ooi` | |
+| `limit(arcsin(x), x, -oo)`, `limit(arccos(x), x, -oo)` | `-pi/2 - ooi`, `pi + ooi` | `-pi/2 + ooi`, `pi - ooi` | |
+| d/dx `arcsin(x)` at `-5/2` against the difference quotient of `arcsin` | `-0.4364i` against `+0.4364i` | `-0.4364i` against `-0.4364i` | `-0.4364i` |
+| `"arcsin(x)".Compile("x")` at `-3`, and the Linq compiler | `-pi/2 - 1.7627i` | `-pi/2 + 1.7627i`, as `Evaled` | |
+
+The derivative, the series and the integrator are unchanged, and now agree with the values. Limits read through them
+change their answer nowhere, but the value they answer with is now the function's below -1:
+`limit(arcsin(-x) / ln(x), x, +oo)` was `i` and stays `i`, which is now the value (`-pi/2 + i arcosh(x)` over `ln(x)`),
+where before it was not. One limit goes the other way: `limit(arccos(-2 - i/x), x, +oo)` is answered `arccos(-2)`
+on both, which was its value from below and is now the value from above (`pi - 1.317i`, where it tends to
+`pi + 1.317i`). That is the side-of-the-cut reading of
+[#2709](https://github.com/asc-community/AngouriMath/issues/2709), with the sides exchanged below -1.
 
 ### Ei, Ci, Chi and li have limits at their logarithmic singularity
 

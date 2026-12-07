@@ -297,16 +297,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var substituted = equation.Substitute(x, root);
             if (IsUndefinedExactly(substituted))
                 return RootVerdict.Spurious;
-            switch (Weigh(substituted))
-            {
-                case ResidualWeight.Against:
-                    return RootVerdict.Spurious;
-                // https://github.com/asc-community/AngouriMath/issues/2627
-                case ResidualWeight.CannotTell:
-                    return RootVerdict.ShownNotARoot;
-            }
-            if (!IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
-                return RootVerdict.Spurious;
+            var weight = Weigh(substituted);
+            // https://github.com/asc-community/AngouriMath/issues/2627
+            if (weight is ResidualWeight.CannotTell)
+                return RootVerdict.ShownNotARoot;
+            if (weight is ResidualWeight.Against || !IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
+                switch (HasARootWithinItsRounding(equation, x, root, substituted))
+                {
+                    case false:
+                        return RootVerdict.Spurious;
+                    case null:
+                        return RootVerdict.ShownNotARoot;
+                }
             if (substituted.Vars.Any())
                 return RootVerdict.Kept;
             // A fresh tree, since the residual is evaluated below without downcasting, and a tree that
@@ -326,6 +328,126 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
         }
+
+        /// <summary>
+        /// Whether a root whose residual reads as large beside the terms of <paramref name="equation"/> has, read
+        /// with the digits the cancellation inside those terms takes, a root of the equation within its rounding:
+        /// false where the reading at the working digits could not be rounding, or where the digits show no root
+        /// near it, and null where those digits are past <see cref="MostRisenDigits"/>, which cannot tell.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The terms the residual is read beside are those of the sum the equation is, each evaluated whole, and a
+        /// term can be a value that is itself a sum cancelling at the root: in <c>|x^3 - 10 x + 10^-70| = 10^-71</c>,
+        /// <c>x^3</c> and <c>10 x</c> are near 31.6 at the roots near <c>±sqrt(10)</c> and cancel to about
+        /// <c>10^-70</c>, which evaluation takes for zero below about half its digits beside 31.6. The modulus read as
+        /// <c>10^-70</c>, the residual as <c>9 10^-71</c> against terms of <c>10^-71</c>, and the four true roots near
+        /// <c>±3.16</c> were dropped as spurious, which answered the equation with <c>{ }</c>. Rounding is relative to
+        /// the largest value anywhere in the tree, so a residual under half the digits beside that value is no
+        /// evidence; a spurious root leaves a whole quantity, 2 pi i or the difference between -3 and 9, and is
+        /// dropped as before.
+        /// </para>
+        /// <para>
+        /// Where the residual is under that rounding, the equation is read again without downcasting, with digits
+        /// enough that the largest value's rounding is far under the terms, and where the root is a decimal it is
+        /// taken by Newton's method from where it was found. It is a root where the residual there is a hundredth
+        /// of the terms or less, at a point within half the working digits of the root, which is then kept as it was
+        /// found. An exact root is read at its value to those digits, and not moved. A root of <c>|x^3 - 10 x + 10^-150| = 10^-151</c> is <c>10^-152</c> from the other near it, closer
+        /// than a hundred digits tell, and the root found to a hundred digits leaves <c>10^-98</c> at any number of
+        /// digits; the root it rounds is a step away. A decimal that comes of a rewrite and is none stays none: at
+        /// every point near a root of <c>x^3 - 10 x = -10^-71</c>, <c>|x^3 - 10 x| + 10^-71</c> is no less than
+        /// <c>10^-71</c>, which is one of its terms.
+        /// https://github.com/asc-community/AngouriMath/issues/2783
+        /// </para>
+        /// </remarks>
+        private static bool? HasARootWithinItsRounding(Entity equation, Variable x, Entity root, Entity substituted)
+        {
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (substituted.Vars.Any() || context.Precision.IsZero || !context.Precision.CanFitInInt32()
+                || substituted.Evaled is not Complex { IsFinite: true } residual)
+                return false;
+            var precision = context.Precision.ToInt32Unchecked();
+            var share = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(precision / 2)));
+            var largestValue = LargestValueIn(substituted);
+            var unused = false;
+            var terms = LargestTerm(substituted, ref unused);
+            if (terms.IsZero || largestValue.IsZero || residual.Abs().EDecimal.GreaterThan(largestValue.Multiply(share).Multiply(RoundingCushion)))
+                return false;
+            var lost = DecimalOrder(largestValue) - DecimalOrder(terms);
+            if (lost > MostRisenDigits)
+                return null;
+            var digits = precision + (int)System.Math.Max(0, lost) + PolishingMargin;
+            var exact = IsExact(root);
+            // An exact root is read at the digits, but answered with the value it has at the working ones, so one whose
+            // formula cancels past those is no answer: x^4 - 10 x^2 - |x| + 10^-50 has a root near 10^-50 that a formula
+            // writes exactly and evaluates to 1.03e-50. https://github.com/asc-community/AngouriMath/issues/2777
+            var atTheWorkingDigits = exact && root.Evaled is Complex { IsFinite: true } working ? working.RealPart.EDecimal : null;
+            Entity? derivative = null;
+            using var _ = MathS.Settings.DowncastingEnabled.Set(false);
+            using var __ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(context).WithPrecision(digits));
+            // A root written with radicals of complex numbers, as Cardano's formula writes three real roots, evaluates
+            // with an imaginary part the digits leave, which is no part of a real root.
+            if (root.Evaled is not Complex { IsFinite: true } start
+                || start.ImaginaryPart.EDecimal.Abs().CompareTo(start.RealPart.EDecimal.Abs().Multiply(share)) > 0)
+                return false;
+            var radius = start.RealPart.EDecimal.Abs().Multiply(share);
+            if (exact && (atTheWorkingDigits is null || atTheWorkingDigits.Subtract(start.RealPart.EDecimal).Abs().CompareTo(radius) > 0))
+                return false;
+            var at = start.RealPart.EDecimal;
+            for (var step = 0; ; step++)
+            {
+                var afresh = equation.Substitute(x, Real.Create(at));
+                if (afresh.Evaled is not Complex { IsFinite: true } value || !value.ImaginaryPart.EDecimal.IsZero)
+                    return false;
+                var termsHere = LargestTerm(afresh, ref unused);
+                if (value.RealPart.EDecimal.Abs().CompareTo(termsHere.Multiply(RelativeResidualTolerance)) <= 0)
+                    return true;
+                if (exact || step == PolishingSteps)
+                    return false;
+                derivative ??= equation.Differentiate(x);
+                if (derivative.Substitute(x, Real.Create(at)).Evaled is not Complex { IsFinite: true } slope
+                    || !slope.ImaginaryPart.EDecimal.IsZero || slope.RealPart.EDecimal.IsZero)
+                    return false;
+                at = at.Subtract(value.RealPart.EDecimal.Divide(slope.RealPart.EDecimal, MathS.Settings.DecimalPrecisionContext), MathS.Settings.DecimalPrecisionContext);
+                if (at.Subtract(start.RealPart.EDecimal).Abs().CompareTo(radius) > 0)
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The largest modulus of a number anywhere in <paramref name="expression"/>, a tree with no symbol in it: of
+        /// each node's value, which is what the rounding of the whole is relative to.
+        /// </summary>
+        private static EDecimal LargestValueIn(Entity expression)
+        {
+            var largest = expression.Evaled is Complex { IsFinite: true } value ? value.Abs().EDecimal : EDecimal.Zero;
+            // A number a power is raised to is no value of the tree's: the -71 of 10^-71 is not a term near 71.
+            if (expression is Powf(var @base, Number))
+                return EDecimal.Max(largest, LargestValueIn(@base));
+            var children = expression.DirectChildren;
+            for (var i = 0; i < children.Count; i++)
+                largest = EDecimal.Max(largest, LargestValueIn(children[i]));
+            return largest;
+        }
+
+        /// <summary>The decimal order of <paramref name="value"/>, not zero: e with 10^e &lt;= |value| &lt; 10^(e + 1).</summary>
+        private static long DecimalOrder(EDecimal value)
+        {
+            var order = value.Exponent.Add(value.UnsignedMantissa.GetDigitCountAsEInteger()).Subtract(1);
+            return order.CanFitInInt64() ? order.ToInt64Unchecked() : order.Sign > 0 ? long.MaxValue / 2 : long.MinValue / 2;
+        }
+
+        /// <summary>
+        /// How far above half the working digits beside the largest value in a tree a residual may be and still be
+        /// read as what rounding left of it, by <see cref="HasARootWithinItsRounding"/>.
+        /// </summary>
+        [ConstantField] private static readonly EDecimal RoundingCushion = EDecimal.FromInt32(100);
+
+        /// <summary>The Newton steps <see cref="HasARootWithinItsRounding"/> takes from a decimal root.</summary>
+        private const int PolishingSteps = 6;
+
+        /// <summary>The digits <see cref="HasARootWithinItsRounding"/> reads past those the cancellation takes.</summary>
+        private const int PolishingMargin = 20;
 
         /// <summary>
         /// Whether <paramref name="expression"/> has a decimal in it that was worked out, as

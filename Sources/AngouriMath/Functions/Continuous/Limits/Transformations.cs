@@ -1048,13 +1048,14 @@ namespace AngouriMath.Functions.Algebra
         /// is not one this has a reading for.
         /// </summary>
         /// <remarks>
-        /// Neither arcsine nor arccosine is real past 1, and this library reads both on the side
-        /// of the cut below the real axis: arcsin(t) is pi/2 - i*arcosh(t) for real t greater
-        /// than 1 and -pi/2 - i*arcosh(t) for t less than -1, with arccos being pi/2 - arcsin
-        /// throughout. arcosh grows without bound, so what is left in the limit is that real part
-        /// with an infinite imaginary one -- https://github.com/asc-community/AngouriMath/issues/333.
+        /// Neither arcsine nor arccosine is real past 1, and this library reads both
+        /// counter-clockwise continuous, as SymPy and mpmath do: from below past 1 and from above
+        /// below -1. arcsin(t) is pi/2 - i*arcosh(t) for real t greater than 1 and
+        /// -pi/2 + i*arcosh(-t) for t less than -1, with arccos being pi/2 - arcsin throughout.
+        /// arcosh grows without bound, so what is left in the limit is that real part with an
+        /// infinite imaginary one -- https://github.com/asc-community/AngouriMath/issues/333,
+        /// https://github.com/asc-community/AngouriMath/issues/2781.
         /// <para/>
-        /// C99 and Python take the other side of both cuts and so answer the conjugates.
         /// CompiledArcsinBranchTest pins the side this library takes, and a limit that disagreed
         /// with the function it is a limit of would be worse than either convention.
         /// <para/>
@@ -1070,8 +1071,8 @@ namespace AngouriMath.Functions.Algebra
             var downwards = MathS.i * Real.PositiveInfinity;
             return function switch
             {
-                Arcsinf => (diverging.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) - downwards,
-                Arccosf => (diverging.IsNegative ? MathS.pi : 0) + downwards,
+                Arcsinf => diverging.IsNegative ? -MathS.pi / 2 + downwards : MathS.pi / 2 - downwards,
+                Arccosf => diverging.IsNegative ? MathS.pi - downwards : downwards,
                 Arcsecantf => MathS.pi / 2,
                 // The arctangent tends to a right angle with the argument's sign. The arccotangent
                 // here is arctan(1/t), with range (-pi/2, pi/2] -- arccot(1000) = 0.000999...,
