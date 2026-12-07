@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -238,6 +238,9 @@ namespace AngouriMath.Functions.Boolean
             // A membership in a set of whole numbers, which MembershipAsComparison reads, and a
             // quantifier over one, whose listed witnesses are asked about such memberships.
             Inf(not Number, SpecialSet whole) => Quantifiers.IsIntegerSet(whole),
+            // A number in an intersection with an interval, which MembershipAsComparison reads as a
+            // membership in each, the interval's as comparisons with its ends.
+            Inf(Number, Intersectionf cut) => cut.Nodes.Any(static piece => piece is Interval),
             Quantifier(_, SpecialSet over, _) => Quantifiers.IsIntegerSet(over),
             Dividesf(not Number, _) or Congruentf(_, _, not Number) => true,
             Equalsf(Modf(_, var modulus), Modf(_, var other)) => modulus is not Number && modulus == other,
@@ -290,9 +293,26 @@ namespace AngouriMath.Functions.Boolean
         /// 4.11.6 asks for a <c>z</c> in <c>ZZ*</c> with <c>x - y = z</c> or <c>y - x = z</c>, for whole
         /// <c>x</c> and <c>y</c>: the witnesses are <c>x - y</c> and <c>y - x</c>, one of which is
         /// not negative.
+        /// <para>
+        /// And a real number in an interval with a bound name at an end as the two comparisons
+        /// with its ends, which hold together exactly where it is a member, whether or not the
+        /// interval is empty: <c>1 in [1; n]</c> for <c>n</c> in <c>ZZ+</c> is <c>1 &lt;= n</c>.
+        /// An end is not taken for a member without them, since <c>[1; n]</c> is empty for
+        /// <c>n &lt; 1</c>; and in an intersection as a member of each.
+        /// https://github.com/asc-community/AngouriMath/issues/2756
+        /// </para>
         /// </summary>
         internal static Entity? MembershipAsComparison(Entity element, Set set)
         {
+            if (top is not null && element.Evaled is Real { IsNaN: false } && MentionsARenamedName(set))
+                switch (set)
+                {
+                    case Interval(var left, var leftClosed, var right, var rightClosed):
+                        return (leftClosed ? left <= element : left < element) & (rightClosed ? element <= right : element < right);
+                    // ZZ+ /\ [1; n] is met piece by piece, the interval by the comparisons above.
+                    case Intersectionf(var one, var other):
+                        return element.In(one) & element.In(other);
+                }
             if (top is null || element is Number || !MentionsARenamedName(element))
                 return null;
             if (IsWholePolynomial(element))

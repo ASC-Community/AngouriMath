@@ -165,6 +165,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return new ConditionalSet(x, residual.Equalizes(0));
             }
 
+            // tan(arcsin(x)) = i has no root, since tan(w) = i for no w; the spellings tried for it
+            // went on to Newton's method and answered points far out where it nearly holds.
+            // https://github.com/asc-community/AngouriMath/issues/2763
+            if (!compensateSolving && OmittedValueSolver.Solve(expr, x) is { } neverTaken)
+                return neverTaken;
+
             // Over the reals an equation in moduli of linear functions is solved by cases, between
             // the kinks: |x - 2| = |x - 3| is x = 5/2, Sullivan and Mackey's Prob 1.5.16.
             // https://github.com/asc-community/AngouriMath/issues/1573
@@ -384,8 +390,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && factored is Mulf)
                 return Solve(factored, x, compensateSolving);
 
-            if (PolynomialSolver.SolveAsPolynomial(expr, x, out var isIdentity) is { } poly)
-                return poly.Select(e => TryDowncast(expr, x, e.InnerSimplified)).ToSet();
+            if (PolynomialSolver.SolveAsPolynomial(expr, x, out var isIdentity, out var monomials) is { } poly)
+            {
+                var formulas = poly.ToList();
+                if (monomials is null || !HasARootItsValueMisses(expr, x, monomials, formulas))
+                    return formulas.Select(e => TryDowncast(expr, x, e.InnerSimplified)).ToSet();
+                return RootsInPlaceOfFormulasThatMiss(expr, x) is { } numericRoots
+                    ? numericRoots.Select(ent => TryDowncast(expr, x, ent)).ToSet()
+                    : Unsolved(expr, x);
+            }
             if (isIdentity)
                 return MathS.Sets.C;
 
@@ -555,6 +568,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real && ModulusSolver.IsInsideAndOutsideAFunctionThatIsNotHolomorphic(expr, x))
                 return Unsolved(expr, x);
 
+            // Over the reals, a polynomial in x and in moduli of polynomials is solved by cases, above, each piece a
+            // polynomial; where that declined, a root of a piece was not decided, and Newton's method can miss what the
+            // cases could not decide. Its answer is kept only where every number in it is real and a root: for
+            // x^4 - 10 x^2 - |x| + 10^-70 = 0 it came back with 0 beside the roots near 3.21, which is none, in place of
+            // the two near 10^-70, and |x| + x^2 = 10^-120 with six numbers off the real line. Those are left unsolved;
+            // |x - 1| + x^2 = 1 + 10^-40, whose roots it finds, is still answered.
+            // https://github.com/asc-community/AngouriMath/issues/2777
+            var solvedByCases = MathS.Settings.Codomain.Value == Core.Domain.Real && ModulusSolver.IsAPolynomialInModuliOfPolynomials(expr, x);
+
             // A numerical search that comes back with nothing has not shown there is
             // nothing to find: Newton's method is started from finitely many points inside
             // a bounded region, so an empty result is a fact about the search rather than
@@ -565,10 +587,130 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
                 return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
                        && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
+                       && (!solvedByCases || AreRealRootsEach(found, expr, x))
                     ? found : Unsolved(expr, x);
 
             return Unsolved(expr, x);
         }
+
+        /// <summary>
+        /// Whether every member of <paramref name="found"/> is a real number that the check every solve's roots pass
+        /// keeps as a root of <paramref name="expr"/>, and a rational one is a root exactly.
+        /// </summary>
+        private static bool AreRealRootsEach(FiniteSet found, Entity expr, Variable x)
+        {
+            foreach (var root in found)
+            {
+                if (root.Evaled is not Complex { IsFinite: true } value || !(value is Real || value.ImaginaryPart.EDecimal.IsZero))
+                    return false;
+                // A rational is a root exactly or not at all, and the equation at it is a rational: |x - 1| + x^2 = 1 + 10^-98
+                // was answered { 0, 1 }, each leaving 10^-98, which the check below reads beside terms of 1 as rounding.
+                if (root is Rational rational && expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
+                    return false;
+            }
+            return StatementSolver.WithoutSpuriousRoots(found, expr, x) is FiniteSet kept && kept.Count == found.Count;
+        }
+
+        /// <summary>
+        /// Whether the value of one of <paramref name="formulas"/>, the roots the formula for the degree
+        /// writes for <paramref name="expr"/>, misses: one far smaller than the largest that is a rational
+        /// at which the polynomial is exactly not zero, or a number at which it is not zero beside its own
+        /// terms there. <paramref name="monomials"/> are the polynomial's coefficients by power.
+        /// </summary>
+        /// <remarks>
+        /// A root much smaller than the others is what is left of terms near the large ones cancelling,
+        /// and evaluation takes a difference under about half of its digits beside its terms for zero.
+        /// x^4 - 10 x^2 + x + 10^-70 has a root near -10^-70, which the quartic formula writes as two
+        /// square roots near 3.16 subtracted, and it simplified to 0, which failed the equation and was
+        /// dropped as a spurious root: over the reals the answer lacked a root, and a modulus whose piece
+        /// it is declined, which left x^4 - 10 x^2 - |x| + 10^-70 = 0 to Newton's method, which missed
+        /// both roots near 10^-70. Near the edge of that rounding the difference is only partly lost:
+        /// Cardano's root near 10^-50 of x^3 - 10 x^2 + x - 10^-50 evaluated to 4.9e-51. The polynomial is
+        /// summed here term by term at the value, with no exponent floor, so the terms the value is a root
+        /// beside are those at it, 10^-50 and not 10. Only a root a quarter of the digits or more below the
+        /// largest is summed: one of the size of the others is not what a cancellation leaves, and summing
+        /// every root was a tenth more allocation on solving x^2 + x + 1. The rounding is the decimals', a
+        /// temporary reading before v3.
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        private static bool HasARootItsValueMisses(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials, List<Entity> formulas)
+        {
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            var work = InternalAMExtensions.WithUnboundedExponents(context);
+            var values = new Complex[formulas.Count];
+            var largestRoot = EDecimal.Zero;
+            for (var i = 0; i < formulas.Count; i++)
+            {
+                // Evaluated as the roots are taken below, which keeps the value for them.
+                if (formulas[i].InnerSimplified.Evaled is not Complex { IsFinite: true } value)
+                    return false;
+                values[i] = value;
+                largestRoot = EDecimal.Max(largestRoot, value.RealPart.EDecimal.Abs().Add(value.ImaginaryPart.EDecimal.Abs(), work));
+            }
+            var tolerance = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(context.Precision.ToInt32Checked() / 4)));
+            var small = largestRoot.Multiply(tolerance, work);
+            List<KeyValuePair<int, EDecimal>>? coefficients = null;
+            for (var i = 0; i < formulas.Count; i++)
+            {
+                var (re, im) = (values[i].RealPart.EDecimal, values[i].ImaginaryPart.EDecimal);
+                // A rational written as one is a root the formula found exactly.
+                if (formulas[i] is Rational || re.Abs().Add(im.Abs(), work).CompareTo(small) > 0)
+                    continue;
+                if (formulas[i].InnerSimplified is Rational rational)
+                {
+                    if (expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
+                        return true;
+                    continue;
+                }
+                if (coefficients is null)
+                {
+                    coefficients = new List<KeyValuePair<int, EDecimal>>();
+                    foreach (var monomial in monomials)
+                    {
+                        if (monomial.Key.Sign < 0 || !monomial.Key.CanFitInInt32()
+                            || monomial.Value.Evaled is not Real { EDecimal: { IsFinite: true } coefficient })
+                            return false;
+                        if (!coefficient.IsZero)
+                            coefficients.Add(new(monomial.Key.ToInt32Unchecked(), coefficient));
+                    }
+                }
+                var (sumRe, sumIm, largest) = (EDecimal.Zero, EDecimal.Zero, EDecimal.Zero);
+                foreach (var term in coefficients)
+                {
+                    var (termRe, termIm) = (term.Value, EDecimal.Zero);
+                    for (var power = 0; power < term.Key; power++)
+                        (termRe, termIm) = (termRe.Multiply(re, work).Subtract(termIm.Multiply(im, work), work),
+                                            termRe.Multiply(im, work).Add(termIm.Multiply(re, work), work));
+                    sumRe = sumRe.Add(termRe, work);
+                    sumIm = sumIm.Add(termIm, work);
+                    largest = EDecimal.Max(largest, termRe.Abs().Add(termIm.Abs(), work));
+                }
+                if (sumRe.Abs().Add(sumIm.Abs(), work).CompareTo(largest.Multiply(tolerance, work)) > 0)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The roots of <paramref name="expr"/>, a polynomial the value of one of whose formula roots misses, all
+        /// of them to the working precision where they are found and settled; <see langword="null"/>
+        /// otherwise, where the equation is left unsolved, which claims only that its roots were not found.
+        /// </summary>
+        /// <remarks>
+        /// Found by the Durand-Kerner iteration, which settles every root of each square-free part at
+        /// once or answers nothing, and meets roots of every size alike: the root near -10^-70 of
+        /// x^4 - 10 x^2 + x + 10^-70 is -9.99...e-71 to the working digits. All of them, rather than the
+        /// one in place of the formula that missed, since which numerical root it stood for is read
+        /// off the same decimals that missed it. A search, so only where numerical answers are allowed.
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// </remarks>
+        private static IReadOnlyList<Entity>? RootsInPlaceOfFormulasThatMiss(Entity expr, Variable x)
+            => MathS.Settings.AllowNewton
+               && (SumOverSet.NumericRoots(expr, x)
+                   ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value)) is { Count: > 0 } numeric
+                ? numeric
+                : null;
 
         /// <summary>
         /// Every distinct root of <paramref name="expr"/>, a polynomial in <paramref name="x"/> whose

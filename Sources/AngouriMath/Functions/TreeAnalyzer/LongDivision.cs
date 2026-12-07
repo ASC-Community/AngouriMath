@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2022 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -133,6 +133,29 @@ namespace AngouriMath.Functions
                 ?? DivideOnePolynomial(p, q, replaceVars: true, genericCase, inTermsOf);
         }
 
+        /// <summary>
+        /// Whether no two of these powers read a negative base differently, one as its real odd
+        /// root and the other as the principal power. See <see cref="Patterns.ReadingOf"/>.
+        /// </summary>
+        private static bool PowersReadAlike(IEnumerable<EDecimal> powers)
+        {
+            var realRoot = false;
+            var principal = false;
+            foreach (var power in powers)
+            {
+                if (power.IsInteger())
+                    continue;
+                switch (Patterns.ReadingOf(Real.Create(power)))
+                {
+                    case Patterns.NegativeBaseReading.RealRoot: realRoot = true; break;
+                    case Patterns.NegativeBaseReading.Principal: principal = true; break;
+                }
+                if (realRoot && principal)
+                    return false;
+            }
+            return true;
+        }
+
         private static (Entity Divided, Entity Remainder)? DivideOnePolynomial(
             Entity p, Entity q, bool replaceVars, bool genericCase, Variable? inTermsOf)
         {
@@ -241,6 +264,7 @@ namespace AngouriMath.Functions
                     return null;
             }
 
+            var originalPowers = powersOfP.Keys.Concat(powersOfQ.Keys).ToList();
             var result = new Dictionary<EDecimal, Entity>();
             // possibly very long process
             while (maxpowP.GreaterThanOrEquals(maxpowQ))
@@ -265,6 +289,14 @@ namespace AngouriMath.Functions
                 maxpowP = powersOfP.Keys.Max() ?? throw new AngouriBugException("No null expected");
                 maxvalP = powersOfP[maxpowP];
             }
+
+            // Every power of the variable the division reads or writes must read a negative base
+            // alike, since dividing out adds and subtracts the exponents: sqrt(x) / x^(1/3) is not
+            // x^(1/6) at a negative x, where the cube root is real and the other two are
+            // principal. See Patterns.PowersOfOneBaseCombine.
+            // https://github.com/asc-community/AngouriMath/issues/2735
+            if (!PowersReadAlike(originalPowers.Concat(result.Keys).Concat(powersOfP.Keys)))
+                return null;
 
             // check if all left in P is zero. If something left, division is impossible => return P / Q
             Entity rest = 0;
