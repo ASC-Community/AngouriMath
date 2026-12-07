@@ -393,8 +393,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (PolynomialSolver.SolveAsPolynomial(expr, x, out var isIdentity, out var monomials) is { } poly)
             {
                 var formulas = poly.ToList();
-                if (monomials is null || !HasARootItsValueMisses(expr, x, monomials, formulas))
+                if (monomials is null || RootsWhoseValuesMiss(expr, x, monomials, formulas, out _) is not { } missed)
                     return formulas.Select(e => TryDowncast(expr, x, e.InnerSimplified)).ToSet();
+                if (WithTheMissedRootByTheProduct(expr, x, monomials, formulas, missed) is { } exact)
+                    return exact.Select(e => TryDowncast(expr, x, e)).ToSet();
                 return RootsInPlaceOfFormulasThatMiss(expr, x) is { } numericRoots
                     ? numericRoots.Select(ent => TryDowncast(expr, x, ent)).ToSet()
                     : Unsolved(expr, x);
@@ -612,10 +614,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Whether the value of one of <paramref name="formulas"/>, the roots the formula for the degree
-        /// writes for <paramref name="expr"/>, misses: one far smaller than the largest that is a rational
-        /// at which the polynomial is exactly not zero, or a number at which it is not zero beside its own
-        /// terms there. <paramref name="monomials"/> are the polynomial's coefficients by power.
+        /// The positions of those of <paramref name="formulas"/>, the roots the formula for the degree
+        /// writes for <paramref name="expr"/>, whose values miss: one far smaller than the largest that is a
+        /// rational at which the polynomial is exactly not zero, or a number at which it is not zero beside
+        /// its own terms there; <see langword="null"/> where none is shown to. <paramref name="monomials"/>
+        /// are the polynomial's coefficients by power. <paramref name="read"/> is whether every value and
+        /// coefficient was read, so that none is shown to miss because each was checked. Where
+        /// <paramref name="only"/> is given, that root alone is checked, whatever its size.
         /// </summary>
         /// <remarks>
         /// A root much smaller than the others is what is left of terms near the large ones cancelling,
@@ -634,8 +639,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2777
         /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
         /// </remarks>
-        private static bool HasARootItsValueMisses(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials, List<Entity> formulas)
+        private static List<int>? RootsWhoseValuesMiss(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials, List<Entity> formulas,
+            out bool read, int? only = null)
         {
+            read = false;
+            List<int>? missed = null;
             var context = MathS.Settings.DecimalPrecisionContext.Value;
             var work = InternalAMExtensions.WithUnboundedExponents(context);
             var values = new Complex[formulas.Count];
@@ -644,7 +652,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 // Evaluated as the roots are taken below, which keeps the value for them.
                 if (formulas[i].InnerSimplified.Evaled is not Complex { IsFinite: true } value)
-                    return false;
+                    return null;
                 values[i] = value;
                 largestRoot = EDecimal.Max(largestRoot, value.RealPart.EDecimal.Abs().Add(value.ImaginaryPart.EDecimal.Abs(), work));
             }
@@ -655,12 +663,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 var (re, im) = (values[i].RealPart.EDecimal, values[i].ImaginaryPart.EDecimal);
                 // A rational written as one is a root the formula found exactly.
-                if (formulas[i] is Rational || re.Abs().Add(im.Abs(), work).CompareTo(small) > 0)
+                if (only is { } at ? i != at : formulas[i] is Rational || re.Abs().Add(im.Abs(), work).CompareTo(small) > 0)
                     continue;
                 if (formulas[i].InnerSimplified is Rational rational)
                 {
                     if (expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
-                        return true;
+                        (missed ??= new()).Add(i);
                     continue;
                 }
                 if (coefficients is null)
@@ -670,7 +678,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     {
                         if (monomial.Key.Sign < 0 || !monomial.Key.CanFitInInt32()
                             || monomial.Value.Evaled is not Real { EDecimal: { IsFinite: true } coefficient })
-                            return false;
+                            return missed;
                         if (!coefficient.IsZero)
                             coefficients.Add(new(monomial.Key.ToInt32Unchecked(), coefficient));
                     }
@@ -687,9 +695,44 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     largest = EDecimal.Max(largest, termRe.Abs().Add(termIm.Abs(), work));
                 }
                 if (sumRe.Abs().Add(sumIm.Abs(), work).CompareTo(largest.Multiply(tolerance, work)) > 0)
-                    return true;
+                    (missed ??= new()).Add(i);
             }
-            return false;
+            read = true;
+            return missed;
+        }
+
+        /// <summary>
+        /// <paramref name="formulas"/>, every root of <paramref name="expr"/> counted with its multiplicity, with the one
+        /// at <paramref name="missed"/> whose value misses written in place by Vieta's product, the constant term over the
+        /// leading one and the other roots, where its value then holds; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// The roots of a polynomial of degree n multiply to (-1)^n a_0 / a_n, so a root that is not zero is that over the
+        /// product of the others: the same number, exactly, written with no difference in it to cancel. The small root of
+        /// x^2 + (P + Q sqrt(2)) x - 2, with (1 + sqrt(2))^100 = P + Q sqrt(2), is a difference of two numbers near 1.9e38
+        /// in the formula, which a hundred digits leave 25 of; as -2 over the large root it keeps them all. Answered by
+        /// Durand-Kerner in its place, every root came back in a hundred digits, and the rows of the system
+        /// y^2 - 2 = 0, x^2 + (P - Q y) x - 2 = 0 they were put in left 1e-23, or were dropped, where the exact rows hold.
+        /// https://github.com/asc-community/AngouriMath/issues/2627
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// </remarks>
+        private static List<Entity>? WithTheMissedRootByTheProduct(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials,
+            List<Entity> formulas, List<int> missed)
+        {
+            if (missed.Count != 1 || monomials.Keys.Any(power => power.Sign < 0))
+                return null;
+            if (monomials.Keys.Max() is not { } degree || !degree.CanFitInInt32() || degree.ToInt32Unchecked() != formulas.Count
+                || !monomials.TryGetValue(EInteger.Zero, out var constant) || constant.Evaled is not Complex { IsFinite: true } atZero
+                || atZero.RealPart.EDecimal.IsZero && atZero.ImaginaryPart.EDecimal.IsZero)
+                return null;
+            Entity others = monomials[degree];
+            for (var i = 0; i < formulas.Count; i++)
+                if (i != missed[0])
+                    others *= formulas[i].InnerSimplified;
+            var root = (formulas.Count % 2 == 0 ? constant : -constant) / others;
+            var replaced = formulas.Select(formula => formula.InnerSimplified).ToList();
+            replaced[missed[0]] = root;
+            return RootsWhoseValuesMiss(expr, x, monomials, replaced, out var read, missed[0]) is null && read ? replaced : null;
         }
 
         /// <summary>

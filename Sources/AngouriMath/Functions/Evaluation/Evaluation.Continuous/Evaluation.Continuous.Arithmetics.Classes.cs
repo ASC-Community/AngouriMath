@@ -423,6 +423,10 @@ namespace AngouriMath
                     // https://github.com/asc-community/AngouriMath/issues/2753
                     (var n1, Integer(1)) when SignWithMagnitudeBelow(n1, Integer.One) is { } side => side > 0 ? n1 : (n1 + 1).InnerSimplified(isExact),
                     (var n1, Integer(1)) when n1.Evaled is Integer && !RestsOnARounding(n1) => 0,
+                    // The floored remainder a - b floor(a / b), the quotient's floor read from an enclosure where the decimal
+                    // is at its boundary: (-e^(-1000)) mod 1 was 1. https://github.com/asc-community/AngouriMath/issues/2775
+                    (var n1, Rational n2) when isExact && !n2.IsZero && n1.IsConstant && n1 is not Number && n1.Evaled is Real dividendValue && IsReadAtABoundary(n1, dividendValue / n2, half: false)
+                        && IntegerPartByEnclosure(n1 / n2) is { } quotient => LessAMultiple(n1, n2, quotient).InnerSimplified(isExact),
                     // a % a = 0 wherever a % a means anything at all, which is wherever a is
                     // not zero -- and where it is, the whole node is undefined in any case.
                     (var n1, var n2) when n1 == n2 => new Providedf(0, new Notf(new Equalsf(n2, 0))),
@@ -2308,6 +2312,8 @@ namespace AngouriMath
                         // e^(-400000) flushes to 0, and its floor is 0 by its sign and bound, not by that.
                         // https://github.com/asc-community/AngouriMath/issues/2753
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.Zero : Integer.MinusOne,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => whole,
                         Real n when !isExact => Integer.Create(n.EDecimal.Floor().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Floor(), n.ImaginaryPart.EDecimal.Floor()),
@@ -2365,6 +2371,8 @@ namespace AngouriMath
                         Rational n => Integer.Create(RoundedQuotient(n.ERational, up: true)),
                         // As in Floorf. https://github.com/asc-community/AngouriMath/issues/2753
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.One : Integer.Zero,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => Integer.Create(whole.EInteger + PeterO.Numbers.EInteger.One),
                         Real n when !isExact => Integer.Create(n.EDecimal.Ceiling().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Ceiling(), n.ImaginaryPart.EDecimal.Ceiling()),
@@ -2394,6 +2402,8 @@ namespace AngouriMath
                         Rational n => Integer.Create(RoundedHalfEven(n.ERational)),
                         // Below a half in magnitude, as its parts prove it. https://github.com/asc-community/AngouriMath/issues/2753
                         _ when SignWithMagnitudeBelow(a, Rational.Create(1, 2)) is not null => Integer.Zero,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a + Rational.Create(1, 2)) is { } whole => whole,
                         Real n when !isExact => Integer.Create(n.EDecimal.RoundHalfEven().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.RoundHalfEven(), n.ImaginaryPart.EDecimal.RoundHalfEven()),

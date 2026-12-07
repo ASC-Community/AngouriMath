@@ -490,6 +490,43 @@ integer. Exact large integers are unchanged
 | `"integral(exp(x), x, 0, 300)".Simplify()` | `1942426395…4199999…9` | `e ^ 300 - 1` |
 | `"2^340 * sqrt(2)".Evaled` | an `Integer` | `3.167477390…E+102`, a `Real` |
 
+### A constant near a rational is not taken for it
+
+**Silent: wrong answers become right ones, or stay written.** Evaluation rounds a value within `1e-50` of a small
+rational onto it, at the default hundred digits, so that a cancellation such as `cosh(1)^2 - sinh(1)^2` comes out as
+the integer it is. `Simplify` took that rational as the exact value of any constant that is only near one, and the
+trigonometric tables read an angle that near a table angle as it. Such a value is now held to an interval
+enclosure in twice the working digits, and more where the parts are large or small. It is taken only where the
+enclosure holds it; where the enclosure excludes it the constant stays written. An equality or an order of such a
+side is decided by the enclosures. A tangent, cotangent, secant or cosecant of an argument whose period the working
+digits cannot place is left written instead of `NaN`. A floor, a ceiling, a rounding or a remainder whose argument is
+within that distance of where its answer changes is read from the enclosure, or left written
+([#2775](https://github.com/asc-community/AngouriMath/issues/2775)).
+
+| `.Simplify()` | Was (`a3f3b9ed1`) | Now |
+|---|---|---|
+| `1 - e^(-200)` | `1` | `1 - 1 / e ^ 200` |
+| `sinh(60)/cosh(60)` | `1` | `(e ^ 60 + (-1) / e ^ 60) / (e ^ 60 + 1 / e ^ 60)` |
+| `sqrt(10^120 + 1) / 10^60` | `1` | `sqrt(10…01) / 10…0` |
+| `1/3 + e^(-200)` | `1/3` | `1/3 + 1 / e ^ 200` |
+| `cos(1/10^60)` | `1` | `cos(1/10…0)` |
+| `sin(1/10^99)` | `0` | `sin(1/10…0)` |
+| `arctan(1/10^150)` | `0` | `arctan(1/10…0)` |
+| `sin(pi + 1/10^150)` | `0` | `sin(1/10…0 + pi)` |
+| `tan(e^1000)` | `NaN` | `tan(e ^ 1000)` |
+| `csc(e^1000)^2 - cot(e^1000)^2` | `NaN` | `1` |
+| `1 - e^(-200) = 1` | `True` | `False` |
+| `cos(1/10^30) < 1` | `False` | `True` |
+| `floor(1 - e^(-200))` | `1` | `0` |
+| `ceil(1 + e^(-200))` | `1` | `2` |
+| `round(1/2 + e^(-200))` | `0` | `1` |
+| `(-e^(-1000)) mod 1` | `1` | `1 + (-1) / e ^ 1000` |
+| `(7/2 - e^(-200)) mod 1` | `1/2` | `1/2 + (-1) / e ^ 200` |
+| `{ sqrt(1 + 10^(-60)), sqrt(1 - 10^(-60)), 1 }` | `{ 1 }` | the three members |
+
+A finite set keys such a member by itself rather than by its rounded value, so `(x^2 - 1)^2 = 10^(-120)`, left
+unsolved before, is solved with its four roots `+-sqrt(1 +- 10^(-60))`, not two.
+
 ### A complex number with exact parts keeps them exact
 
 **Silent: wrong numbers become right ones.** A sum, difference, product or quotient of two complex numbers, and so a
@@ -1347,7 +1384,11 @@ near the large ones cancelling, and the formula for the degree writes it as such
 difference was 0, which failed the equation and was dropped, or near the edge of the rounding a number half
 the root's size, which was kept. Where the value of a formula root far below the largest misses the polynomial
 beside its own terms, the cubic or quartic is now answered by the Durand-Kerner iteration, all its roots in
-decimals, and left unsolved where that does not settle. A modulus whose piece is such a polynomial is then
+decimals, and left unsolved where that does not settle. Where one formula root alone misses and the constant term
+is not zero, that root is instead written exactly by Vieta's product, the constant term over the leading coefficient
+and the other roots, and the answer stays exact: the small root of `x^2 + (P + Q sqrt(2)) x - 2`, with
+`(1 + sqrt(2))^100 = P + Q sqrt(2)`, is `-2` over the large one, where in decimals it left `1e-23` in the system
+`y^2 - 2 = 0, x^2 + (P - Q y) x - 2 = 0` it was put in, or lost a row of it. A modulus whose piece is such a polynomial is then
 solved by cases rather than by Newton's method, which missed the roots near 0. And over the reals, where the cases
 decline an equation in `x` and moduli of polynomials, Newton's method is answered only where every number it finds is
 real and a root, a rational one exactly. Measured on master `8b4f507c1`
