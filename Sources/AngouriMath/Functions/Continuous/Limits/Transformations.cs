@@ -1236,6 +1236,21 @@ namespace AngouriMath.Functions.Algebra
                 () => expr.Substitute(x, Real.Create(PeterO.Numbers.EDecimal.FromString("1E6"))).Evaled);
 
         /// <summary>
+        /// <paramref name="expr"/> at <paramref name="point"/> put in as a decimal, with the downcasting off, where that is
+        /// a number that is not NaN, and <see langword="null"/> otherwise; its parts may be infinite. A witness read this
+        /// way is bounded in its cost: an exact point puts an exact integer into a factorial or a power, and gamma(x^x)
+        /// at 100 asked for the factorial of 100^100 - 1, which threw, and at 1000 for that of 1000^1000 - 1. In decimals
+        /// each is past the reach of the special functions and +oo, and ln(-gamma(x^x)) there is +oo + pi i, whose
+        /// imaginary part is still read. A value whose imaginary part is a zero, as an odd root of a negative number's is
+        /// in decimals, is the real number it is. https://github.com/asc-community/AngouriMath/issues/2716
+        /// </summary>
+        internal static Complex? ValueAtADecimal(Entity expr, Variable x, Real point)
+            => MathS.Settings.DowncastingEnabled.As(false,
+                () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled) is Complex { IsNaN: false } value
+                ? value.ImaginaryPart.EDecimal.IsZero ? value.RealPart : value
+                : null;
+
+        /// <summary>
         /// The sign <paramref name="expr"/> keeps near the destination on each side approached, where it
         /// is real there and the sides agree, or <see langword="null"/>.
         /// </summary>
@@ -1265,9 +1280,10 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// The points beside <paramref name="dest"/> on each side approached at which <see cref="TurnsBeside"/> and
         /// <see cref="HasAMovingPowerOfANegativeBaseBeside"/> read an expression, in pairs: 10^-6 and 10^-9 away from a
-        /// finite one, 10^2 and 10^3 out towards an infinity. Witnesses, not proofs either way.
+        /// finite one, 10^2 and 10^3 out towards an infinity. Witnesses, not proofs either way, and read in decimals by
+        /// <see cref="ValueAtADecimal"/>, so that reading one is bounded.
         /// </summary>
-        private static IEnumerable<(Entity Nearer, Entity Further)> PointsBeside(Entity dest, ApproachFrom side)
+        private static IEnumerable<(Real Nearer, Real Further)> PointsBeside(Entity dest, ApproachFrom side)
         {
             if (dest.Evaled is not Real { IsNaN: false } at)
                 yield break;
@@ -1275,14 +1291,14 @@ namespace AngouriMath.Functions.Algebra
             {
                 var sign = oneSide is ApproachFrom.Left ? -1 : 1;
                 if (at.IsFinite)
-                    yield return (at + Rational.Create(sign, 1_000_000_000), at + Rational.Create(sign, 1_000_000));
+                    yield return ((Real)(at + Rational.Create(sign, 1_000_000_000)), (Real)(at + Rational.Create(sign, 1_000_000)));
                 else
                     yield return (at.IsNegative ? -1000 : 1000, at.IsNegative ? -100 : 100);
             }
         }
 
         /// <summary><paramref name="expr"/> with every symbol but <paramref name="x"/> read as one generic positive number.</summary>
-        private static Entity WithGenericSymbols(Entity expr, Variable x)
+        internal static Entity WithGenericSymbols(Entity expr, Variable x)
         {
             var generic = Rational.Create(3719, 10000);
             foreach (var other in expr.Vars.Where(v => v != x).Distinct().ToList())
@@ -1301,8 +1317,8 @@ namespace AngouriMath.Functions.Algebra
             if (!expr.ContainsNode(x))
                 return false;
             foreach (var (nearer, further) in PointsBeside(dest, side))
-                if (expr.Substitute(x, nearer).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } here
-                    && expr.Substitute(x, further).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } there
+                if (ValueAtADecimal(expr, x, nearer) is { IsFinite: true, IsZero: false } here
+                    && ValueAtADecimal(expr, x, further) is { IsFinite: true, IsZero: false } there
                     && (here / there).Evaled is Complex { IsFinite: true } ratio
                     && ratio.ImaginaryPart.EDecimal.Abs().CompareTo(ratio.RealPart.EDecimal.Abs().Add(ratio.ImaginaryPart.EDecimal.Abs())
                         .Multiply(PeterO.Numbers.EDecimal.FromString("1E-15"))) > 0)
@@ -1320,8 +1336,8 @@ namespace AngouriMath.Functions.Algebra
             foreach (var node in expr.Nodes)
                 if (node is Powf(var @base, var exponent) && exponent.ContainsNode(x) && @base.ContainsNode(x))
                     foreach (var (nearer, further) in PointsBeside(dest, side))
-                        if (@base.Substitute(x, nearer).Evaled is Real { IsNegative: true }
-                            || @base.Substitute(x, further).Evaled is Real { IsNegative: true })
+                        if (ValueAtADecimal(@base, x, nearer) is Real { IsFinite: true, IsNegative: true }
+                            || ValueAtADecimal(@base, x, further) is Real { IsFinite: true, IsNegative: true })
                             return true;
             return false;
         }

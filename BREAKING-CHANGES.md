@@ -1236,6 +1236,93 @@ checked against mpmath's quadrature to forty digits
 | `"ln(x) * Shi(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * Shi(x), x, 0)` | `0` |
 | `"x * (Shi(1/x) - 1/x) * x^2".Limit("x", "+oo")` | unevaluated | `1/18` |
 
+### A definite integral across a singularity of Ei, Ci, Chi or li diverges, and li below 0 has its limits
+
+**Not silent: wrong values become `NaN`, the right value, or no answer.** `Ei(u)`, `Ci(u)` and `Chi(u)` are `ln|u|`
+plus a continuous part near `u = 0`, and `li(u)` near `u = 1`, and `Ci`, `Chi` and `li` also step by `i pi` there or at
+`u = 0`. A definite integral was taken through them as though they were continuous, so a divergent integral across the
+singularity had a value, `cos(x)/x` over `[-1, 1]` a complex one, and a convergent one across a step of `Chi` was off
+by it. They are now points where the antiderivative is taken piece by piece, as a pole is, and a divergent integral
+there has no value, as `1/x` over `[-1, 1]` has none. `Ei(u)` tends to `i pi sgn(Im u)`, not 0, as `u` tends to `-oo`
+off the real line, and `li(u)` to `i pi sgn(arg u)` as `u` tends to 0 off the positive reals. `Ci` and `Chi` at 0 from
+below are `-oo`, as `ln(x)` is, and a sum holding `Ei`, `Ci`, `Chi` or `li` at its singularity is read through
+`eulergamma + ln(u)` from below and off the real line as it was from above, with `eulergamma` times its coefficient
+taken out before the limit, which a sum holding the constant beside two logarithms did not reach. A step function's
+integral over a unit interval found for every step at once can be 0 times an infinity at one step, and where the sum is
+`NaN` over finitely many steps each is integrated on its own. Measured on master `409d68805` and on this branch; values
+checked against mpmath ([#2716](https://github.com/asc-community/AngouriMath/issues/2716)).
+
+| `.Integrate("x", a, b).Simplify()` or `.Limit` | Was (`409d68805`) | Now |
+|---|---|---|
+| `e^x/x` over `[-1, 2]` | `Ei(2) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 3/2]` | `li(3/2) - li(1/2)` | `NaN` |
+| `cos(x)/x` over `[-1, 1]` | `Ci(1) - Ci(-1)`, which is `-pi i` | `NaN` |
+| `cosh(x)/x` over `[-1, 2]` | `Chi(2) - Chi(-1)` | `NaN` |
+| `cos(x^2)/x` over `[-pi, pi]` | `0` | `NaN` |
+| `abs(x - 1/2) Chi(-x)` over `[-1, 1]` | `-0.1956 + 0.3927i` | `-0.1956214470 + 0.7853981634i` |
+| `(e^x - 1)/x` over `[-1, 2]` | `integral((e ^ x - 1) / x, x, -1, 2)` | `Ei(2) - Ei(-1) - ln(2)` |
+| `ln(x) li(x)` over `[0, 1]` | `integral(li(x) * ln(x), x, 0, 1)` | `-1/2 + ln(2)` |
+| `ln(ln(x))` over `[0, 2]` | `integral(ln(ln(x)), x, 0, 2)` | `2 ln(ln(2)) - li(2) + i pi` |
+| `x li(sqrt(x))` over `[-2, 2]` | `-3.3312 - 4.3393i` | `-3.3312006070 - 5.9100957016i` |
+| `floor(x)/x` over `[0, 1]` | `NaN` | `0` |
+| `floor(x)/x` over `[-2, 1]` | `NaN` | `+oo` |
+| `floor(x) Si(1/x)` over `[-pi, pi]` | `NaN` | `5.7973149191...` |
+| `ceil(x)/x` over `[-1, 0]` | `NaN` | `0` |
+| `"Ei(2 ln(-x))".Limit("x", 0, ApproachFrom.Right)` | `0` | `i pi` |
+| `"li(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(li(x), x, 0)` | `i pi` |
+| `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | `-oo` |
+| `"Ci(x) - ln(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x) - ln(x), x, 0)` | `eulergamma` |
+| `"Ei(i - gamma(-1/x))".Limit("x", 0, ApproachFrom.Left)` | `0` | `i pi` |
+| `"Shi(gamma(x^x) - i)".Limit("x", +oo)` | `+oo` | `limit(Shi((x ^ x - 1)! - i), x, +oo)` |
+| `"erfi(-i - gamma(1/x))".Limit("x", 0, ApproachFrom.Right)` | `-oo` | `limitright(erfi(-i - (1 / x - 1)!), x, 0)` |
+| `sin(x)/x` over `[-1, 1]` | `Si(1) - Si(-1)` | unchanged |
+| `e^(x + 1)/(1 + x)` over `[-2, 2]` | `Ei(3) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 2]` | `li(2) - li(1/2)` | `NaN` |
+| `cos(x^2)/x` over `[-2, 2]` | `0` | `NaN` |
+
+The logarithms of an antiderivative are taken of their argument's modulus, to keep a real integral real, only where
+each that is negative in the range stands alone in it, `c ln(u) + G` with `c` constant and `G` free of it. Taking
+`ln|u|` for `ln(u)` drops `i pi` times the coefficient, which is a constant between the breaks only where the
+coefficient is. It had been taken in every antiderivative, so an integral of the logarithm of a negative number lost
+its imaginary part (`x ln(x) - x` lost `i pi x`), and with the breaks above it reached `ln(x) li(2x)` over `[-pi, pi]`,
+which came out as `pi (li(-2 pi) + li(2 pi)) (ln(pi) - 1)` before this was found and is left unevaluated, as on master.
+Measured on master `2ddbc2e4d` and on this branch.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`2ddbc2e4d`) | Now |
+|---|---|---|
+| `ln(x)` over `[-2, -1]` | `2 ln(2) - 1` | `2 ln(-2) - 1 - i pi`, `0.3862943611 + 3.1415926536i` |
+| `x ln(x)` over `[-2, -1]` | `3/4 - 2 ln(2)` | `-0.6362943611 - 4.7123889804i` |
+| `ln(x)^2` over `[-2, -1]` | `2 + 2 ln(2)^2 - 4 ln(2)` | `-9.6812870955 + 2.4271590540i` |
+| `ln(x)/x` over `[-2, -1]` | `-ln(2)^2/2` | `-0.2402265070 - 2.1775860903i` |
+| `x^2 ln(x)` over `[-1, 1]` | `-2/9` | `-2/9 + i pi/3` |
+| `li(x)/x` over `[-2, -1/2]` | `li(-1/2) ln(1/2) - li(-2) ln(2) - 3/2` | `-0.0902310029 - 4.7805858066i` |
+| `artanh(x)` over `[1, 2]` | unevaluated | `0.9547712524 + 1.5707963268i` |
+| `1/x` over `[-2, -1]` | `-ln(2)` | unchanged |
+
+An improper integral that diverges off the real line is the infinity in the direction its value takes, whichever way
+the bounds go, and `NaN` where that direction depends on how they go. At an infinite bound the antiderivative's terms
+were each taken to their own infinity and added one part at a time, so an `x^2` term beside an `i x^3` one gave
+`-oo + +ooi`, the direction `3 pi / 4`, where the value heads along `+i`. Such a bound is now taken as a limit. And the
+two ends, or the two sides of a break, are limits taken independently, so infinities in two directions there have no
+sum: `sqrt(x)` over `[-R1, R2]` is `2/3 (R2^(3/2) + i R1^(3/2))`, which heads anywhere between `1` and `i`. A finite
+part beside an infinity does not change its direction. Measured on master `4c56132c7` and on this branch, with the
+directions checked against mpmath over `[-R, a R]` for several `a`.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`4c56132c7`) | Now |
+|---|---|---|
+| `x^2 artanh(x + 1)` over `(-oo, +oo)` | did not return in 20 s | `+ooi` |
+| `x^2 artanh(x + 1)` over `(-oo, -3]` | `-oo` | `3/2 + +ooi + -9/2 ln(-1/3)`, along `+i` |
+| `artanh(x + 1)` over `[0, +oo)` | `+oo` | `+ooi - ln(2)`, along `+i` |
+| `x + i x^2` over `(-oo, +oo)` | `NaN` | `+ooi` |
+| `x + i x^2` over `[0, +oo)` | `+oo + +ooi` | `+ooi` |
+| `i x^2 - x` over `[0, +oo)` | `-oo + +ooi` | `+ooi` |
+| `x^2 + i x` over `(-oo, +oo)` | `NaN` | `+oo` |
+| `x + i` over `[0, +oo)` | `+oo + +ooi` | `+oo` |
+| `1/x + i` over `[1, +oo)` | `+oo + +ooi` | `+ooi` |
+| `sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `x^2 sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `(1 + i) x` over `[0, +oo)` | `+oo + +ooi` | unchanged |
+
 ### An exponential of the variable beside powers of two linears is not taken out as a constant
 
 **Silent: wrong antiderivatives and definite integrals are left unevaluated.** The rule for a negative whole power of a

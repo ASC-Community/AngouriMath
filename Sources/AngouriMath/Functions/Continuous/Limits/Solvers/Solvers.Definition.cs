@@ -288,7 +288,7 @@ namespace AngouriMath.Functions.Algebra
             var sign = side is ApproachFrom.Left ? -1 : 1;
             return RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
             bool RealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Real { IsFinite: true };
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) is Real { IsFinite: true };
         }
 
         /// <summary>
@@ -303,7 +303,7 @@ namespace AngouriMath.Functions.Algebra
             var sign = side is ApproachFrom.Left ? -1 : 1;
             return NotRealAt(Rational.Create(sign, 1_000_000)) && NotRealAt(Rational.Create(sign, 1_000_000_000));
             bool NotRealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Complex { IsFinite: true, IsNaN: false } and not Real;
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) is { IsFinite: true } and not Real;
         }
 
         /// <summary>
@@ -539,15 +539,19 @@ namespace AngouriMath.Functions.Algebra
         /// </para>
         /// <para>
         /// Only along the real line: <c>ln|u|</c> is <c>Ei</c>'s logarithmic part for a real <c>u</c> of either sign, and
-        /// <c>ln u</c> is <c>Ci</c>'s and <c>Chi</c>'s for a positive one. The principal logarithm of a negative
-        /// <c>u</c> is <c>ln|u| + pi i</c>, which is where they take theirs, and that is not asked.
+        /// the principal <c>ln u</c> is <c>Ci</c>'s and <c>Chi</c>'s, <c>ln|u| + pi i</c> for a negative one, so that
+        /// <c>Ci(x) - ln(x)</c> at 0 from the left is <c>gamma</c>. Off the real line the principal <c>ln u</c> is the
+        /// logarithmic part of all three, so that <c>x Ci(sqrt(x))</c> at 0 from the left, where <c>sqrt(x)</c> is
+        /// imaginary, is 0 as it is from the right.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
         /// </para>
         /// </remarks>
         private static (bool Asked, Entity? Limit) ThroughALogarithmicSingularity(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
             foreach (var node in expr.Nodes)
             {
-                var (argument, singularAt, logarithmOf, bothSigns) = node switch
+                // Ei's logarithmic part is ln|u|, and Ci's and Chi's ln(u), the principal logarithm, of either sign.
+                var (argument, singularAt, logarithmOf, ofTheModulus) = node switch
                 {
                     Eif(var u) => (u, (Entity)Integer.Zero, u, true),
                     Cif(var u) => (u, Integer.Zero, u, false),
@@ -556,8 +560,10 @@ namespace AngouriMath.Functions.Algebra
                     _ => (null!, null!, null!, false)
                 };
                 if (argument is null || !argument.ContainsNode(x)
-                    || ComputeLimit(argument, x, dest, side) is not { } atTheSingularity || atTheSingularity.Evaled != singularAt
-                    || SignOnEachSide(logarithmOf, x, dest, side) is not { } sign || !(sign is 1 || bothSigns && sign is -1))
+                    || ComputeLimit(argument, x, dest, side) is not { } atTheSingularity || atTheSingularity.Evaled != singularAt)
+                    continue;
+                var sign = SignOnEachSide(logarithmOf, x, dest, side);
+                if (sign is 0 || sign is null && !IsNotRealBeside(logarithmOf, x, dest, side))
                     continue;
                 var standIn = Variable.CreateUnique(expr, "u");
                 var linear = expr.Substitute(node, standIn);
@@ -567,9 +573,12 @@ namespace AngouriMath.Functions.Algebra
                     || coefficientLimit.ContainsNode(x) || coefficientLimit.Nodes.Any(static inner => inner is Limitf)
                     || coefficientLimit.Evaled is Number { IsFinite: false } or Number { IsNaN: true })
                     continue;
-                var logarithmicPart = MathS.eulergamma + MathS.Ln(sign is 1 ? logarithmOf : -logarithmOf);
-                var withTheLogarithm = linear.Substitute(standIn, logarithmicPart);
-                return (true, ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN));
+                // A + c (gamma + L) is A + c L, whose limit is asked, plus c gamma, whose limit is that of c: with the
+                // constant inside, the limit of gamma + ln(x) - ln(abs(x)) at 0, from the antiderivative of (e^x - 1)/x,
+                // was not decided where that of ln(x) - ln(abs(x)) is. https://github.com/asc-community/AngouriMath/issues/2716
+                var withTheLogarithm = linear.Substitute(standIn, MathS.Ln(sign is -1 && ofTheModulus ? -logarithmOf : logarithmOf));
+                var withoutTheConstant = ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN);
+                return (true, withoutTheConstant is null ? null : (withoutTheConstant + coefficientLimit * MathS.eulergamma).InnerSimplified);
             }
             return (false, null);
         }
