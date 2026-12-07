@@ -276,6 +276,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -(e^(i r) + 1) / (1 - e^(i r)), the imaginary axis, which at r = 0 is -2 / 0.
             if (root.Vars.Any())
             {
+                // Over the reals a family with a real step and a member that is not real has no
+                // member that is: sin(x) = 2 was answered arcsin(2) + 2 pi n.
+                // https://github.com/asc-community/AngouriMath/issues/2792
+                if (MathS.Settings.Codomain.Value == Core.Domain.Real && SolutionParameters.IsNeverReal(root))
+                    return RootVerdict.Spurious;
                 if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
                     return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
                         ? verdict

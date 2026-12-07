@@ -42,6 +42,27 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### Over the reals, a family of roots that is never real is not answered
+
+**Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
+answered `union({ arcsin(2) + 2 pi n, pi - arcsin(2) + 2 pi n }, n in ZZ)`, none of whose members is real. A
+family `c + k n` with `k` real has the imaginary part of `c` at every `n`, so where an interval enclosing that
+part leaves out zero the family is dropped; where it cannot be told, or the family has a parameter (`sin(x) = a`),
+it is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on master (c893d97c6) and on this
+branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x) = 2` | `union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `"sin(x) - 2".SolveEquation("x")` | the same | `{ }` |
+| `cos(x) = 3` | `union({ arccos(3) + 2 * pi * n, -arccos(3) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `sin(2x + 1) = 3` | `union({ (arcsin(3) + 2 * pi * n - 1) / 2, (pi - arcsin(3) + 2 * pi * n - 1) / 2 }, n in ZZ)` | `{ }` |
+| `tan(x) = 2i` | `union({ arctan(2i) + pi * n }, n in ZZ)` | `{ }` |
+| `e^sin(x) = 10` | `union({ arcsin(ln(10)) + 2 * pi * n, pi - arcsin(ln(10)) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `(sin(x) - 1/2)(cos(x) - 3) = 0` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n, arccos(3) + 2 * pi * n, -arccos(3) + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)` |
+| `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
+| `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
