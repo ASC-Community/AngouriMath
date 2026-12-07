@@ -1196,15 +1196,23 @@ namespace AngouriMath
                 // at 0 from the right, where the argument is -oo + 2 pi i, tends to i pi, and was 0. Erf, erfc, Si and Ci
                 // at +oo tend to their values for any such part; Ei at +oo, Shi, Chi, li and erfi do not, and are not
                 // answered. https://github.com/asc-community/AngouriMath/issues/2716
-                if (ImaginarySignBeside(argument, x, dist, side) is { } imaginary and not 0)
-                    return node switch
+                // An argument real on the approach by its structure needs no sample, and one whose samples have no value
+                // has no side read for it and is not answered: gamma(x^x) at 100 is past the reach of the special
+                // functions, and i - gamma(-1/x) at 0 from the left tends to -oo + i, where Ei tends to i pi, and was 0.
+                if (IsRealNear(argument, x, dist, side))
+                    return OfAnErrorOrIntegralFunctionAtInfinity(node, upwards);
+                return ImaginarySignBeside(argument, x, dist, side) switch
+                {
+                    0 => OfAnErrorOrIntegralFunctionAtInfinity(node, upwards),
+                    { } imaginary => node switch
                     {
                         Eif when !upwards => imaginary * MathS.pi * MathS.i,
                         Erff or Erfcf or Sif => OfAnErrorOrIntegralFunctionAtInfinity(node, upwards),
                         Cif when upwards => Integer.Zero,
                         _ => null
-                    };
-                return OfAnErrorOrIntegralFunctionAtInfinity(node, upwards);
+                    },
+                    null => null
+                };
             }
             if (limit.Evaled is not Number { IsFinite: true, IsNaN: false } value)
                 return null;
@@ -1255,9 +1263,9 @@ namespace AngouriMath
         /// <summary>
         /// The points beside <paramref name="dist"/> on the side approached at which an argument is read, 10^-6 and
         /// 10^-9 away from a finite one and 10^2 and 10^3 out towards an infinity; none where it is not a real number.
-        /// Witnesses, not proofs.
+        /// Witnesses, not proofs, and read in decimals by <see cref="ValueAtADecimal"/>, so that reading one is bounded.
         /// </summary>
-        private static IEnumerable<Entity> ReadBeside(Entity dist, ApproachFrom side)
+        private static IEnumerable<Real> ReadBeside(Entity dist, ApproachFrom side)
         {
             if (dist.Evaled is not Real { IsNaN: false } at)
                 yield break;
@@ -1269,21 +1277,29 @@ namespace AngouriMath
             }
             foreach (var sign in side switch { ApproachFrom.Left => new[] { -1 }, ApproachFrom.Right => new[] { 1 }, _ => new[] { -1, 1 } })
             {
-                yield return at + Rational.Create(sign, 1_000_000);
-                yield return at + Rational.Create(sign, 1_000_000_000);
+                yield return (Real)(at + Rational.Create(sign, 1_000_000));
+                yield return (Real)(at + Rational.Create(sign, 1_000_000_000));
             }
         }
 
         /// <summary>
         /// The sign of <paramref name="argument"/>'s imaginary part beside the destination, 0 where it is real there, or
-        /// <see langword="null"/> where its values there are not finite numbers or their imaginary parts differ in sign.
+        /// <see langword="null"/> where its values there are NaN or have no finite imaginary part, or their imaginary parts differ
+        /// in sign. A real part past the exponents, as an argument tending to an infinity has, still has an imaginary part.
+        /// Nor where a power to a moving exponent has a negative base there, whose sign the points 100 and 1000, both even,
+        /// do not show: -x^x at -oo is negative at each and changes sign at every integer, and li of it, which has no limit,
+        /// was pi i. Another symbol is read as a generic positive number, as <see cref="TurnsBeside"/> reads it: erf(t - y)
+        /// at +oo is 1, and with y left in no point had a value and it was left unevaluated.
         /// </summary>
         private static int? ImaginarySignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
         {
+            if (HasAMovingPowerOfANegativeBaseBeside(argument, x, dist, side))
+                return null;
+            argument = WithGenericSymbols(argument, x);
             int? sign = null;
             foreach (var point in ReadBeside(dist, side))
             {
-                if (argument.Substitute(x, point).Evaled is not Complex { IsFinite: true, IsNaN: false } value)
+                if (ValueAtADecimal(argument, x, point) is not { ImaginaryPart.IsFinite: true } value)
                     return null;
                 var here = value.ImaginaryPart.EDecimal.Sign;
                 if (sign is { } earlier && earlier != here)
@@ -1295,14 +1311,18 @@ namespace AngouriMath
 
         /// <summary>
         /// 1 where <paramref name="argument"/> is a positive real number at each point beside the destination, -1 where
-        /// it is a negative one at each, and <see langword="null"/> otherwise.
+        /// it is a negative one at each, and <see langword="null"/> otherwise, as also where
+        /// <see cref="ImaginarySignBeside"/> reads nothing for a power to a moving exponent.
         /// </summary>
         private static int? RealSignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
         {
-            var values = ReadBeside(dist, side).Select(point => argument.Substitute(x, point).Evaled).ToList();
+            if (HasAMovingPowerOfANegativeBaseBeside(argument, x, dist, side))
+                return null;
+            argument = WithGenericSymbols(argument, x);
+            var values = ReadBeside(dist, side).Select(point => ValueAtADecimal(argument, x, point)).ToList();
             if (values.Count == 0 || values.Any(value => value is not Real { IsFinite: true, IsZero: false }))
                 return null;
-            var signs = values.Select(value => ((Real)value).IsPositive ? 1 : -1).Distinct().ToList();
+            var signs = values.Select(value => ((Real)value!).IsPositive ? 1 : -1).Distinct().ToList();
             return signs.Count == 1 ? signs[0] : null;
         }
 

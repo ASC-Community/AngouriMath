@@ -949,6 +949,9 @@ checked against mpmath ([#2716](https://github.com/asc-community/AngouriMath/iss
 | `"li(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(li(x), x, 0)` | `i pi` |
 | `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | `-oo` |
 | `"Ci(x) - ln(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x) - ln(x), x, 0)` | `eulergamma` |
+| `"Ei(i - gamma(-1/x))".Limit("x", 0, ApproachFrom.Left)` | `0` | `i pi` |
+| `"Shi(gamma(x^x) - i)".Limit("x", +oo)` | `+oo` | `limit(Shi((x ^ x - 1)! - i), x, +oo)` |
+| `"erfi(-i - gamma(1/x))".Limit("x", 0, ApproachFrom.Right)` | `-oo` | `limitright(erfi(-i - (1 / x - 1)!), x, 0)` |
 | `sin(x)/x` over `[-1, 1]` | `Si(1) - Si(-1)` | unchanged |
 | `e^(x + 1)/(1 + x)` over `[-2, 2]` | `Ei(3) - Ei(-1)` | `NaN` |
 | `1/ln(x)` over `[1/2, 2]` | `li(2) - li(1/2)` | `NaN` |

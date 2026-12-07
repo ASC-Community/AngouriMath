@@ -122,6 +122,42 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// The side of the real line an argument tending to an infinity is on is read at points beside the destination,
+        /// and was read exactly: <c>gamma(x^x)</c> at 100 asked for the factorial of <c>100^100 - 1</c>, and the limit
+        /// threw where it is <c>pi/2</c>. Read in decimals it is past the exponents, and an argument real by its
+        /// structure is not read at all. Each value checked against mpmath at 50 digits.
+        /// </summary>
+        [Theory]
+        [InlineData("Si(gamma(x^x))", "+oo", ApproachFrom.BothSides, "pi/2")]
+        [InlineData("erf(gamma(x^x))", "+oo", ApproachFrom.BothSides, "1")]
+        [InlineData("erfc(gamma(x^x))", "+oo", ApproachFrom.BothSides, "0")]
+        [InlineData("Ei(-gamma(x^x))", "+oo", ApproachFrom.BothSides, "0")]
+        [InlineData("Chi(gamma(gamma(x)))", "+oo", ApproachFrom.BothSides, "+oo")]
+        [InlineData("Si(-exp(exp(x)))", "+oo", ApproachFrom.BothSides, "-pi/2")]
+        [InlineData("Si(ln(-gamma(x^x)))", "+oo", ApproachFrom.BothSides, "pi/2")]
+        [InlineData("Ci(ln(-gamma(x^x)))", "+oo", ApproachFrom.BothSides, "0")]
+        [InlineData("Ei(i - gamma(-1/x))", "0", ApproachFrom.Left, "i pi")]
+        [InlineData("Ei(-i - gamma(1/x))", "0", ApproachFrom.Right, "-i pi")]
+        public void AnArgumentPastTheExponentsIsNotComputed(string expr, string dest, ApproachFrom side, string expected)
+            => ALimitThroughTheSingularity(expr, dest, side, expected);
+
+        /// <summary>
+        /// Where the side cannot be read the limit is left as it is. <c>Shi(gamma(x^x) - i)</c> tends to an infinity in
+        /// the direction <c>e^(-i)</c> and was <c>+oo</c>; <c>-x^x</c> at <c>-oo</c> changes sign at every integer, and
+        /// <c>li</c> of it, which has no limit, was <c>i pi</c> from the even points 100 and 1000.
+        /// </summary>
+        [Theory]
+        [InlineData("Shi(gamma(x^x) - i)", "+oo", ApproachFrom.BothSides)]
+        [InlineData("Ei(gamma(x^x) - i)", "+oo", ApproachFrom.BothSides)]
+        [InlineData("erfi(-i - gamma(1/x))", "0", ApproachFrom.Right)]
+        [InlineData("li(-x^x)", "-oo", ApproachFrom.BothSides)]
+        public void AnArgumentWhoseSideIsNotReadIsLeftUnevaluated(string expr, string dest, ApproachFrom side)
+        {
+            var limit = expr.ToEntity().Limit("x", dest.ToEntity(), side);
+            Assert.Contains(limit.Nodes, node => node is Limitf);
+        }
+
+        /// <summary>
         /// An integral diverging off the real line is the infinity in the direction its value takes for every way the
         /// bounds go, and has no value where that direction depends on how they go. The imaginary part of
         /// <c>x^2 artanh(x + 1)</c> over <c>[-R1, R2]</c> grows like <c>pi (R1^3 + R2^3) / 6</c> and the real part like

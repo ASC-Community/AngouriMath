@@ -288,7 +288,7 @@ namespace AngouriMath.Functions.Algebra
             var sign = side is ApproachFrom.Left ? -1 : 1;
             return RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
             bool RealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Real { IsFinite: true };
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) is Real { IsFinite: true };
         }
 
         /// <summary>
@@ -303,7 +303,7 @@ namespace AngouriMath.Functions.Algebra
             var sign = side is ApproachFrom.Left ? -1 : 1;
             return NotRealAt(Rational.Create(sign, 1_000_000)) && NotRealAt(Rational.Create(sign, 1_000_000_000));
             bool NotRealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Complex { IsFinite: true, IsNaN: false } and not Real;
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) is { IsFinite: true } and not Real;
         }
 
         /// <summary>
