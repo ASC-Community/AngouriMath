@@ -405,7 +405,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var newVar = Variable.CreateTemp(expr.Vars);
                 // Here we find all possible replacements and find one that has at least one solution
                 Set? unsettled = null;
-                var noRealReplacement = false;
+                var noReplacementRoot = false;
                 foreach (var alt in SpellingsToSolveOver(expr))
                 {
                     MultithreadingFunctional.ExitIfCancelled();
@@ -423,6 +423,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // in x are read over the reals when they are solved for below.
                     // https://github.com/asc-community/AngouriMath/issues/2425
                     // Where it is, a replacement with no real root is an x with none: e^(x^2) = -1.
+                    // And over the complex numbers alike, since a root x gives its subtree as a
+                    // root of the replacement: cos(arcsin(t)) = -1/2 has none, so neither has
+                    // cos(arcsin(2x - 1)) = -1/2, which was left unsolved for it.
+                    // https://github.com/asc-community/AngouriMath/issues/2711
                     Entity solutionsSet;
                     var readOverTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
                     var realReplacement = readOverTheReals && TreeAnalyzer.IsRealValued(minimumSubtree, x);
@@ -431,8 +435,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
-                    if (realReplacement && solutionsSet is FiniteSet { IsSetEmpty: true })
-                        noRealReplacement = true;
+                    if (solutionsSet is FiniteSet { IsSetEmpty: true })
+                        noReplacementRoot = true;
                     if (solutionsSet is FiniteSet { IsSetEmpty: false } enums)
                     {
                         var solutions = enums.Select(solution => Solve(minimumSubtree - solution, x, compensateSolving: true)).Unite().InnerSimplified;
@@ -449,7 +453,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 if (unsettled is { } condition)
                     return condition;
-                if (noRealReplacement)
+                if (noReplacementRoot)
                     return Set.Empty;
                 // // //
             }

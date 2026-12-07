@@ -42,6 +42,32 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### Through an inverse trigonometric function, only the angles in its range are roots
+
+**Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
+arccotan, arcsec and arccosec is `g(x) = w` for each `w` of the family `f` brings, and only a `w` that `g` takes
+gives a root. The whole family was kept: `tan(arcsin(x)) = 1` was `sin(pi/4 + pi n)`, whose odd members are
+`-sqrt(2)/2`, where the tangent is -1. A family is checked at its member at 0, so one whose member at 0 is out
+of the range was dropped whole: `tan(arccos(x)) = -1` was `{ }`. The family is now cut to the members in the
+range, which are finitely many. And an equation whose substitution has no roots has none:
+`cos(arcsin(2x - 1)) = -1/2` stays `{ }` rather than becoming unsolved. Measured on master (409d68805) and on
+this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(arcsin(x)) = 1` | `union({ sin(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arccos(x)) = 1` | `union({ cos(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arcsin(x)) = 1/2` | `union({ sin(arctan(1/2) + pi * n) }, n in ZZ)` | `{ sin(arctan(1/2)) }` |
+| `tan(arcsec(x)) = 1` | `union({ sec(pi / 4 + pi * n) }, n in ZZ)` | `{ 1 / (1/2 * sqrt(2)) }` |
+| `tan(arccos(x)) = -1` | `{ }` | `{ -1/2 * sqrt(2) }` |
+| `sin(2 arccos(x)) = -1/2` | `{ }` | `{ -1/4 * (sqrt(6) + sqrt(2)), cos((-5/6 * pi + 2 * pi) / 2) }` |
+| `sin(arctan(x)) = 1` | `union({ tan(pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `cos(arctan(x)) = 0` | `union({ tan(pi / 2 + 2 * pi * n), tan(-pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arccotan(x)) = 0` | `union({ cotan(pi + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arcsin(x)) = 1/2` | `union({ sin(pi / 6 + 2 * pi * n), sin(5/6 * pi + 2 * pi * n) }, n in ZZ)` | `{ 1/2 }` |
+| `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
+| `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
@@ -601,6 +627,29 @@ base above 1 to a negative exponent, or a bounded constant over such a power, li
 `floor(e^(-400000))` is `0` as before, but no longer because the value flushed to 0. The
 sign of such a value is decided by its parts too, so `sgn(e^400000)` is `1` as before.
 
+### A system keeps the solutions where it divided by zero
+
+**Silent: an incomplete answer becomes the whole solution set, or no answer.** Solving a system that the Gröbner
+basis does not take, such as one with fewer equations than unknowns or one that is not polynomial, an equation was solved for its last unknown by dividing by a coefficient in the
+others, and the solutions where that coefficient is zero were dropped. A factor free of that unknown is now
+solved apart, and where the leading coefficient can be zero the system is solved again with it zero. Where a
+root divides by another unknown and that case cannot be solved, the system is declined. Measured on master
+`9b75a2678` and on this branch ([#2738](https://github.com/asc-community/AngouriMath/issues/2738)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x*y - x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [t_2, 1]]` |
+| `x*y - x` for `y, x` | `[[t_1, 0]]` | `[[1, t_1], [t_2, 0]]` |
+| `x^2 + x*y - x + y - 2` for `x, y` | `[[t_1, -(t_1 ^ 2 + -t_1 + -2) / (t_1 + 1)]]` | `[[-1, t_1], [t_2, -(t_2 + -2)]]` |
+| `x*z + 2*x`, `y - 2` for `x, y, z` | `[[t_1, 2, -2 * t_1 / t_1]]` | `[[0, 2, t_1], [t_2, 2, -2]]` |
+| `x*z + y` for `x, y, z` | `[[t_1, t_2, -t_2 / t_1]]` | `[[t_2, t_3, -t_3 / t_2], [0, 0, t_1]]` |
+| `sin(x)*y - sin(x)` for `x, y` | `[[t_1, sin(t_1) / sin(t_1)]]` | `[[t_2, sin(t_2) / sin(t_2)], [2 * pi * n_1, t_1], [pi + 2 * pi * n_1, t_1]]` |
+| `y^x - 2` for `x, y` | `[[t_1, 2 ^ (1 / t_1)]]` | `null` |
+| `x*y - x`, `2*x*y - 2*x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [0, 1], [t_1, 1]]` |
+| `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
+| `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
+| `e^x*y - 2*e^x + x*y - 2*x`, `x - y` for `x, y` | `[[2, 2]]`, without `x = y = -W(1)` | `null` |
+
 ### A rational function in nine to sixteen variables has a canonical form
 
 **Silent: a sum of fractions is gathered and cancelled whatever its variables are called.** A monomial held eight
@@ -733,6 +782,33 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-32)^(1/5)` | `1.618… + 1.175…i` | `-2.000…` |
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
+
+### A compiled integer of 2^63 or more is its nearest double, and a BigInteger converts to the nearest double
+
+**Not silent: an exception becomes a value. Silent: wrong values become right ones.** `Compile<TIn, TOut>` read every
+integer constant as a `long`, so one of 2^63 or more threw `OverflowException` whatever type was compiled to. It is now
+a `BigInteger`, exact over `BigInteger`, and over `double` and `Complex` the nearest double, `±Infinity` beyond their
+range, which is what evaluating it and casting to `double` give. A `BigInteger` argument or value converted to `double`,
+`float` or `Complex` was truncated by the runtime's conversion; it is rounded to the nearest now. Over a matrix of `int`
+a constant past `int` was wrapped, and over one of `long` a constant past `long` threw; the matrix is widened to the
+constant's type now, as it already was beside a `double`, so a compile that asks for an `int[,]` result of such a
+constant refuses with `UncompilableNodeException` where it wrapped, and one that asks for `long[,]` answers. Beside a
+`long` argument a matrix of `int` keeps its type, as before. Measured on master `2a7247653` and on this branch
+([#2720](https://github.com/asc-community/AngouriMath/issues/2720)).
+
+| | Was | Now |
+|---|---|---|
+| `"100000000000000000000 * x".Compile<double, double>("x")(2)`, and over `Complex` | throws `OverflowException` | `2E+20` |
+| `"x + 12345678901234567890"` over `double` at 0 | throws `OverflowException` | `1.2345678901234567E+19` |
+| `10^400` written out, `* x` over `double` at 2 | throws `OverflowException` | `+Infinity` |
+| `"x".Compile<BigInteger, double>("x")` at `2^63 - 1` | `9.223372036854775E+18` | `9.223372036854776E+18` |
+| the same at `10^40` | `9.999999999999999E+39` | `1E+40` |
+| `"trace(A * 4294967296)".Compile<int[,], double>("A")` at `[[1, 2], [3, 4]]` | `0` | `21474836480` |
+| `"trace(A * 2147483648)"`, the same | `-2147483648` | `10737418240` |
+| `"trace(A * 100000000000000000000)"` over `long[,]` | throws `OverflowException` | `5E+20` |
+| `"A * 4294967296".Compile<int[,], int[,]>("A")` | `[[0, 0], [0, 0]]` | throws `UncompilableNodeException` |
+| `"A * 4294967296".Compile<int[,], long[,]>("A")` | throws `UncompilableNodeException` | `[[4294967296, 8589934592], [12884901888, 17179869184]]` |
+| `"A * n".Compile<int[,], long, int[,]>("A", "n")` at `n = 3` | `[[3, 6], [9, 12]]` | unchanged |
 
 ### Shader source: a number a float cannot hold, a negated negative number, and a reserved variable name
 
