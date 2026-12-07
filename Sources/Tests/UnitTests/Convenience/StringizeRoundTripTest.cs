@@ -200,6 +200,16 @@ namespace AngouriMath.Tests.Common
         [InlineData("x mod (y * z)")]
         [InlineData("x / (y mod z)")]
         [InlineData("x mod (y mod z)")]
+        // An associative operator's right operand of its own level is printed flat, which
+        // re-associates every operator along that operand's left edge -- including a `\` or a
+        // `mod` the operand merely opens with. https://github.com/asc-community/AngouriMath/issues/2758
+        [InlineData(@"A \/ ((B \ C) \/ D)")]
+        [InlineData(@"A \/ (((B \ C) \/ D) \/ E)")]
+        [InlineData(@"x in A \/ ((B \ C) \/ D)")]
+        [InlineData("x * ((y mod z) * w)")]
+        [InlineData("x * ((y mod z) / w)")]
+        [InlineData("x * (((y mod z) * w) / v)")]
+        [InlineData("-((y mod z) * w)")]
         // `provided` is the mirror case: it folds to the *right*, so it is the left operand that
         // mis-associates. Its value survives either reading -- `(x provided p) provided q` and
         // `x provided (p provided q)` are both `x` exactly when `p` and `q` hold -- which is why
@@ -221,10 +231,28 @@ namespace AngouriMath.Tests.Common
         [InlineData(@"{ 1, 2 } \/ ({ 3 } \ { 1, 2 })")]
         [InlineData("2 * (3 mod 2)")]
         [InlineData("(3 in { 3 }) in BB")]
+        [InlineData(@"{ 1 } \/ (({ 2 } \ { 1 }) \/ { 3 })")]
+        [InlineData("2 * ((3 mod 2) * 4)")]
+        [InlineData("-((3 mod 2) * 4)")]
         public void AMisreadGroupingWouldChangeTheValue(string source)
         {
             var original = source.ToEntity();
             Assert.Equal(original.Evaled, Print(original).ToEntity().Evaled);
+        }
+
+        /// <summary>
+        /// Simplify's own answers are what reach a reader, and it puts a union in front of a set
+        /// difference on its own: <c>(B \ C) \/ (D \/ { pi })</c> became <c>{ pi } \/ B \ C \/ D</c>,
+        /// from which <c>C</c> can take <c>pi</c> out again.
+        /// https://github.com/asc-community/AngouriMath/issues/2758
+        /// </summary>
+        [Theory]
+        [InlineData(@"(B \ C) \/ (D \/ { pi })")]
+        [InlineData(@"({ -1, 1 } \ [-2; +oo)) \/ (QQ \/ { pi })")]
+        public void ASimplifiedSetReadsBackAsItself(string source)
+        {
+            var simplified = source.ToEntity().Simplify();
+            Assert.Equal(simplified, Print(simplified).ToEntity());
         }
 
         /// <summary>
@@ -244,6 +272,7 @@ namespace AngouriMath.Tests.Common
         [InlineData("true xor (false xor true)", "True xor False xor True")]
         [InlineData(@"{ 1 } \/ ({ 2 } \/ { 3 })", @"{ 1 } \/ { 2 } \/ { 3 }")]
         [InlineData(@"{ 1, 2 } /\ ({ 2, 3 } /\ { 2 })", @"{ 1, 2 } /\ { 2, 3 } /\ { 2 }")]
+        [InlineData(@"{ 1 } \/ (({ 2 } \/ { 3 }) \/ ({ 1 } \ { 2 }))", @"{ 1 } \/ { 2 } \/ { 3 } \/ ({ 1 } \ { 2 })")]
         public void AnAssociativeOperatorPrintsFlatAndKeepsItsValue(string source, string expectedFlat)
         {
             var original = source.ToEntity();
