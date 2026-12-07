@@ -805,23 +805,6 @@ namespace AngouriMath.Functions.Algebra
                     : VanishesNear(divisor, x, dest, side)))
                 return MathS.NaN;
 
-            // Every reading below of an arcsine on the negative half of its cut takes the other side of it from its value
-            // there. Not the function alone, which its own reading answers from the value, and which rewritten would be
-            // read at an infinity as arcsin(+oo) - pi rather than as the angle.
-            // The constant the rewrite adds goes to the end of a sum it lands in, so the terms that vary stay beside each
-            // other: arcosh(-e^x) + (pi + arccos(x)) at +oo compares no rates, where arcosh(-e^x) + arccos(x) + pi does.
-            // https://github.com/asc-community/AngouriMath/issues/2709
-            if (expr is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf)
-                && expr.Nodes.Any(static node => node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf))
-            {
-                var rewritten = expr.Replace(node => OnThePositiveHalfOfTheCut(node, x, dest, side));
-                if (!ReferenceEquals(rewritten, expr) && rewritten is Sumf or Minusf
-                    && Sumf.LinearChildren(rewritten) is var terms && terms.Any(term => !term.ContainsNode(x)))
-                    rewritten = terms.Where(term => term.ContainsNode(x)).Concat(terms.Where(term => !term.ContainsNode(x)))
-                        .Aggregate(static (sum, term) => sum + term);
-                expr = rewritten;
-            }
-
             expr = expr.Replace(ExpandLogarithm);
             expr = expr.Replace(node => LogarithmOfAPower(node, x, dest, side));
             expr = expr.Replace(node => PowerOfAPower(node, x, dest, side));

@@ -1126,10 +1126,11 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         /// <remarks>
         /// The function is continuous on its cut from one side only, and its value there is the limit from that side.
-        /// This library takes the arcsine and the arccosine past 1 and -1 from below -- arcsin(2) = pi/2 - 1.317i and
-        /// arcsin(-2) = -pi/2 - 1.317i, arccos(2) = 1.317i and arccos(-2) = pi + 1.317i -- and so the arcsecant and the
-        /// arccosecant, whose reciprocal arguments cross the real line the other way, from above: arcsec(1/2) = 1.317i,
-        /// arcsec(-1/2) = pi + 1.317i, arccsc(1/2) = pi/2 - 1.317i, arccsc(-1/2) = -pi/2 - 1.317i. The arccotangent of
+        /// This library takes the arcsine and the arccosine counter-clockwise continuous, as mpmath and SymPy do: past 1
+        /// from below and below -1 from above -- arcsin(2) = pi/2 - 1.317i and arcsin(-2) = -pi/2 + 1.317i, arccos(2) =
+        /// 1.317i and arccos(-2) = pi - 1.317i -- and so the arcsecant and the arccosecant, whose reciprocal arguments
+        /// cross the real line the other way, from above between 0 and 1 and from below between -1 and 0: arcsec(1/2) =
+        /// 1.317i, arcsec(-1/2) = pi - 1.317i, arccsc(1/2) = pi/2 - 1.317i, arccsc(-1/2) = -pi/2 + 1.317i. The arccotangent of
         /// i/2 is -pi/2 - 0.549i, the limit from the left, and of -i/2 is pi/2 + 0.549i, the limit from the right. From
         /// the other side the value is the one across the jump, which is the complex conjugate for the first four and the
         /// value less or plus pi for the arccotangent: arcsin(2 + i/x) at +oo tends to pi/2 + 1.317i, where reading off the
@@ -1152,18 +1153,20 @@ namespace AngouriMath.Functions.Algebra
                 return (false, null);
             if (TakesTheValuesSide(function, argument, at, x, dest, side) is not { } fromItsSide)
                 return (true, null);
-            // At the cut's end, an infinity, the imaginary part grows without bound with the sign of the side.
+            // At the cut's end, an infinity, the imaginary part grows without bound with the sign of the side: from its
+            // value's side, below at +oo and above at -oo for the arcsine, arcsin(+oo) = pi/2 - ooi and arcsin(-oo) =
+            // -pi/2 + ooi, and the other way round for the arccosine, pi/2 less it.
             if (!at.IsFinite)
             {
+                if (function is not (Arcsinf or Arccosf))
+                    return (true, null);
+                var negative = at.RealPart.IsNegative;
+                var downwards = (function is Arcsinf) != negative;
+                if (!fromItsSide)
+                    downwards = !downwards;
                 var imaginaryInfinity = MathS.i * Real.PositiveInfinity;
-                return (true, function switch
-                {
-                    Arcsinf when fromItsSide => (at.RealPart.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) - imaginaryInfinity,
-                    Arcsinf => (at.RealPart.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) + imaginaryInfinity,
-                    Arccosf when fromItsSide => (at.RealPart.IsNegative ? MathS.pi : 0) + imaginaryInfinity,
-                    Arccosf => (at.RealPart.IsNegative ? MathS.pi : 0) - imaginaryInfinity,
-                    _ => null
-                });
+                Entity realPart = function is Arcsinf ? (negative ? -MathS.pi / 2 : MathS.pi / 2) : (negative ? MathS.pi : Integer.Zero);
+                return (true, downwards ? realPart - imaginaryInfinity : realPart + imaginaryInfinity);
             }
             Entity value = function switch
             {
@@ -1200,10 +1203,12 @@ namespace AngouriMath.Functions.Algebra
             if ((function is Arccotanf ? RealPartsSignNear(argument, x, dest, side) : ImaginaryPartsSignNear(argument, x, dest, side))
                 is not { } sign)
                 return null;
+            // The arcsine and the arccosine take their value from below past 1 and from above below -1, and the arcsecant
+            // and the arccosecant, of the reciprocal, from above between 0 and 1 and from below between -1 and 0.
             return sign == 0 || function switch
             {
-                Arcsinf or Arccosf => sign < 0,
-                Arcsecantf or Arccosecantf => sign > 0,
+                Arcsinf or Arccosf => at.RealPart.IsNegative ? sign > 0 : sign < 0,
+                Arcsecantf or Arccosecantf => at.RealPart.IsNegative ? sign < 0 : sign > 0,
                 _ => sign == (at.ImaginaryPart.IsNegative ? 1 : -1)
             };
         }
@@ -1218,17 +1223,17 @@ namespace AngouriMath.Functions.Algebra
         /// <remarks>
         /// The sine maps the half-strip of real part between -pi/2 and pi/2 and positive imaginary part onto the upper
         /// half-plane, so an arcsine of an argument off the real line is on the argument's side of it, and an arccosine,
-        /// pi/2 less the arcsine, on the other side. Past the end of its own cut along the real line this library reads an
-        /// arcsine from below and an arccosine from above, which is the sign of -arcosh(t) and arcosh(t), read here
-        /// without asking for it: arcsin(arcsin(x^2)) at 1 from the right took a second to read that -arcosh(x^2) is
-        /// negative. Anything else is read off its imaginary part, by <see cref="RealAndImaginaryParts"/>.
+        /// pi/2 less the arcsine, on the other side. Along its own cut on the real line this library reads an arcsine from
+        /// below past 1 and from above below -1, and an arccosine the other way, which is the sign of -arcosh(t) past 1
+        /// and of arcosh(-t) below -1 for the arcsine, read here without asking for it: arcsin(arcsin(x^2)) at 1 from the
+        /// right took a second to read that -arcosh(x^2) is negative. Anything else is read off its imaginary part, by <see cref="RealAndImaginaryParts"/>.
         /// </remarks>
         private static int? ImaginaryPartsSignNear(Entity argument, Variable x, Entity dest, ApproachFrom side)
         {
             if (argument is Arcsinf or Arccosf && argument.DirectChildren[0] is var inner && inner.ContainsNode(x))
             {
-                if (PastTheCutsEnd(argument, x, dest, side) is not null)
-                    return argument is Arcsinf ? -1 : 1;
+                if (PastTheCutsEnd(argument, x, dest, side) is { } past)
+                    return argument is Arcsinf ? -past : past;
                 if (!IsRealOnTheApproach(inner, x, dest) && !IsRealWithoutComplexConstants(inner, x, dest, side)
                     && ImaginaryPartsSignNear(inner, x, dest, side) is { } innerSign && innerSign != 0)
                     return argument is Arcsinf ? innerSign : -innerSign;
@@ -1265,15 +1270,15 @@ namespace AngouriMath.Functions.Algebra
             switch (expr)
             {
                 // An arcsine or an arccosine of an argument real near the destination, past 1 or -1 there, is the value on
-                // the cut, taken from below: arcsin(t) = pi/2 - i arcosh(t) for t > 1 and -pi/2 - i arcosh(-t) for t < -1,
-                // and arccos(t) = i arcosh(t) and pi + i arcosh(-t).
+                // the cut, taken from below past 1 and from above below -1: arcsin(t) = pi/2 - i arcosh(t) for t > 1 and
+                // -pi/2 + i arcosh(-t) for t < -1, and arccos(t) = i arcosh(t) and pi - i arcosh(-t).
                 case Arcsinf or Arccosf when PastTheCutsEnd(expr, x, dest, side) is { } past:
                 {
                     var argument = expr.DirectChildren[0];
                     var arcosh = MathS.Hyperbolic.Arcosh(past > 0 ? argument : (-argument).InnerSimplified);
                     return expr is Arcsinf
-                        ? (past > 0 ? MathS.pi / 2 : -MathS.pi / 2, -arcosh)
-                        : (past > 0 ? Integer.Zero : MathS.pi, arcosh);
+                        ? (past > 0 ? (MathS.pi / 2, -arcosh) : (-MathS.pi / 2, arcosh))
+                        : (past > 0 ? (Integer.Zero, arcosh) : (MathS.pi, -arcosh));
                 }
                 case Sumf(var augend, var addend)
                     when RealAndImaginaryParts(augend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest, side) is var (br, bi):
@@ -1302,53 +1307,6 @@ namespace AngouriMath.Functions.Algebra
             // A part that is 0 stays 0, where 0 / x is not simplified to it, x possibly being 0.
             static Entity Times(Entity a, Entity b) => a is Integer { IsZero: true } || b is Integer { IsZero: true } ? Integer.Zero : a * b;
             static Entity Over(Entity a, Entity b) => a is Integer { IsZero: true } ? Integer.Zero : a / b;
-        }
-
-        /// <summary>
-        /// An arcsine or arccosine of an argument real on the approach and below -1 near the destination, or an
-        /// arcsecant or arccosecant of one between -1 and 0, written through the function of the negated argument, which
-        /// lies on the positive half of the cut; anything else as it is.
-        /// </summary>
-        /// <remarks>
-        /// This library reads the arcsine on both halves of its cut from below (see
-        /// <see cref="InverseTrigonometryOnTheCut"/>), and its derivative, 1 / sqrt(1 - t^2), and its logarithmic form,
-        /// -i ln(i t + sqrt(1 - t^2)), take the principal square root of the negative 1 - t^2, which is the reading from
-        /// below past 1 and from above past -1. So every reading of a limit through derivatives or series took the other
-        /// side on the negative half: arcsin(-x) / ln(x) at +oo was answered i, where arcsin(-x) is
-        /// -pi/2 - i arcosh(x) and the limit is -i, and (1/x) / arccos(1/x) at 0 from the left -ooi, where it is +ooi.
-        /// For real t below -1 the value is arcsin(-t) - pi, and arccos(t) = pi + arccos(-t), and on the positive half
-        /// every one of those readings agrees with the value; arcsec(t) = pi + arcsec(-t) and arccsc(t) = arccsc(-t) - pi
-        /// for t between -1 and 0 likewise.
-        /// https://github.com/asc-community/AngouriMath/issues/2709
-        /// </remarks>
-        internal static Entity OnThePositiveHalfOfTheCut(Entity node, Variable x, Entity dest, ApproachFrom side)
-        {
-            var (argument, belowMinusOne) = node switch
-            {
-                Arcsinf(var a) => (a, true),
-                Arccosf(var a) => (a, true),
-                Arcsecantf(var a) => (a, false),
-                Arccosecantf(var a) => (a, false),
-                _ => (null, false)
-            };
-            if (argument is null || !argument.ContainsNode(x) || !IsRealOnTheApproach(argument, x, dest)
-                || EvalAssumingContinuous(ComputeLimit(argument, x, dest, side) ?? MathS.NaN) is not Real { IsNaN: false } limit)
-                return node;
-            var onTheNegativeHalf = belowMinusOne
-                ? limit < -1 || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is -1
-                : limit > -1 && limit < 0
-                  || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is 1
-                  || limit.IsZero && SignOnEachSide(argument, x, dest, side) is -1;
-            if (!onTheNegativeHalf)
-                return node;
-            var negated = (-argument).InnerSimplified;
-            return node switch
-            {
-                Arcsinf => MathS.Arcsin(negated) - MathS.pi,
-                Arccosf => MathS.pi + MathS.Arccos(negated),
-                Arcsecantf => MathS.pi + MathS.Arcsec(negated),
-                _ => MathS.Arccosec(negated) - MathS.pi
-            };
         }
 
         /// <summary>
