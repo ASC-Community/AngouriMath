@@ -389,7 +389,7 @@ namespace AngouriMath.Functions.Algebra
             // Constant across the axis: off it everywhere, or along it everywhere.
             if (acrossIsZero)
                 return across.Evaled is Real { IsZero: true } ? null : new();
-            if (across.InnerSimplified.SolveEquation(x) is not FiniteSet roots)
+            if (EquationSolver.SolveBound(across.InnerSimplified, x) is not FiniteSet roots)
                 return null;
             var points = new List<(Entity At, Real Value)>();
             foreach (var root in roots)

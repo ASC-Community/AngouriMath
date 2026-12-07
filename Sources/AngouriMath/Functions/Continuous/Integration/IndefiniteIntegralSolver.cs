@@ -40714,7 +40714,7 @@ namespace AngouriMath.Functions.Algebra
             var roots = new List<double>();
             foreach (var @base in bases)
             {
-                if (MathS.SolveEquation(@base, x) is not Set.FiniteSet solutions)
+                if (EquationSolver.SolveBound(@base, x) is not Set.FiniteSet solutions)
                     return null;
                 foreach (var solution in solutions.Elements)
                 {
@@ -41325,7 +41325,7 @@ namespace AngouriMath.Functions.Algebra
             for (var index = 0; index < bases.Count; index++)
             {
                 var polynomial = bases[index];
-                if (!TreeAnalyzer.TryGetPolynomial(polynomial, x, out _) || MathS.SolveEquation(polynomial, x) is not Set.FiniteSet solutions)
+                if (!TreeAnalyzer.TryGetPolynomial(polynomial, x, out _) || EquationSolver.SolveBound(polynomial, x) is not Set.FiniteSet solutions)
                     return (answer, condition);
                 foreach (var solution in solutions.Elements)
                 {

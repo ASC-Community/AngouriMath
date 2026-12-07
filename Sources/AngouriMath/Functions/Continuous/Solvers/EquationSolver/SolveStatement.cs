@@ -90,6 +90,126 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return survivors.ToSet();
         }
 
+        /// <summary>
+        /// <paramref name="roots"/> without the ones shown not to be real where the codomain is
+        /// <see cref="Core.Domain.Real"/>. Asked where an equation is answered to a caller; the
+        /// library's own callers that need every root of a polynomial, a partial fraction
+        /// decomposition or a sign table, solve without it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The polynomial solver answers every complex root, so over the reals <c>x^3 = 2</c> was
+        /// answered with all three cube roots of 2 and <c>x^2 + 1 = 0</c> with <c>{ i, -i }</c>, where
+        /// the exponential solver already answers <c>e^x = -1</c> with <c>{ }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2789
+        /// </para>
+        /// <para>
+        /// Decided by value, and a root is dropped only where an interval enclosing its imaginary
+        /// part leaves zero out. A real root can be written through non-real intermediates: each
+        /// root of <c>x^3 - 3x + 1</c>, three real ones, goes through <c>sqrt(-2187)</c>, and the
+        /// enclosure of its imaginary part holds zero without being zero. Such a root is kept.
+        /// </para>
+        /// <para>
+        /// Where the equation is a polynomial with rational coefficients, Sturm's count of its
+        /// distinct real roots checks what is left. Where as many roots are shown real, each a
+        /// different number, the undecided ones are not real. Otherwise more roots kept than the
+        /// count means one of the undecided ones is not real: they are enclosed to more digits, and where that does not
+        /// settle it the equation is left unsolved, since answering would either include a root that
+        /// is not real or drop one that is. Fewer than the count means the roots found were not all
+        /// of them, and it is left unsolved too. Over the complex numbers
+        /// <see cref="IsAPolynomialWithARoot"/> catches that, and it cannot over the reals, where a
+        /// polynomial need not have a root.
+        /// </para>
+        /// </remarks>
+        internal static Set InTheCodomain(Set roots, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite)
+                return roots;
+            var digits = IntervalDigits();
+            var kept = new List<Entity>();
+            var real = new List<Numerics.PreciseInterval>();
+            List<Entity>? undecided = null;
+            foreach (var root in finite)
+                switch (Enclosed(root, digits))
+                {
+                    case { } enclosure when enclosure.Im.Mignitude.Sign > 0:
+                        break;
+                    case { } enclosure when enclosure.IsReal:
+                        kept.Add(root);
+                        real.Add(enclosure.Re);
+                        break;
+                    default:
+                        kept.Add(root);
+                        (undecided ??= new()).Add(root);
+                        break;
+                }
+            var count = DistinctRealRootCount(equation, x);
+            if (undecided is not null && count is { } most)
+            {
+                // The real roots shown real, each a different number, are all of them: the rest are not real.
+                if (real.Count == most && AreApart(real))
+                    kept.RemoveAll(undecided.Contains);
+                else if (kept.Count > most)
+                {
+                    foreach (var root in undecided)
+                        if (Enclosed(root, digits + MostMoreDigits) is { } finer && finer.Im.Mignitude.Sign > 0)
+                            kept.Remove(root);
+                    if (kept.Count > most)
+                        return Unsolved(equation, x);
+                }
+            }
+            if (count is { } least && kept.Count < least)
+                return Unsolved(equation, x);
+            return kept.Count == finite.Count ? roots : kept.ToSet();
+
+            static Numerics.PreciseComplexInterval? Enclosed(Entity root, int digits)
+                => root switch
+                {
+                    Integer value => new(Numerics.PreciseInterval.Exactly(EDecimal.FromEInteger(value.EInteger)), Numerics.PreciseInterval.Exactly(EDecimal.Zero)),
+                    _ when root.Vars.Any() => null,
+                    _ => Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure ? enclosure : null,
+                };
+
+            static bool AreApart(List<Numerics.PreciseInterval> values)
+            {
+                for (var i = 0; i < values.Count; i++)
+                    for (var j = i + 1; j < values.Count; j++)
+                        if (values[i].High.CompareTo(values[j].Low) >= 0 && values[j].High.CompareTo(values[i].Low) >= 0)
+                            return false;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// How many distinct real roots <paramref name="equation"/> has, where it is a polynomial in
+        /// <paramref name="x"/> with rational coefficients; <see langword="null"/> otherwise.
+        /// </summary>
+        private static int? DistinctRealRootCount(Entity equation, Variable x)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(Functions.PartialFractions.Bare(equation), x, out var monomials))
+                return null;
+            var degree = 0;
+            foreach (var power in monomials.Keys)
+            {
+                if (power.Sign < 0 || power.CompareTo(IntegerPolynomial.MaxDegree) > 0)
+                    return null;
+                degree = System.Math.Max(degree, power.ToInt32Checked());
+            }
+            if (degree == 0)
+                return null;
+            var coefficients = new ERational[degree + 1];
+            for (var i = 0; i <= degree; i++)
+                coefficients[i] = ERational.Zero;
+            // .Key/.Value rather than deconstruction, which netstandard2.0 does not have.
+            foreach (var monomial in monomials)
+            {
+                if (monomial.Value.InnerSimplified is not Rational coefficient)
+                    return null;
+                coefficients[monomial.Key.ToInt32Checked()] = coefficient.ERational;
+            }
+            return RationalPolynomial.Create(coefficients).DistinctRealRootCount();
+        }
+
         /// <summary><paramref name="equation"/> as a condition on <paramref name="x"/>: the roots were not found.</summary>
         private static Set Unsolved(Entity equation, Variable x)
             => new ConditionalSet(x, equation is Minusf(var left, var right) ? left.Equalizes(right) : equation.Equalizes(0));
@@ -1509,7 +1629,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x),
+                        InTheCodomain(WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
