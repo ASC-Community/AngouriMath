@@ -796,6 +796,24 @@ master (409d68805) and on this branch
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
 
+### A true root whose residual cancels past the digits is kept
+
+**Silent: lost roots come back.** Over the reals, a root was dropped as spurious when its residual read large beside
+the terms of the equation, and a term can be a value that is itself a sum cancelling at the root. In
+`|x^3 - 10 x + 10^-70| = 10^-71`, `x^3` and `10 x` are near 31.6 at the roots near `±sqrt(10)` and cancel to about
+`10^-70`, which evaluation took for zero; the residual read as `9e-71` against terms of `10^-71`. A residual under the
+rounding of the largest value in the tree is now read again with the digits that cancellation takes, and a decimal
+root is kept where Newton's method finds a root within half the working digits of it. Measured on master `850b76d86`
+and on this branch, over the reals ([#2783](https://github.com/asc-community/AngouriMath/issues/2783)); the roots
+near `10^-71` are #2777's.
+
+| `Solve` | Was | Now |
+|---|---|---|
+| `abs(x^3 - 10 x + 10^(-70)) - 10^(-71) = 0` | `{ }` | the four roots near `±3.16227766` |
+| `abs(x^3 - 10 x + 10^(-50)) - 10^(-51) = 0` | two of the four roots near `±3.16227766` | all four |
+| `abs(x^2 - 2 + 10^(-70)) - abs(x - 1) * 10^(-71) = 0` | `{ }` | the four roots near `±1.41421356` |
+| `10^(90) * abs(x^4 - 10 x^2 + 1 + 10^(-90)) - 1/2 = 0` | `{ }` | the eight roots near `±0.3178` and `±3.1462` |
+
 ### A power's domain condition: a negative base over the reals, a zero base off the real line
 
 **Silent: wrong conditions become right ones.** Over the reals (`DomainConditionIn(Domain.Real)`, `domain(..., RR)`)
