@@ -7,6 +7,7 @@
 
 using System;
 using AngouriMath.Core.Sets;
+using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Set;
 using static AngouriMath.Entity.Number;
@@ -296,6 +297,124 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         [ConstantField] private static readonly Integer[] Nearest = { 0, 1, -1, 2, -2 };
+
+        /// <summary>
+        /// Whether no member of the family <paramref name="root"/> is real: each symbol in it is a
+        /// whole parameter minted in the scope open, the root is <c>c + k n</c> in each with
+        /// <c>k</c> real and not 0, and <c>c</c> is shown not real.
+        /// </summary>
+        /// <remarks>
+        /// With <c>k</c> real, every member has the imaginary part of <c>c</c>, so <c>c</c> decides
+        /// the family: <c>sin(x) = 2</c> is <c>arcsin(2) + 2 pi n</c>, and <c>arcsin(2)</c> is not
+        /// real, so over the reals it has no root. Linear is read as the derivative in the
+        /// parameter having no symbol in it, and real and not real are decided on enclosures, so
+        /// a family this cannot decide is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2792
+        /// </remarks>
+        internal static bool IsNeverReal(Entity root)
+        {
+            if (current is not { } scope)
+                return false;
+            // A condition only takes members away.
+            while (root is Providedf(var expression, _))
+                root = expression;
+            var parameters = root.Vars.Distinct().ToList();
+            if (parameters.Count == 0)
+                return false;
+            var @base = root;
+            foreach (var parameter in parameters)
+            {
+                if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
+                    return false;
+                var step = root.Differentiate(parameter).InnerSimplified;
+                if (step.Vars.Any()
+                    || Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true } slope
+                    || !slope.IsReal || slope.Re.Mignitude.Sign <= 0)
+                    return false;
+                // Every real n gives the same imaginary part, so 0 serves whether or not it is in the set.
+                @base = @base.Substitute(parameter, Integer.Zero);
+            }
+            return Numerics.PreciseEvaluation.Of(WrittenOut(@base), NeverRealDigits) is { IsFinite: true } constant
+                && constant.Im.Mignitude.Sign > 0;
+        }
+
+        private const int NeverRealDigits = 40;
+
+        /// <summary>
+        /// <paramref name="expression"/> with each <c>arcsin(v)</c> and <c>arccos(v)</c> of a
+        /// <c>v</c> shown outside <c>[-1; 1]</c> written as the complex number it evaluates to,
+        /// which the enclosures do not reach; <c>arcsec(v)</c>, <c>arccosec(v)</c> as
+        /// <c>arccos(1/v)</c>, <c>arcsin(1/v)</c>; and the arctangents as <see cref="Arctangent"/>. With <c>a = ln(|v| + sqrt(v^2 - 1))</c>,
+        /// <c>arcosh(|v|)</c>, the library's values are <c>arcsin(v) = pi/2 - i a</c> for
+        /// <c>v &gt; 1</c> and <c>-pi/2 - i a</c> for <c>v &lt; -1</c>, <c>arccos(v) = i a</c> for
+        /// <c>v &gt; 1</c> and <c>pi + i a</c> for <c>v &lt; -1</c>, measured: <c>arcsin(2)</c> is
+        /// <c>1.5708 - 1.3170i</c>, <c>arcsin(-2)</c> <c>-1.5708 - 1.3170i</c>, <c>arccos(3)</c>
+        /// <c>1.7627i</c> and <c>arccos(-3)</c> <c>3.1416 + 1.7627i</c>. Off the real line, where
+        /// no convention is needed, <c>arcsin(v) = -i ln(i v + sqrt(1 - v^2))</c> and
+        /// <c>arccos(v) = pi/2 - arcsin(v)</c>, whose logarithm and root are never on their cuts
+        /// there; the library's values agree at <c>sqrt(-5)</c>, <c>2 + i</c>, <c>-2 - 3i</c>,
+        /// <c>1/2 - i</c>, <c>-3 + i/10</c> and <c>i/10</c>.
+        /// </summary>
+        private static Entity WrittenOut(Entity expression)
+            => expression.Replace(static node => node switch
+            {
+                Arcsinf(var v) => Rewritten(v, sine: true) ?? node,
+                Arccosf(var v) => Rewritten(v, sine: false) ?? node,
+                Arccosecantf(var v) => Rewritten(1 / v, sine: true) ?? node,
+                Arcsecantf(var v) => Rewritten(1 / v, sine: false) ?? node,
+                Arctanf(var v) => Arctangent(v) ?? node,
+                Arccotanf(var v) => Arctangent(1 / v) ?? node,
+                _ => node,
+            });
+
+        /// <summary>
+        /// <c>arctan(v)</c> for a <c>v</c> shown not real, as logarithms. Where the real part of
+        /// <c>v</c> is shown not 0, <c>(i/2) (ln(1 - i v) - ln(1 + i v))</c>, neither logarithm on
+        /// its cut. On the imaginary axis, <c>v = i t</c>, it is <c>(i/2) ln((1 + t) / (1 - t))</c>
+        /// for <c>|t| &lt; 1</c>, and on the cut, <c>|t| &gt; 1</c>, the library's value is
+        /// <c>sgn(t) pi/2 + (i/2) ln((t + 1) / (t - 1))</c>, measured: <c>arctan(2i)</c> is
+        /// <c>1.5708 + 0.5493i</c> and <c>arctan(-2i)</c> <c>-1.5708 - 0.5493i</c>.
+        /// <c>arccotan(v)</c> is <c>arctan(1/v)</c>.
+        /// </summary>
+        private static Entity? Arctangent(Entity v)
+        {
+            if (v.Vars.Any() || Numerics.PreciseEvaluation.Of(v, NeverRealDigits) is not { IsFinite: true } value
+                || value.Im.Mignitude.Sign <= 0)
+                return null;
+            if (value.Re.Mignitude.Sign > 0)
+                return MathS.i / 2 * (MathS.Ln(1 - MathS.i * v) - MathS.Ln(1 + MathS.i * v));
+            if (!value.Re.IsZero)
+                return null;
+            var t = v / MathS.i;
+            if (value.Im.Magnitude.CompareTo(EDecimal.One) < 0)
+                return MathS.i / 2 * MathS.Ln((1 + t) / (1 - t));
+            if (value.Im.Mignitude.CompareTo(EDecimal.One) > 0)
+                return (value.Im.Low.Sign > 0 ? MathS.pi / 2 : -MathS.pi / 2) + MathS.i / 2 * MathS.Ln((t + 1) / (t - 1));
+            return null;
+        }
+
+        private static Entity? Rewritten(Entity v, bool sine)
+        {
+            if (v.Vars.Any() || Numerics.PreciseEvaluation.Of(v, NeverRealDigits) is not { IsFinite: true } value)
+                return null;
+            if (value.Im.Mignitude.Sign > 0)
+            {
+                var arcsin = -MathS.i * MathS.Ln(MathS.i * v + MathS.Sqrt(1 - MathS.Pow(v, 2)));
+                return sine ? arcsin : MathS.pi / 2 - arcsin;
+            }
+            if (!value.IsReal)
+                return null;
+            int sign;
+            if (value.Re.Low.CompareTo(EDecimal.One) > 0)
+                sign = 1;
+            else if (value.Re.High.CompareTo(EDecimal.FromInt32(-1)) < 0)
+                sign = -1;
+            else
+                return null;
+            var a = MathS.Ln(sign * v + MathS.Sqrt(MathS.Pow(v, 2) - 1));
+            return sine ? sign * MathS.pi / 2 - MathS.i * a
+                : sign > 0 ? MathS.i * a : MathS.pi + MathS.i * a;
+        }
 
         /// <summary>Whether a parameter of <paramref name="root"/> is real, an angle a modulus is inverted with.</summary>
         internal static bool HasAnAngle(Entity root) =>
