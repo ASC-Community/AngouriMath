@@ -102,6 +102,96 @@ namespace AngouriMath
             => node is Set or Matrix or Providedf or Piecewise || node.IsNaN;
 
         /// <summary>
+        /// The chain rule's product <c>f'(u) u'</c>, or zero where <paramref name="inner"/>, the
+        /// derivative <c>u'</c> of <paramref name="argument"/>, is zero identically: see
+        /// <see cref="IdenticallyZero(Entity, Variable)"/>.
+        /// </summary>
+        private static Entity ChainRule(Entity outer, Entity argument, Entity inner, Variable variable)
+            => MayBeConstantIn(argument, variable) && IdenticallyZero(inner, variable) is { } zero ? zero : outer * inner;
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, which mentions <paramref name="variable"/>, can be a
+        /// constant in it: where it mentions it twice, as <c>x - x</c> does, or holds what can make
+        /// one occurrence flat -- a zero, as in <c>x * 0</c>, a step, as <c>floor(x)</c> is, or a
+        /// part. One occurrence through anything else varies, and asking is not paid for on the
+        /// common path.
+        /// </summary>
+        private static bool MayBeConstantIn(Entity argument, Variable variable)
+            => argument.CountNode(variable) > 1 || argument.AnyNode(MayBeFlat);
+
+        private static bool MayBeFlat(Entity node)
+            => node is Number.Complex { IsZero: true } or Floorf or Ceilf or Roundf or Signumf or Imf or Ref or Argf or Modf
+            || SaysMoreThanAValue(node);
+
+        /// <summary>
+        /// Zero where the derivative <paramref name="derivative"/> of an argument <c>u</c> is
+        /// proved zero for every value of the variable -- or zero <c>provided</c> its condition,
+        /// where it is zero wherever it has a value -- and null otherwise.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Where <c>u</c> varies only by its spelling, <c>x - x</c>, <c>x / x</c>,
+        /// <c>1 - sin(x)^2 - cos(x)^2</c>, its value can be the point where the outer function's
+        /// derivative has none: <c>sqrt</c>'s at 0, <c>arccos</c>'s at 1, the modulus's at 0. The
+        /// rule wrote <c>f'(u) * 0</c>, which keeps the factor's condition, false everywhere, so
+        /// <c>sqrt(x - x) + x^2</c> differentiated to <c>2 x provided not x - x = 0</c>, NaN, where
+        /// <c>f(u)</c> is a constant and the derivative is <c>2 x</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2734
+        /// </para>
+        /// <para>
+        /// Only an identical zero is dropped. A <c>u'</c> zero at a point, or on an interval, is
+        /// not: there <c>f'(u) u'</c> is a value to compute, or has none. So a value at sampled
+        /// points only says no, and a yes needs <c>u'</c> to simplify to zero. The value is an
+        /// interval in doubles, which is cheap and still a proof when it excludes zero; the decimal
+        /// evaluation is asked only where the interval cannot read a node. Asked only by the rules
+        /// whose outer derivative has no value at a point where the function has one.
+        /// </para>
+        /// </remarks>
+        private static Entity? IdenticallyZero(Entity derivative, Variable variable)
+        {
+            var inner = derivative.InnerSimplified;
+            if (ZeroWhereDefined(inner) is { } zero)
+                return zero;
+            if (inner is Number || inner.AnyNode(SaysMoreThanAValue))
+                return null;
+            var vars = inner.Vars.ToList();
+            if (vars.Count == 0)
+                return null;
+            for (var point = 0; point < samplePins.Length; point++)
+            {
+                var pins = samplePins[point];
+                var pinned = inner;
+                var index = 0;
+                foreach (var symbol in vars)
+                    if (symbol != variable)
+                        pinned = pinned.Substitute(symbol, pins[++index % pins.Length]);
+                var interval = Numerics.IntervalEvaluation.Over(pinned, variable,
+                    Numerics.Interval.Exactly(variablePins[point]));
+                if (interval is { } enclosure)
+                {
+                    if (enclosure.Re.Mignitude > 0 || enclosure.Im.Mignitude > 0)
+                        return null;
+                }
+                else if (pinned.Substitute(variable, pins[0]).Evaled is Complex { IsNaN: false } value && !value.IsZero)
+                    return null;
+            }
+            return ZeroWhereDefined(inner.Simplify());
+
+            static Entity? ZeroWhereDefined(Entity e)
+                => e == Integer.Zero ? Integer.Zero
+                : e is Providedf { Expression: var expression } && expression == Integer.Zero ? e
+                : null;
+        }
+
+        // The first of each is the variable's, also as the double the interval is read at.
+        [ConstantField] private static readonly Rational[][] samplePins =
+        {
+            new[] { Rational.Create(137, 100), Rational.Create(61, 100), Rational.Create(223, 100) },
+            new[] { Rational.Create(-83, 100), Rational.Create(191, 100), Rational.Create(113, 100) },
+        };
+        [ConstantField] private static readonly double[] variablePins = { 1.37, -0.83 };
+
+        /// <summary>
         /// This node's own rule of differentiation. Parts are differentiated by
         /// <see cref="DerivativeOver(Variable)"/>, which answers zero for a constant before a rule
         /// is asked.
@@ -273,7 +363,65 @@ namespace AngouriMath
             // (a + b)' = a' + b'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                Augend.DerivativeOver(variable) + Addend.DerivativeOver(variable);
+                WithStepsThatCancel(this, variable) ?? Augend.DerivativeOver(variable) + Addend.DerivativeOver(variable);
+
+            /// <summary>
+            /// The derivative of a sum in which floors, or ceils, of one argument shifted by whole
+            /// numbers cancel, or null where none do. <c>floor(u + 1) - floor(u)</c> is 1, a
+            /// constant, so it has a derivative 0 wherever it has a value -- including where each
+            /// floor jumps, since they jump together. Differentiated term by term, each floor
+            /// declined at its own jumps, and <c>floor(i x + 1) - floor(i x) + x</c> had no
+            /// derivative at any integer <c>x</c>. A whole shift is one with whole real and
+            /// imaginary parts, since this library takes floor and ceil on each part.
+            /// Not round, which rounds a half to even, so that <c>round(u + 1) - round(u)</c> is
+            /// 2 at <c>u = 1/2</c> and 0 at <c>u = 3/2</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2785
+            /// </summary>
+            internal static Entity? WithStepsThatCancel(Entity sum, Variable variable)
+            {
+                var terms = LinearChildren(sum);
+                var steps = new List<(int Index, Entity Coefficient, (System.Type Kind, Entity Unshifted) Key, Entity Argument)>();
+                for (var index = 0; index < terms.Count; index++)
+                    if (AsAStep(terms[index], variable) is var (coefficient, key, argument))
+                        steps.Add((index, coefficient, key, argument));
+                if (steps.Count < 2)
+                    return null;
+                var cancelled = new List<(int Index, Entity Coefficient, (System.Type Kind, Entity Unshifted) Key, Entity Argument)>();
+                foreach (var group in steps.GroupBy(step => step.Key))
+                    if (group.Skip(1).Any()
+                        && group.Select(step => step.Coefficient).Aggregate((a, b) => a + b).Evaled is Complex { IsZero: true })
+                        cancelled.AddRange(group);
+                if (cancelled.Count is 0)
+                    return null;
+                var derivative = (Entity)Integer.Zero;
+                for (var index = 0; index < terms.Count; index++)
+                    if (!cancelled.Any(step => step.Index == index))
+                        derivative = derivative == Integer.Zero ? terms[index].DerivativeOver(variable) : derivative + terms[index].DerivativeOver(variable);
+                // Claimed only where the floors have a value.
+                foreach (var condition in cancelled.Select(step => step.Argument.DomainCondition).Distinct())
+                    if (condition != Boolean.True)
+                        derivative = derivative.Provided(condition);
+                return derivative;
+
+                static (Entity Coefficient, (System.Type Kind, Entity Unshifted) Key, Entity Argument)? AsAStep(Entity term, Variable variable)
+                {
+                    // The step is found before a coefficient is built, which a sum without one
+                    // does not pay for.
+                    var step = term;
+                    while (step is Mulf(var left, var right) && (!left.ContainsNode(variable) || !right.ContainsNode(variable)))
+                        step = left.ContainsNode(variable) ? left : right;
+                    if (step is not (Floorf or Ceilf) || !step.ContainsNode(variable))
+                        return null;
+                    var coefficient = (Entity)Integer.One;
+                    for (; term != step && term is Mulf(var l, var r); term = l.ContainsNode(variable) ? l : r)
+                        coefficient *= l.ContainsNode(variable) ? r : l;
+                    var argument = term.DirectChildren[0];
+                    var unshifted = LinearChildren(argument)
+                        .Where(part => part.ContainsNode(variable) || part.Evaled is not Complex { RealPart: Integer, ImaginaryPart: Integer })
+                        .Aggregate((Entity?)null, (a, b) => a is null ? b : a + b);
+                    return unshifted is null ? null : (coefficient, (term.GetType(), unshifted), argument);
+                }
+            }
         }
 
         partial record Minusf
@@ -281,7 +429,7 @@ namespace AngouriMath
             // (a - b)' = a' - b'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                Minuend.DerivativeOver(variable) - Subtrahend.DerivativeOver(variable);
+                Sumf.WithStepsThatCancel(this, variable) ?? Minuend.DerivativeOver(variable) - Subtrahend.DerivativeOver(variable);
         }
 
         partial record Mulf
@@ -306,13 +454,17 @@ namespace AngouriMath
             // a' - b' * floor(a / b) -- and where b is constant that is simply a'. At a
             // multiple of the divisor it is not differentiable at all, which is why the
             // general case is left alone rather than answered with the piecewise-constant
-            // formula: floor is not a node this library has, so writing the general case
-            // would mean writing something that is wrong at the jumps.
+            // formula.
+            //
+            // Where b is constant the jumps are where a / b is an integer, and the derivative
+            // is claimed off them: x mod 1 falls from 1 to 0 at each integer x, and its
+            // derivative was 1 there.
+            // https://github.com/asc-community/AngouriMath/issues/2785
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
                 Divisor.ContainsNode(variable)
                     ? new Derivativef(this, variable, 1)
-                    : Dividend.DerivativeOver(variable);
+                    : Dividend.DerivativeOver(variable).Provided(!(Dividend / Divisor).InnerSimplified.In(MathS.Sets.Z));
         }
 
         partial record Powf
@@ -320,8 +472,15 @@ namespace AngouriMath
             // The exponent's value where it is exact, and the exponent as written where it is not:
             // pi, sqrt(2) and ln(2) evaluate to decimals, and x^pi differentiated to
             // 3.14159... * x^2.14159..., which nothing reads as pi again.
+            //
+            // Below a whole exponent the factor has no value where the base is zero, so a base
+            // whose derivative is zero identically contributes zero rather than that factor. A
+            // written NaN exponent stays NaN.
+            // https://github.com/asc-community/AngouriMath/issues/2734
             private Entity ByThePowerRule(Entity exponent, Variable variable)
-                => exponent * Base.Pow((exponent - 1).InnerSimplified) * Base.DerivativeOver(variable);
+                => exponent is Integer || exponent.IsNaN
+                ? exponent * Base.Pow((exponent - 1).InnerSimplified) * Base.DerivativeOver(variable)
+                : ChainRule(exponent * Base.Pow((exponent - 1).InnerSimplified), Base, Base.DerivativeOver(variable), variable);
 
             // (a ^ b)' = e ^ (ln(a) * b) * (a' * b / a + ln(a) * b')
             // (a ^ const)' = const * a ^ (const - 1) * a'
@@ -513,7 +672,7 @@ namespace AngouriMath
             // asec(a) = 1 / (sqrt(1 - 1 / a2)a2) * a'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => 1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)) * Argument.Differentiate(variable);
+                => ChainRule(1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)), Argument, Argument.Differentiate(variable), variable);
         }
 
         partial record Arccosecantf
@@ -521,7 +680,7 @@ namespace AngouriMath
             // asec(a) = 1 / (sqrt(1 - 1 / a2)a2) * a'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => -1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)) * Argument.Differentiate(variable);
+                => ChainRule(-1 / (MathS.Sqrt(1 - 1 / Argument.Pow(2)) * Argument.Pow(2)), Argument, Argument.Differentiate(variable), variable);
         }
 
         partial record Cotanf
@@ -547,7 +706,7 @@ namespace AngouriMath
             // arcsin(x)' = 1 / sqrt(1 - x^2) * x'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                1 / MathS.Sqrt(1 - MathS.Sqr(Argument)) * Argument.DerivativeOver(variable);
+                ChainRule(1 / MathS.Sqrt(1 - MathS.Sqr(Argument)), Argument, Argument.DerivativeOver(variable), variable);
         }
 
         partial record Arccosf
@@ -555,7 +714,7 @@ namespace AngouriMath
             // arccos(x)' = -1 / sqrt(1 - x^2) * x'
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                -1 / MathS.Sqrt(1 - MathS.Sqr(Argument)) * Argument.DerivativeOver(variable);
+                ChainRule(-1 / MathS.Sqrt(1 - MathS.Sqr(Argument)), Argument, Argument.DerivativeOver(variable), variable);
         }
 
         partial record Arctanf
@@ -723,6 +882,7 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
+                    : MayBeConstantIn(Argument, variable) && IdenticallyZero(Argument.DerivativeOver(variable), variable) is { } zero ? zero
                     : TreeAnalyzer.IsRealValued(Argument, variable)
                     ? Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero))
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
@@ -748,17 +908,22 @@ namespace AngouriMath
             // https://github.com/asc-community/AngouriMath/issues/1186
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero
+            {
+                if (IsConstantIn(variable))
+                    return Integer.Zero;
+                var inner = Argument.DerivativeOver(variable);
+                return MayBeConstantIn(Argument, variable) && IdenticallyZero(inner, variable) is { } zero ? zero
                     : TreeAnalyzer.TryTakeNumericModulusOut(Argument, out var withoutThePhase)
                     ? withoutThePhase.DerivativeOver(variable)
                     : TreeAnalyzer.IsRealValued(Argument, variable)
-                    ? MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero)) * Argument.DerivativeOver(variable)
+                    ? MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero)) * inner
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
                     ? MathS.Piecewise(
                         (MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero))
                             * TreeAnalyzer.Assuming(real, () => Argument.DerivativeOver(variable)), real),
                         (MathS.Derivative(this, variable), Boolean.True))
                     : MathS.Derivative(this, variable);
+            }
         }
 
         partial record Maxf
@@ -802,14 +967,79 @@ namespace AngouriMath
             // has Providedf to say more with.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? ZeroOffTheJumps(Argument, variable, AtAWhole, side: 1);
+
+            internal static Entity AtAWhole(Entity part) => part.In(MathS.Sets.Z);
+
+            // Where floor, ceil or round of the argument has a derivative along the real line of
+            // the variable: off the jumps, which `onAJump` says of a real part. This library takes
+            // the three on each part of a complex number -- floor(0.99 + i) is i and floor(1 + i)
+            // is 1 + i -- so they jump where either part crosses a jump, and asking whether the
+            // whole argument is an integer excluded nothing off the real line: the derivative of
+            // floor(x + i) was 0 at every real x. A part constant near the point never crosses
+            // one there, even where it sits on one, and is not asked. Nor does floor jump where a
+            // part is a whole number it stays at or above on both sides, nor ceil where it stays at
+            // or below: `side` is +1 for floor, -1 for ceil and 0 for round, whose jumps are at the
+            // halves. That is read of an imaginary part at 0, which is where arccos(x) and
+            // sqrt(x) leave the real line: floor(x arccos(x)) is -4 on both sides of -1.
+            // https://github.com/asc-community/AngouriMath/issues/2785
+            internal static Entity ZeroOffTheJumps(Entity argument, Variable variable, System.Func<Entity, Entity> onAJump, int side)
+            {
+                if (TreeAnalyzer.IsRealValued(argument, variable))
+                    return Integer.Zero.Provided(!onAJump(argument));
+                if (TreeAnalyzer.TrySplitIntoParts(argument, variable, out var real, out var imaginary))
+                {
+                    var jumps = new[] { real, imaginary }.Where(part => part.ContainsNode(variable)).Select(onAJump).ToList();
+                    return jumps.Count is 0 ? Integer.Zero : Integer.Zero.Provided(!jumps.Aggregate((a, b) => a | b));
+                }
+                // Where the parts are not read, re and im are asked, except where a part is
+                // constant: arccos(x) is real where x^2 < 1, and its imaginary part 0 is on a jump
+                // there without crossing one. Which parts are constant is read off the argument and
+                // off its simplified form, which reads sqrt(x + i)^2 as x + i, without the condition
+                // it is provided on; the condition is written on the argument, so it has no value
+                // where the argument has none.
+                var simplified = argument.Simplify();
+                if (simplified is Providedf { Expression: var definedPart })
+                    simplified = definedPart;
+                if (simplified.ContainsNode(variable) && TreeAnalyzer.IsRealValued(simplified, variable))
+                    return Integer.Zero.Provided(!onAJump(argument));
+                var (realConstant, imaginaryConstant) = TreeAnalyzer.WherePartsAreConstant(argument, variable);
+                var imaginaryKeepsSide = side is 0 ? Boolean.False : TreeAnalyzer.WhereImaginaryPartKeepsSign(argument, variable, side);
+                if (simplified != argument && simplified.ContainsNode(variable))
+                {
+                    var (r, i) = TreeAnalyzer.WherePartsAreConstant(simplified, variable);
+                    (realConstant, imaginaryConstant) = (Or(realConstant, r), Or(imaginaryConstant, i));
+                    if (side is not 0)
+                        imaginaryKeepsSide = Or(imaginaryKeepsSide, TreeAnalyzer.WhereImaginaryPartKeepsSign(simplified, variable, side));
+                }
+                var crossings = new[] { Crossing(new Ref(argument), realConstant, Boolean.False), Crossing(new Imf(argument), imaginaryConstant, imaginaryKeepsSide) }
+                    .Where(crossing => crossing != Boolean.False).ToList();
+                return crossings.Count is 0 ? Integer.Zero : Integer.Zero.Provided(!crossings.Aggregate((a, b) => a | b));
+
+                // The part on a jump, asked first so that the bound is not read off the line; at 0
+                // a part that keeps to the side the step is flat on does not cross it.
+                Entity Crossing(Entity part, Entity constant, Entity keepsSide)
+                {
+                    if (constant == Boolean.True)
+                        return Boolean.False;
+                    var crossing = constant == Boolean.False ? onAJump(part) : onAJump(part) & !constant;
+                    return keepsSide == Boolean.False ? crossing
+                        : crossing & !(keepsSide == Boolean.True ? part.EqualTo(Integer.Zero) : part.EqualTo(Integer.Zero) & keepsSide);
+                }
+
+                static Entity Or(Entity a, Entity b)
+                    => a == Boolean.True || b == Boolean.True ? Boolean.True
+                    : a == Boolean.False ? b : b == Boolean.False || a == b ? a : a | b;
+            }
         }
 
         partial record Ceilf
         {
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!Argument.In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? Floorf.ZeroOffTheJumps(Argument, variable, Floorf.AtAWhole, side: -1);
         }
 
         partial record Roundf
@@ -818,7 +1048,8 @@ namespace AngouriMath
             // jumps where the argument is exactly a half, not where it is an integer.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
-                => IsConstantIn(variable) ? Integer.Zero : Integer.Zero.Provided(!(Argument - Rational.Create(1, 2)).In(MathS.Sets.Z));
+                => IsConstantIn(variable) ? Integer.Zero
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? Floorf.ZeroOffTheJumps(Argument, variable, static part => (part - Rational.Create(1, 2)).In(MathS.Sets.Z), side: 0);
         }
 
         partial record Providedf

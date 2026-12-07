@@ -332,7 +332,13 @@ namespace AngouriMath
                     // told apart from a number or another such power where its sign, exponent or magnitude decides it.
                     // https://github.com/asc-community/AngouriMath/issues/1448
                     : OrderOfUnbuiltPowers(left, right) is { } order ? order == 0
-                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) ? null : ConstantsAreEqual(left, right))
+                    // Nor is a side whose value the decimals' exponent range made: e^(-400000) = 0 was True, the
+                    // left side flushed to 0. https://github.com/asc-community/AngouriMath/issues/2753
+                    : left.IsConstant && right.IsConstant ? (HasAnUnreadSize(left) || HasAnUnreadSize(right) ? null
+                        // A side that only rounding made the value it evaluates to is told from the other by enclosures,
+                        // or not at all: 1 - e^(-200) = 1 was True. https://github.com/asc-community/AngouriMath/issues/2775
+                        : RestsOnARounding(left) || RestsOnARounding(right) ? (IsShownNotToBe(left, right) ? false : null)
+                        : ConstantsAreEqual(left, right))
                     : left is Set setLeft && right is Set setRight ? SetsAreEqual(setLeft, setRight, isExact)
                     : null,
                     (@this, a, b) => ((Equalsf)@this).New(a, b), isExact,
@@ -367,6 +373,10 @@ namespace AngouriMath
             // First, since a flushed value comes back as the exact 0.
             if (IsFlushedOrSaturated(leftWritten, left) || IsFlushedOrSaturated(rightWritten, right))
                 return null;
+            // A side whose value only rounding made is ordered by enclosures, or not at all: cos(1/10^30) < 1 was False,
+            // the cosine evaluating to 1. https://github.com/asc-community/AngouriMath/issues/2775
+            if (RestsOnARounding(leftWritten) || RestsOnARounding(rightWritten))
+                return OrderByEnclosures(leftWritten, rightWritten);
             if (left is Number.Rational { ERational: var exactLeft } && right is Number.Rational { ERational: var exactRight })
                 return exactLeft.CompareTo(exactRight);
             var (a, b) = (left.EDecimal, right.EDecimal);
@@ -534,6 +544,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign > 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign > 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign > 0,
                         _ => null
                     },
                     (@this, a, b) => ((Greaterf)@this).New(a, b), isExact);
@@ -556,6 +568,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign >= 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign >= 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign >= 0,
                         _ => null
                     },
                     (@this, a, b) => ((GreaterOrEqualf)@this).New(a, b), isExact);
@@ -578,6 +592,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign < 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign < 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign < 0,
                         _ => null
                     },
                     (@this, a, b) => ((Lessf)@this).New(a, b), isExact);
@@ -599,6 +615,8 @@ namespace AngouriMath
                         (Number numLeft, Number numRight) => MathS.NaN,
                         _ when AngouriMath.Core.Sets.Cardinality.IsSize(a) || AngouriMath.Core.Sets.Cardinality.IsSize(b) => AngouriMath.Core.Sets.Cardinality.Compare(a, b, static sign => sign <= 0, isExact),
                         _ when OrderOfUnbuiltPowers(a, b) is { } sign => sign <= 0,
+                        // See Ordered: a side only rounding made a number stays written. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when a.IsConstant && b.IsConstant && (RestsOnARounding(a) || RestsOnARounding(b)) && OrderByEnclosures(a, b) is { } sign => sign <= 0,
                         _ => null
                     },
                     (@this, a, b) => ((LessOrEqualf)@this).New(a, b), isExact);
@@ -612,9 +630,18 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Element, SupSet,
+                    // A constant in an interval is decided as written, before its parts are evaluated:
+                    // two spellings of an end evaluate to decimals that can differ in the last digit.
+                    // https://github.com/asc-community/AngouriMath/issues/2732
+                    => SupSet is Interval interval && !Element.Vars.Any() && interval.TryContains(Element, out var inside)
+                        ? (inside ? True : False)
+                        : ExpandOnTwoArguments(Element, SupSet,
                         (a, b) => (a, b) switch
                         {
+                            // Evaluated, a member written otherwise than the element is a decimal
+                            // apart from the element's in the last digits, and is not decided by it:
+                            // the written set is asked instead.
+                            (Number or FiniteSet, FiniteSet set) when !isExact && !set.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
                             (var el, Set set) when set.TryContains(el, out var contains) => contains,
                             // A whole number, by what the quantifiers around it establish, is in
                             // ZZ* where it is not negative. https://github.com/asc-community/AngouriMath/issues/1409
@@ -623,6 +650,20 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b) => ((Inf)@this).New(a, b), isExact, propagateSet: false);
+
+                /// <summary>
+                /// Whether a constant element is in a finite set, decided on what they
+                /// are written as rather than on their evaluations, which round each member on its
+                /// own: <c>sqrt(8) in { 2 sqrt(2) }</c> evaluated to <c>False</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2755
+                /// </summary>
+                private Entity? ContainsAsWritten()
+                {
+                    if (Element.Vars.Count != 0)
+                        return null;
+                    return (SupSet as FiniteSet ?? SupSet.InnerSimplified as FiniteSet) is { } written
+                        && written.TryContains(Element, out var contains) ? contains : null;
+                }
             }
 
             partial record Subsetf

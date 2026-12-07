@@ -252,6 +252,27 @@ namespace AngouriMath
         }
         public partial record Divf
         {
+            /// <summary>
+            /// <c>p! / q!</c> for rationals <c>p</c> and <c>q</c> a whole number below 20 apart, the product of the terms
+            /// that do not cancel: <c>(q + 1) (q + 2) ... p</c>, or its reciprocal. A factorial too large to write out stays
+            /// written, and the quotient of two of them is still this: <c>gamma(300000.5) / gamma(299999.5)</c> is
+            /// <c>299999.5</c>, where both evaluate to <c>+oo</c>. Null where neither is a pole and they are not that close.
+            /// https://github.com/asc-community/AngouriMath/issues/2753
+            /// </summary>
+            private static Entity? QuotientOfNearFactorials(Rational top, Rational bottom)
+            {
+                if ((top - bottom) is not Integer { EInteger: var apart } || apart.IsZero || apart.Abs().CompareTo(20) >= 0)
+                    return null;
+                // At a pole, a negative whole number, the quotient is left to the conditions.
+                if (top is Integer { EInteger.Sign: < 0 } || bottom is Integer { EInteger.Sign: < 0 })
+                    return null;
+                var (low, count) = apart.Sign > 0 ? (bottom, apart.ToInt32Checked()) : (top, -apart.ToInt32Checked());
+                Rational product = Integer.One;
+                for (var k = 1; k <= count; k++)
+                    product = (Rational)(product * (low + k));
+                return apart.Sign > 0 ? product : (Rational)(Integer.One / product);
+            }
+
             // Division is undefined when the divisor equals zero
             private protected override Entity IntrinsicCondition => !Divisor.EqualTo(0);
 
@@ -282,6 +303,7 @@ namespace AngouriMath
                         => rescaled.InnerSimplified(isExact),
                     (Complex n1, Complex n2) when !isExact => n1 / n2,
                     (var n1, Integer(1)) => n1,
+                    (Factorialf(Rational top), Factorialf(Rational bottom)) when QuotientOfNearFactorials(top, bottom) is { } quotient => quotient,
                     // Sizes are not divided: aleph(0) / 2 has no value.
                     // https://github.com/asc-community/AngouriMath/issues/1409
                     _ when Core.Sets.Cardinality.HasNoValue(a, b) => MathS.NaN,
@@ -397,7 +419,14 @@ namespace AngouriMath
                         n0.Evaled is Complex c
                         ? c.IsZero ? MathS.NaN : 0
                         : new Providedf(0, new Notf(new Equalsf(n0, 0))),
-                    (var n1, Integer(1)) when n1.Evaled is Integer => 0,
+                    // x mod 1 of a nonzero real below 1 in magnitude, as its parts prove it: x, or x + 1 below 0.
+                    // https://github.com/asc-community/AngouriMath/issues/2753
+                    (var n1, Integer(1)) when SignWithMagnitudeBelow(n1, Integer.One) is { } side => side > 0 ? n1 : (n1 + 1).InnerSimplified(isExact),
+                    (var n1, Integer(1)) when n1.Evaled is Integer && !RestsOnARounding(n1) => 0,
+                    // The floored remainder a - b floor(a / b), the quotient's floor read from an enclosure where the decimal
+                    // is at its boundary: (-e^(-1000)) mod 1 was 1. https://github.com/asc-community/AngouriMath/issues/2775
+                    (var n1, Rational n2) when isExact && !n2.IsZero && n1.IsConstant && n1 is not Number && n1.Evaled is Real dividendValue && IsReadAtABoundary(n1, dividendValue / n2, half: false)
+                        && IntegerPartByEnclosure(n1 / n2) is { } quotient => LessAMultiple(n1, n2, quotient).InnerSimplified(isExact),
                     // a % a = 0 wherever a % a means anything at all, which is wherever a is
                     // not zero -- and where it is, the whole node is undefined in any case.
                     (var n1, var n2) when n1 == n2 => new Providedf(0, new Notf(new Equalsf(n2, 0))),
@@ -412,18 +441,19 @@ namespace AngouriMath
         {
             // Power is undefined in two cases:
             // - 0^0 is indeterminate
-            // - 0^(negative) is undefined (division by zero)
+            // - 0^w with Re(w) <= 0 is undefined (division by zero, or no limit)
             //
-            // And over the reals there is a third, which is the whole of what `sqrt` is: an even
-            // root of a negative number is not real. `x ^ (1/2)` needs `x >= 0` and `x ^ (1/3)`
-            // needs nothing, so the exponent's *denominator* decides it and only a literal
-            // rational has one to read. A symbolic exponent is left with the condition above
-            // rather than given a guess: too strict is a wrong answer here, since this is what a
-            // rewrite consults before firing.
-            // https://github.com/asc-community/AngouriMath/issues/721
+            // And over the reals there is a third, which is the whole of what `sqrt` is: a negative
+            // base to an exponent that is not a fraction of odd denominator below 10 is not real.
+            // `x ^ (1/2)` needs `x >= 0` and `x ^ (1/3)` needs nothing, the library taking the real
+            // root there. https://github.com/asc-community/AngouriMath/issues/721
+            //
+            // A symbolic exponent asked nothing of the base, so x^pi and x^x were taken as real at a
+            // negative x; the condition says now which exponents take the real root.
+            // https://github.com/asc-community/AngouriMath/issues/2739
             private protected override Entity IntrinsicCondition =>
-                Codomain < Domain.Complex && IsEvenRoot
-                ? Base >= 0 & WhereZeroIsDefined
+                Codomain < Domain.Complex && WhereANegativeBaseIsReal is { } negativeBase
+                ? negativeBase & WhereZeroIsDefined
                 : WhereZeroIsDefined;
 
             /// <summary>
@@ -431,20 +461,45 @@ namespace AngouriMath
             /// <c>w &gt; 0</c> has no value, the complex numbers not being ordered, and made the
             /// whole condition NaN, so <c>0 b^i</c> was NaN; its real part is read instead.
             /// <a href="https://github.com/asc-community/AngouriMath/issues/1865">#1865</a>
+            /// A symbolic exponent is asked for its real part too: <c>w &gt; 0</c> had no value at
+            /// <c>0^(1 + i)</c>, which is 0. Over the reals the exponent is real, and is its own real part.
+            /// <a href="https://github.com/asc-community/AngouriMath/issues/2740">#2740</a>
+            /// So is a real number, which is not wrapped: <c>Re(-1/2)</c> was 4% more allocation for a derivative.
             /// </summary>
             private Entity WhereZeroIsDefined
                 => (Exponent is Complex ? Exponent : Exponent.Vars.Any() ? null : Exponent.Evaled) is Complex exponent and not Real
                    ? exponent.RealPart.IsPositive ? Boolean.True : !Base.EqualTo(0)
-                   : !Base.EqualTo(0) | Exponent > 0;
+                   : !Base.EqualTo(0) | (Codomain < Domain.Complex || Exponent is Real ? Exponent > 0 : TheRealPartIsPositive(Exponent));
 
             /// <summary>
-            /// Whether the exponent is a literal rational whose denominator is even — the case
-            /// where a negative base leaves the real line.
+            /// <c>Re(w) &gt; 0</c>, simplified, kept per exponent. A simplification builds many powers
+            /// over one exponent and asks each for its condition, and a fresh <c>Re</c> is simplified
+            /// from the start every time: carried through a sum, each part asked whether it is real.
+            /// Unkept it was 9% more allocation for the benchmark's SimplifyHard. Kept under the
+            /// settings it was simplified in, as a node's own simplification is.
             /// </summary>
-            private bool IsEvenRoot
-                => Exponent is Rational and not Integer and Rational ratio
-                   && ratio.ERational.Denominator.Remainder(2).IsZero;
-            
+            private static Entity TheRealPartIsPositive(Entity exponent)
+                => realPartIsPositive.GetValue(exponent, static _ => new()).Value
+                   .GetValue(static e => (new Ref(e) > 0).InnerSimplified, exponent);
+
+            [ConcurrentField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, System.Runtime.CompilerServices.StrongBox<Convenience.SettingsDependent<Entity>>> realPartIsPositive = new();
+
+            /// <summary>
+            /// Over the reals, where a negative base has a real power: anywhere, for a whole exponent
+            /// or a fraction of odd denominator below 10, whose real root is taken; nowhere for any
+            /// other number; and for a symbolic exponent, where it is one of those fractions, which are
+            /// the numbers some multiple of 5, 7 or 9 makes whole. Null where the base is not restricted,
+            /// or is a number that is not negative.
+            /// </summary>
+            private Entity? WhereANegativeBaseIsReal
+                => !Base.Vars.Any() && Base.Evaled is Real { IsNegative: false } notNegative && !notNegative.IsNaN ? null : Exponent.Evaled switch
+                {
+                    Integer => null,
+                    Rational fraction when Numerics.IntervalEvaluation.TheRealRootIsTaken(fraction) is not null => null,
+                    Complex => Base >= 0,
+                    _ => Base >= 0 | (5 * Exponent).In(MathS.Sets.Z) | (7 * Exponent).In(MathS.Sets.Z) | (9 * Exponent).In(MathS.Sets.Z)
+                };
+
             /// <summary>
             /// Whether an exact <paramref name="base"/> to a decimal <paramref name="exponent"/> would be a power too
             /// large to build were the exponent the whole number just past it.
@@ -494,9 +549,6 @@ namespace AngouriMath
             internal static bool MayHaveAnInverse(Matrix m)
                 => m.IsSquare && !m.IsSingular;
 
-            // Re(x) = x/2 * (1 + 1/sgn(x)^2)
-            internal static Entity Re(Entity x) => x / 2 * (1 + 1 / new Signumf(x).Pow(2));
-
             /// <summary>
             /// The real odd root of a negative base, where the exponent is written as an exact fraction of odd denominator
             /// below 10 and evaluates to a decimal, as it does with downcasting off: 1/3 is then a quotient of the whole
@@ -539,7 +591,9 @@ namespace AngouriMath
                         ? c.RealPart.IsPositive
                           ? 0
                           : MathS.NaN
-                        : new Providedf(0, Re(x) > 0),
+                        // The real part, as the condition reads it: x (1 + 1/sgn(x)^2) had no value at 0.
+                        // https://github.com/asc-community/AngouriMath/issues/2740
+                        : new Providedf(0, new Ref(x) > 0),
                     // An exact power too large to build stays a power. It is finite and not zero, and as
                     // the decimal it was +oo or 0, which then fed exact arithmetic: 2^(10^9) - 2^(10^9)
                     // was NaN, 0 * 2^(10^9) was NaN and 2^(10^9) > 2^(10^9 - 1) was False. Left written,
@@ -1303,6 +1357,16 @@ namespace AngouriMath
 
         public partial record Factorialf
         {
+            /// <summary>
+            /// The largest <c>|2 n|</c> for which <c>(n - 1/2)!</c> is written out as a rational times <c>sqrt(pi)</c>. The
+            /// rational's numerator is <c>(2 n - 1)!</c>, of about <c>2 n log2(2 n / e)</c> bits, which at <c>2 n = 10^5</c>
+            /// took a second and at <c>6 * 10^5</c> more than twenty. Past it the factorial stays written. It was never built
+            /// that large before: past the decimals' exponent range, which <c>gamma(25000.5)</c> is near, the factorial
+            /// evaluated to <c>+oo</c> and was taken as that.
+            /// https://github.com/asc-community/AngouriMath/issues/2753
+            /// </summary>
+            private const int MaxHalfIntegerFactorial = 50_000;
+
             // Factorial is defined for non-negative integers in the traditional sense,
             // but extends to complex numbers via the gamma function: n! = Γ(n+1)
             // The gamma function has poles at negative integers, so factorial is undefined there,
@@ -1321,7 +1385,8 @@ namespace AngouriMath
                     a => a switch
                     {
                         Complex c when !isExact => Number.Factorial(c),
-                        Rational({ Numerator: var num, Denominator: var den }) when den.Equals(2) && (num + 1) / 2 is var en => (
+                        Rational({ Numerator: var num, Denominator: var den }) when den.Equals(2) && num.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(MaxHalfIntegerFactorial)) <= 0
+                            && (num + 1) / 2 is var en => (
                             en > 0
                             // (+n - 1/2)! = (2n-1)!/(2^(2n-1)(n-1)!)*sqrt(pi)
                             // also 2n-1 is the numerator
@@ -2068,8 +2133,10 @@ namespace AngouriMath
         {
             // Defined but at z = 0 where Re a <= 0, where the integral diverges at its lower limit.
             // https://github.com/asc-community/AngouriMath/issues/2075
+            // Re a > 0 off the real line, where a > 0 has no value.
+            // https://github.com/asc-community/AngouriMath/issues/2740
             private protected override Entity IntrinsicCondition =>
-                !LowerLimit.EqualTo(0) | Parameter > 0;
+                !LowerLimit.EqualTo(0) | (Codomain < Domain.Complex ? Parameter : new Ref(Parameter)) > 0;
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
@@ -2196,6 +2263,10 @@ namespace AngouriMath
                         Real nan when nan.EDecimal.IsNaN() => nan,
                         Real n => n.EDecimal.Sign,
                         Complex n when !isExact => Number.Signum(n),
+                        // A constant whose parts decide its sign has it, however far past the decimals' range it is:
+                        // e^400000 evaluates to +oo, which is no value to take, and its sign is still 1.
+                        // https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when isExact && SignOfANonzero(a) is { } sign => Integer.Create(sign),
                         // sgn(|z|) is 1 wherever z is nonzero and 0 where it is not: |z| is never
                         // negative, so the only question is whether it vanishes. This answered 1
                         // for every argument -- so sgn(abs(x)) simplified to 1, where at x = 0 the
@@ -2237,6 +2308,12 @@ namespace AngouriMath
                         // floor(10^120 - 1/3) came out 10^120.
                         // https://github.com/asc-community/AngouriMath/issues/1807
                         Rational n => Integer.Create(RoundedQuotient(n.ERational, up: false)),
+                        // A nonzero real below 1 in magnitude, as its parts prove it, and not as its decimal reads:
+                        // e^(-400000) flushes to 0, and its floor is 0 by its sign and bound, not by that.
+                        // https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.Zero : Integer.MinusOne,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => whole,
                         Real n when !isExact => Integer.Create(n.EDecimal.Floor().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Floor(), n.ImaginaryPart.EDecimal.Floor()),
@@ -2292,6 +2369,10 @@ namespace AngouriMath
                         // As in Floorf: https://github.com/asc-community/AngouriMath/issues/830
                         Real { IsFinite: false } n => n,
                         Rational n => Integer.Create(RoundedQuotient(n.ERational, up: true)),
+                        // As in Floorf. https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.One : Integer.Zero,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => Integer.Create(whole.EInteger + PeterO.Numbers.EInteger.One),
                         Real n when !isExact => Integer.Create(n.EDecimal.Ceiling().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.Ceiling(), n.ImaginaryPart.EDecimal.Ceiling()),
@@ -2319,6 +2400,10 @@ namespace AngouriMath
                         // https://github.com/asc-community/AngouriMath/issues/2282
                         Real { IsFinite: false } n => n,
                         Rational n => Integer.Create(RoundedHalfEven(n.ERational)),
+                        // Below a half in magnitude, as its parts prove it. https://github.com/asc-community/AngouriMath/issues/2753
+                        _ when SignWithMagnitudeBelow(a, Rational.Create(1, 2)) is not null => Integer.Zero,
+                        // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
+                        _ when isExact && a.IsConstant && IntegerPartByEnclosure(a + Rational.Create(1, 2)) is { } whole => whole,
                         Real n when !isExact => Integer.Create(n.EDecimal.RoundHalfEven().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
                             n.RealPart.EDecimal.RoundHalfEven(), n.ImaginaryPart.EDecimal.RoundHalfEven()),

@@ -82,6 +82,107 @@ namespace AngouriMath.Tests.Convenience
             Assert.Equal(Entity.Number.Integer.Create(0), provided.Expression);
         }
 
+        /// <summary>
+        /// The floor, the ceil and the round of a complex number are taken on each part, so
+        /// floor(x + i) is floor(x) + i, and jumps at every integer x: there is no derivative
+        /// there, though x + i is never an integer. Where a part does not move, it never
+        /// crosses a jump.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(x + i)", "1", "NaN")]
+        [InlineData("floor(x + i)", "-2", "NaN")]
+        [InlineData("floor(x + i)", "1/2", "0")]
+        [InlineData("ceil(i * x)", "1", "NaN")]
+        [InlineData("ceil(i * x)", "1/3", "0")]
+        [InlineData("round(x + i)", "1/2", "NaN")]
+        [InlineData("round(x + i)", "1", "0")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2/3", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "1/2", "0")]
+        [InlineData("floor(x / (1 + i))", "2", "NaN")]
+        [InlineData("floor(x / (1 + i))", "1", "0")]
+        [InlineData("floor(x^2 + 1/2 * i)", "sqrt(2)", "NaN")]
+        [InlineData("floor(x + i) + floor(-(x + i))", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1/2", "0")]
+        public void ADerivativeOffTheRealLineHasNoneWhereEitherPartJumps(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        /// <summary>
+        /// A part constant on an interval crosses no jump there, even where it sits on one:
+        /// arccos(x) is real on (-1, 1), x^x on x &gt; 0, and sqrt(x) + 1 is 1 plus an
+        /// imaginary number where x &lt; 0, so each part that moves is the only one asked.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(arccos(x) + 2 * e)", "2/5", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-7/10", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-1", "NaN")]
+        [InlineData("floor(x * arccos(x))", "2", "0")]
+        [InlineData("floor(x ^ x)", "2/5", "0")]
+        [InlineData("floor(x ^ x)", "13/10", "0")]
+        [InlineData("floor(x ^ x)", "2", "NaN")]
+        [InlineData("floor(sqrt(x) + 1)", "-2", "0")]
+        [InlineData("floor(sqrt(x) + 1)", "-4", "NaN")]
+        [InlineData("floor(cos(3/2) * sqrt(x))", "-3", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2/5", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2", "NaN")]
+        [InlineData("arcsin(floor(ln(x)))", "2/5", "0")]
+        [InlineData("arcsin(floor(ln(x)))", "-1", "NaN")]
+        public void APartConstantOnAnIntervalDoesNotJumpThere(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        /// <summary>
+        /// Floors of one argument shifted by a whole number jump together, so
+        /// floor(u + 1) - floor(u) is 1 and has a derivative where each floor jumps; and a
+        /// floor whose part sits on a whole number it does not go below on either side does not
+        /// jump there: x arccos(x) is -pi at -1, with an imaginary part 0 on the right and
+        /// positive on the left. The expected values are mpmath's one-sided difference quotients,
+        /// which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "1", 1.0, 0.0)]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "-2", 1.0, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "2", -0.5, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "-3", 1.0 / 3, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-1", 1.0, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-4", 1.0, 0.0)]
+        [InlineData("exp(x ^ 2 - 1) * exp(floor((x + i) + 1) - floor(x + i))", "1", 5.43656365691809, 0.0)]
+        [InlineData("(sin(2 * cos(x)) / sin(cos(x))) / (floor(i * x + 1) - floor(i * x))", "1", 0.865696557915117, 0.0)]
+        [InlineData("ceil(x + i + 2) - ceil(x + i) + x", "1", 1.0, 0.0)]
+        [InlineData("floor(x * arccos(x)) / arctan(x ^ 5) * cosh(x ^ 3)", "-1", 7.05972942680103, 0.0)]
+        [InlineData("floor(arccos(x) + 2 * e)", "1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "-1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "1", double.NaN, 0.0)]
+        [InlineData("floor(i * x + 1) + floor(i * x)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x + 1/2) - floor(x)", "1", double.NaN, 0.0)]
+        [InlineData("round(x + 1) - round(x)", "1/2", double.NaN, 0.0)]
+        public void Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(string input, string at, double re, double im)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(re))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            var number = (System.Numerics.Complex)value;
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-5 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-5 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        // Printed as before where the argument is real.
+        [Theory]
+        [InlineData("floor(x)", "0 provided not x in ZZ")]
+        [InlineData("round(x)", "0 provided not x - 1/2 in ZZ")]
+        [InlineData("floor(x + i)", "0 provided not x in ZZ")]
+        public void TheConditionIsOnTheMovingParts(string input, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), input.ToEntity().Differentiate("x").Simplify());
+
         [Theory]
         [InlineData("floor(x)", @"\left\lfloor{x}\right\rfloor")]
         [InlineData("ceil(x)", @"\left\lceil{x}\right\rceil")]

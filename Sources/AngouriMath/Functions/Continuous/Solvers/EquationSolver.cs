@@ -26,6 +26,13 @@ namespace AngouriMath.Functions.Algebra
             => SolutionParameters.Bound((equation, x), static question => Solve(question.equation, question.x));
 
         /// <summary>
+        /// <see cref="SolveBound"/> as a caller asked it, in the codomain: over the reals, without
+        /// the roots that are not real. See <see cref="StatementSolver.InTheCodomain"/>.
+        /// </summary>
+        internal static Set SolveInTheCodomain(Entity equation, Variable x)
+            => StatementSolver.InTheCodomain(SolveBound(equation, x), equation is Equalsf(var left, var right) ? left - right : equation, x);
+
+        /// <summary>
         /// Solves one equation, with a parameter a family of roots brings left free: the
         /// <c>n_1</c> of <c>sin(x) = 0</c>, <c>2 pi n_1</c>, which a caller inside the library
         /// substitutes for and a system's row carries.
@@ -474,10 +481,31 @@ namespace AngouriMath.Functions.Algebra
                     return NonSquareSystemSolver.Solve(constraining, unknowns, ledger);
                 equations = constraining;
             }
+            // A factor free of the last unknown is solved apart from what is left of its equation,
+            // as NonSquareSystemSolver does: x y - x, x + y - 3 solved for y as x/x left out (0, 3).
+            // A branch can leave an unknown that no equation mentions, which is that solver's shape.
+            // https://github.com/asc-community/AngouriMath/issues/2738
+            if (ledger is not null && NonSquareSystemSolver.FactorFreeOfTheLast(equations, vars.ToArray(), vars.Length) is var (at, factor, remainder))
+            {
+                var all = new List<List<Entity>>();
+                foreach (var part in new[] { factor, remainder })
+                {
+                    var branch = new List<Entity>(equations);
+                    branch[at] = part;
+                    var unknowns = vars.ToArray();
+                    var rows = unknowns.Any(unknown => !branch.Any(equation => equation.ContainsNode(unknown)))
+                        ? NonSquareSystemSolver.SolveOrNone(branch, unknowns, ledger)
+                        : InSolveSystem(branch, vars, nameSource, ledger);
+                    if (rows is null)
+                        return null;
+                    all.AddRange(rows);
+                }
+                return all;
+            }
             var var = vars[^1];
             if (equations.Count == 1)
             {
-                var solutions = equations[0].InnerSimplified.SolveEquation(var).InnerSimplified;
+                var solutions = SolveBound(equations[0].InnerSimplified, var).InnerSimplified;
                 // A family that comes as an indexed union is a row with a parameter for its index.
                 if (SolutionParameters.Each(solutions, nameSource + equations[0]) is { } els)
                     return els.Select(sol => new List<Entity> { sol }).ToList();
@@ -528,7 +556,7 @@ namespace AngouriMath.Functions.Algebra
             for (int i = 0; i < equations.Count; i++)
                 if (equations[i].ContainsNode(var))
                 {
-                    if (SolutionParameters.Each(equations[i].SolveEquation(var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
+                    if (SolutionParameters.Each(SolveBound(equations[i], var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
                         continue;
 
                     var rest = new List<Entity>(equations);
@@ -536,7 +564,24 @@ namespace AngouriMath.Functions.Algebra
 
                     var result = new List<List<Entity>>();
                     var told = true;
-                    foreach (var sol in sols)
+                    // The roots divide by the leading coefficient in `var`, and where it can be
+                    // zero that case is solved apart, as NonSquareSystemSolver does; roots that
+                    // cannot be told complete leave the candidate undecided.
+                    // https://github.com/asc-community/AngouriMath/issues/2738
+                    if (ledger is not null)
+                    {
+                        var unknowns = vars.ToArray();
+                        if (!NonSquareSystemSolver.RootsAreComplete(equations[i], unknowns, unknowns.Length, sols, rest, out var degenerate))
+                            told = false;
+                        else if (degenerate is not null)
+                        {
+                            if (NonSquareSystemSolver.SolveOrNone(degenerate, unknowns, ledger, generic: true) is { } found)
+                                result.AddRange(found);
+                            else
+                                told = false;
+                        }
+                    }
+                    foreach (var sol in told ? sols : new List<Entity>())
                     {
                         var below = rest.Select(eq => eq.Substitute(var, sol)).ToList();
                         if (InSolveSystem(below, remainingVars, nameSource, ledger) is not { } rows)

@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -75,6 +75,29 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return false;
         }
 
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a polynomial in <paramref name="x"/> with real numeric coefficients
+        /// once each modulus with <paramref name="x"/> in it is replaced by its argument, and each such argument is
+        /// one too: the equations <see cref="SolveOverTheReals"/> splits into pieces that are polynomials. At least
+        /// one modulus has <paramref name="x"/> in it.
+        /// </summary>
+        internal static bool IsAPolynomialInModuliOfPolynomials(Entity expr, Variable x)
+        {
+            var any = false;
+            bool IsAPolynomial(Entity e)
+                => TreeAnalyzer.TryGetPolynomial(e, x, out var monomials)
+                   && monomials.Keys.All(power => power.Sign >= 0)
+                   && monomials.Values.All(coefficient => !coefficient.ContainsNode(x) && coefficient.Evaled is Real);
+            foreach (var node in expr.Nodes)
+                if (node is Absf(var argument) && argument.ContainsNode(x))
+                {
+                    if (argument.Nodes.Any(inner => inner is Absf) || !IsAPolynomial(argument))
+                        return false;
+                    any = true;
+                }
+            return any && IsAPolynomial(expr.Replace(node => node is Absf(var argument) && argument.ContainsNode(x) ? argument : node));
+        }
+
         private static bool IsNotHolomorphic(Entity node)
             => node is Absf or Signumf or Conjugatef or Ref or Imf or Argf;
 
@@ -142,6 +165,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // The pieces between neighbouring kinks, closed where they end at one, and on each the
             // sign every modulus takes, read at a point inside it.
             Set answer = Set.Empty;
+            var taken = new List<Point>();
             for (var i = 0; i <= ends.Count; i++)
             {
                 Point? left = i == 0 ? null : ends[i - 1];
@@ -204,6 +228,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         case null:
                             return null;
                         case true:
+                            // A finite set keys its members by their evaluations, and two roots a cancellation leaves
+                            // within the rounding of each other evaluate alike: the roots near 10^-71 and -10^-71 of
+                            // x^4 - 10 x^2 - |x| + 10^-70 were one member, and the answer lacked a root. Two such roots
+                            // not shown to be one number decline. https://github.com/asc-community/AngouriMath/issues/2775
+                            foreach (var other in taken)
+                                if (other.Exact.Evaled == root.Exact.Evaled && Compare(other, root) != 0)
+                                    return null;
+                            taken.Add(root);
                             answer = answer.Unite(new FiniteSet(root.Exact));
                             break;
                     }

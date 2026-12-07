@@ -7,6 +7,8 @@
 
 using AngouriMath.Core.Budgets;
 using AngouriMath.Core.Exceptions;
+using AngouriMath.Functions;
+using PeterO.Numbers;
 using System;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -50,6 +52,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// values in their order for each family, or <see langword="null"/> where none were found.
         /// </summary>
         internal static List<List<Entity>>? Solve(List<Entity> equations, Variable[] variables, BudgetLedger ledger)
+            => SolveOrNone(equations, variables, ledger) is { Count: > 0 } families ? families : null;
+
+        /// <summary>
+        /// As <see cref="Solve"/>, but empty where the system has no solutions, and
+        /// <see langword="null"/> only where that could not be told. Where
+        /// <paramref name="generic"/>, an equation left with none of the unknowns, in symbols that
+        /// are not, is taken as away from zero, as solving <c>a x = 1</c> takes <c>a</c>: the system
+        /// is the case where a divisor is zero, and a condition on the symbols alone is that case
+        /// within the case.
+        /// </summary>
+        internal static List<List<Entity>>? SolveOrNone(List<Entity> equations, Variable[] variables, BudgetLedger ledger, bool generic = false)
         {
             // One parameter per unknown that is left free, the same in every branch. Each is
             // minted against the equations and the parameters already minted, since CreateUnique
@@ -65,7 +78,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return parameters[index] = parameter;
             }
 
-            if (Eliminate(equations, variables, variables.Length, ParameterFor, ledger) is not { Count: > 0 } families)
+            if (Eliminate(equations, variables, variables.Length, ParameterFor, ledger, generic) is not { } families)
                 return null;
             var own = new HashSet<Variable>(equations.SelectMany(equation => equation.Vars));
             foreach (var family in families)
@@ -95,7 +108,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <see langword="null"/> where that could not be told.
         /// </summary>
         private static List<List<Entity>>? Eliminate(List<Entity> equations, Variable[] variables, int count,
-            Func<int, Variable> parameterFor, BudgetLedger ledger)
+            Func<int, Variable> parameterFor, BudgetLedger ledger, bool generic, int rotations = 0)
         {
             // Charged as InSolveSystem charges it: one unit for each candidate explored.
             if (!ledger.Spend())
@@ -109,7 +122,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 var told = true;
                 foreach (var equation in equations)
-                    switch (Holds(equation))
+                    switch (Holds(equation, generic))
                     {
                         case false:
                             return new();
@@ -126,7 +139,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // root to go on with, so the system was declined. It is decided by value and dropped.
             // Only a zero is: `x - x - 1` is away from zero at every point and stays, and the
             // system that left it has no solution. https://github.com/asc-community/AngouriMath/issues/2601
-            var constraining = equations.Where(equation => !Vanishes(equation, System.Array.Empty<Variable>())).ToList();
+            var constraining = equations.Where(equation => !Vanishes(equation, WholeIn(equation))).ToList();
             if (constraining.Count < equations.Count)
                 equations = constraining;
 
@@ -137,6 +150,28 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 for (var index = 0; index < count; index++)
                     free.Add(parameterFor(index));
                 return new() { free };
+            }
+
+            // An equation that none of the unknowns left is in, and that is a number away from
+            // zero, leaves no solution however the rest is solved.
+            if (equations.Any(equation => !MentionsAny(equation, variables, count) && Holds(equation, generic) == false))
+                return new();
+
+            // A factor free of the last unknown is solved apart from what is left of its
+            // equation, and the system holds where either is zero. Solved as it stands, the
+            // equation would be divided by that factor: x y - x for y is y = x/x, which leaves out
+            // every solution with x = 0. https://github.com/asc-community/AngouriMath/issues/2738
+            if (FactorFreeOfTheLast(equations, variables, count) is var (at, factor, remainder))
+            {
+                var whereTheFactorIs = new List<Entity>(equations);
+                whereTheFactorIs[at] = factor;
+                var whereTheRestIs = new List<Entity>(equations);
+                whereTheRestIs[at] = remainder;
+                if (Eliminate(whereTheFactorIs, variables, count, parameterFor, ledger, generic) is not { } first
+                    || Eliminate(whereTheRestIs, variables, count, parameterFor, ledger, generic) is not { } second)
+                    return null;
+                first.AddRange(second);
+                return first;
             }
 
             var variable = variables[count - 1];
@@ -154,20 +189,53 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // earlier unknown can leave an occurrence that cancels, and then the solve has
                 // nothing to say about this one.
                 // A family that comes as an indexed union is read with a parameter for its index.
-                if (SolutionParameters.Each(equations[i].SolveEquation(variable).InnerSimplified, equations[i]) is not { Count: > 0 } roots)
+                if (SolutionParameters.Each(AngouriMath.Functions.Algebra.EquationSolver.SolveBound(equations[i], variable).InnerSimplified, equations[i]) is not { Count: > 0 } roots)
                     continue;
                 var rest = new List<Entity>(equations);
                 rest.RemoveAt(i);
-                if (EachRoot(roots, rest, variables, count, parameterFor, ledger) is { } solutions)
+                var whereTheLeadingIsZero = new List<List<Entity>>();
+                if (!RootsAreComplete(equations[i], variables, count, roots, rest, out var degenerate))
+                    continue;
+                if (degenerate is not null)
+                {
+                    if (Eliminate(degenerate, variables, count, parameterFor, ledger, generic: true) is not { } found)
+                        continue;
+                    whereTheLeadingIsZero = found;
+                }
+                if (EachRoot(roots, rest, variables, count, parameterFor, ledger, generic) is { } solutions)
+                {
+                    solutions.AddRange(whereTheLeadingIsZero);
                     return solutions;
+                }
                 // This equation's roots left a question that could not be told. Another
                 // equation's may not: `sin(x) = 0` gives x = 2 pi n_1, where `x = 0` gives 0.
             }
 
             if (candidates.Count > 0)
-                return null;
+            {
+                // Another unknown may be told first, from an equation this one is not in: with
+                // x^2 = 0 beside y^3 + x y^2 = a, y is a cube root that divides by x, and x is 0.
+                // The unknowns are rotated, so that the one before this is eliminated first, at
+                // most once round. https://github.com/asc-community/AngouriMath/issues/2738
+                if (rotations >= count - 1 || !equations.Any(equation => !equation.ContainsNode(variable) && MentionsAny(equation, variables, count - 1)))
+                    return null;
+                var rotated = (Variable[])variables.Clone();
+                for (var index = count - 1; index > 0; index--)
+                    rotated[index] = variables[index - 1];
+                rotated[0] = variable;
+                Variable RotatedParameterFor(int index) => parameterFor(index == 0 ? count - 1 : index < count ? index - 1 : index);
+                if (Eliminate(equations, rotated, count, RotatedParameterFor, ledger, generic, rotations + 1) is not { } found)
+                    return null;
+                foreach (var family in found)
+                {
+                    var first = family[0];
+                    family.RemoveAt(0);
+                    family.Insert(count - 1, first);
+                }
+                return found;
+            }
             // Nothing constrains this unknown, so it is a parameter in every solution of the rest.
-            var others = Eliminate(equations, variables, count - 1, parameterFor, ledger);
+            var others = Eliminate(equations, variables, count - 1, parameterFor, ledger, generic);
             others?.ForEach(family => family.Add(parameterFor(count - 1)));
             return others;
         }
@@ -177,21 +245,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// turn, or <see langword="null"/> where that could not be told for one of them.
         /// </summary>
         private static List<List<Entity>>? EachRoot(List<Entity> roots, List<Entity> rest, Variable[] variables, int count,
-            Func<int, Variable> parameterFor, BudgetLedger ledger)
+            Func<int, Variable> parameterFor, BudgetLedger ledger, bool generic)
         {
             var variable = variables[count - 1];
             var solutions = new List<List<Entity>>();
             foreach (var root in roots)
             {
                 var substituted = rest.Select(equation => equation.Substitute(variable, root)).ToList();
-                if (Eliminate(substituted, variables, count - 1, parameterFor, ledger) is not { } families)
+                if (Eliminate(substituted, variables, count - 1, parameterFor, ledger, generic) is not { } families)
                     return null;
                 foreach (var family in families)
                 {
                     var value = SolutionParameters.Apart(root, family, substituted, variable);
                     for (var index = 0; index < count - 1; index++)
                         value = value.Substitute(variables[index], family[index]);
-                    family.Add(value.InnerSimplified);
+                    value = value.InnerSimplified;
+                    // A root with no value where the rest put the others, as 2/(x + 1) at x = -1,
+                    // gives no solution there. Where it divided by the leading coefficient, the
+                    // case is solved apart. https://github.com/asc-community/AngouriMath/issues/2738
+                    if (!value.Vars.Any() && value.Evaled is Complex { IsNaN: true } or Complex { IsFinite: false })
+                        continue;
+                    family.Add(value);
                     solutions.Add(family);
                 }
             }
@@ -199,13 +273,162 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// The symbols in <paramref name="expression"/> that stand for every whole number, as the
+        /// n_1 of a periodic root does: <c>sin(x)</c> after <c>x = pi n_1</c> is zero for each.
+        /// </summary>
+        private static List<Variable> WholeIn(Entity expression)
+            => expression.Vars.Where(name => SolutionParameters.Current?.SetOf(name) == MathS.Sets.Z).Distinct().ToList();
+
+        /// <summary>
+        /// Whether <paramref name="expression"/> mentions any of the first <paramref name="count"/>
+        /// of <paramref name="variables"/>.
+        /// </summary>
+        private static bool MentionsAny(Entity expression, Variable[] variables, int count)
+        {
+            for (var index = 0; index < count; index++)
+                if (expression.ContainsNode(variables[index]))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// A factor of one of <paramref name="equations"/> that is free of the last unknown but not
+        /// of the others, with the equation's index and what is left of it, or
+        /// <see langword="null"/> where no equation has one. <c>x y - x</c> for <c>y</c> is
+        /// <c>x (y - 1)</c>, and solving it for <c>y</c> as it stands divides by <c>x</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2738
+        /// </summary>
+        internal static (int Index, Entity Factor, Entity Remainder)? FactorFreeOfTheLast(List<Entity> equations, Variable[] variables, int count)
+        {
+            var variable = variables[count - 1];
+            for (var i = 0; i < equations.Count; i++)
+            {
+                var equation = equations[i];
+                if (!equation.ContainsNode(variable) || !MentionsAny(equation, variables, count - 1))
+                    continue;
+                // A polynomial over the rationals: the content in the last unknown, the greatest
+                // common divisor of its coefficients.
+                var symbols = equation.Vars.Distinct().ToArray();
+                if (symbols.Length <= MultivariatePolynomial.MaxVariables)
+                {
+                    var indices = new Dictionary<Variable, int>(symbols.Length);
+                    for (var index = 0; index < symbols.Length; index++)
+                        indices[symbols[index]] = index;
+                    if (MultivariatePolynomial.TryParse(equation, indices) is { } polynomial)
+                    {
+                        var main = indices[variable];
+                        var rest = Enumerable.Range(0, symbols.Length).Where(index => index != main).ToList();
+                        if (polynomial.DegreeIn(main) > 0
+                            && PolynomialGcd.ContentIn(polynomial, main, rest, 0) is { IsConstant: false } content
+                            && Enumerable.Range(0, count - 1).Any(index => indices.TryGetValue(variables[index], out var at) && content.DegreeIn(at) > 0)
+                            && polynomial.DivideExact(content) is { } primitive
+                            // Multiplied back, so that a split is only made where it is one.
+                            && primitive.Multiply(content) is { } product && product.SameAs(polynomial))
+                            return (i, content.ToEntity(symbols), primitive.ToEntity(symbols));
+                        continue;
+                    }
+                }
+                // Otherwise the factors of a product, as x e^y - x is not but x (e^y - 1) is.
+                if (equation is not Mulf)
+                    continue;
+                var factors = Mulf.LinearChildren(equation);
+                var free = factors.Where(factor => !factor.ContainsNode(variable) && MentionsAny(factor, variables, count - 1)
+                    && factor is not Powf(_, Real { IsNegative: true })).ToList();
+                if (free.Count == 0)
+                    continue;
+                var others = factors.Where(factor => !free.Contains(factor)).ToList();
+                return (i, Mulf.Multiply(free.ToArray()), others.Count == 0 ? Integer.One : Mulf.Multiply(others.ToArray()));
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="roots"/>, the roots of <paramref name="equation"/> in the last of
+        /// the first <paramref name="count"/> unknowns, are every root wherever they have a value,
+        /// with the system <paramref name="degenerate"/> left to solve where they have none, or
+        /// <see langword="null"/> where there is no such place.
+        /// </summary>
+        /// <remarks>
+        /// A root divides by the leading coefficient in the unknown, and where that is zero the
+        /// equation has a lower degree and solutions of its own: <c>x z + y</c> for <c>z</c> is
+        /// <c>-y/x</c>, and <c>x = y = 0</c> leaves <c>z</c> free. That case is the system
+        /// <paramref name="rest"/> with the leading coefficient and the lower terms. Past the
+        /// quadratic formula a root can divide by more than the leading coefficient, and is taken
+        /// only where it divides by no unknown; and so is a root of an equation that is not a
+        /// polynomial in the unknown: <c>e^(x y) = 1</c> for <c>y</c> is <c>2 pi i n / x</c>, and
+        /// every <c>y</c> is a solution at <c>x = 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2738
+        /// </remarks>
+        internal static bool RootsAreComplete(Entity equation, Variable[] variables, int count, IReadOnlyList<Entity> roots,
+            List<Entity> rest, out List<Entity>? degenerate)
+        {
+            degenerate = null;
+            var variable = variables[count - 1];
+            if (CoefficientsIn(equation, variable) is not { Count: > 0 } coefficients || coefficients.Keys.Last().Sign <= 0)
+                return !roots.Any(root => DividesByAnUnknown(root, variables, count - 1));
+            var degree = coefficients.Keys.Last();
+            var leading = coefficients[degree];
+            if (degree.CompareTo(2) > 0 && coefficients.Values.Any(coefficient => MentionsAny(coefficient, variables, count - 1))
+                && roots.Any(root => DividesByAnUnknown(root, variables, count - 1)))
+                return false;
+            if (MentionsAny(leading, variables, count - 1))
+            {
+                var lower = coefficients.Where(term => term.Key.CompareTo(degree) < 0)
+                    .Select(term => term.Key.IsZero ? term.Value : term.Value * MathS.Pow(variable, Integer.Create(term.Key)))
+                    .ToList();
+                degenerate = new List<Entity>(rest) { leading, lower.Count == 0 ? Integer.Zero : Sumf.Sum(lower) };
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The coefficients of <paramref name="equation"/> as a polynomial in
+        /// <paramref name="variable"/>, by power, with none that is zero for every value, or
+        /// <see langword="null"/> where it is not a polynomial in it.
+        /// </summary>
+        private static SortedDictionary<EInteger, Entity>? CoefficientsIn(Entity equation, Variable variable)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(equation, variable, out var monomials) || monomials.Keys.Any(power => power.Sign < 0))
+                return null;
+            var coefficients = new SortedDictionary<EInteger, Entity>();
+            foreach (var monomial in monomials)
+                if (!Vanishes(monomial.Value, WholeIn(monomial.Value)))
+                    coefficients[monomial.Key] = monomial.Value;
+            return coefficients;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="root"/> divides by an expression in the first
+        /// <paramref name="count"/> of <paramref name="variables"/>, and so may have no value
+        /// where the equation it solves still has solutions: <c>e^(x y) = 1</c> for <c>y</c> is
+        /// <c>2 pi i n / x</c>, which has no value at <c>x = 0</c>, where every <c>y</c> is a
+        /// solution. https://github.com/asc-community/AngouriMath/issues/2738
+        /// </summary>
+        private static bool DividesByAnUnknown(Entity root, Variable[] variables, int count)
+        {
+            if (root is Providedf(var value, _))
+                root = value;
+            return root.Nodes.Any(node => node switch
+            {
+                Divf(_, var divisor) => MentionsAny(divisor, variables, count),
+                Powf(var @base, var exponent) => MentionsAny(@base, variables, count)
+                    && !(exponent.Evaled is Real { IsNegative: false } && !exponent.Vars.Any()),
+                _ => false,
+            });
+        }
+
+        /// <summary>
         /// Whether <paramref name="equation"/>, with no unknown left in it, holds:
         /// <see langword="true"/> where it simplifies to zero, <see langword="false"/> where it is a
-        /// number away from zero, and <see langword="null"/> where neither can be told.
+        /// number away from zero, and <see langword="null"/> where neither can be told. Where
+        /// <paramref name="generic"/>, one in symbols that are not unknowns is away from zero, as
+        /// <see cref="SolveOrNone"/> says.
         /// </summary>
-        private static bool? Holds(Entity equation)
+        private static bool? Holds(Entity equation, bool generic = false)
         {
-            if (Vanishes(equation, System.Array.Empty<Variable>()))
+            if (generic && Holds(equation) is null && equation.Vars.Any() && WholeIn(equation).Count == 0)
+                return false;
+            if (Vanishes(equation, WholeIn(equation)))
                 return true;
             if (equation.Vars.Any() || equation.Evaled is not Complex value || value.IsNaN)
                 return null;

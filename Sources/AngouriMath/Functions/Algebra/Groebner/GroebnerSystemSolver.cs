@@ -208,7 +208,7 @@ namespace AngouriMath.Functions.Algebra.Groebner
             // Each root is put back into the system below, so it is not enclosed to more digits here as well.
             // https://github.com/asc-community/AngouriMath/issues/2448
             using (AnalyticalSolving.StatementSolver.WithoutRisingDigits())
-                solved = univariate.SolveEquation(variable).InnerSimplified;
+                solved = AngouriMath.Functions.Algebra.EquationSolver.SolveBound(univariate, variable).InnerSimplified;
             if (solved is not Set.FiniteSet roots)
                 return budget.Allow(false, "unenumerable roots");
 

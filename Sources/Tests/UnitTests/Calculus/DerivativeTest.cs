@@ -430,6 +430,101 @@ namespace AngouriMath.Tests.Calculus
         public void AConstantThatSaysMoreThanAValueKeepsIt(string exprRaw, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), exprRaw.ToEntity().Differentiate(x).Simplify());
 
+        /// <summary>
+        /// An argument that varies only by its spelling is a constant, and where its value is a
+        /// point at which the outer derivative has none, the chain rule's <c>f'(u) * 0</c> kept the
+        /// factor's condition, false everywhere: <c>sqrt(x - x) + x^2</c> differentiated to NaN.
+        /// Pinned by value at <c>x = 7/10</c>, checked against mpmath.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2734">#2734</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x - x) + x^2", "7/5")]
+        [InlineData("sqrt(x * 0) + x", "1")]
+        [InlineData("abs(x - x) + x", "1")]
+        [InlineData("arccos(x / x) + x", "1")]
+        [InlineData("arcsin(x / x) * x", "pi / 2")]
+        [InlineData("sqrt(1 - sin(x)^2 - cos(x)^2) + x^2", "7/5")]
+        [InlineData("sqrt(x) * sqrt(x - x) + x", "1")]
+        [InlineData("(x - x)^(1/3) + x", "1")]
+        [InlineData("sgn(x - x) + x", "1")]
+        [InlineData("floor(x - x) + x", "1")]
+        [InlineData("sqrt(floor(x)) + x", "1")]
+        [InlineData("arcsec(x / x) + x", "1")]
+        // and an argument that varies keeps the factor: its derivative is zero at a point at most
+        [InlineData("arccos(x^2 - x^2 + x)", "-1 / sqrt(51/100)")]
+        [InlineData("sqrt(sin(x)^2 + cos(x)^2 + x)", "1 / (2 sqrt(17/10))")]
+        [InlineData("sqrt((x - 7/10)^2)", "NaN")]
+        public void Issue2734_AnArgumentConstantByItsSpellingDifferentiatesThroughTheChainRule(string exprRaw, string expected)
+        {
+            var derivative = exprRaw.ToEntity().Differentiate(x).Substitute(x, "7/10".ToEntity()).Evaled;
+            var want = expected.ToEntity().Evaled;
+            if (want.IsNaN)
+                Assert.True(derivative.IsNaN, $"{exprRaw} differentiated to {derivative} at 7/10, where it has no derivative");
+            else
+                Assert.True((derivative - want).Evaled is Number.Complex difference
+                    && ((Number.Real)difference.Abs()).EDecimal.ToDouble() < 1e-30,
+                    $"{exprRaw} differentiated to {derivative} at 7/10, where it is {want}");
+        }
+
+        /// <summary>
+        /// The derivative of the inverse sine family agrees with the difference quotient of the
+        /// library's own values on each part of each cut and off the real line. The library took
+        /// <c>arcsin</c> and <c>arccos</c> from below on <c>(-oo, -1)</c>, <c>arcsin(-5/2) = -pi/2 - 1.5668i</c>,
+        /// where <c>1 / sqrt(1 - x^2)</c> is the derivative from above, so the two had opposite signs
+        /// there, and <c>arcsec</c>'s and <c>arccsc</c>'s on <c>(-1, 0)</c>. The value there is now the one
+        /// from above, as SymPy and mpmath take it, <c>-pi/2 + 1.5668i</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2781">#2781</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arcsin(x)", "-5/2")]
+        [InlineData("arcsin(x)", "-3/2")]
+        [InlineData("arcsin(x)", "-1/2")]
+        [InlineData("arcsin(x)", "5/2")]
+        [InlineData("arcsin(x)", "-5/2 + i/1000")]
+        [InlineData("arcsin(x)", "-5/2 - i/1000")]
+        [InlineData("arcsin(x)", "1/3 + 2i")]
+        [InlineData("arccos(x)", "-5/2")]
+        [InlineData("arccos(x)", "1/2")]
+        [InlineData("arccos(x)", "5/2")]
+        [InlineData("arccos(x)", "-2 - i")]
+        [InlineData("arcsec(x)", "-1/2")]
+        [InlineData("arcsec(x)", "1/2")]
+        [InlineData("arcsec(x)", "-5/2")]
+        [InlineData("arccosec(x)", "-1/2")]
+        [InlineData("arccosec(x)", "1/2")]
+        [InlineData("arccosec(x)", "-5/2")]
+        [InlineData("arcsin(x^2 - 3)", "1/2")]
+        [InlineData("arcsin(1 - x^2)", "-23/10")]
+        [InlineData("arccos(2 x + 1/3)", "-13/10")]
+        [InlineData("arcsec(x^3 - x)", "4/5")]
+        [InlineData("arccosec(-x/2 + 1/5)", "7/5")]
+        public void Issue2781_TheInverseSineFamilyDifferentiatesAsItEvaluatesOnItsCut(string exprRaw, string at)
+        {
+            var expr = exprRaw.ToEntity();
+            var point = at.ToEntity();
+            var step = "10^(-40)".ToEntity();
+            var quotient = ((expr.Substitute(x, point + step) - expr.Substitute(x, point - step)) / (2 * step)).EvalNumerical();
+            var derivative = expr.Differentiate(x).Substitute(x, point).EvalNumerical();
+            Assert.True(((Number.Real)(derivative - quotient).Abs()).EDecimal.ToDouble() < 1e-20,
+                $"d/dx {exprRaw} at {at} is {derivative}, where the difference quotient of the library's own values is {quotient}");
+        }
+
+        /// <summary>
+        /// The values on <c>(-oo, -1)</c>, against mpmath: <c>asin(-2.5)</c> is <c>-pi/2 + 1.5668i</c>, the
+        /// negative of <c>asin(2.5)</c>, and <c>acos(-2.5)</c> is <c>pi - 1.5668i</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2781">#2781</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arcsin(-5/2)", "-arcsin(5/2)")]
+        [InlineData("arccos(-5/2)", "pi - arccos(5/2)")]
+        [InlineData("arcsin(-5/2)", "-pi/2 + 1.566799236972411078664056862580483493862082351092658863932945998012214813469392269627996849962220114i")]
+        [InlineData("arccos(-5/2)", "pi - 1.566799236972411078664056862580483493862082351092658863932945998012214813469392269627996849962220114i")]
+        [InlineData("arcsec(-2/5)", "arccos(-5/2)")]
+        [InlineData("arccosec(-2/5)", "arcsin(-5/2)")]
+        public void Issue2781_TheCutBelowMinusOneIsTakenFromAbove(string exprRaw, string expected)
+            => Assert.True(((Number.Real)(exprRaw.ToEntity().EvalNumerical() - expected.ToEntity().EvalNumerical()).Abs()).EDecimal.ToDouble() < 1e-90,
+                $"{exprRaw} is {exprRaw.ToEntity().EvalNumerical()}, where it is {expected}");
+
         [Fact] public void AWrittenNaNStaysNaN()
         {
             Assert.True((MathS.Sqr(x) + MathS.NaN).Differentiate(x).Evaled.IsNaN);

@@ -42,6 +42,95 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A limit at an inverse trigonometric cut takes the side it arrives from
+
+**Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
+unevaluated.** `arcsin` and `arccos` take their value past 1 from below and below -1 from above (`arcsin(2) =
+pi/2 - 1.317i`, `arcsin(-2) = -pi/2 + 1.317i`), `arcsec` and `arccsc` between 0 and 1 from above and between -1 and 0
+from below, and `arccot` on the imaginary axis between `-i` and `i` from the left above 0 and from the right below it.
+A limit whose argument arrived there from the other side was answered with that value. It is now answered from the
+side the argument comes from, or left unevaluated where that side cannot be read, as `ln(-1 + i/x)` already is. An
+arcsine of an infinity is written as the angle it tends to, a term below -1 cancels against one past 1 (`arcsin` is
+odd on its cut), and where terms diverge in opposite imaginary directions the real and imaginary parts are compared
+apart rather than left unevaluated. Values checked against mpmath. Measured on master `de785e884` and on this branch
+([#2709](https://github.com/asc-community/AngouriMath/issues/2709)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `arcsin(2 + i/x)` at `+oo` | `arcsin(2)`, `pi/2 - 1.317i` | `pi - arcsin(2)`, `pi/2 + 1.317i` |
+| `arccos(2 + i/x)` at `+oo` | `arccos(2)`, `1.317i` | `-arccos(2)` |
+| `arcsin(-2 - i/x)` at `+oo` | `arcsin(-2)`, `-pi/2 + 1.317i` | `-pi - arcsin(-2)`, `-pi/2 - 1.317i` |
+| `arccos(-2 - i/x)` at `+oo` | `arccos(-2)`, `pi - 1.317i` | `2 pi - arccos(-2)`, `pi + 1.317i` |
+| `arcsin(-2 + i x)` at `0` from the left | `arcsin(-2)` | `-pi - arcsin(-2)` |
+| `arcsec(1/2 - i/x)` at `+oo` | `arcsec(1/2)`, `1.317i` | `-arcsec(1/2)` |
+| `arcsec(-1/2 + i/x)` at `+oo` | `arcsec(-1/2)`, `pi - 1.317i` | `2 pi - arcsec(-1/2)`, `pi + 1.317i` |
+| `arccsc(1/2 - i/x)` at `+oo` | `arccsc(1/2)`, `pi/2 - 1.317i` | `pi - arccsc(1/2)`, `pi/2 + 1.317i` |
+| `arccotan(i/2 + 1/x)` at `+oo` | `arccotan(i/2)`, `-pi/2 - 0.549i` | `arccotan(i/2) + pi`, `pi/2 - 0.549i` |
+| `arcsin(arcsin(-x - i (x - 1)))` at `1` from the right | `arcsin(-pi/2)`, `-pi/2 + 1.023i` | `-pi - arcsin(-pi/2)`, `-pi/2 - 1.023i` |
+| `arcsin(x + i)` at `+oo` | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arccos(x + i/x)` at `+oo` | `+ooi` | `-ooi` |
+| `arcsin(-x - i)` at `+oo` | `-pi/2 + ooi` | `-pi/2 - ooi` |
+| `arcsin(ln(1 + x))` at `-oo` | `pi/2 - ooi` | `pi/2 + ooi`: `ln(1 + x)` tends to `+oo + i pi` |
+| `arccos(ln(1 + x))` at `-oo` | `+ooi` | `-ooi` |
+| `arcsin(ln(ln(x)))` at `0` from the right | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arccsc(x)`, `arcsec(x)` at `0` from the left | `arcsin(-oo)`, `arccos(-oo)` | `-pi/2 + ooi`, `pi - ooi` |
+| `arcsin(abs(x)) - exp(-(x + 1/x))` at `+oo` | `arcsin(+oo)` | `pi/2 - ooi` |
+| `arccos(x) + arccos(-x)` at `+oo` | unevaluated | `pi` |
+| `arcsin(x) - arccos(-x)` at `+oo` | unevaluated | `-pi/2` |
+| `i ln(x) + arccos(-x)` at `+oo` | unevaluated | `pi - i ln(2)` |
+| `sqrt(-x) + arccos(-x)` at `+oo` | unevaluated | `pi + ooi`: the imaginary part is `sqrt(x) - arcosh(x)` |
+| `arcsin(e^x) - arccos(-x)` at `+oo` | unevaluated | `-pi/2 - ooi` |
+| `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
+| `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
+
+### Through an inverse trigonometric function, only the angles in its range are roots
+
+**Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
+arccotan, arcsec and arccosec is `g(x) = w` for each `w` of the family `f` brings, and only a `w` that `g` takes
+gives a root. The whole family was kept: `tan(arcsin(x)) = 1` was `sin(pi/4 + pi n)`, whose odd members are
+`-sqrt(2)/2`, where the tangent is -1. A family is checked at its member at 0, so one whose member at 0 is out
+of the range was dropped whole: `tan(arccos(x)) = -1` was `{ }`. The family is now cut to the members in the
+range, which are finitely many. And an equation whose substitution has no roots has none:
+`cos(arcsin(2x - 1)) = -1/2` stays `{ }` rather than becoming unsolved. Measured on master (409d68805) and on
+this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(arcsin(x)) = 1` | `union({ sin(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arccos(x)) = 1` | `union({ cos(pi / 4 + pi * n) }, n in ZZ)` | `{ 1/2 * sqrt(2) }` |
+| `tan(arcsin(x)) = 1/2` | `union({ sin(arctan(1/2) + pi * n) }, n in ZZ)` | `{ sin(arctan(1/2)) }` |
+| `tan(arcsec(x)) = 1` | `union({ sec(pi / 4 + pi * n) }, n in ZZ)` | `{ 1 / (1/2 * sqrt(2)) }` |
+| `tan(arccos(x)) = -1` | `{ }` | `{ -1/2 * sqrt(2) }` |
+| `sin(2 arccos(x)) = -1/2` | `{ }` | `{ -1/4 * (sqrt(6) + sqrt(2)), cos((-5/6 * pi + 2 * pi) / 2) }` |
+| `sin(arctan(x)) = 1` | `union({ tan(pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `cos(arctan(x)) = 0` | `union({ tan(pi / 2 + 2 * pi * n), tan(-pi / 2 + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arccotan(x)) = 0` | `union({ cotan(pi + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(arcsin(x)) = 1/2` | `union({ sin(pi / 6 + 2 * pi * n), sin(5/6 * pi + 2 * pi * n) }, n in ZZ)` | `{ 1/2 }` |
+| `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
+| `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
+
+### A definite integral takes a sign at its bound from inside the range
+
+**Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
+`sgn` and `abs` of `u`, was taken at a bound where `u` is zero, so `sgn(u)` there was 0. The integral takes the
+antiderivative's limit from inside the range, where `sgn(u)` is the sign of `u` next to the bound. A sign whose zeros
+are too many to list in the range, or infinitely many, is no longer taken across them uncounted, and such an integral is
+left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpmath
+([#2714](https://github.com/asc-community/AngouriMath/issues/2714)).
+
+| simplified | Was (2.10.0) | Now |
+|---|---|---|
+| `integral(exp(x) * sgn(x), x, 0, 1/2)` | `sqrt(e)` | `sqrt(e) - 1` |
+| `integral(exp(x) * abs(x), x, 0, 1/2)` | `-1/2 * sqrt(e)` | `1 - 1/2 * sqrt(e)` |
+| `integral(abs(ln(x)), x, 1, 2)` | `2 * ln(2) - 2` | `2 * ln(2) - 1` |
+| `integral(sgn(1 - x^2) * x^2, x, 0, 1)` | `0` | `1/3` |
+| `integral(exp(-x) * abs(sin(x)), x, 0, pi)` | `0` | `(1 + e^(-pi))/2` |
+| `integral(sgn(sin(x)) * cosh(x), x, 0, 2 pi)` | `e^pi - e^(-pi)` | `2 sinh(pi) - sinh(2 pi)` |
+| `integral(Si(x) * sgn(1 - x), x, -1, 1)` | `Si(-1) - cos(-1)` | `0` |
+| `integral(exp(-x) * sgn(x), x, 0, +oo)` | `0` | `1` |
+| `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
+| `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
@@ -102,6 +191,28 @@ mpmath's at 4500 digits.
 | `e^(i*exp(300))` | `0.23214…` | `NaN` | `-0.98403… + 0.17801…i` |
 | `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
 | `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
+
+### Simplify's answer is its own answer
+
+**Silent: same values, shorter forms.** `Simplify` gave answers that a second `Simplify` shortened. Numbers in a
+product were left unmultiplied, a factor over something was left beside the product, a factor shared by a
+quotient was cancelled only in one order of the divisor, and `c ^ (k log(c, a))` became `a ^ k` only where the
+logarithm was one of the top two factors of the exponent. Every changed answer has the value it had. A symbolic base
+of the logarithm carries `not a = 0 and not a = 1`, as the existing rule does. Of 16,684 generated and random
+expressions, 333 gave answers that changed when simplified again; now 11 do, and each of those is the search finding
+a different candidate. Measured on master `2a7247653` and on this branch
+([#2725](https://github.com/asc-community/AngouriMath/issues/2725)).
+
+| `Simplify` | Was | Now |
+|---|---|---|
+| `e - (2 * y) * 2` | `e - 2 * 2 * y` | `e - 4 * y` |
+| `((-1) - y / 3)^(-1)` | `(-3) * 1 / (3 + y)` | `(-3) / (3 + y)` |
+| `((x * 3) * (-1)) / (x * x - 3)` | `3 * (-1) * x / (x ^ 2 - 3)` | `(-3) * x / (x ^ 2 - 3)` |
+| `x * ((5 * 3) / pi)` | `x * 15 / pi` | `15 * x / pi` |
+| `(e^2)^(1/2) / ((5 - e) * e)` | `e / (e * (5 - e))` | `1 / (5 - e)` |
+| `cosh(y * ln(y))` | `(e ^ (-y * ln(y)) + y ^ y) / 2` | `(y ^ y + y ^ (-y)) / 2` |
+| `e^(-x * ln(y))` | `e ^ (-x * ln(y))` | `y ^ (-x)` |
+| `a^(-x * log(a, y))` | `a ^ (-x * log(a, y))` | `y ^ (-x) provided not a = 0 and not a = 1` |
 
 ### A complex value past 10^50 keeps every part of it
 
@@ -420,6 +531,43 @@ integer. Exact large integers are unchanged
 | `"integral(exp(x), x, 0, 300)".Simplify()` | `1942426395…4199999…9` | `e ^ 300 - 1` |
 | `"2^340 * sqrt(2)".Evaled` | an `Integer` | `3.167477390…E+102`, a `Real` |
 
+### A constant near a rational is not taken for it
+
+**Silent: wrong answers become right ones, or stay written.** Evaluation rounds a value within `1e-50` of a small
+rational onto it, at the default hundred digits, so that a cancellation such as `cosh(1)^2 - sinh(1)^2` comes out as
+the integer it is. `Simplify` took that rational as the exact value of any constant that is only near one, and the
+trigonometric tables read an angle that near a table angle as it. Such a value is now held to an interval
+enclosure in twice the working digits, and more where the parts are large or small. It is taken only where the
+enclosure holds it; where the enclosure excludes it the constant stays written. An equality or an order of such a
+side is decided by the enclosures. A tangent, cotangent, secant or cosecant of an argument whose period the working
+digits cannot place is left written instead of `NaN`. A floor, a ceiling, a rounding or a remainder whose argument is
+within that distance of where its answer changes is read from the enclosure, or left written
+([#2775](https://github.com/asc-community/AngouriMath/issues/2775)).
+
+| `.Simplify()` | Was (`a3f3b9ed1`) | Now |
+|---|---|---|
+| `1 - e^(-200)` | `1` | `1 - 1 / e ^ 200` |
+| `sinh(60)/cosh(60)` | `1` | `(e ^ 60 + (-1) / e ^ 60) / (e ^ 60 + 1 / e ^ 60)` |
+| `sqrt(10^120 + 1) / 10^60` | `1` | `sqrt(10…01) / 10…0` |
+| `1/3 + e^(-200)` | `1/3` | `1/3 + 1 / e ^ 200` |
+| `cos(1/10^60)` | `1` | `cos(1/10…0)` |
+| `sin(1/10^99)` | `0` | `sin(1/10…0)` |
+| `arctan(1/10^150)` | `0` | `arctan(1/10…0)` |
+| `sin(pi + 1/10^150)` | `0` | `sin(1/10…0 + pi)` |
+| `tan(e^1000)` | `NaN` | `tan(e ^ 1000)` |
+| `csc(e^1000)^2 - cot(e^1000)^2` | `NaN` | `1` |
+| `1 - e^(-200) = 1` | `True` | `False` |
+| `cos(1/10^30) < 1` | `False` | `True` |
+| `floor(1 - e^(-200))` | `1` | `0` |
+| `ceil(1 + e^(-200))` | `1` | `2` |
+| `round(1/2 + e^(-200))` | `0` | `1` |
+| `(-e^(-1000)) mod 1` | `1` | `1 + (-1) / e ^ 1000` |
+| `(7/2 - e^(-200)) mod 1` | `1/2` | `1/2 + (-1) / e ^ 200` |
+| `{ sqrt(1 + 10^(-60)), sqrt(1 - 10^(-60)), 1 }` | `{ 1 }` | the three members |
+
+A finite set keys such a member by itself rather than by its rounded value, so `(x^2 - 1)^2 = 10^(-120)`, left
+unsolved before, is solved with its four roots `+-sqrt(1 +- 10^(-60))`, not two.
+
 ### A complex number with exact parts keeps them exact
 
 **Silent: wrong numbers become right ones.** A sum, difference, product or quotient of two complex numbers, and so a
@@ -459,6 +607,34 @@ them wrong past a relative `1e-90`; this branch has all 5300 exact and right. Of
 part, and none that was right on master changed. The 177 left `NaN` are `cos`, `sin` and `tan` of
 `10^k i` from `k = 10`, `NaN` on master too, where `cosh(10^k)` is past the exponents.
 
+### A point at the end of an empty interval is kept, and an end is a member only of an interval known not to be empty
+
+**Silent: wrong answers become right ones.** Uniting a point with an interval closed the interval's end at it without
+asking whether the interval was empty, so the point was lost where the interval was reversed; with ends that are not
+numbers, `a in [a; b]` was decided yes, which holds only for `a <= b`. An empty interval now adds nothing and meets
+nothing before anything else is asked of it, and a point stays beside an interval that may be empty. The ends are
+compared by value: two spellings of one number, which round apart in their last digits, are equal where their
+difference simplifies to 0, values closer than the working digits are told apart by enclosures in more digits, and
+what neither settles is left undecided. Measured on master `a3f3b9ed1` and on this branch
+([#2756](https://github.com/asc-community/AngouriMath/issues/2756)).
+
+| | Was | Now |
+|---|---|---|
+| `{ 2 } \/ (2; 1)` | `[2; 1)`, which is empty | `{ 2 }` |
+| `{ 1 } \/ (2; 1)` | `(2; 1]` | `{ 1 }` |
+| `{ -sqrt(3), 22/7, sqrt(2) / 2 } \/ (sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7 } \/ [sqrt(2) / 2; 1/2)` | `{ -sqrt(3), 22/7, sqrt(2) / 2 }` |
+| `{ a } \/ (a; b)` | `[a; b)` | `{ a } \/ (a; b)` |
+| `{ a } /\ [a; b]` | `{ a }` | `{ a } /\ [a; b]` |
+| `[2; 1] /\ [0; 2]` | `{ 2 }` | `{ }` |
+| `[1/2; 0] /\ (-oo; 1/2]` | `{ 1/2 }` | `{ }` |
+| `[0; sqrt(2) / 2] \/ [1/sqrt(2); 1]` | as written | `[0; 1]` |
+| `Interval.TryContains`: `a` in `[a; b]` | decided, yes | not decided |
+| `Interval.TryContains`: `3` in `[a; 2]` | not decided | decided, no |
+| `Interval.TryContains`: `1/sqrt(2)` in `[0; sqrt(2)/2)` | decided, yes | decided, no |
+| `Interval.TryContains`: `pi + 10^(-120)` in `[0; pi]` | decided, yes | decided, no |
+| `Interval.TryContains`: `pi - 10^(-120)` in `(0; pi)` | decided, no | decided, yes |
+| `Interval.IsSetEmpty` of `[2; 1]` or `[a; a)` | `false` | `true` |
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
@@ -481,6 +657,149 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### A value past the exponent range is not taken for 0, an infinity or NaN
+
+**Silent: wrong answers become right ones, or stay written.** A constant expression whose value is past the decimals'
+exponent range evaluates to `+oo`, or flushes to `0`. `Simplify` took those values as exact whenever a function, a
+quotient or a comparison held such a part: `e^400000 / e^399999` evaluated as `+oo / +oo` and became `NaN`, and
+`1 / e^400000` and `sin(e^(-400000))` became `0`. A part counts as finite when it is written with exact numbers and
+constants using sums, products, quotients by parts that cannot be 0, powers, the factorial off its poles, sine,
+cosine and erf. A value that rests on such a part is no longer taken from the decimals, and the rest of `Simplify`
+decides it or leaves it written. An equality with such a side is not decided by the decimals either.
+`(n - 1/2)!` is written out as a rational times `sqrt(pi)` only up to `2 n = 50000`. Past that it stays a factorial,
+since it used to take a second or more to write out. A quotient of two factorials of rationals a whole number below
+20 apart is the product of the terms that do not cancel
+([#2753](https://github.com/asc-community/AngouriMath/issues/2753)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `"exp(400000) * exp(-399999)".Simplify()` | `NaN` | `e` |
+| `"e^400000 / e^399999".Simplify()` | `NaN` | `e` |
+| `"gamma(300000.5) / gamma(299999.5)".Simplify()` | `NaN` | `599999/2` |
+| `"exp(-400000)".Simplify()` | `0` | `1 / e ^ 400000` |
+| `"1 / (e^400000 + 1)".Simplify()` | `0` | `1 / (1 + e ^ 400000)` |
+| `"exp(-250000) * 10^100000".Simplify()` | `0` | `1000…000 / e ^ 250000` |
+| `"abs(e^(-400000))".Simplify()` | `0` | `1 / e ^ 400000` |
+| `"sin(e^(-400000))".Simplify()` | `0` | `sin(1 / e ^ 400000)` |
+| `"arcsin(e^(-400000))".Simplify()` | `0` | `arccsc(e ^ 400000)` |
+| `"sin(e^400000)".Simplify()` | `NaN` | `sin(e ^ 400000)` |
+| `"e^(-400000) = 0".Simplify()` | `True` | `False` |
+| `"e^400000 = e^400001".Simplify()` | `True` | `e ^ 400000 = e ^ 400001` |
+| `"gamma(100001/2)".Simplify()` | `+oo` | `(99999/2)!` |
+| `"cos(e^(-400000))".Simplify()` | `1`, which is not its value | `cos(1 / e ^ 400000)` |
+| `"floor(-e^(-400000))".Simplify()` | `0` | `-1` |
+| `"ceil(e^(-400000))".Simplify()` | `0` | `1` |
+| `"(-e^(-400000)) mod 1".Simplify()` | `0` | `1 - 1 / e ^ 400000` |
+
+`floor`, `ceil`, `round` and `mod 1` of such a value are read from its sign and a bound its parts prove: a power of a
+base above 1 to a negative exponent, or a bounded constant over such a power, lies strictly between -1 and 1. So
+`floor(e^(-400000))` is `0` as before, but no longer because the value flushed to 0. The
+sign of such a value is decided by its parts too, so `sgn(e^400000)` is `1` as before.
+
+### A finite set holds a member written another way
+
+**Silent: wrong answers become right ones.** A finite set looked its members up by their hundred-digit evaluations,
+and one number written two ways can evaluate to decimals that differ in the last digit: `sqrt(8)` ends `...283145` and
+`2 sqrt(2)` ends `...283146`. A miss on the decimal was taken for "not a member", so a set rejected its own element,
+kept it twice, and did not take it out. Members whose evaluations agree that far are now compared as numbers: the same
+where their difference simplifies to 0, different where enclosures in twice the working digits are apart, and otherwise
+undecided. An evaluated set has only the decimals, which decide nothing at that distance, so an operation on two such
+sets stays written where it gave a wrong set. Measured on master `578680eed` and on this branch
+([#2755](https://github.com/asc-community/AngouriMath/issues/2755)).
+
+| | Was (`578680eed`) | Now |
+|---|---|---|
+| `TryContains`: `sqrt(8)` in `{ 2 sqrt(2) }` | decided, not a member | decided, a member |
+| `TryContains`: `sqrt(8)` in `{ x, 2 sqrt(2) }` | undecided | decided, a member |
+| `(sqrt(8) in { -2 sqrt(2), 2 sqrt(2) }).Simplify()` | `False` | `True` |
+| `(cos(pi/5) in { (1 + sqrt(5))/4 }).Evaled` | `False` | `True` |
+| `{ (1 + sqrt(2))^2, 3 + 2 sqrt(2) }.Simplify()` | `{ (1 + sqrt(2)) ^ 2, 3 + 2 * sqrt(2) }` | `{ 3 + 2 * sqrt(2) }` |
+| `({ (1 + sqrt(2))^2 } \ { 3 + 2 sqrt(2) }).Simplify()` | `{ (1 + sqrt(2)) ^ 2 }` | `{ }` |
+| `({ (1 + sqrt(2))^2 } /\ { 3 + 2 sqrt(2) }).Simplify()` | `{ }` | `{ (1 + sqrt(2)) ^ 2 }` |
+| `({ sin(pi/3) } = { sqrt(3)/2 }).Simplify()` | `False` | `True` |
+| `({ sqrt(8) } \ { 2 sqrt(2) }).Evaled` | `{ 2.8284...283145 }` | the difference of the two evaluated sets, unevaluated |
+
+Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
+`True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
+
+
+### A system keeps the solutions where it divided by zero
+
+**Silent: an incomplete answer becomes the whole solution set, or no answer.** Solving a system that the Gröbner
+basis does not take, such as one with fewer equations than unknowns or one that is not polynomial, an equation was solved for its last unknown by dividing by a coefficient in the
+others, and the solutions where that coefficient is zero were dropped. A factor free of that unknown is now
+solved apart, and where the leading coefficient can be zero the system is solved again with it zero. Where a
+root divides by another unknown and that case cannot be solved, the system is declined. Measured on master
+`9b75a2678` and on this branch ([#2738](https://github.com/asc-community/AngouriMath/issues/2738)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x*y - x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [t_2, 1]]` |
+| `x*y - x` for `y, x` | `[[t_1, 0]]` | `[[1, t_1], [t_2, 0]]` |
+| `x^2 + x*y - x + y - 2` for `x, y` | `[[t_1, -(t_1 ^ 2 + -t_1 + -2) / (t_1 + 1)]]` | `[[-1, t_1], [t_2, -(t_2 + -2)]]` |
+| `x*z + 2*x`, `y - 2` for `x, y, z` | `[[t_1, 2, -2 * t_1 / t_1]]` | `[[0, 2, t_1], [t_2, 2, -2]]` |
+| `x*z + y` for `x, y, z` | `[[t_1, t_2, -t_2 / t_1]]` | `[[t_2, t_3, -t_3 / t_2], [0, 0, t_1]]` |
+| `sin(x)*y - sin(x)` for `x, y` | `[[t_1, sin(t_1) / sin(t_1)]]` | `[[t_2, sin(t_2) / sin(t_2)], [2 * pi * n_1, t_1], [pi + 2 * pi * n_1, t_1]]` |
+| `y^x - 2` for `x, y` | `[[t_1, 2 ^ (1 / t_1)]]` | `null` |
+| `x*y - x`, `2*x*y - 2*x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [0, 1], [t_1, 1]]` |
+| `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
+| `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
+| `e^x*y - 2*e^x + x*y - 2*x`, `x - y` for `x, y` | `[[2, 2]]`, without `x = y = -W(1)` | `null` |
+
+### A rational function in nine to sixteen variables has a canonical form
+
+**Silent: a sum of fractions is gathered and cancelled whatever its variables are called.** A monomial held eight
+variables, so `Transformation.RationalCanonicalization` had no answer for an expression with nine. `Simplify` then
+had only rules that meet two terms where the names sort them side by side, and its answer depended on a variable's
+name. A monomial holds sixteen variables now, and the canonical form reads that many. Seventeen or more are still
+refused. The solvers, the integrator and the evaluator still read at most eight. Measured on master
+(`2a7247653`) and on this branch ([#2721](https://github.com/asc-community/AngouriMath/issues/2721)).
+
+With `D = a^2 * (m + n) * n - (a * c * n)^2` and `E = n / D * (n * w^2 * S + u) + n * a * c / D * (a * v^2 * S + r)`:
+
+| | Was (`2a7247653`) | Now |
+|---|---|---|
+| `E` with `t` for `S`, `.Simplify()` | `a * c * (a * t * v ^ 2 + r) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) + (n * t * w ^ 2 + u) / (a ^ 2 * (m + n) + -n * (a * c) ^ 2) provided not n = 0` | `(-a ^ 2 * c * t * v ^ 2 - a * c * r - n * t * w ^ 2 - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `E` with `x` for `S`, `.Simplify()` | `E`, unchanged | `(-a ^ 2 * c * v ^ 2 * x - a * c * r - n * w ^ 2 * x - u) / (a ^ 2 * c ^ 2 * n - a ^ 2 * m - a ^ 2 * n) provided not n = 0` |
+| `RationalCanonicalization.Apply(E)`, either name | no answer | the quotient above |
+
+A refusal now says why, in the new `TransformationResult.Refusal` and after the input in `ToString()`. It names the
+bound reached and the value that passed it, or the part that is not a rational function over `Q`. A greatest common
+divisor that passes its bounds is now a refusal. Before, the quotient came back uncancelled, so two writings of one
+function could give different trees.
+
+| `RationalCanonicalization.Apply(...).ToString()` | Was | Now |
+|---|---|---|
+| `sin(x) / y + 1` | `rational-canonical-form: no answer for sin(x) / y + 1` | the same, then `: not a rational function over Q: sin(x)` |
+| `(1 / x + 1) ^ 40` | `…: no answer for …` | `…: a quotient to the power 40, above the bound of 32` |
+| 17 variables | `…: no answer for …` | `…: 17 variables, above the bound of 16` |
+
+### A finite set holds a member written another way
+
+**Silent: wrong answers become right ones.** A finite set looked its members up by their hundred-digit evaluations,
+and one number written two ways can evaluate to decimals that differ in the last digit: `sqrt(8)` ends `...283145` and
+`2 sqrt(2)` ends `...283146`. A miss on the decimal was taken for "not a member", so a set rejected its own element,
+kept it twice, and did not take it out. Members whose evaluations agree that far are now compared as numbers: the same
+where their difference simplifies to 0, different where enclosures in twice the working digits are apart, and otherwise
+undecided. An evaluated set has only the decimals, which decide nothing at that distance, so an operation on two such
+sets stays written where it gave a wrong set. Measured on master `578680eed` and on this branch
+([#2755](https://github.com/asc-community/AngouriMath/issues/2755)).
+
+| | Was (`578680eed`) | Now |
+|---|---|---|
+| `TryContains`: `sqrt(8)` in `{ 2 sqrt(2) }` | decided, not a member | decided, a member |
+| `TryContains`: `sqrt(8)` in `{ x, 2 sqrt(2) }` | undecided | decided, a member |
+| `(sqrt(8) in { -2 sqrt(2), 2 sqrt(2) }).Simplify()` | `False` | `True` |
+| `(cos(pi/5) in { (1 + sqrt(5))/4 }).Evaled` | `False` | `True` |
+| `{ (1 + sqrt(2))^2, 3 + 2 sqrt(2) }.Simplify()` | `{ (1 + sqrt(2)) ^ 2, 3 + 2 * sqrt(2) }` | `{ 3 + 2 * sqrt(2) }` |
+| `({ (1 + sqrt(2))^2 } \ { 3 + 2 sqrt(2) }).Simplify()` | `{ (1 + sqrt(2)) ^ 2 }` | `{ }` |
+| `({ (1 + sqrt(2))^2 } /\ { 3 + 2 sqrt(2) }).Simplify()` | `{ }` | `{ (1 + sqrt(2)) ^ 2 }` |
+| `({ sin(pi/3) } = { sqrt(3)/2 }).Simplify()` | `False` | `True` |
+| `({ sqrt(8) } \ { 2 sqrt(2) }).Evaled` | `{ 2.8284...283145 }` | the difference of the two evaluated sets, unevaluated |
+
+Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
+`True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
+
 ### A square system is answered exactly whichever order its equations are in
 
 **Not silent: a decimal answer is now exact, and a refused system has an answer.** The eliminator took the last
@@ -497,6 +816,83 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `e^x * e^y - 4`, `x - y` | `null` | `[[ln(2) + 2 * pi * i * n_1, …], [ln(-2) + 2 * pi * i * n_1, …]]` |
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
+
+### A listed set less a listed set keeps a member that may equal one taken out
+
+**Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
+side by its key, and kept every other member of the left as though it differed from all of them. A member with a
+variable can equal a member taken out: `{ a, 1 } \ { 1 }` was `{ a }`, which holds `1` at `a = 1`. A member of the left
+is now taken out where it is shown to be a member of the right, kept where it is shown not to be one, and kept under
+the difference where that is not decided, with only the members of the right it may equal. A member set written
+another way is the same member, in a difference and when the set is built. Measured on master `8b4f507c1`, and for
+the member sets on [#2755](https://github.com/asc-community/AngouriMath/issues/2755)'s branch `76a2f4a3c`, against
+this branch ([#2770](https://github.com/asc-community/AngouriMath/issues/2770),
+[#2773](https://github.com/asc-community/AngouriMath/issues/2773)).
+
+| | Was | Now |
+|---|---|---|
+| `({ a, 1 } \ { 1 }).Simplify()` | `{ a }` | `{ a } \ { 1 }` |
+| `({ a, -1 } \ { a }).Simplify()` | `{ -1 }` | `{ -1 } \ { a }` |
+| `({ 22/7, b, 2 } \ { 2 }).Simplify()` | `{ 22/7, b }` | `{ 22/7, b } \ { 2 }` |
+| `({ a, b } \ { a }).Simplify()` | `{ b }` | `{ b } \ { a }` |
+| `({ a, 1 } \ { 1, 2 }).Simplify()` | `{ a, 1 } \ { 1, 2 }` | `{ a } \ { 1, 2 }` |
+| `({ 1, 2, 3 } \ { 2, a }).Simplify()` | `{ 1, 2, 3 } \ { 2, a }` | `{ 1, 3 } \ { a }` |
+| `(x \/ { 1 } = { y, 1 }).Solve("x")` | `{ { y }, { y, 1 } }`, without `{ }` at `y = 1` | `{ x : x \/ { 1 } = { y, 1 } }` |
+| `({ { (1 + sqrt(2))^2 }, 1 } \ { { 3 + 2 sqrt(2) } }).InnerSimplified` | `{ { (1 + sqrt(2)) ^ 2 }, 1 }` | `{ 1 }` |
+| `({ { sqrt(8) }, 1 } \ { { 2 sqrt(2) } }).Evaled` | `{ { 2.8284...283145 }, 1 }` | the difference of the two evaluated sets, unevaluated |
+| `{ { sqrt(8) }, { 2 * sqrt(2) } }`, parsed | two members | `{ { sqrt(8) } }` |
+
+### Powers are combined only where both sides read the base alike
+
+**Silent: wrong answers are left as written.** A negative real base takes the real root under an exact exponent of odd
+denominator below 10, as `(-8)^(1/3)` is -2, and the principal power under any other. `Simplify` and `Expand` combined
+powers as though every power were principal: `e^(k ln u)` became `u^k`, `u^a * u^b` became `u^(a+b)`, `(u^a)^n` became
+`u^(a n)`, and a long division in fractional powers added and subtracted their exponents, each of which changes the value
+at a negative `u` wherever a real root meets a principal power. They are made now only where the exponents read the base
+alike, or the base is a positive number. And `(b^u)^a` became `b^(a u)` for any positive `b`, which needs `Im(u ln b)`
+inside `(-pi, pi]` as well: it is made now only for a real `u`, or a numeric one inside that strip. Measured on master
+(8b4f507c1) and on this branch; each value checked against mpmath with the real-root convention
+([#2735](https://github.com/asc-community/AngouriMath/issues/2735),
+[#2736](https://github.com/asc-community/AngouriMath/issues/2736)).
+
+| | Was (8b4f507c1) | Now | at |
+|---|---|---|---|
+| `simplify(exp((1/3) * ln(x)))` | `x ^ (1/3)`: -2 | `e ^ (ln(x) / 3)`: 1 + 1.732i | x = -8 |
+| `simplify(x^(1/3) * x^(1/2))` | `x ^ (5/6)`: -0.866 + 0.5i | `x ^ (1/3) * sqrt(x)`: -i | x = -1 |
+| `simplify(x^(1/2) / x^(1/3))` | `x ^ (1/6) provided not x = 0` | `sqrt(x) / x ^ (1/3)` | x = -1 |
+| `simplify((x^(1/6))^2)` | `x ^ (1/3)`: -1 | `(x ^ (1/6)) ^ 2`: 0.5 + 0.866i | x = -1 |
+| `simplify((1/x)^(1/11) * x)` | `x ^ (10/11)` | `x * (1 / x) ^ (1/11)` | x = -1 |
+| `simplify((x^(3/5) + 2 * x^(3/10) + 1) / (x^(3/10) + 1))` | `1 + x ^ (3/10) provided ...` | unchanged | x = -2 |
+| `simplify(exp(i * x)^(5/3))` | `e ^ (5/3 * i * x)`: 0.754 + 0.657i | `(e ^ (i * x)) ^ (5/3)`: -0.946 + 0.324i | x = 4.2 |
+| `simplify(sqrt(exp(x)))` | `e ^ (x / 2)` | `sqrt(e ^ x)` | x = 4i |
+| `simplify((2^x)^(1/2))` | `2 ^ (x / 2)` | `sqrt(2 ^ x)` | x = 10i |
+| `expand(x^(1/3) * x^(1/2) - x)` | `x ^ (5/6) + -x` | `sqrt(x) * x ^ (1/3) + -x` | x = -1 |
+| `expand(exp(i * x)^(5/3) - x)` | `e ^ (i * x * 5/3) + -x` | `(e ^ (i * x)) ^ (5/3) + -x` | x = 4.2 |
+
+Still made: `e^(1/2 ln(x))` is `sqrt(x)`, `x^(1/3) * x^(2/3)` is `x`, `x^(1/2) * x^(1/2)` is `x`, `(x^(1/2))^2` is `x`,
+`(2^(1/2))^(1/3)` is `2^(1/6)`, and `(x^(2/3) - 1)/(x^(1/3) - 1)` is `x^(1/3) + 1`. With a symbolic exponent the
+power is read as principal, so `e^(k ln x)` is still `x^k`.
+
+### Antiderivatives of powers keep the base's reading
+
+**Silent: wrong antiderivatives are replaced by right ones.** `Integrate` gathered and flattened powers before
+integrating them as though every power were principal: `x^a x^b` as `x^(a+b)`, `(x^a)^b` as `x^(a b)`, `e^(a ln x)` as
+`x^a`, `(e^u)^a` as `e^(a u)`, and `(-x)^(1/11)` split as `(-1)^(1/11) x^(1/11)`. Where a real root meets a principal
+power, or `a Arg u` leaves `(-pi, pi]`, the answer's derivative is not the integrand at a negative `x` or off the real line.
+Each step is made now only where it holds, and a product of powers of one linear `u` is answered as
+`u g/((1 + sum a_i) u')`, which holds on every branch. Was measured on 9ddcaa0bb, the commit of #2779 this builds on;
+each value of the derivative against the integrand by mpmath with the real-root convention
+([#2780](https://github.com/asc-community/AngouriMath/issues/2780)).
+
+| | Was (9ddcaa0bb) | Now | derivative of Was, integrand, at |
+|---|---|---|---|
+| `integrate(x^(1/3) * x^(1/2))` | `x ^ (11/6) / (11/6)` | `x * x ^ (1/3) * sqrt(x) / (11/6)` | -0.866 + 0.5i, -i, x = -1 |
+| `integrate(x^(7/6) / x^(1/5))` | `x ^ (59/30) / (59/30)` | `x * x ^ (7/6) / x ^ (1/5) / (59/30)` | -0.995 + 0.105i, 0.866 + 0.5i, x = -1 |
+| `integrate(exp((1/3) * ln(x)))` | `x ^ (4/3) / (4/3)` | `e ^ (1/3 * ln(x) + ln(x)) / (4/3)` | -2, 1 + 1.732i, x = -8 |
+| `integrate((x^(5/3))^(5/3))` | `x ^ (34/9) / (34/9)` | `x * (x ^ (5/3)) ^ (5/3) / (34/9)` | -0.766 + 0.643i, -1, x = -1 |
+| `integrate(((-x)^(1/11))^(3/2))` | `11 * ((-1) ^ (1/11) * x ^ (1/11)) ^ (3/2) * (x ^ (1/11)) ^ 11 / (25/2)` | `-(-x) ^ (25/22) / (25/22)` | 0.655 + 0.756i, 1, x = -1 |
+| `integrate(sqrt(exp(x)))` | `e ^ (x / 2) / (1/2)` | `sqrt(e ^ x) / (1/2)` | -0.416 + 0.909i, 0.416 - 0.909i, x = 4i |
+| `integrate(exp(3 * i * x)^(5/3))` | `e ^ (5/3 * 3i * x) / (5i)` | `(-1/3 * i) * (e ^ (3i * x)) ^ (5/3) / (5/3)` | 0.960 - 0.279i, -0.238 + 0.971i, x = 1.2 |
 
 ### A family of roots through n = 0 is kept, and its undefined member left out
 
@@ -517,6 +913,123 @@ master (409d68805) and on this branch
 | `cos(x^(1/3)) = 1` | `{ }` | `union({ (2 * pi * n) ^ 3 provided 2 * pi * n = 0 or -1/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 1/3 * pi or arg(2 * pi * n) = pi }, n in ZZ)` |
 | `cos(x^(2/3)) = 1` | `union({ -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` | `union({ (2 * pi * n) ^ (3/2) provided 2 * pi * n = 0 or -2/3 * pi < arg(2 * pi * n) and arg(2 * pi * n) <= 2/3 * pi, -(2 * pi * n) ^ (3/2) provided 2 * pi * n > 0 }, n in ZZ)` |
 
+### A true root whose residual cancels past the digits is kept
+
+**Silent: lost roots come back.** Over the reals, a root was dropped as spurious when its residual read large beside
+the terms of the equation, and a term can be a value that is itself a sum cancelling at the root. In
+`|x^3 - 10 x + 10^-70| = 10^-71`, `x^3` and `10 x` are near 31.6 at the roots near `±sqrt(10)` and cancel to about
+`10^-70`, which evaluation took for zero; the residual read as `9e-71` against terms of `10^-71`. A residual under the
+rounding of the largest value in the tree is now read again with the digits that cancellation takes, and a decimal
+root is kept where Newton's method finds a root within half the working digits of it. Measured on master `850b76d86`
+and on this branch, over the reals ([#2783](https://github.com/asc-community/AngouriMath/issues/2783)); the roots
+near `10^-71` are #2777's.
+
+| `Solve` | Was | Now |
+|---|---|---|
+| `abs(x^3 - 10 x + 10^(-70)) - 10^(-71) = 0` | `{ }` | the four roots near `±3.16227766` |
+| `abs(x^3 - 10 x + 10^(-50)) - 10^(-51) = 0` | two of the four roots near `±3.16227766` | all four |
+| `abs(x^2 - 2 + 10^(-70)) - abs(x - 1) * 10^(-71) = 0` | `{ }` | the four roots near `±1.41421356` |
+| `10^(90) * abs(x^4 - 10 x^2 + 1 + 10^(-90)) - 1/2 = 0` | `{ }` | the eight roots near `±0.3178` and `±3.1462` |
+
+### A power's domain condition: a negative base over the reals, a zero base off the real line
+
+**Silent: wrong conditions become right ones.** Over the reals (`DomainConditionIn(Domain.Real)`, `domain(..., RR)`)
+a negative base has a real power only where the exponent is a whole number or a fraction of odd denominator below 10,
+whose real root the library takes. The condition restricted the base only for a literal even root, so `x^pi`, `x^x`
+and `(-1)^x` were taken as defined at points where their real reading is `NaN`
+([#2739](https://github.com/asc-community/AngouriMath/issues/2739)). It now says `x >= 0` for any other number, and for
+a symbolic exponent `e` names the fractions: `x >= 0 or 5 e in ZZ or 7 e in ZZ or 9 e in ZZ`. A literal odd denominator
+from 11 up takes the principal root, which is not real, and `x^(1/11)` now needs `x >= 0` too.
+
+Off the real line, `0^w` is 0 where `Re(w) > 0`, and the condition of a power whose exponent is not a number said `w > 0`,
+which has no value at a non-real `w`: at `0^(1 + i)`, which is 0, it was `NaN`. It now reads `Re(w) > 0`, and so does
+the incomplete gamma function's at a lower limit of 0, and `0^x` simplifies to `0 provided Re(x) > 0` where it was
+`0 provided x * (1 + 1 / sgn(x) ^ 2) > 0`, which had no value at 0
+([#2740](https://github.com/asc-community/AngouriMath/issues/2740)). Measured on `9b75a2678` and on this branch.
+
+| | Was (`9b75a2678`) | Now |
+|---|---|---|
+| `domain(x^pi, RR)` | `True` | `x >= 0` |
+| `domain(x^sqrt(2), RR)` | `True` | `x >= 0` |
+| `domain(x^(1/11), RR)` | `True` | `x >= 0` |
+| `domain((-1)^x, RR)` | `True` | `5 * x in ZZ or 7 * x in ZZ or 9 * x in ZZ` |
+| `domain(x^x, RR)` | `not x = 0 or x > 0` | `(x >= 0 or 5 * x in ZZ or 7 * x in ZZ or 9 * x in ZZ) and (not x = 0 or x > 0)` |
+| `domain(x^(1/2), RR)`, `domain(x^(1/3), RR)`, `domain(e^x, RR)` | `x >= 0`, `True`, `True` | unchanged |
+| `domain(0^x)` | `x > 0` | `Re(x) > 0` |
+| `domain(x^y)` | `not x = 0 or y > 0` | `not x = 0 or Re(y) > 0` |
+| `domain(gamma(x, 0))` | `x > 0` | `Re(x) > 0` |
+| `(0^x).Simplify()` | `0 provided x * (1 + 1 / sgn(x) ^ 2) > 0` | `0 provided Re(x) > 0` |
+
+### Over the reals, a polynomial equation is answered with its real roots alone
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, `Solve` and `SolveEquation`
+answered a polynomial equation with every complex root, though the codomain says real, and other routes already
+leave non-real roots out there (`e^x = -1` is `{ }`). A root is now dropped where an interval enclosing its
+imaginary part leaves out zero. A real root written through non-real intermediates is kept: the casus
+irreducibilis `x^3 - 3x + 1` still has its three roots, each written through `sqrt(-2187)`. Where the polynomial has
+rational coefficients, Sturm's count of its distinct real roots checks the answer. Where it cannot be made to
+agree, the equation is left unsolved rather than answered with too many roots or too few. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (b7c00f47a) and on this branch
+([#2789](https://github.com/asc-community/AngouriMath/issues/2789)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + 1 = 0` | `{ i, -i }` | `{ }` |
+| `x^3 - 2 = 0` | `{ 2 ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) }` | `{ 2 ^ (1/3) }` |
+| `"x^3 - 2".SolveEquation("x")` | the same three | `{ 2 ^ (1/3) }` |
+| `x^4 - 2 = 0` | `{ 2 ^ (1/4), i * 2 ^ (1/4), -2 ^ (1/4), (-i) * 2 ^ (1/4) }` | `{ 2 ^ (1/4), -2 ^ (1/4) }` |
+| `(x^2 + 1)(x - 3) = 0` | `{ i, -i, 3 }` | `{ 3 }` |
+| `x^2 - 2x + 1 + 10^(-20) = 0` | `{ (2 - sqrt(-1/25000000000000000000)) / 2, (2 + sqrt(-1/25000000000000000000)) / 2 }` | `{ }` |
+| `x^4 + x^2 + x + 1 = 0` | four non-real roots, written with radicals | `{ }` |
+| `x^3 - 2 = 0 or x^2 = -1` | `{ 2 ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3), i, -i }` | `{ 2 ^ (1/3) }` |
+
+### A non-strict inequality keeps its irrational ends, and leaves out the equation's complex roots
+
+**Silent: lost endpoints come back and complex "solutions" go.** `f <= c` is solved as `f < c` together with the
+roots of `f = c`. A root and the interval's end were the same number written two ways, `(-1 - sqrt(5)) / 2` and
+`-1/2 + -1/2 * sqrt(5)`, whose decimals differ in the last digit, so the open interval was taken to hold the root and
+the end stayed open. Interval membership, union and intersection now compare ends by an enclosure of their
+difference, and as equal only where it simplifies to 0; a comparison neither decides leaves the set as written. The
+equation's roots were also kept when they were not real. Only real roots are kept now; a root whose realness is not
+decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2a7247653) and on this branch
+([#2732](https://github.com/asc-community/AngouriMath/issues/2732),
+[#2733](https://github.com/asc-community/AngouriMath/issues/2733)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `"(1 + sqrt(5)) / 2 in (0; 1/2 + sqrt(5) / 2)".EvalBoolean()` | `True` | `False` |
+| `"sqrt(2) - 10^(-120) in (0; sqrt(2))".EvalBoolean()` | `False` | `True` |
+| `"[0; (1 + sqrt(5)) / 2] /\ [1/2 + sqrt(5) / 2; 3]".Simplify()` | `{ }` | `{ (sqrt(5) + 1) / 2 }` |
+| `"x^2 + x <= 1".Solve("x")` | `{ (-1 + sqrt(5)) / 2 } \/ (-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2)` | `[-1/2 + -1/2 * sqrt(5); (sqrt(5) - 1) / 2]` |
+| `"6*x^2 + 22*x - 9 >= 0".Solve("x")` | `(-oo; -5/6 * sqrt(7) - 11/6) \/ (5/6 * sqrt(7) - 11/6; +oo)` | `(-oo; -5/6 * sqrt(7) - 11/6] \/ [(-22 + 10 * sqrt(7)) / 12; +oo)` |
+| `"x^2 + 1 <= 0".Solve("x")` | `{ i, -i }` | `{ }` |
+| `"x^2 + 1 >= 0".Solve("x")` | `{ i, -i } \/ RR` | `RR` |
+| `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
+| `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
+
+### A value tan, cotan, tanh, sec, cosec or a power never takes has no roots, and a far-out near-root is not one
+
+**Silent: numbers that were not roots are gone.** `tan(w)` is `i` only where `e^(2 i w) = 0`, which is nowhere, and
+likewise `tan` and `cotan` never take `-i`, `tanh` and `coth` never take `-1`, `sec` and `cosec` never take 0, and a
+power of a number that is not 0 never takes 0. An equation through one of these at such a value has no roots whatever
+is inside; it went on past the analytical answer to Newton's method, which answered points where the equation only
+tends to hold, `x - i cos(arcsin(x))` being `1 / (2x)` far out. Such an equation is now `{ }`, and Newton's method
+keeps a point only where the Newton step from it is shorter than a thousandth of its size (at least 1). Measured on
+master (a3f3b9ed1) and on this branch; every one of 90 changed rows in a sweep of 1408 is such an equation
+([#2763](https://github.com/asc-community/AngouriMath/issues/2763)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(arcsin(x)) = i` | `{ -24258808.638504 + 87745223.784967i, 24258808.638504 + 87745223.784967i }` | `{ }` |
+| `cotan(arccos(x)) = i` | three points of size about 10^8 | `{ }` |
+| `tan(x^2 + 1) = i` | forty points from `-8.04 - 8.00i` to `10.05 + 8.02i` | `{ }` |
+| `tan(arcsec(x)) = i` | dozens of points `5.9E-10i` to `5.1E-9i` | `{ }` |
+| `tan(sinh(x)) = i` | `union({ ln(-204.20823846791 + 40.00362744916i) + 2 * pi * i * n, … }, n in ZZ)` | `{ }` |
+| `tanh(cosh(x)) = -1` | `{ -8 - 10i, -8 - 4i, …, 10 + 10i }`, twenty points of the search's grid | `{ }` |
+| `tan(ln(x)) = i` | `{ x : tan(ln(x)) = i }` | `{ }` |
+| `e^(artanh(x)) = 0` | `{ -1 }`, where `artanh` has no value | `{ }` |
+| `x - i cos(arcsin(x)) = 0` | `{ -24258808.638504 + 87745223.784967i, 24258808.638504 + 87745223.784967i }` | `{ x : x - i * cos(arcsin(x)) = 0 }` |
+
 ### An odd root of a negative number is real with downcasting off as well
 
 **Silent, with `MathS.Settings.DowncastingEnabled` off only.** An odd root of a negative number is the real one:
@@ -532,6 +1045,95 @@ already did. With downcasting on, nothing changes ([#2622](https://github.com/as
 | `(-32)^(1/5)` | `1.618… + 1.175…i` | `-2.000…` |
 | `(-30.5)^(1/3)` | `1.562… + 2.705…i` | `-3.124…` |
 | `(-30.5)^(1/2)` | `5.522…i` | unchanged |
+
+### A union or a product that opens with a set difference or a mod prints in brackets
+
+**Silent**, in what is printed. A union printed its right operand flat when that operand was a
+union, and a product its right operand when it was a product or a quotient, because both operators
+are associative. But `\` shares a precedence level with `\/`, and `mod` with `*` and `/`, and the
+parser folds each level to the left, so an operand that *opens* with one of them was read back
+with the outer operator inside it: the printed form named a different set or number. The entity
+was always right; `Stringize` and, for unions, `Latexize` now bracket such an operand.
+[#2758](https://github.com/asc-community/AngouriMath/issues/2758)
+
+| Expression | Before (`578680eed`) | Now |
+|---|---|---|
+| `A \/ ((B \ C) \/ D)` | `A \/ B \ C \/ D`, read back as `((A \/ B) \ C) \/ D` | `A \/ (B \ C \/ D)` |
+| `{ 1 } \/ (({ 2 } \ { 1 }) \/ { 3 })` | `{ 1 } \/ { 2 } \ { 1 } \/ { 3 }`, which is `{ 2, 3 }` | `{ 1 } \/ ({ 2 } \ { 1 } \/ { 3 })` |
+| Simplify of `({ -1, 1 } \ [-2; +oo)) \/ (QQ \/ { pi })` | `{ pi } \/ { -1, 1 } \ [-2; +oo) \/ QQ`, which has no `pi` | `{ pi } \/ ({ -1, 1 } \ [-2; +oo) \/ QQ)` |
+| `Latexize` of `A \/ ((B \ C) \/ D)` | `A \cup B \setminus C \cup D` | `A \cup \left(B \setminus C \cup D\right)` |
+| `2 * ((3 mod 2) * 4)` | `2 * 3 mod 2 * 4`, which is 0 | `2 * (3 mod 2 * 4)`, which is 8 |
+| `x * ((y mod z) / w)` | `x * y mod z / w` | `x * (y mod z / w)` |
+| `-((y mod z) * w)` | `-y mod z * w`, read as `((-y) mod z) * w` | `-(y mod z * w)` |
+
+A right operand made only of unions, or only of products and quotients, still prints flat. The LaTeX
+of a product already bracketed each `\bmod` factor and is unchanged.
+
+### A compiled integer of 2^63 or more is its nearest double, and a BigInteger converts to the nearest double
+
+**Not silent: an exception becomes a value. Silent: wrong values become right ones.** `Compile<TIn, TOut>` read every
+integer constant as a `long`, so one of 2^63 or more threw `OverflowException` whatever type was compiled to. It is now
+a `BigInteger`, exact over `BigInteger`, and over `double` and `Complex` the nearest double, `±Infinity` beyond their
+range, which is what evaluating it and casting to `double` give. A `BigInteger` argument or value converted to `double`,
+`float` or `Complex` was truncated by the runtime's conversion; it is rounded to the nearest now. Over a matrix of `int`
+a constant past `int` was wrapped, and over one of `long` a constant past `long` threw; the matrix is widened to the
+constant's type now, as it already was beside a `double`, so a compile that asks for an `int[,]` result of such a
+constant refuses with `UncompilableNodeException` where it wrapped, and one that asks for `long[,]` answers. Beside a
+`long` argument a matrix of `int` keeps its type, as before. Measured on master `2a7247653` and on this branch
+([#2720](https://github.com/asc-community/AngouriMath/issues/2720)).
+
+| | Was | Now |
+|---|---|---|
+| `"100000000000000000000 * x".Compile<double, double>("x")(2)`, and over `Complex` | throws `OverflowException` | `2E+20` |
+| `"x + 12345678901234567890"` over `double` at 0 | throws `OverflowException` | `1.2345678901234567E+19` |
+| `10^400` written out, `* x` over `double` at 2 | throws `OverflowException` | `+Infinity` |
+| `"x".Compile<BigInteger, double>("x")` at `2^63 - 1` | `9.223372036854775E+18` | `9.223372036854776E+18` |
+| the same at `10^40` | `9.999999999999999E+39` | `1E+40` |
+| `"trace(A * 4294967296)".Compile<int[,], double>("A")` at `[[1, 2], [3, 4]]` | `0` | `21474836480` |
+| `"trace(A * 2147483648)"`, the same | `-2147483648` | `10737418240` |
+| `"trace(A * 100000000000000000000)"` over `long[,]` | throws `OverflowException` | `5E+20` |
+| `"A * 4294967296".Compile<int[,], int[,]>("A")` | `[[0, 0], [0, 0]]` | throws `UncompilableNodeException` |
+| `"A * 4294967296".Compile<int[,], long[,]>("A")` | throws `UncompilableNodeException` | `[[4294967296, 8589934592], [12884901888, 17179869184]]` |
+| `"A * n".Compile<int[,], long, int[,]>("A", "n")` at `n = 3` | `[[3, 6], [9, 12]]` | unchanged |
+
+### Shader source: a number a float cannot hold, a negated negative number, and a reserved variable name
+
+**Silent in part: printed code that did not compile, or computed something else, compiles and computes the value,
+or is declined.** `MathS.Shaders.Hlsl` and `Glsl` changed in five ways. Measured on master `2a7247653`,
+whose printer is unchanged since 2.10.0, and on this branch, with every printed shader compiled by glslang 16.2.0
+and DXC 1.10.2611.
+
+- A number past the largest `float` printed `Infinity.0` or a literal a `float` overflows on, and a number other than 0
+  below the smallest normal `float` printed a literal a GPU may flush to zero. Both are declined, naming the number
+  ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- A number is written as the `float` that holds it, rounded once from its exact value, where it was the nearest double:
+  the same value in a shader, but different digits ([#2723](https://github.com/asc-community/AngouriMath/issues/2723)).
+- The negative of a negative number printed `--`, the decrement operator, which neither language compiles
+  ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- An exponent with no variable in it, such as `-g` with `g = 2` substituted, is taken at its value, and a whole power
+  past `2^31` keeps the sign of its base: both were `pow` of the base, which has no value in a shader at a negative
+  base ([#2724](https://github.com/asc-community/AngouriMath/issues/2724)).
+- A variable named by a word the language being printed reserves -- a keyword or reserved word, a type, a name
+  beginning `gl_` or `GL_` in GLSL or holding `__`, or a function the code calls -- was printed as given, and the
+  shader could not declare it. It is declined, whether the name is the variable's own or given in `names`, with a
+  reason pointing at `names`; each language has its own list
+  ([#2726](https://github.com/asc-community/AngouriMath/issues/2726)).
+
+| `MathS.Shaders.Glsl` of the output `r` | Was (2.10.0) | Now |
+|---|---|---|
+| `x * a`, `a = 10^400` | `r = (x * Infinity.0);` | declined at the number, 1 and 400 zeros: past the largest float |
+| `x * a`, `a = 1E+40` | `r = (x * 1e+40);` | declined at `1E+40` |
+| `x * a`, `a = 1E-40` | `r = (x * 1e-40);` | declined at `1E-40`, below the smallest normal float |
+| `x * a`, `a = 1/3` | `r = (x * 0.3333333333333333);` | `r = (x * 0.33333334);` |
+| `-g`, `g = -9.81` | `r = (--9.81);` | `r = (-(-9.81));` |
+| `-1 * -2 * x` | `r = ((--2.0) * x);` | `r = ((-(-2.0)) * x);` |
+| `x^(-g)`, `g = 2` | `r = pow(x, (-2.0));` | `r = (1.0 / (x * x));` |
+| `x^(2^2)` | `r = pow(x, (2.0 * 2.0));` | `r = ((x * x) * (x * x));` |
+| `x^2147483648` | `r = pow(x, 2147483648.0);` | `r = pow(abs(x), 2.1474836e+09);` |
+| `ln(output * output + 1)` | `r = log(((output * output) + 1.0));` | declined at `output`: reserved in GLSL |
+| `ln(line * line + 1)` | `r = log(((line * line) + 1.0));` | `r = log(((line * line) + 1.0));`, and declined in HLSL |
+| `ln(log * log + 1)` | `r = log(((log * log) + 1.0));` | declined at `log`: a function the code calls |
+| `x + 1`, `x` named `output` in `names` | `r = (output + 1.0);` | declined at `x`: `output` is reserved in GLSL |
 
 ### A singular matrix is not inverted because its determinant is not written as 0
 
@@ -551,6 +1153,123 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(2x), 2 sin(x)], [cos(x), 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(2 * x), 2 * sin(x)], [cos(x), 1]]` |
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
+
+### floor, ceil and round of a complex argument have no derivative where either part jumps, nor x mod c at its jumps
+
+**Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes
+`floor`, `ceil` and `round` of a complex number on each part, so `floor(x + i)` is `floor(x) + i` and jumps at every
+integer `x`. The derivative's condition asked whether the whole argument is an integer, which for a real `x` never
+holds off the real line, so the derivative was claimed as 0 at the jumps. It now excludes where a part of the
+argument is on a jump, except where that part is constant near the point: a part that does not move with the
+variable is not asked, nor is the imaginary part where the argument is real (`arccos(x)` where `x^2 < 1`, `x^x`
+where `x > 0`), nor the real part where it is imaginary (`sqrt(x)` where `x < 0`). Which parts are constant is read
+off the argument and off its simplified form, which reads `sqrt(x + i)^2` as `x + i`. Nor is an imaginary part
+at 0 asked where it keeps to the side the step is flat on: floor of `x arccos(x)` is `-4` on both sides of `-1`,
+where the imaginary part is 0 on the right and positive on the left. Floors, or ceils, of one argument shifted by
+whole numbers jump together, so where they cancel in a sum the sum is constant: `floor(x + i + 1) - floor(x + i)`
+is 1, and its derivative is 0 at every point, the integers included; so is that of `floor(x + 1) - floor(x)`,
+which was declined at the integers. A real argument prints as before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
+derivative carried no condition at all. Measured on master 850b76d86 (these derivatives are unchanged since 2.10.0)
+and on 63d9d2c41; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
+difference quotients, had 2029 right, 659 wrong and 192 declined, and has 2021 right, none wrong and 859 declined:
+the 659 are declined at jumps, where no derivative exists, 2 declined are answered, and 10 right answers at `x = 0`
+are declined, as the last paragraph says
+([#2785](https://github.com/asc-community/AngouriMath/issues/2785)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `floor(x + i)` | `0 provided not i + x in ZZ` | `0 provided not x in ZZ` |
+| `ceil(i * x)` | `0 provided not i * x in ZZ` | `0 provided not x in ZZ` |
+| `round(x + i)` | `0 provided not -1/2 + i + x in ZZ` | `0 provided not -1/2 + x in ZZ` |
+| `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
+| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
+| `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
+| `floor(arccos(x))` | `0 provided not arccos(x) in ZZ` | `0 provided ((Im(arccos(x)) in ZZ implies Im(arccos(x)) = 0 and x > -1) or x ^ 2 < 1) and (Re(arccos(x)) in ZZ implies x > 1)` |
+| `floor(sqrt(x) + 1)` | `0 provided not 1 + sqrt(x) in ZZ` | `0 provided (Im(sqrt(x)) = 0 or not Im(sqrt(x)) in ZZ or x > 0) and (1 + Re(sqrt(x)) in ZZ implies x < 0)` |
+| `floor(x + i + 1) - floor(x + i)` | `0 provided not (1 + i + x in ZZ or i + x in ZZ)` | `0` |
+| `floor(x + 1) - floor(x)` | `0 provided not (1 + x in ZZ or x in ZZ)` | `0` |
+| `floor(sqrt(x + i)^2)` | `0 provided not i + x in ZZ` | `0 provided not Re(x) in ZZ` |
+| `x mod 1` | `1` | `1 provided not x in ZZ` |
+| `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
+
+One kind of point is declined that was answered, isolated points, as the real argument's derivative already
+declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
+derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as that of `floor(x^2)` already was.
+
+### The rank of a symbolic matrix whose rows are dependent is not full
+
+**Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
+`ReducedRowEchelonForm` divides by its pivots as quotients in lowest terms, which carried the condition that the pivot
+is not 0: the factor `-2 b / b` was `-2 provided not b = 0`. An entry made from such a factor was read as 0 by nothing,
+was taken for a pivot, and the rank came out full. The elimination is over the rational functions in the symbols, where
+a pivot is not 0, and the condition is dropped from the entries it makes; an entry that is a canonical `0 provided` its
+denominator is not 0, like `b / a - b / a`, is 0. An entry past the canonical quotient's bound on size, which a 4x4
+reaches, or one that is not a rational function, is decided by its values at three sets of values for the symbols
+where rigorous enclosures settle it, and simplified only where they do not. Measured on 2.10.0 and on this branch,
+against sympy's `Matrix.rank(simplify=True)` and `Matrix.rref`
+([#2757](https://github.com/asc-community/AngouriMath/issues/2757)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `Rank` of `[[b, d - 1], [-2 b, -2 d + 2]]` | 2 | 1 |
+| `Rank` of `[[1, 0, 1], [1, b, d], [-3, -2 b, -2 d - 1]]` | 3 | 2 |
+| `Rank` of `[[x, c, x], [x, b, d], [-3 x, -c - 2 b, -2 d - x]]` | 3 | 2 |
+| `ReducedRowEchelonForm` of the same | the identity | `[[1, 0, (b * x - c * d) / (b * x - c * x)], [0, 1, (d - x) / (b - c)], [0, 0, 0]]` |
+| `Rank` of `[[a + 1, a b, a + 1], [a + 1, b, a b], [-3 a - 3, -a b - 2 b, -2 a b - a - 1]]` | 3 | 2 |
+| `Rank` of `[[b / a - b / a, 1], [0, 1]]` | 2 | 1 |
+| `Rank` of `[[sqrt(b), sqrt(a) + 1, 3 a], [3 sqrt(a) + 3, 3 a sin(x), -3 (-a b + t^2)], [sqrt(a) + 1, a sin(x), a b - t^2]]` | 3 | 2 |
+| `Rank` of the 4x4 in `APivotsConditionDoesNotHideAZeroRowTest`, whose rows are dependent | 4 | 3 |
+| `Rank` of `[[a, b], [c, d]]` | 2 | unchanged |
+
+### A derivative through an argument that is constant by its spelling is not NaN
+
+**Silent: a NaN derivative now has its value.** The chain rule writes `f'(u) u'`. Where `u` is constant but
+written with the variable, as `x - x`, `x / x` or `1 - sin(x)^2 - cos(x)^2` are, `u'` is 0, but `f'(u)` can have
+no value: `sqrt`'s at 0, `arccos`'s at 1, the modulus's and the sign's at 0. Zero times that factor kept its
+condition, which is false everywhere, so the whole derivative was NaN. Where `u'` is proved zero, the term is now
+zero. A `u'` that is zero only at some points keeps the term. Measured on master (2a7247653) and on this branch
+([#2734](https://github.com/asc-community/AngouriMath/issues/2734)).
+
+| `.Differentiate("x").Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x - x) + x^2` | `NaN` | `2 * x` |
+| `abs(x - x) + x` | `NaN` | `1` |
+| `arccos(x / x) + x` | `NaN` | `1 provided not x = 0` |
+| `sqrt(1 - sin(x)^2 - cos(x)^2) + x^2` | `NaN` | `2 * x` |
+| `sgn(x - x) + x`, `floor(x - x) + x` | `NaN` | `1` |
+| `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
+| `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
+
+### arcsin and arccos below -1 are taken from above, as SymPy and mpmath take them
+
+**Silent: values on the cut change.** The library took `arcsin` and `arccos` on both halves of their cut from
+below, so `arcsin(-5/2)` was `-pi/2 - 1.5668i` where SymPy, mpmath and Mathematica give `-pi/2 + 1.5668i`, and
+`arcsin` was not odd there. Everything else in the library reads the arcsine counter-clockwise continuous, from
+above below -1 and from below past 1: the derivative `1 / sqrt(1 - x^2)`, the series the limits are taken through,
+the logarithmic form `-i ln(i x + sqrt(1 - x^2))`, and the antiderivatives the integrator writes. So the derivative
+had the wrong sign against the value on `(-oo, -1)`, and `arcsec`'s and `arccsc`'s on `(-1, 0)`. The value below
+-1 is now the one from above; past 1 nothing changes. `arcsec(x)` and `arccsc(x)` are `arccos(1/x)` and
+`arcsin(1/x)` and move with them on `(-1, 0)`, and the compiled functions agree. Measured on master (850b76d86) and
+on this branch, against mpmath ([#2781](https://github.com/asc-community/AngouriMath/issues/2781)).
+
+| | Was (master) | Now | mpmath |
+|---|---|---|---|
+| `arcsin(-5/2)` | `-pi/2 - 1.5668i` | `-pi/2 + 1.5668i` | `-pi/2 + 1.5668i` |
+| `arccos(-5/2)` | `pi + 1.5668i` | `pi - 1.5668i` | `pi - 1.5668i` |
+| `arcsec(-2/5)`, `arccsc(-2/5)` | `pi + 1.5668i`, `-pi/2 - 1.5668i` | `pi - 1.5668i`, `-pi/2 + 1.5668i` | the same as now |
+| `arcsin(5/2)`, `arccos(5/2)` | `pi/2 - 1.5668i`, `1.5668i` | unchanged | `pi/2 - 1.5668i`, `1.5668i` |
+| `arcsin(-oo)`, `arccos(-oo)` | `-pi/2 - ooi`, `pi + ooi` | `-pi/2 + ooi`, `pi - ooi` | |
+| `limit(arcsin(x), x, -oo)`, `limit(arccos(x), x, -oo)` | `-pi/2 - ooi`, `pi + ooi` | `-pi/2 + ooi`, `pi - ooi` | |
+| d/dx `arcsin(x)` at `-5/2` against the difference quotient of `arcsin` | `-0.4364i` against `+0.4364i` | `-0.4364i` against `-0.4364i` | `-0.4364i` |
+| `"arcsin(x)".Compile("x")` at `-3`, and the Linq compiler | `-pi/2 - 1.7627i` | `-pi/2 + 1.7627i`, as `Evaled` | |
+
+The derivative, the series and the integrator are unchanged, and now agree with the values. Limits read through them
+change their answer nowhere, but the value they answer with is now the function's below -1:
+`limit(arcsin(-x) / ln(x), x, +oo)` was `i` and stays `i`, which is now the value (`-pi/2 + i arcosh(x)` over `ln(x)`),
+where before it was not. One limit goes the other way: `limit(arccos(-2 - i/x), x, +oo)` is answered `arccos(-2)`
+on both, which was its value from below and is now the value from above (`pi - 1.317i`, where it tends to
+`pi + 1.317i`). That is the side-of-the-cut reading of
+[#2709](https://github.com/asc-community/AngouriMath/issues/2709), with the sides exchanged below -1.
 
 ### Ei, Ci, Chi and li have limits at their logarithmic singularity
 
@@ -599,6 +1318,117 @@ checked against mpmath's quadrature to forty digits
 | `"integral(ln(x) * Si(2 * x), x, 0, 1)".Simplify()` | `integral(ln(x) * Si(2 * x), x, 0, 1)` | `(1 - (Ci(2) + cos(2) + 2 * Si(2)) + ln(2) + eulergamma) / 2`, `-0.4736485501...` |
 | `"ln(x) * Shi(x)".Limit("x", 0, ApproachFrom.Right)` | `limitright(ln(x) * Shi(x), x, 0)` | `0` |
 | `"x * (Shi(1/x) - 1/x) * x^2".Limit("x", "+oo")` | unevaluated | `1/18` |
+
+### A definite integral across a singularity of Ei, Ci, Chi or li diverges, and li below 0 has its limits
+
+**Not silent: wrong values become `NaN`, the right value, or no answer.** `Ei(u)`, `Ci(u)` and `Chi(u)` are `ln|u|`
+plus a continuous part near `u = 0`, and `li(u)` near `u = 1`, and `Ci`, `Chi` and `li` also step by `i pi` there or at
+`u = 0`. A definite integral was taken through them as though they were continuous, so a divergent integral across the
+singularity had a value, `cos(x)/x` over `[-1, 1]` a complex one, and a convergent one across a step of `Chi` was off
+by it. They are now points where the antiderivative is taken piece by piece, as a pole is, and a divergent integral
+there has no value, as `1/x` over `[-1, 1]` has none. `Ei(u)` tends to `i pi sgn(Im u)`, not 0, as `u` tends to `-oo`
+off the real line, and `li(u)` to `i pi sgn(arg u)` as `u` tends to 0 off the positive reals. `Ci` and `Chi` at 0 from
+below are `-oo`, as `ln(x)` is, and a sum holding `Ei`, `Ci`, `Chi` or `li` at its singularity is read through
+`eulergamma + ln(u)` from below and off the real line as it was from above, with `eulergamma` times its coefficient
+taken out before the limit, which a sum holding the constant beside two logarithms did not reach. A step function's
+integral over a unit interval found for every step at once can be 0 times an infinity at one step, and where the sum is
+`NaN` over finitely many steps each is integrated on its own. Measured on master `409d68805` and on this branch; values
+checked against mpmath ([#2716](https://github.com/asc-community/AngouriMath/issues/2716)).
+
+| `.Integrate("x", a, b).Simplify()` or `.Limit` | Was (`409d68805`) | Now |
+|---|---|---|
+| `e^x/x` over `[-1, 2]` | `Ei(2) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 3/2]` | `li(3/2) - li(1/2)` | `NaN` |
+| `cos(x)/x` over `[-1, 1]` | `Ci(1) - Ci(-1)`, which is `-pi i` | `NaN` |
+| `cosh(x)/x` over `[-1, 2]` | `Chi(2) - Chi(-1)` | `NaN` |
+| `cos(x^2)/x` over `[-pi, pi]` | `0` | `NaN` |
+| `abs(x - 1/2) Chi(-x)` over `[-1, 1]` | `-0.1956 + 0.3927i` | `-0.1956214470 + 0.7853981634i` |
+| `(e^x - 1)/x` over `[-1, 2]` | `integral((e ^ x - 1) / x, x, -1, 2)` | `Ei(2) - Ei(-1) - ln(2)` |
+| `ln(x) li(x)` over `[0, 1]` | `integral(li(x) * ln(x), x, 0, 1)` | `-1/2 + ln(2)` |
+| `ln(ln(x))` over `[0, 2]` | `integral(ln(ln(x)), x, 0, 2)` | `2 ln(ln(2)) - li(2) + i pi` |
+| `x li(sqrt(x))` over `[-2, 2]` | `-3.3312 - 4.3393i` | `-3.3312006070 - 5.9100957016i` |
+| `floor(x)/x` over `[0, 1]` | `NaN` | `0` |
+| `floor(x)/x` over `[-2, 1]` | `NaN` | `+oo` |
+| `floor(x) Si(1/x)` over `[-pi, pi]` | `NaN` | `5.7973149191...` |
+| `ceil(x)/x` over `[-1, 0]` | `NaN` | `0` |
+| `"Ei(2 ln(-x))".Limit("x", 0, ApproachFrom.Right)` | `0` | `i pi` |
+| `"li(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(li(x), x, 0)` | `i pi` |
+| `"Ci(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x), x, 0)` | `-oo` |
+| `"Ci(x) - ln(x)".Limit("x", 0, ApproachFrom.Left)` | `limitleft(Ci(x) - ln(x), x, 0)` | `eulergamma` |
+| `"Ei(i - gamma(-1/x))".Limit("x", 0, ApproachFrom.Left)` | `0` | `i pi` |
+| `"Shi(gamma(x^x) - i)".Limit("x", +oo)` | `+oo` | `limit(Shi((x ^ x - 1)! - i), x, +oo)` |
+| `"erfi(-i - gamma(1/x))".Limit("x", 0, ApproachFrom.Right)` | `-oo` | `limitright(erfi(-i - (1 / x - 1)!), x, 0)` |
+| `sin(x)/x` over `[-1, 1]` | `Si(1) - Si(-1)` | unchanged |
+| `e^(x + 1)/(1 + x)` over `[-2, 2]` | `Ei(3) - Ei(-1)` | `NaN` |
+| `1/ln(x)` over `[1/2, 2]` | `li(2) - li(1/2)` | `NaN` |
+| `cos(x^2)/x` over `[-2, 2]` | `0` | `NaN` |
+
+The logarithms of an antiderivative are taken of their argument's modulus, to keep a real integral real, only where
+each that is negative in the range stands alone in it, `c ln(u) + G` with `c` constant and `G` free of it. Taking
+`ln|u|` for `ln(u)` drops `i pi` times the coefficient, which is a constant between the breaks only where the
+coefficient is. It had been taken in every antiderivative, so an integral of the logarithm of a negative number lost
+its imaginary part (`x ln(x) - x` lost `i pi x`), and with the breaks above it reached `ln(x) li(2x)` over `[-pi, pi]`,
+which came out as `pi (li(-2 pi) + li(2 pi)) (ln(pi) - 1)` before this was found and is left unevaluated, as on master.
+Measured on master `2ddbc2e4d` and on this branch.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`2ddbc2e4d`) | Now |
+|---|---|---|
+| `ln(x)` over `[-2, -1]` | `2 ln(2) - 1` | `2 ln(-2) - 1 - i pi`, `0.3862943611 + 3.1415926536i` |
+| `x ln(x)` over `[-2, -1]` | `3/4 - 2 ln(2)` | `-0.6362943611 - 4.7123889804i` |
+| `ln(x)^2` over `[-2, -1]` | `2 + 2 ln(2)^2 - 4 ln(2)` | `-9.6812870955 + 2.4271590540i` |
+| `ln(x)/x` over `[-2, -1]` | `-ln(2)^2/2` | `-0.2402265070 - 2.1775860903i` |
+| `x^2 ln(x)` over `[-1, 1]` | `-2/9` | `-2/9 + i pi/3` |
+| `li(x)/x` over `[-2, -1/2]` | `li(-1/2) ln(1/2) - li(-2) ln(2) - 3/2` | `-0.0902310029 - 4.7805858066i` |
+| `artanh(x)` over `[1, 2]` | unevaluated | `0.9547712524 + 1.5707963268i` |
+| `1/x` over `[-2, -1]` | `-ln(2)` | unchanged |
+
+An improper integral that diverges off the real line is the infinity in the direction its value takes, whichever way
+the bounds go, and `NaN` where that direction depends on how they go. At an infinite bound the antiderivative's terms
+were each taken to their own infinity and added one part at a time, so an `x^2` term beside an `i x^3` one gave
+`-oo + +ooi`, the direction `3 pi / 4`, where the value heads along `+i`. Such a bound is now taken as a limit. And the
+two ends, or the two sides of a break, are limits taken independently, so infinities in two directions there have no
+sum: `sqrt(x)` over `[-R1, R2]` is `2/3 (R2^(3/2) + i R1^(3/2))`, which heads anywhere between `1` and `i`. A finite
+part beside an infinity does not change its direction. Measured on master `4c56132c7` and on this branch, with the
+directions checked against mpmath over `[-R, a R]` for several `a`.
+
+| `.Integrate("x", a, b).Simplify()` | Was (`4c56132c7`) | Now |
+|---|---|---|
+| `x^2 artanh(x + 1)` over `(-oo, +oo)` | did not return in 20 s | `+ooi` |
+| `x^2 artanh(x + 1)` over `(-oo, -3]` | `-oo` | `3/2 + +ooi + -9/2 ln(-1/3)`, along `+i` |
+| `artanh(x + 1)` over `[0, +oo)` | `+oo` | `+ooi - ln(2)`, along `+i` |
+| `x + i x^2` over `(-oo, +oo)` | `NaN` | `+ooi` |
+| `x + i x^2` over `[0, +oo)` | `+oo + +ooi` | `+ooi` |
+| `i x^2 - x` over `[0, +oo)` | `-oo + +ooi` | `+ooi` |
+| `x^2 + i x` over `(-oo, +oo)` | `NaN` | `+oo` |
+| `x + i` over `[0, +oo)` | `+oo + +ooi` | `+oo` |
+| `1/x + i` over `[1, +oo)` | `+oo + +ooi` | `+ooi` |
+| `sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `x^2 sqrt(x)` over `(-oo, +oo)` | `+oo + +ooi` | `NaN` |
+| `(1 + i) x` over `[0, +oo)` | `+oo + +ooi` | unchanged |
+
+### An exponential of the variable beside powers of two linears is not taken out as a constant
+
+**Silent: wrong antiderivatives and definite integrals are left unevaluated.** The rule for a negative whole power of a
+linear beside a power of another took any factor with a constant base out of the integral, `e^x` and `2^x` among them,
+and answered the rest. So `e^x/(x^2 sqrt(1 + x))` was answered as `e^x` times the antiderivative of
+`1/(x^2 sqrt(1 + x))`. Below integration by parts the same fault made the antiderivative of `e^(-x) arsinh(sqrt(x))` a
+constant, and its definite integral `0` on every interval. These integrals are not elementary, and they are now left
+unevaluated. Three searches that ran long on these integrands once by parts no longer answered them are not tried
+beside an exponential of the variable: by parts with a logarithm or inverse function as the factor integrated, the
+substitution of the sum of two roots, and a substitution that leaves an exponent which is not a polynomial. The
+issue's integral declines in 6.6 s, where the wrong `0` took 7.2 s; `exp(-x) arsinh(sqrt(2 x))` from 0 to 1 declines
+in 19 s, where its wrong `0` took 15 s. Measured on master `409d68805` and on this branch, each value checked against
+mpmath's quadrature
+([#2717](https://github.com/asc-community/AngouriMath/issues/2717)).
+
+| `.Simplify()` | Was (`409d68805`) | Now | Value |
+|---|---|---|---|
+| `integral(exp(-x) * arsinh(sqrt(x)), x, 0, 1)` | `0` | unevaluated | `0.3526065850...` |
+| `integral(exp(-x) * ln(sqrt(x + 1) + sqrt(x)), x, 1, 2)` | `0` | unevaluated | `0.2335110726...` |
+| `integral(exp(-x) * ln(sqrt(x + 2) + sqrt(x)), x, 0, 1)` | `0.2190762915...` | unevaluated | `0.4766731655...` |
+| `integral(exp(x) / (x^2 * sqrt(1 + x)), x, 1, 2)` | `-0.0851631790...` | unevaluated | `1.3326495259...` |
+| `integral(2^x / ((x + 1)^3 * sqrt(x + 2)), x, 0, 1)` | `0.1857837807...` | unevaluated | `0.3129531028...` |
+| `"exp(x)/(x^2*sqrt(1+x))".Integrate("x")` | `e ^ x * (-1 / x * sqrt(1 + x) - …)` | unevaluated | |
 
 ### A real root beside a pole is found by the numeric search
 
@@ -717,6 +1547,39 @@ roots, scaled. 13 of the old ones lacked roots, and 3 were the same roots writte
 | `1 + (-2) (10^30 x) - 2 (10^30 x)^2 - 3 (10^30 x)^3 + 2 (10^30 x)^4 - 3 abs(3 (10^30 x))` | three roots | four: the one near `0.0893 10^-30` was missing |
 | `3 (x/10^30) - 2 (x/10^30)^2 + 3 (x/10^30)^3 + 2 abs(1 - 2 (x/10^30) - 3 (x/10^30)^2)` | `{ }` | `{ }` was wrong: its root near `-0.513 10^30` |
 
+### A polynomial root the formula loses to rounding is found numerically
+
+**Silent: wrong answers become right ones.** A root much smaller than the others is what is left of terms
+near the large ones cancelling, and the formula for the degree writes it as such a difference. Evaluated, the
+difference was 0, which failed the equation and was dropped, or near the edge of the rounding a number half
+the root's size, which was kept. Where the value of a formula root far below the largest misses the polynomial
+beside its own terms, the cubic or quartic is now answered by the Durand-Kerner iteration, all its roots in
+decimals, and left unsolved where that does not settle. Where one formula root alone misses and the constant term
+is not zero, that root is instead written exactly by Vieta's product, the constant term over the leading coefficient
+and the other roots, and the answer stays exact: the small root of `x^2 + (P + Q sqrt(2)) x - 2`, with
+`(1 + sqrt(2))^100 = P + Q sqrt(2)`, is `-2` over the large one, where in decimals it left `1e-23` in the system
+`y^2 - 2 = 0, x^2 + (P - Q y) x - 2 = 0` it was put in, or lost a row of it. A modulus whose piece is such a polynomial is then
+solved by cases rather than by Newton's method, which missed the roots near 0. And over the reals, where the cases
+decline an equation in `x` and moduli of polynomials, Newton's method is answered only where every number it finds is
+real and a root, a rational one exactly. Measured on master `8b4f507c1`
+and on this branch, each root checked against mpmath
+([#2777](https://github.com/asc-community/AngouriMath/issues/2777)).
+
+| solved for `x` | over | Was (`8b4f507c1`) | Now |
+|---|---|---|---|
+| `x^4 - 10 x^2 - abs(x) + 10^(-70) = 0` | reals | `{ -3.2111..., 3.2111... }` | `{ -9.99...e-71, -3.2111..., 3.2111..., 9.99...e-71 }` |
+| `x^4 - 10 x^2 - abs(x) + 10^(-150) = 0` | reals | `{ -3.2111..., 3.2111... }` | `{ -1.00...e-150, -3.2111..., 3.2111..., 1.00...e-150 }` |
+| `x^4 - 10 x^2 + x + 10^(-70) = 0` | reals | three quartic formulas, no root near `-10^-70` | `{ 3.1110..., -9.99...e-71, -3.2111..., 0.1001... }` |
+| `x^4 - 10 x^2 + x + 10^(-70) = 0` | complex | `{ x : x^4 - 10 x^2 + x + 10^(-70) = 0 }` | as over the reals |
+| `x^3 - 10 x + 10^(-70) = 0` | reals | two Cardano formulas, no root near `10^-71` | `{ 3.1622..., -3.1622..., 1.00...e-71 }` |
+| `x^3 - 10 x^2 + x - 10^(-50) = 0` | either | three Cardano formulas, one evaluating to `4.917...e-51` | `{ 9.8989..., 1.00...e-50, 0.1010... }` |
+| `abs(x) + x^2 - 10^(-120) = 0` | reals | six numbers off the real line | unsolved |
+| `abs(x - 1) + x^2 - 1 - 10^(-98) = 0`, and `+ 10^(-98)`, for `10^-98` to `10^-150` | reals | `{ 0, 1 }`, neither a root | unsolved |
+
+The polynomials answered this way are answered in decimals where they were written with radicals. A root of
+the size of the others is not what a cancellation leaves, and is not checked, so the formulas stay for every
+polynomial whose roots are of one size.
+
 ### An equation that respells itself back is declined rather than overflowing the stack
 
 **A crash becomes a decline.** Writing an equation in sine alone, where it has `cos(x)^2` beside `sin(x)`, and the
@@ -731,6 +1594,26 @@ multiple of `pi/3` for large x, so no finite set answers them and they are left 
 |---|---|---|
 | `"e^(-x) = sin(3x)".Solve("x")` | stack overflow after about 2.5 min | `{ x : e ^ (-x) = sin(3 * x) }`, 0.6 s |
 | `"e^(-x) + sin(x)^3 = 3 sin(x) cos(x)^2".Solve("x")` | did not finish in 60 s | `{ x : e ^ (-x) + sin(x) ^ 3 = 3 * sin(x) * cos(x) ^ 2 }`, 0.8 s |
+
+### A root of a modulus raised to a negative number has no roots
+
+**Silent: a circle of non-roots becomes `{ }`.** A root of `abs(u)` is real and not negative, but raising
+`sqrt(abs(x)) = -1` gives `abs(x) = 1`, and its roots `e^(i r)` were answered. Each was checked by substituting it, and a
+family with a real parameter was not, so it was kept. Where `x` is only inside one modulus, the family's members at a
+few angles are now checked, and it is dropped where none of them is a root
+([#2712](https://github.com/asc-community/AngouriMath/issues/2712)).
+
+Measured over 90 equations of an even or fractional root of a modulus, on `409d68805` and on this branch: 27 answers
+changed, each to `{ }` or to the old answer without its non-roots. Every root left was checked with mpmath.
+
+| `.Solve("x")` | Was (`409d68805`) | Now |
+|---|---|---|
+| `sqrt(abs(x)) = -1` | `{ e ^ (i * r_1) provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x - 4) - 3) = -5` | `{ 28 * e ^ (i * r_1) + 4 provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x) + 1) = -1` | `{ 0 provided r_1 in RR }` | `{ }` |
+| `abs(x)^(3/2) = -8` | `{ 4 * e ^ (i * r_1) provided r_1 in RR }` | `{ }` |
+| `sqrt(abs(x)) = abs(x) - 2` | `{ e ^ (i * r_1) provided r_1 in RR, 4 * e ^ (i * r_1) provided r_1 in RR }` | `{ 4 * e ^ (i * r_1) provided r_1 in RR }` |
+| `sqrt(abs(x)) = -abs(x)` | `{ 0 provided r_1 in RR, e ^ (i * r_1) provided r_1 in RR }` | `{ 0 provided r_1 in RR }` |
 
 ### The whole part of a large rational power is taken out
 
@@ -775,6 +1658,71 @@ and it was `+oo`. It is `NaN`, as `(-x)^x` at 0 is. Measured on master `34d48113
 | `tan(x)^x * x` at 0 | `0` | `NaN` |
 | `x^(1/2 + x) / x` at 0 | `NaN` | unevaluated |
 | `x^(x - 1)` at 0 from the right; `x^x`, `x^(x - 1) * x` at 0 from the left | `+oo`; `1`, `1` | unchanged |
+
+### A constant to a power, or a gamma function, whose argument keeps turning has no limit
+
+**Silent: a wrong `+oo` becomes an unevaluated limit, or the infinity the argument settles in.** The limit of an
+exponent says how the modulus of `e^g` grows and nothing about its argument, which is the imaginary part of `g`:
+`ln(x)^2` at `-oo` is `+oo`, rightly, and `exp(ln(x)^2)` there was `+oo` where its argument `2 pi ln|x|` keeps turning
+(arg/pi 0.05, 0.66, -0.74 at `x = -1e10, -1e11, -1e12`, by mpmath). A constant to a power whose exponent grows now
+keeps an infinity only where the argument settles on an axis: the exponent is real near the point, or what is left of
+it once the addends real there are taken out has a finite limit, as `pi i` for `exp(x + pi i)`, which is `-oo`; and
+`e^(k ln(w))` for a whole `k > 0` is `w^k`, pointing where `w`'s direction to the `k` does. The gamma function of
+`h + v`, with `h` real and growing, grows as `h! h^v`, so it settles where `v ln(h)` has a finite limit `L`, in the
+direction of `e^L`: `gamma(x + i/x)` stays `+oo`, `gamma(x + pi i / ln(x))` is `-oo`, and `gamma(x + i / ln(x))`,
+which settles at the argument 1, and `gamma(x + i)`, which turns as `ln(x)`, are unevaluated. A two-sided limit with
+one such side, `NaN` before where the other side is `+oo` or `0`, is unevaluated, as `x^(1/x)` at 0 already was. Of the
+6314 limits of the sweep that found this, 15 answers changed: 12 wrong `+oo` and three `NaN` are unevaluated.
+Measured on master `9b75a2678`, and the rows that become `0` and `1` on master `a3f3b9ed1`, where an exponent tending
+to infinity off the axes is no longer read as a real one, against this branch ([#2708](https://github.com/asc-community/AngouriMath/issues/2708)).
+
+| `.Limit(x, ...)` | Was | Now |
+|---|---|---|
+| `exp((1 + i) x)`, `exp(x + i)`, `exp(x + i ln(x))`, `2^(x + i)`, `gamma(x + i)`, `gamma(x + i / ln(x))` at `+oo` | `+oo` | unevaluated |
+| `exp(x + 2 i)` at `+oo` | `-oo` | unevaluated |
+| `exp(ln(x)^2)`, `exp(-x ln(x))`, `gamma(ln(x))` at `-oo` | `+oo` | unevaluated |
+| `exp(ln(x) / x)`, `exp(ln(x)^2)`, `gamma(-ln(x))` at 0 from the left | `+oo` | unevaluated |
+| `gamma(ln(ln(x)))`, `exp(1/x + i)` at 0 from the right | `+oo` | unevaluated |
+| `exp((x - 1) ln(x))` at 0 from the left | `+oo` | `-oo` |
+| `exp(-ln(x) / 2)` at 0 from the left | `+oo` | `-ooi` |
+| `2^(x + pi i / ln(2))`, `gamma(x + pi i / ln(x))` at `+oo` | `+oo` | `-oo` |
+| `gamma(x + pi/2 i / ln(x))`, `gamma(x - pi/2 i / ln(x))` at `+oo` | `+oo` | `+ooi`, `-ooi` |
+| `exp(ln((1 + 1/x)^x))`, `exp(3 ln((1 + 1/x)^x))` at -1 from the right | `+oo` | `-oo` |
+| `exp((1 + i) x) / x` at `+oo` | `+oo + +ooi` | unevaluated |
+| `exp(-(1 + i) x)`, `(1/2)^((1 + i) x)`, `exp(-x + i x^2)`, `exp(i x - x) sin(x)` at `+oo` | unevaluated | `0` |
+| `tanh((1 + i) x)`, `coth((1 + i) x)` at `+oo` | unevaluated | `1` |
+| `exp(ln(x) / x)`, `exp(ln(2 x) / (2 x))`, `exp(ln(sqrt(x)) ln(x))` at 0 | `NaN` | unevaluated |
+| `exp(x + pi i)`, `exp(x + i/x)`, `gamma(x + i/x)`, `gamma(x)` at `+oo`; `exp(-ln(x))`, `x^(x - 1)` at 0 from the left; `x tanh(ln((1 + 1/x)^x))` at -1; `tanh(ln(x)^4)` at `-oo` | `-oo`, `+oo`, `+oo`, `+oo`; `-oo`, `-oo`; `-1`; `1` | unchanged |
+
+### A limit with a real and an imaginary infinity in it takes the one that grows faster
+
+**Silent: a wrong `+oo` or `-oo` becomes `+ooi`, `-ooi` or an unevaluated limit, and `+oo + +ooi` an answer or an
+unevaluated limit.** A limit whose real and imaginary parts both grow without bound was answered with the real part's
+infinity whichever grew faster, or left as `+oo + +ooi`. The rates are now compared, by the limit of the quotient of
+the two terms, of the same quotient with `arcsin(u)`, `arccos(u)` of an unbounded `u` read as `ln(u)`, whose modulus
+grows at the same rate, or of the quotient of their logarithms: where one dominates the limit is that one's infinity,
+and where they grow at the same rate the direction is off the axes, where the library writes no infinity, and the
+limit is left unevaluated, as it is for `x^(x - 1/3)` at 0 from the left. `+oo + +ooi` is not taken for a direction:
+it is also the value of `(1 + 2i) * +oo`. A product of two infinities on the axes points in the product of their
+directions, where `(pi/2 - +ooi) * +oo` was `+oo - +ooi`. A quotient whose numerator grows without a direction on the
+axes is still read as oo/oo by l'Hopital's rule, so `(3 + 4i) x / abs((3 + 4i) x)` at `+oo` stays `3/5 + 4/5 i`.
+Directions checked against mpmath at `x` up to `1e40`. Measured on master `409d68805` and on this branch
+([#2707](https://github.com/asc-community/AngouriMath/issues/2707)).
+
+| `.Limit(x, +oo)` | Was (`409d68805`) | Now |
+|---|---|---|
+| `i * x + ln(x)`, `i * x - ln(x)` | `+oo`, `-oo` | `+ooi` |
+| `2 * ln(x) + sqrt(-x)` | `+oo + +ooi` | `+ooi` |
+| `(i * ln(x) + 1) * x` | `+oo` | `+ooi` |
+| `arcsin(x) * ln(x)`, `arcsin(x) - ln(ln(x))` | `+oo`, `-oo` | `-ooi` |
+| `exp(x) + sqrt(-x)` | `+oo + +ooi` | `+oo` |
+| `i * x + x`, `(1 + i) * x`, `arcsin(x) + ln(x)`, `sqrt(arcsin(x) * x)` | `+oo` | unevaluated |
+| `sqrt(x) + sqrt(-x)`, `(-x)^(1/4)` | `+oo + +ooi` | unevaluated |
+| `arcsin(exp(x)) + sqrt(x)`, `arcsin(exp(x)) + ln(ln(x))`, `ln(1 - x) + arcsin(exp(x))` | `+oo` | `-ooi` |
+| `sqrt(x) - arcsin(exp(x))`, `arccos(exp(x)) + ln(x)` | `+oo` | `+ooi` |
+| `arcsin(x) + arcosh(-exp(x))`, `arcsin(x) - arcosh(-exp(x))` | `+oo - +ooi`, `-oo - +ooi` | `+oo`, `-oo` |
+| `arcsin(exp(x)) + x`, `2 * ln(x) + arccos(x)`, `arccos(x) + (-x)^(1/4)` | `+oo`, `+oo`, `+oo + +ooi` | unevaluated |
+| `x^2 + arcsin(exp(x))`, `arcsin(exp(x)) - x^2` | `+oo`, `-oo` | unchanged |
 
 ### A limit on a side that is not real is the infinity its direction settles in
 

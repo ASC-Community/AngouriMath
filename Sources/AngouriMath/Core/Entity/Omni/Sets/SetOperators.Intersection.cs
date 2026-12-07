@@ -153,8 +153,17 @@ namespace AngouriMath.Core.Sets
             return fsb.IsEmpty ? undecided : fsb.ToFiniteSet().Unite(undecided);
         }
 
+        /// <summary>The intersection of two intervals.</summary>
+        /// <remarks>
+        /// An empty interval meets nothing, which is decided before whether the two touch:
+        /// <c>[2; 1] /\ [0; 2]</c> was <c>{ 2 }</c>, the reversed interval read as touching the
+        /// other at 2. The ends are compared by value, so <c>sqrt(2)/2</c> is read as a number,
+        /// and kept as written. https://github.com/asc-community/AngouriMath/issues/2756
+        /// </remarks>
         internal static Set IntersectIntervalAndInterval(Interval A, Interval B)
         {
+            if (IsEmpty(A) || IsEmpty(B))
+                return Empty;
             if (A.Left == B.Left && A.Right == B.Right)
                 return new Interval(A.Left, A.LeftClosed && B.LeftClosed, A.Right, A.RightClosed && B.RightClosed);
             // Compared by what the endpoints are worth, not by whether they are written as
@@ -163,34 +172,33 @@ namespace AngouriMath.Core.Sets
             // https://github.com/asc-community/AngouriMath/issues/415. The bounds of the result
             // are taken from the original expressions, so the answer keeps them exact
             // rather than turning them into a hundred decimal places.
-            if (A.Left.Evaled is not Real aLeft ||
-                A.Right.Evaled is not Real aRight ||
-                B.Left.Evaled is not Real bLeft ||
-                B.Right.Evaled is not Real bRight)
+            if (Order(A.Left, A.Right) is not { } aWidth ||
+                Order(B.Left, B.Right) is not { } bWidth ||
+                Order(A.Left, B.Left) is not { } lefts ||
+                Order(A.Right, B.Right) is not { } rights ||
+                Order(A.Left, B.Right) is not { } aAfterB ||
+                Order(B.Left, A.Right) is not { } bAfterA)
                 return Rays(A, B) ?? Rays(B, A) ?? A.Intersect(B);
-            if (aLeft == bRight)
+            // Neither is empty, so one whose ends are equal is a point closed at both, and that
+            // is what it meets the other in.
+            if (aWidth == 0)
+                return IntersectFiniteSetAndSet(new FiniteSet(A.Left), B);
+            if (bWidth == 0)
+                return IntersectFiniteSetAndSet(new FiniteSet(B.Left), A);
+            if (aAfterB == 0)
                 return A.LeftClosed && B.RightClosed ? new FiniteSet(A.Left) : Empty;
-            if (bLeft == aRight)
+            if (bAfterA == 0)
                 return A.RightClosed && B.LeftClosed ? new FiniteSet(B.Left) : Empty;
-            // An interval whose ends are reversed holds nothing, and one closed at a single
-            // point holds that point, so that is what it meets the other in. Returning the other
-            // interval is what the union does, and is right there: (3; 1) /\ [0; 5] was [0; 5].
-            if (aLeft >= aRight)
-                return aLeft == aRight && A.LeftClosed && A.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(A.Left), B) : Empty;
-            if (bLeft >= bRight)
-                return bLeft == bRight && B.LeftClosed && B.RightClosed ? IntersectFiniteSetAndSet(new FiniteSet(B.Left), A) : Empty;
-            if (aLeft > bRight)
-                return Empty;
-            if (bLeft > aRight)
+            if (aAfterB > 0 || bAfterA > 0)
                 return Empty;
             var (left, leftClosed) =
-               aLeft == bLeft ?
+               lefts == 0 ?
                (A.Left, A.LeftClosed && B.LeftClosed) :
-               (bLeft < aLeft ? (A.Left, A.LeftClosed) : (B.Left, B.LeftClosed));
+               (lefts > 0 ? (A.Left, A.LeftClosed) : (B.Left, B.LeftClosed));
             var (right, rightClosed) =
-                aRight == bRight ?
+                rights == 0 ?
                 (A.Right, A.RightClosed && B.RightClosed) :
-                (bRight > aRight ? (A.Right, A.RightClosed) : (B.Right, B.RightClosed));
+                (rights < 0 ? (A.Right, A.RightClosed) : (B.Right, B.RightClosed));
             return new Interval(left, leftClosed, right, rightClosed);
         }
 

@@ -44,6 +44,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>The parameters minted in this scope, in the order they were.</summary>
         private List<Variable>? minted;
 
+        /// <summary>
+        /// How many of <see cref="minted"/> were there when the equation being solved now was
+        /// begun: the ones after are its own, and no other root of a system mentions them.
+        /// </summary>
+        private int ownFrom;
+
         private SolutionParameters() { }
 
         /// <summary>
@@ -120,6 +126,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Set Bound<TQuestion>(TQuestion question, Func<TQuestion, Set> solve)
         {
             var scope = Open(out var opened);
+            var outer = scope.ownFrom;
+            scope.ownFrom = scope.minted?.Count ?? 0;
             try
             {
                 var answer = solve(question);
@@ -127,10 +135,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             finally
             {
+                scope.ownFrom = outer;
                 if (opened)
                     scope.Close();
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="parameter"/> is a whole parameter the equation being solved now
+        /// minted, so that its root may be cut to some of its members without another root of a
+        /// system, which shares the parameters before it, losing the rows they were in.
+        /// </summary>
+        internal bool IsOwnWholeParameter(Variable parameter)
+            => minted is not null && minted.IndexOf(parameter) >= ownFrom && IsWhole(sets![parameter]);
 
         /// <summary>Whether <paramref name="set"/> is the whole numbers or a part of them this class writes.</summary>
         private static bool IsWhole(Set set)
@@ -247,14 +264,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// <paramref name="root"/> at one member of its family: each symbol in it a whole
         /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
-        /// <see langword="null"/> where a symbol is anything else.
+        /// <see langword="null"/> where a symbol is anything else. With
+        /// <paramref name="angle"/>, a real parameter, the angle a modulus is inverted with, is
+        /// put at <paramref name="angle"/>.
         /// </summary>
-        internal static Entity? AtAMember(Entity root)
+        internal static Entity? AtAMember(Entity root, Entity? angle = null)
         {
             if (current is not { } scope)
                 return null;
             foreach (var parameter in root.Vars.Distinct().ToList())
             {
+                if (angle is not null && scope.SetOf(parameter) is { } real && real == MathS.Sets.R)
+                {
+                    root = root.Substitute(parameter, angle);
+                    continue;
+                }
                 if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
                     return null;
                 Entity? value = null;
@@ -272,6 +296,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         [ConstantField] private static readonly Integer[] Nearest = { 0, 1, -1, 2, -2 };
+
+        /// <summary>Whether a parameter of <paramref name="root"/> is real, an angle a modulus is inverted with.</summary>
+        internal static bool HasAnAngle(Entity root) =>
+            current is { } scope && root.Vars.Any(parameter => scope.SetOf(parameter) is { } set && set == MathS.Sets.R);
 
         /// <summary>
         /// Each root in <paramref name="roots"/>, with an index of an indexed union in it minted as
