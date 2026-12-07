@@ -1170,8 +1170,10 @@ whole numbers jump together, so where they cancel in a sum the sum is constant: 
 is 1, and its derivative is 0 at every point, the integers included; so is that of `floor(x + 1) - floor(x)`,
 which was declined at the integers. A real argument prints as before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
 derivative carried no condition at all. Measured on master 850b76d86 (these derivatives are unchanged since 2.10.0)
-and on this branch; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
-difference quotients, had 659 wrong answers and has none
+and on 63d9d2c41; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
+difference quotients, had 2029 right, 659 wrong and 192 declined, and has 2021 right, none wrong and 859 declined:
+the 659 are declined at jumps, where no derivative exists, 2 declined are answered, and 10 right answers at `x = 0`
+are declined, as the last paragraph says
 ([#2785](https://github.com/asc-community/AngouriMath/issues/2785)).
 
 | `derivative(…, x)` | Was | Now |
