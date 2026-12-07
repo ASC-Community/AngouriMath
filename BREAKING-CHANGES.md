@@ -882,6 +882,29 @@ the incomplete gamma function's at a lower limit of 0, and `0^x` simplifies to `
 | `domain(gamma(x, 0))` | `x > 0` | `Re(x) > 0` |
 | `(0^x).Simplify()` | `0 provided x * (1 + 1 / sgn(x) ^ 2) > 0` | `0 provided Re(x) > 0` |
 
+### Over the reals, a polynomial equation is answered with its real roots alone
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, `Solve` and `SolveEquation`
+answered a polynomial equation with every complex root, though the codomain says real, and other routes already
+leave non-real roots out there (`e^x = -1` is `{ }`). A root is now dropped where an interval enclosing its
+imaginary part leaves out zero. A real root written through non-real intermediates is kept: the casus
+irreducibilis `x^3 - 3x + 1` still has its three roots, each written through `sqrt(-2187)`. Where the polynomial has
+rational coefficients, Sturm's count of its distinct real roots checks the answer. Where it cannot be made to
+agree, the equation is left unsolved rather than answered with too many roots or too few. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (b7c00f47a) and on this branch
+([#2789](https://github.com/asc-community/AngouriMath/issues/2789)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + 1 = 0` | `{ i, -i }` | `{ }` |
+| `x^3 - 2 = 0` | `{ 2 ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) }` | `{ 2 ^ (1/3) }` |
+| `"x^3 - 2".SolveEquation("x")` | the same three | `{ 2 ^ (1/3) }` |
+| `x^4 - 2 = 0` | `{ 2 ^ (1/4), i * 2 ^ (1/4), -2 ^ (1/4), (-i) * 2 ^ (1/4) }` | `{ 2 ^ (1/4), -2 ^ (1/4) }` |
+| `(x^2 + 1)(x - 3) = 0` | `{ i, -i, 3 }` | `{ 3 }` |
+| `x^2 - 2x + 1 + 10^(-20) = 0` | `{ (2 - sqrt(-1/25000000000000000000)) / 2, (2 + sqrt(-1/25000000000000000000)) / 2 }` | `{ }` |
+| `x^4 + x^2 + x + 1 = 0` | four non-real roots, written with radicals | `{ }` |
+| `x^3 - 2 = 0 or x^2 = -1` | `{ 2 ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3), i, -i }` | `{ 2 ^ (1/3) }` |
+
 ### A non-strict inequality keeps its irrational ends, and leaves out the equation's complex roots
 
 **Silent: lost endpoints come back and complex "solutions" go.** `f <= c` is solved as `f < c` together with the

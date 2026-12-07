@@ -213,7 +213,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (expected == 0)
                 return true;
 
-            if (factor.ToEntity(x).SolveEquation(x) is not FiniteSet solved || solved.Count != degree)
+            if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(factor.ToEntity(x), x) is not FiniteSet solved || solved.Count != degree)
                 return false;
 
             var candidates = new List<(Entity Value, double Real, double Imaginary)>(degree);
