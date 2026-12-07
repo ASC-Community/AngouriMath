@@ -834,6 +834,33 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A formula root whose value a hundred digits lose to cancellation is written exactly by Vieta's product, the
+        // constant term over the leading one and the other roots, where that holds: the small root of
+        // x^2 + (P + Q sqrt(2)) x - 2, with (1 + sqrt(2))^n = P + Q sqrt(2), is -2 over the large one. Answered by
+        // Durand-Kerner, both roots came back in a hundred digits, which leave 1e-23 in the equation.
+        // https://github.com/asc-community/AngouriMath/issues/2627
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData(100, 2)]
+        [InlineData(120, 5)]
+        public void Issue2777_AFormulaRootLostToCancellationIsWrittenByTheProduct(int n, int c)
+        {
+            System.Numerics.BigInteger p = 1, q = 0;
+            for (var i = 0; i < n; i++)
+                (p, q) = (p + 2 * q, p + q);
+            var equation = $"x^2 + ({p} + {q} sqrt(2)) x - {c}".ToEntity();
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.SolveEquation("x"));
+            Assert.Equal(2, roots.Count);
+            foreach (var root in roots)
+            {
+                Assert.DoesNotContain(root.Nodes, node => node is Entity.Number.Real and not Entity.Number.Rational);
+                var enclosure = AngouriMath.Numerics.PreciseEvaluation.Of(equation.Substitute("x", root), 300);
+                Assert.True(enclosure is { } value
+                    && value.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) <= 0
+                    && value.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) <= 0, root.Stringize());
+            }
+        }
+
         // Newton's method is run from every sign change its scan of the real line brackets, at points 0.2 apart. A root
         // beside a pole, or beside a point the expression has no value at, has no sign change between it and the next
         // point of the scan: tan(x) = 2x is -0.34 at 4.6 and -21 at 4.8, with its root at 4.6042 and the pole at 3pi/2

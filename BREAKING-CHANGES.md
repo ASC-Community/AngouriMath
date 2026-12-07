@@ -1312,7 +1312,11 @@ near the large ones cancelling, and the formula for the degree writes it as such
 difference was 0, which failed the equation and was dropped, or near the edge of the rounding a number half
 the root's size, which was kept. Where the value of a formula root far below the largest misses the polynomial
 beside its own terms, the cubic or quartic is now answered by the Durand-Kerner iteration, all its roots in
-decimals, and left unsolved where that does not settle. A modulus whose piece is such a polynomial is then
+decimals, and left unsolved where that does not settle. Where one formula root alone misses and the constant term
+is not zero, that root is instead written exactly by Vieta's product, the constant term over the leading coefficient
+and the other roots, and the answer stays exact: the small root of `x^2 + (P + Q sqrt(2)) x - 2`, with
+`(1 + sqrt(2))^100 = P + Q sqrt(2)`, is `-2` over the large one, where in decimals it left `1e-23` in the system
+`y^2 - 2 = 0, x^2 + (P - Q y) x - 2 = 0` it was put in, or lost a row of it. A modulus whose piece is such a polynomial is then
 solved by cases rather than by Newton's method, which missed the roots near 0. And over the reals, where the cases
 decline an equation in `x` and moduli of polynomials, Newton's method is answered only where every number it finds is
 real and a root, a rational one exactly. Measured on master `8b4f507c1`
