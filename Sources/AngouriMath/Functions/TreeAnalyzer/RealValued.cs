@@ -34,12 +34,16 @@ namespace AngouriMath.Functions
         /// </remarks>
         internal static bool IsRealValued(Entity expr, Variable x)
         {
-            if (!expr.ContainsNode(x))
+            // A constant is real where it is a real number, or is built of names that what is
+            // known makes real: differentiation writes a step as a real constant `k`, so that
+            // |k x| differentiates where |floor(x) x| is constant on a piece.
+            // https://github.com/asc-community/AngouriMath/issues/2734
+            if (!expr.ContainsNode(x) && (assumed is null || IsARealNumber(expr.Evaled)))
                 return IsARealNumber(expr.Evaled);
             switch (expr)
             {
                 case Variable variable:
-                    return variable == x;
+                    return variable == x || IsKnownToBeReal(variable);
                 case Sumf(var augend, var addend):
                     return IsRealValued(augend, x) && IsRealValued(addend, x);
                 case Minusf(var minuend, var subtrahend):
