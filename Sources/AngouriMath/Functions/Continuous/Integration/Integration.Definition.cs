@@ -56,7 +56,10 @@ namespace AngouriMath
             // written. See BreakpointIntegration.
             Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
-            : (Transformation.Integration(x).Apply(this).Output is { } antiderivative
+            // An integrand holding sgn(u) or abs(u) with u not real on part of the range is not taken through an
+            // antiderivative either: the integrator reads them as steps of a real u, and sgn(ln(x))^2 as 1, where it
+            // is ln(x)^2/abs(ln(x))^2. https://github.com/asc-community/AngouriMath/issues/2791
+            : (!TurnsOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
                 ? AcrossTheRange(antiderivative, x, from, to)
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
@@ -134,6 +137,14 @@ namespace AngouriMath
             var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
                 (lower, upper) = (null, null);
+            // sgn(u) and abs(u) are steps the antiderivative holds constant between the zeros of u, which they are only
+            // where u is real: off the real line sgn(u) = u/abs(u) turns with u. The antiderivative of sgn(ln(x)),
+            // x sgn(ln(x)), was taken across [-2, -1], where ln(x) = ln(abs(x)) + i pi.
+            // https://github.com/asc-community/AngouriMath/issues/2791
+            if (TurnsOffTheRealLine(antiderivative, x,
+                    lower is null || upper is null ? null : lower < upper ? lower : upper,
+                    lower is null || upper is null ? null : lower < upper ? upper : lower))
+                return null;
             var asFound = antiderivative;
             if (lower is not null && upper is not null)
                 antiderivative = WithRealLogarithms(antiderivative, x, lower < upper ? lower : upper, lower < upper ? upper : lower);
@@ -329,6 +340,69 @@ namespace AngouriMath
             return !coefficient.ContainsNode(standIn)
                 && !coefficient.Replace(part => part switch { Providedf provided => provided.Expression, Signumf => Integer.One, _ => part })
                     .ContainsNode(x);
+        }
+
+        /// <summary><see cref="TurnsOffTheRealLine(Entity, Variable, Number.Real?, Number.Real?)"/> between the bounds as written.</summary>
+        private static bool TurnsOffTheRealLine(Entity expr, Variable x, Entity from, Entity to)
+        {
+            var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
+            return lower is null || upper is null || lower.IsNaN || upper.IsNaN
+                ? TurnsOffTheRealLine(expr, x, null, null)
+                : lower < upper ? TurnsOffTheRealLine(expr, x, lower, upper) : TurnsOffTheRealLine(expr, x, upper, lower);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/>, an integrand or an antiderivative, holds <c>sgn(u)</c> or <c>abs(u)</c> with <c>u</c> a function of
+        /// <paramref name="x"/> that is not real over the range, or may not be. A null bound is one that is not a number,
+        /// where any real <paramref name="x"/> may be in the range.
+        /// </summary>
+        /// <remarks>
+        /// The integrator takes <c>sgn(u)</c> for a constant between the zeros of <c>u</c>, <c>abs(u)</c> for
+        /// <c>sgn(u) u</c>, and <c>abs(u)/u'</c> for an antiderivative of <c>sgn(u)</c>, which are facts about a real
+        /// <c>u</c>. Off the real line <c>sgn(u) = u/abs(u)</c> turns with <c>u</c>, and even where its phase is constant,
+        /// <c>u = c r</c> with <c>r</c> real, <c>abs(u)/u'</c> is <c>sgn(r) r/sgn(c)</c>, which is not
+        /// <c>sgn(c) sgn(r)</c>'s antiderivative unless <c>c</c> is real. So <c>F(b) - F(a)</c> was not the integral:
+        /// <c>sgn(ln(x))</c> over <c>[-2, -1]</c> was <c>-i + 2 sgn(ln(-2))</c>, 0.4309 + 0.9530i, where it is
+        /// 0.1214 + 0.9907i, and <c>sgn(i x)</c> over <c>[0, 2]</c> was <c>-2i</c>, where it is <c>2i</c>. Between
+        /// numeric bounds <c>u</c> is read at points spread over the range, at its bounds, and between the zeros of
+        /// the bases of the roots and the logarithms in it, past which it can leave the real line. An argument with a
+        /// symbol other than <paramref name="x"/> in it is left as it was.
+        /// https://github.com/asc-community/AngouriMath/issues/2791
+        /// </remarks>
+        internal static bool TurnsOffTheRealLine(Entity expr, Variable x, Number.Real? lowest, Number.Real? highest)
+        {
+            foreach (var argument in expr.Nodes
+                         .Select(node => node switch { Signumf(var a) => a, Absf(var a) => a, _ => null })
+                         .OfType<Entity>().Where(a => a.ContainsNode(x)).Distinct())
+            {
+                if (argument.Vars.Any(variable => variable != x) || TreeAnalyzer.IsRealValued(argument, x))
+                    continue;
+                if (lowest is null || highest is null)
+                    return true;
+                var points = SamplePoints(lowest, highest);
+                if (lowest.IsFinite && highest.IsFinite)
+                    for (var k = 1; k < 32; k += 2)
+                        points.Add((lowest + (highest - lowest) * Number.Rational.Create(k, 32)).InnerSimplified);
+                if (TreeAnalyzer.WhereRealValued(argument, x) is { } whereReal)
+                    foreach (var @base in whereReal.Nodes.OfType<Greaterf>().Select(greater => greater.DirectChildren[0]))
+                    {
+                        var zeros = new List<(Entity At, Number.Real Value)>();
+                        if (!AntiderivativeBreaks.ZerosOf(@base, x, lowest, highest, zeros) || zeros.Count == 0)
+                            continue;
+                        var cuts = zeros.Select(zero => zero.Value).OrderBy(value => value.EDecimal).ToList();
+                        points.Add(lowest.IsFinite ? ((lowest + cuts[0]) / 2).InnerSimplified : (cuts[0] - 1).InnerSimplified);
+                        for (var i = 1; i < cuts.Count; i++)
+                            points.Add(((cuts[i - 1] + cuts[i]) / 2).InnerSimplified);
+                        points.Add(highest.IsFinite ? ((cuts[cuts.Count - 1] + highest) / 2).InnerSimplified
+                                                    : (cuts[cuts.Count - 1] + 1).InnerSimplified);
+                    }
+                foreach (var point in points)
+                    if (argument.Substitute(x, point).Evaled is Number.Complex { IsFinite: true } value
+                        && value.ImaginaryPart.EDecimal.Abs().CompareTo(
+                            value.RealPart.EDecimal.Abs().Multiply(EDecimal.Create(1, -30))) > 0)
+                        return true;
+            }
+            return false;
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>

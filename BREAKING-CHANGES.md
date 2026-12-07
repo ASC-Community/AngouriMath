@@ -131,6 +131,33 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A definite integral of sgn or abs of a non-real argument is no longer taken as a step
+
+**Silent: wrong answers become unevaluated.** The integrator takes `sgn(u)` for a constant between the zeros of `u`,
+`abs(u)` for `sgn(u) u` and `sgn(u)^2` for 1, which hold for a real `u`. Where `u` is not real on part of the range,
+`sgn(u) = u/abs(u)` turns with it, and the integral was answered from an antiderivative that is not one there. Such an
+integral, with the sign or the modulus in the integrand or in its antiderivative, and between bounds that are not
+numbers where `u` is not shown to be real for every real `x`, is now left unevaluated. So are a few that were right,
+such as `sgn(i x)` over `[-1, 1]`, which is 0. Measured on master `ec43ddca8` and on this branch, and checked against
+mpmath with `sgn(z) = z/abs(z)` ([#2791](https://github.com/asc-community/AngouriMath/issues/2791)).
+
+| simplified | Was | mpmath | Now |
+|---|---|---|---|
+| `integral(1/sqrt(x) * sgn(ln(x)), x, -pi, pi)` | `(-2) * sgn(ln(-pi)) * sqrt(-pi) - 4 + 2 * sqrt(pi)`, `2.8756 - 1.2136i` | `2.7386 + 0.5557i` | unevaluated |
+| `integral(sgn(ln(x)), x, -2, -1)` | `-i + 2 * sgn(ln(-2))`, `0.4309 + 0.9530i` | `0.1214 + 0.9907i` | unevaluated |
+| `integral(abs(ln(x)), x, -2, -1)` | `2.8618 - 0.9530i` | `3.1713` | unevaluated |
+| `integral(abs(ln(x))^2, x, -2, -1)` | `-9.6813 + 2.4272i` | `10.0579` | unevaluated |
+| `integral(sgn(ln(x))^2, x, -2, -1)` | `1` | `-0.9630 + 0.2396i` | unevaluated |
+| `integral(abs(x + i), x, 0, 1)` | `1/2 * i + i * sgn(1 + i)` | `1.1478` | unevaluated |
+| `integral(sgn(x + i), x, 0, 1)` | `abs(1 + i) - 1` | `0.4142 + 0.8814i` | unevaluated |
+| `integral(sgn(i * x), x, 0, 2)` | `-2i` | `2i` | unevaluated |
+| `integral(sgn(sqrt(x) - 1), x, -1, 1)` | `-2` | `-1.8284 + 0.5328i` | unevaluated |
+| `integral(e^x * sgn(sqrt(1 - x^2)), x, -2, -1)` | `(-i) / e ^ 2` | `0.2325i` | unevaluated |
+| `integral(abs(arcsin(x)), x, -2, 2)` | `2 * sqrt(-3) - 2 + (-2) * arcsin(-2) + 2 * arcsin(2)` | `4.8051` | unevaluated |
+| `integral(abs(i * x), x, 0, 2)` | `-2` | `2` | `2` |
+| `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))` | | unevaluated |
+| `integral(sgn(i * x), x, -1, 1)` | `0` | `0` | unevaluated |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
