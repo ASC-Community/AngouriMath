@@ -118,9 +118,11 @@ namespace AngouriMath
                 // and `\` share one precedence level and are folded by one loop in the grammar, so
                 // a *set difference* on the right must be bracketed or it is re-read as the outer
                 // operator: `{ 1, 2 } \/ ({ 3 } \ { 1, 2 })` is { 1, 2, 3 } and
-                // `({ 1, 2 } \/ { 3 }) \ { 1, 2 }` is { 3 }.
+                // `({ 1, 2 } \/ { 3 }) \ { 1, 2 }` is { 3 }. So must a union that *opens* with a set
+                // difference: `A \/ ((B \ C) \/ D)` flat is `((A \/ B) \ C) \/ D`, and
+                // `{ 1 } \/ (({ 2 } \ { 1 }) \/ { 3 })` would lose its 1. #2758
                 private protected override string StringizeNode()
-                    => $@"{Left.Stringize(Left.Priority < Priority)} \/ {Right.Stringize(Right.Priority < Priority || Right is SetMinusf)}";
+                    => $@"{Left.Stringize(Left.Priority < Priority)} \/ {Right.Stringize(Right.Priority < Priority || Right.Priority == Priority && Right.OpensWithANonAssociativeOperator())}";
                 /// <inheritdoc/>
                 public override string ToString() => Stringize();
             }

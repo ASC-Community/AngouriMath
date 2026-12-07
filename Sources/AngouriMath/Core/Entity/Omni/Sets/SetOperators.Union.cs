@@ -109,22 +109,37 @@ namespace AngouriMath.Core.Sets
             return At(a).CompareTo(At(b));
         }
 
+        /// <summary>
+        /// The union of listed members and a set: the members the set does not hold, listed
+        /// beside it, and a member at an open end of an interval closing that end.
+        /// </summary>
+        /// <remarks>
+        /// Closing an end adds the end only where the interval is not empty. <c>(2; 1)</c> is
+        /// empty, and so is <c>[2; 1)</c>, so <c>{ 2 } \/ (2; 1)</c> was <c>[2; 1)</c>, and the 2
+        /// was lost; it is <c>{ 2 }</c>. Where the ends do not say whether the interval is
+        /// empty, as in <c>{ a } \/ (a; b)</c>, the member stays beside it: that is <c>[a; b)</c>
+        /// for <c>a &lt; b</c> and <c>{ a }</c> otherwise. An end is matched by value, the
+        /// member keeping the interval's spelling of it.
+        /// https://github.com/asc-community/AngouriMath/issues/2756
+        /// </remarks>
         internal static Set UniteFiniteSetAndSet(FiniteSet finite, Set set)
         {
             if (set is FiniteSet another)
                 return FiniteSet.Unite(finite, another);
+            if (set is Interval empty && IsEmpty(empty))
+                return finite;
             var sb = new FiniteSetBuilder();
             if (set is Interval(var left, var leftClosed, var right, var rightClosed) inter)
             {
                 var newLeftClosed = leftClosed;
                 var newRightClosed = rightClosed;
+                var notEmpty = IsNotEmpty(inter);
                 foreach (var el in finite)
                     if (!set.TryContains(el, out var contains) || !contains)
                     {
-                        // An end written another way is that end: https://github.com/asc-community/AngouriMath/issues/2732
-                        if (Order(el, left) == 0)
+                        if (notEmpty && Order(el, left) == 0)
                             newLeftClosed = true;
-                        else if (Order(el, right) == 0)
+                        else if (notEmpty && Order(el, right) == 0)
                             newRightClosed = true;
                         else
                             sb.Add(el);
@@ -153,6 +168,10 @@ namespace AngouriMath.Core.Sets
         /// the ends are one expression closed at both or one end is infinite, as in
         /// <c>(-oo; x] \/ [x; +oo)</c>; otherwise the union is left as written.
         /// https://github.com/asc-community/AngouriMath/issues/1634
+        /// <para>
+        /// The ends are compared by value and kept as written, so an end like <c>sqrt(2)/2</c>
+        /// is read as a number. https://github.com/asc-community/AngouriMath/issues/2756
+        /// </para>
         /// </remarks>
         internal static Set UniteIntervalAndInterval(Interval A, Interval B)
         {
@@ -166,54 +185,58 @@ namespace AngouriMath.Core.Sets
                 return new Interval(B.Left, B.LeftClosed, A.Right, A.RightClosed);
             if (A.Right == B.Left && (A.RightClosed || B.LeftClosed))
                 return new Interval(A.Left, A.LeftClosed, B.Right, B.RightClosed);
-            if (A.Left is not Real aLeft ||
-                A.Right is not Real aRight ||
-                B.Left is not Real bLeft ||
-                B.Right is not Real bRight)
+            if (Order(A.Left, A.Right) is not { } aWidth ||
+                Order(B.Left, B.Right) is not { } bWidth ||
+                Order(A.Left, B.Left) is not { } lefts ||
+                Order(A.Right, B.Right) is not { } rights ||
+                Order(A.Left, B.Right) is not { } aAfterB ||
+                Order(B.Left, A.Right) is not { } bAfterA)
                 return A.Unite(B);
             // Neither is empty, so ends that are equal are a point closed at both.
-            if (aLeft == aRight)
-                return UniteFiniteSetAndSet(new FiniteSet(aLeft), B);
-            if (bLeft == bRight)
-                return UniteFiniteSetAndSet(new FiniteSet(bLeft), A);
-            if (aLeft == bRight && !A.LeftClosed && !B.RightClosed)
+            if (aWidth == 0)
+                return UniteFiniteSetAndSet(new FiniteSet(A.Left), B);
+            if (bWidth == 0)
+                return UniteFiniteSetAndSet(new FiniteSet(B.Left), A);
+            if (aAfterB == 0 && !A.LeftClosed && !B.RightClosed)
                 return A.Unite(B);
-            if (bLeft == aRight && !B.LeftClosed && !A.RightClosed)
+            if (bAfterA == 0 && !B.LeftClosed && !A.RightClosed)
                 return A.Unite(B);
-            if (aLeft > bRight)
+            if (aAfterB > 0)
                 return A.Unite(B);
-            if (bLeft > aRight)
+            if (bAfterA > 0)
                 return A.Unite(B);
-            if (aLeft < bLeft && bRight < aRight)
+            if (lefts < 0 && rights > 0)
                 return A;
-            if (bLeft < aLeft && aRight < bRight)
+            if (lefts > 0 && rights < 0)
                 return B;
-            var (left, leftClosed) = 
-                aLeft == bLeft ? 
-                (aLeft, A.LeftClosed || B.LeftClosed) : 
-                (bLeft < aLeft ? (bLeft, B.LeftClosed) : (aLeft, A.LeftClosed));
+            var (left, leftClosed) =
+                lefts == 0 ?
+                (A.Left, A.LeftClosed || B.LeftClosed) :
+                (lefts > 0 ? (B.Left, B.LeftClosed) : (A.Left, A.LeftClosed));
             var (right, rightClosed) =
-                aRight == bRight ?
-                (aRight, A.RightClosed || B.RightClosed) :
-                (bRight > aRight ? (bRight, B.RightClosed) : (aRight, A.RightClosed));
+                rights == 0 ?
+                (A.Right, A.RightClosed || B.RightClosed) :
+                (rights < 0 ? (B.Right, B.RightClosed) : (A.Right, A.RightClosed));
             return new Interval(left, leftClosed, right, rightClosed);
         }
 
-        /// <summary>Known to be empty: numeric ends out of order, or at one point with an end open.</summary>
-        private static bool IsEmpty(Interval interval)
-            => interval.Left is Real left && interval.Right is Real right
-               && (left > right || left == right && !(interval.LeftClosed && interval.RightClosed));
+        /// <summary>
+        /// Known to be empty: the left end above the right by value, or at it with an end open.
+        /// </summary>
+        internal static bool IsEmpty(Interval interval)
+            => interval.Left == interval.Right
+                ? !(interval.LeftClosed && interval.RightClosed)
+                : Order(interval.Left, interval.Right) is { } order
+                    && (order > 0 || order == 0 && !(interval.LeftClosed && interval.RightClosed));
 
         /// <summary>
-        /// Known not to be empty: numeric ends in order, the same end at both sides and closed, or
-        /// an end at an infinity, beyond any end the other side can have.
+        /// Known not to be empty: the ends in order by value, the same end at both sides and
+        /// closed, or an end at an infinity, beyond any end the other side can have.
         /// </summary>
-        private static bool IsNotEmpty(Interval interval)
-            => interval.Left is Real left && interval.Right is Real right
-                ? left < right || left == right && interval.LeftClosed && interval.RightClosed
-                : interval.Left == interval.Right
-                    ? interval.LeftClosed && interval.RightClosed
-                    : interval.Left == Real.NegativeInfinity || interval.Right == Real.PositiveInfinity;
+        internal static bool IsNotEmpty(Interval interval)
+            => Order(interval.Left, interval.Right) is { } order
+                ? order < 0 || order == 0 && interval.LeftClosed && interval.RightClosed
+                : interval.Left == Real.NegativeInfinity || interval.Right == Real.PositiveInfinity;
 
         internal static Set UniteCSetAndCSet(ConditionalSet intLeft, ConditionalSet intRight)
         {

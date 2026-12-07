@@ -2500,7 +2500,13 @@ namespace AngouriMath.Functions.Algebra
                     substitutingFactorial = true;
                     try
                     {
-                        if (Settled(ComputeLimit(logarithm, x, toInfinity)) is { } exponent)
+                        // e to an infinite limit of the logarithm is a direction only where the logarithm's
+                        // imaginary part, the argument, settles, which it does where it is real: ln((x + i - 1)!) is
+                        // +oo, and gamma(x + i) was +oo where its argument keeps turning as ln(x).
+                        // https://github.com/asc-community/AngouriMath/issues/2708
+                        if (Settled(ComputeLimit(logarithm, x, toInfinity)) is { } exponent
+                            && (exponent.Evaled is not Complex { IsFinite: false }
+                                || Entity.IsRealNear(logarithm, x, toInfinity, ApproachFrom.Left)))
                             return MathS.e.Pow(exponent).InnerSimplified;
                     }
                     finally { substitutingFactorial = false; }
