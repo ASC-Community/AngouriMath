@@ -120,6 +120,303 @@ namespace AngouriMath.Functions
             return condition;
         }
 
+        /// <summary>
+        /// The real and the imaginary part of <paramref name="expr"/> along the real line of
+        /// <paramref name="x"/>, each real-valued there, or <see langword="false"/> where the
+        /// expression is not a sum, difference, product or quotient of what
+        /// <see cref="IsRealValued"/> reads as real and of constants. <c>x + i</c> is
+        /// <c>(x, 1)</c>, <c>i x</c> is <c>(0, x)</c> and <c>(2 + i) x^2</c> is
+        /// <c>(2 x^2, x^2)</c>. A constant that is not a number is split by <c>re</c> and
+        /// <c>im</c> nodes, which are constant in <paramref name="x"/> as it is.
+        /// </summary>
+        /// <remarks>
+        /// Asked by differentiation where floor, ceil and round are differentiated: this library
+        /// takes each of them on each part, so they jump where either part crosses a jump, and
+        /// <c>floor(x + i)</c> is <c>floor(x) + i</c>, which jumps at every integer <c>x</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </remarks>
+        internal static bool TrySplitIntoParts(Entity expr, Variable x, out Entity real, out Entity imaginary)
+        {
+            real = imaginary = Integer.Zero;
+            if (!TrySplit(expr, x, out var re, out var im))
+                return false;
+            real = re.InnerSimplified;
+            imaginary = im.InnerSimplified;
+            return true;
+
+            static bool IsZero(Entity e) => e is Integer { IsZero: true };
+            static Entity Times(Entity a, Entity b) => IsZero(a) || IsZero(b) ? Integer.Zero : a * b;
+            static Entity Plus(Entity a, Entity b) => IsZero(a) ? b : IsZero(b) ? a : a + b;
+            static Entity Less(Entity a, Entity b) => IsZero(b) ? a : IsZero(a) ? -b : a - b;
+
+            static bool TrySplit(Entity expr, Variable x, out Entity re, out Entity im)
+            {
+                re = im = Integer.Zero;
+                if (!expr.ContainsNode(x))
+                {
+                    if (expr.Evaled is Complex { IsNaN: false } number)
+                        (re, im) = (number.RealPart, number.ImaginaryPart);
+                    else
+                        (re, im) = (new Ref(expr), new Imf(expr));
+                    return true;
+                }
+                if (IsRealValued(expr, x))
+                {
+                    re = expr;
+                    return true;
+                }
+                switch (expr)
+                {
+                    case Sumf(var augend, var addend)
+                        when TrySplit(augend, x, out var ar, out var ai) && TrySplit(addend, x, out var br, out var bi):
+                        (re, im) = (Plus(ar, br), Plus(ai, bi));
+                        return true;
+                    case Minusf(var minuend, var subtrahend)
+                        when TrySplit(minuend, x, out var ar, out var ai) && TrySplit(subtrahend, x, out var br, out var bi):
+                        (re, im) = (Less(ar, br), Less(ai, bi));
+                        return true;
+                    case Mulf(var multiplier, var multiplicand)
+                        when TrySplit(multiplier, x, out var ar, out var ai) && TrySplit(multiplicand, x, out var br, out var bi):
+                        (re, im) = (Less(Times(ar, br), Times(ai, bi)), Plus(Times(ar, bi), Times(ai, br)));
+                        return true;
+                    // Divided by what is real, part by part; by a nonzero number off the real line,
+                    // as a product with its reciprocal.
+                    case Divf(var dividend, var divisor) when IsRealValued(divisor, x)
+                        && TrySplit(dividend, x, out var ar, out var ai):
+                        (re, im) = (IsZero(ar) ? ar : ar / divisor, IsZero(ai) ? ai : ai / divisor);
+                        return true;
+                    case Divf(var dividend, var divisor) when !divisor.ContainsNode(x)
+                        && divisor.Evaled is Complex { IsNaN: false, IsZero: false } number
+                        && TrySplit(dividend, x, out var ar, out var ai):
+                        var reciprocal = (Complex)(Integer.One / number).Evaled;
+                        var (cr, ci) = ((Entity)reciprocal.RealPart, (Entity)reciprocal.ImaginaryPart);
+                        (re, im) = (Less(Times(ar, cr), Times(ai, ci)), Plus(Times(ar, ci), Times(ai, cr)));
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Where, along the real line of <paramref name="x"/>, the real and the imaginary part of
+        /// <paramref name="expr"/> are each constant on an open set around the point: a condition
+        /// on <paramref name="x"/> for each, <see cref="Entity.Boolean.True"/> where it is constant
+        /// everywhere and <see cref="Entity.Boolean.False"/> where nothing is known. <c>arccos(x)</c> is
+        /// real where <c>x^2 &lt; 1</c>, so its imaginary part is 0 there; <c>sqrt(x) + 1</c> is
+        /// <c>1</c> plus an imaginary number where <c>x &lt; 0</c>, so its real part is 1 there.
+        /// </summary>
+        /// <remarks>
+        /// Asked by differentiation where floor, ceil and round are differentiated: they are taken
+        /// on each part, so they jump where a part crosses a jump, and a part that is constant on
+        /// an interval crosses none there, even where it sits on one. A sufficient condition only:
+        /// a part said constant is, and one not said constant may be.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </remarks>
+        internal static (Entity Real, Entity Imaginary) WherePartsAreConstant(Entity expr, Variable x)
+        {
+            if (!expr.ContainsNode(x))
+                return (Entity.Boolean.True, Entity.Boolean.True);
+            switch (expr)
+            {
+                case Sumf(var augend, var addend):
+                    {
+                        var (ar, ai) = WherePartsAreConstant(augend, x);
+                        var (br, bi) = WherePartsAreConstant(addend, x);
+                        return (Both(ar, br), Both(ai, bi));
+                    }
+                case Minusf(var minuend, var subtrahend):
+                    {
+                        var (ar, ai) = WherePartsAreConstant(minuend, x);
+                        var (br, bi) = WherePartsAreConstant(subtrahend, x);
+                        return (Both(ar, br), Both(ai, bi));
+                    }
+                // c w, with c = p + q i, is p Re(w) - q Im(w) + (p Im(w) + q Re(w)) i.
+                case Mulf(var c, var w) when !c.ContainsNode(x) && c.Evaled is Complex { IsNaN: false } number:
+                    return TimesANumber(number, w, x);
+                case Mulf(var w, var c) when !c.ContainsNode(x) && c.Evaled is Complex { IsNaN: false } number:
+                    return TimesANumber(number, w, x);
+                case Divf(var w, var c) when !c.ContainsNode(x) && c.Evaled is Complex { IsNaN: false, IsZero: false } number:
+                    return TimesANumber((Complex)(Integer.One / number).Evaled, w, x);
+                default:
+                    return (WhereImaginary(expr, x), WhereReal(expr, x));
+            }
+
+            static (Entity, Entity) TimesANumber(Complex number, Entity w, Variable x)
+            {
+                var (wr, wi) = WherePartsAreConstant(w, x);
+                var (p, q) = (number.RealPart.IsZero, number.ImaginaryPart.IsZero);
+                return (Both(p ? Entity.Boolean.True : wr, q ? Entity.Boolean.True : wi), Both(p ? Entity.Boolean.True : wi, q ? Entity.Boolean.True : wr));
+            }
+        }
+
+        /// <summary>
+        /// Where <paramref name="expr"/> is real on an open set around a real point of
+        /// <paramref name="x"/>: <see cref="Entity.Boolean.True"/> where <see cref="IsRealValued"/> says
+        /// so, a condition on <paramref name="x"/> where the shapes below are real on part of the
+        /// line, <see cref="Entity.Boolean.False"/> where nothing is known. A bound is only written on
+        /// what is continuous where it is real, so the set it holds on is open.
+        /// </summary>
+        private static Entity WhereReal(Entity expr, Variable x)
+        {
+            if (IsRealValued(expr, x))
+                return Entity.Boolean.True;
+            if (!expr.ContainsNode(x))
+                return Entity.Boolean.False;
+            switch (expr)
+            {
+                case Sumf(var a, var b):
+                    return Both(WhereReal(a, x), WhereReal(b, x));
+                case Minusf(var a, var b):
+                    return Both(WhereReal(a, x), WhereReal(b, x));
+                case Mulf(var a, var b):
+                    return Either(Both(WhereReal(a, x), WhereReal(b, x)), Both(WhereImaginary(a, x), WhereImaginary(b, x)));
+                case Divf(var a, var b):
+                    return Either(Both(WhereReal(a, x), WhereReal(b, x)), Both(WhereImaginary(a, x), WhereImaginary(b, x)));
+                // An even power of an imaginary number is real.
+                case Powf(var @base, Integer { EInteger.IsEven: true }):
+                    return Either(WhereReal(@base, x), WhereImaginary(@base, x));
+                case Powf(var @base, Integer):
+                    return WhereReal(@base, x);
+                case Powf(var constantBase, var exponent) when !constantBase.ContainsNode(x)
+                        && IsARealNumber(constantBase.Evaled) && ((Complex)constantBase.Evaled).RealPart.IsPositive:
+                    return WhereReal(exponent, x);
+                // A positive base to a real power is real.
+                case Powf(var @base, var exponent):
+                    return Both(Both(WhereReal(@base, x), Bound(@base, new Greaterf(@base, Integer.Zero), x)), WhereReal(exponent, x));
+                case Logf(var logBase, var antilogarithm) when !logBase.ContainsNode(x)
+                        && IsARealNumber(logBase.Evaled) && ((Complex)logBase.Evaled).RealPart.IsPositive:
+                    return Both(WhereReal(antilogarithm, x), Bound(antilogarithm, new Greaterf(antilogarithm, Integer.Zero), x));
+                // cos(i y) is cosh(y).
+                case Cosf or Secantf:
+                    return Either(WhereReal(expr.DirectChildren[0], x), WhereImaginary(expr.DirectChildren[0], x));
+                case Sinf or Tanf or Cotanf or Cosecantf or Arctanf or Arccotanf:
+                    return WhereReal(expr.DirectChildren[0], x);
+                case Arcsinf(var argument):
+                    return Both(WhereReal(argument, x), Bound(argument, new Lessf(argument.Pow(2), Integer.One), x));
+                case Arccosf(var argument):
+                    return Both(WhereReal(argument, x), Bound(argument, new Lessf(argument.Pow(2), Integer.One), x));
+                default:
+                    return Entity.Boolean.False;
+            }
+        }
+
+        /// <summary>
+        /// Where <paramref name="expr"/> is imaginary, its real part 0, on an open set around a
+        /// real point of <paramref name="x"/>, as <see cref="WhereReal"/> says where it is real.
+        /// </summary>
+        private static Entity WhereImaginary(Entity expr, Variable x)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Complex { IsNaN: false } number && number.RealPart.IsZero ? Entity.Boolean.True : Entity.Boolean.False;
+            if (IsRealValued(expr, x))
+                return Entity.Boolean.False;
+            switch (expr)
+            {
+                case Sumf(var a, var b):
+                    return Both(WhereImaginary(a, x), WhereImaginary(b, x));
+                case Minusf(var a, var b):
+                    return Both(WhereImaginary(a, x), WhereImaginary(b, x));
+                case Mulf(var a, var b):
+                    return Either(Both(WhereReal(a, x), WhereImaginary(b, x)), Both(WhereImaginary(a, x), WhereReal(b, x)));
+                case Divf(var a, var b):
+                    return Either(Both(WhereReal(a, x), WhereImaginary(b, x)), Both(WhereImaginary(a, x), WhereReal(b, x)));
+                case Powf(var @base, Integer { EInteger.IsEven: false }):
+                    return WhereImaginary(@base, x);
+                // A negative base to a power half an odd integer: sqrt(-4) is 2 i.
+                case Powf(var @base, var exponent) when !exponent.ContainsNode(x)
+                        && (exponent * 2).Evaled is Integer { EInteger.IsEven: false }:
+                    return Both(WhereReal(@base, x), Bound(@base, new Lessf(@base, Integer.Zero), x));
+                // sin(i y) is i sinh(y), and tan(i y) is i tanh(y).
+                case Sinf or Tanf or Cotanf or Cosecantf:
+                    return WhereImaginary(expr.DirectChildren[0], x);
+                // arccos(2) is 1.3170 i.
+                case Arccosf(var argument):
+                    return Both(WhereReal(argument, x), Bound(argument, new Greaterf(argument, Integer.One), x));
+                default:
+                    return Entity.Boolean.False;
+            }
+        }
+
+        /// <summary>
+        /// Where, along the real line of <paramref name="x"/>, the imaginary part of
+        /// <paramref name="expr"/> keeps the sign <paramref name="sign"/>, +1 or -1, or is 0, on an
+        /// open set around the point: <see cref="Entity.Boolean.True"/> where it does everywhere,
+        /// a condition on <paramref name="x"/>, or <see cref="Entity.Boolean.False"/> where nothing
+        /// is known. <c>arccos(x)</c> is <c>1.3170 i</c> at 2, <c>pi - 1.3170 i</c> at -2 and
+        /// real between, so its imaginary part is not negative where <c>x &gt; -1</c>;
+        /// <c>sqrt(x)</c>'s is never negative.
+        /// </summary>
+        /// <remarks>
+        /// Asked by differentiation where floor and ceil are differentiated: floor of a part that
+        /// is 0 at the point and not negative beside it is 0 on both sides, so it does not jump
+        /// there. <c>x arccos(x)</c> tends to <c>-pi</c> from both sides of -1, with an imaginary
+        /// part 0 on the right and positive on the left, and floor of it is <c>-4</c> on both.
+        /// A sufficient condition only.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </remarks>
+        internal static Entity WhereImaginaryPartKeepsSign(Entity expr, Variable x, int sign)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Complex { IsNaN: false } number
+                    && (number.ImaginaryPart.IsZero || number.ImaginaryPart.IsPositive == sign > 0)
+                    ? Entity.Boolean.True : Entity.Boolean.False;
+            if (IsRealValued(expr, x))
+                return Entity.Boolean.True;
+            switch (expr)
+            {
+                case Sumf(var a, var b):
+                    return Both(WhereImaginaryPartKeepsSign(a, x, sign), WhereImaginaryPartKeepsSign(b, x, sign));
+                case Minusf(var a, var b):
+                    return Both(WhereImaginaryPartKeepsSign(a, x, sign), WhereImaginaryPartKeepsSign(b, x, -sign));
+                // The imaginary part of a w, a real, is a Im(w).
+                case Mulf(var a, var w) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                case Mulf(var w, var a) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                case Divf(var w, var a) when IsRealValued(a, x):
+                    return TimesAReal(a, w, x, sign);
+                // arccos(t) is pi - 1.3170 i at t = -2 and 1.3170 i at t = 2, and arcsin(t) is
+                // -pi/2 + 1.3170 i and pi/2 - 1.3170 i: real between -1 and 1.
+                case Arccosf(var t) when IsRealValued(t, x):
+                    return sign > 0 ? Bound(t, new Greaterf(t, Integer.MinusOne), x) : Bound(t, new Lessf(t, Integer.One), x);
+                case Arcsinf(var t) when IsRealValued(t, x):
+                    return sign > 0 ? Bound(t, new Lessf(t, Integer.One), x) : Bound(t, new Greaterf(t, Integer.MinusOne), x);
+                // sqrt(-4) is 2 i.
+                case Powf(var @base, var exponent) when IsRealValued(@base, x)
+                        && exponent.Evaled == Rational.Create(1, 2):
+                    return sign > 0 ? Entity.Boolean.True : Bound(@base, new Greaterf(@base, Integer.Zero), x);
+                default:
+                    return WhereReal(expr, x);
+            }
+
+            static Entity TimesAReal(Entity a, Entity w, Variable x, int sign)
+            {
+                if (!a.ContainsNode(x))
+                    return a.Evaled is Complex { RealPart: var value } && !value.IsZero
+                        ? WhereImaginaryPartKeepsSign(w, x, value.IsPositive ? sign : -sign) : Entity.Boolean.True;
+                return Either(WhereReal(w, x), Either(
+                    Both(Bound(a, new Greaterf(a, Integer.Zero), x), WhereImaginaryPartKeepsSign(w, x, sign)),
+                    Both(Bound(a, new Lessf(a, Integer.Zero), x), WhereImaginaryPartKeepsSign(w, x, -sign))));
+            }
+        }
+
+        // A bound on what is continuous wherever it is real: one through a part, a sign or a step
+        // can hold at a point and fail beside it, and then the set it holds on is not open.
+        private static Entity Bound(Entity on, Entity bound, Variable x)
+            => on.Nodes.All(node => !node.ContainsNode(x) || node is Variable or Sumf or Minusf or Mulf or Divf or Powf
+                or Logf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf or Arcsinf or Arccosf)
+                ? bound : Entity.Boolean.False;
+
+        // Conjunction and disjunction that fold the constant truth values, the left one asked first.
+        private static Entity Both(Entity a, Entity b)
+            => a == Entity.Boolean.False || b == Entity.Boolean.False ? Entity.Boolean.False
+            : a == Entity.Boolean.True ? b : b == Entity.Boolean.True || a == b ? a : a & b;
+
+        private static Entity Either(Entity a, Entity b)
+            => a == Entity.Boolean.True || b == Entity.Boolean.True ? Entity.Boolean.True
+            : a == Entity.Boolean.False ? b : b == Entity.Boolean.False || a == b ? a : a | b;
+
         // The shapes IsRealValued lists, with a power to a real exponent that is not whole read
         // as real where its base is positive. An inner base is gathered before the one it is in,
         // so `x > 0` is decided before `sqrt(x) - 1 > 0` is asked of a complex number.

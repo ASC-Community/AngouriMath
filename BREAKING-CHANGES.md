@@ -1154,6 +1154,48 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### floor, ceil and round of a complex argument have no derivative where either part jumps, nor x mod c at its jumps
+
+**Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes
+`floor`, `ceil` and `round` of a complex number on each part, so `floor(x + i)` is `floor(x) + i` and jumps at every
+integer `x`. The derivative's condition asked whether the whole argument is an integer, which for a real `x` never
+holds off the real line, so the derivative was claimed as 0 at the jumps. It now excludes where a part of the
+argument is on a jump, except where that part is constant near the point: a part that does not move with the
+variable is not asked, nor is the imaginary part where the argument is real (`arccos(x)` where `x^2 < 1`, `x^x`
+where `x > 0`), nor the real part where it is imaginary (`sqrt(x)` where `x < 0`). Which parts are constant is read
+off the argument and off its simplified form, which reads `sqrt(x + i)^2` as `x + i`. Nor is an imaginary part
+at 0 asked where it keeps to the side the step is flat on: floor of `x arccos(x)` is `-4` on both sides of `-1`,
+where the imaginary part is 0 on the right and positive on the left. Floors, or ceils, of one argument shifted by
+whole numbers jump together, so where they cancel in a sum the sum is constant: `floor(x + i + 1) - floor(x + i)`
+is 1, and its derivative is 0 at every point, the integers included; so is that of `floor(x + 1) - floor(x)`,
+which was declined at the integers. A real argument prints as before. `x mod c` with a constant `c` falls at each multiple of `c`, and its
+derivative carried no condition at all. Measured on master 850b76d86 (these derivatives are unchanged since 2.10.0)
+and on 63d9d2c41; a sweep of 2880 derivatives at points on and between the jumps, judged by mpmath's one-sided
+difference quotients, had 2029 right, 659 wrong and 192 declined, and has 2021 right, none wrong and 859 declined:
+the 659 are declined at jumps, where no derivative exists, 2 declined are answered, and 10 right answers at `x = 0`
+are declined, as the last paragraph says
+([#2785](https://github.com/asc-community/AngouriMath/issues/2785)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `floor(x + i)` | `0 provided not i + x in ZZ` | `0 provided not x in ZZ` |
+| `ceil(i * x)` | `0 provided not i * x in ZZ` | `0 provided not x in ZZ` |
+| `round(x + i)` | `0 provided not -1/2 + i + x in ZZ` | `0 provided not -1/2 + x in ZZ` |
+| `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
+| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
+| `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
+| `floor(arccos(x))` | `0 provided not arccos(x) in ZZ` | `0 provided ((Im(arccos(x)) in ZZ implies Im(arccos(x)) = 0 and x > -1) or x ^ 2 < 1) and (Re(arccos(x)) in ZZ implies x > 1)` |
+| `floor(sqrt(x) + 1)` | `0 provided not 1 + sqrt(x) in ZZ` | `0 provided (Im(sqrt(x)) = 0 or not Im(sqrt(x)) in ZZ or x > 0) and (1 + Re(sqrt(x)) in ZZ implies x < 0)` |
+| `floor(x + i + 1) - floor(x + i)` | `0 provided not (1 + i + x in ZZ or i + x in ZZ)` | `0` |
+| `floor(x + 1) - floor(x)` | `0 provided not (1 + x in ZZ or x in ZZ)` | `0` |
+| `floor(sqrt(x + i)^2)` | `0 provided not i + x in ZZ` | `0 provided not Re(x) in ZZ` |
+| `x mod 1` | `1` | `1 provided not x in ZZ` |
+| `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
+
+One kind of point is declined that was answered, isolated points, as the real argument's derivative already
+declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
+derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as that of `floor(x^2)` already was.
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
