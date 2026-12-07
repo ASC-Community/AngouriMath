@@ -427,6 +427,7 @@ namespace AngouriMath.Functions.Algebra
             if (answer.IsNaN && upper is not null && Floor(upper).Subtract(firstWhole).CompareTo(EInteger.FromInt32(MostUnitIntervals)) <= 0)
             {
                 Entity byPieces = total;
+                var pieces = new List<Entity> { total };
                 for (var k = firstWhole; k.CompareTo(Floor(upper)) < 0; k = k.Add(EInteger.One))
                 {
                     // Simplified first, so that 0/x on [0, 1] is 0 before it is integrated.
@@ -438,8 +439,10 @@ namespace AngouriMath.Functions.Algebra
                     if (onePiece.Nodes.Any(node => node is Integralf))
                         return null;
                     byPieces += onePiece;
+                    pieces.Add(onePiece);
                 }
-                return byPieces.InnerSimplified;
+                // Each piece a limit of its own, so two infinities in different directions have no sum.
+                return Entity.InOneDirection(pieces.ToArray()) ?? byPieces.InnerSimplified;
             }
             return answer;
         }

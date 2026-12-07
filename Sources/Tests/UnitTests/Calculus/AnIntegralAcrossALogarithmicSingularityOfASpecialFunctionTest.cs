@@ -122,6 +122,36 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// An integral diverging off the real line is the infinity in the direction its value takes for every way the
+        /// bounds go, and has no value where that direction depends on how they go. The imaginary part of
+        /// <c>x^2 artanh(x + 1)</c> over <c>[-R1, R2]</c> grows like <c>pi (R1^3 + R2^3) / 6</c> and the real part like
+        /// <c>(R2^2 - R1^2) / 2</c>, of either sign, so the direction is <c>i</c>; it was <c>-oo + +ooi</c>, the parts of the
+        /// two ends added one by one. <c>sqrt(x)</c> over <c>[-R1, R2]</c> is <c>2/3 (R2^(3/2) + i R1^(3/2))</c>, whose
+        /// direction is any between 1 and <c>i</c>, and was <c>+oo + +ooi</c>. Checked against mpmath over <c>[-R, a R]</c>
+        /// for several <c>a</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 * artanh(x + 1)", "-oo", "+oo")]
+        [InlineData("x^2 * artanh(x + 1)", "-oo", "-2")]
+        [InlineData("x^2 * artanh(1 - x)", "3", "+oo")]
+        [InlineData("x + i * x^2", "-oo", "+oo")]
+        public void AnIntegralDivergingUpTheImaginaryAxisIsPlusInfinityTimesI(string integrand, string from, string to)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.True(integral.Evaled is Number.Complex { RealPart.IsFinite: true, ImaginaryPart: { IsFinite: false, IsPositive: true } },
+                $"{integrand} over [{from}, {to}] was {integral}");
+        }
+
+        [Theory]
+        [InlineData("sqrt(x)", "-oo", "+oo")]
+        [InlineData("x^2 * sqrt(x)", "-oo", "+oo")]
+        public void AnIntegralDivergingInADirectionTheBoundsDecideHasNoValue(string integrand, string from, string to)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.True(integral.Evaled.IsNaN, $"{integrand} over [{from}, {to}] was {integral}");
+        }
+
+        /// <summary>
         /// A step function's integral over a unit interval, found for every step at once, was 0 times an infinity at
         /// one step.
         /// </summary>

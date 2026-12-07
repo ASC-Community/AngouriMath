@@ -95,7 +95,7 @@ namespace AngouriMath
                 var right = expr.Integrate(x, Integer.Zero, to);
                 return left.Nodes.Any(node => node is Integralf) || right.Nodes.Any(node => node is Integralf)
                     ? null
-                    : left + right;
+                    : InOneDirection(left, right) ?? left + right;
             }
             var reflected = mirrored.Integrate(x, (-to).InnerSimplified, Number.Real.PositiveInfinity);
             return reflected.Nodes.Any(node => node is Integralf) ? null : reflected;
@@ -147,7 +147,7 @@ namespace AngouriMath
             if (lower is null || upper is null || lower == upper)
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
-                    ? atTheTop - atTheBottom
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? atTheTop - atTheBottom
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             var breaks = AntiderivativeBreaks.Inside(antiderivative, x, lowest, highest);
@@ -176,13 +176,13 @@ namespace AngouriMath
                 // A break could not be listed, and no point is known to have none between it and a bound.
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
-                    ? WithTheCuts(atTheTop - atTheBottom)
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
                     : null;
             if (breaks.Count == 0)
                 // A range the antiderivative was read to be continuous across.
                 return AtTheBound(FromInside(antiderivative, x, upper, lower), x, to, from, continuousInside: true) is { } atTheTop
                     && AtTheBound(FromInside(antiderivative, x, lower, upper), x, from, to, continuousInside: true) is { } atTheBottom
-                    ? WithTheCuts(atTheTop - atTheBottom)
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
                     : null;
             if (lower > upper)
                 breaks.Reverse();
@@ -191,6 +191,7 @@ namespace AngouriMath
                 || AtTheBound(FromInside(antiderivative, x, lower, breaks[0].Value), x, from, to, continuousInside: true) is not { } atTheStart)
                 return null;
             var total = WithTheCuts(-atTheStart);
+            var pieces = new List<Entity> { -atTheStart };
             foreach (var (at, _) in breaks)
             {
                 // Approached from the side the range comes from, then left on the other.
@@ -206,10 +207,45 @@ namespace AngouriMath
                 if (before.Nodes.Any(node => node is Limitf) || after.Nodes.Any(node => node is Limitf))
                     return null;
                 total += before - after;
+                pieces.Add(before);
+                pieces.Add(-after);
             }
-            return AtTheBound(FromInside(antiderivative, x, upper, breaks[breaks.Count - 1].Value), x, to, from, continuousInside: true) is { } atTheEnd
-                ? total + atTheEnd
-                : null;
+            if (AtTheBound(FromInside(antiderivative, x, upper, breaks[breaks.Count - 1].Value), x, to, from, continuousInside: true) is not { } atTheEnd)
+                return null;
+            pieces.Add(atTheEnd);
+            return InOneDirection(pieces.ToArray()) ?? total + atTheEnd;
+        }
+
+        /// <summary>
+        /// <c>NaN</c> where two of <paramref name="pieces"/>, each the limit of an improper integral's part taken on its own,
+        /// are infinities in different directions; <see langword="null"/>, to add them as they are, otherwise.
+        /// </summary>
+        /// <remarks>
+        /// The bounds of an improper integral, and the two sides of a break inside it, go to their limits independently,
+        /// so an infinity at one and an infinity in another direction at the other add to a value whose direction is
+        /// whichever grows faster, which depends on how the bounds go: the integral of <c>x^2 artanh(x + 1)</c> over the
+        /// line was <c>-oo + +ooi</c>, from <c>+ooi</c> at <c>+oo</c> and <c>-oo + +ooi</c> at <c>-oo</c>, where its real
+        /// part over <c>[-R, a R]</c> tends to <c>-oo</c> for <c>a &lt; 1</c> and to <c>+oo</c> for <c>a &gt; 1</c>. That is
+        /// <c>+oo - +oo</c>, which is <c>NaN</c> already, for two directions that are not opposite. A finite part beside
+        /// an infinity does not move its direction.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        internal static Entity? InOneDirection(params Entity[] pieces)
+        {
+            (int Real, int Imaginary)? direction = null;
+            foreach (var piece in pieces)
+            {
+                if (piece.Evaled is not Number.Complex { IsNaN: false } value)
+                    continue;
+                var (real, imaginary) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+                if (real.IsFinite && imaginary.IsFinite)
+                    continue;
+                var here = (real.IsInfinity() ? real.Sign : 0, imaginary.IsInfinity() ? imaginary.Sign : 0);
+                if (direction is { } earlier && earlier != here)
+                    return Real.NaN;
+                direction = here;
+            }
+            return null;
         }
 
         /// <summary>
@@ -470,7 +506,8 @@ namespace AngouriMath
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
             if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
-                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
+                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity
+                    : AnInfinityInTwoDirections(antiderivative, x, bound, value) ?? value;
             // The bounds' values, so that a bound written as pi or 2 pi is placed as well as 3.
             ApproachFrom? side = (bound.Evaled, otherBound.Evaled) switch
             {
@@ -645,6 +682,29 @@ namespace AngouriMath
             if (limit.IsNaN || limit.Nodes.Any(node => node is Limitf) || (limit is not Number && HoldsAnInfinity(limit)))
                 return null;
             return limit;
+        }
+
+        /// <summary>
+        /// The antiderivative's limit at an infinite bound where substituting the bound gave infinities in both parts, or
+        /// <see langword="null"/> to keep the substituted value.
+        /// </summary>
+        /// <remarks>
+        /// Substituted, each term is taken to its own infinity and the parts are added one by one, so a real term growing
+        /// like <c>x^2</c> beside an imaginary one growing like <c>x^3</c> is <c>-oo + +ooi</c>, an infinity in the direction
+        /// <c>3 pi / 4</c>, where the value's direction tends to <c>pi / 2</c> and the limit is <c>+ooi</c>: the
+        /// antiderivative of <c>x^2 artanh(1 - x)</c> at <c>+oo</c>, <c>x^3 ln(2/x - 1) / 6 - x^2 / 6 + ...</c>. A finite part
+        /// beside an infinity does not move its direction, so only a value infinite in both parts is asked again. Where
+        /// the limit is not decided, the value is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        private static Entity? AnInfinityInTwoDirections(Entity antiderivative, Variable x, Entity bound, Entity value)
+        {
+            if (bound.Evaled is not Number.Real { EDecimal: var at } || !at.IsInfinity()
+                || value.InnerSimplified is not Number.Complex { RealPart.EDecimal: var real, ImaginaryPart.EDecimal: var imaginary }
+                || !real.IsInfinity() || !imaginary.IsInfinity() || HoldsAnIncompleteGammaFunction(antiderivative))
+                return null;
+            var limit = LimitAtTheBound(antiderivative, x, bound, at.IsPositiveInfinity() ? ApproachFrom.Left : ApproachFrom.Right);
+            return limit.IsNaN || limit.Nodes.Any(node => node is Limitf) ? null : limit;
         }
 
         private static bool HoldsAnInfinity(Entity expr)
