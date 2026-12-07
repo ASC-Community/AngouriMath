@@ -603,17 +603,18 @@ namespace AngouriMath.Tests.Common
         // a real part of -2.2 that is 0, and Ci(10^50) was 0. And arcsin's real part was a difference of two moduli of
         // the argument's size, with no digits left past 10^110: arcsin(10^200) was 0. Each part is held to a relative
         // 1e-10 of mpmath's at 2000 digits, and a part that is 0 to 0; arcsin of a real past 1 is taken from below the
-        // axis, as the library takes it. https://github.com/asc-community/AngouriMath/issues/2675
+        // axis and of one below -1 from above, as mpmath takes them. https://github.com/asc-community/AngouriMath/issues/2675,
+        // https://github.com/asc-community/AngouriMath/issues/2781
         [Theory]
         [InlineData("arcsin(10^100)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
         [InlineData("arcsin(10^200)", "1.57079632679489661923132169164", "-461.210165779369082113015523058")]
         [InlineData("arcsin(10^500)", "1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
         [InlineData("arcsin(10^999)", "1.57079632679489661923132169164", "-2300.97565508161158364339069535")]
-        [InlineData("arcsin(-10^500)", "-1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
+        [InlineData("arcsin(-10^500)", "-1.57079632679489661923132169164", "1151.98569367758278731841295946")]
         [InlineData("arcsin(10^100 * i)", "0", "230.95165647996451371121637759")]
         [InlineData("arccos(10^500)", "0", "1151.98569367758278731841295946")]
         [InlineData("arccos(10^100 * i)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
-        [InlineData("arccos(-10^200)", "3.14159265358979323846264338328", "461.210165779369082113015523058")]
+        [InlineData("arccos(-10^200)", "3.14159265358979323846264338328", "-461.210165779369082113015523058")]
         [InlineData("arcsin(10^1500)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
         [InlineData("arccos(10^1500 * i)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
         [InlineData("tanh(10^60 * i)", "0", "-1.4903359261613561946874765172")]
@@ -641,12 +642,13 @@ namespace AngouriMath.Tests.Common
         }
 
         // An infinite part leaves arcsin's imaginary part infinite and its real part the limit along the direction the
-        // argument goes off in: arcsin(-oo) was pi/2 - oo i, where arcsin(-x) for a real x past 1 is -pi/2 - i arcosh x.
-        // https://github.com/asc-community/AngouriMath/issues/2675
+        // argument goes off in: arcsin(-oo) was pi/2 - oo i, where arcsin(-x) for a real x past 1 is -pi/2 + i arcosh x.
+        // https://github.com/asc-community/AngouriMath/issues/2675, and the side below -1 from
+        // https://github.com/asc-community/AngouriMath/issues/2781
         [Theory]
-        [InlineData("arcsin(-oo)", "-pi/2", "-oo")]
+        [InlineData("arcsin(-oo)", "-pi/2", "+oo")]
         [InlineData("arcsin(+oo)", "pi/2", "-oo")]
-        [InlineData("arccos(-oo)", "pi", "+oo")]
+        [InlineData("arccos(-oo)", "pi", "-oo")]
         [InlineData("arcsin(+oo * i)", "0", "+oo")]
         public void Issue2675_AnArcsineOfAnInfinityGoesOffAlongItsDirection(string expression, string real, string imaginary)
         {
