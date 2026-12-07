@@ -1292,6 +1292,12 @@ namespace AngouriMath.Functions.Algebra
                 case Divf(var dividend, var divisor)
                     when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai):
                     return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                // A square root of an argument real and negative near the destination is i times the root of its negation:
+                // sqrt(-x) at +oo.
+                case Powf(var radicand, Rational half)
+                    when half.ERational.Equals(PeterO.Numbers.ERational.Create(PeterO.Numbers.EInteger.One, PeterO.Numbers.EInteger.FromInt32(2)))
+                         && IsRealOnEachSide(radicand, x, dest, side) && SignOnEachSide(radicand, x, dest, side) is -1:
+                    return (Integer.Zero, MathS.Sqrt((-radicand).InnerSimplified));
                 // A logarithm of an argument real and negative near the destination is the logarithm of its modulus plus
                 // i pi, over the logarithm of the base: ln(1 + x) at -oo, ln(ln(x)) at 0 from the right.
                 case Logf(var @base, var antilogarithm)
@@ -1307,6 +1313,77 @@ namespace AngouriMath.Functions.Algebra
             // A part that is 0 stays 0, where 0 / x is not simplified to it, x possibly being 0.
             static Entity Times(Entity a, Entity b) => a is Integer { IsZero: true } || b is Integer { IsZero: true } ? Integer.Zero : a * b;
             static Entity Over(Entity a, Entity b) => a is Integer { IsZero: true } ? Integer.Zero : a / b;
+        }
+
+        /// <summary>
+        /// The limit of <paramref name="expr"/>, holding an arcsine or an arccosine on its cut, as the limits of its real
+        /// part and of its imaginary part, where <see cref="RealAndImaginaryParts"/> reads them and at most one of them is
+        /// infinite; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Each part is real on the approach, so its limit compares the rates of what it holds, which the two directed
+        /// infinities of the whole do not: sqrt(-x) + arccos(-x) at +oo is i sqrt(x) + pi - i arcosh(x), whose terms
+        /// tend to +ooi and pi - ooi, and whose imaginary part, sqrt(x) - arcosh(x), tends to +oo, so the limit is
+        /// pi + ooi. Where both parts are infinite the direction is a further comparison of rates, and nothing is
+        /// answered. https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static Entity? ByRealAndImaginaryParts(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!expr.Nodes.Any(static node => node is Arcsinf or Arccosf)
+                || RealAndImaginaryParts(expr, x, dest, side) is not var (realPart, imaginaryPart)
+                || !imaginaryPart.ContainsNode(x)
+                || ComputeLimit(realPart, x, dest, side) is not { } realLimit
+                || realLimit.Evaled is not Real { IsNaN: false } realValue
+                || ComputeLimit(imaginaryPart, x, dest, side) is not { } imaginaryLimit
+                || imaginaryLimit.Evaled is not Real { IsNaN: false } imaginaryValue
+                || !realValue.IsFinite && !imaginaryValue.IsFinite)
+                return null;
+            if (!imaginaryValue.IsFinite)
+                return realLimit + MathS.i * (imaginaryValue.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
+            return imaginaryValue.IsZero ? realLimit : realLimit + MathS.i * imaginaryLimit;
+        }
+
+        /// <summary>
+        /// An arcsine or arccosine of an argument real on the approach and below -1 near the destination, or an
+        /// arcsecant or arccosecant of one between -1 and 0, written through the function of the negated argument, which
+        /// lies on the positive half of the cut; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// Read counter-clockwise continuous on its cut (see <see cref="InverseTrigonometryOnTheCut"/>), the arcsine is
+        /// odd everywhere: arcsin(-t) = -arcsin(t), so arccos(-t) = pi - arccos(t), arcsec(-t) = pi - arcsec(t) and
+        /// arccsc(-t) = -arccsc(t). Written through the positive half, a term below -1 cancels against the same function
+        /// past 1 where both diverge: arccos(x) + arccos(-x) at +oo is i arcosh(x) + pi - i arcosh(x), which is pi, and
+        /// was left unevaluated, since each tends to an infinity of its own direction, +ooi and pi - ooi.
+        /// https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static Entity OnThePositiveHalfOfTheCut(Entity node, Variable x, Entity dest, ApproachFrom side)
+        {
+            var (argument, belowMinusOne) = node switch
+            {
+                Arcsinf(var a) => (a, true),
+                Arccosf(var a) => (a, true),
+                Arcsecantf(var a) => (a, false),
+                Arccosecantf(var a) => (a, false),
+                _ => (null, false)
+            };
+            if (argument is null || !argument.ContainsNode(x) || !IsRealOnTheApproach(argument, x, dest)
+                || EvalAssumingContinuous(ComputeLimit(argument, x, dest, side) ?? MathS.NaN) is not Real { IsNaN: false } limit)
+                return node;
+            var onTheNegativeHalf = belowMinusOne
+                ? limit < -1 || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is -1
+                : limit > -1 && limit < 0
+                  || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is 1
+                  || limit.IsZero && SignOnEachSide(argument, x, dest, side) is -1;
+            if (!onTheNegativeHalf)
+                return node;
+            var negated = (-argument).InnerSimplified;
+            return node switch
+            {
+                Arcsinf => -MathS.Arcsin(negated),
+                Arccosf => MathS.pi - MathS.Arccos(negated),
+                Arcsecantf => MathS.pi - MathS.Arcsec(negated),
+                _ => -MathS.Arccosec(negated)
+            };
         }
 
         /// <summary>
