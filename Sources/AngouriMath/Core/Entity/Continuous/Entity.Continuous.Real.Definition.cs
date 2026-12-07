@@ -210,6 +210,17 @@ namespace AngouriMath
                         // the tolerance derived from the precision does not take it for a residual of
                         // 0: 1.0E-51 was 0. A zero range set explicitly is honoured as it is set.
                         var value = EDecimal.FromString(s);
+                        // A whole number written out in digits is that integer, however many digits it has: they are
+                        // all exact, as a machine number's are. Asked whether the working digits reach the tolerance,
+                        // as a computed value is, 10^60 written out was a decimal, -1/10^60 was not the rational it is,
+                        // and over the reals x^3 + x^2 - x/10^60 - 1/10^60 = 0 was answered { -1 }. Only without an
+                        // exponent above the point, so the integer has no more digits than the literal.
+                        // https://github.com/asc-community/AngouriMath/issues/2793
+                        if (MathS.Settings.DowncastingEnabled && value.IsFinite && value.Exponent.Sign <= 0 && value.IsInteger())
+                        {
+                            dst = Integer.Create(value.ToEInteger());
+                            return true;
+                        }
                         dst = MathS.Settings.PrecisionErrorZeroRange.IsOverriden ? Create(value) : CreateAtScale(value, EDecimal.Zero);
                         return true;
                     }
