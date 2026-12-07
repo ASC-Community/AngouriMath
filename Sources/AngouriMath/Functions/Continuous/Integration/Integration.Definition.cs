@@ -56,12 +56,15 @@ namespace AngouriMath
             // written. See BreakpointIntegration.
             Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
-            : (Transformation.Integration(x).Apply(this).Output is { } antiderivative
+            : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
                 ? AcrossTheRange(antiderivative, x, from, to)
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
                 // changes sign. https://github.com/asc-community/AngouriMath/issues/2605
-                ?? Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to)
+                // That reads abs(u) as u or -u, which it is only for a real u: abs(arcsin(x)) over [0, 2] was
+                // 2.1416 - 0.9019i where it is 2.4025. https://github.com/asc-community/AngouriMath/issues/2715
+                ?? (HoldsAModulusOffTheRealLine(this, x, from, to) ? null
+                    : Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to))
                 // ln(x) R(x) over [0, +oo) with R(1/x)/x^2 = R(x) is its own negative under x -> 1/x, and so 0, where it
                 // converges. https://github.com/asc-community/AngouriMath/issues/2638
                 ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
@@ -337,27 +340,65 @@ namespace AngouriMath
         }
 
         /// <summary>
-        /// Whether <paramref name="antiderivative"/> holds the modulus or the sign of an argument in <paramref name="x"/>
-        /// seen to be off the real line in the range.
+        /// Whether <paramref name="integrand"/> holds the modulus of an argument off the real line between numeric bounds,
+        /// or the sign of one whose phase changes there.
+        /// </summary>
+        /// <remarks>
+        /// The rules integrate <c>abs(u)</c> as <c>sgn(u) u</c>, which it is only for a real <c>u</c>, so the antiderivative
+        /// can hold a sign of constant phase where the integrand held a modulus: <c>x abs(sqrt(x - 1))</c> over
+        /// <c>[-2, -1]</c> was <c>2.3942</c> where it is <c>-2.3942</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool HoldsAModulusOffTheRealLine(Entity integrand, Variable x, Entity from, Entity to)
+            => from.Evaled is Number.Real { IsNaN: false } lower && to.Evaled is Number.Real { IsNaN: false } upper
+                && HoldsAModulusOffTheRealLine(integrand, x, lower < upper ? lower : upper, lower < upper ? upper : lower);
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds the modulus of an argument in <paramref name="x"/> seen to be off
+        /// the real line in the range, or the sign of one whose phase is seen to change there.
         /// </summary>
         /// <remarks>
         /// The derivative of <c>abs(u)</c> is <c>sgn(u) u'</c> only where <c>u</c> is real, and that of <c>sgn(u)</c> is
-        /// 0 only there, so off the real line the antiderivative is not one. <c>abs(ln(x))</c> over <c>[-1, 1]</c>, whose
-        /// antiderivative is <c>(abs(ln(x)) - sgn(ln(x))) x</c>, was 0 where it is 4.4092..., and
-        /// <c>abs(ln(x - 1/2))</c> over <c>[-pi, pi]</c> was negative.
+        /// 0 only where its phase stays put, so elsewhere the antiderivative is not one. <c>abs(ln(x))</c> over
+        /// <c>[-2, -1]</c>, whose antiderivative is <c>(abs(ln(x)) - sgn(ln(x))) x</c>, was <c>2.8618 - 0.9530i</c> where it
+        /// is <c>3.1713</c>, and <c>sgn(ln(x))</c> over <c>[-1, 1]</c> was <c>-1 + i</c> where it is
+        /// <c>-1.2676 + 0.9349i</c>. <c>sgn(sqrt(x - 1))</c> is <c>i</c> all along <c>[-2, -1]</c>, and is a constant there.
         /// https://github.com/asc-community/AngouriMath/issues/2715
         /// </remarks>
         private static bool HoldsAModulusOffTheRealLine(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
-            var arguments = antiderivative.Nodes
-                .Select(node => node switch { Absf(var argument) => argument, Signumf(var argument) => argument, _ => null })
-                .Where(argument => argument is not null && argument.ContainsNode(x)).Distinct().ToList();
-            if (arguments.Count == 0)
+            var nodes = antiderivative.Nodes
+                .Where(node => node is Absf(var argument) && argument.ContainsNode(x) || node is Signumf(var signed) && signed.ContainsNode(x))
+                .Distinct().ToList();
+            if (nodes.Count == 0)
                 return false;
             var samples = SamplePoints(lowest, highest);
-            return arguments.Any(argument => samples.Any(point =>
-                argument!.Substitute(x, point).Evaled is Number.Complex value and not Number.Real
-                && value.ImaginaryPart.EDecimal is { IsFinite: true } imaginary && !imaginary.IsZero));
+            foreach (var node in nodes)
+            {
+                var argument = node is Absf(var modulus) ? modulus : ((Signumf)node).Argument;
+                var values = samples.Select(point => argument.Substitute(x, point).Evaled).ToList();
+                if (!values.Any(value => value is Number.Complex complex and not Number.Real
+                        && complex.ImaginaryPart.EDecimal is { IsFinite: true } imaginary && !imaginary.IsZero))
+                    continue;
+                if (node is Absf)
+                    return true;
+                // A sign is taken at the points where its argument is a finite number other than 0; one where it is 0 is
+                // a single point, which the integral does not see.
+                var signs = new List<Number.Complex>();
+                foreach (var value in values)
+                {
+                    if (value is not Number.Complex { IsFinite: true, IsNaN: false, IsZero: false } complex)
+                    {
+                        if (value is Number.Complex { IsZero: true })
+                            continue;
+                        return true;
+                    }
+                    signs.Add((complex / complex.Abs()).EvalNumerical());
+                }
+                if (signs.Any(sign => (sign - signs[0]).Abs() > 1e-12))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>

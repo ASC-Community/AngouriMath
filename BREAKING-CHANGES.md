@@ -1831,34 +1831,30 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
-### A definite integral through ln of a negative number keeps its imaginary part
+### A definite integral through the modulus or the sign of a number off the real line is not answered
 
-**Not silent: wrong values, and an `abs` integrated to 0 or a negative number.** The entry above takes `ln(u)` of
-`abs(u)` in an antiderivative. That drops `i pi` where `u < 0`, which is a constant only where `ln(u)` stands alone with
-a constant coefficient. It was done wherever `ln` appeared, so `x ln(x) - x`, the antiderivative of `ln(x)`, lost
-`i pi x`, and `ln(x)` over `[-2, -1]` came out real. Now it is done only when every such logarithm stands alone, so
-`1/x` over `[-2, -1]` is still `-ln(2)`. An antiderivative holding `abs(u)` or `sgn(u)` of an argument off the real line
-in the range is not an antiderivative, and such integrals are now left unevaluated. `Ei(u)` tends to `i pi sgn(Im u)`,
-not 0, as `Re u` tends to `-oo` off the real line. A bound where a logarithm's argument is 0 is taken as a limit from
-inside the range. So the integrals of `li(x)` over negative ranges have values. Measured on master `409d68805` and on
-this branch; every value checked against mpmath's quadrature
-([#2715](https://github.com/asc-community/AngouriMath/issues/2715),
-[#2716](https://github.com/asc-community/AngouriMath/issues/2716)).
+**Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
+`sgn(u)` has the derivative 0 only where the phase of `u` stays put. A definite integral was evaluated through those
+readings where `u` was off the real line in the range, as `ln(x)` and `sqrt(x)` are below 0 and `arcsin(x)` is above 1:
+through an antiderivative holding `abs(u)` or `sgn(u)`, through the rules' `abs(u) = sgn(u) u` and `abs(u)^2 = u^2`,
+and through splitting the range where `u` changes sign. Such integrals are now left unevaluated. A sign whose argument
+keeps one phase over the range, `sgn(sqrt(x - 1))` = `i` below 1, is a constant there and is still integrated. Measured
+on master `ec43ddca8` and on this branch; every value checked against mpmath's quadrature
+([#2715](https://github.com/asc-community/AngouriMath/issues/2715)).
 
-| simplified | Was (`409d68805`) | Now |
+| simplified | Was (`ec43ddca8`) | Now |
 |---|---|---|
-| `integral(ln(x), x, -2, -1)` | `2 * ln(2) - 1` | `2 * ln(-2) - 1 + (-i) * pi`, `0.3863 + 3.1416i` |
-| `integral(ln(x), x, -1, 1)` | `-2` | `i * pi - 2` |
-| `integral(ln(x)^2, x, -2, -1)` | `2 + 2 * ln(2) ^ 2 + (-4) * ln(2)` | `-9.6813 + 2.4272i` |
-| `integral(x ln(x), x, -1, 0)` | `1/4` | `1/4 + (-1/2 * i) * pi` |
-| `integral(log(10, x), x, -2, -1)` | `(2 * ln(2) - 1) / ln(10)` | `0.1678 + 1.3644i` |
-| `integral(artanh(x), x, 2, 3)` | `0.4315` | `0.4315 + 1.5708i` |
-| `integral(abs(ln(x)), x, -1, 1)` | `0` | unevaluated (it is `4.4092`) |
-| `integral(abs(ln(x - 1/2)), x, -pi, pi)` | `-1.1405` | unevaluated (it is `13.9351`) |
-| `integral(sgn(ln(x))/sqrt(x), x, -pi, pi)` | `2 * (sqrt(pi) - sqrt(-pi))` | unevaluated |
-| `integral(li(-x), x, 0, 1)` | `li(-1) - +oo` | `li(-1) + Ei(2i * pi) + (-i) * pi`, `0.0511 + 3.2701i` |
-| `integral(li(x^3), x, -1, 0)` | `li(-1) - +oo` | `0.0277 + 3.2026i` |
-| `limit(Ei(2 ln(-x)), x, 0, right)` | `0` | `i * pi` |
+| `integral(abs(ln(x)), x, -2, -1)` | `i + 2 * abs(ln(-2)) + (-2) * sgn(ln(-2)) - pi`, `2.8618 - 0.9530i` | unevaluated (it is `3.1713`) |
+| `integral(x * abs(ln(x)), x, -2, -1)` | `-1/4 * i + (-2) * abs(ln(-2)) + sgn(ln(-2)) + pi / 2`, `-4.6481 + 0.7265i` | unevaluated (it is `-4.7636`) |
+| `integral(abs(ln(x - 1)), x, -2, -1)` | `2.9908 - 0.8788i` | unevaluated (it is `3.2725`) |
+| `integral(sgn(ln(x)), x, -2, -1)` | `-i + 2 * sgn(ln(-2))`, `0.4309 + 0.9530i` | unevaluated (it is `0.1214 + 0.9907i`) |
+| `integral(sgn(ln(x)), x, -1, 1)` | `-1 + i` | unevaluated (it is `-1.2676 + 0.9349i`) |
+| `integral(sgn(ln(x))/sqrt(x), x, -pi, pi)` | `(-2) * sgn(ln(-pi)) * sqrt(-pi) - 4 + 2 * sqrt(pi)` | unevaluated (it is `2.7386 + 0.5557i`) |
+| `integral(abs(ln(x))/sqrt(x), x, -pi, pi)` | did not return in 20 s | unevaluated (it is `4.9681 - 12.9643i`) |
+| `integral(abs(ln(x))^2, x, -2, -1)` | `2 + (-4) * ln(-2) + 2 * ln(-2) ^ 2 + 2i * pi + pi ^ 2`, `-9.6813 + 2.4272i` | unevaluated (it is `10.0579`) |
+| `integral(abs(sqrt(x))^2, x, -2, -1)` | `-3/2` | unevaluated (it is `3/2`) |
+| `integral(x * abs(sqrt(x - 1)), x, -2, -1)` | `2.3942` | unevaluated (it is `-2.3942`) |
+| `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i` | unevaluated (it is `2.4025`) |
 
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 

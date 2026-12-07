@@ -71,6 +71,12 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("abs(ln(x - 1/2))", "-pi", "pi", "13.9351086733895198694", "0")]
         [InlineData("abs(ln(x)) / sqrt(x)", "-pi", "pi", "4.96814638521873812564", "-12.9643399414702057786")]
         [InlineData("sgn(ln(x)) / sqrt(x)", "-pi", "pi", "2.73855019241837458621", "0.55570052002308297149")]
+        [InlineData("abs(ln(x))", "-2", "-1", "3.17133738865163960783", "0")]
+        [InlineData("x abs(ln(x))", "-2", "-1", "-4.76364310000200523221", "0")]
+        [InlineData("sgn(ln(x))", "-2", "-1", "0.12137098118218687754", "0.99067389768703830198")]
+        [InlineData("sgn(ln(x))", "-1", "1", "-1.26763916548962773913", "0.93494324364136330711")]
+        [InlineData("x abs(sqrt(x - 1))", "-2", "-1", "-2.39415767547737832330", "0")]
+        [InlineData("abs(arcsin(x))", "0", "2", "2.40253061887369152602", "0")]
         public void AModulusOffTheRealLineIsNotReadAsReal(string integrand, string from, string to, string real, string imaginary)
         {
             var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
@@ -79,6 +85,17 @@ namespace AngouriMath.Tests.Calculus
             var value = integral.EvalNumerical();
             Assert.True((value - (real.ToEntity() + MathS.i * imaginary.ToEntity()).EvalNumerical()).Abs() < 1e-10,
                 $"{integrand} from {from} to {to} was {integral}");
+        }
+
+        /// <summary>A sign whose argument keeps one phase over the range is a constant there, and is integrated.</summary>
+        [Theory]
+        [InlineData("x sgn(sqrt(x - 1))", "-2", "-1", "-3/2 * i")]
+        [InlineData("x sgn(sqrt(2 x + 1))", "-3", "-1/2", "-35/8 * i")]
+        public void ASignOfConstantPhaseIsIntegrated(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            Assert.True((integral - expected.ToEntity()).EvalNumerical().Abs() < 1e-12, $"{integrand} was {integral}");
         }
     }
 }
