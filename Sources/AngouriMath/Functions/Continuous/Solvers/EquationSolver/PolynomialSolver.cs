@@ -447,8 +447,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </param>
         /// <returns>A finite <see cref="Set"/> if successful, <see langword="null"/> otherwise</returns>
         internal static IEnumerable<Entity>? SolveAsPolynomial(Entity expr, Variable subtree, out bool isIdentity)
+            => SolveAsPolynomial(expr, subtree, out isIdentity, out _);
+
+        /// <summary>
+        /// <see cref="SolveAsPolynomial(Entity, Variable, out bool)"/>, with the coefficients of the polynomial
+        /// it read, by power, in <paramref name="monomials"/>: null where it read none.
+        /// </summary>
+        internal static IEnumerable<Entity>? SolveAsPolynomial(Entity expr, Variable subtree, out bool isIdentity,
+            out Dictionary<EInteger, Entity>? monomials)
         {
             isIdentity = false;
+            monomials = null;
 
             // Safely expand the expression
             // Here we find all terms
@@ -475,6 +484,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 isIdentity = true;
                 return null;
             }
+            monomials = monomialsByPower;
 
             var res = ReduceCommonPower(ref monomialsByPower)
                 ? new Entity[] { 0 } // x5 + x3 + x2 - common power is 2, one root is 0, then x3 + x + 1

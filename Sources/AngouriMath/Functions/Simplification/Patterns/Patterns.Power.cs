@@ -64,8 +64,147 @@ namespace AngouriMath.Functions
         /// negative base takes its real root, so that powers of it combine as they do on the
         /// positive axis.
         /// </summary>
+        /// <remarks>
+        /// Only the denominators the power itself reads that way: an odd one below 10. A power of
+        /// odd denominator 11 or more is principal, so <c>(1/x)^(1/11) * x</c> is not
+        /// <c>x^(10/11)</c> at a negative x. https://github.com/asc-community/AngouriMath/issues/2735
+        /// </remarks>
         internal static bool IsWholeOrAnOddRoot(Number n) =>
-            n is Integer || n is Rational r && !r.ERational.Denominator.IsEven;
+            ReadingOf(n) is not NegativeBaseReading.Principal;
+
+        /// <summary>
+        /// How a power with a given exponent reads a negative real base: every reading agrees for
+        /// a whole exponent; an exact fraction of odd denominator below 10 takes the real root,
+        /// as <c>(-8)^(1/3)</c> is -2; anything else, a symbolic exponent included, is the
+        /// principal <c>e^(n Log u)</c>, as <c>(-1)^(1/2)</c> is <c>i</c> and <c>(-1)^(1/11)</c> is
+        /// <c>0.959 + 0.282i</c>.
+        /// </summary>
+        internal enum NegativeBaseReading { Whole, RealRoot, Principal }
+
+        /// <summary>See <see cref="NegativeBaseReading"/>.</summary>
+        internal static NegativeBaseReading ReadingOf(Entity exponent) => AsANumber(exponent) switch
+        {
+            Integer => NegativeBaseReading.Whole,
+            Rational { ERational.Denominator: var denominator } when denominator.Abs().Equals(EInteger.One) => NegativeBaseReading.Whole,
+            var folded when Numerics.IntervalEvaluation.TheRealRootIsTaken(folded) is not null => NegativeBaseReading.RealRoot,
+            _ => NegativeBaseReading.Principal
+        };
+
+        /// <summary>
+        /// A constant exponent as the number it evaluates to, as the power reads it: an exponent
+        /// read off a divisor is <c>1/5 * (-1)</c>, a product, and the power of it is the real
+        /// root all the same. https://github.com/asc-community/AngouriMath/issues/2780
+        /// </summary>
+        private static Entity AsANumber(Entity exponent)
+            => exponent is Number || exponent.Vars.Any() || exponent.Evaled is not Number folded ? exponent : folded;
+
+        /// <summary>
+        /// Whether <c>u^a * u^b = u^(a + b)</c> (or <c>u^a / u^b = u^(a - b)</c>) keeps its value
+        /// for this base.
+        /// </summary>
+        /// <remarks>
+        /// For the principal power it is an identity. But a negative real base takes the real
+        /// root under an exponent of odd denominator below 10 (<see cref="NegativeBaseReading"/>),
+        /// and a real root beside a principal power is not one power: at u = -1,
+        /// <c>u^(1/3) * u^(1/2)</c> is -i and <c>u^(5/6)</c> is <c>-0.866 + 0.5i</c>; and
+        /// <c>u^(1/6) * u^(1/6)</c> is <c>0.5 + 0.866i</c> where <c>u^(1/3)</c> is -1. So the three
+        /// exponents must read a negative base alike -- whole ones go with either -- or the base
+        /// must be a positive real. A symbolic exponent is read as principal, so adding a whole
+        /// number to it still combines. https://github.com/asc-community/AngouriMath/issues/2735
+        /// </remarks>
+        internal static bool PowersOfOneBaseCombine(Entity @base, Entity first, Entity second, bool subtract)
+        {
+            var one = ReadingOf(first);
+            var other = ReadingOf(second);
+            first = AsANumber(first);
+            second = AsANumber(second);
+            var combined = first is Number a && second is Number b
+                ? ReadingOf(subtract ? a - b : a + b)
+                : one is NegativeBaseReading.Whole ? other
+                : other is NegativeBaseReading.Whole ? one
+                : NegativeBaseReading.Principal;
+            return ReadAlike(one, other, combined) || @base.Evaled is Real { IsPositive: true };
+        }
+
+        private static bool ReadAlike(NegativeBaseReading one, NegativeBaseReading other, NegativeBaseReading third)
+        {
+            var anyRealRoot = one is NegativeBaseReading.RealRoot || other is NegativeBaseReading.RealRoot
+                || third is NegativeBaseReading.RealRoot;
+            var anyPrincipal = one is NegativeBaseReading.Principal || other is NegativeBaseReading.Principal
+                || third is NegativeBaseReading.Principal;
+            return !(anyRealRoot && anyPrincipal);
+        }
+
+        /// <summary>
+        /// Whether <c>u^n</c>, as it is evaluated, is the principal power <c>e^(n Log u)</c>, which
+        /// is what <c>e^(n ln u)</c> and <c>c^(n log(c, u))</c> are. It is unless a negative real
+        /// <c>u</c> takes the real root: <c>e^(1/3 ln(-8))</c> is <c>1 + 1.732i</c> and
+        /// <c>(-8)^(1/3)</c> is -2. https://github.com/asc-community/AngouriMath/issues/2735
+        /// </summary>
+        internal static bool ThePowerIsPrincipal(Entity @base, Entity exponent)
+            => ReadingOf(exponent) is not NegativeBaseReading.RealRoot
+               || @base.Evaled is Real { IsPositive: true };
+
+        /// <summary>
+        /// Whether <c>(u^n)^m = u^(n m)</c> for numeric exponents whatever <c>u</c> is, the
+        /// integrator's question for a power of its variable. Beyond what
+        /// <see cref="APowerOfAPowerMultiplies"/> says for a base it knows nothing of, it holds
+        /// for <c>-1 &lt; n &lt;= 1</c>, where <c>n Arg u</c> stays inside <c>(-pi, pi]</c>, if the
+        /// three exponents read a negative base alike: <c>(x^(1/2))^(1/2)</c> is <c>x^(1/4)</c>,
+        /// <c>(x^(1/3))^(1/3)</c> is <c>x^(1/9)</c>, and <c>(x^(5/3))^(5/3)</c> is not
+        /// <c>x^(25/9)</c> at <c>x = -1.5 + 0.75i</c>, nor <c>(x^(1/3))^(1/5)</c> <c>x^(1/15)</c> at
+        /// <c>x = -1</c>. https://github.com/asc-community/AngouriMath/issues/2780
+        /// </summary>
+        internal static bool APowerOfAPowerOfAnyBaseMultiplies(Entity inner, Entity outer)
+        {
+            inner = AsANumber(inner);
+            outer = AsANumber(outer);
+            if (outer is Integer whole)
+                return inner is not Number innerNumber
+                       || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
+                       || ReadingOf(innerNumber * whole) is not NegativeBaseReading.RealRoot;
+            return inner is Rational { ERational: var n } && outer is Rational { ERational: var m }
+                   && n.CompareTo(ERational.FromInt32(-1)) > 0 && n.CompareTo(ERational.One) <= 0
+                   && ReadAlike(ReadingOf(inner), ReadingOf(outer), ReadingOf(Rational.Create(n.Multiply(m))));
+        }
+
+        /// <summary>
+        /// Whether <c>(a^n)^m = a^(n m)</c> keeps its value.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// For a whole m, <c>(a^n)^m</c> is <c>a^n</c> multiplied by itself, so it holds whatever a
+        /// is -- unless <c>a^n</c> is principal and <c>a^(n m)</c> a real root: at a = -1,
+        /// <c>(a^(1/6))^2</c> is <c>0.5 + 0.866i</c> and <c>a^(1/3)</c> is -1
+        /// (<see cref="PowersOfOneBaseCombine"/>). https://github.com/asc-community/AngouriMath/issues/752
+        /// </para>
+        /// <para>
+        /// For any other m it needs a positive a, and that is not enough on its own: the principal
+        /// m-th power of <c>a^n = e^(n ln a)</c> is <c>e^(m n ln a)</c> only while
+        /// <c>Im(n ln a)</c> stays inside <c>(-pi, pi]</c>, the strip Log maps onto. At x = 4.2,
+        /// <c>(e^(i x))^(5/3)</c> is <c>-0.946 + 0.324i</c> and <c>e^(5/3 i x)</c> is
+        /// <c>0.754 + 0.657i</c>; and <c>sqrt(e^x)</c> at x = 4i is the negation of
+        /// <c>e^(x/2)</c>. So the inner exponent must be real -- decidably, or by the reading the
+        /// expression is taken under, as for <c>log_b(a^c)</c> (<see cref="MayTakeLogOfPower"/>)
+        /// -- or numeric with <c>Im(n ln a)</c> decidably inside the strip.
+        /// https://github.com/asc-community/AngouriMath/issues/2736
+        /// </para>
+        /// </remarks>
+        internal static bool APowerOfAPowerMultiplies(Entity @base, Entity inner, Entity outer)
+        {
+            inner = AsANumber(inner);
+            outer = AsANumber(outer);
+            if (outer is Integer)
+                return inner is not Number innerNumber
+                       || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
+                       || ReadingOf(innerNumber * (Integer)outer) is not NegativeBaseReading.RealRoot
+                       || @base.Evaled is Real { IsPositive: true };
+            if (MayTakeLogOfPower(@base, inner))
+                return true;
+            return inner is Number && IsPositiveReal(@base)
+                   && (inner * MathS.Ln(@base)).Evaled is Complex { ImaginaryPart: var turn }
+                   && turn.IsFinite && turn.EDecimal.Abs().CompareTo(EDecimal.FromDouble(3.14)) < 0;
+        }
 
         [AddressableRules]
         internal static Entity PowerRules(Entity x) => x switch
@@ -77,17 +216,19 @@ namespace AngouriMath.Functions
                 new Providedf(1, !any1.EqualTo(0) & any1.DomainCondition),
 
             // {1}^({2} / log({3}, {1})) = {3}^{2}
-            Powf(var any1, Divf(var any2, Logf(var any3, var any1a))) when any1 == any1a => new Powf(any3, any2),
+            // c ^ n is principal there unless a negative c takes the real root (#2735).
+            Powf(var any1, Divf(var any2, Logf(var any3, var any1a))) when any1 == any1a && ThePowerIsPrincipal(any3, any2) => new Powf(any3, any2),
 
             // {} ^ n * {}
             Mulf(Powf(var any1, var any2), var any1a) when any1 == any1a => new Powf(any1, any2 + 1),
             Mulf(var any1, Powf(var any1a, var any2)) when any1 == any1a => new Powf(any1, any2 + 1),
 
-            // {} ^ n * {} ^ m = {} ^ (n + m)
-            Mulf(Powf(var any1, var any2), Powf(var any1a, var any3)) when any1 == any1a => new Powf(any1, any2 + any3),
+            // {} ^ n * {} ^ m = {} ^ (n + m), where both sides read a negative base alike:
+            // see PowersOfOneBaseCombine. https://github.com/asc-community/AngouriMath/issues/2735
+            Mulf(Powf(var any1, var any2), Powf(var any1a, var any3)) when any1 == any1a && PowersOfOneBaseCombine(any1, any2, any3, subtract: false) => new Powf(any1, any2 + any3),
 
             // {} ^ n / {} ^ m = {} ^ (n - m)
-            Divf(Powf(var any1, var any2), Powf(var any1a, var any3)) when any1 == any1a => new Powf(any1, any2 - any3),
+            Divf(Powf(var any1, var any2), Powf(var any1a, var any3)) when any1 == any1a && PowersOfOneBaseCombine(any1, any2, any3, subtract: true) => new Powf(any1, any2 - any3),
 
             // ({} ^ {}) ^ {} = {} ^ ({} * {})
             //
@@ -99,8 +240,10 @@ namespace AngouriMath.Functions
             //     (x^2)^(3/2)    came back as x^3,  which at -2 is -8 where it is 8
             //
             // https://github.com/asc-community/AngouriMath/issues/752
+            // And a positive base is not enough off the real line: see APowerOfAPowerMultiplies.
+            // https://github.com/asc-community/AngouriMath/issues/2736
             Powf(Powf(var any1, var any2), var any3)
-                when any3 is Integer || any1.Evaled is Real { IsPositive: true }
+                when APowerOfAPowerMultiplies(any1, any2, any3)
                 => new Powf(any1, any2 * any3),
 
             // {1} ^ n * {2} ^ n = ({1} * {2}) ^ n
@@ -197,15 +340,17 @@ namespace AngouriMath.Functions
 
             // c ^ (k log(c, a)) = a ^ k, the same three ways, with the multiplier on either side
             // of the logarithm. https://github.com/asc-community/AngouriMath/issues/994
-            Powf(Number const1, Mulf(var k, Logf(Number const1a, var any1))) when const1 == const1a && const1 != Integer.Zero && const1 != Integer.One => new Powf(any1, k),
-            Powf(Number const1, Mulf(Logf(Number const1a, var any1), var k)) when const1 == const1a && const1 != Integer.Zero && const1 != Integer.One => new Powf(any1, k),
-            Powf(Constant base1, Mulf(var k, Logf(Constant base1a, var any1))) when base1 == base1a => new Powf(any1, k),
-            Powf(Constant base1, Mulf(Logf(Constant base1a, var any1), var k)) when base1 == base1a => new Powf(any1, k),
+            // Each is the principal power e^(k ln a), which a ^ k is unless a negative a takes
+            // the real root: see ThePowerIsPrincipal. https://github.com/asc-community/AngouriMath/issues/2735
+            Powf(Number const1, Mulf(var k, Logf(Number const1a, var any1))) when const1 == const1a && const1 != Integer.Zero && const1 != Integer.One && ThePowerIsPrincipal(any1, k) => new Powf(any1, k),
+            Powf(Number const1, Mulf(Logf(Number const1a, var any1), var k)) when const1 == const1a && const1 != Integer.Zero && const1 != Integer.One && ThePowerIsPrincipal(any1, k) => new Powf(any1, k),
+            Powf(Constant base1, Mulf(var k, Logf(Constant base1a, var any1))) when base1 == base1a && ThePowerIsPrincipal(any1, k) => new Powf(any1, k),
+            Powf(Constant base1, Mulf(Logf(Constant base1a, var any1), var k)) when base1 == base1a && ThePowerIsPrincipal(any1, k) => new Powf(any1, k),
             Powf(var base1, Mulf(var k, Logf(var base1a, var any1)))
-                when base1 == base1a && base1 is not Number and not Constant
+                when base1 == base1a && base1 is not Number and not Constant && ThePowerIsPrincipal(any1, k)
                 => new Powf(any1, k).Provided(!base1.EqualTo(0) & !base1.EqualTo(1)),
             Powf(var base1, Mulf(Logf(var base1a, var any1), var k))
-                when base1 == base1a && base1 is not Number and not Constant
+                when base1 == base1a && base1 is not Number and not Constant && ThePowerIsPrincipal(any1, k)
                 => new Powf(any1, k).Provided(!base1.EqualTo(0) & !base1.EqualTo(1)),
             // And with the logarithm a factor further down the product, as the sort leaves it:
             // e ^ (-ln(y) * y) is (-1 * ln(y)) * y. https://github.com/asc-community/AngouriMath/issues/2725
@@ -245,7 +390,7 @@ namespace AngouriMath.Functions
                 when any1 == any1a && AReciprocalPowerSplits(const1, const2) =>
                 new Powf(const1, const2) * new Powf(any1, 1 - const2),
             Mulf(Powf(Divf(Number const1, var any1), Number const2), Powf(var any1a, Number const3))
-                when any1 == any1a && AReciprocalPowerSplits(const1, const2) && (const2 is Integer || IsWholeOrAnOddRoot(const3))
+                when any1 == any1a && AReciprocalPowerSplits(const1, const2) && PowersOfOneBaseCombine(any1, const3, const2, subtract: true)
                 => new Powf(const1, const2) * new Powf(any1, const3 - const2),
 
             // {1} / {2} / {2}
@@ -255,7 +400,7 @@ namespace AngouriMath.Functions
                 any1 / new Powf(any2, any3 + 1),
             Divf(Divf(var any1, var any2), Powf(var any2a, var any3)) when any2 == any2a =>
                 any1 / new Powf(any2, any3 + 1),
-            Divf(Divf(var any1, Powf(var any2, var any4)), Powf(var any2a, var any3)) when any2 == any2a =>
+            Divf(Divf(var any1, Powf(var any2, var any4)), Powf(var any2a, var any3)) when any2 == any2a && PowersOfOneBaseCombine(any2, any3, any4, subtract: false) =>
                 any1 / new Powf(any2, any3 + any4),
 
             // x * {} ^ {} = {} ^ {} * x
@@ -370,11 +515,12 @@ namespace AngouriMath.Functions
         /// normalises without sorting does.
         /// </para>
         /// <para>
-        /// <c>a^n * a^m = a^(n+m)</c> needs no condition: with <c>a^n</c> read as
-        /// <c>e^(n Log a)</c> on the principal branch, the two sides are
-        /// <c>e^(n Log a) * e^(m Log a)</c> and <c>e^((n+m) Log a)</c>, which are equal for
-        /// every complex <c>n</c> and <c>m</c>. This is what makes it unlike
-        /// <c>(a^b)^c = a^(b*c)</c>, which moves the branch and is guarded above.
+        /// <c>a^n * a^m = a^(n+m)</c> holds for the principal power: the two sides are
+        /// <c>e^(n Log a) * e^(m Log a)</c> and <c>e^((n+m) Log a)</c>. But a negative base takes
+        /// the real root under an exponent of odd denominator below 10, and a real root beside a
+        /// principal power is not one power: <c>x^(1/3) * x^(1/2)</c> is not <c>x^(5/6)</c> at
+        /// x = -1. So the two are gathered only where <see cref="PowersOfOneBaseCombine"/> says
+        /// both sides read the base alike. https://github.com/asc-community/AngouriMath/issues/2780
         /// The one point it does not cover is <c>a = 0</c> with a negative exponent, where
         /// <c>0^2 * 0^(-1)</c> is undefined and <c>0^1</c> is 0 -- so this is applied to
         /// integrands, where an antiderivative may differ on a measure-zero set, and not in
@@ -401,7 +547,8 @@ namespace AngouriMath.Functions
                 }
                 var found = false;
                 for (var i = 0; i < factors.Count; i++)
-                    if (factors[i].Exponent is { } already && factors[i].Base == @base)
+                    if (factors[i].Exponent is { } already && factors[i].Base == @base
+                        && PowersOfOneBaseCombine(@base, already, exponent, subtract: false))
                     {
                         // Only the exponent is folded, never the product around it.
                         // InnerSimplified on the whole expression rewrites x^(-2) back into
@@ -560,8 +707,10 @@ namespace AngouriMath.Functions
         {
             if (factor is not Powf(var @base, var exponent))
                 return (factor, 1);
+            // And under the conditions APowerOfAPowerMultiplies states, which a positive base alone
+            // does not meet: https://github.com/asc-community/AngouriMath/issues/2780
             while (@base is Powf(var inner, var innerExponent)
-                   && (exponent is Integer || inner.Evaled is Real { IsPositive: true }))
+                   && APowerOfAPowerMultiplies(inner, innerExponent, exponent))
             {
                 exponent = innerExponent * exponent;
                 @base = inner;

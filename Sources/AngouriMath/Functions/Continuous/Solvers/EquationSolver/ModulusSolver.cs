@@ -75,6 +75,29 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return false;
         }
 
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a polynomial in <paramref name="x"/> with real numeric coefficients
+        /// once each modulus with <paramref name="x"/> in it is replaced by its argument, and each such argument is
+        /// one too: the equations <see cref="SolveOverTheReals"/> splits into pieces that are polynomials. At least
+        /// one modulus has <paramref name="x"/> in it.
+        /// </summary>
+        internal static bool IsAPolynomialInModuliOfPolynomials(Entity expr, Variable x)
+        {
+            var any = false;
+            bool IsAPolynomial(Entity e)
+                => TreeAnalyzer.TryGetPolynomial(e, x, out var monomials)
+                   && monomials.Keys.All(power => power.Sign >= 0)
+                   && monomials.Values.All(coefficient => !coefficient.ContainsNode(x) && coefficient.Evaled is Real);
+            foreach (var node in expr.Nodes)
+                if (node is Absf(var argument) && argument.ContainsNode(x))
+                {
+                    if (argument.Nodes.Any(inner => inner is Absf) || !IsAPolynomial(argument))
+                        return false;
+                    any = true;
+                }
+            return any && IsAPolynomial(expr.Replace(node => node is Absf(var argument) && argument.ContainsNode(x) ? argument : node));
+        }
+
         private static bool IsNotHolomorphic(Entity node)
             => node is Absf or Signumf or Conjugatef or Ref or Imf or Argf;
 

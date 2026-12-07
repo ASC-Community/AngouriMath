@@ -683,6 +683,16 @@ namespace AngouriMath
                     }
                     var (@base, exponent) = reduced is Powf(var b, var e) ? (b, e) : (reduced, (Entity)1);
                     var key = @base.StringizeAscii();
+                    // Adding exponents is u^a * u^b = u^(a + b), which a real odd root beside a
+                    // principal power does not satisfy: x^(1/3) * x^(1/2) is not x^(5/6) at a
+                    // negative x. Such a factor is kept whole, as a monomial of its own.
+                    // https://github.com/asc-community/AngouriMath/issues/2735
+                    if (exponents.TryGetValue(key, out var earlier)
+                        && !Functions.Patterns.PowersOfOneBaseCombine(@base, earlier, exponent, subtract: false))
+                    {
+                        (@base, exponent) = (reduced, 1);
+                        key = reduced.StringizeAscii();
+                    }
                     bases[key] = @base;
                     exponents[key] = exponents.TryGetValue(key, out var already)
                         ? (already + exponent).InnerSimplified
