@@ -730,7 +730,13 @@ namespace AngouriMath.Functions.Algebra
             var enclosingApproach = EnterApproach(x, dest);
             var (outerComparing, outerRoot, outerCompared) = (comparingSides, descentRoot, comparedRoot);
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
-            try { return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found) ? found : null; }
+            try
+            {
+                return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found) ? found
+                    // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
+                    // https://github.com/asc-community/AngouriMath/issues/2709
+                    : ByRealAndImaginaryParts(expr, x, dest, side);
+            }
             finally
             {
                 (comparingSides, descentRoot, comparedRoot) = (outerComparing, outerRoot, outerCompared);
@@ -813,6 +819,22 @@ namespace AngouriMath.Functions.Algebra
                     ? VanishesNear(divisor, x, dest, ApproachFrom.Left) && VanishesNear(divisor, x, dest, ApproachFrom.Right)
                     : VanishesNear(divisor, x, dest, side)))
                 return MathS.NaN;
+
+            // An arcsine on the negative half of its cut, written through the positive half, cancels against the same
+            // function there: arccos(x) + arccos(-x) at +oo is pi. Not the function alone, which its own reading answers.
+            // The constant the rewrite adds goes to the end of a sum it lands in, so the terms that vary stay beside each
+            // other: arcosh(-e^x) + (pi - arccos(x)) at +oo compares no rates, where arcosh(-e^x) - arccos(x) + pi does.
+            // https://github.com/asc-community/AngouriMath/issues/2709
+            if (expr is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf)
+                && expr.Nodes.Any(static node => node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf))
+            {
+                var rewritten = expr.Replace(node => OnThePositiveHalfOfTheCut(node, x, dest, side));
+                if (!ReferenceEquals(rewritten, expr) && rewritten is Sumf or Minusf
+                    && Sumf.LinearChildren(rewritten) is var terms && terms.Any(term => !term.ContainsNode(x)))
+                    rewritten = terms.Where(term => term.ContainsNode(x)).Concat(terms.Where(term => !term.ContainsNode(x)))
+                        .Aggregate(static (sum, term) => sum + term);
+                expr = rewritten;
+            }
 
             expr = expr.Replace(ExpandLogarithm);
             expr = expr.Replace(node => LogarithmOfAPower(node, x, dest, side));

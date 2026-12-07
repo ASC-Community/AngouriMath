@@ -42,6 +42,47 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A limit at an inverse trigonometric cut takes the side it arrives from
+
+**Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
+unevaluated.** `arcsin` and `arccos` take their value past 1 from below and below -1 from above (`arcsin(2) =
+pi/2 - 1.317i`, `arcsin(-2) = -pi/2 + 1.317i`), `arcsec` and `arccsc` between 0 and 1 from above and between -1 and 0
+from below, and `arccot` on the imaginary axis between `-i` and `i` from the left above 0 and from the right below it.
+A limit whose argument arrived there from the other side was answered with that value. It is now answered from the
+side the argument comes from, or left unevaluated where that side cannot be read, as `ln(-1 + i/x)` already is. An
+arcsine of an infinity is written as the angle it tends to, a term below -1 cancels against one past 1 (`arcsin` is
+odd on its cut), and where terms diverge in opposite imaginary directions the real and imaginary parts are compared
+apart rather than left unevaluated. Values checked against mpmath. Measured on master `de785e884` and on this branch
+([#2709](https://github.com/asc-community/AngouriMath/issues/2709)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `arcsin(2 + i/x)` at `+oo` | `arcsin(2)`, `pi/2 - 1.317i` | `pi - arcsin(2)`, `pi/2 + 1.317i` |
+| `arccos(2 + i/x)` at `+oo` | `arccos(2)`, `1.317i` | `-arccos(2)` |
+| `arcsin(-2 - i/x)` at `+oo` | `arcsin(-2)`, `-pi/2 + 1.317i` | `-pi - arcsin(-2)`, `-pi/2 - 1.317i` |
+| `arccos(-2 - i/x)` at `+oo` | `arccos(-2)`, `pi - 1.317i` | `2 pi - arccos(-2)`, `pi + 1.317i` |
+| `arcsin(-2 + i x)` at `0` from the left | `arcsin(-2)` | `-pi - arcsin(-2)` |
+| `arcsec(1/2 - i/x)` at `+oo` | `arcsec(1/2)`, `1.317i` | `-arcsec(1/2)` |
+| `arcsec(-1/2 + i/x)` at `+oo` | `arcsec(-1/2)`, `pi - 1.317i` | `2 pi - arcsec(-1/2)`, `pi + 1.317i` |
+| `arccsc(1/2 - i/x)` at `+oo` | `arccsc(1/2)`, `pi/2 - 1.317i` | `pi - arccsc(1/2)`, `pi/2 + 1.317i` |
+| `arccotan(i/2 + 1/x)` at `+oo` | `arccotan(i/2)`, `-pi/2 - 0.549i` | `arccotan(i/2) + pi`, `pi/2 - 0.549i` |
+| `arcsin(arcsin(-x - i (x - 1)))` at `1` from the right | `arcsin(-pi/2)`, `-pi/2 + 1.023i` | `-pi - arcsin(-pi/2)`, `-pi/2 - 1.023i` |
+| `arcsin(x + i)` at `+oo` | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arccos(x + i/x)` at `+oo` | `+ooi` | `-ooi` |
+| `arcsin(-x - i)` at `+oo` | `-pi/2 + ooi` | `-pi/2 - ooi` |
+| `arcsin(ln(1 + x))` at `-oo` | `pi/2 - ooi` | `pi/2 + ooi`: `ln(1 + x)` tends to `+oo + i pi` |
+| `arccos(ln(1 + x))` at `-oo` | `+ooi` | `-ooi` |
+| `arcsin(ln(ln(x)))` at `0` from the right | `pi/2 - ooi` | `pi/2 + ooi` |
+| `arccsc(x)`, `arcsec(x)` at `0` from the left | `arcsin(-oo)`, `arccos(-oo)` | `-pi/2 + ooi`, `pi - ooi` |
+| `arcsin(abs(x)) - exp(-(x + 1/x))` at `+oo` | `arcsin(+oo)` | `pi/2 - ooi` |
+| `arccos(x) + arccos(-x)` at `+oo` | unevaluated | `pi` |
+| `arcsin(x) - arccos(-x)` at `+oo` | unevaluated | `-pi/2` |
+| `i ln(x) + arccos(-x)` at `+oo` | unevaluated | `pi - i ln(2)` |
+| `sqrt(-x) + arccos(-x)` at `+oo` | unevaluated | `pi + ooi`: the imaginary part is `sqrt(x) - arcosh(x)` |
+| `arcsin(e^x) - arccos(-x)` at `+oo` | unevaluated | `-pi/2 - ooi` |
+| `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
+| `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
