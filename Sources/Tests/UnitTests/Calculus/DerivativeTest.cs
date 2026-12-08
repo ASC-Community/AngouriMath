@@ -467,6 +467,48 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// An argument constant on some pieces of the steps in it, and not on others:
+        /// <c>x floor(x)</c> is 0 on (0, 1), so <c>sqrt(x floor(x))</c> is 0 there and its
+        /// derivative 0, where the chain rule wrote <c>floor(x) * 0^(-1/2) / 2</c>, NaN. The
+        /// derivative is unchanged on the pieces where the argument varies, and there is still
+        /// none at 0, where <c>sqrt(-x)</c> meets 0 from the left. Checked against mpmath.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2734">#2734</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x * floor(x)) + x", "7/10", "1")]
+        [InlineData("sqrt(x * floor(x)) + x", "8/5", "1 + 1 / (2 sqrt(8/5))")]
+        [InlineData("sqrt(x * floor(x)) + x", "-1/2", "1 - 1 / (2 sqrt(1/2))")]
+        [InlineData("sqrt(x * floor(x)) + x", "0", "NaN")]
+        [InlineData("abs(x * floor(x)) + x", "7/10", "1")]
+        [InlineData("abs(x * floor(x)) + x", "-1/2", "0")]
+        [InlineData("sgn(x * floor(x)) + x", "7/10", "1")]
+        [InlineData("floor(x * floor(x)) + x", "7/10", "1")]
+        [InlineData("(x * floor(x))^(1/3) + x", "7/10", "1")]
+        [InlineData("arccos(1 - x * floor(x)) + x", "7/10", "1")]
+        [InlineData("sqrt(x^2 * floor(x))", "7/10", "0")]
+        [InlineData("sqrt(floor(x) * sin(x)) + x", "7/10", "1")]
+        [InlineData("sqrt(x * round(x)) + x", "3/10", "1")]
+        [InlineData("sqrt(x * floor(x) + x) + x", "-1/2", "1")]
+        [InlineData("arccos(1 - floor(x^2 * floor(x))) + x", "8/5", "1")]
+        [InlineData("sqrt(abs(floor(x) * sin(x))) + x", "7/10", "1")]
+        // where f(u) has no value on the piece, neither has its derivative
+        [InlineData("(x * floor(x))^(-1/2) + x", "7/10", "NaN")]
+        // and the same of an argument constant everywhere: a condition on u' is not a value of it
+        [InlineData("sqrt(2 (x / x - 1)) + x", "7/10", "1")]
+        [InlineData("(x - x)^(-1/2) + x", "7/10", "NaN")]
+        public void Issue2734_AnArgumentConstantOnAPieceDifferentiatesThere(string exprRaw, string at, string expected)
+        {
+            var derivative = exprRaw.ToEntity().Differentiate(x).Substitute(x, at.ToEntity()).Evaled;
+            var want = expected.ToEntity().Evaled;
+            if (want.IsNaN)
+                Assert.True(derivative.IsNaN, $"{exprRaw} differentiated to {derivative} at {at}, where it has no derivative");
+            else
+                Assert.True((derivative - want).Evaled is Number.Complex difference
+                    && ((Number.Real)difference.Abs()).EDecimal.ToDouble() < 1e-30,
+                    $"{exprRaw} differentiated to {derivative} at {at}, where it is {want}");
+        }
+
+        /// <summary>
         /// The derivative of the inverse sine family agrees with the difference quotient of the
         /// library's own values on each part of each cut and off the real line. The library took
         /// <c>arcsin</c> and <c>arccos</c> from below on <c>(-oo, -1)</c>, <c>arcsin(-5/2) = -pi/2 - 1.5668i</c>,

@@ -1285,6 +1285,25 @@ zero. A `u'` that is zero only at some points keeps the term. Measured on master
 | `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
 | `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
 
+### A derivative through an argument that is constant on a piece of its steps is not NaN there
+
+**Silent: a NaN derivative now has its value.** A step is constant between its jumps, so an argument with one in it
+can be constant on some pieces and vary on others: `x floor(x)` is 0 on (0, 1). There `u'` is 0 and the chain rule's
+`f'(u) u'` was `0 * 0^(-1/2)` for `sqrt`, and the modulus's and the sign's conditions `not u = 0` were false, so
+the derivative had no value on the whole piece, where `f(u)` is constant. It is now 0 on the pieces where `u` is
+constant, off the jumps and where `f(u)` has a value, as a piecewise. Two answers of the rule for an argument
+constant everywhere change with it: a condition on `u'`, as `x / x` carries, no longer stops it, and the zero is
+claimed only where `f(u)` has a value. Measured on master (ec43ddca8) and on this branch, against mpmath
+([#2734](https://github.com/asc-community/AngouriMath/issues/2734)).
+
+| `.Differentiate("x").Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ`, NaN on (0, 1) | `piecewise(1 provided (floor(x) = 0 and not x in ZZ), (1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2) provided (not x in ZZ))` |
+| `abs(x * floor(x)) + x` | `1 + floor(x) * sgn(x * floor(x)) provided not x * floor(x) = 0 and not x in ZZ`, NaN on (0, 1) | `piecewise(1 provided (floor(x) = 0 and not x in ZZ), (1 + floor(x) * sgn(x * floor(x))) provided (not x * floor(x) = 0 and not x in ZZ))` |
+| `floor(x * floor(x)) + x` | `1 provided not x * floor(x) in ZZ`, NaN on (0, 1) | `piecewise(1 provided (x * floor(x) in ZZ implies floor(x) = 0 and not x in ZZ))` |
+| `sqrt(2 (x / x - 1)) + x` | `NaN` | `1 provided not x = 0` |
+| `(x - x)^(-1/2) + x` | `1` | `NaN` |
+
 ### arcsin and arccos below -1 are taken from above, as SymPy and mpmath take them
 
 **Silent: values on the cut change.** The library took `arcsin` and `arccos` on both halves of their cut from
