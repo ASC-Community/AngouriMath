@@ -448,6 +448,12 @@ namespace AngouriMath.Functions
                         ? Entity.Boolean.False : derivative.DomainCondition;
                 case Signumf(var t):
                     return Both(WhereContinuous(t, x), !t.EqualTo(Integer.Zero));
+                // a ^ log_a(t) is t, and (t ^ (p/q)) ^ k is t ^ (k p / q) when that exponent is
+                // whole, whichever branch the inner node takes: floor(e ^ ln(i x)) is floor(i x).
+                case Powf(var @base, Logf(var logBase, var t)) when @base == logBase:
+                    return Both(WhereContinuous(@base, x), WhereContinuous(t, x));
+                case Powf(Powf(var t, Rational inner), Integer outer) when inner * outer is Integer:
+                    return WhereContinuous(t, x);
                 case Powf(var @base, var exponent) when exponent is Integer || IsRealValued(@base, x)
                         || !@base.ContainsNode(x) && IsARealNumber(@base.Evaled) && ((Complex)@base.Evaled).RealPart.IsPositive:
                     return Both(WhereContinuous(@base, x), WhereContinuous(exponent, x));

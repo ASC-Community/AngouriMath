@@ -249,6 +249,19 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclinedWhereItsLimitsAreNotFound()
             => Assert.False("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x").Substitute("x", 0).Evaled is Entity.Number);
 
+        // e ^ ln(t) is t and sqrt(t) ^ 2 is t on either side of the logarithm's cut, so neither
+        // argument jumps and no one-sided limit is asked: at i/2, i x is -1/2 and moving x along
+        // the real line moves the imaginary part of i x across 0, where floor jumps.
+        [Theory]
+        [InlineData("floor(exp(ln(i * x)))", "i/2")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "1 - i")]
+        public void Issue2812_AnArgumentThatOnlyPassesThroughACutDoesNotJump(string input, string jump)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            Assert.DoesNotContain(derivative.Nodes, node => node is Entity.Limitf);
+            Assert.True(derivative.Substitute("x", jump.ToEntity()).Evaled is Entity.Number { IsNaN: true });
+        }
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]
