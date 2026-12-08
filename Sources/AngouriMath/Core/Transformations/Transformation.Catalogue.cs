@@ -1070,12 +1070,18 @@ namespace AngouriMath.Core.Transformations
             /// multiplies the answer: a sum of piecewises whose conditions differ as written is combined case
             /// by case, and the 11,811 characters `x^19/(a + b x^2)^10` is answered in came to 5,051,391,
             /// ten piecewises of four arms each, which the corpus spent seventeen seconds differentiating back.
+            /// <para>
+            /// Conditioned on each modulus and sign of the integrand having a real argument, where the answer is not
+            /// an antiderivative beyond that. See <see cref="Functions.Algebra.ModulusOffTheRealLine"/>.
+            /// </para>
             /// </remarks>
             private Entity? Integrate(Entity input)
-                => Functions.Algebra.Integration.ComputeIndefiniteIntegral(input.InnerSimplified, variable) is { } antiderivative
-                   && antiderivative.InnerSimplified is var simplified
-                    ? simplified.Complexity > LargestGrowthBySimplifying * antiderivative.Complexity ? antiderivative : simplified
-                    : null;
+                => Functions.Algebra.ModulusOffTheRealLine.WhereTheArgumentsAreReal(
+                    Functions.Algebra.Integration.ComputeIndefiniteIntegral(input.InnerSimplified, variable) is { } antiderivative
+                    && antiderivative.InnerSimplified is var simplified
+                        ? simplified.Complexity > LargestGrowthBySimplifying * antiderivative.Complexity ? antiderivative : simplified
+                        : null,
+                    input, variable);
 
             /// <summary>How many times larger the inner simplification of an answer may make it.</summary>
             private const int LargestGrowthBySimplifying = 4;

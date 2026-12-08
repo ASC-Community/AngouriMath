@@ -1940,6 +1940,30 @@ on master `ec43ddca8` and on this branch; every value checked against mpmath's q
 | `integral(x * abs(sqrt(x - 1)), x, -2, -1)` | `2.3942` | unevaluated (it is `-2.3942`) |
 | `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i` | unevaluated (it is `2.4025`) |
 
+### An indefinite integral through the modulus or the sign of a number off the real line is conditioned on it being real
+
+**Not silent: wrong values.** The integrator reads `abs(u)^2` as `u^2`, `abs(u)` as `sgn(u) u`, and `sgn(u)` as a
+constant, which they are only for a real `u`. Where `u` leaves the real line at a real `x`, as `ln(x)` and `sqrt(x)` do
+below 0 and `arcsin(x)` does past 1, the answer did not differentiate back to the integrand there. It now carries the
+condition under which `u` is real, which is where it is right, as `abs(sqrt(x))` was already answered
+`provided x >= 0`. An answer that does differentiate back off the line is left unconditioned. Where `u` is real, the
+answer is unchanged. Measured on master `d1d8de139` and on this branch: of 720 integrands (`abs`, `sgn`, `abs^2` and
+`x abs` of `ln`, `sqrt`, `log(10, _)`, `arcsin` and `arccos` of 36 linear arguments), each answer differentiated back
+with mpmath at 14 real points from -7.31 to 6.83, master answered 365 wrongly and conditioned 73 correctly, and this
+branch conditions 438 correctly and answers none wrongly. Both decline the other 282. Definite integrals are unchanged
+([#2797](https://github.com/asc-community/AngouriMath/issues/2797)).
+
+| `.Integrate("x")` | Was (`d1d8de139`) | Now | derivative of the old answer at `x = -2` / integrand there |
+|---|---|---|---|
+| `abs(sqrt(x))^2` | `2 * sqrt(x)^4 / 4 + C` | `(2 * sqrt(x)^4 / 4 provided x >= 0) + C` | `-2` / `2` |
+| `abs(ln(x))` | `abs(ln(x)) * e^ln(x) - sgn(ln(x)) * e^ln(x) + C` | the same `provided x > 0` | `2.9207 - 0.9111i` / `3.2172` |
+| `sgn(ln(x))` | `sgn(ln(x)) * e^ln(x) + C` | the same `provided x > 0` | `0.5119 + 0.9111i` / `0.2155 + 0.9765i` |
+| `abs(ln(x))^2` | `e^ln(x) * (2 - 2 ln(x) + ln(x)^2) + C` | the same `provided x > 0` | `-9.3892 + 4.3552i` / `10.3500` |
+| `abs(log(10, x))` | `abs(ln(x)/ln(10)) * e^ln(x) - sgn(ln(x)/ln(10)) * e^ln(x)/ln(10) + C` | the same `provided x > 0` | `1.2685 - 0.3957i` / `1.3972` |
+| `x * abs(sqrt(x + 1))` | an answer in `sgn(sqrt(x + 1))` | the same `provided x + 1 >= 0` | `2` / `-2` |
+| `abs(arcsin(x))^2` | `x arcsin(x)^2 + 2 arcsin(x) sqrt(1 - x^2) - 2x + C` | the same `provided abs(x) <= 1` | `0.7330 - 4.1373i` / `4.2018` |
+| `abs(2 x - 1)` | `sgn(2x - 1) (2x - 1)^2 / 4 + C` | unchanged | |
+
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
 **An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over
