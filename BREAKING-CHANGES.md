@@ -1876,6 +1876,31 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### A definite integral through the modulus or the sign of a number off the real line is not answered
+
+**Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
+`sgn(u)` has the derivative 0 only where the phase of `u` stays put. A definite integral was evaluated through those
+readings where `u` was off the real line in the range, as `ln(x)` and `sqrt(x)` are below 0 and `arcsin(x)` is above 1:
+through an antiderivative holding `abs(u)` or `sgn(u)`, through the rules' `abs(u) = sgn(u) u` and `abs(u)^2 = u^2`,
+and through splitting the range where `u` changes sign. Such integrals are now left unevaluated. A sign whose argument
+keeps one phase over the range, `sgn(sqrt(x - 1))` = `i` below 1, is a constant there and is still integrated. Measured
+on master `ec43ddca8` and on this branch; every value checked against mpmath's quadrature
+([#2715](https://github.com/asc-community/AngouriMath/issues/2715)).
+
+| simplified | Was (`ec43ddca8`) | Now |
+|---|---|---|
+| `integral(abs(ln(x)), x, -2, -1)` | `i + 2 * abs(ln(-2)) + (-2) * sgn(ln(-2)) - pi`, `2.8618 - 0.9530i` | unevaluated (it is `3.1713`) |
+| `integral(x * abs(ln(x)), x, -2, -1)` | `-1/4 * i + (-2) * abs(ln(-2)) + sgn(ln(-2)) + pi / 2`, `-4.6481 + 0.7265i` | unevaluated (it is `-4.7636`) |
+| `integral(abs(ln(x - 1)), x, -2, -1)` | `2.9908 - 0.8788i` | unevaluated (it is `3.2725`) |
+| `integral(sgn(ln(x)), x, -2, -1)` | `-i + 2 * sgn(ln(-2))`, `0.4309 + 0.9530i` | unevaluated (it is `0.1214 + 0.9907i`) |
+| `integral(sgn(ln(x)), x, -1, 1)` | `-1 + i` | unevaluated (it is `-1.2676 + 0.9349i`) |
+| `integral(sgn(ln(x))/sqrt(x), x, -pi, pi)` | `(-2) * sgn(ln(-pi)) * sqrt(-pi) - 4 + 2 * sqrt(pi)` | unevaluated (it is `2.7386 + 0.5557i`) |
+| `integral(abs(ln(x))/sqrt(x), x, -pi, pi)` | did not return in 20 s | unevaluated (it is `4.9681 - 12.9643i`) |
+| `integral(abs(ln(x))^2, x, -2, -1)` | `2 + (-4) * ln(-2) + 2 * ln(-2) ^ 2 + 2i * pi + pi ^ 2`, `-9.6813 + 2.4272i` | unevaluated (it is `10.0579`) |
+| `integral(abs(sqrt(x))^2, x, -2, -1)` | `-3/2` | unevaluated (it is `3/2`) |
+| `integral(x * abs(sqrt(x - 1)), x, -2, -1)` | `2.3942` | unevaluated (it is `-2.3942`) |
+| `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i` | unevaluated (it is `2.4025`) |
+
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
 **An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over
