@@ -124,11 +124,6 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (upper < lower)
                 return AcrossTheSignsOfAbs(expr, x, to, from) is { } reversed ? (-reversed).InnerSimplified : null;
-            // Between two zeros a real u keeps its sign; one off the real line on part of the range does not, and its
-            // modulus is not +-u there: abs(arcsin(x)) over [-2, 2] was taken as arcsin(x) on [0, 2], where arcsin(x) is
-            // not real past 1. https://github.com/asc-community/AngouriMath/issues/2791
-            if (Entity.TurnsOffTheRealLine(expr, x, lower, upper))
-                return null;
             var breaks = new List<(Entity At, Real Value)>();
             foreach (var argument in arguments)
             {

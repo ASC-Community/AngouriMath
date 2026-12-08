@@ -998,6 +998,80 @@ namespace AngouriMath.Tests.Common
         public void Issue2733_ANonStrictInequalityHasOnlyRealSolutions(string inequality, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), inequality.ToEntity().Solve("x").Simplify());
 
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // An integer written out with more digits than half the working precision was parsed as a decimal,
+        // so -1/10^60 written out was a decimal and not the rational it is.
+        [Theory]
+        [InlineData("1000000000000000000000000000000000000000000000000000000000000", "10^60")]
+        [InlineData("-1/1000000000000000000000000000000000000000000000000000000000000", "-10^(-60)")]
+        [InlineData("123456789012345678901234567890123456789012345678901234567890123", "123456789012345678901234567890123456789012345678901234567890123")]
+        [InlineData("1000000000000000000000000000000000000000000000000000000000000.000", "10^60")]
+        public void Issue2793_AnIntegerWrittenOutIsExact(string written, string value)
+        {
+            var evaluated = written.ToEntity().Evaled;
+            Assert.IsAssignableFrom<Entity.Number.Rational>(evaluated);
+            Assert.Equal(value.ToEntity().Evaled, evaluated);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // The roots are -1 and +-10^-30. Written with the literal quotients, over the reals it was { -1 },
+        // and over the complex numbers it was left unsolved.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Issue2793_TinyLiteralCoefficientsKeepEveryRoot(bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var equation = "x^3 + x^2 + (-1/1000000000000000000000000000000000000000000000000000000000000)*x + (-1/1000000000000000000000000000000000000000000000000000000000000) = 0".ToEntity();
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.Solve("x"));
+            Assert.Equal(3, roots.Count);
+            foreach (var root in new[] { "-1", "10^(-30)", "-10^(-30)" })
+                Assert.Contains(root.ToEntity().Evaled, roots.Select(found => found.Evaled));
+            foreach (var root in roots)
+                Assert.Equal(Entity.Number.Integer.Zero, ((Entity.Equalsf)equation).Left.Substitute("x", root).Evaled);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // Written with decimals, a coefficient below the zero range took the discriminant to zero, Cardano's
+        // roots came out as 0 and failed, and over the reals the root that passed was answered alone.
+        // Unsolved is honest; an answer has to have every real root.
+        [Theory]
+        [InlineData("x^3 + x^2 - 1e-60 x - 1e-60 = 0", new[] { "-1", "10^(-30)", "-10^(-30)" })]
+        [InlineData("x^3 + 2x^2 - 1e-60 x - 2e-60 = 0", new[] { "-2", "10^(-30)", "-10^(-30)" })]
+        public void Issue2793_ADecimalCoefficientDoesNotLoseARealRoot(string equation, string[] realRoots)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solved = equation.ToEntity().Solve("x");
+            if (solved is not Entity.Set.FiniteSet roots)
+                return;
+            var values = roots.Select(root => root.EvalNumerical()).ToList();
+            foreach (var root in realRoots)
+            {
+                var expected = root.ToEntity().EvalNumerical();
+                Assert.Contains(values, value => (value - expected).Abs().EDecimal.Abs().CompareTo(expected.Abs().EDecimal.Multiply(PeterO.Numbers.EDecimal.FromString("1E-20"))) <= 0);
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // The root (s - sqrt(s^2 - 8)) / 2 of x^2 - s x + 2, about 2e-60 for s = 10^60 + 7, evaluated to 0 by cancellation,
+        // and x + 2/x = s was answered with the other root alone. The product of the roots is 2, so neither is 0.
+        [Theory]
+        [InlineData("x + 2/x - (10^60 + 7) = 0")]
+        [InlineData("x + 2/x - 1000000000000000000000000000000000000000000000000000000000007 = 0")]
+        [InlineData("x^2 - (10^60 + 7) x + 2 = 0")]
+        public void Issue2793_AQuadraticRootNearZeroIsNotLost(string equation)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(2, roots.Count);
+            var left = ((Entity.Equalsf)equation.ToEntity()).Left;
+            foreach (var root in roots)
+            {
+                var residual = AngouriMath.Numerics.PreciseEvaluation.Of(left.Substitute("x", root), 400);
+                Assert.True(residual is { } value && value.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-100")) <= 0
+                    && value.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-100")) <= 0, $"{root} leaves {residual}");
+            }
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

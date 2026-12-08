@@ -42,6 +42,27 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### Over the reals, a family of roots that is never real is not answered
+
+**Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
+answered `union({ arcsin(2) + 2 pi n, pi - arcsin(2) + 2 pi n }, n in ZZ)`, none of whose members is real. A
+family `c + k n` with `k` real has the imaginary part of `c` at every `n`, so where an interval enclosing that
+part leaves out zero the family is dropped; where it cannot be told, or the family has a parameter (`sin(x) = a`),
+it is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on master (c893d97c6) and on this
+branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x) = 2` | `union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `"sin(x) - 2".SolveEquation("x")` | the same | `{ }` |
+| `cos(x) = 3` | `union({ arccos(3) + 2 * pi * n, -arccos(3) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `sin(2x + 1) = 3` | `union({ (arcsin(3) + 2 * pi * n - 1) / 2, (pi - arcsin(3) + 2 * pi * n - 1) / 2 }, n in ZZ)` | `{ }` |
+| `tan(x) = 2i` | `union({ arctan(2i) + pi * n }, n in ZZ)` | `{ }` |
+| `e^sin(x) = 10` | `union({ arcsin(ln(10)) + 2 * pi * n, pi - arcsin(ln(10)) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `(sin(x) - 1/2)(cos(x) - 3) = 0` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n, arccos(3) + 2 * pi * n, -arccos(3) + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)` |
+| `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
+| `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
@@ -131,32 +152,25 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
-### A definite integral of sgn or abs of a non-real argument is no longer taken as a step
+### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 
-**Silent: wrong answers become unevaluated.** The integrator takes `sgn(u)` for a constant between the zeros of `u`,
-`abs(u)` for `sgn(u) u` and `sgn(u)^2` for 1, which hold for a real `u`. Where `u` is not real on part of the range,
-`sgn(u) = u/abs(u)` turns with it, and the integral was answered from an antiderivative that is not one there. Such an
-integral, with the sign or the modulus in the integrand or in its antiderivative, and between bounds that are not
-numbers where `u` is not shown to be real for every real `x`, is now left unevaluated. So are a few that were right,
-such as `sgn(i x)` over `[-1, 1]`, which is 0. Measured on master `ec43ddca8` and on this branch, and checked against
-mpmath with `sgn(z) = z/abs(z)` ([#2791](https://github.com/asc-community/AngouriMath/issues/2791)).
+**Silent: wrong answers become right ones or unevaluated, and unevaluated ones get values.** A definite integral through
+`sgn(u)` where `u` keeps one phase off the real line over the range, such as `sgn(sqrt(x)) = i` below 0, now integrates
+the sign as the constant it is there. Through the rules it was read as a sign of a real `u`, so `sgn(u)^2` was 1, a bound
+where `u` is 0 gave `sgn(0)`, and `sgn(c x)` integrated to `abs(c x)/c`. Between bounds that are not numbers, an integral
+through `sgn(u)` or `abs(u)` with `u` in `x` alone that is not real for every real `x` is left unevaluated. Checked
+against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and on this branch
+([#2791](https://github.com/asc-community/AngouriMath/issues/2791)).
 
-| simplified | Was | mpmath | Now |
-|---|---|---|---|
-| `integral(1/sqrt(x) * sgn(ln(x)), x, -pi, pi)` | `(-2) * sgn(ln(-pi)) * sqrt(-pi) - 4 + 2 * sqrt(pi)`, `2.8756 - 1.2136i` | `2.7386 + 0.5557i` | unevaluated |
-| `integral(sgn(ln(x)), x, -2, -1)` | `-i + 2 * sgn(ln(-2))`, `0.4309 + 0.9530i` | `0.1214 + 0.9907i` | unevaluated |
-| `integral(abs(ln(x)), x, -2, -1)` | `2.8618 - 0.9530i` | `3.1713` | unevaluated |
-| `integral(abs(ln(x))^2, x, -2, -1)` | `-9.6813 + 2.4272i` | `10.0579` | unevaluated |
-| `integral(sgn(ln(x))^2, x, -2, -1)` | `1` | `-0.9630 + 0.2396i` | unevaluated |
-| `integral(abs(x + i), x, 0, 1)` | `1/2 * i + i * sgn(1 + i)` | `1.1478` | unevaluated |
-| `integral(sgn(x + i), x, 0, 1)` | `abs(1 + i) - 1` | `0.4142 + 0.8814i` | unevaluated |
-| `integral(sgn(i * x), x, 0, 2)` | `-2i` | `2i` | unevaluated |
-| `integral(sgn(sqrt(x) - 1), x, -1, 1)` | `-2` | `-1.8284 + 0.5328i` | unevaluated |
-| `integral(e^x * sgn(sqrt(1 - x^2)), x, -2, -1)` | `(-i) / e ^ 2` | `0.2325i` | unevaluated |
-| `integral(abs(arcsin(x)), x, -2, 2)` | `2 * sqrt(-3) - 2 + (-2) * arcsin(-2) + 2 * arcsin(2)` | `4.8051` | unevaluated |
-| `integral(abs(i * x), x, 0, 2)` | `-2` | `2` | `2` |
-| `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))` | | unevaluated |
-| `integral(sgn(i * x), x, -1, 1)` | `0` | `0` | unevaluated |
+| simplified | Was | Now |
+|---|---|---|
+| `integral(sgn(sqrt(x))^2, x, -2, -1)` | `1` | `-1` |
+| `integral(sgn(arccos(x))^2, x, 2, 5)` | `3` | `-3` |
+| `integral(e^x * sgn(sqrt(1 - x^2)), x, -2, -1)` | `(-i) / e ^ 2` | `i / e + (-i) / e ^ 2` |
+| `integral(e^x * sgn(sqrt(x^2 - 1)), x, -1, 1)` | `0` | `i * e + (-i) / e` |
+| `integral(e^x * sgn(x * sqrt(x)), x, -1, 0)` | `i / e` | `-i + i / e` |
+| `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
+| `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
@@ -1034,6 +1048,30 @@ decided, such as `sqrt(a)`, is kept intersected with `RR`. Measured on master (2
 | `"x^3 - 2 <= 0".Solve("x")` | `{ (-1/2 + i * 1/2 * sqrt(3)) * 2 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * 2 ^ (1/3) } \/ (-oo; 2 ^ (1/3)]` | `(-oo; 2 ^ (1/3)]` |
 | `"x^2 <= a".Solve("x")` | `{ sqrt(a), -sqrt(a) } \/ { x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) }` | `{ x : -(-4) * a >= 0 and x in (-1/2 * abs(2 * sqrt(a)); abs(2 * sqrt(a)) / 2) } \/ { sqrt(a), -sqrt(a) } /\ RR` |
 
+### An integer written out is exact, and a polynomial does not lose a root near zero
+
+**Silent: wrong answers become right ones or no answer.** An integer written out with more digits than half the
+working precision, 51 at the default hundred, was parsed as a decimal, so `-1/10^60` written out was a decimal and
+not the rational `-1/10^60`. With a coefficient that small, a cubic's discriminant was read as 0 and Cardano's roots
+came out as 0. Those failed the equation. Over the complex numbers the equation was then left unsolved, and over the
+reals the roots that passed were answered alone. A whole number written in digits is now that integer. Over the
+reals, a polynomial with a real candidate that fails is left unsolved, as it is over the complex numbers. A quadratic's
+root near zero, `(-b - sqrt(D)) / (2a)` where the two nearly cancel, also evaluated to 0. That root is now written
+`2c / (-b + sqrt(D))` where it came out as 0, so `x + 2/x = s` and the system `x y = 2, x + y = s` keep both roots.
+Measured on master (c893d97c6) and on this branch, under `Codomain = Real` where marked RR
+([#2793](https://github.com/asc-community/AngouriMath/issues/2793)).
+
+| Expression, `Z` the 61 digits of `10^60` | Was (master) | Now |
+|---|---|---|
+| `"Z".ToEntity().Evaled` | a `Real` | an `Integer` |
+| `"x^3 + x^2 + (-1/Z)*x + (-1/Z) = 0".Solve("x")`, RR | `{ -1 }` | `{ 1/10^30, -1, -1/10^30 }` |
+| the same | unsolved | `{ 1/10^30, -1, -1/10^30 }` |
+| `"x^2 + x - 1e-60 = 0".Solve("x")`, RR | `{ -1 }` | unsolved |
+| `"x^3 + x^2 - 1e-60 x - 1e-60 = 0".Solve("x")`, RR | `{ -1 }` | unsolved |
+| `"x + 2/x - (10^60 + 7) = 0".Solve("x")`, `S = 10^60 + 7`, `N = S^2 - 8` | `{ (S + sqrt(N)) / 2 }` | `{ 4 / (S + sqrt(N)), (S + sqrt(N)) / 2 }` |
+| `"x^2 - (10^60 + 7) x + 2 = 0".Solve("x")` | unsolved | `{ 4 / (S + sqrt(N)), (S + sqrt(N)) / 2 }` |
+| `MathS.Equations("x y - 2", "x + y - (10^60 + 7)").Solve("x", "y")` | one row, `x = (S + sqrt(N)) / 2` | both rows |
+
 ### A value tan, cotan, tanh, sec, cosec or a power never takes has no roots, and a far-out near-root is not one
 
 **Silent: numbers that were not roots are gone.** `tan(w)` is `i` only where `e^(2 i w) = 0`, which is nowhere, and
@@ -1223,6 +1261,26 @@ One kind of point is declined that was answered, isolated points, as the real ar
 declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
 derivative of `floor(x^2 + i)` and of `x^2 mod 1` there is 0, and is now `NaN`, as that of `floor(x^2)` already was.
 
+### floor, ceil and round of an argument real between its own steps have a derivative there again
+
+**Silent: `NaN` becomes the derivative, as it was before the entry above.** Since that change, an argument that is
+real but not read as real had its imaginary part asked, and that part is 0, a whole number, so the derivative was
+`NaN` wherever the argument is real: `sqrt(x floor(x))` where `x floor(x) > 0`, `arccos(1 - x floor(x))`, and the
+cube root of any real, which this library takes as the real root. Where the argument is real on a neighbourhood its
+imaginary part does not jump. A bound through `floor`, `ceil`, `round` or `sgn` of a real argument is now read with
+their jumps excluded, and an odd root below 10 of a real is real. The jumps keep no derivative. Measured on master
+3bebdd0ff and on this branch; before the entry above (591819d52) each of these was answered, with the condition
+written on the whole argument. A sweep of 4900 derivatives of compositions with a step inside, judged by mpmath, had
+834 wrong and has 774, none newly wrong; the 2880 derivatives of the entry above are unchanged
+([#2799](https://github.com/asc-community/AngouriMath/issues/2799)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `ceil(sqrt(x * floor(x)))` | `0 provided not (Im(sqrt(x * floor(x))) in ZZ or Re(sqrt(x * floor(x))) in ZZ)` | `0 provided (x * floor(x) > 0 and not x in ZZ or not Im(sqrt(x * floor(x))) in ZZ) and (x * floor(x) < 0 and not x in ZZ or not Re(sqrt(x * floor(x))) in ZZ)` |
+| `floor((x * floor(x) + x)^(1/3))` | `0 provided not (Im((x * (1 + floor(x))) ^ (1/3)) in ZZ or Re(…) in ZZ)` | `0 provided not Re((x * (1 + floor(x))) ^ (1/3)) in ZZ` |
+| the derivative of `ceil(sqrt(x * floor(x))) * x + x` at `8/5` | `NaN` | `3` |
+| the derivative of `sin(ceil((x^2 * floor(x))^(1/3))) + x` at `-27/10` | `NaN` | `1` |
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
@@ -1266,6 +1324,25 @@ zero. A `u'` that is zero only at some points keeps the term. Measured on master
 | `sgn(x - x) + x`, `floor(x - x) + x` | `NaN` | `1` |
 | `sqrt(floor(x)) + x` | `1 provided not floor(x) = 0 and not x in ZZ` | `1 provided not x in ZZ` |
 | `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ` | unchanged |
+
+### A derivative through an argument that is constant on a piece of its steps is not NaN there
+
+**Silent: a NaN derivative now has its value.** A step is constant between its jumps, so an argument with one in it
+can be constant on some pieces and vary on others: `x floor(x)` is 0 on (0, 1). There `u'` is 0 and the chain rule's
+`f'(u) u'` was `0 * 0^(-1/2)` for `sqrt`, and the modulus's and the sign's conditions `not u = 0` were false, so
+the derivative had no value on the whole piece, where `f(u)` is constant. It is now 0 on the pieces where `u` is
+constant, off the jumps and where `f(u)` has a value, as a piecewise. Two answers of the rule for an argument
+constant everywhere change with it: a condition on `u'`, as `x / x` carries, no longer stops it, and the zero is
+claimed only where `f(u)` has a value. Measured on master (ec43ddca8) and on this branch, against mpmath
+([#2734](https://github.com/asc-community/AngouriMath/issues/2734)).
+
+| `.Differentiate("x").Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x * floor(x)) + x` | `1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2 provided not x in ZZ`, NaN on (0, 1) | `piecewise(1 provided (floor(x) = 0 and not x in ZZ), (1 + floor(x) * (x * floor(x)) ^ (-1/2) / 2) provided (not x in ZZ))` |
+| `abs(x * floor(x)) + x` | `1 + floor(x) * sgn(x * floor(x)) provided not x * floor(x) = 0 and not x in ZZ`, NaN on (0, 1) | `piecewise(1 provided (floor(x) = 0 and not x in ZZ), (1 + floor(x) * sgn(x * floor(x))) provided (not x * floor(x) = 0 and not x in ZZ))` |
+| `floor(x * floor(x)) + x` | `1 provided not x * floor(x) in ZZ`, NaN on (0, 1) | `piecewise(1 provided (x * floor(x) in ZZ implies floor(x) = 0 and not x in ZZ))` |
+| `sqrt(2 (x / x - 1)) + x` | `NaN` | `1 provided not x = 0` |
+| `(x - x)^(-1/2) + x` | `1` | `NaN` |
 
 ### arcsin and arccos below -1 are taken from above, as SymPy and mpmath take them
 
@@ -1857,6 +1934,31 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(tan(x), x, pi/2, 3 pi/4)` | `-oo - ln(-1/2 * sqrt(2))` | `-oo` |
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
+
+### A definite integral through the modulus or the sign of a number off the real line is not answered
+
+**Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
+`sgn(u)` has the derivative 0 only where the phase of `u` stays put. A definite integral was evaluated through those
+readings where `u` was off the real line in the range, as `ln(x)` and `sqrt(x)` are below 0 and `arcsin(x)` is above 1:
+through an antiderivative holding `abs(u)` or `sgn(u)`, through the rules' `abs(u) = sgn(u) u` and `abs(u)^2 = u^2`,
+and through splitting the range where `u` changes sign. Such integrals are now left unevaluated. A sign whose argument
+keeps one phase over the range, `sgn(sqrt(x - 1))` = `i` below 1, is a constant there and is still integrated. Measured
+on master `ec43ddca8` and on this branch; every value checked against mpmath's quadrature
+([#2715](https://github.com/asc-community/AngouriMath/issues/2715)).
+
+| simplified | Was (`ec43ddca8`) | Now |
+|---|---|---|
+| `integral(abs(ln(x)), x, -2, -1)` | `i + 2 * abs(ln(-2)) + (-2) * sgn(ln(-2)) - pi`, `2.8618 - 0.9530i` | unevaluated (it is `3.1713`) |
+| `integral(x * abs(ln(x)), x, -2, -1)` | `-1/4 * i + (-2) * abs(ln(-2)) + sgn(ln(-2)) + pi / 2`, `-4.6481 + 0.7265i` | unevaluated (it is `-4.7636`) |
+| `integral(abs(ln(x - 1)), x, -2, -1)` | `2.9908 - 0.8788i` | unevaluated (it is `3.2725`) |
+| `integral(sgn(ln(x)), x, -2, -1)` | `-i + 2 * sgn(ln(-2))`, `0.4309 + 0.9530i` | unevaluated (it is `0.1214 + 0.9907i`) |
+| `integral(sgn(ln(x)), x, -1, 1)` | `-1 + i` | unevaluated (it is `-1.2676 + 0.9349i`) |
+| `integral(sgn(ln(x))/sqrt(x), x, -pi, pi)` | `(-2) * sgn(ln(-pi)) * sqrt(-pi) - 4 + 2 * sqrt(pi)` | unevaluated (it is `2.7386 + 0.5557i`) |
+| `integral(abs(ln(x))/sqrt(x), x, -pi, pi)` | did not return in 20 s | unevaluated (it is `4.9681 - 12.9643i`) |
+| `integral(abs(ln(x))^2, x, -2, -1)` | `2 + (-4) * ln(-2) + 2 * ln(-2) ^ 2 + 2i * pi + pi ^ 2`, `-9.6813 + 2.4272i` | unevaluated (it is `10.0579`) |
+| `integral(abs(sqrt(x))^2, x, -2, -1)` | `-3/2` | unevaluated (it is `3/2`) |
+| `integral(x * abs(sqrt(x - 1)), x, -2, -1)` | `2.3942` | unevaluated (it is `-2.3942`) |
+| `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i` | unevaluated (it is `2.4025`) |
 
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
