@@ -104,6 +104,29 @@ apart rather than left unevaluated. Values checked against mpmath. Measured on m
 | `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
 | `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
 
+### Over the reals, a family through a polynomial is its real members
+
+**Silent: families of roots answered over the reals keep only their real members.** Under
+`MathS.Settings.Codomain = Domain.Real`, a trigonometric equation whose argument is a polynomial is solved through
+a root of the polynomial: `sin(x^2) = 3/2` is `x^2 = arcsin(3/2) + 2 pi n`, answered `sqrt(arcsin(3/2) + 2 pi n)`
+and its negative, the root of a number off the real line at every `n`. Such a family is now dropped, and one whose
+square root is of a real line in `n` ranges over the whole `n` where that line is not negative, written
+`n in ZZ /\ [m; +oo)` as `sin(e^x) = 0` already was. A family whose constant is written through the square root of
+a negative number computed off the real line is enclosed at both sides of the cut, so
+`cos(2x) + 2 sin(x) = -2` loses the family of `sin(x) = (1 + sqrt(7))/2`. A family this cannot read is answered as
+before. The default codomain, `Domain.Complex`, is unchanged. Measured on master (e32ae34f3) and on this branch
+([#2811](https://github.com/asc-community/AngouriMath/issues/2811)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x^2) = 3/2` | `union({ sqrt(arcsin(3/2) + 2 * pi * n), -sqrt(arcsin(3/2) + 2 * pi * n), sqrt(pi - arcsin(3/2) + 2 * pi * n), -sqrt(pi - arcsin(3/2) + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(2x^2 - x) = 3/2` | `union({ (1 - sqrt(1 - 8 * (-arcsin(3/2) + -2 * pi * n))) / 4, ... }, n in ZZ)` | `{ }` |
+| `cos(x^2 + x) = -2` | `union({ (-1 - sqrt(1 - 4 * (-arccos(-2) + -2 * pi * n))) / 2, ... }, n in ZZ)` | `{ }` |
+| `cos(x^2) = -1/2` | `union({ sqrt(2/3 * pi + 2 * pi * n), -sqrt(2/3 * pi + 2 * pi * n), sqrt(-2/3 * pi + 2 * pi * n), -sqrt(-2/3 * pi + 2 * pi * n) }, n in ZZ)` | `union({ sqrt(2/3 * pi + 2 * pi * n), -sqrt(2/3 * pi + 2 * pi * n) }, n in ZZ /\ [0; +oo)) \/ union({ sqrt(-2/3 * pi + 2 * pi * n), -sqrt(-2/3 * pi + 2 * pi * n) }, n in ZZ /\ [1; +oo))` |
+| `sin(x^2) = 1/2` | `union({ sqrt(pi / 6 + 2 * pi * n), ... }, n in ZZ)` | the same, `n in ZZ /\ [0; +oo)` |
+| `sin(-x^2) = 1/2` | `union({ sqrt(-(pi / 6 + 2 * pi * n)), ... }, n in ZZ)` | the same, `n in ZZ /\ (-oo; -1]` |
+| `cos(2x) + 2 sin(x) = -2` | four families, two of them of `sin(x) = (1 + sqrt(7))/2` | the two of `sin(x) = (1 - sqrt(7))/2` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
