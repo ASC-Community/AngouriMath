@@ -1984,6 +1984,43 @@ branch conditions 438 correctly and answers none wrongly. Both decline the other
 | `abs(arcsin(x))^2` | `x arcsin(x)^2 + 2 arcsin(x) sqrt(1 - x^2) - 2x + C` | the same `provided abs(x) <= 1` | `0.7330 - 4.1373i` / `4.2018` |
 | `abs(2 x - 1)` | `sgn(2x - 1) (2x - 1)^2 / 4 + C` | unchanged | |
 
+### Re, Im, arg and conj of a number off the real line are integrated by their value, and a modulus or sign of a number never real is not integrated
+
+**Silent: wrong answers become right ones or unevaluated.** `Re(u)`, `Im(u)`, `arg(u)` and `conj(u)` are not
+holomorphic, and the integrator read them as it reads them for a real `u`, through `Im(sqrt(x))` as though it were a
+real function of `x`. Where `u` leaves the real line, as `sqrt(x)` does below 0, that is no antiderivative, and a definite
+integral through it was wrong. An indefinite integral through one of them now carries the condition under which `u` is
+real, as one through `abs(u)` or `sgn(u)` already did ([#2797](https://github.com/asc-community/AngouriMath/issues/2797)),
+unless it differentiates back off the real line too. A definite integral whose antiderivative is so conditioned, and the
+condition fails inside the range, is taken through the part instead -- `Im` of the integral of `e^x sqrt(x)`, and
+`arg(u)` as `Im(ln(u))` -- and given only where it agrees with the integral by quadrature; elsewhere it is left
+unevaluated. `abs(u)`, `sgn(u)` or a part of a `u` that is real for no real `x`, as `x + i`, has no condition to carry,
+and its integral is left unevaluated: `abs(x + i)` was answered `sgn(x + i) (x + i)^2 / 2`, which does not
+differentiate back to it. Checked against mpmath, and measured on master `e32ae34f3` and on this branch
+([#2808](https://github.com/asc-community/AngouriMath/issues/2808),
+[#2810](https://github.com/asc-community/AngouriMath/issues/2810)).
+
+| simplified | Was (`e32ae34f3`) | Now | value |
+|---|---|---|---|
+| `integral(e^x Im(sqrt(x)), x, -1, 1)` | `-1/e` | `Im(sqrt(pi) erfi(i))/2 - Im(i/e)` | `0.3789` |
+| `integral(e^x Im(sqrt(x) - 1), x, -4, -2)` | `Im(sqrt(-2))/e^2 - 2/e^4`, `0.1548` | through `erfi` | `0.1909` |
+| `integral(x conj(x sqrt(x)), x, -4, -2)` | `106.6846i` | `-256/7 i + 2/7 conj((-2)^(7/2))` | `-33.3389i` |
+| `integral(e^x arg(sqrt(x)), x, -1, 1)` | `-1/2 pi/e` | unevaluated | `0.9929` |
+| `integral(e^x arg(sqrt(x) - 1), x, -1/2, 1/2)` | `3.6474` | unevaluated | `3.1119` |
+| `integral(e^x arg(x^(1/3)), x, -1, 1)` | `-pi/e` | unevaluated | `pi (1 - 1/e)`, `1.9859` |
+| `integral(e^x Im(sqrt(x)), x)` | an answer in `Im(sqrt(x))` and `erfi(sqrt(x))` | the same `provided x >= 0` | |
+| `integral(abs(x + i), x)` | `sgn(x + i) (x + i)^2 / 2 + C` | unevaluated | |
+| `integral(x sgn(i x + 1), x)` | an answer in `sgn(i x + 1)` | unevaluated | |
+| `integral(abs(exp(i x))^2, x)` | `-i e^(2 i x) / 2 + C` | unevaluated | `x + C` |
+
+Measured on 6000 definite integrals, judged against mpmath's quadrature: `Re`, `Im`, `arg` and `conj` of 20 arguments
+such as `sqrt(x)`, `ln(x) + i` and `x sqrt(x)`, times 1, `x`, `x^2`, `e^x`, `cos(x)` and `1/(1 + x^2)`, over 10 ranges;
+and `abs`, `sgn`, `abs^2`, `abs^3` and `sgn^2` of 10 arguments real nowhere, with the same factors, over 4. Master
+answered 499 rightly and 49 wrongly, and this branch answers 2985 rightly and none wrongly; none that master answered
+rightly is lost. Of the 780 indefinite integrals of the same integrands, differentiated back at real points, master
+answered 90 wrongly and this branch none, answering 52 rightly as master did and conditioning 4. The sweeps of #2791,
+#2797 and #2751 are unchanged.
+
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
 **An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over
