@@ -2823,8 +2823,8 @@ namespace AngouriMath.Functions.Algebra
                     }
                 }
                 var sum = new System.Numerics.Complex(
-                    double.IsFinite(real) ? real + realLost : real,
-                    double.IsFinite(imaginary) ? imaginary + imaginaryLost : imaginary);
+                    !double.IsNaN(real) && !double.IsInfinity(real) ? real + realLost : real,
+                    !double.IsNaN(imaginary) && !double.IsInfinity(imaginary) ? imaginary + imaginaryLost : imaginary);
                 var width = System.Numerics.Complex.Abs(length) / (2.0 * count);
                 return (sum * length / (2.0 * count), ofTheModulus * width, variation);
             }
