@@ -986,9 +986,26 @@ namespace AngouriMath.Functions.Algebra
                 Arctanf(var argument) => argument.ContainsNode(x)
                     && argument.Substitute(x, dest).Evaled is Complex { RealPart.IsZero: true, ImaginaryPart: var imaginary }
                     && imaginary.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0,
+                // Ei, Ci, Chi and li have the logarithm's cut along the negative numbers and its end, -oo. Ei takes neither
+                // side's value there: Ei(-1 + i x) at 0 from the right tends to Ei(-1) + i pi, and twice it was 2 Ei(-1); and
+                // Ei(u) tends to i pi sgn(Im u) as u tends to -oo off the real line, where Ei(-oo) is 0, so Ei(ln(x))^2 at 0
+                // from the left, which tends to -pi^2, was 0. The other three take the value from above, Ci(-1) = Ci(1) + i pi
+                // as the logarithm does, and are read off it only for an argument arriving from above: 2 Ci(ln(x)) at 0 from
+                // the left is 2 pi i. https://github.com/asc-community/AngouriMath/issues/2805
+                Eif => OnTheCutOrAtItsEnd(node.DirectChildren[0]),
+                Cif or Chif => OnTheCutOrAtItsEnd(node.DirectChildren[0]) && !FromAbove(node.DirectChildren[0]),
+                // And li(u) = Ei(ln u) is not continuous at 0 either: its value there, 0, is the limit along the positive
+                // numbers only, and from anywhere else the limit is i pi sgn(arg u). li(x)^2 at 0 from the left tends to
+                // -pi^2, and was 0. https://github.com/asc-community/AngouriMath/issues/2805
+                Lif(var argument) => OnTheCutOrAtItsEnd(argument) && !FromAbove(argument)
+                    || argument.ContainsNode(x) && argument.Substitute(x, dest).Evaled is Complex { IsZero: true }
+                       && SignOnEachSide(argument, x, dest, ApproachFrom.BothSides) is not 1,
                 _ => false
             };
             bool OnTheCut(Entity argument) => ArrivesOnTheCutOffTheRealLine(argument, argument.Substitute(x, dest), x, dest);
+            bool OnTheCutOrAtItsEnd(Entity argument)
+                => ArrivesOnTheCutOffTheRealLine(argument, argument.Substitute(x, dest), x, dest, orAtItsEnd: true);
+            bool FromAbove(Entity argument) => Entity.ImaginarySignBeside(argument, x, dest, ApproachFrom.BothSides) is 1;
         }
 
         /// <summary>

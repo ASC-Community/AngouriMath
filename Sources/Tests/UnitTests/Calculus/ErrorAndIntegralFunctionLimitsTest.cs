@@ -6,6 +6,7 @@
 //
 
 using AngouriMath.Core;
+using System.Linq;
 using Xunit;
 
 namespace AngouriMath.Tests.Calculus
@@ -103,6 +104,76 @@ namespace AngouriMath.Tests.Calculus
         {
             var limit = MathS.FromString(input).Limit("x", MathS.FromString(destination), Side(side));
             Assert.Equal(MathS.FromString(expected).Simplify(), limit.Simplify());
+        }
+
+        private static void AssertValue(Entity limit, string expected)
+        {
+            Assert.False(limit.Nodes.Any(static node => node is Entity.Limitf), $"{limit} was not decided");
+            Assert.True((limit - MathS.FromString(expected)).EvalNumerical().Abs() < 1e-12, $"{limit} is not {expected}");
+        }
+
+        /// <summary>
+        /// Through li's logarithmic singularity off the real line what is left is <c>ln(w) - ln|w|</c> with <c>w</c>
+        /// tending to 0, which is <c>i arg w</c> and which the descent reads as <c>-oo - (-oo)</c>. Adding gamma to that form
+        /// evaluated it to NaN, the claim that there is no limit, where <c>li(1 + i x) - ln|ln(1 + i x)|</c> at 0 from the
+        /// right is gamma + i pi/2 (mpmath at 1e-30). It is left unevaluated; without the modulus it is still answered.
+        /// https://github.com/asc-community/AngouriMath/issues/2803
+        /// </summary>
+        [Theory]
+        [InlineData("li(1 + i x) - ln(abs(ln(1 + i x)))", "right")]
+        [InlineData("li(1 + x + i x) - ln(abs(ln(1 + x + i x)))", "right")]
+        [InlineData("li(1 + x + i x) - ln(abs(ln(1 + x + i x)))", "left")]
+        [InlineData("Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))", "right")]
+        public void Issue2803_AnUndecidedFormThroughTheSingularityIsNotNaN(string input, string side)
+        {
+            var limit = MathS.FromString(input).Limit("x", 0, Side(side));
+            Assert.True(limit.Nodes.Any(static node => node is Entity.Limitf), $"{input} at 0 {side} was {limit}");
+        }
+
+        [Fact]
+        public void Issue2803_TheSameLimitWithoutTheModulusIsStillGamma()
+            => AssertValue(MathS.FromString("li(1 + x + i x) - ln(ln(1 + x + i x))").Limit("x", 0, ApproachFrom.Right), "eulergamma");
+
+        /// <summary>
+        /// li is not continuous at 0: its value there, 0, is the limit along the positive numbers only, and from anywhere
+        /// else it tends to i pi sgn(arg u). A function of it was read by putting the value in, so li(x)^2 at 0 from the left
+        /// was 0, where it is -pi^2. Ei, Ci, Chi and li on their cut along the negative numbers, and Ei at its end, were
+        /// read the same way. Each value checked against mpmath at 1e-20 from the side approached.
+        /// https://github.com/asc-community/AngouriMath/issues/2805
+        /// </summary>
+        [Theory]
+        [InlineData("li(x)^2", "0", "left", "-pi^2")]
+        [InlineData("li(x)^3", "0", "left", "-pi^3 * i")]
+        [InlineData("exp(-abs(li(x)))", "0", "left", "e^(-pi)")]
+        [InlineData("exp(li(x))", "0", "left", "-1")]
+        [InlineData("exp(li(x))", "0", "right", "1")]
+        [InlineData("sin(li(x))", "0", "left", "sin(pi * i)")]
+        [InlineData("li(-x)^2", "0", "right", "-pi^2")]
+        [InlineData("li(x^2 - x)^2", "0", "right", "-pi^2")]
+        [InlineData("li(-1/x)^2", "+oo", "both", "-pi^2")]
+        [InlineData("Ei(ln(x))^2", "0", "left", "-pi^2")]
+        [InlineData("2 * Ci(ln(x))", "0", "left", "2 * pi * i")]
+        public void Issue2805_AFunctionOfLiAtZeroKeepsTheSide(string input, string destination, string side, string expected)
+            => AssertValue(MathS.FromString(input).Limit("x", MathS.FromString(destination), Side(side)), expected);
+
+        [Theory]
+        [InlineData("exp(li(x))")]
+        public void Issue2805_SidesThatDisagreeHaveNoLimit(string input)
+            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0).Evaled);
+
+        /// <summary>
+        /// Where the side an argument arrives on the cut from is not read, nothing is answered: 2 Ei(-1 + i x) at 0 from the
+        /// right tends to 2 Ei(-1) + 2 pi i and was 2 Ei(-1), and arctan(li(x + i x)) to -pi/2 + 0.330i, which was 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2805
+        /// </summary>
+        [Theory]
+        [InlineData("2 * Ei(-1 + i x)")]
+        [InlineData("Ei(-1 + i x)^2")]
+        [InlineData("arctan(li(x + i x))")]
+        public void Issue2805_AFunctionOnItsCutFromAnUnreadSideIsLeftUnevaluated(string input)
+        {
+            var limit = MathS.FromString(input).Limit("x", 0, ApproachFrom.Right);
+            Assert.True(limit.Nodes.Any(static node => node is Entity.Limitf), $"{input} at 0+ was {limit}");
         }
     }
 }

@@ -1307,7 +1307,7 @@ namespace AngouriMath
         /// was pi i. Another symbol is read as a generic positive number, as <see cref="TurnsBeside"/> reads it: erf(t - y)
         /// at +oo is 1, and with y left in no point had a value and it was left unevaluated.
         /// </summary>
-        private static int? ImaginarySignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
+        internal static int? ImaginarySignBeside(Entity argument, Variable x, Entity dist, ApproachFrom side)
         {
             if (HasAMovingPowerOfANegativeBaseBeside(argument, x, dist, side))
                 return null;
@@ -1435,12 +1435,19 @@ namespace AngouriMath
             {
                 // A diverging argument first, as for the arcsecant: substituting it leaves the
                 // function of an infinity rather than the angle it tends to.
-                if (InverseTrigonometryAtInfinity(this, Argument.ComputeLimitDivideEtImpera(x, dist, side)) is { } atInfinity)
+                var argumentLimit = Argument.ComputeLimitDivideEtImpera(x, dist, side);
+                if (InverseTrigonometryAtInfinity(this, argumentLimit) is { } atInfinity)
                     return atInfinity;
-                return ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                    : ComputeLimitImpl(New(
-                        Argument.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Argument),
-                        x, dist, side);
+                if (ComputeLimitImpl(this, x, dist, side) is { } lim)
+                    return lim;
+                // Nor the argument's limit put in where it is on the cut, the imaginary axis past i and -i, which the value
+                // there is the limit to from one side only: li(x + i x) at 0 from the right tends to pi i from the left
+                // half-plane, and arctan of it to -pi/2 + 0.330i, where arctan(pi i) is pi/2 + 0.330i.
+                // https://github.com/asc-community/AngouriMath/issues/2805
+                if (Argument.ContainsNode(x) && argumentLimit?.Evaled is Complex { IsFinite: true, RealPart.IsZero: true, ImaginaryPart: var imaginary }
+                    && imaginary.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0)
+                    return null;
+                return ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument), x, dist, side);
             }
         }
 
