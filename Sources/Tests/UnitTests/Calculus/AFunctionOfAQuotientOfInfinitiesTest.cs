@@ -37,11 +37,11 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString("tanh(1)").Simplify(),
                 MathS.FromString("tanh(log(x, arcsin(x)))").Limit("x", 0, ApproachFrom.Left).Simplify());
 
-        // The two-sided convention is kept: ln(x) has no real values to the left of 0.
+        // Each side is 0, the left one through values that are not real. https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
         [InlineData("x * ln(x)")]
         [InlineData("sin(x) * ln(x)")]
-        public void HasNoTwoSidedLimit(string input)
-            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0));
+        public void IsZeroTwoSided(string input)
+            => Assert.Equal(MathS.FromString("0"), MathS.FromString(input).Limit("x", 0));
     }
 }

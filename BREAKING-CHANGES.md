@@ -130,6 +130,26 @@ this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
 | `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
 | `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
 
+### A two-sided limit is the value both sides agree on, also where a side is not real
+
+**Silent: NaN becomes the limit, or unevaluated.** A two-sided limit whose sides both exist and agree on a finite value
+is that value, also where the function is not real on one side. `x ln(x)` at 0 is `x (ln|x| + pi i)` on the left, which
+tends to 0, as it does on the right, and was NaN; so was `x^x`, which tends to 1 from each side. SymPy answers 0 and 1.
+The library already answered `sqrt(x)` at 0 with 0 this way, and the default reading now treats the rest alike; under
+`Codomain = Real` a side through values that are not real still has no limit, and nothing there changes. An infinity
+agreed on where the function is not real is a direction, and is answered as before. A side stopping at `0^0` off the
+real line, as `sin(x^x)` does on the left, is undecided rather than absent. Values checked against mpmath at `10^-20`.
+Measured on master `e32ae34f3` and on this branch
+([#2804](https://github.com/asc-community/AngouriMath/issues/2804)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `x Ci(x)`, `x Chi(x)`, `sin(x) Ci(sin(x))`, `(x + i x) Chi(x + i x)` | `NaN` | `0` |
+| `x ln(x)`, `sin(x) ln(x)`, `2 arctan(x) ln(x)`, `(x + i x) ln(x + i x)` | `NaN` | `0` |
+| `ln(x) cos(x) - ln(x)`, `sinh(-1) (x^x - 1)` | unevaluated, `NaN` | `0` |
+| `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | `1` |
+| `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated: they tend to `sin(1)` and `pi/4`, and the side that is not real is not read |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for

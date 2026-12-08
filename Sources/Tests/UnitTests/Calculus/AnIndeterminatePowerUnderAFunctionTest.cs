@@ -29,17 +29,17 @@ namespace AngouriMath.Tests.Calculus
         public void IsReadThroughItsExponent(string input, string destination, ApproachFrom side, string expected)
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", destination, side));
 
-        // The base of x^x is negative on the left of 0, where the power is complex, and the two-sided
-        // limit there is left as it was.
+        // The base of x^x is negative on the left of 0, where the power is complex, and is not read
+        // through the exponent there. sin(x^x) tends to sin(1) from each side, so with that side not
+        // settled the two-sided limit is not either; it was NaN. x^x and (-x)^x alone are 1, each
+        // side asked whole. https://github.com/asc-community/AngouriMath/issues/2804
         [Fact]
         public void AComplexSideIsNotRead()
         {
-            Assert.Equal(MathS.NaN, MathS.FromString("sin(x^x)").Limit("x", 0, ApproachFrom.BothSides));
+            Assert.IsType<Entity.Limitf>(MathS.FromString("sin(x^x)").Limit("x", 0, ApproachFrom.BothSides));
             Assert.IsType<Entity.Limitf>(MathS.FromString("sin(x^x)").Limit("x", 0, ApproachFrom.Left));
-            // Its mirror as well: two sides each read through the exponent would settle (-x)^x at 0
-            // and leave x^x NaN.
-            Assert.Equal(MathS.NaN, MathS.FromString("(-x)^x").Limit("x", 0, ApproachFrom.BothSides));
-            Assert.Equal(MathS.NaN, MathS.FromString("arctan((-x)^(2x))").Limit("x", 0, ApproachFrom.BothSides));
+            Assert.IsType<Entity.Limitf>(MathS.FromString("arctan((-x)^(2x))").Limit("x", 0, ApproachFrom.BothSides));
+            Assert.Equal(MathS.FromString("1"), MathS.FromString("(-x)^x").Limit("x", 0, ApproachFrom.BothSides));
         }
     }
 }

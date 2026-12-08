@@ -32,10 +32,9 @@ namespace AngouriMath.Tests.Calculus
         public void ItIsTheInfinityOfTheSigns(string limit, string value)
             => Assert.Equal(value.ToEntity(), limit.ToEntity().Simplify());
 
-        /// <summary>Where the sides disagree, or one has no real value, there is still no limit.</summary>
+        /// <summary>Where the sides disagree there is still no limit.</summary>
         [Theory]
         [InlineData("limit(1/x, x, 0)")]
-        [InlineData("limit(x^x, x, 0)")]
         [InlineData("limit(ln(x) / x, x, 0)")]
         public void WhereTheSidesDoNotAgreeThereIsNone(string limit)
             => Assert.Equal(MathS.NaN, limit.ToEntity().Simplify());

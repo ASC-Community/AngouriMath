@@ -941,11 +941,11 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", to, side));
         }
 
-        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, which is the
-        // convention x ln(x) and x^x at 0 are held to.
+        // Two-sided as well: left of 0 the logarithm is ln|x| + i pi, and times cos(x) - 1 it still tends to 0.
+        // https://github.com/asc-community/AngouriMath/issues/2804
         [Fact]
-        public void Issue2690_TwoSidedTheConventionForALogarithmAtZeroStands()
-            => Assert.IsType<Entity.Limitf>("ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));
+        public void Issue2690_TwoSidedItIsZeroToo()
+            => Assert.Equal("0".ToEntity(), "ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));
 
         // https://github.com/asc-community/AngouriMath/issues/2732
         // An open interval decided its own endpoint was a member when the element was the same number

@@ -119,17 +119,17 @@ namespace AngouriMath.Tests.Calculus
             AssertLimit("(x!) ^ (1/x^2)", "+oo", "1");
 
         /// <summary>
-        /// <c>0^0</c> is deliberately **not** guarded. It evaluates to NaN, and that NaN is
-        /// how the library says <c>lim x->0 x^x</c> does not exist -- <c>x^x</c> is not real to
-        /// the left of 0 -- which <c>LimitTest.TestNoLimit</c> pins. Declining it would turn a
-        /// considered "does not exist" into "not settled".
+        /// <c>0^0</c> is deliberately **not** guarded. It evaluates to NaN, and that NaN is what
+        /// sends a two-sided limit on to ask each side whole: <c>x^x</c> at 0 is 1 from the right
+        /// and from the left, where it is <c>e^(x (ln|x| + pi i))</c>, so the two-sided limit is 1.
+        /// https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Fact]
-        public void ZeroToTheZeroKeepsItsConsideredNaN()
+        public void ZeroToTheZeroSendsEachSideOn()
         {
             var limit = "limit(x^x, x, 0)".ToEntity();
-            Assert.Equal(MathS.NaN, limit.InnerSimplified);
-            Assert.Equal(MathS.NaN, limit.Evaled);
+            Assert.Equal(Entity.Number.Integer.One, limit.InnerSimplified.Evaled);
+            Assert.Equal(Entity.Number.Integer.One, limit.Evaled);
         }
 
         /// <summary>

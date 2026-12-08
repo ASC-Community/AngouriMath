@@ -43,12 +43,11 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(expected.ToEntity().Evaled, input.ToEntity().Limit("x", 0).Evaled);
 
         /// <summary>
-        /// Two-sided, only where the quotient is real on both sides: a side with no real values makes no two-sided
-        /// limit, the convention x^x at 0 is held to. Each side of sinh(-1) (x^x - 1) is 0, and read as a quotient it
-        /// came to 0 two-sided.
+        /// Each side of sinh(-1) (x^x - 1) at 0 is 0, the left one through values that are not real, so the two-sided
+        /// limit is 0. https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Fact]
-        public void AQuotientNotRealOnASideHasNoTwoSidedLimit()
-            => Assert.Equal(MathS.NaN, "sinh(-1) * (x^x - 1)".ToEntity().Limit("x", 0, ApproachFrom.BothSides).Evaled);
+        public void AQuotientNotRealOnASideHasTheLimitBothSidesAgreeOn()
+            => Assert.Equal(MathS.FromString("0"), "sinh(-1) * (x^x - 1)".ToEntity().Limit("x", 0, ApproachFrom.BothSides).Evaled);
     }
 }
