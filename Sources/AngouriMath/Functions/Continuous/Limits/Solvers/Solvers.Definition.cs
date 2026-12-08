@@ -578,7 +578,14 @@ namespace AngouriMath.Functions.Algebra
                 // was not decided where that of ln(x) - ln(abs(x)) is. https://github.com/asc-community/AngouriMath/issues/2716
                 var withTheLogarithm = linear.Substitute(standIn, MathS.Ln(sign is -1 && ofTheModulus ? -logarithmOf : logarithmOf));
                 var withoutTheConstant = ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN);
-                return (true, withoutTheConstant is null ? null : (withoutTheConstant + coefficientLimit * MathS.eulergamma).InnerSimplified);
+                // An indeterminate form is handed back as it came, undecided: adding the constant to one and simplifying
+                // evaluates it to the NaN that says there is no limit. li(1 + i x) - ln(abs(ln(1 + i x))) at 0 from the
+                // right leaves ln(w) - ln(abs(w)) with w tending to 0 off the real line, which the descent reads as
+                // -oo - (-oo), and was NaN where it is gamma + i pi / 2.
+                // https://github.com/asc-community/AngouriMath/issues/2803
+                if (withoutTheConstant is null || IsAnIndeterminateForm(withoutTheConstant))
+                    return (true, withoutTheConstant);
+                return (true, (withoutTheConstant + coefficientLimit * MathS.eulergamma).InnerSimplified);
             }
             return (false, null);
         }

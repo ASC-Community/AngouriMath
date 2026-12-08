@@ -104,6 +104,33 @@ apart rather than left unevaluated. Values checked against mpmath. Measured on m
 | `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
 | `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
 
+### li at 0, and Ei, Ci, Chi and li on their cut, keep the side a limit arrives from
+
+**Silent: wrong limits and NaN become right limits or unevaluated.** `li(u)` is not continuous at `u = 0`: its value
+there, 0, is the limit along the positive numbers, and from anywhere else the limit is `i pi sgn(arg u)`. Ei, Ci, Chi and
+li are cut along the negative numbers, where Ei's value is neither side's and Ci's, Chi's and li's is the one from above,
+and Ei tends to `i pi sgn(Im u)` at the cut's end, `-oo`, off the real line. A limit of a function of one of them was
+read by putting that value in. It is now read from the side, or left unevaluated where the side is not read. And
+through li's or Ei's logarithmic singularity off the real line, an undecided form was turned into NaN by adding
+`eulergamma` to it; it is left unevaluated. Values checked against mpmath at `10^-20` to `10^-30`. Measured on master
+`e32ae34f3` and on this branch ([#2803](https://github.com/asc-community/AngouriMath/issues/2803),
+[#2805](https://github.com/asc-community/AngouriMath/issues/2805)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `li(x)^2` at 0 from the left | `0` | `-pi^2` |
+| `exp(-abs(li(x)))` at 0 from the left | `1` | `e^(-pi)` |
+| `exp(li(x))` at 0 from the left | `1` | `-1` |
+| `exp(li(x))`, `exp(-abs(li(2x)))` at 0 | `1` | `NaN`: the sides differ |
+| `sin(li(x))` at 0 from the left | `0` | `sin(pi i)` |
+| `li(-1/x)^2` at `+oo` | `0` | `-pi^2` |
+| `Ei(ln(x))^2` at 0 from the left | `0` | `-pi^2` |
+| `arctan(li(x))` at 0 | `0` | unevaluated: it has no limit, and the side on arctan's cut is not read |
+| `arctan(li(x + i x))` at 0 from the right | `0` | unevaluated: it tends to `-pi/2 + 0.330i` |
+| `2 Ei(-1 + i x)` at 0 from the right | `2 Ei(-1)` | unevaluated: it tends to `2 Ei(-1) + 2 pi i` |
+| `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
+| `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
