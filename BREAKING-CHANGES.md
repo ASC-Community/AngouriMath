@@ -341,6 +341,25 @@ The new `arcsin` and `arccos` also move the last digits of moderate arguments wh
 other: of 914 sampled evaluations of the functions above, 22 changed, all of them `arcsin`, `arccos` or `arcsec`, and each
 is nearer mpmath's than it was. `arcsin(10^40 - 3/7 i)` had a real part wrong from its 39th digit, and now from its 100th.
 
+### A logarithm near 1 keeps its digits while other threads evaluate
+
+**Silent: wrong numbers become right ones, only under concurrent evaluation.** A logarithm near 1 is evaluated
+again with more digits only where its two numbers are the values of its arguments, and that was asked by comparing
+references to the arguments' cached values. The base of every `ln` is the one shared variable `e`, whose value is
+cached for two settings at a time, so a thread evaluating under other settings replaced it and the logarithm was taken
+with the working digits alone. The values are now compared as numbers. Evaluated alone nothing changes: of 1050
+sampled area functions, arctangents and logarithms near 1, every value is the same on master and on this branch. With
+three threads evaluating logarithms at 30 to 45 digits beside it, master lost a part on 5 of the 1050 in one run, and `arsech(10^50 * i)`
+lost its real part on 100 of 100 evaluations; the branch gives the values it gives alone. Measured on master
+(e32ae34f3) and on this branch, against mpmath at 400 digits
+([#2765](https://github.com/asc-community/AngouriMath/issues/2765)).
+
+| `.Evaled`, with other threads evaluating | Was (master) | Now |
+|---|---|---|
+| `arsech(10^50 * i)` | `-1.5707963267…i` | `1E-50 - 1.5707963267…i` |
+| `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
+| `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
+
 ### arsinh of a large negative number, a square root past 10^50, and Ci off the real line keep their digits
 
 **Silent: wrong numbers become right ones.** `arsinh(x)` is `ln(x + sqrt(x^2 + 1))`, and for a large negative `x` the
