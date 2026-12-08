@@ -176,12 +176,12 @@ namespace AngouriMath.Functions.Algebra
         /// <see cref="SolveAsIndeterminatePower"/>, l'Hopital's rule, and the substitution
         /// that moves a finite destination out to infinity.
         /// <para/>
-        /// Under <see cref="AngouriMath.Core.Domain.Real"/> a side through values the function does
-        /// not take in the reals has no limit, so `x^x` at 0 is not promoted there. Over the complex
-        /// numbers each side is the limit of the values the function takes on it, real or not, and
-        /// a finite value both sides agree on is the two-sided limit: `x^x` at 0 is 1, as SymPy
-        /// answers. An infinity agreed on where the function is not real is a direction, and is
-        /// promoted only for a real-valued function.
+        /// **Only for real-valued functions, or under a real codomain.** Over the complex numbers
+        /// the two-sided limit is the limit from every direction, which two agreeing real sides do
+        /// not establish, so a finite agreement there leaves the limit undecided, neither a value
+        /// nor NaN: `x^x` at 0 is 1 from each side and is left unevaluated. Under
+        /// <see cref="AngouriMath.Core.Domain.Real"/> a side through values the function does not
+        /// take in the reals has no limit, so `x^x` at 0 is not promoted there either.
         /// <para/>
         /// Asked only where the answer would otherwise be NaN, so nothing that already answers
         /// pays for it, and it can only ever turn a refusal into an answer.
@@ -220,14 +220,19 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                // Off the real functions too, where the sides agree on a finite value: a two-sided limit is the two
-                // one-sided ones agreeing, whatever values the function takes on the way. x Ci(x) at 0 is 0 from each
-                // side, as x ln(x) is and x^x is 1, and each was NaN. An infinity agreed on off the real line is not
-                // promoted, since it is a direction there (AnInfinityAgreedOffTheRealLine).
+                var agree = fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight);
+                // Off the real functions, sides that agree on a finite value are not a two-sided limit: over the
+                // complex numbers that is the limit from every direction, which two real sides do not establish
+                // (https://github.com/asc-community/AngouriMath/issues/720, recorded in
+                // https://github.com/asc-community/AngouriMath/issues/1019). Nor is the limit absent, so it is left
+                // undecided: x Ci(x) at 0 is 0 from each side, and x ln(x) and x^x are 0 and 1, and each was NaN.
                 // https://github.com/asc-community/AngouriMath/issues/2804
-                return (promoting || fromLeft.Evaled is Complex { IsFinite: true, IsNaN: false })
-                       && (fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                    ? fromLeft : null;
+                if (!promoting && agree && fromLeft.Evaled is Complex { IsFinite: true, IsNaN: false })
+                {
+                    aSideIsUndecided = true;
+                    return null;
+                }
+                return promoting && agree ? fromLeft : null;
             }
             finally { bothSidesDepth--; }
 

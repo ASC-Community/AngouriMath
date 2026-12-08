@@ -103,14 +103,13 @@ namespace AngouriMath.Tests.Calculus
                 expression.ToEntity().Limit("x", destination.ToEntity()).Simplify().Evaled);
 
         /// <summary>
-        /// x^x at 0 is 1 from each side: on the left it is e^(x (ln|x| + pi i)), which is not real
-        /// and still tends to 1, so the two-sided limit is 1 (mpmath: (-1e-20)^(-1e-20) =
-        /// 1 + 4.6e-19 + 3.1e-20i), as SymPy answers. It was NaN.
-        /// https://github.com/asc-community/AngouriMath/issues/2804
+        /// x^x at 0 tends to 1 from each side, on the left through values that are not real. Over the
+        /// complex numbers the two-sided limit is the limit from every direction, which two real sides
+        /// do not settle (https://github.com/asc-community/AngouriMath/issues/720), so it is left
+        /// unevaluated; it was NaN, which says it does not exist. https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Fact]
-        public void APowerThatIsNotRealOnOneSideStillHasTheLimitBothSidesAgreeOn() =>
-            Assert.Equal(Entity.Number.Integer.One,
-                "x ^ x".ToEntity().Limit("x", 0).Simplify().Evaled);
+        public void APowerThatIsNotRealOnOneSideIsUndecidedTwoSided() =>
+            Assert.IsType<Entity.Limitf>("x ^ x".ToEntity().Limit("x", 0));
     }
 }

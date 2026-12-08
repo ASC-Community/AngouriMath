@@ -28,7 +28,8 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString(expected).Simplify(),
                 MathS.FromString(input).Limit("x", destination).Simplify());
 
-        // Where the sides differ there is still no limit. (x^x and x ln(x) at 0, whose left sides are not real, agree.)
+        // Where the sides differ there is still no limit. (x^x and x ln(x) at 0, whose left sides are not real and agree
+        // with the right, are left unevaluated: https://github.com/asc-community/AngouriMath/issues/2804.)
         [Theory]
         [InlineData("i * sgn(x)", "0")]
         [InlineData("(2 + i) / x", "0")]

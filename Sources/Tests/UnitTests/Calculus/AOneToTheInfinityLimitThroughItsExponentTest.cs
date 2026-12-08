@@ -38,12 +38,11 @@ namespace AngouriMath.Tests.Calculus
             Assert.True(difference.Abs() < (Number.Real)1e-30, $"the limit of {input} at 0 is {limit}, where it is {expected}");
         }
 
-        // Each side agrees, the left one through values that are not real. https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
-        [InlineData("x * ln(x)", "0")]
-        [InlineData("sin(x) * ln(x)", "0")]
-        [InlineData("x^x", "1")]
-        public void TwoSidedIsWhatBothSidesAgreeOn(string input, string expected)
-            => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0).Evaled);
+        [InlineData("x * ln(x)")]
+        [InlineData("sin(x) * ln(x)")]
+        [InlineData("x^x")]
+        public void TheTwoSidedLimitIsUndecided(string input) // https://github.com/asc-community/AngouriMath/issues/2804
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0));
     }
 }

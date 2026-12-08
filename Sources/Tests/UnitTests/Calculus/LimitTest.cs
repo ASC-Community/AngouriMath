@@ -142,6 +142,7 @@ namespace AngouriMath.Tests.Calculus
         [Theory]
         [InlineData("limit(apply(f, x),x,-1)")]
         [InlineData("limit(x!,x,-1)")]
+        [InlineData("limit(x ^ x,x,0)")] // https://github.com/asc-community/AngouriMath/issues/2804
         public void TestCantSolve(string input) // this is different from no limit
         {
             var limit = input.ToEntity();

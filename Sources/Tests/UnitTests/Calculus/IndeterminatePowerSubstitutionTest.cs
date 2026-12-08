@@ -120,17 +120,13 @@ namespace AngouriMath.Tests.Calculus
 
         /// <summary>
         /// <c>0^0</c> is deliberately **not** guarded. It evaluates to NaN, and that NaN is what
-        /// sends a two-sided limit on to ask each side whole: <c>x^x</c> at 0 is 1 from the right
-        /// and from the left, where it is <c>e^(x (ln|x| + pi i))</c>, so the two-sided limit is 1.
+        /// sends a two-sided limit on to ask each side whole: <c>x^x</c> at 0 tends to 1 from each
+        /// side, the left through values that are not real, and is left unevaluated two-sided.
         /// https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Fact]
         public void ZeroToTheZeroSendsEachSideOn()
-        {
-            var limit = "limit(x^x, x, 0)".ToEntity();
-            Assert.Equal(Entity.Number.Integer.One, limit.InnerSimplified.Evaled);
-            Assert.Equal(Entity.Number.Integer.One, limit.Evaled);
-        }
+            => Assert.IsType<Entity.Limitf>("x^x".ToEntity().Limit("x", 0));
 
         /// <summary>
         /// The powers that were right before and have to stay so. The first four are

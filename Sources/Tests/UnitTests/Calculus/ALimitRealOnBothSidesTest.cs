@@ -27,39 +27,28 @@ namespace AngouriMath.Tests.Calculus
         public void IsWhereItsSidesAgree(string expression, string limit)
             => Assert.Equal(limit.ToEntity().Evaled, expression.ToEntity().Limit("x", 0).Evaled);
 
-        // Negative on the left, where the values are complex and still tend to 1, as they do on the right.
+        // Negative on the left, where the values are complex and tend to 1 as they do on the right: the sides agree,
+        // and over the complex numbers that does not make a two-sided limit, which is the limit from every direction
+        // (https://github.com/asc-community/AngouriMath/issues/720). It is left unevaluated, and was NaN.
         // https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
         [InlineData("x^x")]
         [InlineData("(x/pi)^x")]
-        public void IsWhereOneSideIsComplexAndTheSidesAgree(string expression)
-            => Assert.Equal(MathS.FromString("1"), expression.ToEntity().Limit("x", 0).Evaled);
+        [InlineData("(-x)^x")]
+        [InlineData("x * Ci(x)")]
+        [InlineData("x * Chi(x)")]
+        [InlineData("sin(x) * Ci(sin(x))")]
+        [InlineData("x * ln(x)")]
+        [InlineData("(x + i x) * ln(x + i x)")]
+        public void IsUndecidedWhereOneSideIsComplex(string expression)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0));
 
-        /// <summary>
-        /// A two-sided limit is the two one-sided ones agreeing, and that holds where the function is not real on a side:
-        /// <c>x Ci(x)</c> at 0 is 0 from the left, where Ci(x) is Ci(|x|) + i pi, and from the right, and was NaN. So are
-        /// <c>x ln(x)</c> and <c>x^x</c>, whose left sides are not real either. mpmath: x Ci(x) is 4.5e-19 - 3.1e-20i at
-        /// -1e-20 and -4.5e-19 at 1e-20. https://github.com/asc-community/AngouriMath/issues/2804
-        /// </summary>
-        [Theory]
-        [InlineData("x * Ci(x)", "0")]
-        [InlineData("x * Chi(x)", "0")]
-        [InlineData("sin(x) * Ci(sin(x))", "0")]
-        [InlineData("(x + i x) * ln(x + i x)", "0")]
-        [InlineData("x * ln(x)", "0")]
-        [InlineData("(-x)^x", "1")]
-        public void Issue2804_ATwoSidedLimitIsWhatBothSidesAgreeOn(string expression, string expected)
-        {
-            var limit = expression.ToEntity().Limit("x", 0);
-            Assert.True((limit - expected.ToEntity()).EvalNumerical().Abs() < 1e-12, $"{expression} at 0 is {limit}");
-        }
-
-        // Sides that differ still have no limit, and an infinity agreed on where the function is not real is a direction
-        // and is not promoted: x^(x - 1) / x is +oo from each side, as 1e40 - 3.1e20i at -1e-20.
+        // Sides that differ still have no limit, and nor does an infinity agreed on where the function is not real,
+        // which there is a direction: x^(x - 1) / x is +oo from each side, as 1e40 - 3.1e20i at -1e-20.
         [Theory]
         [InlineData("x^(x - 1) / x")]
         [InlineData("exp(1/x) * x^x")]
-        public void Issue2804_NotWhereTheSidesDifferOrAnInfinityIsADirection(string expression)
+        public void IsNotWhereTheSidesDifferOrAnInfinityIsADirection(string expression)
             => Assert.Equal(MathS.NaN, expression.ToEntity().Limit("x", 0).Evaled);
     }
 }

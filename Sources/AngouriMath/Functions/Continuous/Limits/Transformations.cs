@@ -897,7 +897,8 @@ namespace AngouriMath.Functions.Algebra
         /// because they evaluate to NaN and every caller treats NaN as "no limit":
         /// <c>0 * oo</c>, <c>oo - oo</c>, <c>oo / oo</c> and -- the one that matters here --
         /// <c>0^0</c>. That last is **not** listed here: its NaN is what sends a two-sided
-        /// limit on to ask each side whole, which is how <c>lim x-&gt;0 x^x</c> is 1.
+        /// limit on to ask each side whole, which is how <c>lim x-&gt;0 x^x</c> is left
+        /// undecided, 1 from each side, rather than NaN.
         /// <para/>
         /// The gap is the two forms whose arithmetic gives 1 rather than NaN. <c>oo^0</c> and
         /// <c>1^oo</c> are each the shape of limits with different values -- <c>(1 + 1/x)^x</c>

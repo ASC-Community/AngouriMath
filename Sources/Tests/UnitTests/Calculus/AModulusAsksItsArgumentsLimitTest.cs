@@ -15,7 +15,8 @@ namespace AngouriMath.Tests.Calculus
     /// it is 0 from both: real on both sides, and from the left |x| |ln|x| + i pi| tends to 0 too. The modulus took its
     /// argument's limit as the descent reads it, and the descent reads x * ln(x) as 0 * -oo, which is NaN. The modulus now
     /// asks its argument's whole limit where that reading has no value, and takes the modulus of a value.
-    /// The same on 2.6.0. Found while checking the modulus of a quotient; no issue was filed.
+    /// <c>x * ln(x)</c> itself is left unevaluated two-sided, having no real values to the left of 0. The same on 2.6.0. Found
+    /// while checking the modulus of a quotient; no issue was filed.
     /// </summary>
     [Trait("Area", "Calculus")]
     public sealed class AModulusAsksItsArgumentsLimitTest
@@ -30,7 +31,7 @@ namespace AngouriMath.Tests.Calculus
                 Assert.Equal(MathS.FromString("0"), MathS.FromString(input).Limit("x", 0, side));
         }
 
-        // Real on both sides, since |x^x| is |x|^x to the left of 0; x^x itself is not, and still tends to 1 from each.
+        // Real on both sides, since |x^x| is |x|^x to the left of 0; x^x itself is not, and is left unevaluated below.
         [Fact]
         public void AModulusOfXToTheXIsOne()
             => Assert.Equal(MathS.FromString("1"), MathS.FromString("abs(x^x)").Limit("x", 0));
@@ -40,12 +41,11 @@ namespace AngouriMath.Tests.Calculus
         public void HasNoTwoSidedLimit(string input)
             => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0));
 
-        // Not real on the left of 0, and still tending to one value from each side.
-        // https://github.com/asc-community/AngouriMath/issues/2804
+        // Not real on the left of 0, where the sides still agree; left unevaluated. https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
-        [InlineData("x * ln(x)", "0")]
-        [InlineData("x^x", "1")]
-        public void HasTheLimitBothSidesAgreeOn(string input, string expected)
-            => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0));
+        [InlineData("x * ln(x)")]
+        [InlineData("x^x")]
+        public void IsUndecidedTwoSided(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0));
     }
 }

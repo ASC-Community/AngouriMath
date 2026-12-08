@@ -86,8 +86,7 @@ namespace AngouriMath.Tests.Calculus
         public void Issue2697_LHopitalsRuleIsNotAppliedToAComplexDenominator(string input)
             => Assert.NotEqual(Entity.Number.Integer.Zero, MathS.FromString(input).Limit("x", 0, ApproachFrom.Right));
 
-        // A finite limit on a side that is not real, and a two-sided limit with such a side, are as they were, but for
-        // (-x)^x at 0, whose sides agree on 1. https://github.com/asc-community/AngouriMath/issues/2804
+        // A finite limit on a side that is not real, and a two-sided limit with such a side, are as they were.
         [Theory]
         [InlineData("x^x", "0", ApproachFrom.Left, "1")]
         [InlineData("sin(x)^x", "0", ApproachFrom.Left, "1")]
@@ -95,7 +94,6 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(x - 5)^x / x^x", "-oo", ApproachFrom.BothSides, "e^(-5)")]
         [InlineData("x^(x - 1)", "0", ApproachFrom.BothSides, "NaN")]
         [InlineData("x^(x - 2)", "0", ApproachFrom.BothSides, "NaN")]
-        [InlineData("(-x)^x", "0", ApproachFrom.BothSides, "1")]
         [InlineData("ln(x)", "0", ApproachFrom.Left, "-oo")]
         [InlineData("ln(x)", "0", ApproachFrom.BothSides, "-oo")]
         public void Issue2697_IsAsItWas(string input, string destination, ApproachFrom side, string expected)

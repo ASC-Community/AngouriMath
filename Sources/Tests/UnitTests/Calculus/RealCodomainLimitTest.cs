@@ -195,14 +195,14 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(expected.ToEntity().Evaled,
                 expr.ToEntity().Limit("x", 0).Simplify().Evaled);
 
-        // The two the real reading withdraws have, by default, the limit both sides agree on:
-        // the left side's values are not real and still tend to it.
-        // https://github.com/asc-community/AngouriMath/issues/2804
+        // The two the real reading withdraws are, by default, left unevaluated: their sides agree, the
+        // left through values that are not real, and over the complex numbers that is not the two-sided
+        // limit. They were NaN, which says the limit does not exist. https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
-        [InlineData("x ^ x", "1")]
-        [InlineData("x * ln(x)", "0")]
-        public void TheDefaultReadingTakesTheLimitBothSidesAgreeOn(string expr, string expected) =>
-            Assert.Equal(expected.ToEntity().Evaled, expr.ToEntity().Limit("x", 0).Simplify().Evaled);
+        [InlineData("x ^ x")]
+        [InlineData("x * ln(x)")]
+        public void TheDefaultReadingLeavesTheseUndecided(string expr) =>
+            Assert.IsType<Entity.Limitf>(expr.ToEntity().Limit("x", 0));
 
     }
 }
