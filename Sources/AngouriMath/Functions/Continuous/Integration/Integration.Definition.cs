@@ -2781,7 +2781,8 @@ namespace AngouriMath.Functions.Algebra
         /// endpoint, and the five-point rule is exact on each panel for a polynomial of degree nine. It is run on
         /// the panels, twice as many and four times as many: where the differences do not shrink, the integral
         /// diverges at a bound and is NaN, and otherwise the rest of their geometric series is added and is the
-        /// error, and the value is rounded to its place, fifteen digits at most. A singularity inside the
+        /// error, and the value is rounded to its place, fifteen digits at most. Differences no larger than the
+        /// rounding of the evaluations and of the nodes are not the rule's, and are neither NaN nor added. A singularity inside the
         /// segment is not seen, and a symmetric divergent one, as in 1/x over [-1, 1], comes to its principal
         /// value.
         /// https://github.com/asc-community/AngouriMath/issues/1675
@@ -2797,24 +2798,35 @@ namespace AngouriMath.Functions.Algebra
             var start = from.ToNumerics();
             var length = to.ToNumerics() - start;
             panels = System.Math.Max(1, panels);
-            // The integral on so many panels, and the integral of the modulus, which the rounding is measured
-            // against: an integral that comes to zero, x^3 over [-1, 1], is a sum of terms that do not.
-            (System.Numerics.Complex Value, double OfTheModulus) OnPanels(int count)
+            // The integral on so many panels, the integral of the modulus, which the rounding is measured against: an
+            // integral that comes to zero, x^3 over [-1, 1], is a sum of terms that do not; and the variation of the
+            // integrand along the nodes, which a node rounded to the place of the largest bound moves it by.
+            (System.Numerics.Complex Value, double OfTheModulus, double Variation) OnPanels(int count)
             {
-                System.Numerics.Complex sum = 0;
+                double real = 0, realLost = 0, imaginary = 0, imaginaryLost = 0;
                 var ofTheModulus = 0.0;
+                var variation = 0.0;
+                System.Numerics.Complex? previous = null;
                 for (var i = 0; i < count; i++)
                 {
                     var centre = start + length * ((i + 0.5) / count);
-                    for (var k = 0; k < GaussLegendreNodes.Length; k++)
+                    foreach (var k in GaussLegendreNodesInOrder)
                     {
-                        var term = GaussLegendreWeights[k] * function.Substitute(centre + length * (GaussLegendreNodes[k] / (2.0 * count)));
-                        sum += term;
+                        var sample = function.Substitute(centre + length * (GaussLegendreNodes[k] / (2.0 * count)));
+                        var term = GaussLegendreWeights[k] * sample;
+                        Accumulate(ref real, ref realLost, term.Real);
+                        Accumulate(ref imaginary, ref imaginaryLost, term.Imaginary);
                         ofTheModulus += System.Numerics.Complex.Abs(term);
+                        if (previous is { } before)
+                            variation += System.Numerics.Complex.Abs(sample - before);
+                        previous = sample;
                     }
                 }
+                var sum = new System.Numerics.Complex(
+                    double.IsFinite(real) ? real + realLost : real,
+                    double.IsFinite(imaginary) ? imaginary + imaginaryLost : imaginary);
                 var width = System.Numerics.Complex.Abs(length) / (2.0 * count);
-                return (sum * length / (2.0 * count), ofTheModulus * width);
+                return (sum * length / (2.0 * count), ofTheModulus * width, variation);
             }
             // On the panels, twice as many and four times as many. Never evaluating a bound, the rule gives a
             // divergent integral a finite value: 1/x over [0, 1] came to about 10. Where it converges the
@@ -2823,12 +2835,20 @@ namespace AngouriMath.Functions.Algebra
             // shrink, above the rounding, are NaN; and where they shrink, the rest of the geometric series,
             // d r/(1 - r) for the last difference d, is both the correction and the error: for x^-0.9 the last
             // difference is a fourteenth of the error, and the value without it was 7 where it is 10.
-            var (coarse, _) = OnPanels(panels);
-            var (middle, _) = OnPanels(2 * panels);
-            var (fine, ofTheModulus) = OnPanels(4 * panels);
+            var (coarse, _, _) = OnPanels(panels);
+            var (middle, _, _) = OnPanels(2 * panels);
+            var (fine, ofTheModulus, variation) = OnPanels(4 * panels);
             if (double.IsNaN(fine.Real) || double.IsNaN(fine.Imaginary) || double.IsInfinity(fine.Real) || double.IsInfinity(fine.Imaginary))
                 return fine.ToNumber();
-            var rounding = 1e-14 * System.Math.Max(ofTheModulus, System.Numerics.Complex.Abs(fine));
+            // What the three may differ by where the rule has converged: the rounding of the evaluations, a few units
+            // in the fifteenth digit of the modulus, the sums being compensated; and a node, rounded to the place of the
+            // larger bound, moving the integrand by its slope times that much, which over the segment comes to at most
+            // the variation times it, 7e-12 for sin(50 x) over [1000, 1001]. Differences below it are not the rule's,
+            // and are neither a divergence nor a tail; the value keeps the digits the three agree on.
+            // https://github.com/asc-community/AngouriMath/issues/2822
+            var ofTheSums = 1e-14 * System.Math.Max(ofTheModulus, System.Numerics.Complex.Abs(fine));
+            var largerBound = System.Math.Max(System.Numerics.Complex.Abs(start), System.Numerics.Complex.Abs(start + length));
+            var rounding = ofTheSums + SpacingOfDoublesAtOne * largerBound * variation;
             if (rounding == 0)
                 return Integer.Zero;
             var first = System.Numerics.Complex.Abs(middle - coarse);
@@ -2836,13 +2856,13 @@ namespace AngouriMath.Functions.Algebra
             if (last > rounding && last >= 0.99 * first)
                 return Real.NaN;
             var value = fine;
-            var error = System.Math.Max(last, rounding);
+            var error = System.Math.Max(last, ofTheSums);
             if (last > rounding && first > rounding)
             {
                 var ratio = last / first;
                 var tail = (fine - middle) * (ratio / (1 - ratio));
                 value = fine + tail;
-                error = System.Math.Max(System.Numerics.Complex.Abs(tail), rounding);
+                error = System.Math.Max(System.Numerics.Complex.Abs(tail), ofTheSums);
             }
             // Then rounded to the place of that error, and to no more digits than a double holds: the value
             // was the double's exact binary expansion, fifty digits of which most were not known.
@@ -2860,6 +2880,18 @@ namespace AngouriMath.Functions.Algebra
         }
 
         private const int MostDigitsOfADouble = 15;
+        /// <summary>2^-52, the distance from 1 to the next double.</summary>
+        private const double SpacingOfDoublesAtOne = 2.220446049250313e-16;
+
+        // Neumaier's compensated sum: what each addition rounds away is kept, and added once at the end. Summed as
+        // they came, two thousand terms of a constant were off by 2e-14 of it, above what the panel counts are
+        // compared against. https://github.com/asc-community/AngouriMath/issues/2822
+        private static void Accumulate(ref double sum, ref double lost, double term)
+        {
+            var next = sum + term;
+            lost += System.Math.Abs(sum) >= System.Math.Abs(term) ? sum - next + term : term - next + sum;
+            sum = next;
+        }
 
         // The five-point Gauss–Legendre rule on [-1, 1]: the roots of the fifth Legendre polynomial,
         // 0 and ±sqrt(5 ∓ 2 sqrt(10/7))/3, and their weights.
@@ -2869,5 +2901,8 @@ namespace AngouriMath.Functions.Algebra
         [ConstantField]
         private static readonly double[] GaussLegendreWeights =
             { 0.5688888888888889, 0.4786286704993665, 0.4786286704993665, 0.2369268850561891, 0.2369268850561891 };
+        // The nodes from left to right, for the variation of the integrand between neighbours.
+        [ConstantField]
+        private static readonly int[] GaussLegendreNodesInOrder = { 3, 1, 0, 2, 4 };
     }
 }
