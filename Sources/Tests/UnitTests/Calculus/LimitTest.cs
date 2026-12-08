@@ -133,7 +133,6 @@ namespace AngouriMath.Tests.Calculus
         [Theory]
         [InlineData("limit(1/x,x,0)")]
         [InlineData("limit(1/x^3,x,0)")]
-        [InlineData("limit(x^x,x,0)")]
         public void TestNoLimit(string input) // a two-sided limit does not exist
         {
             var limit = input.ToEntity();
@@ -143,6 +142,7 @@ namespace AngouriMath.Tests.Calculus
         [Theory]
         [InlineData("limit(apply(f, x),x,-1)")]
         [InlineData("limit(x!,x,-1)")]
+        [InlineData("limit(x ^ x,x,0)")] // https://github.com/asc-community/AngouriMath/issues/2804
         public void TestCantSolve(string input) // this is different from no limit
         {
             var limit = input.ToEntity();

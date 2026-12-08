@@ -941,8 +941,8 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", to, side));
         }
 
-        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, which is the
-        // convention x ln(x) and x^x at 0 are held to.
+        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, and two
+        // agreeing sides off the real line are not the two-sided limit, as for x ln(x) and x^x at 0.
         [Fact]
         public void Issue2690_TwoSidedTheConventionForALogarithmAtZeroStands()
             => Assert.IsType<Entity.Limitf>("ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));

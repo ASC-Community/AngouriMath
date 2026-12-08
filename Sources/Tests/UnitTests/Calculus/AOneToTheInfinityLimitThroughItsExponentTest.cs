@@ -42,7 +42,7 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x * ln(x)")]
         [InlineData("sin(x) * ln(x)")]
         [InlineData("x^x")]
-        public void TheTwoSidedConventionIsKept(string input)
-            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0).Evaled);
+        public void TheTwoSidedLimitIsUndecided(string input) // https://github.com/asc-community/AngouriMath/issues/2804
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0));
     }
 }

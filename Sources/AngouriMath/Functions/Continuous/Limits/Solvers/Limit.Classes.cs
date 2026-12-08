@@ -1086,9 +1086,9 @@ namespace AngouriMath
                 // power under a function is read too: x^x at 0+ is 1, and sin(x^x) there was
                 // unevaluated. One-sided, or at an infinity, as the top level asks it, and only where
                 // the base is positive on the side approached, so that the power is real there: x^x on
-                // the left of 0 is complex, and the two-sided limit there stays NaN. Where it settles
+                // the left of 0 is complex, and is asked whole from that side. Where it settles
                 // nothing, the pair is substituted as before, and 0^0 stays NaN. Not in the descents
-                // a two-sided limit compares, where it would settle (-x)^x at 0 and leave x^x NaN, and
+                // a two-sided limit compares, where it would settle (-x)^x at 0 but not x^x, and
                 // not for the whole of the question, which the path above asks once the descent is done.
                 if (baseLimit is { } pairBase && exponentLimit is { } pairExponent
                     && (side is not ApproachFrom.BothSides || !dist.IsFinite)

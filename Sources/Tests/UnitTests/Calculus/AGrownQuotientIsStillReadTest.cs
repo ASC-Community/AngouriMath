@@ -27,9 +27,10 @@ namespace AngouriMath.Tests.Calculus
         public void AtZeroFromTheRight(string input, string expected)
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Right));
 
-        // Left of 0 the base is imaginary; that side is not decided here, and the two-sided limit stays NaN as before.
+        // Left of 0 the base is imaginary and the power still tends to 1; the sides agree, and over the complex numbers
+        // that is not the two-sided limit, so it is left unevaluated. https://github.com/asc-community/AngouriMath/issues/2804
         [Fact]
-        public void TwoSidedIsUnchanged()
-            => Assert.Equal(MathS.NaN, MathS.FromString("(sqrt(x) * cos(x))^x").Limit("x", 0));
+        public void TwoSidedIsUndecided()
+            => Assert.IsType<Entity.Limitf>(MathS.FromString("(sqrt(x) * cos(x))^x").Limit("x", 0));
     }
 }

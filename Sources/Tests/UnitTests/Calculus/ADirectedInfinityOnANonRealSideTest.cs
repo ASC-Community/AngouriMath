@@ -71,7 +71,7 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // Two sides tending to one infinity, one of them as a power of a negative base to an exponent that moves,
-        // are not compared, as (-x)^x at 0 is not: x^(x - 1) / x is +oo from each side, and NaN two-sided.
+        // are not compared: x^(x - 1) / x is +oo from each side, and NaN two-sided.
         [Theory]
         [InlineData("x^(x - 1) / x")]
         [InlineData("ln(x^(x - 1))")]
@@ -94,7 +94,6 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(x - 5)^x / x^x", "-oo", ApproachFrom.BothSides, "e^(-5)")]
         [InlineData("x^(x - 1)", "0", ApproachFrom.BothSides, "NaN")]
         [InlineData("x^(x - 2)", "0", ApproachFrom.BothSides, "NaN")]
-        [InlineData("(-x)^x", "0", ApproachFrom.BothSides, "NaN")]
         [InlineData("ln(x)", "0", ApproachFrom.Left, "-oo")]
         [InlineData("ln(x)", "0", ApproachFrom.BothSides, "-oo")]
         public void Issue2697_IsAsItWas(string input, string destination, ApproachFrom side, string expected)

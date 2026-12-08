@@ -180,6 +180,27 @@ this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
 | `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
 | `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
 
+### A two-sided limit whose sides agree where one is not real is unevaluated, not NaN
+
+**Silent: NaN becomes unevaluated.** A two-sided limit whose sides both exist and agree on a finite value, where the
+function is not real on a side, was NaN, the claim that the limit does not exist: `x ln(x)` at 0 is `x (ln|x| + pi i)`
+on the left, which tends to 0 as the right side does, and `x^x` tends to 1 from each side. Over the complex numbers the
+two-sided limit is the limit from every direction (agreed for v3 on
+[#720](https://github.com/asc-community/AngouriMath/issues/720), recorded in
+[#1019](https://github.com/asc-community/AngouriMath/issues/1019)), which two agreeing real sides do not establish, so
+the value waits for that, and the limit is left unevaluated. A function real on both sides, and any function under
+`Codomain = Real`, is answered as before. A side stopping at `0^0` off the real line, as `sin(x^x)` does on the left,
+is undecided rather than absent. Measured on master `e32ae34f3` and on this branch
+([#2804](https://github.com/asc-community/AngouriMath/issues/2804)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `x Ci(x)`, `x Chi(x)`, `sin(x) Ci(sin(x))`, `(x + i x) Chi(x + i x)` | `NaN` | unevaluated; each side is 0 |
+| `x ln(x)`, `sin(x) ln(x)`, `2 arctan(x) ln(x)`, `(x + i x) ln(x + i x)` | `NaN` | unevaluated; each side is 0 |
+| `sinh(-1) (x^x - 1)` | `NaN` | unevaluated; each side is 0 |
+| `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
+| `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for

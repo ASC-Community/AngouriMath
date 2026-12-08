@@ -27,11 +27,28 @@ namespace AngouriMath.Tests.Calculus
         public void IsWhereItsSidesAgree(string expression, string limit)
             => Assert.Equal(limit.ToEntity().Evaled, expression.ToEntity().Limit("x", 0).Evaled);
 
-        // Negative on the left, where the values are complex: still no two-sided limit.
+        // Negative on the left, where the values are complex and tend to 1 as they do on the right: the sides agree,
+        // and over the complex numbers that does not make a two-sided limit, which is the limit from every direction
+        // (https://github.com/asc-community/AngouriMath/issues/720). It is left unevaluated, and was NaN.
+        // https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
         [InlineData("x^x")]
         [InlineData("(x/pi)^x")]
-        public void IsNotWhereOneSideIsComplex(string expression)
+        [InlineData("(-x)^x")]
+        [InlineData("x * Ci(x)")]
+        [InlineData("x * Chi(x)")]
+        [InlineData("sin(x) * Ci(sin(x))")]
+        [InlineData("x * ln(x)")]
+        [InlineData("(x + i x) * ln(x + i x)")]
+        public void IsUndecidedWhereOneSideIsComplex(string expression)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0));
+
+        // Sides that differ still have no limit, and nor does an infinity agreed on where the function is not real,
+        // which there is a direction: x^(x - 1) / x is +oo from each side, as 1e40 - 3.1e20i at -1e-20.
+        [Theory]
+        [InlineData("x^(x - 1) / x")]
+        [InlineData("exp(1/x) * x^x")]
+        public void IsNotWhereTheSidesDifferOrAnInfinityIsADirection(string expression)
             => Assert.Equal(MathS.NaN, expression.ToEntity().Limit("x", 0).Evaled);
     }
 }

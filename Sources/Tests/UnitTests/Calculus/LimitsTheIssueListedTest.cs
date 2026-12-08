@@ -85,18 +85,18 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(expected.ToEntity().Simplify(), At(expression, 0));
 
         /// <summary>
-        /// <c>x * ln(x)</c> and <c>x^x</c> at zero are <see cref="MathS.NaN"/> two-sided and
-        /// answer one side at a time, which is a decision rather than a gap: <c>ln(x)</c> is not
-        /// real to the left of zero, so there is no two-sided limit to report. Pinned in both
-        /// directions so that "it does not answer" and "it answers correctly" cannot be confused
-        /// for one another later.
+        /// <c>x * ln(x)</c> and <c>x^x</c> at zero answer one side at a time, and two-sided are left
+        /// unevaluated: the sides agree, the left one through values that are not real, and over the
+        /// complex numbers the two-sided limit is the limit from every direction, which two real sides
+        /// do not settle (https://github.com/asc-community/AngouriMath/issues/720). They were NaN.
+        /// https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Theory]
         [InlineData("x * ln(x)", "0")]
         [InlineData("x^x", "1")]
         public void OneSidedWhereTwoSidedDoesNotExist(string expression, string expected)
         {
-            Assert.Equal(MathS.NaN, At(expression, 0));
+            Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0));
             Assert.Equal(
                 expected.ToEntity(),
                 expression.ToEntity().Limit("x", 0, ApproachFrom.Right).Simplify());

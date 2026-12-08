@@ -176,13 +176,12 @@ namespace AngouriMath.Functions.Algebra
         /// <see cref="SolveAsIndeterminatePower"/>, l'Hopital's rule, and the substitution
         /// that moves a finite destination out to infinity.
         /// <para/>
-        /// **Only under a real codomain, and that is the whole of what makes it sound.** The
-        /// promotion cannot be made over the complex plane, because there the one-sided limits
-        /// do not stay inside the reals: `lim x->0- x^x` answers 1 from the continuation, so
-        /// promoting agreement would give `lim x->0 x^x` the value 1 where `x^x` is not real
-        /// to the left of 0 at all, and `LimitTest.TestNoLimit` pins it as non-existent.
-        /// Under <see cref="AngouriMath.Core.Domain.Real"/> that side has no value to agree
-        /// with, so the case this could get wrong is the case that no longer arises.
+        /// **Only for real-valued functions, or under a real codomain.** Over the complex numbers
+        /// the two-sided limit is the limit from every direction, which two agreeing real sides do
+        /// not establish, so a finite agreement there leaves the limit undecided, neither a value
+        /// nor NaN: `x^x` at 0 is 1 from each side and is left unevaluated. Under
+        /// <see cref="AngouriMath.Core.Domain.Real"/> a side through values the function does not
+        /// take in the reals has no limit, so `x^x` at 0 is not promoted there either.
         /// <para/>
         /// Asked only where the answer would otherwise be NaN, so nothing that already answers
         /// pays for it, and it can only ever turn a refusal into an answer.
@@ -221,8 +220,19 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                return promoting && (fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                    ? fromLeft : null;
+                var agree = fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight);
+                // Off the real functions, sides that agree on a finite value are not a two-sided limit: over the
+                // complex numbers that is the limit from every direction, which two real sides do not establish
+                // (https://github.com/asc-community/AngouriMath/issues/720, recorded in
+                // https://github.com/asc-community/AngouriMath/issues/1019). Nor is the limit absent, so it is left
+                // undecided: x Ci(x) at 0 is 0 from each side, and x ln(x) and x^x are 0 and 1, and each was NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2804
+                if (!promoting && agree && fromLeft.Evaled is Complex { IsFinite: true, IsNaN: false })
+                {
+                    aSideIsUndecided = true;
+                    return null;
+                }
+                return promoting && agree ? fromLeft : null;
             }
             finally { bothSidesDepth--; }
 
@@ -238,13 +248,17 @@ namespace AngouriMath.Functions.Algebra
             // are infinities in different directions.
             // Off the real functions a form with an infinity in it is undecided as it is on them, and of the forms of
             // finite parts only 0 / 0 itself, where the expression has a value beside the point with its other symbols
-            // read as a number: (x - x) / (x - x) has none, and its NaN stands.
+            // read as a number: (x - x) / (x - x) has none, and its NaN stands. So is a 0^0 anywhere in it: sin(x^x) at 0
+            // from the left stops at sin(0^0), and tends to sin(1), so the two-sided limit, NaN, is not settled.
+            // https://github.com/asc-community/AngouriMath/issues/2804
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Real { IsFinite: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
-                           : limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                           : (limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                              || limit.Nodes.Any(static node => node is Powf(var @base, var exponent)
+                                                                && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true }))
                              && HasAValueBeside(expr, x, dest, side)))
                     ? null : limit;
         }
@@ -1038,11 +1052,10 @@ namespace AngouriMath.Functions.Algebra
             }
             throw new AngouriBugException($"Unresolved enum parameter {side}");
 
-            // A power to an exponent that moves, of a base negative on one side, is not real there, and the two sides
-            // of it are not compared: (-x)^x at 0 is NaN, where both sides tend to 1. Nor where they tend to one
-            // infinity, which on that side is a direction: x^(x - 1) / x at 0 tends to +oo from the right and from the
-            // left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath, and it was NaN before the left side was
-            // read. https://github.com/asc-community/AngouriMath/issues/2697
+            // A power to an exponent that moves, of a base negative on one side, is not real there, and two sides of it
+            // tending to one infinity are not compared, since on that side the infinity is a direction: x^(x - 1) / x at
+            // 0 tends to +oo from the right and from the left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath,
+            // and it was NaN before the left side was read. https://github.com/asc-community/AngouriMath/issues/2697
             bool AnInfinityAgreedOffTheRealLine(Entity agreed)
                 => agreed.Evaled is Complex { IsFinite: false, IsNaN: false }
                    && expr.Nodes.Any(node => node is Powf(_, var exponent) && exponent.ContainsNode(x) && !IsRealOnBothSides(node, x, dest))
