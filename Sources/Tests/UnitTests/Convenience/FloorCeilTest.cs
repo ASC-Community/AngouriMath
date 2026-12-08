@@ -207,6 +207,38 @@ namespace AngouriMath.Tests.Convenience
             Assert.True(System.Math.Abs(number.Imaginary) < 1e-9, $"{number}");
         }
 
+        /// <summary>
+        /// A step whose argument jumps without landing on one of the step's own jumps:
+        /// <c>floor(x) + x/2</c> is 1/2 just below 1 and 3/2 at 1, so <c>floor(floor(x) + x/2)</c>
+        /// goes from 0 to 1 there, and the derivative was 0 because 3/2 is not whole. The same for
+        /// a sign, for a logarithm crossing its cut, and for arccot, whose range (-pi/2, pi/2] makes
+        /// it jump at 0. A step constant on a piece is continuous there: sgn(x floor(x)) is 0 on
+        /// (0, 1). The expected values are mpmath's.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2812">#2812</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(floor(x) + x / 2)", "1", double.NaN, 0.0)]
+        [InlineData("round(x * floor(x))", "2", double.NaN, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x))", "3", double.NaN, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x / 3 + sgn(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "0", double.NaN, 0.0)]
+        [InlineData("x ^ 2 + floor(floor(x) + x / 2)", "3/2", 3.0, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x)) * x", "1/2", 2.0, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "3/2", 0.0, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "1/2", 0.0, 0.0)]
+        [InlineData("floor(arccotan(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(arccotan(x))", "1/2", 0.0, 0.0)]
+        [InlineData("sgn(sgn(x * floor(x)) - x) + x", "8/13", 1.0, 0.0)]
+        public void Issue2812_AStepHasNoDerivativeWhereItsArgumentJumps(string input, string at, double re, double im)
+            => Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
+
+        // An argument not known to be continuous anywhere leaves the derivative unevaluated:
+        // iverson(x > 0) jumps at 0.
+        [Fact]
+        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclined()
+            => Assert.IsType<Entity.Derivativef>("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x"));
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]

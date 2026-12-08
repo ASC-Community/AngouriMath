@@ -148,7 +148,11 @@ namespace AngouriMath
             // f(u) has a value: (x floor(x))^(-1/2) has none on (0, 1). Not where u' has one,
             // which the rule for the modulus conditions on u not being 0, as it is on the piece.
             // The zero is written as zero, so that a rule above reads it as one.
-            var defined = steps.Select(step => step.DerivativeOver(variable).DomainCondition)
+            // A step whose own derivative is left unevaluated is not known to be constant anywhere.
+            var derivatives = steps.Select(step => step.DerivativeOver(variable)).ToList();
+            if (derivatives.Any(derivative => derivative.AnyNode(n => n is Derivativef)))
+                return answer;
+            var defined = derivatives.Select(derivative => derivative.DomainCondition)
                 .Prepend(node.DomainCondition)
                 .Where(condition => condition != Boolean.True)
                 .Aggregate((Entity)Boolean.True, (a, b) => a == Boolean.True ? b : a & b);
@@ -1006,17 +1010,24 @@ namespace AngouriMath
             // left unevaluated elsewhere, as a piecewise: sgn(sqrt(1 + x) + 1/2) is 0 where
             // 1 + x > 0. An antiderivative carrying such a sign could not be checked anywhere.
             // https://github.com/asc-community/AngouriMath/issues/1186
+            //
+            // Off 0, and only where the argument is continuous: sgn(floor(x) + x/2 - 1) goes from
+            // -1 to 1 at 1, where its argument jumps from -1/2 to 1/2 and is not 0.
+            // https://github.com/asc-community/AngouriMath/issues/2812
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
                     : MayBeConstantIn(Argument, variable) && IdenticallyZero(Argument.DerivativeOver(variable), variable) is { } zero ? zero
                     : TreeAnalyzer.IsRealValued(Argument, variable)
-                    ? FlatOnItsPieces(this, Argument, variable, Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero)))
+                    ? FlatOnItsPieces(this, Argument, variable, Flat(variable))
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
                     ? MathS.Piecewise(
-                        (Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero)), real),
+                        (Flat(variable), real),
                         (MathS.Derivative(this, variable), Boolean.True))
                     : MathS.Derivative(this, variable);
+
+            private Entity Flat(Variable variable)
+                => Floorf.WhereContinuous(this, Argument, variable, Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero)));
         }
 
         partial record Absf
@@ -1095,9 +1106,26 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
-                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, ZeroOffTheJumps(Argument, variable, AtAWhole, side: 1));
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, WhereContinuous(this, Argument, variable, ZeroOffTheJumps(Argument, variable, AtAWhole, side: 1)));
 
             internal static Entity AtAWhole(Entity part) => part.In(MathS.Sets.Z);
+
+            // `flat`, the derivative of a step or a sign off its own jumps, claimed only where its
+            // argument is continuous: floor(x) + x/2 is 3/2 at 1, not on a jump, and 1/2 just below,
+            // so floor(floor(x) + x/2) goes from 0 to 1 there. Where the argument jumps and the step
+            // does not, as floor(floor(x) / 3) at 1, the derivative is NaN too, as it is where an
+            // argument touches a jump without crossing it, x^2 in floor(x^2) at 0. Left unevaluated
+            // where the argument is not known to be continuous anywhere: iverson(x > 0) jumps at 0.
+            // https://github.com/asc-community/AngouriMath/issues/2812
+            internal static Entity WhereContinuous(Entity node, Entity argument, Variable variable, Entity flat)
+            {
+                var continuous = TreeAnalyzer.WhereContinuous(argument, variable);
+                if (continuous == Boolean.True)
+                    return flat;
+                if (continuous == Boolean.False)
+                    return MathS.Derivative(node, variable);
+                return flat is Providedf(var zero, var offTheJumps) ? zero.Provided(continuous & offTheJumps) : flat.Provided(continuous);
+            }
 
             // Where floor, ceil or round of the argument has a derivative along the real line of
             // the variable: off the jumps, which `onAJump` says of a real part. This library takes
@@ -1166,7 +1194,7 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
-                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, Floorf.ZeroOffTheJumps(Argument, variable, Floorf.AtAWhole, side: -1));
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, Floorf.WhereContinuous(this, Argument, variable, Floorf.ZeroOffTheJumps(Argument, variable, Floorf.AtAWhole, side: -1)));
         }
 
         partial record Roundf
@@ -1176,7 +1204,7 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
                 => IsConstantIn(variable) ? Integer.Zero
-                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, Floorf.ZeroOffTheJumps(Argument, variable, static part => (part - Rational.Create(1, 2)).In(MathS.Sets.Z), side: 0));
+                    : (MayBeConstantIn(Argument, variable) ? IdenticallyZero(Argument.DerivativeOver(variable), variable) : null) ?? FlatOnItsPieces(this, Argument, variable, Floorf.WhereContinuous(this, Argument, variable, Floorf.ZeroOffTheJumps(Argument, variable, static part => (part - Rational.Create(1, 2)).In(MathS.Sets.Z), side: 0)));
         }
 
         partial record Providedf

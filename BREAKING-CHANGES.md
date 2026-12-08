@@ -1281,6 +1281,36 @@ written on the whole argument. A sweep of 4900 derivatives of compositions with 
 | the derivative of `ceil(sqrt(x * floor(x))) * x + x` at `8/5` | `NaN` | `3` |
 | the derivative of `sin(ceil((x^2 * floor(x))^(1/3))) + x` at `-27/10` | `NaN` | `1` |
 
+### floor, ceil, round and sgn have no derivative where their argument jumps
+
+**Silent: wrong answers become `NaN` at the jumps, and an argument not known to be continuous is declined.** The
+derivative of a step asked only whether its argument is on one of the step's own jumps. An argument that itself jumps
+can skip over them: `floor(x) + x/2` is 1/2 just below 1 and 3/2 at 1, so `floor(floor(x) + x/2)` goes from 0 to 1
+there, and the derivative was 0. It is now claimed only where the argument is continuous: off the jumps of the steps
+and signs inside it, and off the branch cut of a function whose argument crosses one, as `ln(-2 + i x)` does at 0.
+`arccot`, whose range is `(-pi/2, pi/2]`, jumps at 0 on the real line. An argument with a node not known to be
+continuous anywhere, such as `iverson`, leaves the derivative unevaluated. Where the argument jumps and the step does
+not, as `floor(floor(x) / 3)` at 1, the derivative is `NaN` too, as it already was for `sgn(floor(x))` at 3. Measured
+on master e32ae34f3 and on this branch: a generated sweep of 6800 derivatives of compositions with a step, at 5 points
+each, judged by mpmath's difference quotients, had 129 points answered with a finite value at a jump and has 7, none
+at a step's jump and none changed: four are `sin` and `cos` of an `exp` too large for the judge, one is
+`round(5 x / (2 x))`, which is constant, and two are `arctan(ln(x))` and `arcsin(ln(x)^2)` at -1, whose argument
+crosses a cut there; 147
+right answers became `NaN`, all at points where an inner step jumps and the outer one stays flat but one, `round(sgn((x floor(x))^(1/3)))`
+on (0, 1). The sweeps of the two entries above, 2880 and 4900 derivatives, are unchanged
+([#2812](https://github.com/asc-community/AngouriMath/issues/2812)).
+
+| `derivative(…, x)` | Was | Now |
+|---|---|---|
+| `floor(floor(x) + x/2)` | `0 provided not floor(x) + x / 2 in ZZ` | `0 provided not (floor(x) + x / 2 in ZZ or x in ZZ)` |
+| `ceil(exp(x) + floor(x))` | `0 provided not floor(x) + e ^ x in ZZ` | `0 provided not (floor(x) + e ^ x in ZZ or x in ZZ)` |
+| `round(x floor(x))` | `piecewise(0 provided (floor(x) = 0 and not x in ZZ or not -1/2 + x * floor(x) in ZZ))` | `piecewise(0 provided (floor(x) = 0 and not x in ZZ or not (-1/2 + x * floor(x) in ZZ or x in ZZ)))` |
+| `sgn(floor(x) + x/2 - 1)` | `0 provided not floor(x) + x / 2 - 1 = 0` | `0 provided not x in ZZ and not floor(x) + x / 2 - 1 = 0` |
+| `floor(x/3 + sgn(x))` | `0 provided not x / 3 + sgn(x) in ZZ` | `0 provided not x = 0 and not x / 3 + sgn(x) in ZZ` |
+| `floor(ln(-2 + i x))` | `0 provided not (Im(ln(i * x - 2)) in ZZ or Re(ln(i * x - 2)) in ZZ)` | the same, `or Im(i * x) = 0 and Re(i * x) - 2 < 0` |
+| `floor(arccotan(x))` | `0 provided not arccotan(x) in ZZ` | `0 provided not arccotan(x) in ZZ and not x = 0` |
+| `floor(x/2 + iverson(x > 0))` | `0 provided not x / 2 + iverson(x > 0) in ZZ` | `derivative(floor(x / 2 + iverson(x > 0)), x)` |
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
