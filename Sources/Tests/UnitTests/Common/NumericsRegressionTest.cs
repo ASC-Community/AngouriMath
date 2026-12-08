@@ -710,6 +710,43 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A logarithm near 1 is taken again with more digits only where its two numbers are the values of its two
+        // arguments, and that was asked by evaluating the arguments again and comparing the references. The base of
+        // every ln is the one variable e, and its value is cached for two settings at a time: a thread evaluating a
+        // logarithm under other settings put another value there, the reference compared unequal, and the 1e-50 real
+        // part of arsech(10^50 i) was lost. Under the parallel suite the row failed now and then; here other threads
+        // evaluate logarithms under other precisions while this one evaluates the row, a hundred times.
+        // https://github.com/asc-community/AngouriMath/issues/2765
+        [Fact]
+        public void Issue2765_ALogarithmNearOneKeepsItsDigitsWhileOtherThreadsEvaluateUnderOtherSettings()
+        {
+            using var stop = new System.Threading.CancellationTokenSource();
+            var others = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(System.Linq.Enumerable.Range(0, 3), worker =>
+                (System.Threading.Tasks.Task)System.Threading.Tasks.Task.Run(() =>
+                {
+                    var digits = 30 + 7 * worker;
+                    while (!stop.IsCancellationRequested)
+                    {
+                        using var scope = MathS.Settings.DecimalPrecisionContext.Set(new EContext(digits, ERounding.HalfUp, -100000, 100000, false));
+                        _ = MathS.Ln(3 + worker).Evaled;
+                        digits = digits == 30 + 7 * worker ? digits + 1 : digits - 1;
+                    }
+                })));
+            var lost = new System.Collections.Generic.List<string>();
+            var check = System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < 100; i++)
+                    if ("arsech(10^50 * i)".ToEntity().Evaled is not Entity.Number.Complex value
+                        || value.RealPart.EDecimal.Subtract(EDecimal.FromString("1E-50")).Abs().CompareTo(EDecimal.FromString("1E-60")) > 0)
+                        lost.Add($"{"arsech(10^50 * i)".ToEntity().Evaled}");
+            });
+            var finished = check.Wait(System.TimeSpan.FromMinutes(2));
+            stop.Cancel();
+            System.Threading.Tasks.Task.WaitAll(others, System.TimeSpan.FromMinutes(1));
+            Assert.True(finished, "the evaluations did not finish in two minutes");
+            Assert.True(lost.Count == 0, $"{lost.Count} of 100 lost the real part, as in {(lost.Count > 0 ? lost[0] : "")}");
+        }
+
         // But a decimal the solver wrote, a + b i to the working digits with |a + b i| = 1, carries no digits past them,
         // and the 10^(-101) its modulus is off 1 by is its own rounding: the logarithm of it is a residual, and the
         // root ln(a + b i) / i is real. Taken for a value, the roots of these two came back off the real line.

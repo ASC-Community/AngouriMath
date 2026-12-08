@@ -131,6 +131,29 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
 
+### Over the reals, a family through a polynomial is its real members
+
+**Silent: families of roots answered over the reals keep only their real members.** Under
+`MathS.Settings.Codomain = Domain.Real`, a trigonometric equation whose argument is a polynomial is solved through
+a root of the polynomial: `sin(x^2) = 3/2` is `x^2 = arcsin(3/2) + 2 pi n`, answered `sqrt(arcsin(3/2) + 2 pi n)`
+and its negative, the root of a number off the real line at every `n`. Such a family is now dropped, and one whose
+square root is of a real line in `n` ranges over the whole `n` where that line is not negative, written
+`n in ZZ /\ [m; +oo)` as `sin(e^x) = 0` already was. A family whose constant is written through the square root of
+a negative number computed off the real line is enclosed at both sides of the cut, so
+`cos(2x) + 2 sin(x) = -2` loses the family of `sin(x) = (1 + sqrt(7))/2`. A family this cannot read is answered as
+before. The default codomain, `Domain.Complex`, is unchanged. Measured on master (e32ae34f3) and on this branch
+([#2811](https://github.com/asc-community/AngouriMath/issues/2811)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x^2) = 3/2` | `union({ sqrt(arcsin(3/2) + 2 * pi * n), -sqrt(arcsin(3/2) + 2 * pi * n), sqrt(pi - arcsin(3/2) + 2 * pi * n), -sqrt(pi - arcsin(3/2) + 2 * pi * n) }, n in ZZ)` | `{ }` |
+| `sin(2x^2 - x) = 3/2` | `union({ (1 - sqrt(1 - 8 * (-arcsin(3/2) + -2 * pi * n))) / 4, ... }, n in ZZ)` | `{ }` |
+| `cos(x^2 + x) = -2` | `union({ (-1 - sqrt(1 - 4 * (-arccos(-2) + -2 * pi * n))) / 2, ... }, n in ZZ)` | `{ }` |
+| `cos(x^2) = -1/2` | `union({ sqrt(2/3 * pi + 2 * pi * n), -sqrt(2/3 * pi + 2 * pi * n), sqrt(-2/3 * pi + 2 * pi * n), -sqrt(-2/3 * pi + 2 * pi * n) }, n in ZZ)` | `union({ sqrt(2/3 * pi + 2 * pi * n), -sqrt(2/3 * pi + 2 * pi * n) }, n in ZZ /\ [0; +oo)) \/ union({ sqrt(-2/3 * pi + 2 * pi * n), -sqrt(-2/3 * pi + 2 * pi * n) }, n in ZZ /\ [1; +oo))` |
+| `sin(x^2) = 1/2` | `union({ sqrt(pi / 6 + 2 * pi * n), ... }, n in ZZ)` | the same, `n in ZZ /\ [0; +oo)` |
+| `sin(-x^2) = 1/2` | `union({ sqrt(-(pi / 6 + 2 * pi * n)), ... }, n in ZZ)` | the same, `n in ZZ /\ (-oo; -1]` |
+| `cos(2x) + 2 sin(x) = -2` | four families, two of them of `sin(x) = (1 + sqrt(7))/2` | the two of `sin(x) = (1 - sqrt(7))/2` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
@@ -367,6 +390,25 @@ and so is `ln(e^(10^(-60)))`, whose argument the downcasting rounds onto 1. An e
 The new `arcsin` and `arccos` also move the last digits of moderate arguments where one part is far larger than the
 other: of 914 sampled evaluations of the functions above, 22 changed, all of them `arcsin`, `arccos` or `arcsec`, and each
 is nearer mpmath's than it was. `arcsin(10^40 - 3/7 i)` had a real part wrong from its 39th digit, and now from its 100th.
+
+### A logarithm near 1 keeps its digits while other threads evaluate
+
+**Silent: wrong numbers become right ones, only under concurrent evaluation.** A logarithm near 1 is evaluated
+again with more digits only where its two numbers are the values of its arguments, and that was asked by comparing
+references to the arguments' cached values. The base of every `ln` is the one shared variable `e`, whose value is
+cached for two settings at a time, so a thread evaluating under other settings replaced it and the logarithm was taken
+with the working digits alone. The values are now compared as numbers. Evaluated alone nothing changes: of 1050
+sampled area functions, arctangents and logarithms near 1, every value is the same on master and on this branch. With
+three threads evaluating logarithms at 30 to 45 digits beside it, master lost a part on 5 of the 1050 in one run, and `arsech(10^50 * i)`
+lost its real part on 100 of 100 evaluations; the branch gives the values it gives alone. Measured on master
+(e32ae34f3) and on this branch, against mpmath at 400 digits
+([#2765](https://github.com/asc-community/AngouriMath/issues/2765)).
+
+| `.Evaled`, with other threads evaluating | Was (master) | Now |
+|---|---|---|
+| `arsech(10^50 * i)` | `-1.5707963267…i` | `1E-50 - 1.5707963267…i` |
+| `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
+| `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
 
 ### arsinh of a large negative number, a square root past 10^50, and Ci off the real line keep their digits
 

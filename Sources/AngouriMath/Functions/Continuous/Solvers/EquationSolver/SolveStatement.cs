@@ -60,8 +60,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             List<Entity>? survivors = null;
             var failedARealCandidate = false;
             var index = 0;
-            foreach (var root in finite)
+            var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+            foreach (var written in finite)
             {
+                var root = written;
+                // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
+                // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
+                // https://github.com/asc-community/AngouriMath/issues/2811
+                if (overTheReals && root.Vars.Any())
+                {
+                    if (SolutionParameters.WhereReal(root) is not { } members)
+                    {
+                        survivors ??= finite.Take(index).ToList();
+                        index++;
+                        continue;
+                    }
+                    if (!ReferenceEquals(members, root))
+                    {
+                        survivors ??= finite.Take(index).ToList();
+                        root = members;
+                    }
+                }
                 switch (Verdict(equation, x, root))
                 {
                     case RootVerdict.ShownNotARoot:

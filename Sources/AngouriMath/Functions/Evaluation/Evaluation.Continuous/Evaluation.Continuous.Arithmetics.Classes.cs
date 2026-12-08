@@ -723,7 +723,7 @@ namespace AngouriMath
                     Minusf(Powf(_, Rational half) radical, var term) when IsAHalf(half) => (term, radical, -1, 1),
                     _ => (null!, null!, 0, 0),
                 };
-                if (s == 0 || !ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue)
+                if (s == 0 || !IsTheValueOf(Antilogarithm, antilogarithm) || a.Evaled is not Complex aValue)
                     return null;
                 var b = root.Base;
                 // At least two digits cancelled, so that s a - t sqrt(b) is within a few per cent of 2 s a.
@@ -833,7 +833,7 @@ namespace AngouriMath
                 if (s == 0 || !(root.Base is Sumf(var square, Integer(1)) && IsTheSquareOf(square, a)
                                 || root.Base is Sumf(Integer(1), var squareAfter) && IsTheSquareOf(squareAfter, a)))
                     return null;
-                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue || root.Evaled is not Complex rootValue)
+                if (!IsTheValueOf(Antilogarithm, antilogarithm) || a.Evaled is not Complex aValue || root.Evaled is not Complex rootValue)
                     return null;
                 var size = Magnitude(aValue);
                 if (size == long.MinValue || size >= -2)
@@ -883,7 +883,7 @@ namespace AngouriMath
                     || !(IsAPlusOne(first, a) && second is Minusf(var below, Integer(1)) && below == a
                          || IsAPlusOne(second, a) && first is Minusf(var belowFirst, Integer(1)) && belowFirst == a))
                     return null;
-                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || a.Evaled is not Complex aValue || !IsNearOneOrMinusOne(aValue))
+                if (!IsTheValueOf(Antilogarithm, antilogarithm) || a.Evaled is not Complex aValue || !IsNearOneOrMinusOne(aValue))
                     return null;
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
@@ -971,7 +971,7 @@ namespace AngouriMath
                 if (Antilogarithm is not Divf(Sumf(var left, var right), Minusf(var p, var q))
                     || !(left == p && right == q || left == q && right == p))
                     return null;
-                if (!ReferenceEquals(Antilogarithm.Evaled, antilogarithm) || p.Evaled is not Complex pValue || q.Evaled is not Complex qValue)
+                if (!IsTheValueOf(Antilogarithm, antilogarithm) || p.Evaled is not Complex pValue || q.Evaled is not Complex qValue)
                     return null;
                 var (pSize, qSize) = (Magnitude(pValue), Magnitude(qValue));
                 if (pSize == long.MinValue || qSize == long.MinValue || qSize - pSize >= -2)
@@ -1151,7 +1151,7 @@ namespace AngouriMath
                     return null;
                 // Evaluated again only where the two numbers are the values of the two arguments, and not of one
                 // element of a set or a matrix the arguments are.
-                if (!ReferenceEquals(Base.Evaled, @base) || !ReferenceEquals(Antilogarithm.Evaled, antilogarithm))
+                if (!IsTheValueOf(Base, @base) || !IsTheValueOf(Antilogarithm, antilogarithm))
                     return null;
                 var digits = DigitsFor(distance, precision, precision, inexact);
                 if (digits <= precision)
@@ -1179,6 +1179,16 @@ namespace AngouriMath
                     return Complex.CreateAtScales(re, im, PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
                 }
             }
+
+            /// <summary>
+            /// Whether <paramref name="value"/> is the value of <paramref name="argument"/>, and not of one element of a
+            /// set or a matrix it is. Compared as numbers and not as references: the value of a node many expressions
+            /// share -- e, the base of every ln -- is cached for two settings at a time, and another thread evaluating
+            /// under other settings puts another object there between the two reads. Compared as references, the 1e-50
+            /// real part of arsech(10^50 i) was lost now and then. https://github.com/asc-community/AngouriMath/issues/2765
+            /// </summary>
+            private static bool IsTheValueOf(Entity argument, Complex value)
+                => argument.Evaled is var evaluated && (ReferenceEquals(evaluated, value) || evaluated is Complex && evaluated.Equals(value));
 
             /// <summary>Whether <paramref name="expression"/> has a number in it that is not exact.</summary>
             private static bool HasADecimal(Entity expression)

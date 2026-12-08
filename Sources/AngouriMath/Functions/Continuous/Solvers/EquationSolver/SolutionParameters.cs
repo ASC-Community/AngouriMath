@@ -334,8 +334,186 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // Every real n gives the same imaginary part, so 0 serves whether or not it is in the set.
                 @base = @base.Substitute(parameter, Integer.Zero);
             }
-            return Numerics.PreciseEvaluation.Of(WrittenOut(@base), NeverRealDigits) is { IsFinite: true } constant
-                && constant.Im.Mignitude.Sign > 0;
+            return IsShownNotReal(@base);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="constant"/>, with no symbol in it, is enclosed off the real line
+        /// in each of its <see cref="Branches"/>.
+        /// </summary>
+        private static bool IsShownNotReal(Entity constant)
+            => Branches(constant) is { } branches && branches.All(branch =>
+                Numerics.PreciseEvaluation.Of(WrittenOut(branch), NeverRealDigits) is { IsFinite: true } value
+                && value.Im.Mignitude.Sign > 0);
+
+        /// <summary>Whether <paramref name="constant"/>, with no symbol in it, is enclosed on the real line.</summary>
+        private static bool IsShownReal(Entity constant)
+            => Numerics.PreciseEvaluation.Of(constant, NeverRealDigits) is { IsFinite: true, IsReal: true };
+
+        /// <summary>
+        /// <paramref name="constant"/> as the expressions one of which is its value, each with every
+        /// <c>sqrt(v)</c> whose <c>v</c> is enclosed left of 0 but not off the real line or on it
+        /// written as <c>i sqrt(-v)</c> or <c>-i sqrt(-v)</c>; or <see langword="null"/> where there
+        /// are too many such roots. The enclosure of <c>sqrt(v)</c> itself is undefined there, as
+        /// <c>v</c> may be on either side of the cut, and the principal root is <c>i sqrt(-v)</c>
+        /// where <c>v</c> is on the cut or above it, and <c>-i sqrt(-v)</c> below it.
+        /// <c>cos(2x) + 2 sin(x) = -2</c> has the root
+        /// <c>ln(i/2 + (sqrt(-7) + sqrt(-(4 + 14i / sqrt(-7)))) / 2) / i</c>, whose second root is
+        /// of <c>-(4 + 2 sqrt(7))</c> computed through <c>sqrt(-7)</c>.
+        /// </summary>
+        private static List<Entity>? Branches(Entity constant)
+        {
+            var evaluation = Numerics.PreciseEvaluation.In(NeverRealDigits);
+            var onTheCut = new List<Entity>();
+            foreach (var node in constant.Nodes)
+                if (node is Powf(var v, Rational { ERational: var exponent }) && exponent.Numerator.Equals(1) && exponent.Denominator.Equals(2)
+                    && !onTheCut.Contains(node)
+                    && evaluation.ValueOf(v) is { } value && value.Re.High.Sign < 0 && value.Im.ContainsZero && !value.Im.IsZero)
+                    onTheCut.Add(node);
+            if (onTheCut.Count > MostRootsOnTheCut)
+                return null;
+            var branches = new List<Entity> { constant };
+            foreach (var node in onTheCut)
+            {
+                var root = MathS.Sqrt(-((Powf)node).Base);
+                branches = branches.SelectMany(branch => new[] { +1, -1 }.Select(sign =>
+                    branch.Replace(child => child == node ? sign * MathS.i * root : child))).ToList();
+            }
+            return branches;
+        }
+
+        private const int MostRootsOnTheCut = 3;
+
+        /// <summary>
+        /// Over the reals, <paramref name="root"/>, a family in one whole parameter, with the
+        /// parameter ranging only where its members are real, or <see langword="null"/> where none
+        /// is; <paramref name="root"/> itself where that is every member or it cannot be told.
+        /// </summary>
+        /// <remarks>
+        /// <c>sin(x^2) = 3/2</c> is <c>x^2 = arcsin(3/2) + 2 pi n</c>, answered
+        /// <c>sqrt(arcsin(3/2) + 2 pi n)</c>: a root of a number off the real line, at every
+        /// <c>n</c>. <c>cos(x^2) = -1/2</c> is answered <c>sqrt(-2 pi/3 + 2 pi n)</c> as well, a
+        /// root of a real number that is negative for <c>n &lt; 1</c>, so the family is the members
+        /// with <c>n &gt;= 1</c>. Read through sums, products and quotients by real numbers that
+        /// are not 0, and square roots of a line in <c>n</c>, which <see cref="RealityOf"/> follows;
+        /// anything else is not decided, and the root is kept as it is. The parameter is replaced
+        /// by one minted for its part of the whole numbers, as the inversion of a power
+        /// <c>WhereAPowerCanBe</c> does, and only where the equation being solved minted it, so
+        /// that no other root of a system shares it.
+        /// https://github.com/asc-community/AngouriMath/issues/2811
+        /// </remarks>
+        internal static Entity? WhereReal(Entity root)
+        {
+            if (current is not { } scope)
+                return root;
+            var body = root;
+            while (body is Providedf(var expression, _))
+                body = expression;
+            if (body.Vars.Distinct().ToList() is not { Count: 1 } vars
+                || vars[0] is not { } n
+                || scope.SetOf(n) is not { } set || !IsWhole(set))
+                return root;
+            switch (RealityOf(body, n))
+            {
+                case { Never: true }:
+                    return null;
+                case { From: var from, To: var to } when (from is not null || to is not null) && set == MathS.Sets.Z && scope.IsOwnWholeParameter(n):
+                    if (from is { } low && to is { } high && low.CompareTo(high) > 0)
+                        return null;
+                    var where = MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(
+                        from is { } start ? Integer.Create(start) : Real.NegativeInfinity, from is not null,
+                        to is { } end ? Integer.Create(end) : Real.PositiveInfinity, to is not null));
+                    return root.Substitute(n, Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, where));
+                default:
+                    return root;
+            }
+        }
+
+        /// <summary>
+        /// Where a function of a real <c>n</c> is real: at no <c>n</c>, or at each from
+        /// <see cref="From"/> to <see cref="To"/>, a missing end being none. A line <c>k n + c</c>
+        /// real at every <c>n</c> carries its <see cref="Slope"/> and <see cref="Constant"/>.
+        /// </summary>
+        private sealed record Reality(bool Never, EInteger? From = null, EInteger? To = null, Entity? Slope = null, Entity? Constant = null)
+        {
+            [ConstantField] internal static readonly Reality Nowhere = new(true);
+            [ConstantField] internal static readonly Reality Everywhere = new(false);
+            internal Reality WithoutTheLine => Slope is null ? this : new(Never, From, To);
+        }
+
+        /// <summary>
+        /// Where <paramref name="node"/> is real as a function of a real <paramref name="n"/>, or
+        /// <see langword="null"/> where that is not decided. A number off the real line is real
+        /// nowhere; a sum with, a product with or a quotient by a real number, and a real number
+        /// that is not 0 over it, are real where the other side is; <c>sqrt(u)</c> is real nowhere
+        /// where <c>u</c> is, and where a line <c>u</c> real everywhere is not negative.
+        /// </summary>
+        private static Reality? RealityOf(Entity node, Variable n)
+        {
+            if (!node.ContainsNode(n))
+                return IsShownNotReal(node) ? Reality.Nowhere : IsShownReal(node) ? Reality.Everywhere : null;
+            var step = node.Differentiate(n).InnerSimplified;
+            if (!step.Vars.Any())
+            {
+                if (Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true, IsReal: true } slope || slope.Re.Mignitude.Sign <= 0)
+                    return null;
+                var constant = node.Substitute(n, Integer.Zero);
+                return IsShownNotReal(constant) ? Reality.Nowhere
+                    : IsShownReal(constant) ? Reality.Everywhere with { Slope = step, Constant = constant }
+                    : null;
+            }
+            switch (node)
+            {
+                case Providedf(var expression, _):
+                    return RealityOf(expression, n);
+                case Sumf(var left, var right):
+                    return AlongsideANumber(left, right, n);
+                case Minusf(var left, var right):
+                    return AlongsideANumber(left, right, n);
+                case Mulf(var left, var right):
+                    return AlongsideANumber(left, right, n, nonzero: true);
+                case Divf(var left, var right):
+                    return AlongsideANumber(left, right, n, nonzero: true);
+                case Powf(var radicand, Rational { ERational: var exponent }) when exponent.Numerator.Equals(1) && exponent.Denominator.Equals(2):
+                    switch (RealityOf(radicand, n))
+                    {
+                        case { Never: true }:
+                            return Reality.Nowhere;
+                        case { From: null, To: null, Slope: { } k, Constant: { } c }:
+                            // k n + c >= 0 from -c / k up, for a positive k, and down to it for a negative one.
+                            var rising = Numerics.PreciseEvaluation.Of(k, NeverRealDigits) is { Re.Low.Sign: > 0 };
+                            EInteger bound;
+                            if ((-c / k).InnerSimplified is Integer exactly)
+                                bound = exactly.EInteger;
+                            else if (Numerics.PreciseEvaluation.Of(-c / k, NeverRealDigits) is { IsFinite: true, IsReal: true } zero
+                                && Floor(zero.Re.Low) is var below && below.Equals(Floor(zero.Re.High)))
+                                bound = rising ? below.Add(1) : below;
+                            else
+                                return null;
+                            return rising ? new Reality(false, From: bound) : new Reality(false, To: bound);
+                        default:
+                            return null;
+                    }
+                default:
+                    return null;
+            }
+
+            static EInteger Floor(EDecimal value) => value.ToEInteger().Subtract(value.Sign < 0 && !value.IsInteger() ? 1 : 0);
+        }
+
+        /// <summary>
+        /// Where <paramref name="left"/> and <paramref name="right"/>, one of them a real number with no
+        /// <paramref name="n"/> in it, and with <paramref name="nonzero"/> not 0, combined by an
+        /// arithmetic operation are real: where the other is.
+        /// </summary>
+        private static Reality? AlongsideANumber(Entity left, Entity right, Variable n, bool nonzero = false)
+        {
+            var (number, other) = left.ContainsNode(n) ? (right, left) : (left, right);
+            if (number.ContainsNode(n)
+                || Numerics.PreciseEvaluation.Of(number, NeverRealDigits) is not { IsFinite: true, IsReal: true } value
+                || nonzero && value.Re.Mignitude.Sign <= 0)
+                return null;
+            return RealityOf(other, n)?.WithoutTheLine;
         }
 
         private const int NeverRealDigits = 40;
