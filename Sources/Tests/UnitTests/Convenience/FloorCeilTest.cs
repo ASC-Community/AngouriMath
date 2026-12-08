@@ -213,7 +213,8 @@ namespace AngouriMath.Tests.Convenience
         /// goes from 0 to 1 there, and the derivative was 0 because 3/2 is not whole. The same for
         /// a sign, for a logarithm crossing its cut, and for arccot, whose range (-pi/2, pi/2] makes
         /// it jump at 0. A step constant on a piece is continuous there: sgn(x floor(x)) is 0 on
-        /// (0, 1). The expected values are mpmath's.
+        /// (0, 1). Where the argument jumps and the step does not, it is constant around the point:
+        /// floor(floor(x) / 3) is 0 on both sides of 1. The expected values are mpmath's.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2812">#2812</a>
         /// </summary>
         [Theory]
@@ -230,14 +231,23 @@ namespace AngouriMath.Tests.Convenience
         [InlineData("floor(arccotan(x))", "0", double.NaN, 0.0)]
         [InlineData("floor(arccotan(x))", "1/2", 0.0, 0.0)]
         [InlineData("sgn(sgn(x * floor(x)) - x) + x", "8/13", 1.0, 0.0)]
+        [InlineData("floor(floor(x) / 3)", "1", 0.0, 0.0)]
+        [InlineData("sgn(floor(x))", "3", 0.0, 0.0)]
+        [InlineData("sgn(abs(round(x * floor(x))))", "23", 0.0, 0.0)]
         public void Issue2812_AStepHasNoDerivativeWhereItsArgumentJumps(string input, string at, double re, double im)
-            => Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
+        {
+            // No derivative is NaN, or left unevaluated where a one-sided limit is not found.
+            if (double.IsNaN(re))
+                Assert.False(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled is Entity.Number { IsNaN: false });
+            else
+                Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
+        }
 
-        // An argument not known to be continuous anywhere leaves the derivative unevaluated:
-        // iverson(x > 0) jumps at 0.
+        // An argument not known to be continuous anywhere is asked only its one-sided limits, and
+        // where they are not found the derivative is left unevaluated: iverson(x > 0) jumps at 0.
         [Fact]
-        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclined()
-            => Assert.IsType<Entity.Derivativef>("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x"));
+        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclinedWhereItsLimitsAreNotFound()
+            => Assert.False("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x").Substitute("x", 0).Evaled is Entity.Number);
 
         // Printed as before where the argument is real.
         [Theory]

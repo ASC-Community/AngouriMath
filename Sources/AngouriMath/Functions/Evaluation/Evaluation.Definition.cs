@@ -115,7 +115,7 @@ namespace AngouriMath
         /// members its predicate is defined at, so its own condition on its name is part of whom it
         /// admits rather than of where the set is defined; a lambda's condition on its parameter is
         /// where the function it denotes is defined, and both are dropped. A limit does not need its
-        /// body defined throughout anything, and is left as it was.
+        /// body defined throughout anything, and its condition on its name is dropped too.
         /// https://github.com/asc-community/AngouriMath/issues/1632
         /// https://github.com/asc-community/AngouriMath/issues/2458
         /// </para>
@@ -151,6 +151,10 @@ namespace AngouriMath
                 // A lambda, like a set builder, binds its parameter over no range: a condition on
                 // the parameter is where the function is defined, not where the lambda is.
                 Lambda(var parameter, _) => (parameter, null),
+                // Nor does a limit need its body defined anywhere in particular, and a condition
+                // on the name it binds means nothing outside it.
+                // https://github.com/asc-community/AngouriMath/issues/2812
+                Limitf { Var: var name } => (name, null),
                 _ => null
             };
             if (scope is not var (bound, range))
