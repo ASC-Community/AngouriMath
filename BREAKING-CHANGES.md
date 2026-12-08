@@ -152,6 +152,26 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
+
+**Silent: wrong answers become right ones or unevaluated, and unevaluated ones get values.** A definite integral through
+`sgn(u)` where `u` keeps one phase off the real line over the range, such as `sgn(sqrt(x)) = i` below 0, now integrates
+the sign as the constant it is there. Through the rules it was read as a sign of a real `u`, so `sgn(u)^2` was 1, a bound
+where `u` is 0 gave `sgn(0)`, and `sgn(c x)` integrated to `abs(c x)/c`. Between bounds that are not numbers, an integral
+through `sgn(u)` or `abs(u)` with `u` in `x` alone that is not real for every real `x` is left unevaluated. Checked
+against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and on this branch
+([#2791](https://github.com/asc-community/AngouriMath/issues/2791)).
+
+| simplified | Was | Now |
+|---|---|---|
+| `integral(sgn(sqrt(x))^2, x, -2, -1)` | `1` | `-1` |
+| `integral(sgn(arccos(x))^2, x, 2, 5)` | `3` | `-3` |
+| `integral(e^x * sgn(sqrt(1 - x^2)), x, -2, -1)` | `(-i) / e ^ 2` | `i / e + (-i) / e ^ 2` |
+| `integral(e^x * sgn(sqrt(x^2 - 1)), x, -1, 1)` | `0` | `i * e + (-i) / e` |
+| `integral(e^x * sgn(x * sqrt(x)), x, -1, 0)` | `i / e` | `-i + i / e` |
+| `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
+| `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only

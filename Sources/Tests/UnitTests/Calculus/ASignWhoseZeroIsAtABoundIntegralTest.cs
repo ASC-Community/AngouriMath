@@ -46,6 +46,78 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// <c>sgn(u)</c> and <c>abs(u)</c> are integrated as steps of a real <c>u</c>; where <c>u</c> is not real on part
+        /// of the range, the antiderivative that holds them constant between zeros is not one. Each was answered wrongly: <c>sgn(ln(x))</c> over <c>[-2, -1]</c> as <c>-i + 2 sgn(ln(-2))</c>. Either left as written
+        /// or answered with the value mpmath's quad gives with <c>sgn(z) = z/abs(z)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2791
+        /// </summary>
+        [Theory]
+        [InlineData("1/sqrt(x) * sgn(ln(x))", "-pi", "pi", "2.7385501924194600830", "0.55570052002061706374")]
+        [InlineData("sgn(ln(x))", "-2", "-1", "0.12137098118218687754", "0.99067389768703830198")]
+        [InlineData("abs(ln(x))", "-2", "-1", "3.1713373886516396078", "0")]
+        [InlineData("abs(x + i)", "0", "1", "1.1477935746963190370", "0")]
+        [InlineData("sgn(x + i)", "0", "1", "0.41421356237309504880", "0.88137358701954302523")]
+        [InlineData("x * sgn(x^2 + i)", "0", "1", "0.20710678118654752440", "0.44068679350977151262")]
+        [InlineData("sgn(sqrt(x) - 1)", "-1", "4", "1.1715728752538099024", "0.53283997535355202357")]
+        [InlineData("abs(arcsin(x))", "-2", "2", "4.8050612377473830520", "0")]
+        public void Issue2791_ASignOfANonRealArgumentIsNotAStep(string integrand, string from, string to, string re, string im)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            if (integral.Nodes.Any(node => node is Integralf))
+                return;
+            var difference = (integral - (re.ToEntity() + im.ToEntity() * MathS.i)).EvalNumerical();
+            Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}");
+        }
+
+        /// <summary>
+        /// A sign whose argument keeps one phase off the real line over the range is that phase there, and is integrated
+        /// as the constant it is: <c>sgn(sqrt(x))^2</c> over <c>[-2, -1]</c> was 1, through <c>sgn(u)^2 = 1</c>, and
+        /// <c>e^x sgn(sqrt(1 - x^2))</c> over <c>[-2, -1]</c> was <c>-i/e^2</c>, through <c>sgn(0)</c> at -1. Checked against
+        /// mpmath's quad.
+        /// </summary>
+        [Theory]
+        [InlineData("sgn(sqrt(x))^2", "-2", "-1", "-1")]
+        [InlineData("sgn(arccos(x))^2", "2", "5", "-3")]
+        [InlineData("exp(x) * sgn(sqrt(1 - x^2))", "-2", "-1", "i (e^(-1) - e^(-2))")]
+        [InlineData("exp(x) * sgn(sqrt(x^2 - 1))", "-1", "1", "i (e - e^(-1))")]
+        [InlineData("exp(x) * sgn(x sqrt(x))", "-1", "0", "-i (1 - e^(-1))")]
+        [InlineData("x * sgn(sqrt(x - 1))", "-2", "-1", "-3/2 * i")]
+        [InlineData("sgn(i x)", "0", "2", "2 * i")]
+        public void Issue2791_AConstantPhaseIsIntegratedAsItsValue(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral - expected.ToEntity()).EvalNumerical();
+            Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}, not {expected}");
+        }
+
+        /// <summary>Between bounds that are not numbers, any real <c>x</c> may be in the range, a negative one too.</summary>
+        [Fact]
+        public void Issue2791_ASignOfALogarithmBetweenSymbolicBounds()
+        {
+            var integral = "sgn(ln(x))".ToEntity().Integrate("x", "a", "b").Simplify();
+            if (integral.Nodes.Any(node => node is Integralf))
+                return;
+            var value = integral.Substitute("a", -2).Substitute("b", -1).EvalNumerical();
+            Assert.True((value - ("0.12137098118218687754".ToEntity() + "0.99067389768703830198".ToEntity() * MathS.i)
+                .EvalNumerical()).Abs() < 1e-12, $"sgn(ln(x)) from a to b was {integral}");
+        }
+
+        /// <summary>Where the argument is real over the range, the step is integrated as before.</summary>
+        [Theory]
+        [InlineData("sgn(ln(x))", "1/2", "2", "1/2")]
+        [InlineData("abs(ln(x))", "1/2", "2", "3/2 ln(2) - 1/2")]
+        [InlineData("abs(arcsin(x))", "-1", "1", "pi - 2")]
+        [InlineData("sgn(sqrt(x) - 1)", "0", "4", "2")]
+        public void Issue2791_ARealArgumentIsStillAStep(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral - expected.ToEntity()).EvalNumerical();
+            Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}, not {expected}");
+        }
+
+        /// <summary>
         /// Over a half-line the zeros of <c>sin(x)</c> cannot all be listed, and the jumps of the antiderivative at them
         /// cannot be counted, so the integral is left as written rather than answered as 0.
         /// </summary>

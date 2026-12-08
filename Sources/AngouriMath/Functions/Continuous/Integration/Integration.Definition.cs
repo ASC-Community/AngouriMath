@@ -47,6 +47,15 @@ namespace AngouriMath
         /// An integrated expression. It might remain the same or be transformed into nodes with no integrals.
         /// </returns>
         public Entity Integrate(Variable x, Entity from, Entity to) =>
+            // A sign of an argument off the real line whose phase is the same all over the range is that phase there,
+            // and is integrated as the constant it is. Through the rules it was not: sgn(u)^2 is 1 only for a real u, and
+            // sgn(sqrt(x))^2 over [-2, -1] was 1 where it is -1; and at a bound where u is 0, e^x sgn(sqrt(1 - x^2)) over
+            // [-2, -1] was -i/e^2 through sgn(0), where it is i (1/e - 1/e^2).
+            // https://github.com/asc-community/AngouriMath/issues/2791
+            WithItsConstantPhasesTaken(this, x, from, to) is { } constantPhases
+            ? constantPhases.Integrate(x, from, to) is var integral && !integral.Nodes.Any(node => node is Integralf)
+                ? integral
+                : new Integralf(this, x, (from, to))
             // An integrand that can jump -- a piecewise whose conditions mention x, a floor or a
             // ceiling of x -- never goes through an antiderivative between two bounds: the rules
             // integrate it with the case or the step taken for a constant, which is right
@@ -54,7 +63,7 @@ namespace AngouriMath
             // 0 that way, where it is 4/3, and the tent map over [0, 1] as 1, where it is 1/2.
             // It is split at the jumps instead, and where that cannot be done it is left as
             // written. See BreakpointIntegration.
-            Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
+            : Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
             : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
                 ? AcrossTheRange(antiderivative, x, from, to)
@@ -138,6 +147,8 @@ namespace AngouriMath
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
                 (lower, upper) = (null, null);
             var asFound = antiderivative;
+            if ((lower is null || upper is null) && MayHoldAModulusOffTheRealLine(antiderivative, x))
+                return null;
             if (lower is not null && upper is not null)
             {
                 var (bottom, top) = lower < upper ? (lower, upper) : (upper, lower);
@@ -351,7 +362,65 @@ namespace AngouriMath
         /// </remarks>
         private static bool HoldsAModulusOffTheRealLine(Entity integrand, Variable x, Entity from, Entity to)
             => from.Evaled is Number.Real { IsNaN: false } lower && to.Evaled is Number.Real { IsNaN: false } upper
-                && HoldsAModulusOffTheRealLine(integrand, x, lower < upper ? lower : upper, lower < upper ? upper : lower);
+                ? HoldsAModulusOffTheRealLine(integrand, x, lower < upper ? lower : upper, lower < upper ? upper : lower)
+                : MayHoldAModulusOffTheRealLine(integrand, x);
+
+        /// <summary>
+        /// <paramref name="expr"/> with each <c>sgn(u)</c>, <c>u</c> off the real line in the range, replaced by its value
+        /// where it is seen to be one phase at every sample point at which <c>u</c> is not 0; <see langword="null"/> where
+        /// there is no such sign, or a bound is not a number.
+        /// </summary>
+        private static Entity? WithItsConstantPhasesTaken(Entity expr, Variable x, Entity from, Entity to)
+        {
+            if (from.Evaled is not Number.Real { IsNaN: false } lower || to.Evaled is not Number.Real { IsNaN: false } upper
+                || lower == upper || !expr.Nodes.Any(node => node is Signumf(var signed) && signed.ContainsNode(x)))
+                return null;
+            var samples = SamplePoints(lower < upper ? lower : upper, lower < upper ? upper : lower);
+            var phases = new Dictionary<Entity, Entity>();
+            foreach (var node in expr.Nodes.OfType<Signumf>().Where(node => node.Argument.ContainsNode(x)).Distinct())
+            {
+                Number.Complex? phase = null;
+                var constant = true;
+                foreach (var point in samples)
+                {
+                    var value = node.Argument.Substitute(x, point).Evaled;
+                    if (value is Number.Complex { IsZero: true })
+                        continue;
+                    if (value is not Number.Complex { IsFinite: true, IsNaN: false } complex)
+                    {
+                        constant = false;
+                        break;
+                    }
+                    var sign = (Number.Complex)(complex / complex.Abs()).EvalNumerical();
+                    if (phase is null)
+                        phase = sign;
+                    else if ((sign - phase).Abs() > 1e-12)
+                    {
+                        constant = false;
+                        break;
+                    }
+                }
+                if (constant && phase is { } found && !found.ImaginaryPart.IsZero)
+                    phases[node] = MathS.Signum(node.Argument.Substitute(x, samples[samples.Count - 1])).InnerSimplified.Evaled
+                        is Number.Complex { IsFinite: true } exact && (exact - found).Abs() < 1e-12 ? exact : found;
+            }
+            return phases.Count == 0 ? null : expr.Replace(node => node is Signumf && phases.TryGetValue(node, out var value) ? value : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> holds the modulus or the sign of an argument in <paramref name="x"/> alone that
+        /// <see cref="TreeAnalyzer.IsRealValued"/> does not read as real: between bounds that are not numbers any real
+        /// <paramref name="x"/> may be in the range, so one that is off the real line somewhere cannot be ruled out.
+        /// </summary>
+        /// <remarks>
+        /// <c>sgn(ln(x))</c> from <c>a</c> to <c>b</c> was <c>b sgn(ln(b)) - a sgn(ln(a))</c>, which at <c>a = -2</c>,
+        /// <c>b = -1</c> is <c>0.4309 + 0.9530i</c>, where the integral is <c>0.1214 + 0.9907i</c>. An argument with another
+        /// symbol in it is left as it was. https://github.com/asc-community/AngouriMath/issues/2791
+        /// </remarks>
+        private static bool MayHoldAModulusOffTheRealLine(Entity expr, Variable x)
+            => expr.Nodes.Any(node => node switch { Absf(var a) => a, Signumf(var a) => a, _ => null } is { } argument
+                && argument.ContainsNode(x) && argument.Vars.All(variable => variable == x)
+                && !TreeAnalyzer.IsRealValued(argument, x));
 
         /// <summary>
         /// Whether <paramref name="antiderivative"/> holds the modulus of an argument in <paramref name="x"/> seen to be off
