@@ -91,6 +91,62 @@ namespace AngouriMath.Tests.Calculus
             Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}, not {expected}");
         }
 
+        /// <summary>
+        /// <c>Re</c>, <c>Im</c>, <c>arg</c> and <c>conj</c> of an argument off the real line were integrated as for a real
+        /// one: <c>e^x Im(sqrt(x))</c> over <c>[-1, 1]</c> was <c>-1/e</c>, through <c>Im(sqrt(x)) e^x</c>. Along a real
+        /// <c>x</c> each commutes with the integral, and <c>arg(u)</c> is <c>Im(ln(u))</c>. Checked against mpmath's quad.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </summary>
+        [Theory]
+        [InlineData("exp(x) * Im(sqrt(x))", "-1", "1", "0.37894469164098470380394366597", "0")]
+        [InlineData("exp(x) * Im(sqrt(x))", "-4", "-1", "0.466505421343968615576101327397", "0")]
+        [InlineData("exp(x) * Re(sqrt(x))", "-1", "1", "1.2556300825518636265562388845", "0")]
+        [InlineData("conj(x * sqrt(x))", "-1", "0", "0", "0.4")]
+        [InlineData("conj(exp(i x))", "0", "1", "0.84147098480789650665250232163", "-0.459697694131860282599063392557")]
+        public void Issue2808_APartIsIntegratedByItsValue(string integrand, string from, string to, string re, string im)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral - (re.ToEntity() + im.ToEntity() * MathS.i)).EvalNumerical();
+            Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}");
+        }
+
+        /// <summary>
+        /// Left as written, or answered with the value mpmath's quad gives. <c>e^x arg(sqrt(x) - 1)</c> over
+        /// <c>[-1/2, 1/2]</c> was <c>3.6474</c>; <c>e^x arg(x^(1/3))</c> over <c>[-1, 1]</c> was <c>-pi/e</c>, through
+        /// <c>arg(x^(1/3)) e^x</c> taken across the step at 0, where it is <c>pi (1 - 1/e)</c>; and the integral of
+        /// <c>sqrt(x^2 - 1)/(1 + x^2)</c> over <c>[-1, 1]</c> is answered 0, so its imaginary part is not taken from it.
+        /// <c>e^x arg(sqrt(x))</c> over <c>[-1, 1]</c> was <c>-pi/(2 e)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("exp(x) * arg(sqrt(x) - 1)", "-1/2", "1/2", "3.11186825848822685727680790859")]
+        [InlineData("exp(x) * arg(x^(1/3))", "-1", "1", "1.98586530379887")]
+        [InlineData("Im(sqrt(x^2 - 1)) / (1 + x^2)", "-1", "1", "1.30129028456857")]
+        [InlineData("exp(x) * arg(sqrt(x))", "-1", "1", "0.992932651899435760276275099983")]
+        [InlineData("exp(x) * arg(x * sqrt(x))", "-3", "2", "-1.49259098268076954880444340584")]
+        [InlineData("Re(ln(x))", "0", "2", "2 ln(2) - 2")]
+        public void Issue2808_APartOffTheLineIsNotReadAsReal(string integrand, string from, string to, string value)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            if (integral.Nodes.Any(node => node is Integralf))
+                return;
+            Assert.True((integral - value.ToEntity()).EvalNumerical().Abs() < 1e-10, $"{integrand} from {from} to {to} was {integral}");
+        }
+
+        /// <summary>Where the parts were answered before, they still are.</summary>
+        [Theory]
+        [InlineData("Im(ln(x))", "-1", "1", "pi")]
+        [InlineData("conj(ln(x))", "-1", "1", "-2 - i pi")]
+        [InlineData("exp(x) * Re(i x + 1)", "0", "1", "e - 1")]
+        [InlineData("Im(ln(x) + i)", "-2", "-1", "pi + 1")]
+        [InlineData("conj(ln(x) + i)", "-2", "-1", "2 ln(2) - 1 - i (pi + 1)")]
+        public void Issue2808_APartStillAnswered(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            Assert.True((integral - expected.ToEntity()).EvalNumerical().Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}");
+        }
+
         /// <summary>Between bounds that are not numbers, any real <c>x</c> may be in the range, a negative one too.</summary>
         [Fact]
         public void Issue2791_ASignOfALogarithmBetweenSymbolicBounds()
