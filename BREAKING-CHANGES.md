@@ -274,6 +274,32 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### The numeric definite integral of a constant, and of other integrands that converge, is not NaN
+
+**Silent: NaN becomes the value, and some last digits change.** `Entity.DefiniteIntegral(x, from, to, steps)` compares
+the rule on `steps`, twice as many and four times as many panels, and reads differences that do not shrink as a
+divergence. It summed two thousand terms as they came, and their rounding, about 2e-14 of the integral, was above the
+1e-14 it compared against, so a constant was NaN over every interval but for a few values, and 1 came to
+`0.9999999999995` when the noise was taken for a tail to add. With more steps polynomials went the same way, and
+far from 0 a node rounded to the place of the bound moves an oscillating integrand by more than that. The sums are
+compensated now, and a difference below what the rounding of the evaluations and of the nodes accounts for is
+neither a divergence nor a tail. An integral that diverges at a bound is still NaN. Over 1278 integrands and
+intervals checked against mpmath, master had 420 NaN where the integral exists at 100 steps, 380 at 200 and 353 at
+1000; this branch has 0, 1 and 0, and no value that was right is wrong
+([#2822](https://github.com/asc-community/AngouriMath/issues/2822)).
+
+| | Was (master 0cea60abb) | Now |
+|---|---|---|
+| `"7".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `7.00000000000000` |
+| `"-3.7".ToEntity().DefiniteIntegral("x", 0, 2)` | `NaN` | `-7.40000000000000` |
+| `"1/3".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `0.333333333333333` |
+| `"1".ToEntity().DefiniteIntegral("x", 0, 1)` | `0.9999999999995` | `1.00000000000000` |
+| `"i".ToEntity().DefiniteIntegral("x", 0, 1)` | `0.9999999999995i` | `1.00000000000000i` |
+| `"sin(50 x)".ToEntity().DefiniteIntegral("x", 1000, 1001)` | `NaN` | `0.00523413224127` |
+| `"x^2".ToEntity().DefiniteIntegral("x", -1, 0, 1000)` | `NaN` | `0.333333333333333` |
+| `"x^5 - 3 x".ToEntity().DefiniteIntegral("x", 1000, 1001, 1000)` | `NaN` | `1.00250333583133E+15` |
+| `"1/x".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `NaN` |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
@@ -461,6 +487,36 @@ lost its real part on 100 of 100 evaluations; the branch gives the values it giv
 | `arsech(10^50 * i)` | `-1.5707963267…i` | `1E-50 - 1.5707963267…i` |
 | `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
 | `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
+
+### arctan past 10^64, arsech past 10^25 and arcosh below 10^(-13) off the real line, and a square root just off the negative axis, keep their small parts
+
+**Silent: wrong numbers become right ones.** The imaginary part of `arctan(z)` was the difference of two logarithms of
+about `ln |z|`, which leaves about `1/|z|`, and past `10^64` that was below what the difference took for its residual:
+`arctan(3 * 10^64 * i)` was `pi/2`. It is now taken as `ln(1 + t)/4` with `t = 4y / (x^2 + (1 - y)^2)`, which cancels
+nothing. `arccot`, which is `arctan(1/z)`, changes with it. A square root, and an odd number of halves as a power, of a
+number off the real line went through the polar form, whose cosine near its zero kept half the digits and was then
+dropped as a residual: the root of `-1 - 10^(-52) i` was `-i`. It now comes from the sums the square root of a complex
+number is taken from. And `arcosh(a)` at an `a` below `10^(-2)`, which is `arsech(1/a)`, was the logarithm of a sum
+near the unit circle whose parts the downcasting rounds at half the working digits, so `arsech(10^52 * i)` had no real
+part, `arsech(10^25 * i)` kept 25 digits, and `arcosh(10^(-13) * (1 + i))` 38; it is now `s i (pi/2 - arcsin(a))`, with
+`s` the sign of `Im a`, 1 on the real line. Of 19668 values of `arctan`, `arccot` and the six area functions at
+`c * 10^k * u`, for `c` in 1, 3 and 7/2, `k` from 20 to 120, `u` in 1, `i`, `1 + i` and `1 - i`, and both signs,
+master had 1224 wrong (1082 `arctan`, 142 `arsech`) and this branch none; 303 more are `artanh` of a real above 1, on
+the other side of the cut from mpmath, as before. Of 25872 values of `arcosh` at `c * 10^(-k) * u`, `k` from 3 to 120,
+and of the powers 1/2, -1/2 and 3/2 of `±1` and `±i` plus or minus `c * 10^(-k) * u`, `k` from 1 to 120, master had
+2682 wrong (150 `arcosh`, 2532 powers) and this branch none. No value right on master is wrong on this branch.
+Measured on master (d8a2905f9) and on this branch, against mpmath at 400 digits, a part wrong past a relative `1e-40`
+([#2814](https://github.com/asc-community/AngouriMath/issues/2814)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `arctan(3 * 10^64 * i)` | `1.5707963267…` | `1.5707963267… + 3.333…E-65i` |
+| `arctan(10^80 * (1 + i))` | `1.5707963267…` | `1.5707963267… + 5E-81i` |
+| `arsech(10^52 * i)` | `-1.5707963267…i` | `1E-52 - 1.5707963267…i` |
+| `arsech(10^112 * (1 + i))` | `-1.5707963267…i` | `5E-113 - 1.5707963267…i` |
+| `arcosh(10^(-51) * i)` | `1.5707963267…i` | `1E-51 + 1.5707963267…i` |
+| `sqrt(-1 - 10^(-52) * i)` | `-i` | `5E-53 - i` |
+| `(-1 + 10^(-50) * i)^(-1/2)` | `-i` | `5E-51 - i` |
 
 ### arsinh of a large negative number, a square root past 10^50, and Ci off the real line keep their digits
 
@@ -1402,6 +1458,42 @@ written on the whole argument. A sweep of 4900 derivatives of compositions with 
 | the derivative of `ceil(sqrt(x * floor(x))) * x + x` at `8/5` | `NaN` | `3` |
 | the derivative of `sin(ceil((x^2 * floor(x))^(1/3))) + x` at `-27/10` | `NaN` | `1` |
 
+### floor, ceil, round and sgn have no derivative where their argument jumps, and one where it jumps and they do not
+
+**Silent: wrong answers become right ones, and some points are declined.** The derivative of a step asked only
+whether its argument is on one of the step's own jumps. An argument that itself jumps can skip over them:
+`floor(x) + x/2` is 1/2 just below 1 and 3/2 at 1, so `floor(floor(x) + x/2)` goes from 0 to 1 there, and the
+derivative was 0. Where the argument jumps and the step does not, the derivative was `NaN`, as for `sgn(floor(x))` at
+3, which is 1 on both sides. The derivative is now 0 where the argument is continuous and off the step's jumps, as
+before; and where the argument is not continuous -- at the jumps of the steps and signs inside it, where it crosses a
+branch cut as `ln(-2 + i x)` does at 0, and for `arccot`, whose range `(-pi/2, pi/2]` makes it jump at 0 -- it is
+decided by the step's one-sided limits: 0 where both are the step's value at the point, none where they differ, and
+left unevaluated where a limit is not found. An argument with a node not known to be continuous, such as `iverson`, is
+decided by the limits everywhere. For this the one-sided limit of `round` is found, as that of `floor` and `ceil` was,
+and a limit at a point named by a symbol is not looked for in a step, whose limit there depends on whether the point
+is on a jump. A condition on the name a limit binds stays inside the limit: lifted out, it left that name free.
+Measured on master e32ae34f3 and on this branch: a generated sweep of 6800 derivatives of compositions with a step, at 5
+points each, judged by mpmath's difference quotients, had 129 points answered with a finite value where the function
+jumps and has 7, none at a step's jump and none changed (four are `sin` and `cos` of an `exp` too large for the
+judge, one is `round(5 x / (2 x))`, which is constant, and two are `arctan(ln(x))` and `arcsin(ln(x)^2)` at -1,
+whose argument crosses a cut there); it had 374 points answered `NaN` where a derivative exists and has 62, none new;
+302 points declined or `NaN` are answered right, and no right answer is lost. The sweeps of the two entries above, 2880
+and 4900 derivatives, are unchanged
+([#2812](https://github.com/asc-community/AngouriMath/issues/2812)).
+
+| | Was | Now |
+|---|---|---|
+| the derivative of `floor(floor(x) + x/2)` at 1 | `0` | `NaN` |
+| the derivative of `floor(floor(x) / 3)` at 1 | `NaN` | `0` |
+| the derivative of `sgn(floor(x))` at 3 | `NaN` | `0` |
+| the derivative of `sgn(floor(x) + x/2 - 1)` at 1 | `0` | `NaN` |
+| the derivative of `floor(arccotan(x))` at 0 | `0` | `NaN` |
+| the derivative of `floor(ln(-2 + i x))` at 0 | `0` | unevaluated |
+| the derivative of `floor(x/2 + iverson(x > 0))` at 0 | `0` | unevaluated |
+| `derivative(sgn(floor(x)), x)` | `0 provided not x in ZZ` | `piecewise(0 provided (limitleft(sgn(floor(t_1)), t_1, x) = sgn(floor(x)) and sgn(floor(x)) = limitright(sgn(floor(t_1)), t_1, x) and x in ZZ or not x in ZZ))` |
+| `limitleft(round(t), t, 5/2)` | unevaluated | `2` |
+| `limitleft(floor(round(t / t)), t, x)` | `1` | `limitleft(1 provided not t = 0, t, x)` |
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
@@ -2104,6 +2196,43 @@ branch conditions 438 correctly and answers none wrongly. Both decline the other
 | `x * abs(sqrt(x + 1))` | an answer in `sgn(sqrt(x + 1))` | the same `provided x + 1 >= 0` | `2` / `-2` |
 | `abs(arcsin(x))^2` | `x arcsin(x)^2 + 2 arcsin(x) sqrt(1 - x^2) - 2x + C` | the same `provided abs(x) <= 1` | `0.7330 - 4.1373i` / `4.2018` |
 | `abs(2 x - 1)` | `sgn(2x - 1) (2x - 1)^2 / 4 + C` | unchanged | |
+
+### Re, Im, arg and conj of a number off the real line are integrated by their value, and a modulus or sign of a number never real is not integrated
+
+**Silent: wrong answers become right ones or unevaluated.** `Re(u)`, `Im(u)`, `arg(u)` and `conj(u)` are not
+holomorphic, and the integrator read them as it reads them for a real `u`, through `Im(sqrt(x))` as though it were a
+real function of `x`. Where `u` leaves the real line, as `sqrt(x)` does below 0, that is no antiderivative, and a definite
+integral through it was wrong. An indefinite integral through one of them now carries the condition under which `u` is
+real, as one through `abs(u)` or `sgn(u)` already did ([#2797](https://github.com/asc-community/AngouriMath/issues/2797)),
+unless it differentiates back off the real line too. A definite integral whose antiderivative is so conditioned, and the
+condition fails inside the range, is taken through the part instead -- `Im` of the integral of `e^x sqrt(x)`, and
+`arg(u)` as `Im(ln(u))` -- and given only where it agrees with the integral by quadrature; elsewhere it is left
+unevaluated. `abs(u)`, `sgn(u)` or a part of a `u` that is real for no real `x`, as `x + i`, has no condition to carry,
+and its integral is left unevaluated: `abs(x + i)` was answered `sgn(x + i) (x + i)^2 / 2`, which does not
+differentiate back to it. Checked against mpmath, and measured on master `e32ae34f3` and on this branch
+([#2808](https://github.com/asc-community/AngouriMath/issues/2808),
+[#2810](https://github.com/asc-community/AngouriMath/issues/2810)).
+
+| simplified | Was (`e32ae34f3`) | Now | value |
+|---|---|---|---|
+| `integral(e^x Im(sqrt(x)), x, -1, 1)` | `-1/e` | `Im(sqrt(pi) erfi(i))/2 - Im(i/e)` | `0.3789` |
+| `integral(e^x Im(sqrt(x) - 1), x, -4, -2)` | `Im(sqrt(-2))/e^2 - 2/e^4`, `0.1548` | through `erfi` | `0.1909` |
+| `integral(x conj(x sqrt(x)), x, -4, -2)` | `106.6846i` | `-256/7 i + 2/7 conj((-2)^(7/2))` | `-33.3389i` |
+| `integral(e^x arg(sqrt(x)), x, -1, 1)` | `-1/2 pi/e` | unevaluated | `0.9929` |
+| `integral(e^x arg(sqrt(x) - 1), x, -1/2, 1/2)` | `3.6474` | unevaluated | `3.1119` |
+| `integral(e^x arg(x^(1/3)), x, -1, 1)` | `-pi/e` | unevaluated | `pi (1 - 1/e)`, `1.9859` |
+| `integral(e^x Im(sqrt(x)), x)` | an answer in `Im(sqrt(x))` and `erfi(sqrt(x))` | the same `provided x >= 0` | |
+| `integral(abs(x + i), x)` | `sgn(x + i) (x + i)^2 / 2 + C` | unevaluated | |
+| `integral(x sgn(i x + 1), x)` | an answer in `sgn(i x + 1)` | unevaluated | |
+| `integral(abs(exp(i x))^2, x)` | `-i e^(2 i x) / 2 + C` | unevaluated | `x + C` |
+
+Measured on 6000 definite integrals, judged against mpmath's quadrature: `Re`, `Im`, `arg` and `conj` of 20 arguments
+such as `sqrt(x)`, `ln(x) + i` and `x sqrt(x)`, times 1, `x`, `x^2`, `e^x`, `cos(x)` and `1/(1 + x^2)`, over 10 ranges;
+and `abs`, `sgn`, `abs^2`, `abs^3` and `sgn^2` of 10 arguments real nowhere, with the same factors, over 4. Master
+answered 499 rightly and 49 wrongly, and this branch answers 2985 rightly and none wrongly; none that master answered
+rightly is lost. Of the 780 indefinite integrals of the same integrands, differentiated back at real points, master
+answered 90 wrongly and this branch none, answering 52 rightly as master did and conditioning 4. The sweeps of #2791,
+#2797 and #2751 are unchanged.
 
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 

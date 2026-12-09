@@ -1799,6 +1799,26 @@ namespace AngouriMath
                     static (jump, arrivesFrom) => arrivesFrom > 0 ? jump + 1 : jump);
         }
 
+        // round of a real u is floor(u + 1/2) except at a half itself, where it rounds to even:
+        // so a half u arrives at from above or below is read as a jump of floor(u + 1/2), one
+        // where u stays is round of that half, and the rest is round of the limit. Only where u
+        // is real on the approach: off the real line round is taken on each part, and the
+        // imaginary part jumps at the halves too.
+        // https://github.com/asc-community/AngouriMath/issues/2812
+        partial record Roundf
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => Argument.ContainsNode(x) && (Functions.TreeAnalyzer.IsRealValued(Argument, x) || RealJustOff(Argument, x, dist, side))
+                    ? LimitOfAStepFunction(Argument + Rational.Create(1, 2), x, dist, side, static a => new Roundf(a - Rational.Create(1, 2)),
+                        static (jump, arrivesFrom) => arrivesFrom > 0 ? jump : arrivesFrom < 0 ? jump - 1 : new Roundf(jump - Rational.Create(1, 2)))
+                    : null;
+
+            private static bool RealJustOff(Entity argument, Variable x, Entity dist, ApproachFrom side)
+                => dist.Evaled is Real { IsFinite: true } at
+                    && (side switch { ApproachFrom.Left => new[] { -1 }, ApproachFrom.Right => new[] { 1 }, _ => new[] { -1, 1 } })
+                        .All(offset => argument.Substitute(x, at + Rational.Create(offset, 1000000)).Evaled is Real { IsNaN: false });
+        }
+
         partial record Providedf
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)

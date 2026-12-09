@@ -849,6 +849,16 @@ namespace AngouriMath
                     && FindGoodRoot(@base, r.ERational.Denominator) is { } goodRoot)
                     return Pow(goodRoot, r.ERational.Numerator);
 
+                // An odd number of halves of a base off the real line is its square root to that whole power, the root
+                // taken from the sums Sqrt takes it from, which cancel nothing. Through the polar form the root of
+                // -1 - 10^(-52) i was cos(-pi/2 + 5 * 10^(-53)) - i, a cosine near its zero known to half the digits and
+                // dropped as a residual, where it is 5 * 10^(-53) - i; and arsech(10^52 i), a logarithm of a sum with
+                // that root in it, lost its real part 10^(-52). https://github.com/asc-community/AngouriMath/issues/2814
+                if (@base is not Real && @base.IsFinite && power is Real { EDecimal: { IsFinite: true } halfPowers }
+                    && halfPowers.Multiply(2) is { } doubledPower && doubledPower.IsInteger() && !doubledPower.ToEInteger().IsEven
+                    && doubledPower.Abs().CompareTo(EDecimal.FromInt32(1 << 20)) <= 0)
+                    return Pow(Sqrt(@base), Integer.Create(doubledPower.ToEInteger()));
+
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (@base is Real { EDecimal: { IsNegative: false } realBase } && power is Real { EDecimal: var realPower })
                     return PowerOfReals(realBase, realPower, context);
@@ -1621,7 +1631,7 @@ namespace AngouriMath
                 if (x.IsZero && y.Abs().CompareTo(EDecimal.One) == 0)
                     return i / two * (Ln(one - i * num) - Ln(one + i * num));
                 // i/2 (ln(1 - i z) - ln(1 + i z)), the two logarithms taken with the digits they agree to and ten more,
-                // and each part a residual only against the parts it is the difference of less those digits:
+                // and the real part a residual only against the arguments it is the difference of less those digits:
                 // arctan(1 + 10^(-60) i) has the imaginary part 5e-61, and arctan(10^(-60) (1 + i)) kept 40 of its digits
                 // and no imaginary part. https://github.com/asc-community/AngouriMath/issues/1944
                 EContext ctx = context;
@@ -1633,12 +1643,45 @@ namespace AngouriMath
                 var (a, b) = ((Re: minus.RealPart.EDecimal, Im: minus.ImaginaryPart.EDecimal), (Re: plus.RealPart.EDecimal, Im: plus.ImaginaryPart.EDecimal));
                 // i/2 (a - b) = (b.Im - a.Im)/2 + i (a.Re - b.Re)/2
                 var re = b.Im.Subtract(a.Im, work).Divide(2, work);
-                var im = a.Re.Subtract(b.Re, work).Divide(2, work);
                 var beyond = ctx.Precision.ToInt32Checked() - work.Precision.ToInt32Checked();
                 var reScale = a.Im.Abs().Add(b.Im.Abs(), work).Divide(2, work).ScaleByPowerOfTen(beyond);
+                // The imaginary part is (ln |1 - i z| - ln |1 + i z|)/2, which far out is a difference of two logarithms of
+                // about ln |z| that leaves 1/|z|: arctan(3 * 10^64 i) has the imaginary part 3.3e-65, which against
+                // ln(3 * 10^64) was a residual and was dropped. Taken as ln(1 + t)/4 with the exact
+                // t = 4y / (x^2 + (1 - y)^2), it cancels nothing, and is 0 only where y is.
+                // https://github.com/asc-community/AngouriMath/issues/2814
+                if (x.IsFinite && y.IsFinite)
+                    return Complex.CreateAtScales(re.RoundToPrecision(ctx), ArctanImaginaryPart(x, y, work).RoundToPrecision(ctx), reScale, EDecimal.Zero);
+                var im = a.Re.Subtract(b.Re, work).Divide(2, work);
                 var imScale = a.Re.Abs().Add(b.Re.Abs(), work).Divide(2, work).ScaleByPowerOfTen(beyond);
                 return Complex.CreateAtScales(re.RoundToPrecision(ctx), im.RoundToPrecision(ctx), reScale, imScale);
             }
+
+            /// <summary>
+            /// <c>Im arctan(x + i y) = ln((x^2 + (1 + y)^2) / (x^2 + (1 - y)^2)) / 4</c>, from the two sums of squares, which
+            /// are exact, and near 1 from <c>ln(1 + t)</c> with <c>t = 4y / (x^2 + (1 - y)^2)</c>, at the digits <c>t</c>
+            /// is below 1 more, so that a quotient within <c>10^(-k)</c> of 1 keeps its <c>k</c> digits.
+            /// </summary>
+            private static EDecimal ArctanImaginaryPart(EDecimal x, EDecimal y, EContext work)
+            {
+                if (y.IsZero)
+                    return EDecimal.Zero;
+                var squareOfX = x.Multiply(x);
+                var oneLess = EDecimal.One.Subtract(y);
+                var below = squareOfX.Add(oneLess.Multiply(oneLess));
+                var t = y.Multiply(4).Divide(below, work);
+                if (t.Abs().CompareTo(aHalf) >= 0)
+                {
+                    var onePlus = EDecimal.One.Add(y);
+                    return squareOfX.Add(onePlus.Multiply(onePlus)).Divide(below, work).NaturalLogarithm(work).Divide(4, work);
+                }
+                var digitsBelowOne = -(t.Exponent.ToInt64Unchecked() + t.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
+                // Past the working digits ln(1 + t) is t, the next term t^2/2 being below them.
+                if (digitsBelowOne >= work.Precision.ToInt32Checked())
+                    return t.Divide(4, work);
+                return EDecimal.One.Add(t).NaturalLogarithm(Working(work, (int)digitsBelowOne + 2)).Divide(4, work);
+            }
+            [ConstantField] private static readonly EDecimal aHalf = EDecimal.FromString("0.5");
 
             /// <summary>Calculates the exact value of arccotangent of num</summary>
             public static Complex Arccotan(Complex num) => num == 0 ? MathS.DecimalConst.pi / 2 : Arctan(1 / num);

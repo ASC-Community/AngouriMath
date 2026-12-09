@@ -207,6 +207,61 @@ namespace AngouriMath.Tests.Convenience
             Assert.True(System.Math.Abs(number.Imaginary) < 1e-9, $"{number}");
         }
 
+        /// <summary>
+        /// A step whose argument jumps without landing on one of the step's own jumps:
+        /// <c>floor(x) + x/2</c> is 1/2 just below 1 and 3/2 at 1, so <c>floor(floor(x) + x/2)</c>
+        /// goes from 0 to 1 there, and the derivative was 0 because 3/2 is not whole. The same for
+        /// a sign, for a logarithm crossing its cut, and for arccot, whose range (-pi/2, pi/2] makes
+        /// it jump at 0. A step constant on a piece is continuous there: sgn(x floor(x)) is 0 on
+        /// (0, 1). Where the argument jumps and the step does not, it is constant around the point:
+        /// floor(floor(x) / 3) is 0 on both sides of 1. The expected values are mpmath's.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2812">#2812</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(floor(x) + x / 2)", "1", double.NaN, 0.0)]
+        [InlineData("round(x * floor(x))", "2", double.NaN, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x))", "3", double.NaN, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x / 3 + sgn(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "0", double.NaN, 0.0)]
+        [InlineData("x ^ 2 + floor(floor(x) + x / 2)", "3/2", 3.0, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x)) * x", "1/2", 2.0, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "3/2", 0.0, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "1/2", 0.0, 0.0)]
+        [InlineData("floor(arccotan(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(arccotan(x))", "1/2", 0.0, 0.0)]
+        [InlineData("sgn(sgn(x * floor(x)) - x) + x", "8/13", 1.0, 0.0)]
+        [InlineData("floor(floor(x) / 3)", "1", 0.0, 0.0)]
+        [InlineData("sgn(floor(x))", "3", 0.0, 0.0)]
+        [InlineData("sgn(abs(round(x * floor(x))))", "23", 0.0, 0.0)]
+        public void Issue2812_AStepHasNoDerivativeWhereItsArgumentJumps(string input, string at, double re, double im)
+        {
+            // No derivative is NaN, or left unevaluated where a one-sided limit is not found.
+            if (double.IsNaN(re))
+                Assert.False(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled is Entity.Number { IsNaN: false });
+            else
+                Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
+        }
+
+        // An argument not known to be continuous anywhere is asked only its one-sided limits, and
+        // where they are not found the derivative is left unevaluated: iverson(x > 0) jumps at 0.
+        [Fact]
+        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclinedWhereItsLimitsAreNotFound()
+            => Assert.False("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x").Substitute("x", 0).Evaled is Entity.Number);
+
+        // e ^ ln(t) is t and sqrt(t) ^ 2 is t on either side of the logarithm's cut, so neither
+        // argument jumps and no one-sided limit is asked: at i/2, i x is -1/2 and moving x along
+        // the real line moves the imaginary part of i x across 0, where floor jumps.
+        [Theory]
+        [InlineData("floor(exp(ln(i * x)))", "i/2")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "1 - i")]
+        public void Issue2812_AnArgumentThatOnlyPassesThroughACutDoesNotJump(string input, string jump)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            Assert.DoesNotContain(derivative.Nodes, node => node is Entity.Limitf);
+            Assert.True(derivative.Substitute("x", jump.ToEntity()).Evaled is Entity.Number { IsNaN: true });
+        }
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]

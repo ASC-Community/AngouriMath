@@ -85,6 +85,10 @@ namespace AngouriMath.Functions.Algebra
                     Powf(var @base, Real { IsNegative: true }) when @base.ContainsNode(x) => ZerosOf(@base, x, lower, upper, breaks),
                     Logf(_, var antilogarithm) when antilogarithm.ContainsNode(x) => ZerosOf(antilogarithm, x, lower, upper, breaks),
                     Signumf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    // The phase of a real argument is a step, 0 above zero and pi below it, as its sign is: e^x arg(x^(1/3))
+                    // over [-1, 1] was -pi/e, through arg(x^(1/3)) e^x taken across 0, where it is pi (1 - 1/e).
+                    // https://github.com/asc-community/AngouriMath/issues/2808
+                    Argf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arccotanf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arcsecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arccosecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
