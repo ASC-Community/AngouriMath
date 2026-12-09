@@ -633,6 +633,29 @@ namespace AngouriMath.Core.Compilation.IntoLinq
                 : Expression.Call(realMembership, ConvertType(widened, typeof(double)), Expression.Constant((int)set));
         }
 
+        /// <summary>
+        /// A hyperbolic function, or an inverse one, of a number over <see cref="double"/> or
+        /// <see cref="System.Numerics.Complex"/>, and <see langword="null"/> over any other type, where the spelling is
+        /// compiled instead. Over the complex numbers where the constants are, so that a value off the real line
+        /// is not NaN. https://github.com/asc-community/AngouriMath/issues/2826
+        /// </summary>
+        internal Expression? ConvertHyperbolic(Expression argument, HyperbolicFunction function, Type? constantType)
+        {
+            argument = ShouldBeAtLeastDouble(NumericOperand(argument));
+            if (constantType == typeof(System.Numerics.Complex) && argument.Type == typeof(double))
+                argument = ConvertType(argument, typeof(System.Numerics.Complex));
+            if (argument.Type == typeof(System.Numerics.Complex))
+                return Expression.Call(complexHyperbolic, argument, Expression.Constant(function));
+            if (argument.Type == typeof(double))
+                return Expression.Call(realHyperbolic, argument, Expression.Constant(function));
+            return null;
+        }
+
+        [ConstantField] private static readonly MethodInfo complexHyperbolic =
+            ((MethodCallExpression)((Expression<Func<System.Numerics.Complex, HyperbolicFunction, System.Numerics.Complex>>)((z, f) => CompiledHyperbolic.Complex(z, f))).Body).Method;
+        [ConstantField] private static readonly MethodInfo realHyperbolic =
+            ((MethodCallExpression)((Expression<Func<double, HyperbolicFunction, double>>)((x, f) => CompiledHyperbolic.Real(x, f))).Body).Method;
+
         [ConstantField] private static readonly MethodInfo realRootPower =
             ((MethodCallExpression)((Expression<Func<System.Numerics.Complex, System.Numerics.Complex, bool, System.Numerics.Complex>>)((a, b, odd) => Core.Compilation.RealProducts.RealRootPower(a, b, odd))).Body).Method;
         [ConstantField] private static readonly MethodInfo realRootPowerOfReals =
