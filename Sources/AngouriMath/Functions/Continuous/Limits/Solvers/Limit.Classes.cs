@@ -1676,6 +1676,41 @@ namespace AngouriMath
             }
         }
 
+        // The argument, and the real and imaginary parts, of a number are functions of its two parts, and where those are
+        // read on the approach their limits settle these: arg(-x - i x^2) at +oo is -pi/2, where its argument tends to
+        // -oo - ooi, which has no argument. Elsewhere a finite limit is enough for re and im, which are continuous, and
+        // for arg one off the origin and the closed negative half-line.
+        // https://github.com/asc-community/AngouriMath/issues/2841
+        partial record Argf
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+            {
+                if (Functions.Algebra.LimitFunctional.LimitOfAPart(this, Argument, x, dist, side) is { } byParts)
+                    return byParts;
+                return Argument.ComputeLimitDivideEtImpera(x, dist, side) is { } limit
+                       && limit.Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } value
+                       && !(value is Real { IsNegative: true })
+                    ? new Argf(limit).InnerSimplified
+                    : null;
+            }
+        }
+
+        partial record Ref
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => Functions.Algebra.LimitFunctional.LimitOfAPart(this, Argument, x, dist, side)
+                   ?? (Argument.ComputeLimitDivideEtImpera(x, dist, side) is { } limit
+                       && limit.Evaled is Complex { IsFinite: true, IsNaN: false } ? new Ref(limit).InnerSimplified : null);
+        }
+
+        partial record Imf
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => Functions.Algebra.LimitFunctional.LimitOfAPart(this, Argument, x, dist, side)
+                   ?? (Argument.ComputeLimitDivideEtImpera(x, dist, side) is { } limit
+                       && limit.Evaled is Complex { IsFinite: true, IsNaN: false } ? new Imf(limit).InnerSimplified : null);
+        }
+
         /// <summary>
         /// The limit of a function that is constant between consecutive integers and jumps at
         /// each of them, given the limit of its argument.
