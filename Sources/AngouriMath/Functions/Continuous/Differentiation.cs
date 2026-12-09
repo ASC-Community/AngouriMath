@@ -732,13 +732,33 @@ namespace AngouriMath
                 : -MathS.Pow(LowerLimit, Parameter - 1) * MathS.Pow(MathS.e, -LowerLimit) * LowerLimit.DerivativeOver(variable);
         }
 
+        /// <summary>
+        /// <c>sin(pi z) / (pi z)</c>, written as <paramref name="quotient"/> where
+        /// <paramref name="argument"/>, the denominator, is not 0, and as
+        /// <c>1 / (Gamma(1 + z) Gamma(1 - z))</c> where it is: the two are equal wherever both have a
+        /// value (DLMF 5.5.3), and only the second has one at <c>z = 0</c>, 1.
+        /// </summary>
+        /// <remarks>
+        /// <c>Si(a)' = sin(a)/a</c> has no value at <c>a = 0</c>, where <c>Si</c> has the derivative 1,
+        /// and the same holds for <c>Shi</c>. A constant 1 in that place would give the right value
+        /// and a wrong derivative of it: the derivative of a piecewise is taken case by case, so
+        /// <c>Si'''(0)</c> would be 0 where it is -1/3. The product of gammas is analytic at
+        /// <c>z = 0</c>, and every derivative of it there is the quotient's.
+        /// https://github.com/asc-community/AngouriMath/issues/2827
+        /// </remarks>
+        private static Entity SineOverItsArgument(Entity quotient, Entity argument, Entity z)
+            => MathS.Piecewise(
+                (quotient, !argument.EqualTo(Integer.Zero)),
+                (1 / (MathS.Factorial(z) * MathS.Factorial(-z)), Boolean.True));
+
         partial record Sif
         {
-            // Si(a)' = sin(a)/a a', the integrand of its definition, and so for the other three.
+            // Si(a)' = sin(a)/a a', the integrand of its definition, and so for the other three,
+            // with its value at a = 0 written for Si and Shi: see SineOverItsArgument.
             // https://github.com/asc-community/AngouriMath/issues/1501
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                MathS.Sin(Argument) / Argument * Argument.DerivativeOver(variable);
+                SineOverItsArgument(MathS.Sin(Argument) / Argument, Argument, Argument / MathS.pi) * Argument.DerivativeOver(variable);
         }
 
         partial record Cif
@@ -750,9 +770,11 @@ namespace AngouriMath
 
         partial record Shif
         {
+            // sinh(a)/a is sin(pi z)/(pi z) at z = i a/pi.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                MathS.Hyperbolic.Sinh(Argument) / Argument * Argument.DerivativeOver(variable);
+                SineOverItsArgument(MathS.Hyperbolic.Sinh(Argument) / Argument, Argument, MathS.i * Argument / MathS.pi)
+                * Argument.DerivativeOver(variable);
         }
 
         partial record Chif

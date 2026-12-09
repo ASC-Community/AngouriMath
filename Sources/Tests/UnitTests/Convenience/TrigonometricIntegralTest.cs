@@ -195,6 +195,44 @@ namespace AngouriMath.Tests.Convenience
                 Assert.Equal(0, difference.Substitute("x", point.ToEntity()).EvalNumerical().Abs().EDecimal.ToDouble(), 12);
         }
 
+        /// <summary>
+        /// <c>Si'</c> and <c>Shi'</c> are <c>sin(a)/a</c> and <c>sinh(a)/a</c>, which had no value
+        /// at <c>a = 0</c> and so made the derivative NaN where it is 1; and the derivatives of the
+        /// derivative there are the function's, not those of a constant 1. Values from mpmath.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Theory]
+        [InlineData("Si(x)", 1, "0", "1")]
+        [InlineData("Shi(x)", 1, "0", "1")]
+        [InlineData("Si(x - 1)", 1, "1", "1")]
+        [InlineData("Si(sin(x))", 1, "0", "1")]
+        [InlineData("Si(sin(x))", 1, "pi", "-1")]
+        [InlineData("x * Si(x)", 1, "0", "0")]
+        [InlineData("Shi(i x)", 1, "0", "i")]
+        [InlineData("Si(x ^ 2)", 2, "0", "2")]
+        [InlineData("Si(x)", 2, "0", "0")]
+        [InlineData("Si(x)", 3, "0", "-1/3")]
+        [InlineData("Shi(x)", 3, "0", "1/3")]
+        [InlineData("Si(x)", 5, "0", "1/5")]
+        [InlineData("Si(x)", 3, "1/2", "-0.30870295466413972510")]
+        public void Issue2827_TheDerivativeHasItsValueWhereTheArgumentIsZero(string expression, int order, string at, string expected)
+        {
+            var derivative = expression.ToEntity();
+            for (var k = 0; k < order; k++)
+                derivative = derivative.Differentiate("x");
+            var value = derivative.Substitute("x", at.ToEntity()).EvalNumerical();
+            var difference = (value - expected.ToEntity().EvalNumerical()).EvalNumerical();
+            Assert.Equal(0, ((Complex)difference).Abs().EDecimal.ToDouble(), 15);
+        }
+
+        [Fact]
+        public void Issue2827_SimplifiedDerivativeHasItsValueAtZero()
+        {
+            var value = "derivative(Si(x), x)".ToEntity().Simplify().Substitute("x", 0).EvalNumerical();
+            Assert.Equal(1, ((Complex)value).RealPart.EDecimal.ToDouble(), 15);
+            Assert.Equal(0, ((Complex)value).ImaginaryPart.EDecimal.ToDouble(), 15);
+        }
+
         [Theory]
         [InlineData("Si(x)", "Si(x)", @"\operatorname{Si}\left(x\right)", "sympy.Si(x)")]
         [InlineData("Ci(x)", "Ci(x)", @"\operatorname{Ci}\left(x\right)", "sympy.Ci(x)")]

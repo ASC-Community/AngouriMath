@@ -243,6 +243,29 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### The derivative of Si and Shi has its value where the argument is 0
+
+**Silent: `NaN` becomes the derivative, and the printed derivative is a piecewise.** `Si(a)'` is `sin(a)/a a'` and
+`Shi(a)'` is `sinh(a)/a a'`, quotients with no value at `a = 0`, where the derivative exists: `Si'(0) = Shi'(0) = 1`.
+The derivative is now `sin(a)/a` where `a` is not 0, and `1 / ((a/pi)! (-a/pi)!)` where it is, the same function by
+the reflection formula (DLMF 5.5.3) and analytic at 0, so that a derivative of the derivative is right there too; a
+constant 1 would make `Si'''(0)` 0, where it is -1/3. `sin(x)/x` written by hand is still `NaN` at 0, as it has no
+value there. The derivatives of `Ci`, `Chi`, `Ei` and `li` keep their poles. Measured on master `07b9f4813` and on
+this branch against mpmath, over 1540 derivatives of `Si`, `Shi`, `Ci`, `Chi`, `Ei`, `li` and `erf` of 22 inner
+arguments at their zeros, beside them and at six other points, real and complex: 580 values go from `NaN` to right,
+none changes otherwise, and 350 limits through them are unchanged
+([#2827](https://github.com/asc-community/AngouriMath/issues/2827)).
+
+| Derivative in `x` | at | Was | Now |
+|---|---|---|---|
+| `Si(x)` | 0 | `sin(x) / x`, `NaN` | `piecewise(sin(x) / x provided not x = 0, 1 / ((x / pi)! * (-x / pi)!))`, 1 |
+| `Shi(x)` | 0 | `(e^x - e^(-x)) / 2 / x`, `NaN` | the same piecewise at `z = i x / pi`, 1 |
+| `Si(x - 1)` | 1 | `NaN` | 1 |
+| `Si(sin(x))` | 0, `pi` | `NaN` | 1, -1 |
+| `x Si(x)` | 0 | `NaN` | 0 |
+| `Si(x)`, three times | 0 | `NaN` | -1/3 |
+| `derivative(Si(x), x).Simplify()` | 0 | `sin(x) / x`, `NaN` | the piecewise, 1 |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
