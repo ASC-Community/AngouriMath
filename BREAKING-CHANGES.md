@@ -63,6 +63,34 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### Over the reals, a family over a continuous parameter keeps only its real members
+
+**Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
+above reads a whole parameter `n`. The parameters minted by `sgn` (`r > 0`), `abs` (`r` real), `floor`, `ceil` and
+`round` (`t` in an interval) were not read at all, so under `MathS.Settings.Codomain = Domain.Real` the equation
+`sgn(x) = i` was answered `{ i * r_1 }`, none of whose members is real. Such a family is now read as a curve in the
+parameter: where it is never real it goes, where it is real at one value of the parameter it becomes that number,
+where it is real on a half-line it carries the condition, and a circle `p + q e^(i r)` becomes the points where it
+crosses the real line. A cube root of a family keeps only the real branch. Where none of this can be decided the
+family is kept as it was, so a real root is never dropped. The default codomain, `Domain.Complex`, is unchanged.
+Measured on master (865040692) and on this branch
+([#2843](https://github.com/asc-community/AngouriMath/issues/2843)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = i` | `{ i * r_1 }` | `{ }` |
+| `sgn(x^2) = -1` | `{ sqrt(-r_1), -sqrt(-r_1) }` | `{ }` |
+| `sgn((sqrt(2) + i) x) = 1` | `{ r_1 / (sqrt(2) + i) }` | `{ }` |
+| `e^(x + i) = 2` | `union({ ln(2) + 2 * pi * i * n - i }, n in ZZ)` | `{ }` |
+| `sgn(x + i) = i` | `{ i * r_1 - i }` | `{ 0 }` |
+| `abs(x + i) = 2` | `{ 2 * e ^ (i * r_1) - i provided r_1 in RR }` | `{ -sqrt(3), sqrt(3) }` |
+| `cos(i x) = 2` | `union({ (arccos(2) + 2 * pi * n) / i, (-arccos(2) + 2 * pi * n) / i }, n in ZZ)` | `{ ln(2 + sqrt(3)), -ln(2 + sqrt(3)) }` |
+| `sgn(x^3) = 1` | `{ r_1 ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * r_1 ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * r_1 ^ (1/3) }` | `{ r_1 ^ (1/3) }` |
+| `floor(x^3) = 1` | three cube roots of `1 + t_1`, each `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | `{ (1 + t_1) ^ (1/3) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
+| `sin(x^3) = 1/2` | six families, four of them the complex cube roots | `union({ (pi / 6 + 2 * pi * n) ^ (1/3), (5/6 * pi + 2 * pi * n) ^ (1/3) }, n in ZZ)` |
+| `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
+| `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes

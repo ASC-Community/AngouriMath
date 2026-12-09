@@ -63,36 +63,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
             foreach (var written in finite)
             {
-                var root = written;
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
                 // https://github.com/asc-community/AngouriMath/issues/2811
-                if (overTheReals && root.Vars.Any())
-                {
-                    if (SolutionParameters.WhereReal(root) is not { } members)
+                // And sgn(x) = i was answered i r for r > 0, none of whose members is real.
+                // https://github.com/asc-community/AngouriMath/issues/2843
+                IReadOnlyList<Entity> members = overTheReals && written.Vars.Any() ? SolutionParameters.WhereReal(written) : new[] { written };
+                if (members.Count != 1 || !ReferenceEquals(members[0], written))
+                    survivors ??= finite.Take(index).ToList();
+                foreach (var root in members)
+                    switch (Verdict(equation, x, root))
                     {
-                        survivors ??= finite.Take(index).ToList();
-                        index++;
-                        continue;
+                        case RootVerdict.ShownNotARoot:
+                            return Unsolved(equation, x);
+                        case RootVerdict.Spurious:
+                            survivors ??= finite.Take(index).ToList();
+                            failedARealCandidate |= IsARealNumber(root);
+                            break;
+                        default:
+                            survivors?.Add(root);
+                            break;
                     }
-                    if (!ReferenceEquals(members, root))
-                    {
-                        survivors ??= finite.Take(index).ToList();
-                        root = members;
-                    }
-                }
-                switch (Verdict(equation, x, root))
-                {
-                    case RootVerdict.ShownNotARoot:
-                        return Unsolved(equation, x);
-                    case RootVerdict.Spurious:
-                        survivors ??= finite.Take(index).ToList();
-                        failedARealCandidate |= IsARealNumber(root);
-                        break;
-                    default:
-                        survivors?.Add(root);
-                        break;
-                }
                 index++;
             }
             if (survivors is null)
