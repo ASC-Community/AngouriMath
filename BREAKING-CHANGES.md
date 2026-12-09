@@ -818,6 +818,30 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
 
+### The gamma function and the factorial have a pole at every negative whole number, however large
+
+**Silent: a wrong 0 becomes NaN.** The factorial only treated a negative whole number as a pole within
+the int32 range. Below that range it used the reflection formula, where `sin(pi x)` is a residual of the
+working digits, and the quotient rounded to `0`. The gamma function is the factorial at `x - 1`, so
+`gamma(-2147483648)` was `0` while `gamma(-2147483647)` was `NaN`. `Evaled`, `EvalNumerical` and
+`Simplify` all took that path. A negative whole number is now a pole at any size. The digamma and
+polygamma functions, `B`, the binomial coefficient and the falling factorial already handled their
+own poles, and their answers did not change. Of 15,960 generated rows judged against mpmath, the 729
+that master answered wrongly were all gamma or factorial at a negative whole number below
+`-2^31`, through each of the three routes. None was wrong on this branch, and no other row changed.
+Measured on master `07b9f4813` and on this branch
+([#2824](https://github.com/asc-community/AngouriMath/issues/2824)).
+
+| `.Evaled`, `EvalNumerical()` and `Simplify()` | Was | Now |
+|---|---|---|
+| `gamma(-2147483648)` | `0` | `NaN` |
+| `(-2147483649)!` | `0` | `NaN` |
+| `gamma(-10^10)` | `0` | `NaN` |
+| `(-10^15)!` | `0` | `NaN` |
+| `gamma(-2^63)` | `0` | `NaN` |
+| `gamma(-10^30)` | `0` | `NaN` |
+| `gamma(-2147483647)` | `NaN` | `NaN` |
+
 ### A value past the exponent range is not taken for 0, an infinity or NaN
 
 **Silent: wrong answers become right ones, or stay written.** A constant expression whose value is past the decimals'
