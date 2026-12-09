@@ -884,6 +884,22 @@ Two numbers whose evaluations agree in every digit still share a key, and `pi + 
 `True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
 
 
+### A piecewise is NaN only where the case it takes is
+
+**Silent: NaN becomes a piecewise.** A piecewise one of whose cases had a NaN value was NaN everywhere, under
+`InnerSimplified`, `Evaled` and `Simplify`, because any node with a NaN child was taken for NaN. A piecewise has
+the value of the case it takes and of no other, so the case is kept, and the piecewise is NaN only where that
+case is taken, or where every case is NaN. It arose in practice from substituting one name before another.
+Measured on master `07b9f4813` and on this branch ([#2828](https://github.com/asc-community/AngouriMath/issues/2828)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `piecewise((1 provided false) provided y > 0, y)`, `Simplify` or `Evaled` | `NaN` | `piecewise(NaN provided (y > 0), y provided True)`, -1 at `y = -1` |
+| `piecewise(NaN provided y > 0, y)` | `NaN` | the same |
+| `piecewise((x provided x < 2) provided y > 0, y)` with `x = 3`, then `Evaled` | `NaN` | the same, -1 at `y = -1` |
+| `piecewise(NaN provided y > 0, NaN provided y < 0)` | `NaN` | `NaN` |
+
+
 ### A system keeps the solutions where it divided by zero
 
 **Silent: an incomplete answer becomes the whole solution set, or no answer.** Solving a system that the Gröbner
