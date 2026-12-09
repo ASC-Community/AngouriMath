@@ -247,6 +247,7 @@ and checked against mpmath ([#2807](https://github.com/asc-community/AngouriMath
 | `cos(arctan(i + i x))` from the right | `+oo` | unevaluated; it is `-ooi` |
 | `sinh(artanh(-1 + i x^2))` from the right | `-oo` | unevaluated; along `e^(3 pi i/4)` |
 | `e^(ln((2 + x)/(-x)) / 2)` from the right | `+oo` | unevaluated; it is `+ooi` |
+| `sinh(artanh(-1 - x^2))`, `cosh(artanh(-1 - x^2))` from either side | `-oo`, `+oo` | unevaluated; they are `+ooi` and `-ooi` |
 | `sinh(artanh(1 + x))` from the right | `+ooi` | unevaluated, with the part above |
 | `sinh(ln(-x^2))`, `sqrt(1 / (-x^2))` | `NaN` | unevaluated; each side is `+oo`, and `+ooi` |
 | `x^(x - 1) / x`, `x^(x - 2)`, `ln(x^(x - 1))` | `NaN` | unevaluated; each side is `+oo` |

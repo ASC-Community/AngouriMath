@@ -99,13 +99,27 @@ namespace AngouriMath.Tests.Calculus
         // The directions that are on an axis are kept, as is one whose phase settles on it slowly: ln(x) + 5i at 0 from
         // the right is -13.8 + 5i at x = 1e-6 and -69 + 5i at 1e-30, and arcsin(ln(ln(x))) keeps a bounded real part
         // while its imaginary part grows as ln(ln(ln(1/x))).
+        // The expected value is a real part, to 30 digits, and the sign of an imaginary part that is an infinity, 0 where
+        // there is none.
         [Theory]
-        [InlineData("sin(i / x)", ApproachFrom.Right, "+ooi")]
-        [InlineData("arcsin(ln(ln(x)))", ApproachFrom.Right, "pi/2 + +ooi")]
-        [InlineData("ln(x) + 5i", ApproachFrom.Right, "-oo")]
-        [InlineData("arctan(-i + x^2)", ApproachFrom.BothSides, "-ooi")]
-        public void Issue2807_AnInfinityOnAnAxisStands(string input, ApproachFrom side, string expected)
-            => Assert.Equal(MathS.FromString(expected).Evaled, MathS.FromString(input).Limit("x", 0, side).Evaled);
+        [InlineData("sin(i / x)", ApproachFrom.Right, "0", 1)]
+        [InlineData("arcsin(ln(ln(x)))", ApproachFrom.Right, "pi/2", 1)]
+        [InlineData("ln(x) + 5i", ApproachFrom.Right, "-oo", 0)]
+        [InlineData("arctan(-i + x^2)", ApproachFrom.BothSides, "0", -1)]
+        public void Issue2807_AnInfinityOnAnAxisStands(string input, ApproachFrom side, string realPart, int imaginaryInfinity)
+        {
+            var real = (Real)MathS.FromString(realPart).Evaled;
+            var actual = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", 0, side).Evaled);
+            if (imaginaryInfinity is 0)
+                Assert.True(actual.ImaginaryPart.IsZero, $"{actual}");
+            else
+                Assert.Equal(imaginaryInfinity > 0 ? Real.PositiveInfinity : Real.NegativeInfinity, actual.ImaginaryPart);
+            if (real.IsFinite)
+                Assert.True(actual.RealPart.EDecimal.Subtract(real.EDecimal).Abs()
+                    .CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0, $"{actual}");
+            else
+                Assert.Equal(real, actual.RealPart);
+        }
 
         // Sides that agree on an infinity off the real line, or stop at one or at a pole, are not a limit that does not
         // exist: sinh(ln(-x^2)) is +oo from each side, sqrt(1 / (-x^2)) is +ooi, sqrt(1 / ((1 + i) x^2)) stops at

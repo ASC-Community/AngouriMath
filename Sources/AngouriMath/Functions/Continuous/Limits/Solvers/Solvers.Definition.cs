@@ -314,9 +314,10 @@ namespace AngouriMath.Functions.Algebra
         /// <paramref name="side"/> of a finite real <paramref name="dest"/>, 10^-6 and 10^-9 away.
         /// A witness that the expression is defined and real there, not a proof of it near
         /// every point; a side it finds real is only ever left undecided, never answered.
-        /// With <paramref name="orAnInfinity"/>, a real value past the reach of the evaluation counts
-        /// too, and so does one whose imaginary part is below 10^-20 of its real part, as the decimal
-        /// pi / 2 leaves in cos(tan(pi/2 + i x)), which is cosh(coth(x)).
+        /// With <paramref name="orAnInfinity"/>, for a side that stops at a pole, the points are 10^-3 and
+        /// 10^-4 away, nearer the reach of the evaluation, a real value past it counts too, and so does one
+        /// whose imaginary part is below 10^-20 of its real part, as the decimal pi / 2 leaves in
+        /// cos(tan(pi/2 + i x)), which is cosh(coth(x)), about 10^434 at 10^-3 and past the reach at 10^-6.
         /// https://github.com/asc-community/AngouriMath/issues/2807
         /// </summary>
         private static bool IsRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side, bool orAnInfinity = false)
@@ -324,7 +325,9 @@ namespace AngouriMath.Functions.Algebra
             if (dest.Evaled is not Real { IsFinite: true } at || side is ApproachFrom.BothSides)
                 return false;
             var sign = side is ApproachFrom.Left ? -1 : 1;
-            return RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
+            return orAnInfinity
+                ? RealAt(Rational.Create(sign, 1_000)) && RealAt(Rational.Create(sign, 10_000))
+                : RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
             bool RealAt(Rational offset)
                 => ValueAtADecimal(expr, x, (Real)(at + offset)) switch
                 {
