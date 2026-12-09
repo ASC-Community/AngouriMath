@@ -884,6 +884,29 @@ Two numbers whose evaluations agree in every digit still share a key, and `pi + 
 `True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
 
 
+### A system is not solved by dividing by a coefficient that cancels
+
+**Silent: a row that is no number for any value of the symbols becomes the solutions, or no answer.** Eliminating
+an unknown can leave a coefficient that is zero without being written `0`: from `a*x + a*y = 1`, `x + y = 2` became
+`x + (1 - a x)/a - 2`, whose term in `x` is `(1 - a/a) x`. Solving it for `x` divided by that coefficient, and the
+row was NaN for every `a`, which the check of each row against the system kept. A root with no value at a point of
+the symbols now has its equation's terms tested for being zero for every value, by `Simplify` or by exact
+evaluation at three rational points, and the system is solved again without them; an equation with the unknown in a
+denominator is first gathered over one, so a cancelling term under a quotient goes too. A row still NaN at three
+points, where any condition it carries holds, declines the system. Where a symbol's value would make the system
+solvable after all, as `a = -1` does for `y + z = a`, `y + z = -1`, the answer is for the other values, as
+solving `a x = 1` divides by `a`. Measured on master `07b9f4813` and on this branch
+([#2825](https://github.com/asc-community/AngouriMath/issues/2825)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `a*x + a*y - 1`, `x + y - 2` for `x, y` | `[[-(1 / a + -2) / (1 + -a * 1 / a), ...]]`, NaN for every `a` | `null`: no solution |
+| `b*x + b*y - b + 1`, `a*x/b + a*y/b` for `x, y` | one row, NaN for every `a`, `b` | `null`: no solution |
+| `a*y + a*z - a`, `a*x + a*y + a*z - x - 1`, `y + 2*z - x` for `x, y, z` | one row, NaN for every `a` | one row, `x = -1`, `y = 3`, `z = -2` for `a` other than 0 and 1 |
+| `a^2*x + a*c*y + c*z - c`, `c*y - 3*x - z`, their sum, for `x, y, z` | one row, NaN for every `a`, `c` | `[[t_1, ..., ...]]`, the line of solutions |
+| `x*(y + z + 1) - 1`, `y + z - a`, `y + z + 1 + b*(y + z - a)` for `x, y, z` | one row, NaN for every `a`, `b` | `null`: no solution |
+| `x*(c*x + y + z + 2) - 1`, `b*y + b*z + x - a`, `a*b*y + a*b*z + a*x - a^2 + c*x + y + z + 2` for `x, y, z` | two rows, NaN for every `a`, `b`, `c` | `null`: no solution |
+
 ### A system keeps the solutions where it divided by zero
 
 **Silent: an incomplete answer becomes the whole solution set, or no answer.** Solving a system that the Gröbner
