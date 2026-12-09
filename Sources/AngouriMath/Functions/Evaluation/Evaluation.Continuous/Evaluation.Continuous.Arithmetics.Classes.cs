@@ -786,7 +786,7 @@ namespace AngouriMath
                     return null;
                 return (Antilogarithm switch
                 {
-                    Sumf(_, Mulf(Powf, Powf)) => OfAnArcoshNearOneOrMinusOne(antilogarithm),
+                    Sumf(_, Mulf(Powf, Powf)) => OfAnArcoshNearOneOrMinusOne(antilogarithm) ?? OfAnArcoshNearZero(antilogarithm),
                     Sumf or Minusf => OfAnArsinhNearZero(antilogarithm),
                     Divf(Sumf, Minusf) => OfAQuotientNearOne(antilogarithm),
                     _ => null,
@@ -878,10 +878,7 @@ namespace AngouriMath
             /// </remarks>
             private Complex? OfAnArcoshNearOneOrMinusOne(Complex antilogarithm)
             {
-                if (Antilogarithm is not Sumf(var a, Mulf(Powf(var first, Rational firstHalf), Powf(var second, Rational secondHalf)))
-                    || !IsAHalf(firstHalf) || !IsAHalf(secondHalf)
-                    || !(IsAPlusOne(first, a) && second is Minusf(var below, Integer(1)) && below == a
-                         || IsAPlusOne(second, a) && first is Minusf(var belowFirst, Integer(1)) && belowFirst == a))
+                if (ArcoshArgument() is not { } a)
                     return null;
                 if (!IsTheValueOf(Antilogarithm, antilogarithm) || a.Evaled is not Complex aValue || !IsNearOneOrMinusOne(aValue))
                     return null;
@@ -930,9 +927,6 @@ namespace AngouriMath
                 var onTheCircle = distance is Real { EDecimal: var real } && real.IsNegative != nearMinusOne;
                 return OneAndLn(u, onTheCircle ? PeterO.Numbers.EDecimal.Zero : null, context, wide, negated: nearMinusOne);
 
-                static bool IsAPlusOne(Entity sum, Entity a)
-                    => sum is Sumf(var left, Integer(1)) && left == a || sum is Sumf(Integer(1), var right) && right == a;
-
                 // Within about a hundredth of 1 or of -1, from the parts as they are: subtracting at the working digits
                 // with guard digits, which a rational is written out to, was 3 kB on each arsech(0.37).
                 static bool IsNearOneOrMinusOne(Complex value)
@@ -944,6 +938,64 @@ namespace AngouriMath
                         return false;
                     return re.Abs().Subtract(PeterO.Numbers.EDecimal.One, Rough).Abs().CompareTo(Hundredth) < 0;
                 }
+            }
+
+            /// <summary>
+            /// The <c>a</c> of an antilogarithm <c>a + sqrt(a + 1) sqrt(a - 1)</c>, which is how arcosh and arsech are
+            /// written; <see langword="null"/> for any other.
+            /// </summary>
+            private Entity? ArcoshArgument()
+            {
+                if (Antilogarithm is not Sumf(var a, Mulf(Powf(var first, Rational firstHalf), Powf(var second, Rational secondHalf)))
+                    || !IsAHalf(firstHalf) || !IsAHalf(secondHalf)
+                    || !(IsAPlusOne(first, a) && second is Minusf(var below, Integer(1)) && below == a
+                         || IsAPlusOne(second, a) && first is Minusf(var belowFirst, Integer(1)) && belowFirst == a))
+                    return null;
+                return a;
+
+                static bool IsAPlusOne(Entity sum, Entity a)
+                    => sum is Sumf(var left, Integer(1)) && left == a || sum is Sumf(Integer(1), var right) && right == a;
+            }
+
+            /// <summary>
+            /// The natural logarithm of <c>a + sqrt(a + 1) sqrt(a - 1)</c> -- <c>arcosh(a)</c>, and <c>arsech(y)</c> where
+            /// <c>a</c> is <c>1/y</c> -- for an <c>a</c> below about <c>10^(-2)</c>, as <c>s i (pi/2 - arcsin(a))</c>, with
+            /// <c>s</c> 1 where <c>Im a &gt;= 0</c> and -1 below; <see langword="null"/> for any other logarithm.
+            /// </summary>
+            /// <remarks>
+            /// Near 0 the root <c>sqrt(a - 1)</c> is <c>s i sqrt(1 - a)</c>, so the argument is
+            /// <c>s i (sqrt(1 - a^2) - s i a)</c>, which is <c>s i e^(-s i arcsin(a))</c>. Its modulus is within
+            /// <c>|a|</c> of 1, and was a sum whose parts the downcasting rounds at half the working digits:
+            /// <c>arsech(10^52 i)</c>, whose real part is <c>10^(-52)</c>, was <c>-pi/2 i</c>, as was
+            /// <c>arsech(10^112 (1 + i))</c>, where the logarithm near 1 had evaluated it again with more digits, and
+            /// <c>arsech(10^25 i)</c> kept 25 digits. The arcsine near 0 keeps every digit.
+            /// https://github.com/asc-community/AngouriMath/issues/2814
+            /// </remarks>
+            private Complex? OfAnArcoshNearZero(Complex antilogarithm)
+            {
+                if (ArcoshArgument() is not { } a)
+                    return null;
+                if (!IsTheValueOf(Antilogarithm, antilogarithm) || a.Evaled is not Complex aValue)
+                    return null;
+                var size = Magnitude(aValue);
+                if (size == long.MinValue || size >= -2)
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                Complex arcsine;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                    arcsine = Number.Arcsin(aValue);
+                var (re, im) = (arcsine.RealPart.EDecimal, arcsine.ImaginaryPart.EDecimal);
+                if (!re.IsFinite || !im.IsFinite)
+                    return null;
+                var halfPi = InternalAMExtensions.ConstantCache.Lookup(context).HalfPi;
+                // s i (pi/2 - arcsin a) = s Im(arcsin a) + s i (pi/2 - Re(arcsin a)); neither part cancels.
+                var below = aValue.ImaginaryPart.EDecimal.Sign < 0;
+                var real = below ? im.Negate() : im;
+                var imaginary = halfPi.Subtract(re, context);
+                return Complex.CreateAtScales(real.RoundToPrecision(context), (below ? imaginary.Negate() : imaginary).RoundToPrecision(context),
+                    PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
             }
 
             /// <summary>Whether <c>|numerator / denominator - 1|</c> is below a hundredth, in integers.</summary>

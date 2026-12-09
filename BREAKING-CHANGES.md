@@ -431,6 +431,36 @@ lost its real part on 100 of 100 evaluations; the branch gives the values it giv
 | `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
 | `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
 
+### arctan past 10^64, arsech past 10^25 and arcosh below 10^(-13) off the real line, and a square root just off the negative axis, keep their small parts
+
+**Silent: wrong numbers become right ones.** The imaginary part of `arctan(z)` was the difference of two logarithms of
+about `ln |z|`, which leaves about `1/|z|`, and past `10^64` that was below what the difference took for its residual:
+`arctan(3 * 10^64 * i)` was `pi/2`. It is now taken as `ln(1 + t)/4` with `t = 4y / (x^2 + (1 - y)^2)`, which cancels
+nothing. `arccot`, which is `arctan(1/z)`, changes with it. A square root, and an odd number of halves as a power, of a
+number off the real line went through the polar form, whose cosine near its zero kept half the digits and was then
+dropped as a residual: the root of `-1 - 10^(-52) i` was `-i`. It now comes from the sums the square root of a complex
+number is taken from. And `arcosh(a)` at an `a` below `10^(-2)`, which is `arsech(1/a)`, was the logarithm of a sum
+near the unit circle whose parts the downcasting rounds at half the working digits, so `arsech(10^52 * i)` had no real
+part, `arsech(10^25 * i)` kept 25 digits, and `arcosh(10^(-13) * (1 + i))` 38; it is now `s i (pi/2 - arcsin(a))`, with
+`s` the sign of `Im a`, 1 on the real line. Of 19668 values of `arctan`, `arccot` and the six area functions at
+`c * 10^k * u`, for `c` in 1, 3 and 7/2, `k` from 20 to 120, `u` in 1, `i`, `1 + i` and `1 - i`, and both signs,
+master had 1224 wrong (1082 `arctan`, 142 `arsech`) and this branch none; 303 more are `artanh` of a real above 1, on
+the other side of the cut from mpmath, as before. Of 25872 values of `arcosh` at `c * 10^(-k) * u`, `k` from 3 to 120,
+and of the powers 1/2, -1/2 and 3/2 of `±1` and `±i` plus or minus `c * 10^(-k) * u`, `k` from 1 to 120, master had
+2682 wrong (150 `arcosh`, 2532 powers) and this branch none. No value right on master is wrong on this branch.
+Measured on master (d8a2905f9) and on this branch, against mpmath at 400 digits, a part wrong past a relative `1e-40`
+([#2814](https://github.com/asc-community/AngouriMath/issues/2814)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `arctan(3 * 10^64 * i)` | `1.5707963267…` | `1.5707963267… + 3.333…E-65i` |
+| `arctan(10^80 * (1 + i))` | `1.5707963267…` | `1.5707963267… + 5E-81i` |
+| `arsech(10^52 * i)` | `-1.5707963267…i` | `1E-52 - 1.5707963267…i` |
+| `arsech(10^112 * (1 + i))` | `-1.5707963267…i` | `5E-113 - 1.5707963267…i` |
+| `arcosh(10^(-51) * i)` | `1.5707963267…i` | `1E-51 + 1.5707963267…i` |
+| `sqrt(-1 - 10^(-52) * i)` | `-i` | `5E-53 - i` |
+| `(-1 + 10^(-50) * i)^(-1/2)` | `-i` | `5E-51 - i` |
+
 ### arsinh of a large negative number, a square root past 10^50, and Ci off the real line keep their digits
 
 **Silent: wrong numbers become right ones.** `arsinh(x)` is `ln(x + sqrt(x^2 + 1))`, and for a large negative `x` the
