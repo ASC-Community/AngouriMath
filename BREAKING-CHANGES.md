@@ -243,6 +243,32 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### The numeric definite integral of a constant, and of other integrands that converge, is not NaN
+
+**Silent: NaN becomes the value, and some last digits change.** `Entity.DefiniteIntegral(x, from, to, steps)` compares
+the rule on `steps`, twice as many and four times as many panels, and reads differences that do not shrink as a
+divergence. It summed two thousand terms as they came, and their rounding, about 2e-14 of the integral, was above the
+1e-14 it compared against, so a constant was NaN over every interval but for a few values, and 1 came to
+`0.9999999999995` when the noise was taken for a tail to add. With more steps polynomials went the same way, and
+far from 0 a node rounded to the place of the bound moves an oscillating integrand by more than that. The sums are
+compensated now, and a difference below what the rounding of the evaluations and of the nodes accounts for is
+neither a divergence nor a tail. An integral that diverges at a bound is still NaN. Over 1278 integrands and
+intervals checked against mpmath, master had 420 NaN where the integral exists at 100 steps, 380 at 200 and 353 at
+1000; this branch has 0, 1 and 0, and no value that was right is wrong
+([#2822](https://github.com/asc-community/AngouriMath/issues/2822)).
+
+| | Was (master 0cea60abb) | Now |
+|---|---|---|
+| `"7".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `7.00000000000000` |
+| `"-3.7".ToEntity().DefiniteIntegral("x", 0, 2)` | `NaN` | `-7.40000000000000` |
+| `"1/3".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `0.333333333333333` |
+| `"1".ToEntity().DefiniteIntegral("x", 0, 1)` | `0.9999999999995` | `1.00000000000000` |
+| `"i".ToEntity().DefiniteIntegral("x", 0, 1)` | `0.9999999999995i` | `1.00000000000000i` |
+| `"sin(50 x)".ToEntity().DefiniteIntegral("x", 1000, 1001)` | `NaN` | `0.00523413224127` |
+| `"x^2".ToEntity().DefiniteIntegral("x", -1, 0, 1000)` | `NaN` | `0.333333333333333` |
+| `"x^5 - 3 x".ToEntity().DefiniteIntegral("x", 1000, 1001, 1000)` | `NaN` | `1.00250333583133E+15` |
+| `"1/x".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `NaN` |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
