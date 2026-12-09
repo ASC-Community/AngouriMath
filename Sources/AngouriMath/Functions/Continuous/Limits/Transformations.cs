@@ -1644,6 +1644,59 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// Whether the values of <paramref name="expr"/>, as <paramref name="x"/> tends to <c>+oo</c>, point away from the
+        /// axis of <paramref name="infinity"/>, one of <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c> with a finite
+        /// other part, and do not turn towards it. Read at 10^15 and 10^30: the angle between the value and the axis is not
+        /// 0 at the nearer point and has not shrunk by a quarter from the further one, and the part of the value across
+        /// the axis grows. Witnesses, not a proof either way; a value that cannot be read there says nothing.
+        /// </summary>
+        /// <remarks>
+        /// An infinity reached by evaluating at the destination drops the bounded part that decides its direction under a
+        /// function. arctan(u) tends to pi/4 - ooi as u tends to -i from below the real axis, and evaluates to -ooi there,
+        /// so sin(arctan(-i + x^2)) at 0 was read as sin(-ooi), which is -ooi, where it grows along e^(-i pi/4):
+        /// 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. A direction off the axes is one the library does not write, and the
+        /// limit is left unevaluated (https://github.com/asc-community/AngouriMath/issues/2697).
+        /// <para/>
+        /// A phase that settles on the axis slowly, as that of ln(x) + 5i at 0 from the right does, turns towards it
+        /// between the two points; and a part across the axis that stays bounded is no direction off it, however slowly
+        /// the phase settles: arcsin(ln(ln(x))) at 0 from the right is pi/2 + ooi, whose imaginary part grows as
+        /// ln(ln(ln(1/x))). Either keeps the infinity. https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        internal static bool PointsOffTheAxisOf(Entity expr, Variable x, Complex infinity)
+        {
+            Complex direction;
+            if (infinity.IsNaN) return false;
+            else if (!infinity.RealPart.IsFinite && infinity.ImaginaryPart.IsFinite) direction = infinity.RealPart.IsNegative ? -1 : 1;
+            else if (!infinity.ImaginaryPart.IsFinite && infinity.RealPart.IsFinite) direction = infinity.ImaginaryPart.IsNegative ? -MathS.i : MathS.i;
+            else return false;
+            expr = WithGenericSymbols(expr, x);
+            if (!expr.ContainsNode(x)
+                || AlongAndAcross("1E30") is not var (alongNearer, acrossNearer)
+                || AlongAndAcross("1E15") is not var (alongFurther, acrossFurther))
+                return false;
+            var nearer = Angle(alongNearer, acrossNearer);
+            var further = Angle(alongFurther, acrossFurther);
+            return nearer > 1e-6 && nearer > 0.75 * further
+                && acrossNearer.CompareTo(EDecimal.One) > 0
+                && acrossNearer.CompareTo(acrossFurther.Multiply(EDecimal.FromString("1.5"))) > 0;
+
+            // The value's parts along the axis and across it, the latter as a modulus.
+            (EDecimal Along, EDecimal Across)? AlongAndAcross(string point)
+                => ValueAtADecimal(expr, x, Real.Create(EDecimal.FromString(point))) is { IsFinite: true, IsZero: false } value
+                   && (value / direction).Evaled is Complex { IsFinite: true } turned
+                    ? (turned.RealPart.EDecimal, turned.ImaginaryPart.EDecimal.Abs())
+                    : null;
+
+            // Scaled to the larger part, so that a value past the range of a double still has an angle.
+            static double Angle(EDecimal along, EDecimal across)
+            {
+                var scale = along.Abs().CompareTo(across) > 0 ? along.Abs() : across;
+                var context = EContext.Binary64;
+                return Math.Atan2(across.Divide(scale, context).ToDouble(), along.Divide(scale, context).ToDouble());
+            }
+        }
+
+        /// <summary>
         /// Whether <paramref name="expr"/> holds a power to an exponent that moves of a base seen to be negative beside
         /// the destination. https://github.com/asc-community/AngouriMath/issues/2697
         /// </summary>

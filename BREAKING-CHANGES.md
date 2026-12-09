@@ -223,6 +223,37 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A limit growing off the axes is unevaluated, not an axis infinity, and sides agreeing on an infinity off the real line are not NaN
+
+**Silent: wrong answers become unevaluated.** A limit read at the destination took the infinity a function evaluates to
+there and dropped the bounded part beside it, which a function of it turns into a direction: `arctan(u)` tends to
+`pi/4 - ooi` as `u` tends to `-i` from below, and evaluates to `-ooi` there, so `sin(arctan(-i + x^2))` was read as
+`sin(-ooi)`, `-ooi`, where it grows along `e^(-i pi/4)` (`5.0E+4 - 5.0E+4i` at `x = 1e-5`, by mpmath). An infinity is now
+answered only where the values on the way point along its axis, or keep a bounded part across it; `+oo`, `-oo`, `+ooi`
+and `-ooi` are the directions the library writes, and any other is left unevaluated, as
+[#2697](https://github.com/asc-community/AngouriMath/issues/2697) settled. A limit that took such a part's wrong infinity
+on the way to an answer is left unevaluated with it, including a few whose answer was right by accident. A two-sided
+limit whose sides agree on an infinity where the function is not real, or stop at an infinity off the real line or at a
+pole, as `1 / 0` or `arctan(i)`, was NaN, the claim that there is no limit; it is left unevaluated, as a finite
+agreement there is since
+[#2804](https://github.com/asc-community/AngouriMath/issues/2804). Measured on master `34f4ecad6` and on this branch,
+and checked against mpmath ([#2807](https://github.com/asc-community/AngouriMath/issues/2807)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `sin(arctan(-i + x^2))`; `sin(arctan(x - i))` from the right | `-ooi` | unevaluated; along `e^(-i pi/4)` |
+| `cos(arctan(-i + x^2))` | `+oo` | unevaluated; along `e^(i pi/4)` |
+| `sin(arctan(-i + (1 + i) x^2))` from the right | `-ooi` | unevaluated; along `e^(-3 pi i/8)` |
+| `cos(arctan(i + i x))` from the right | `+oo` | unevaluated; it is `-ooi` |
+| `sinh(artanh(-1 + i x^2))` from the right | `-oo` | unevaluated; along `e^(3 pi i/4)` |
+| `e^(ln((2 + x)/(-x)) / 2)` from the right | `+oo` | unevaluated; it is `+ooi` |
+| `sinh(artanh(1 + x))` from the right | `+ooi` | unevaluated, with the part above |
+| `sinh(ln(-x^2))`, `sqrt(1 / (-x^2))` | `NaN` | unevaluated; each side is `+oo`, and `+ooi` |
+| `x^(x - 1) / x`, `x^(x - 2)`, `ln(x^(x - 1))` | `NaN` | unevaluated; each side is `+oo` |
+| `sqrt(1 / ((1 + i) x^2))`, `sqrt(arctan(i - i x^2))` | `NaN` | unevaluated; along `e^(-i pi/8)`, and `e^(i pi/4)` |
+| `cos(cot(i x))`, `cos(tan(pi/2 + i x))` | `NaN` | unevaluated; each side is `+oo` |
+| `sqrt(tan(pi/2 + i x))`, `sqrt(arctan(i + i x))`, `sin(artanh(-1 + i x^2))`, `e^(1 / ((1 + i) x))` | `NaN` | unevaluated; there is no limit, but the sides are no longer read as differing |
+
 ### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 
 **Silent: wrong answers become right ones or unevaluated, and unevaluated ones get values.** A definite integral through

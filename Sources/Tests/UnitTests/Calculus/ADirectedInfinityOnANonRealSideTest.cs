@@ -71,12 +71,56 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // Two sides tending to one infinity, one of them as a power of a negative base to an exponent that moves,
-        // are not compared: x^(x - 1) / x is +oo from each side, and NaN two-sided.
+        // are not compared: x^(x - 1) / x is +oo from each side, and the two-sided limit is left unevaluated, as one
+        // agreed on a finite value off the real line is. It was NaN, which says there is no limit.
+        // https://github.com/asc-community/AngouriMath/issues/2807
         [Theory]
         [InlineData("x^(x - 1) / x")]
         [InlineData("ln(x^(x - 1))")]
+        [InlineData("x^(x - 2)")]
         public void Issue2697_ASideThatIsNotRealIsNotComparedOnAnInfinity(string input)
-            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
+
+        // arctan(u) tends to pi/4 - ooi as u tends to -i from below the real axis, and its sine and cosine grow along
+        // e^(-i pi/4) and e^(i pi/4): sin(arctan(-i + x^2)) is 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. Read at the
+        // destination, arctan(-i) is -ooi without its real part, and they were -ooi and +oo. No infinity the library
+        // writes points along those directions, so the limits are left unevaluated.
+        // https://github.com/asc-community/AngouriMath/issues/2807
+        [Theory]
+        [InlineData("sin(arctan(-i + x^2))", ApproachFrom.BothSides)]
+        [InlineData("sin(arctan(x - i))", ApproachFrom.Right)]
+        [InlineData("cos(arctan(-i + x^2))", ApproachFrom.BothSides)]
+        [InlineData("sin(arctan(-i + (1 + i) x^2))", ApproachFrom.Right)]
+        [InlineData("cos(arctan(i + i x))", ApproachFrom.Right)]
+        [InlineData("sinh(artanh(-1 + i x^2))", ApproachFrom.Right)]
+        public void Issue2807_AnInfinityOffTheAxesIsLeftUnevaluated(string input, ApproachFrom side)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, side));
+
+        // The directions that are on an axis are kept, as is one whose phase settles on it slowly: ln(x) + 5i at 0 from
+        // the right is -13.8 + 5i at x = 1e-6 and -69 + 5i at 1e-30, and arcsin(ln(ln(x))) keeps a bounded real part
+        // while its imaginary part grows as ln(ln(ln(1/x))).
+        [Theory]
+        [InlineData("sin(i / x)", ApproachFrom.Right, "+ooi")]
+        [InlineData("arcsin(ln(ln(x)))", ApproachFrom.Right, "pi/2 + +ooi")]
+        [InlineData("ln(x) + 5i", ApproachFrom.Right, "-oo")]
+        [InlineData("arctan(-i + x^2)", ApproachFrom.BothSides, "-ooi")]
+        public void Issue2807_AnInfinityOnAnAxisStands(string input, ApproachFrom side, string expected)
+            => Assert.Equal(MathS.FromString(expected).Evaled, MathS.FromString(input).Limit("x", 0, side).Evaled);
+
+        // Sides that agree on an infinity off the real line, or stop at one or at a pole, are not a limit that does not
+        // exist: sinh(ln(-x^2)) is +oo from each side, sqrt(1 / (-x^2)) is +ooi, sqrt(1 / ((1 + i) x^2)) stops at
+        // sqrt(+oo - +ooi) and grows along e^(-i pi/8), and cos(cot(i x)) and cos(tan(pi/2 + i x)) are cosh(coth(x)), +oo
+        // from each side. Each was NaN.
+        // https://github.com/asc-community/AngouriMath/issues/2807
+        [Theory]
+        [InlineData("sinh(ln(-x^2))")]
+        [InlineData("sqrt(1 / (-x^2))")]
+        [InlineData("sqrt(1 / ((1 + i) x^2))")]
+        [InlineData("sqrt(arctan(i - i x^2))")]
+        [InlineData("cos(cot(i x))")]
+        [InlineData("cos(tan(pi/2 + i x))")]
+        public void Issue2807_SidesAgreeingOnAnInfinityOffTheRealLineAreNotNaN(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
 
         // l'Hopital's rule is a theorem about real functions: x / (x + x^2 e^(i/x^2)) at 0 from the right tends to 1
         // (1.0 - 7.8E-9i at x = 1e-8, by mpmath), while the quotient of the derivatives tends to 0.
@@ -93,7 +137,6 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("ln(-x) - ln(x)", "+oo", ApproachFrom.BothSides, "i pi")]
         [InlineData("(x - 5)^x / x^x", "-oo", ApproachFrom.BothSides, "e^(-5)")]
         [InlineData("x^(x - 1)", "0", ApproachFrom.BothSides, "NaN")]
-        [InlineData("x^(x - 2)", "0", ApproachFrom.BothSides, "NaN")]
         [InlineData("ln(x)", "0", ApproachFrom.Left, "-oo")]
         [InlineData("ln(x)", "0", ApproachFrom.BothSides, "-oo")]
         public void Issue2697_IsAsItWas(string input, string destination, ApproachFrom side, string expected)

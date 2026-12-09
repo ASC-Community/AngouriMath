@@ -43,10 +43,14 @@ namespace AngouriMath.Tests.Calculus
         public void IsUndecidedWhereOneSideIsComplex(string expression)
             => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0));
 
-        // Sides that differ still have no limit, and nor does an infinity agreed on where the function is not real,
-        // which there is a direction: x^(x - 1) / x is +oo from each side, as 1e40 - 3.1e20i at -1e-20.
+        // Sides that differ still have no limit. An infinity agreed on where the function is not real is left
+        // unevaluated, as a finite agreement there is: x^(x - 1) / x is +oo from each side, as 1e40 - 3.1e20i at
+        // -1e-20, and was NaN. https://github.com/asc-community/AngouriMath/issues/2807
+        [Fact]
+        public void IsUndecidedWhereAnInfinityIsAgreedOnOffTheRealLine()
+            => Assert.IsType<Entity.Limitf>("x^(x - 1) / x".ToEntity().Limit("x", 0));
+
         [Theory]
-        [InlineData("x^(x - 1) / x")]
         [InlineData("exp(1/x) * x^x")]
         public void IsNotWhereTheSidesDifferOrAnInfinityIsADirection(string expression)
             => Assert.Equal(MathS.NaN, expression.ToEntity().Limit("x", 0).Evaled);
