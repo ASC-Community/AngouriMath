@@ -66,6 +66,7 @@ namespace AngouriMath
             : Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
             : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
+                && !IsConditionedAwayInside(antiderivative, this, x, from, to)
                 ? AcrossTheRange(antiderivative, x, from, to)
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
@@ -74,6 +75,7 @@ namespace AngouriMath
                 // 2.1416 - 0.9019i where it is 2.4025. https://github.com/asc-community/AngouriMath/issues/2715
                 ?? (HoldsAModulusOffTheRealLine(this, x, from, to) ? null
                     : Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to))
+                ?? ThroughTheParts(this, x, from, to)
                 // ln(x) R(x) over [0, +oo) with R(1/x)/x^2 = R(x) is its own negative under x -> 1/x, and so 0, where it
                 // converges. https://github.com/asc-community/AngouriMath/issues/2638
                 ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
@@ -366,6 +368,214 @@ namespace AngouriMath
                 : MayHoldAModulusOffTheRealLine(integrand, x);
 
         /// <summary>
+        /// Whether <paramref name="integrand"/> holds a part (<c>Re</c>, <c>Im</c>, <c>arg</c>, <c>conj</c>) of an argument
+        /// in <paramref name="x"/>, and <paramref name="antiderivative"/> a condition on <paramref name="x"/> that is not seen
+        /// to hold at every point inside the range between numeric bounds.
+        /// </summary>
+        /// <remarks>
+        /// The rules read a part as they read it for a real argument, so an antiderivative through one is right only
+        /// where the argument is real, unless it is seen to differentiate back off the real line too; elsewhere it is
+        /// answered on the condition that the argument is real (see <see cref="Functions.Algebra.ModulusOffTheRealLine"/>).
+        /// Between bounds where that condition fails it is no antiderivative: e^x Im(sqrt(x)) over [-1, 1] was -1/e,
+        /// through Im(sqrt(x)) e^x, where it is 0.3789. One that differentiates back is kept, as x^2 (2 Re(ln(x)) - 1)/4
+        /// is for x Re(ln(x)) over [-1, 0]. A condition failing only at a bound is the limit's to settle there.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </remarks>
+        private static bool IsConditionedAwayInside(Entity antiderivative, Entity integrand, Variable x, Entity from, Entity to)
+        {
+            if (!integrand.Nodes.Any(node => node is Ref or Imf or Argf or Conjugatef && node.ContainsNode(x))
+                || from.Evaled is not Number.Real { IsFinite: true } lower || to.Evaled is not Number.Real { IsFinite: true } upper)
+                return false;
+            var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            var conditions = antiderivative.Nodes.OfType<Providedf>().Select(provided => provided.Predicate)
+                .Where(predicate => predicate.ContainsNode(x)).Distinct().ToList();
+            for (var k = 1; k < 8; k++)
+            {
+                var point = (lowest + (highest - lowest) * Number.Rational.Create(k, 8)).InnerSimplified;
+                if (conditions.Any(condition => condition.Substitute(x, point).Evaled is not Entity.Boolean holds || !(bool)holds))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The integral of a sum of terms <c>c r P(g)</c> between real bounds, with <c>c</c> a constant, <c>r</c> real on the
+        /// real line and <c>P</c> one of <c>Re</c>, <c>Im</c> and <c>conj</c>, as <c>c P(integral of r g)</c> term by term,
+        /// and <c>arg(g)</c> as <c>Im(ln(g))</c>; <see langword="null"/> where a term is of no such form, or an integral
+        /// taken is not a finite number.
+        /// </summary>
+        /// <remarks>
+        /// Along a real <c>x</c> each of them commutes with the integral, since it is real-linear: the real part of a sum
+        /// is the sum of the real parts, and a real <c>r</c> passes through. So <c>e^x Im(sqrt(x))</c> over
+        /// <c>[-1, 1]</c>, which the rules cannot integrate as written where <c>sqrt(x)</c> is off the line, is the
+        /// imaginary part of the integral of <c>e^x sqrt(x)</c>, <c>0.3789</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </remarks>
+        private static Entity? ThroughTheParts(Entity expr, Variable x, Entity from, Entity to)
+        {
+            static bool IsAPart(Entity node) => node is Ref or Imf or Argf or Conjugatef;
+            bool HoldsAPart(Entity node) => node.Nodes.Any(inner => IsAPart(inner) && inner.ContainsNode(x));
+            // Not for an integrand whose constants are already decimals, as evaluating an integral node writes e: the
+            // integrator is slow on 2.71828...^x ln(sqrt(x)) where it answers e^x ln(sqrt(x)) at once, and the exact
+            // integrand is asked for too.
+            if (from.Evaled is not Number.Real { IsFinite: true } lower || to.Evaled is not Number.Real { IsFinite: true } upper
+                || !HoldsAPart(expr) || !expr.HasCompiledForm
+                // Nor for a quotient in x, for which the integrator searches long and often finds nothing: it takes 30 s
+                // to leave ln(sqrt(x) - 1)/(1 + x^2) unintegrated, and arg(sqrt(x) - 1)/(1 + x^2) is integrated
+                // through it.
+                || expr.Nodes.Any(node => node is Divf(_, var divisor) && divisor.ContainsNode(x)
+                    || node is Powf(var @base, Number.Real { IsNegative: true }) && @base.ContainsNode(x))
+                || expr.Nodes.Any(node => node is Number.Complex { RealPart: var re, ImaginaryPart: var im }
+                    && (re is not Number.Rational || im is not Number.Rational)))
+                return null;
+            // The terms, with a product spread over a sum that holds a part: e^x (Re(i x) + 1) is e^x Re(i x) + e^x.
+            const int MostTerms = 64;
+            List<Entity>? Spread(Entity node)
+            {
+                List<Entity>? spread = node switch
+                {
+                    Sumf(var augend, var addend) => Spread(augend) is { } left && Spread(addend) is { } right ? left.Concat(right).ToList() : null,
+                    Minusf(var minuend, var subtrahend) => Spread(minuend) is { } left && Spread(subtrahend) is { } right
+                        ? left.Concat(right.Select(term => (Entity)(-term))).ToList() : null,
+                    Mulf(var multiplier, var multiplicand) when HoldsAPart(node) => Spread(multiplier) is { } left && Spread(multiplicand) is { } right
+                        ? left.SelectMany(a => right.Select(b => (Entity)(a * b))).ToList() : null,
+                    Divf(var dividend, var divisor) when HoldsAPart(dividend) => Spread(dividend)?.Select(term => (Entity)(term / divisor)).ToList(),
+                    _ => new List<Entity> { node }
+                };
+                return spread is { Count: <= MostTerms } ? spread : null;
+            }
+            // The answer is only as right as the antiderivatives of the holomorphic parts it was taken through, and those
+            // are not right everywhere: the integral of sqrt(x^2 - 1)/(1 + x^2) over [-1, 1] is answered 0, where it is
+            // 1.3013i, so Im(sqrt(x^2 - 1))/(1 + x^2) would have been 0 too. So it is given only where it agrees with the
+            // integral by quadrature, which is taken first, as an integrand without one is not integrated at all.
+            if (Spread(expr) is not { } terms || ByQuadrature(expr, x, lower, upper) is not { } quadrature)
+                return null;
+            var (numerically, error) = quadrature;
+            var factors = new List<(Entity Factor, bool Inverted)>();
+            void Factor(Entity node, bool inverted)
+            {
+                switch (node)
+                {
+                    case Mulf(var multiplier, var multiplicand): Factor(multiplier, inverted); Factor(multiplicand, inverted); break;
+                    case Divf(var dividend, var divisor): Factor(dividend, inverted); Factor(divisor, !inverted); break;
+                    default: factors.Add((node, inverted)); break;
+                }
+            }
+            // An integral taken here is the antiderivative's difference between the bounds, and none where it has no
+            // value at one; not the integral through the breaks and cut crossings in the range, nor a limit at a bound:
+            // finding those is what made the integral of ln(sqrt(x) - 1) over [0, 2] take 45 s to be left unevaluated,
+            // and x^2 Im(sqrt(x^2 - 1)) over [0, 1] 13 s, where both were left unevaluated at once. A jump inside the
+            // range is caught by the quadrature the answer is checked against below.
+            Entity? Between(Entity integrand)
+                => Transformation.Integration(x).Apply(integrand).Output is { } antiderivative
+                    && !antiderivative.Nodes.Any(node => node is Integralf)
+                    && antiderivative.Substitute(x, to) - antiderivative.Substitute(x, from) is var difference
+                    && difference.Evaled is Number.Complex { IsFinite: true, IsNaN: false }
+                    ? difference : null;
+            Entity plain = Integer.Zero;
+            Entity throughTheParts = Integer.Zero;
+            foreach (var term in terms)
+            {
+                if (!HoldsAPart(term))
+                {
+                    plain += term;
+                    continue;
+                }
+                factors.Clear();
+                Factor(term, false);
+                Entity constant = Integer.One;
+                Entity real = Integer.One;
+                Entity? conjugated = null;
+                Entity? part = null;
+                foreach (var (factor, inverted) in factors)
+                {
+                    Entity Into(Entity product) => inverted ? product / factor : product * factor;
+                    if (!factor.ContainsNode(x))
+                        constant = Into(constant);
+                    // A product of conjugates is the conjugate of the product.
+                    else if (factor is Conjugatef(var conjugate))
+                        conjugated = inverted ? (conjugated ?? Integer.One) / conjugate : (conjugated ?? Integer.One) * conjugate;
+                    else if (part is null && !inverted && factor is Ref or Imf or Argf)
+                        part = factor;
+                    // Re, Im and arg are real wherever they have a value.
+                    else if (factor is Ref or Imf or Argf || IsRealOnTheRealLine(factor, x))
+                        real = Into(real);
+                    else
+                        return null;
+                }
+                // Beside a conjugate a part is a real factor, and passes into it.
+                if (conjugated is not null && part is not null)
+                    (real, part) = (real * part, null);
+                Entity? integrand = (conjugated, part) switch
+                {
+                    ({ } conjugate, _) => real * conjugate,
+                    (_, Ref(var argument)) => real * argument,
+                    (_, Imf(var argument)) => real * argument,
+                    (_, Argf(var argument)) => real * MathS.Ln(argument),
+                    _ => null
+                };
+                if (integrand is null)
+                    return null;
+                if (Between(integrand) is not { } integral
+                    || integral.Evaled is not Number.Complex { IsFinite: true, IsNaN: false })
+                    return null;
+                throughTheParts += constant * (conjugated is not null ? new Conjugatef(integral)
+                    : part is Ref ? new Ref(integral) : new Imf(integral));
+            }
+            Entity answer;
+            if (plain is Integer { IsZero: true })
+                answer = throughTheParts.InnerSimplified;
+            else if (Between(plain) is { } rest)
+                answer = (rest + throughTheParts).InnerSimplified;
+            else
+                return null;
+            return answer.Evaled is Number.Complex { IsFinite: true, IsNaN: false } value
+                && ((Number.Complex)(value - numerically).Evaled).Abs().EDecimal.ToDouble()
+                    <= System.Math.Max(10 * error, 1e-9 * System.Math.Max(1.0, numerically.Abs().EDecimal.ToDouble()))
+                ? answer : null;
+        }
+
+        /// <summary>
+        /// The integral by quadrature, taken piece by piece between the multiples of 1/2 in the range, where a jump or a
+        /// logarithmic singularity is most often found, and the place it is rounded to, which is its error;
+        /// <see langword="null"/> where a piece has no value.
+        /// </summary>
+        private static (Number.Complex Value, double Error)? ByQuadrature(Entity expr, Variable x, Number.Real lower, Number.Real upper)
+        {
+            var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            var points = new List<Number.Real> { lowest };
+            var first = (lowest.EDecimal.Multiply(2).ToEInteger() + 1).ToInt64Checked();
+            var last = highest.EDecimal.Multiply(2).ToEInteger().ToInt64Checked();
+            if (last - first < 64)
+                for (var k = first; k <= last; k++)
+                    if (Number.Rational.Create(k, 2) is var point && point > lowest && point < highest)
+                        points.Add(point);
+            points.Add(highest);
+            Number.Complex sum = Integer.Zero;
+            var error = 0.0;
+            for (var k = 0; k + 1 < points.Count; k++)
+            {
+                // Less its value at the middle of the piece, which is added back: the quadrature sums its terms to a
+                // place of 1e-14 of their size, which the rounding of that many terms can pass, and then reads the
+                // differences between its estimates as divergence. ln(x) + i over [-2, -1] was NaN that way, and a
+                // constant 4.14159 came to 4.14158999999994.
+                var (start, end) = (points[k], points[k + 1]);
+                var middle = expr.Substitute(x, (start + end) / 2).Evaled is Number.Complex { IsFinite: true, IsNaN: false } atTheMiddle
+                    ? atTheMiddle : Integer.Zero;
+                if (Functions.Algebra.Integration.IntegrateNumerically(expr - middle, x, start, end)
+                    is not { IsFinite: true, IsNaN: false } piece)
+                    return null;
+                sum = (Number.Complex)(sum + piece + middle * (end - start)).Evaled;
+                // Rounded to the place of its error: -0.6137 is known to 1e-4.
+                // A part that is zero is written 0, at no place.
+                var places = new[] { piece.RealPart.EDecimal, piece.ImaginaryPart.EDecimal }
+                    .Where(part => !part.IsZero).Select(part => part.Exponent.ToInt32Checked()).ToList();
+                error += places.Count == 0 ? 1e-15 : System.Math.Pow(10, places.Max());
+            }
+            return (lower < upper ? sum : (Number.Complex)(-sum).Evaled, error);
+        }
+
+        /// <summary>
         /// <paramref name="expr"/> with each <c>sgn(u)</c>, <c>u</c> off the real line in the range, replaced by its value
         /// where it is seen to be one phase at every sample point at which <c>u</c> is not 0; <see langword="null"/> where
         /// there is no such sign, or a bound is not a number.
@@ -408,7 +618,7 @@ namespace AngouriMath
         }
 
         /// <summary>
-        /// Whether <paramref name="expr"/> holds the modulus or the sign of an argument in <paramref name="x"/> alone that
+        /// Whether <paramref name="expr"/> holds the modulus, the sign or a part of an argument in <paramref name="x"/> alone that
         /// <see cref="TreeAnalyzer.IsRealValued"/> does not read as real: between bounds that are not numbers any real
         /// <paramref name="x"/> may be in the range, so one that is off the real line somewhere cannot be ruled out.
         /// </summary>
@@ -418,7 +628,7 @@ namespace AngouriMath
         /// symbol in it is left as it was. https://github.com/asc-community/AngouriMath/issues/2791
         /// </remarks>
         private static bool MayHoldAModulusOffTheRealLine(Entity expr, Variable x)
-            => expr.Nodes.Any(node => node switch { Absf(var a) => a, Signumf(var a) => a, _ => null } is { } argument
+            => expr.Nodes.Any(node => ModulusOffTheRealLine.ArgumentReadAsReal(node) is { } argument
                 && argument.ContainsNode(x) && argument.Vars.All(variable => variable == x)
                 && !TreeAnalyzer.IsRealValued(argument, x));
 
