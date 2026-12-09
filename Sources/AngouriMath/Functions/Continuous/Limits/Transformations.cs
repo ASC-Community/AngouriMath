@@ -1561,11 +1561,27 @@ namespace AngouriMath.Functions.Algebra
         /// imaginary part is still read. A value whose imaginary part is a zero, as an odd root of a negative number's is
         /// in decimals, is the real number it is. https://github.com/asc-community/AngouriMath/issues/2716
         /// </summary>
+        /// <remarks>
+        /// An exact integer can still arise, and the evaluation refuses one it cannot hold: gamma(floor(x)) at 10^10 asks
+        /// for the factorial of an integer past an int32, which throws, and arctan(gamma(floor(x))) at +oo threw out of
+        /// the limit, where it is pi/2. A point the evaluation refuses is one that cannot be read, as a NaN is.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
         internal static Complex? ValueAtADecimal(Entity expr, Variable x, Real point)
-            => MathS.Settings.DowncastingEnabled.As(false,
-                () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled) is Complex { IsNaN: false } value
+        {
+            Entity evaluated;
+            try
+            {
+                evaluated = MathS.Settings.DowncastingEnabled.As(false, () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled);
+            }
+            catch (AngouriMath.Core.Exceptions.InvalidNumberException)
+            {
+                return null;
+            }
+            return evaluated is Complex { IsNaN: false } value
                 ? value.ImaginaryPart.EDecimal.IsZero ? value.RealPart : value
                 : null;
+        }
 
         /// <summary>
         /// The sign <paramref name="expr"/> keeps near the destination on each side approached, where it
@@ -1646,9 +1662,9 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// Whether the values of <paramref name="expr"/>, as <paramref name="x"/> tends to <c>+oo</c>, point away from the
         /// axis of <paramref name="infinity"/>, one of <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c> with a finite
-        /// other part, and do not turn towards it. Read at 10^15 and 10^30: the angle between the value and the axis is not
-        /// 0 at the nearer point and has not shrunk by a quarter from the further one, and the part of the value across
-        /// the axis grows. Witnesses, not a proof either way; a value that cannot be read there says nothing.
+        /// other part, in one direction. Read at 10^10, 10^20 and 10^30: the angle between the value and the axis is not 0,
+        /// and is the same at the three points to a part in a thousand, and the part of the value across the axis grows.
+        /// Witnesses, not a proof either way; a value that cannot be read there says nothing.
         /// </summary>
         /// <remarks>
         /// An infinity reached by evaluating at the destination drops the bounded part that decides its direction under a
@@ -1657,10 +1673,13 @@ namespace AngouriMath.Functions.Algebra
         /// 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. A direction off the axes is one the library does not write, and the
         /// limit is left unevaluated (https://github.com/asc-community/AngouriMath/issues/2697).
         /// <para/>
-        /// A phase that settles on the axis slowly, as that of ln(x) + 5i at 0 from the right does, turns towards it
-        /// between the two points; and a part across the axis that stays bounded is no direction off it, however slowly
-        /// the phase settles: arcsin(ln(ln(x))) at 0 from the right is pi/2 + ooi, whose imaginary part grows as
-        /// ln(ln(ln(1/x))). Either keeps the infinity. https://github.com/asc-community/AngouriMath/issues/2807
+        /// The angle is asked to stay put, not to shrink by some amount, because a phase settles on the axis at the rate of
+        /// a logarithm: ln(ln(x)) / x at 0 from the right is +oo, and its angle, pi / ln(ln(1/x)), is 0.73 at 10^-15 and 0.64
+        /// at 10^-30, while that of sin(arctan(-i + x^2)) is pi/4 to within x^2. A phase that moves keeps the infinity,
+        /// whichever way it moves; one that turns is read by <see cref="TurnsBeside"/>. A part across the axis that stays bounded keeps it
+        /// too: arcsin(ln(ln(x))) at 0 from the right is pi/2 + ooi. The points are past an int32, so that an exact
+        /// factorial at one, as gamma(floor(x)) asks for, is refused rather than computed (10^8! did not finish), and within
+        /// the 100 digits a perturbation of x^3 needs at 10^30. https://github.com/asc-community/AngouriMath/issues/2807
         /// </remarks>
         internal static bool PointsOffTheAxisOf(Entity expr, Variable x, Complex infinity)
         {
@@ -1671,14 +1690,17 @@ namespace AngouriMath.Functions.Algebra
             else return false;
             expr = WithGenericSymbols(expr, x);
             if (!expr.ContainsNode(x)
-                || AlongAndAcross("1E30") is not var (alongNearer, acrossNearer)
-                || AlongAndAcross("1E15") is not var (alongFurther, acrossFurther))
+                || AlongAndAcross("1E10") is not var (alongFar, acrossFar)
+                || AlongAndAcross("1E20") is not var (alongMiddle, acrossMiddle)
+                || AlongAndAcross("1E30") is not var (alongNear, acrossNear))
                 return false;
-            var nearer = Angle(alongNearer, acrossNearer);
-            var further = Angle(alongFurther, acrossFurther);
-            return nearer > 1e-6 && nearer > 0.75 * further
-                && acrossNearer.CompareTo(EDecimal.One) > 0
-                && acrossNearer.CompareTo(acrossFurther.Multiply(EDecimal.FromString("1.5"))) > 0;
+            var far = Angle(alongFar, acrossFar);
+            var middle = Angle(alongMiddle, acrossMiddle);
+            var near = Angle(alongNear, acrossNear);
+            return near > 1e-6
+                && Math.Abs(middle - far) <= 1e-3 * far && Math.Abs(near - middle) <= 1e-3 * middle
+                && acrossNear.CompareTo(EDecimal.One) > 0
+                && acrossNear.CompareTo(acrossFar.Multiply(EDecimal.FromString("1.5"))) > 0;
 
             // The value's parts along the axis and across it, the latter as a modulus.
             (EDecimal Along, EDecimal Across)? AlongAndAcross(string point)

@@ -106,10 +106,37 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("arcsin(ln(ln(x)))", ApproachFrom.Right, "pi/2", 1)]
         [InlineData("ln(x) + 5i", ApproachFrom.Right, "-oo", 0)]
         [InlineData("arctan(-i + x^2)", ApproachFrom.BothSides, "0", -1)]
+        // A phase that settles on the axis at the rate of a logarithm: ln(ln(x)) is ln(-ln(x)) + pi i at 0 from the right.
+        [InlineData("(1/x) * ln(ln(x))", ApproachFrom.Right, "+oo", 0)]
+        [InlineData("(1/x^2) / ln(ln(x))", ApproachFrom.Left, "+oo", 0)]
+        [InlineData("ln(abs(x)) * ln(ln(x))", ApproachFrom.Left, "-oo", 0)]
+        [InlineData("(1/sqrt(x)) * ln(ln(x))", ApproachFrom.Left, "0", -1)]
         public void Issue2807_AnInfinityOnAnAxisStands(string input, ApproachFrom side, string realPart, int imaginaryInfinity)
         {
             var real = (Real)MathS.FromString(realPart).Evaled;
             var actual = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", 0, side).Evaled);
+            if (imaginaryInfinity is 0)
+                Assert.True(actual.ImaginaryPart.IsZero, $"{actual}");
+            else
+                Assert.Equal(imaginaryInfinity > 0 ? Real.PositiveInfinity : Real.NegativeInfinity, actual.ImaginaryPart);
+            if (real.IsFinite)
+                Assert.True(actual.RealPart.EDecimal.Subtract(real.EDecimal).Abs()
+                    .CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0, $"{actual}");
+            else
+                Assert.Equal(real, actual.RealPart);
+        }
+
+        // At +oo: the angle of ln(x) (1 + i ln(ln(x))) to the imaginary axis is arctan(1 / ln(ln(x))), which settles. And a
+        // reading at a large point that the evaluation refuses is not a crash: gamma(floor(x)) there is the factorial of
+        // an integer past an int32.
+        [Theory]
+        [InlineData("ln(x) * (1 + i * ln(ln(x)))", "0", 1)]
+        [InlineData("ln(-ln(x)) * x", "+oo", 0)]
+        [InlineData("arctan(gamma(floor(x)))", "pi/2", 0)]
+        public void Issue2807_AtInfinityAnAxisLimitStands(string input, string realPart, int imaginaryInfinity)
+        {
+            var real = (Real)MathS.FromString(realPart).Evaled;
+            var actual = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", Real.PositiveInfinity).Evaled);
             if (imaginaryInfinity is 0)
                 Assert.True(actual.ImaginaryPart.IsZero, $"{actual}");
             else
