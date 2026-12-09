@@ -736,6 +736,31 @@ namespace AngouriMath
                 : -MathS.Pow(LowerLimit, Parameter - 1) * MathS.Pow(MathS.e, -LowerLimit) * LowerLimit.DerivativeOver(variable);
         }
 
+        [System.ThreadStatic] private static int readingBesideThePoint;
+
+        /// <summary>
+        /// The derivative of this in <paramref name="variable"/>, for a reader that takes its
+        /// values beside a point and never at it, as l'Hopital's rule does: the quotient of the
+        /// derivatives is read on a punctured neighbourhood, and its value at the point itself
+        /// is no part of the theorem.
+        /// </summary>
+        /// <remarks>
+        /// Such a reader gets <c>Si(a)' = sin(a)/a</c> as the quotient, which is the derivative
+        /// wherever <c>a</c> is not 0, and not the piecewise that also names its value where
+        /// <c>a</c> is. The piecewise answers nothing there it needs, and the limit of the
+        /// quotient reads both of its arms: <c>Shi(x) e^(-2x)</c> at +oo, a bound of
+        /// <c>integral(Shi(x) e^(-2x), x, 0, +oo)</c>, was left unevaluated where it is 0, and
+        /// <c>limit(floor(Si(sqrt(x)^(1/3))), x, 0)</c> reached the gammas of the second arm at
+        /// <c>(1/x)^(1/6) / pi</c> as <c>x</c> goes to +oo and ran past 20 s and 4 GB.
+        /// https://github.com/asc-community/AngouriMath/issues/2827
+        /// </remarks>
+        internal Entity DerivativeBesideThePoint(Variable variable)
+        {
+            readingBesideThePoint++;
+            try { return Differentiate(variable); }
+            finally { readingBesideThePoint--; }
+        }
+
         /// <summary>
         /// <c>sin(pi z) / (pi z)</c>, written as <paramref name="quotient"/> where
         /// <paramref name="argument"/>, the denominator, is not 0, and as
@@ -754,10 +779,14 @@ namespace AngouriMath
         /// shape: with the piecewise, <c>x Si(b x)</c> and 22 other integrands by parts and by
         /// substitution were declined.
         /// </para>
+        /// <para>
+        /// So does a reader of the derivative beside a point and not at it: see
+        /// <see cref="DerivativeBesideThePoint"/>.
+        /// </para>
         /// https://github.com/asc-community/AngouriMath/issues/2827
         /// </remarks>
         private static Entity SineOverItsArgument(Entity quotient, Entity argument, Entity z)
-            => Functions.Algebra.Integration.IsIntegrating ? quotient : MathS.Piecewise(
+            => Functions.Algebra.Integration.IsIntegrating || readingBesideThePoint > 0 ? quotient : MathS.Piecewise(
                 (quotient, !argument.EqualTo(Integer.Zero)),
                 (1 / (MathS.Factorial(z) * MathS.Factorial(-z)), Boolean.True));
 

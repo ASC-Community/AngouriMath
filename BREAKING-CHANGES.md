@@ -250,8 +250,10 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 The derivative is now `sin(a)/a` where `a` is not 0, and `1 / ((a/pi)! (-a/pi)!)` where it is, the same function by
 the reflection formula (DLMF 5.5.3) and analytic at 0, so that a derivative of the derivative is right there too; a
 constant 1 would make `Si'''(0)` 0, where it is -1/3. `sin(x)/x` written by hand is still `NaN` at 0, as it has no
-value there. The derivatives of `Ci`, `Chi`, `Ei` and `li` keep their poles, and `Integrate`, which reads a
-derivative only almost everywhere, still differentiates with the quotient alone. Measured on master `07b9f4813` and on
+value there. The derivatives of `Ci`, `Chi`, `Ei` and `li` keep their poles. `Integrate`, which reads a
+derivative only almost everywhere, and l'Hôpital's rule in a limit, which reads it only beside the point, still
+differentiate with the quotient alone, so `integral(Shi(x) e^(-2x), x, 0, +oo)` is still `ln(3) / 4` and
+`limit(floor(Si(sqrt(x)^(1/3))), x, 0)` is still declined in under a second. Measured on master `07b9f4813` and on
 this branch against mpmath, over 1540 derivatives of `Si`, `Shi`, `Ci`, `Chi`, `Ei`, `li` and `erf` of 22 inner
 arguments at their zeros, beside them and at six other points, real and complex: 580 values go from `NaN` to right,
 none changes otherwise, and 350 limits through them are unchanged

@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Threading.Tasks;
 using AngouriMath;
 using AngouriMath.Extensions;
 using PeterO.Numbers;
@@ -231,6 +232,34 @@ namespace AngouriMath.Tests.Convenience
             var value = "derivative(Si(x), x)".ToEntity().Simplify().Substitute("x", 0).EvalNumerical();
             Assert.Equal(1, ((Complex)value).RealPart.EDecimal.ToDouble(), 15);
             Assert.Equal(0, ((Complex)value).ImaginaryPart.EDecimal.ToDouble(), 15);
+        }
+
+        /// <summary>
+        /// l'Hopital's rule reads the derivatives beside the point, and gets the quotient
+        /// <c>sin(a)/a</c> rather than the piecewise that also names its value at <c>a = 0</c>:
+        /// with the piecewise, this limit ran past 20 s and 4 GB, where it is declined at once.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Fact]
+        public void Issue2827_ALimitThroughTheDerivativeOfSiStillTerminates()
+        {
+            var task = Task.Run(() => "floor(Si(sqrt(x) ^ (1/3)))".ToEntity().Limit("x", 0));
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(30)), "the limit did not finish in thirty seconds");
+        }
+
+        /// <summary>
+        /// The Laplace transform of <c>Shi</c> at <c>s = 2</c>, <c>ln((s + 1)/(s - 1)) / (2s)</c>:
+        /// its bound at +oo is <c>Shi(x) e^(-2x)</c>, 0 by l'Hopital's rule, which with the
+        /// piecewise derivative was not read and left the integral unevaluated.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Fact]
+        public void Issue2827_TheLaplaceTransformOfShiIsStillAnswered()
+        {
+            var answer = "integral(Shi(x) * e ^ (-2 x), x, 0, +oo)".ToEntity().Simplify();
+            Assert.DoesNotContain(answer.Nodes, node => node is Integralf);
+            var difference = (answer - "ln(3) / 4".ToEntity()).EvalNumerical();
+            Assert.Equal(0, ((Complex)difference).Abs().EDecimal.ToDouble(), 15);
         }
 
         [Theory]
