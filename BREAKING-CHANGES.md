@@ -154,6 +154,24 @@ before. The default codomain, `Domain.Complex`, is unchanged. Measured on master
 | `sin(-x^2) = 1/2` | `union({ sqrt(-(pi / 6 + 2 * pi * n)), ... }, n in ZZ)` | the same, `n in ZZ /\ (-oo; -1]` |
 | `cos(2x) + 2 sin(x) = -2` | four families, two of them of `sin(x) = (1 + sqrt(7))/2` | the two of `sin(x) = (1 - sqrt(7))/2` |
 
+### A sign is solved for only where it is one a sign can be
+
+**Silent: wrong answers become `{ }`.** `sgn(z)` is `z / |z|` away from 0 and 0 at 0, so it takes the values on the
+unit circle and 0 and no others. `sgn(f(x)) = c` was inverted to `f(x) = c r` for `r > 0` whatever `c` was, and
+for `|c|` other than 1 and `c` not 0 every member of that family has a different sign. The family is now provided
+`c = 0 or |c| = 1`, which a number decides and a symbol carries. On 910 generated equations, `sgn(f(x)) = c` and
+compositions of it with `c` on and off the unit circle, real, complex and symbolic, each member checked by
+substitution, master answered 623 with members that are not roots; this branch answers all 910 right. Measured on
+master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/AngouriMath/issues/2831)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = 2` | `{ 2 * r_1 }` | `{ }` |
+| `sgn(x) = 1/2` | `{ 1/2 * r_1 }` | `{ }` |
+| `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
+| `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
+| `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
