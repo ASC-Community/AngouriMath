@@ -1427,6 +1427,42 @@ written on the whole argument. A sweep of 4900 derivatives of compositions with 
 | the derivative of `ceil(sqrt(x * floor(x))) * x + x` at `8/5` | `NaN` | `3` |
 | the derivative of `sin(ceil((x^2 * floor(x))^(1/3))) + x` at `-27/10` | `NaN` | `1` |
 
+### floor, ceil, round and sgn have no derivative where their argument jumps, and one where it jumps and they do not
+
+**Silent: wrong answers become right ones, and some points are declined.** The derivative of a step asked only
+whether its argument is on one of the step's own jumps. An argument that itself jumps can skip over them:
+`floor(x) + x/2` is 1/2 just below 1 and 3/2 at 1, so `floor(floor(x) + x/2)` goes from 0 to 1 there, and the
+derivative was 0. Where the argument jumps and the step does not, the derivative was `NaN`, as for `sgn(floor(x))` at
+3, which is 1 on both sides. The derivative is now 0 where the argument is continuous and off the step's jumps, as
+before; and where the argument is not continuous -- at the jumps of the steps and signs inside it, where it crosses a
+branch cut as `ln(-2 + i x)` does at 0, and for `arccot`, whose range `(-pi/2, pi/2]` makes it jump at 0 -- it is
+decided by the step's one-sided limits: 0 where both are the step's value at the point, none where they differ, and
+left unevaluated where a limit is not found. An argument with a node not known to be continuous, such as `iverson`, is
+decided by the limits everywhere. For this the one-sided limit of `round` is found, as that of `floor` and `ceil` was,
+and a limit at a point named by a symbol is not looked for in a step, whose limit there depends on whether the point
+is on a jump. A condition on the name a limit binds stays inside the limit: lifted out, it left that name free.
+Measured on master e32ae34f3 and on this branch: a generated sweep of 6800 derivatives of compositions with a step, at 5
+points each, judged by mpmath's difference quotients, had 129 points answered with a finite value where the function
+jumps and has 7, none at a step's jump and none changed (four are `sin` and `cos` of an `exp` too large for the
+judge, one is `round(5 x / (2 x))`, which is constant, and two are `arctan(ln(x))` and `arcsin(ln(x)^2)` at -1,
+whose argument crosses a cut there); it had 374 points answered `NaN` where a derivative exists and has 62, none new;
+302 points declined or `NaN` are answered right, and no right answer is lost. The sweeps of the two entries above, 2880
+and 4900 derivatives, are unchanged
+([#2812](https://github.com/asc-community/AngouriMath/issues/2812)).
+
+| | Was | Now |
+|---|---|---|
+| the derivative of `floor(floor(x) + x/2)` at 1 | `0` | `NaN` |
+| the derivative of `floor(floor(x) / 3)` at 1 | `NaN` | `0` |
+| the derivative of `sgn(floor(x))` at 3 | `NaN` | `0` |
+| the derivative of `sgn(floor(x) + x/2 - 1)` at 1 | `0` | `NaN` |
+| the derivative of `floor(arccotan(x))` at 0 | `0` | `NaN` |
+| the derivative of `floor(ln(-2 + i x))` at 0 | `0` | unevaluated |
+| the derivative of `floor(x/2 + iverson(x > 0))` at 0 | `0` | unevaluated |
+| `derivative(sgn(floor(x)), x)` | `0 provided not x in ZZ` | `piecewise(0 provided (limitleft(sgn(floor(t_1)), t_1, x) = sgn(floor(x)) and sgn(floor(x)) = limitright(sgn(floor(t_1)), t_1, x) and x in ZZ or not x in ZZ))` |
+| `limitleft(round(t), t, 5/2)` | unevaluated | `2` |
+| `limitleft(floor(round(t / t)), t, x)` | `1` | `limitleft(1 provided not t = 0, t, x)` |
+
 ### The rank of a symbolic matrix whose rows are dependent is not full
 
 **Silent: wrong answers become right ones.** The elimination behind `Rank`, `RowEchelonForm` and
