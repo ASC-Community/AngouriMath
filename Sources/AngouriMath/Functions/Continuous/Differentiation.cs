@@ -744,10 +744,16 @@ namespace AngouriMath
         /// and a wrong derivative of it: the derivative of a piecewise is taken case by case, so
         /// <c>Si'''(0)</c> would be 0 where it is -1/3. The product of gammas is analytic at
         /// <c>z = 0</c>, and every derivative of it there is the quotient's.
+        /// <para>
+        /// The integrator gets the quotient alone. An antiderivative is read from a derivative
+        /// almost everywhere, which one point does not change, and its rules read the quotient's
+        /// shape: with the piecewise, <c>x Si(b x)</c> and 22 other integrands by parts and by
+        /// substitution were declined.
+        /// </para>
         /// https://github.com/asc-community/AngouriMath/issues/2827
         /// </remarks>
         private static Entity SineOverItsArgument(Entity quotient, Entity argument, Entity z)
-            => MathS.Piecewise(
+            => Functions.Algebra.Integration.IsIntegrating ? quotient : MathS.Piecewise(
                 (quotient, !argument.EqualTo(Integer.Zero)),
                 (1 / (MathS.Factorial(z) * MathS.Factorial(-z)), Boolean.True));
 
