@@ -796,6 +796,21 @@ what neither settles is left undecided. Measured on master `a3f3b9ed1` and on th
 | `Interval.TryContains`: `pi - 10^(-120)` in `(0; pi)` | decided, no | decided, yes |
 | `Interval.IsSetEmpty` of `[2; 1]` or `[a; a)` | `false` | `true` |
 
+### A condition on the value of a piecewise case stays on the value
+
+**Silent: a value becomes NaN.** A case written `(v provided p) provided c` had `p` joined to its predicate, as
+`v provided (c and p)`, so where `c` held and `p` did not the point fell through to the next case and took its
+value. There the case is taken and has no value, so the piecewise has none. The condition now stays on the
+value, and is dropped only where `c` forces it. Measured on master `07b9f4813` and on this branch
+([#2829](https://github.com/asc-community/AngouriMath/issues/2829)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `piecewise((x provided x > 0) provided y > 0, y)`, `Simplify` | `piecewise(x provided (x > 0 and y > 0), y provided True)` | `piecewise((x provided x > 0) provided (y > 0), y provided True)` |
+| the same at `x = -1`, `y = 1`, after `Simplify` or `Evaled` | `1` | `NaN` |
+| `piecewise((x provided x > 0) provided y > 0, 1 provided x < 5, y)` at `x = -1`, `y = 1` | `1` | `NaN` |
+| `piecewise((x provided x > 0) provided x > 1, 7)`, `Simplify` | `piecewise(x provided (x > 1 and x > 0), 7 provided True)` | `piecewise(x provided (x > 1), 7 provided True)`, the same value everywhere |
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
