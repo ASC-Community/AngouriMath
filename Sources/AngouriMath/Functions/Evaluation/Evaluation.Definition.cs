@@ -420,7 +420,11 @@ namespace AngouriMath
         private Entity InnerSimplifyWithCheck(bool isExact)
         {
             var innerSimplified = InnerSimplify(isExact);
-            if (innerSimplified.DirectChildren.Any(c => c == MathS.NaN))
+            // A piecewise has the value of the case it takes and of no other, so a NaN in a case it may not take
+            // says nothing of it: piecewise(NaN provided y > 0, y) is y wherever y <= 0. Piecewise.InnerSimplify
+            // answers NaN where the case taken is NaN, or every case is.
+            // https://github.com/asc-community/AngouriMath/issues/2828
+            if (innerSimplified is not Piecewise && innerSimplified.DirectChildren.Any(c => c == MathS.NaN))
                 return MathS.NaN;
             if (DomainsFunctional.FitsDomainOrNonNumeric(innerSimplified, Codomain))
                 return innerSimplified;

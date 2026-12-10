@@ -154,6 +154,24 @@ before. The default codomain, `Domain.Complex`, is unchanged. Measured on master
 | `sin(-x^2) = 1/2` | `union({ sqrt(-(pi / 6 + 2 * pi * n)), ... }, n in ZZ)` | the same, `n in ZZ /\ (-oo; -1]` |
 | `cos(2x) + 2 sin(x) = -2` | four families, two of them of `sin(x) = (1 + sqrt(7))/2` | the two of `sin(x) = (1 - sqrt(7))/2` |
 
+### A sign is solved for only where it is one a sign can be
+
+**Silent: wrong answers become `{ }`.** `sgn(z)` is `z / |z|` away from 0 and 0 at 0, so it takes the values on the
+unit circle and 0 and no others. `sgn(f(x)) = c` was inverted to `f(x) = c r` for `r > 0` whatever `c` was, and
+for `|c|` other than 1 and `c` not 0 every member of that family has a different sign. The family is now provided
+`c = 0 or |c| = 1`, which a number decides and a symbol carries. On 910 generated equations, `sgn(f(x)) = c` and
+compositions of it with `c` on and off the unit circle, real, complex and symbolic, each member checked by
+substitution, master answered 623 with members that are not roots; this branch answers all 910 right. Measured on
+master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/AngouriMath/issues/2831)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = 2` | `{ 2 * r_1 }` | `{ }` |
+| `sgn(x) = 1/2` | `{ 1/2 * r_1 }` | `{ }` |
+| `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
+| `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
+| `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
@@ -217,6 +235,23 @@ unevaluated, as other two-sided limits off the real line are. Values checked aga
 | `x arcsin(ln(abs(x)))`, `x arccos(-ln(abs(x)))`, `x arcsin(Ei(x)^2)`, `x arcsin(2 - Ei(x))` | `NaN` | unevaluated; each side is 0 |
 | `sin(x)` in place of `x` in each of the above | `NaN` | unevaluated; each side is 0 |
 
+### A factor a denominator holds twice, written as a product, is counted twice
+
+**Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
+one fraction divides by twice, written `(x - 1) * (x - 1)` rather than `(x - 1)^2`, was counted once in it. The
+equation that came out was not the one asked, its roots were checked against the one asked and dropped, and
+the answer was `{ }`. On a generated sweep of 3000 rational equations with factors written as repeated products,
+as powers and with rational scalars, judged by SymPy, master answered 954 with roots missing and 9 with a
+wrong root; this branch answers all 3000. Measured on master (07b9f4813) and on this branch
+([#2830](https://github.com/asc-community/AngouriMath/issues/2830)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x + 1) / (1/4 * (x - 1) * (x - 1) * (x + 1)) = 1` | `{ }` | `{ 3 }` |
+| `(x + 1) / (2 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-5/2 - 1/2 * sqrt(17)) / (-2), (-5/2 + 1/2 * sqrt(17)) / (-2) }` |
+| `(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-6 - 4 * sqrt(3)) / (-2), (-6 + 4 * sqrt(3)) / (-2) }` |
+| `x / (1/4 * (x - 1) * (x - 1) * x) = 1` | `{ }` | `{ -1, 3 }` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
@@ -238,6 +273,28 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * sgn(x), x, 0, +oo)` | `0` | `1` |
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
+
+### A definite integral counts a branch cut its antiderivative's argument crosses after leaving the real line by itself
+
+**Silent: wrong answers become right ones or unevaluated.** An antiderivative whose argument holds no complex constant
+can still leave the real line, through a logarithm or a root of something negative, and then cross a branch cut between
+two real points. `arctan(ln(x))`, the antiderivative of `1/((1 + ln(x)^2) x)`, has `ln(x) = ln(-x) + i pi` below 0 and
+meets `arctan`'s cut at `x = -1`, where it jumps by `pi`; a logarithm whose argument runs along the negative real axis
+and leaves it below jumps by `2 pi i`. Such a crossing was not looked for, and the integral was `F(b) - F(a)`. It is now
+found by reading the argument along the range, and the jump is taken out where the node stands in the antiderivative
+with a constant coefficient and jumps by a whole multiple of `pi` or `2 pi i / ln(b)`; where it does not -- a root
+changing sign, `arcsin`, a coefficient in `x` -- the integral is left unevaluated. Measured on master `34f4ecad6` and on
+this branch, and checked against mpmath ([#2809](https://github.com/asc-community/AngouriMath/issues/2809)).
+
+| simplified | Was | Now |
+|---|---|---|
+| `integral(1/((1 + ln(x)^2) x), x, -2, -1/2)` | `arctan(ln(-1/2)) - arctan(ln(-2))`, `-2.9944` | `arctan(ln(-1/2)) - arctan(ln(-2)) + pi`, `0.1472` |
+| `integral(1/((1 + ln(x)^2) x), x, -oo, -1/2)` | `-3.0680 + 0.3118i` | `arctan(ln(-1/2)) + pi/2`, `0.0736 + 0.3118i` |
+| `integral(1/((1 + ln(x)^2) x), x, -2, 0)` | `-pi/2 - arctan(ln(-2))`, `-3.0680 - 0.3118i` | `pi/2 - arctan(ln(-2))`, `0.0736 - 0.3118i` |
+| `integral(((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2, x, 1/2, 4)` | `-2.0944 - 2.6257i` | `-2.0944 + 0.5159i` |
+| `integral(((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2, x, 1, 3)` | `-2.5540i` | `0.5876i` |
+| `integral(2 ln(x)/(x (ln(x)^2 + 1)), x, -2, -1/2)` | `ln(ln(-1/2)^2 + 1) - ln(ln(-2)^2 + 1)`, `-5.3255i` | the same `+ 2i pi`, `0.9577i` |
+| `integral(-1/(4 sqrt(x) sqrt(-sqrt(x) - 2)), x, -1, 1)` | `sqrt(-3) - sqrt(-2 - i)`, `-0.3436 + 3.1874i` (it is `-0.3436 + 0.3590i`) | unevaluated |
 
 ### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 
@@ -472,6 +529,35 @@ lost its real part on 100 of 100 evaluations; the branch gives the values it giv
 | `arsech(10^50 * i)` | `-1.5707963267…i` | `1E-50 - 1.5707963267…i` |
 | `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
 | `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
+
+### Compiled hyperbolic functions, their inverses, sec, csc, arctan and arccot keep their values at extreme arguments
+
+**Silent: NaN, infinite and digitless compiled values become right ones.** The parser spells `sinh`, `cosh`,
+`tanh`, `coth`, `sech` and `csch` with exponentials and their inverses with logarithms, and FastExpression and the
+LINQ compiler compiled those spellings as written: `tanh(400 + i)` divided an infinity by an infinity, `arsinh(-10^8)`
+took the logarithm of `-10^8 + 10^8`, and `sinh(10^(-17))` subtracted two numbers that round to 1. A node spelled as
+the parser spells one of these is now compiled as the function, by forms that neither overflow before the value does
+nor cancel; the spelling itself, which evaluation and simplification read, is unchanged. Compiled `sec` and `csc` off
+the real line divided 1 by an overflow and were NaN where the value is 0 to a double, and compiled `arctan` and
+`arccot` lost the small part of a small or a large argument through `System.Numerics.Complex.Atan`. Of 29 functions at
+13 magnitudes from `10^(-17)` to `10^12` in 9 directions, judged against mpmath, master gave NaN, an infinity or a
+value off by more than `10^(-6)` on 652 of 3276 compiled values (342 NaN, 306 wrong, 4 a spurious infinity) and this branch on none. Measured on master `07b9f4813`
+and on this branch ([#2826](https://github.com/asc-community/AngouriMath/issues/2826)).
+
+| Compiled, at | Was (master) | Now |
+|---|---|---|
+| `tanh(x)` at `400 + i`, over `Complex` | `NaN` | `1` |
+| `coth(x)` at `10^(-17)` | `NaN` | `1E+17` |
+| `arsinh(x)` at `-10^8` | `-Infinity` | `-19.1138279245123` |
+| `arsinh(x)` at `10^300` | `Infinity` | `691.468675078774` |
+| `sinh(x)`, `tanh(x)`, `arsinh(x)`, `artanh(x)` at `10^(-17)` | `0` | `1E-17` |
+| `arcoth(x)`, `arcsch(x)` at `10^300` | `0` | `1E-300` |
+| `csch(x)` at `10^(-300)` | `NaN` | `1E+300` |
+| `sech(x)` at `710` | `0` | `8.95257245135026E-309` |
+| `sech(x)` at `764.27 + 236.42i`, over `Complex` | `NaN` | `0`, the value being `-1.69E-332 + 1.73E-332i` |
+| `sec(x)` at `800i`, `csc(x)` at `800i`, over `Complex` | `NaN` | `0`, the values being `7.3E-348` and `-7.3E-348i` |
+| `arctan(x)` at `10^(-17) e^(0.3i)`, over `Complex` | `9.55E-18` | `9.55E-18 + 2.96E-18i` |
+| `arcoth(x)` at `+oo` | `NaN` | `0` |
 
 ### arctan past 10^64, arsech past 10^25 and arcosh below 10^(-13) off the real line, and a square root just off the negative axis, keep their small parts
 
@@ -838,6 +924,21 @@ what neither settles is left undecided. Measured on master `a3f3b9ed1` and on th
 | `Interval.TryContains`: `pi - 10^(-120)` in `(0; pi)` | decided, no | decided, yes |
 | `Interval.IsSetEmpty` of `[2; 1]` or `[a; a)` | `false` | `true` |
 
+### A condition on the value of a piecewise case stays on the value
+
+**Silent: a value becomes NaN.** A case written `(v provided p) provided c` had `p` joined to its predicate, as
+`v provided (c and p)`, so where `c` held and `p` did not the point fell through to the next case and took its
+value. There the case is taken and has no value, so the piecewise has none. The condition now stays on the
+value, and is dropped only where `c` forces it. Measured on master `07b9f4813` and on this branch
+([#2829](https://github.com/asc-community/AngouriMath/issues/2829)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `piecewise((x provided x > 0) provided y > 0, y)`, `Simplify` | `piecewise(x provided (x > 0 and y > 0), y provided True)` | `piecewise((x provided x > 0) provided (y > 0), y provided True)` |
+| the same at `x = -1`, `y = 1`, after `Simplify` or `Evaled` | `1` | `NaN` |
+| `piecewise((x provided x > 0) provided y > 0, 1 provided x < 5, y)` at `x = -1`, `y = 1` | `1` | `NaN` |
+| `piecewise((x provided x > 0) provided x > 1, 7)`, `Simplify` | `piecewise(x provided (x > 1 and x > 0), 7 provided True)` | `piecewise(x provided (x > 1), 7 provided True)`, the same value everywhere |
+
 ### A comparison of exact numbers is exact, and one the decimals cannot decide stays written
 
 **Not silent: wrong `True` and `False` answers change.** A comparison of two evaluated numbers went through their
@@ -859,6 +960,30 @@ before v3, which decides exact comparisons exactly (#1019 §10). Two decimals th
 | `exp(-240000) = exp(-240000.5)` | `True` | stays written |
 | `sqrt(5)^1000 = 5^500` | `False` | stays written |
 | `sqrt(2) < sqrt(2) + 10^(-150)` | `False` | stays written |
+
+### The gamma function and the factorial have a pole at every negative whole number, however large
+
+**Silent: a wrong 0 becomes NaN.** The factorial only treated a negative whole number as a pole within
+the int32 range. Below that range it used the reflection formula, where `sin(pi x)` is a residual of the
+working digits, and the quotient rounded to `0`. The gamma function is the factorial at `x - 1`, so
+`gamma(-2147483648)` was `0` while `gamma(-2147483647)` was `NaN`. `Evaled`, `EvalNumerical` and
+`Simplify` all took that path. A negative whole number is now a pole at any size. The digamma and
+polygamma functions, `B`, the binomial coefficient and the falling factorial already handled their
+own poles, and their answers did not change. Of 15,960 generated rows judged against mpmath, the 729
+that master answered wrongly were all gamma or factorial at a negative whole number below
+`-2^31`, through each of the three routes. None was wrong on this branch, and no other row changed.
+Measured on master `07b9f4813` and on this branch
+([#2824](https://github.com/asc-community/AngouriMath/issues/2824)).
+
+| `.Evaled`, `EvalNumerical()` and `Simplify()` | Was | Now |
+|---|---|---|
+| `gamma(-2147483648)` | `0` | `NaN` |
+| `(-2147483649)!` | `0` | `NaN` |
+| `gamma(-10^10)` | `0` | `NaN` |
+| `(-10^15)!` | `0` | `NaN` |
+| `gamma(-2^63)` | `0` | `NaN` |
+| `gamma(-10^30)` | `0` | `NaN` |
+| `gamma(-2147483647)` | `NaN` | `NaN` |
 
 ### A value past the exponent range is not taken for 0, an infinity or NaN
 
@@ -924,6 +1049,22 @@ sets stays written where it gave a wrong set. Measured on master `578680eed` and
 
 Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
 `True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
+
+
+### A piecewise is NaN only where the case it takes is
+
+**Silent: NaN becomes a piecewise.** A piecewise one of whose cases had a NaN value was NaN everywhere, under
+`InnerSimplified`, `Evaled` and `Simplify`, because any node with a NaN child was taken for NaN. A piecewise has
+the value of the case it takes and of no other, so the case is kept, and the piecewise is NaN only where that
+case is taken, or where every case is NaN. It arose in practice from substituting one name before another.
+Measured on master `07b9f4813` and on this branch ([#2828](https://github.com/asc-community/AngouriMath/issues/2828)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `piecewise((1 provided false) provided y > 0, y)`, `Simplify` or `Evaled` | `NaN` | `piecewise(NaN provided (y > 0), y provided True)`, -1 at `y = -1` |
+| `piecewise(NaN provided y > 0, y)` | `NaN` | the same |
+| `piecewise((x provided x < 2) provided y > 0, y)` with `x = 3`, then `Evaled` | `NaN` | the same, -1 at `y = -1` |
+| `piecewise(NaN provided y > 0, NaN provided y < 0)` | `NaN` | `NaN` |
 
 
 ### A system keeps the solutions where it divided by zero

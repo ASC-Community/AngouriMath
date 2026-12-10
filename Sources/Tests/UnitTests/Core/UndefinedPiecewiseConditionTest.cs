@@ -81,5 +81,45 @@ namespace AngouriMath.Tests.Core
             Assert.Equal(Entity.Boolean.True, domain.Substitute("x", -2).Evaled);
             Assert.Equal(Entity.Boolean.True, domain.Substitute("x", 1).Evaled);
         }
+
+        // A case whose value is NaN is NaN only where it is taken: the piecewise was NaN everywhere, where it is y
+        // wherever y <= 0. https://github.com/asc-community/AngouriMath/issues/2828
+        [Theory]
+        [InlineData("piecewise((1 provided false) provided y > 0, y)")]
+        [InlineData("piecewise(NaN provided y > 0, y)")]
+        [InlineData("piecewise(1 provided y > 1, NaN provided y > 0, y)")]
+        public void Issue2828_ANaNCaseIsNaNOnlyWhereItIsTaken(string written)
+        {
+            var expression = written.ToEntity();
+            foreach (var form in new[] { expression.Simplify(), expression.Evaled, expression.InnerSimplified })
+            {
+                Assert.False(form.IsNaN, $"{form} is NaN");
+                Assert.Equal(Number.Integer.Create(-1), form.Substitute("y", -1).Evaled);
+                Assert.True(form.Substitute("y", "1/2").Evaled.IsNaN);
+            }
+        }
+
+        // The same reached by substituting one name before the other.
+        [Fact]
+        public void Issue2828_ACaseMadeNaNByASubstitutionIsNaNOnlyWhereItIsTaken()
+        {
+            var substituted = "piecewise((x provided x < 2) provided y > 0, y)".ToEntity().Substitute("x", 3);
+            foreach (var form in new[] { substituted.Simplify(), substituted.Evaled })
+            {
+                Assert.False(form.IsNaN, $"{form} is NaN");
+                Assert.Equal(Number.Integer.Create(-1), form.Substitute("y", -1).Evaled);
+                Assert.True(form.Substitute("y", 1).Evaled.IsNaN);
+            }
+        }
+
+        // Where every case is NaN, the piecewise is, whichever is taken.
+        [Theory]
+        [InlineData("piecewise(NaN provided y > 0, NaN provided y < 0)")]
+        [InlineData("piecewise((1 provided false) provided y > 0, NaN)")]
+        public void Issue2828_EveryCaseNaNIsNaN(string written)
+        {
+            Assert.True(written.ToEntity().Evaled.IsNaN);
+            Assert.True(written.ToEntity().Simplify().IsNaN);
+        }
     }
 }
