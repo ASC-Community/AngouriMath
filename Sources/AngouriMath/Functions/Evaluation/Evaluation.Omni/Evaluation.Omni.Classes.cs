@@ -567,6 +567,11 @@ namespace AngouriMath
 
                     if (@case.Predicate.Evaled == Boolean.True) break;
                 }
+                // Whichever case is taken, if any, its value is NaN, and so is the piecewise. A NaN in some of the
+                // cases is kept, being the value only where its case is taken.
+                // https://github.com/asc-community/AngouriMath/issues/2828
+                if (res.All(@case => @case.Expression == MathS.NaN))
+                    return MathS.NaN;
                 return New(res);
             }
         }
