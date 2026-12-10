@@ -157,5 +157,43 @@ namespace AngouriMath.Tests.Calculus
         public void Issue2461_ANonzeroParameterKeepsItsValue(double y)
             => AgreesWith(Definite("1/(x^2 + y^2)", "-1", "1").Substitute("y", y).Simplify(),
                 2 * System.Math.Atan(1 / System.Math.Abs(y)) / System.Math.Abs(y), 0, $"the integral of 1/(x^2 + y^2) over [-1, 1] at y = {y}");
+
+        /// <summary>
+        /// An antiderivative whose argument leaves the real line with no complex constant in it can cross a branch cut
+        /// between two real points, and was taken across it as <c>F(b) - F(a)</c>. <c>arctan(ln(x))</c>, the
+        /// antiderivative of <c>1/((1 + ln(x)^2) x)</c>, meets <c>arctan</c>'s cut at <c>x = -1</c>, where
+        /// <c>ln(x) = i pi</c>, and the integral over <c>[-2, -1/2]</c> was <c>-2.9944</c> where it is <c>0.1472</c>.
+        /// The antiderivative of <c>(-x/sqrt(1 - x^2) - arccos(x))/x^2</c> holds a logarithm whose argument runs along
+        /// the negative real axis below 1 and leaves it above, and the integral over <c>[1/2, 4]</c> was
+        /// <c>-2.0944 - 2.6257i</c> where it is <c>-2.0944 + 0.5159i</c>. The values are mpmath's.
+        /// https://github.com/asc-community/AngouriMath/issues/2809
+        /// </summary>
+        [Theory]
+        [InlineData("1/((1 + ln(x)^2) x)", "-2", "-1/2", 0.147193543245031919, 0)]
+        [InlineData("1/((1 + ln(x)^2) x)", "-1/2", "-2", -0.147193543245031919, 0)]
+        // A bound on the cut takes the value from inside the range.
+        [InlineData("1/((1 + ln(x)^2) x)", "-1", "-1/2", 0.0735967716225159595, -0.0179997585579747884)]
+        [InlineData("1/((1 + ln(x)^2) x)", "-2", "-1", 0.0735967716225159595, 0.0179997585579747884)]
+        // A bound where the argument has no value, and an infinite one.
+        [InlineData("1/((1 + ln(x)^2) x)", "-2", "0", 0.0735967716225159595, -0.311765556398724319)]
+        [InlineData("1/((1 + ln(x)^2) x)", "-oo", "-1/2", 0.0735967716225159595, 0.311765556398724319)]
+        [InlineData("1/((1 + ln(x)^2) x)", "-oo", "0", 0, 0)]
+        // No crossing where the argument stays on the real line.
+        [InlineData("1/((1 + ln(x)^2) x)", "1/2", "3", 1.43846484379365272, 0)]
+        [InlineData("((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2", "1/2", "4", -2.09439510239319549, 0.515859267223890115)]
+        [InlineData("((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2", "1", "3", 0, 0.587582391346361999)]
+        public void Issue2809_ACutCrossedByAnArgumentLeavingTheRealLineIsCounted(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWith(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        /// <summary>
+        /// Where such a crossing's jump is not a constant multiple of a unit, the integral is left as written:
+        /// <c>sqrt(-sqrt(x) - 2)</c> leaves the negative real axis at 0, below it, and changes sign there, and the
+        /// integral of its derivative over <c>[-1, 1]</c> was <c>-0.3436 + 3.1874i</c> where it is
+        /// <c>-0.3436 + 0.3590i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2809
+        /// </summary>
+        [Fact]
+        public void Issue2809_ACrossingWhoseJumpIsNotAConstantIsNotAnswered()
+            => Assert.Contains(Definite("-1/(4 sqrt(x) sqrt(-sqrt(x) - 2))", "-1", "1").Nodes, node => node is Entity.Integralf);
     }
 }

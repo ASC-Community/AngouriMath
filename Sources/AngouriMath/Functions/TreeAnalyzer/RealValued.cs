@@ -420,29 +420,82 @@ namespace AngouriMath.Functions
             return continuous == Entity.Boolean.False ? Entity.Boolean.False : Both(bound, continuous);
         }
 
-        // Where every node of `on` is continuous at the point, as far as the bound needs: the
-        // nodes below are continuous wherever they are real, and floor, ceil, round and sgn of a
-        // real argument off their jumps.
-        private static Entity WhereContinuous(Entity on, Variable x)
+        // Where every node of `on` is continuous at the point along the real line of `x`, or false
+        // where a node is not known to be. A step, and sgn of a real argument, is continuous where
+        // it is constant, which is where its derivative, 0, is defined: off its jumps, where its
+        // own argument is continuous, and on a piece where that argument is constant. So a step of
+        // a step is not continuous where the inner one jumps and the outer one is not constant:
+        // floor(floor(x) + x/2) at 1, where its argument goes from 1/2 to 3/2. sgn is continuous
+        // off 0 wherever its argument is. A function with a branch cut jumps where its argument
+        // crosses the cut, which only an argument off the real line does -- ln(-2 + i x) at 0 --
+        // except arccot, whose range (-pi/2, pi/2] makes it jump at 0 on the real line too. The
+        // cuts, as this library takes them: the negative reals for a logarithm, a power to an
+        // exponent that is not whole, Ei, Ci and Chi; the reals past 1 and -1 for arcsin and
+        // arccos and those between them for arcsec and arccsc; the imaginary axis past i and -i
+        // for arctan and between them for arccot. The other nodes below are continuous wherever
+        // they are defined.
+        // https://github.com/asc-community/AngouriMath/issues/2799
+        // https://github.com/asc-community/AngouriMath/issues/2812
+        internal static Entity WhereContinuous(Entity on, Variable x)
         {
             if (!on.ContainsNode(x))
                 return Entity.Boolean.True;
             switch (on)
             {
-                case Floorf(var t) when IsRealValued(t, x):
-                    return Both(WhereContinuous(t, x), !t.In(MathS.Sets.Z));
-                case Ceilf(var t) when IsRealValued(t, x):
-                    return Both(WhereContinuous(t, x), !t.In(MathS.Sets.Z));
-                case Roundf(var t) when IsRealValued(t, x):
-                    return Both(WhereContinuous(t, x), !(t - Rational.Create(1, 2)).In(MathS.Sets.Z));
-                case Signumf(var t) when IsRealValued(t, x):
+                case Floorf or Ceilf or Roundf:
+                case Signumf(var real) when IsRealValued(real, x):
+                    return on.DerivativeOver(x) is var derivative && derivative.AnyNode(node => node is Derivativef)
+                        ? Entity.Boolean.False : derivative.DomainCondition;
+                case Signumf(var t):
                     return Both(WhereContinuous(t, x), !t.EqualTo(Integer.Zero));
-                case Variable or Sumf or Minusf or Mulf or Divf or Powf or Absf or Logf or Sinf or Cosf or Tanf or Cotanf
-                        or Secantf or Cosecantf or Arctanf or Arccotanf or Arcsinf or Arccosf:
+                // a ^ log_a(t) is t, and (t ^ (p/q)) ^ k is t ^ (k p / q) when that exponent is
+                // whole, whichever branch the inner node takes: floor(e ^ ln(i x)) is floor(i x).
+                case Powf(var @base, Logf(var logBase, var t)) when @base == logBase:
+                    return Both(WhereContinuous(@base, x), WhereContinuous(t, x));
+                case Powf(Powf(var t, Rational inner), Integer outer) when inner * outer is Integer:
+                    return WhereContinuous(t, x);
+                case Powf(var @base, var exponent) when exponent is Integer || IsRealValued(@base, x)
+                        || !@base.ContainsNode(x) && IsARealNumber(@base.Evaled) && ((Complex)@base.Evaled).RealPart.IsPositive:
+                    return Both(WhereContinuous(@base, x), WhereContinuous(exponent, x));
+                case Powf(var @base, var exponent):
+                    return Both(Both(WhereContinuous(@base, x), WhereContinuous(exponent, x)), OffTheCut(@base, NegativeReal));
+                case Logf(var @base, var antilogarithm):
+                    return Both(Both(WhereContinuous(@base, x), WhereContinuous(antilogarithm, x)),
+                        Both(OffTheCut(@base, NegativeReal), OffTheCut(antilogarithm, NegativeReal)));
+                case Eif(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, NegativeReal));
+                case Cif(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, NegativeReal));
+                case Chif(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, NegativeReal));
+                case Arcsinf(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Greaterf(new Ref(t).Pow(2), Integer.One)));
+                case Arccosf(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Greaterf(new Ref(t).Pow(2), Integer.One)));
+                case Arcsecantf(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Lessf(new Ref(t).Pow(2), Integer.One)));
+                case Arccosecantf(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Lessf(new Ref(t).Pow(2), Integer.One)));
+                case Arctanf(var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Ref(t).EqualTo(Integer.Zero) & new Greaterf(new Imf(t).Pow(2), Integer.One)));
+                case Arccotanf(var t):
+                    return Both(Both(WhereContinuous(t, x), OffTheCut(t, t => new Ref(t).EqualTo(Integer.Zero) & new Lessf(new Imf(t).Pow(2), Integer.One))),
+                        !t.EqualTo(Integer.Zero));
+                case Variable or Sumf or Minusf or Mulf or Divf or Absf or Ref or Imf or Conjugatef or Sinf or Cosf or Tanf
+                        or Cotanf or Secantf or Cosecantf or Erff or Erfcf or Erfif or Sif or Shif or Factorialf or Polygammaf:
                     return on.DirectChildren.Aggregate((Entity)Entity.Boolean.True, (all, child) => Both(all, WhereContinuous(child, x)));
+                case Maxf or Minf:
+                    return on.DirectChildren.Aggregate((Entity)Entity.Boolean.True, (all, child) => Both(all, Both(WhereContinuous(child, x), WhereReal(child, x))));
                 default:
                     return Entity.Boolean.False;
             }
+
+            static Entity NegativeReal(Entity t)
+                => new Imf(t).EqualTo(Integer.Zero) & new Lessf(new Ref(t), Integer.Zero);
+
+            // Off the cut, or real on an open set around the point, and so moving along it.
+            Entity OffTheCut(Entity argument, System.Func<Entity, Entity> onTheCut)
+                => IsRealValued(argument, x) ? Entity.Boolean.True : Either(!onTheCut(argument), WhereReal(argument, x));
         }
 
         // Conjunction and disjunction that fold the constant truth values, the left one asked first.

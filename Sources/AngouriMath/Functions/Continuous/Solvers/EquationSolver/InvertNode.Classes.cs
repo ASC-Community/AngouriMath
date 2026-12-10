@@ -941,11 +941,17 @@ namespace AngouriMath
         partial record Signumf
         {
             // signum(f(x)) = value
-            // f(x) = value * pr
-            // x = f(x).InvertNode(value * pr, x)
-            // TODO: we need to make a piecewise for the case when signum(x) = n and |n| != 1
+            // f(x) = value * r, r > 0
+            // x = f(x).InvertNode(value * r, x)
+            //
+            // sgn(z) is z / |z| away from 0 and 0 at 0 -- sgn(3 + 4i) = 3/5 + 4/5 i, sgn(-2i) = -i,
+            // sgn(0) = 0 -- so it takes the values on the unit circle and 0, and no others. value * r
+            // has the sign value only where value is one of those, so the preimage is provided it is:
+            // without the condition sgn(x) = 2 was answered { 2 r }, whose members have the sign 1.
+            // https://github.com/asc-community/AngouriMath/issues/2831
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
-                => Argument.Invert(value * SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false)), x);
+                => Argument.Invert(value * SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false)), x)
+                    ?.Select(c => c.Provided(value.EqualTo(0) | MathS.Abs(value).EqualTo(1)));
         }
 
         partial record Absf
