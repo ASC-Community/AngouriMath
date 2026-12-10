@@ -88,5 +88,29 @@ namespace AngouriMath.Tests.Common
                 Assert.Equal(before.InnerSimplified, after.InnerSimplified);
             }
         }
+
+        // A condition on a case's value is not a condition for taking the case: where the predicate holds and the
+        // condition fails, the case is taken and has no value. Joined to the predicate, x = -1, y = 1 fell through
+        // to the next case and gave 1. https://github.com/asc-community/AngouriMath/issues/2829
+        [Theory]
+        [InlineData("piecewise((x provided x > 0) provided y > 0, y)", "-1", "1", null)]
+        [InlineData("piecewise((x provided x > 0) provided y > 0, y)", "2", "1", "2")]
+        [InlineData("piecewise((x provided x > 0) provided y > 0, y)", "-1", "-3", "-3")]
+        [InlineData("piecewise((x provided x > 0) provided y > 0, 1 provided x < 5, y)", "-1", "1", null)]
+        // A condition the predicate forces is the case's own, and dropped.
+        [InlineData("piecewise((x provided x > 0) provided x > 1, 7)", "1/2", "0", "7")]
+        [InlineData("piecewise((x provided x > 0) provided x > 1, 7)", "2", "0", "2")]
+        public void Issue2829_AConditionOnACaseValueStaysOnTheValue(string written, string x, string y, string? expected)
+        {
+            var expression = written.ToEntity();
+            foreach (var form in new[] { expression.Simplify(), expression.Evaled, expression.InnerSimplified })
+            {
+                var value = form.Substitute("x", x.ToEntity()).Substitute("y", y.ToEntity()).Evaled;
+                if (expected is null)
+                    Assert.True(value.IsNaN, $"{form} is {value} at x = {x}, y = {y}");
+                else
+                    Assert.Equal(expected.ToEntity().Evaled, value);
+            }
+        }
     }
 }
