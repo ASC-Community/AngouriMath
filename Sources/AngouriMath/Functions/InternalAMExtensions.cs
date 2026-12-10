@@ -1417,16 +1417,18 @@ namespace AngouriMath
                 return x;
             if (!x.IsFinite)
                 return EDecimal.NaN;
-            // A whole number is answered exactly while its factorial is cached, and a negative one
-            // has none; past the cache the approximation below takes it, as it took anything past
-            // an int32, since an exact factorial only to be rounded costs its every digit: that of
-            // 479001600 has four billion, and was built before rounding to a hundred.
-            if (x.IsInteger() && x.CompareTo(EDecimal.FromInt32(int.MinValue)) >= 0 && x.CompareTo(EDecimal.FromInt32(MaxCachedFactorial)) <= 0)
-            {
-                var @int = x.ToInt32Unchecked();
-                if (@int < 0) return EDecimal.NaN; // Will become ±∞ if we don't insert this line
-                return EDecimal.FromEInteger(Factorial(@int)).RoundToPrecision(mathContext);
-            }
+            // A negative whole number is a pole, however large. The test sat inside the int32 range,
+            // so one below it went to the reflection formula, where sin(pi x) is a residual and the
+            // quotient rounded to 0: gamma(-10^10) was 0. Sign, not IsNegative, since (-0)! is 1.
+            // https://github.com/asc-community/AngouriMath/issues/2824
+            if (x.IsInteger() && x.Sign < 0)
+                return EDecimal.NaN;
+            // A whole number is answered exactly while its factorial is cached; past the cache the
+            // approximation below takes it, as it took anything past an int32, since an exact
+            // factorial only to be rounded costs its every digit: that of 479001600 has four
+            // billion, and was built before rounding to a hundred.
+            if (x.IsInteger() && x.CompareTo(EDecimal.FromInt32(MaxCachedFactorial)) <= 0)
+                return EDecimal.FromEInteger(Factorial(x.ToInt32Unchecked())).RoundToPrecision(mathContext);
 
             if (!mathContext.Precision.CanFitInInt32())
                 throw new WrongNumberOfArgumentsException($"The precision of the {nameof(mathContext)} is outside the int32 range");

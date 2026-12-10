@@ -1110,6 +1110,38 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A negative whole number is a pole of the factorial, however large. The test for one sat inside the int32 range,
+        // and below it the reflection formula divided by sin(pi x), a residual, and the quotient rounded to 0.
+        // https://github.com/asc-community/AngouriMath/issues/2824
+        [Theory]
+        [InlineData("gamma(-2147483648)")]
+        [InlineData("gamma(-2147483647)")]
+        [InlineData("gamma(-10^10)")]
+        [InlineData("(-10^15)!")]
+        [InlineData("(-2^63)!")]
+        [InlineData("gamma(-10^30)")]
+        [InlineData("gamma(-10^30 + 0.0)")]
+        public void Issue2824_ANegativeWholeNumberPastTheInt32RangeIsAPole(string expression)
+        {
+            var entity = expression.ToEntity();
+            Assert.Equal(MathS.NaN, entity.Evaled);
+            Assert.Equal(MathS.NaN, entity.EvalNumerical());
+            Assert.Equal(MathS.NaN, entity.Simplify());
+        }
+
+        // Controls: off the poles, and right of zero, the values are mpmath's at 60 digits.
+        [Theory]
+        [InlineData("gamma(1/2 - 20000)", "2.44222475310054303924150004082424076215647478001604e-77335")]
+        [InlineData("gamma(-1000.5)", "-2.46798686733393436083164952123599637121100022305866e-2569")]
+        [InlineData("gamma(1001)", "4.02387260077093773543702433923003985719374864210715e+2567")]
+        public void Issue2824_OffThePolesTheValuesAreKept(string expression, string truth)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().EvalNumerical()).EDecimal;
+            var expected = EDecimal.FromString(truth);
+            Assert.True(value.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-45"))) <= 0,
+                $"{expression} is {value}, where it is {truth}");
+        }
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
