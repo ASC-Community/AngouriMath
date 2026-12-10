@@ -736,13 +736,68 @@ namespace AngouriMath
                 : -MathS.Pow(LowerLimit, Parameter - 1) * MathS.Pow(MathS.e, -LowerLimit) * LowerLimit.DerivativeOver(variable);
         }
 
+        [System.ThreadStatic] private static int readingBesideThePoint;
+
+        /// <summary>
+        /// The derivative of this in <paramref name="variable"/>, for a reader that takes its
+        /// values beside a point and never at it, as l'Hopital's rule does: the quotient of the
+        /// derivatives is read on a punctured neighbourhood, and its value at the point itself
+        /// is no part of the theorem.
+        /// </summary>
+        /// <remarks>
+        /// Such a reader gets <c>Si(a)' = sin(a)/a</c> as the quotient, which is the derivative
+        /// wherever <c>a</c> is not 0, and not the piecewise that also names its value where
+        /// <c>a</c> is. The piecewise answers nothing there it needs, and the limit of the
+        /// quotient reads both of its arms: <c>Shi(x) e^(-2x)</c> at +oo, a bound of
+        /// <c>integral(Shi(x) e^(-2x), x, 0, +oo)</c>, was left unevaluated where it is 0, and
+        /// <c>limit(floor(Si(sqrt(x)^(1/3))), x, 0)</c> reached the gammas of the second arm at
+        /// <c>(1/x)^(1/6) / pi</c> as <c>x</c> goes to +oo and ran past 20 s and 4 GB.
+        /// https://github.com/asc-community/AngouriMath/issues/2827
+        /// </remarks>
+        internal Entity DerivativeBesideThePoint(Variable variable)
+        {
+            readingBesideThePoint++;
+            try { return Differentiate(variable); }
+            finally { readingBesideThePoint--; }
+        }
+
+        /// <summary>
+        /// <c>sin(pi z) / (pi z)</c>, written as <paramref name="quotient"/> where
+        /// <paramref name="argument"/>, the denominator, is not 0, and as
+        /// <c>1 / (Gamma(1 + z) Gamma(1 - z))</c> where it is: the two are equal wherever both have a
+        /// value (DLMF 5.5.3), and only the second has one at <c>z = 0</c>, 1.
+        /// </summary>
+        /// <remarks>
+        /// <c>Si(a)' = sin(a)/a</c> has no value at <c>a = 0</c>, where <c>Si</c> has the derivative 1,
+        /// and the same holds for <c>Shi</c>. A constant 1 in that place would give the right value
+        /// and a wrong derivative of it: the derivative of a piecewise is taken case by case, so
+        /// <c>Si'''(0)</c> would be 0 where it is -1/3. The product of gammas is analytic at
+        /// <c>z = 0</c>, and every derivative of it there is the quotient's.
+        /// <para>
+        /// The integrator gets the quotient alone. An antiderivative is read from a derivative
+        /// almost everywhere, which one point does not change, and its rules read the quotient's
+        /// shape: with the piecewise, <c>x Si(b x)</c> and 22 other integrands by parts and by
+        /// substitution were declined.
+        /// </para>
+        /// <para>
+        /// So does a reader of the derivative beside a point and not at it: see
+        /// <see cref="DerivativeBesideThePoint"/>.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/2827
+        /// </remarks>
+        private static Entity SineOverItsArgument(Entity quotient, Entity argument, Entity z)
+            => Functions.Algebra.Integration.IsIntegrating || readingBesideThePoint > 0 ? quotient : MathS.Piecewise(
+                (quotient, !argument.EqualTo(Integer.Zero)),
+                (1 / (MathS.Factorial(z) * MathS.Factorial(-z)), Boolean.True));
+
         partial record Sif
         {
-            // Si(a)' = sin(a)/a a', the integrand of its definition, and so for the other three.
+            // Si(a)' = sin(a)/a a', the integrand of its definition, and so for the other three,
+            // with its value at a = 0 written for Si and Shi: see SineOverItsArgument.
             // https://github.com/asc-community/AngouriMath/issues/1501
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                MathS.Sin(Argument) / Argument * Argument.DerivativeOver(variable);
+                SineOverItsArgument(MathS.Sin(Argument) / Argument, Argument, Argument / MathS.pi) * Argument.DerivativeOver(variable);
         }
 
         partial record Cif
@@ -754,9 +809,11 @@ namespace AngouriMath
 
         partial record Shif
         {
+            // sinh(a)/a is sin(pi z)/(pi z) at z = i a/pi.
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable) =>
-                MathS.Hyperbolic.Sinh(Argument) / Argument * Argument.DerivativeOver(variable);
+                SineOverItsArgument(MathS.Hyperbolic.Sinh(Argument) / Argument, Argument, MathS.i * Argument / MathS.pi)
+                * Argument.DerivativeOver(variable);
         }
 
         partial record Chif

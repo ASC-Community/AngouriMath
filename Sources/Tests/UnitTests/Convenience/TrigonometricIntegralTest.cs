@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Threading.Tasks;
 using AngouriMath;
 using AngouriMath.Extensions;
 using PeterO.Numbers;
@@ -193,6 +194,72 @@ namespace AngouriMath.Tests.Convenience
             var difference = expression.ToEntity().Differentiate("x") - derivative.ToEntity();
             foreach (var point in new[] { "3/10", "-6/5", "2" })
                 Assert.Equal(0, difference.Substitute("x", point.ToEntity()).EvalNumerical().Abs().EDecimal.ToDouble(), 12);
+        }
+
+        /// <summary>
+        /// <c>Si'</c> and <c>Shi'</c> are <c>sin(a)/a</c> and <c>sinh(a)/a</c>, which had no value
+        /// at <c>a = 0</c> and so made the derivative NaN where it is 1; and the derivatives of the
+        /// derivative there are the function's, not those of a constant 1. Values from mpmath.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Theory]
+        [InlineData("Si(x)", 1, "0", "1")]
+        [InlineData("Shi(x)", 1, "0", "1")]
+        [InlineData("Si(x - 1)", 1, "1", "1")]
+        [InlineData("Si(sin(x))", 1, "0", "1")]
+        [InlineData("Si(sin(x))", 1, "pi", "-1")]
+        [InlineData("x * Si(x)", 1, "0", "0")]
+        [InlineData("Shi(i x)", 1, "0", "i")]
+        [InlineData("Si(x ^ 2)", 2, "0", "2")]
+        [InlineData("Si(x)", 2, "0", "0")]
+        [InlineData("Si(x)", 3, "0", "-1/3")]
+        [InlineData("Shi(x)", 3, "0", "1/3")]
+        [InlineData("Si(x)", 5, "0", "1/5")]
+        [InlineData("Si(x)", 3, "1/2", "-0.30870295466413972510")]
+        public void Issue2827_TheDerivativeHasItsValueWhereTheArgumentIsZero(string expression, int order, string at, string expected)
+        {
+            var derivative = expression.ToEntity();
+            for (var k = 0; k < order; k++)
+                derivative = derivative.Differentiate("x");
+            var value = derivative.Substitute("x", at.ToEntity()).EvalNumerical();
+            var difference = (value - expected.ToEntity().EvalNumerical()).EvalNumerical();
+            Assert.Equal(0, ((Complex)difference).Abs().EDecimal.ToDouble(), 15);
+        }
+
+        [Fact]
+        public void Issue2827_SimplifiedDerivativeHasItsValueAtZero()
+        {
+            var value = "derivative(Si(x), x)".ToEntity().Simplify().Substitute("x", 0).EvalNumerical();
+            Assert.Equal(1, ((Complex)value).RealPart.EDecimal.ToDouble(), 15);
+            Assert.Equal(0, ((Complex)value).ImaginaryPart.EDecimal.ToDouble(), 15);
+        }
+
+        /// <summary>
+        /// l'Hopital's rule reads the derivatives beside the point, and gets the quotient
+        /// <c>sin(a)/a</c> rather than the piecewise that also names its value at <c>a = 0</c>:
+        /// with the piecewise, this limit ran past 20 s and 4 GB, where it is declined at once.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Fact]
+        public void Issue2827_ALimitThroughTheDerivativeOfSiStillTerminates()
+        {
+            var task = Task.Run(() => "floor(Si(sqrt(x) ^ (1/3)))".ToEntity().Limit("x", 0));
+            Assert.True(task.Wait(System.TimeSpan.FromSeconds(30)), "the limit did not finish in thirty seconds");
+        }
+
+        /// <summary>
+        /// The Laplace transform of <c>Shi</c> at <c>s = 2</c>, <c>ln((s + 1)/(s - 1)) / (2s)</c>:
+        /// its bound at +oo is <c>Shi(x) e^(-2x)</c>, 0 by l'Hopital's rule, which with the
+        /// piecewise derivative was not read and left the integral unevaluated.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2827">#2827</a>
+        /// </summary>
+        [Fact]
+        public void Issue2827_TheLaplaceTransformOfShiIsStillAnswered()
+        {
+            var answer = "integral(Shi(x) * e ^ (-2 x), x, 0, +oo)".ToEntity().Simplify();
+            Assert.DoesNotContain(answer.Nodes, node => node is Integralf);
+            var difference = (answer - "ln(3) / 4".ToEntity()).EvalNumerical();
+            Assert.Equal(0, ((Complex)difference).Abs().EDecimal.ToDouble(), 15);
         }
 
         [Theory]

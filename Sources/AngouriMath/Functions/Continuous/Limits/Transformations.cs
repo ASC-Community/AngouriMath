@@ -1308,6 +1308,25 @@ namespace AngouriMath.Functions.Algebra
                 case Divf(var dividend, var divisor)
                     when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai):
                     return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                // By a divisor off the real line, as the product with its conjugate over its squared modulus, which is real:
+                // (a + b i) / (c + d i) is ((a c + b d) + (b c - a d) i) / (c^2 + d^2).
+                // https://github.com/asc-community/AngouriMath/issues/2841
+                case Divf(var dividend, var divisor)
+                    when RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(divisor, x, dest, side) is var (br, bi):
+                {
+                    var squaredModulus = (Times(br, br) + Times(bi, bi)).InnerSimplified;
+                    return (Over((Times(ar, br) + Times(ai, bi)).InnerSimplified, squaredModulus).InnerSimplified,
+                            Over((Times(ai, br) - Times(ar, bi)).InnerSimplified, squaredModulus).InnerSimplified);
+                }
+                // A small whole power, as the product it is.
+                case Powf(var @base, Integer { EInteger: var power }) when power.CompareTo(2) >= 0 && power.CompareTo(4) <= 0
+                    && RealAndImaginaryParts(@base, x, dest, side) is var (br, bi):
+                {
+                    var (pr, pi) = (br, bi);
+                    for (var k = power.ToInt32Checked(); k > 1; k--)
+                        (pr, pi) = ((Times(pr, br) - Times(pi, bi)).InnerSimplified, (Times(pr, bi) + Times(pi, br)).InnerSimplified);
+                    return (pr, pi);
+                }
                 // A square root of an argument real and negative near the destination is i times the root of its negation:
                 // sqrt(-x) at +oo.
                 case Powf(var radicand, Rational half)
@@ -1357,6 +1376,86 @@ namespace AngouriMath.Functions.Algebra
             if (!imaginaryValue.IsFinite)
                 return realLimit + MathS.i * (imaginaryValue.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
             return imaginaryValue.IsZero ? realLimit : realLimit + MathS.i * imaginaryLimit;
+        }
+
+        /// <summary>
+        /// The limit of <c>arg(u)</c>, <c>re(u)</c> or <c>im(u)</c>, for <paramref name="node"/> one of those, read off the
+        /// real and the imaginary part of <paramref name="argument"/> on the approach; <see langword="null"/> where the parts
+        /// are not read or do not settle it.
+        /// </summary>
+        /// <remarks>
+        /// Where both parts grow, the limit of <c>u</c> is two infinities that say nothing of its direction: <c>-x - i x^2</c>
+        /// at <c>+oo</c> tends to <c>-oo - ooi</c>, whose argument has no value, and <c>arg(-x - i x^2)</c> was NaN where it
+        /// tends to <c>-pi/2</c>. The direction is the ratio of the parts, <c>-x^2 / -x = x</c>, tending to <c>+oo</c>, with
+        /// the signs the parts keep: the imaginary part is negative, so the argument tends to <c>-pi/2</c>. Each part is
+        /// real on the approach, so the limits taken here are of real expressions.
+        /// https://github.com/asc-community/AngouriMath/issues/2841
+        /// </remarks>
+        internal static Entity? LimitOfAPart(Entity node, Entity argument, Variable x, Entity dest, ApproachFrom side)
+        {
+            // A side at a time, where a finite point is asked two-sidedly: the signs read below are a side's.
+            if (side is ApproachFrom.BothSides && dest.IsFinite)
+                return LimitOfAPart(node, argument, x, dest, ApproachFrom.Left) is { } left
+                       && LimitOfAPart(node, argument, x, dest, ApproachFrom.Right) is { } right
+                       && (left - right).Evaled is Complex { IsZero: true }
+                    ? left : null;
+            if (RealAndImaginaryParts(argument, x, dest, side) is not var (realPart, imaginaryPart))
+                return null;
+            return node switch
+            {
+                Entity.Ref => RealLimit(realPart),
+                Entity.Imf => RealLimit(imaginaryPart),
+                _ => ArgumentFromTheParts(realPart, imaginaryPart, x, dest, side)
+            };
+
+            Entity? RealLimit(Entity part)
+                => ComputeLimit(part, x, dest, side) is { } limit && limit.Evaled is Real { IsNaN: false } ? limit : null;
+        }
+
+        /// <summary>
+        /// The limit of the argument of <c>a + b i</c>, for <paramref name="realPart"/> <c>a</c> and
+        /// <paramref name="imaginaryPart"/> <c>b</c> real on the approach, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// Off the origin and the cut the argument is continuous, so it is the argument of the limit. Otherwise it is
+        /// the direction: <c>arg(a + b i)</c> is <c>arctan(b/a)</c> where <c>a &gt; 0</c>, and that turned by <c>pi</c>
+        /// towards the side <c>b</c> is on where <c>a &lt; 0</c>, so it is read off the limit of <c>b/a</c> and the signs
+        /// <c>a</c> and <c>b</c> keep. On the cut, <c>(-pi, pi]</c> takes <c>pi</c> from above and along it, and
+        /// <c>-pi</c> is the limit from below.
+        /// </remarks>
+        private static Entity? ArgumentFromTheParts(Entity realPart, Entity imaginaryPart, Variable x, Entity dest, ApproachFrom side)
+        {
+            var realIsZero = realPart is Integer { IsZero: true };
+            var imaginaryIsZero = imaginaryPart is Integer { IsZero: true };
+            if (realIsZero && imaginaryIsZero)
+                return null;
+            if (imaginaryIsZero)
+                return Sign(realPart) switch { 1 => Integer.Zero, -1 => MathS.pi, _ => null };
+            if (realIsZero)
+                return Sign(imaginaryPart) switch { 1 => MathS.pi / 2, -1 => -MathS.pi / 2, _ => null };
+            if (ComputeLimit(realPart, x, dest, side) is not { } realLimit || realLimit.Evaled is not Real { IsNaN: false } a
+                || ComputeLimit(imaginaryPart, x, dest, side) is not { } imaginaryLimit || imaginaryLimit.Evaled is not Real { IsNaN: false } b)
+                return null;
+            if (a.IsFinite && b.IsFinite && !(a.IsZero && b.IsZero))
+                return !b.IsZero || a.IsPositive
+                    ? new Argf(realLimit + MathS.i * imaginaryLimit).InnerSimplified
+                    : OnTheCut();
+            if (Sign(realPart) is not { } realSign || realSign == 0)
+                return null;
+            if (ComputeLimit(imaginaryPart / realPart, x, dest, side) is not { } ratioLimit
+                || ratioLimit.Evaled is not Real { IsNaN: false } ratio)
+                return null;
+            if (!ratio.IsFinite)
+                return ratio.IsPositive == realSign > 0 ? MathS.pi / 2 : -MathS.pi / 2;
+            var angle = MathS.Arctan(ratioLimit);
+            if (realSign > 0)
+                return angle.InnerSimplified;
+            if (!ratio.IsZero)
+                return (ratio.IsPositive ? angle - MathS.pi : angle + MathS.pi).InnerSimplified;
+            return OnTheCut();
+
+            Entity? OnTheCut() => Sign(imaginaryPart) switch { 1 or 0 => MathS.pi, -1 => -MathS.pi, _ => null };
+            int? Sign(Entity part) => SignOf(part, x, dest, side);
         }
 
         /// <summary>
@@ -1561,11 +1660,27 @@ namespace AngouriMath.Functions.Algebra
         /// imaginary part is still read. A value whose imaginary part is a zero, as an odd root of a negative number's is
         /// in decimals, is the real number it is. https://github.com/asc-community/AngouriMath/issues/2716
         /// </summary>
+        /// <remarks>
+        /// An exact integer can still arise, and the evaluation refuses one it cannot hold: gamma(floor(x)) at 10^10 asks
+        /// for the factorial of an integer past an int32, which throws, and arctan(gamma(floor(x))) at +oo threw out of
+        /// the limit, where it is pi/2. A point the evaluation refuses is one that cannot be read, as a NaN is.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
         internal static Complex? ValueAtADecimal(Entity expr, Variable x, Real point)
-            => MathS.Settings.DowncastingEnabled.As(false,
-                () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled) is Complex { IsNaN: false } value
+        {
+            Entity evaluated;
+            try
+            {
+                evaluated = MathS.Settings.DowncastingEnabled.As(false, () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled);
+            }
+            catch (AngouriMath.Core.Exceptions.InvalidNumberException)
+            {
+                return null;
+            }
+            return evaluated is Complex { IsNaN: false } value
                 ? value.ImaginaryPart.EDecimal.IsZero ? value.RealPart : value
                 : null;
+        }
 
         /// <summary>
         /// The sign <paramref name="expr"/> keeps near the destination on each side approached, where it
@@ -1641,6 +1756,65 @@ namespace AngouriMath.Functions.Algebra
                         .Multiply(PeterO.Numbers.EDecimal.FromString("1E-15"))) > 0)
                     return true;
             return false;
+        }
+
+        /// <summary>
+        /// Whether the values of <paramref name="expr"/>, as <paramref name="x"/> tends to <c>+oo</c>, point away from the
+        /// axis of <paramref name="infinity"/>, one of <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c> with a finite
+        /// other part, in one direction. Read at 10^10, 10^20 and 10^30: the angle between the value and the axis is not 0,
+        /// and is the same at the three points to a part in a thousand, and the part of the value across the axis grows.
+        /// Witnesses, not a proof either way; a value that cannot be read there says nothing.
+        /// </summary>
+        /// <remarks>
+        /// An infinity reached by evaluating at the destination drops the bounded part that decides its direction under a
+        /// function. arctan(u) tends to pi/4 - ooi as u tends to -i from below the real axis, and evaluates to -ooi there,
+        /// so sin(arctan(-i + x^2)) at 0 was read as sin(-ooi), which is -ooi, where it grows along e^(-i pi/4):
+        /// 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. A direction off the axes is one the library does not write, and the
+        /// limit is left unevaluated (https://github.com/asc-community/AngouriMath/issues/2697).
+        /// <para/>
+        /// The angle is asked to stay put, not to shrink by some amount, because a phase settles on the axis at the rate of
+        /// a logarithm: ln(ln(x)) / x at 0 from the right is +oo, and its angle, pi / ln(ln(1/x)), is 0.73 at 10^-15 and 0.64
+        /// at 10^-30, while that of sin(arctan(-i + x^2)) is pi/4 to within x^2. A phase that moves keeps the infinity,
+        /// whichever way it moves; one that turns is read by <see cref="TurnsBeside"/>. A part across the axis that stays bounded keeps it
+        /// too: arcsin(ln(ln(x))) at 0 from the right is pi/2 + ooi. The points are past an int32, so that an exact
+        /// factorial at one, as gamma(floor(x)) asks for, is refused rather than computed (10^8! did not finish), and within
+        /// the 100 digits a perturbation of x^3 needs at 10^30. https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        internal static bool PointsOffTheAxisOf(Entity expr, Variable x, Complex infinity)
+        {
+            Complex direction;
+            if (infinity.IsNaN) return false;
+            else if (!infinity.RealPart.IsFinite && infinity.ImaginaryPart.IsFinite) direction = infinity.RealPart.IsNegative ? -1 : 1;
+            else if (!infinity.ImaginaryPart.IsFinite && infinity.RealPart.IsFinite) direction = infinity.ImaginaryPart.IsNegative ? -MathS.i : MathS.i;
+            else return false;
+            expr = WithGenericSymbols(expr, x);
+            if (!expr.ContainsNode(x)
+                || AlongAndAcross("1E10") is not var (alongFar, acrossFar)
+                || AlongAndAcross("1E20") is not var (alongMiddle, acrossMiddle)
+                || AlongAndAcross("1E30") is not var (alongNear, acrossNear))
+                return false;
+            var far = Angle(alongFar, acrossFar);
+            var middle = Angle(alongMiddle, acrossMiddle);
+            var near = Angle(alongNear, acrossNear);
+            return near > 1e-6
+                && Math.Abs(middle - far) <= 1e-3 * far && Math.Abs(near - middle) <= 1e-3 * middle
+                && acrossNear.CompareTo(EDecimal.One) > 0
+                && acrossNear.CompareTo(acrossFar.Multiply(EDecimal.FromString("1.5"))) > 0;
+
+            // The value's parts along the axis and across it, the latter as a modulus.
+            (EDecimal Along, EDecimal Across)? AlongAndAcross(string point)
+                => ValueAtADecimal(expr, x, Real.Create(EDecimal.FromString(point))) is { IsFinite: true, IsZero: false } value
+                   && (value / direction).Evaled is Complex { IsFinite: true } turned
+                    ? (turned.RealPart.EDecimal, turned.ImaginaryPart.EDecimal.Abs())
+                    : null;
+
+            // Scaled to the larger part, so that a value past the range of a double still has an angle.
+            static double Angle(EDecimal along, EDecimal across)
+            {
+                var scale = along.Abs().CompareTo(across) > 0 ? along.Abs() : across;
+                var context = EContext.Binary64;
+                return Math.Atan2(across.Divide(scale, context).ToDouble(), along.Divide(scale, context).ToDouble());
+            }
         }
 
         /// <summary>
@@ -2640,10 +2814,10 @@ namespace AngouriMath.Functions.Algebra
                                 if (HasAMovingPowerOfANegativeBaseBeside(numRest, x, dest, side)
                                     || HasAMovingPowerOfANegativeBaseBeside(denRest, x, dest, side))
                                     return null;
-                                if (TurnsBeside(denRest.Differentiate(x), x, dest, side))
+                                if (TurnsBeside(denRest.DerivativeBesideThePoint(x), x, dest, side))
                                 {
                                     var (upsideDownAbove, upsideDownBelow) = ((1 / denRest).InnerSimplified, (1 / numRest).InnerSimplified);
-                                    if (TurnsBeside(upsideDownBelow.Differentiate(x), x, dest, side))
+                                    if (TurnsBeside(upsideDownBelow.DerivativeBesideThePoint(x), x, dest, side))
                                         return null;
                                     (numRest, denRest) = (upsideDownAbove, upsideDownBelow);
                                 }
@@ -2652,7 +2826,7 @@ namespace AngouriMath.Functions.Algebra
                                 // produce it: d/dx ln(x)^2 is 2 * ln(x) * (1 / x), a product
                                 // with a quotient inside rather than the quotient
                                 // 2 * ln(x) / x, and only the second has a limit here.
-                                var applied = (numRest.Differentiate(x) / denRest.Differentiate(x)).Simplify();
+                                var applied = (numRest.DerivativeBesideThePoint(x) / denRest.DerivativeBesideThePoint(x)).Simplify();
                                 // The domain condition simplification leaves behind is what the
                                 // derivative of a logarithm or a root carries, and a Providedf is
                                 // not a continuous node, so the quotient would be turned away

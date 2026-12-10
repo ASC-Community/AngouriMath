@@ -91,6 +91,37 @@ Measured on master (865040692) and on this branch
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
 
+### A limit of arg, re or im is read off the parts of the number
+
+**Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
+whose two parts both grow is a comparison of their rates: `-x - i x^2` at `+oo` tends to `-oo - ooi`, which has no
+argument, while it points along `-i`. Such limits of `arg` were NaN or a wrong number, and most other limits of
+`arg`, `re` and `im` were left unevaluated. Each is now read off the limits of the real and the imaginary part,
+and of their ratio where both grow, with `pi` or `-pi` on the negative half-line by the side the imaginary part
+arrives from. Where the two sides of a point disagree, as across the cut, there is no limit. Values checked against
+mpmath; on 2000 generated limits of `arg`, `abs`, `re` and `im` of polynomials and quotients with complex
+coefficients, master gives 1027 right, 29 wrong and 743 unevaluated, and this branch 1775 right, 0 wrong and 23
+unevaluated. Measured on master `865040692` and on this branch
+([#2841](https://github.com/asc-community/AngouriMath/issues/2841)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `arg(-x - i x^2) / 2` at `+oo` | `NaN` | `-pi/4` |
+| `arg(x + i x^2) + 1` at `+oo` | `NaN` | `pi/2 + 1` |
+| `cos(arg(x - i x^2))` at `+oo` | `1` | `0` |
+| `cos(arg(i x/2 + x^3/2))` at `-oo` | `1` | `-1` |
+| `cos(arg(i x/2 - x))` at `+oo` | `1` | `cos(arctan(-1/2) + pi)`, `-0.894` |
+| `re((3x + i)/x) / 1` at `0` | `0` | `3` |
+| `arg(3 i x^3 - 1/2) / 2` at `0` | `pi/2` | `NaN`: `-pi/2` from the left, `pi/2` from the right |
+| `arg(-x - i x^2)` at `+oo` | unevaluated | `-pi/2` |
+| `arg(-x + i)` at `+oo` | unevaluated | `pi` |
+| `arg(x)` at `0` from the left | unevaluated | `pi` |
+| `re((3x + i)/x)` at `0` | unevaluated | `3` |
+| `im((x + i)^2/x)` at `+oo` | unevaluated | `2` |
+| `x / floor(arcsin(x))` at `1` from the right | unevaluated | `(1 + i)/2`: the imaginary part of `arcsin(x)` now has a limit, read from below |
+| `floor(4^((-1)^x))` at `1` from the right | unevaluated | `-i` |
+| `ceil(4^((-1)^x))` at `1` from the left | unevaluated | `1 + i` |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
@@ -247,6 +278,29 @@ is undecided rather than absent. Measured on master `e32ae34f3` and on this bran
 | `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
 | `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated |
 
+### A limit of the logarithm of a real odd root is the logarithm of that root
+
+**Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
+its real root: `(-8)^(1/3)` is `-2`. A limit read `ln(f^c)` as `c ln(f)` wherever `f` is real, which holds for the
+principal root and not for this one: `ln(x^(1/3))` at `-8` is `ln(-2) = ln(2) + pi i`, and was `ln(-8)/3 = ln(2) + pi i/3`.
+It is now `c ln(-f) + ln((-1)^p)` where `f` is negative, and `c ln|f| + ln(sgn(f)^p)` where `f` takes both signs. And the
+imaginary part, real part or argument of an expression whose value at the destination is an infinity on an axis was read
+off that value, which has dropped the bounded part: `Im(ln(-1/x)/2)` at `+oo` tends to `pi/2` and was 0. That is left
+unevaluated. Values checked against mpmath at `10^-40` from the destination. Measured on master `34f4ecad6` and on this
+branch ([#2806](https://github.com/asc-community/AngouriMath/issues/2806)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `ln(x^(1/3))` at -8, from either side or both | `ln(-8)/3` | `ln(2) + i pi` |
+| `log(2, x^(1/3))` at -8 | `ln(-8) / (3 ln(2))` | `1 + i pi / ln(2)` |
+| `ln(x^(2/3))` at -1 | `2/3 i pi` | `0` |
+| `ln(x^(1/5))` at -1 | `1/5 i pi` | `i pi` |
+| `ln((x - 1)^(1/3))` at 0 | `1/3 i pi` | `i pi` |
+| `Im(ln(x^(1/3)))` at `-oo`, and at 0 from the left | `pi/3`, `0` | `pi` |
+| `Im(ln(sqrt(x)))` at 0 from the left | `0` | unevaluated: it is `pi/2` |
+| `Im(ln(-1/x)/2)` at `+oo` | `0` | unevaluated: it is `pi/2` |
+| `ln(x^(1/3)) - ln(x)` at 0 | `+oo` | unevaluated: the left side is not real, as for the limits above |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
@@ -285,6 +339,38 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * sgn(x), x, 0, +oo)` | `0` | `1` |
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
+
+### A limit growing off the axes is unevaluated, not an axis infinity, and sides agreeing on an infinity off the real line are not NaN
+
+**Silent: wrong answers become unevaluated.** A limit read at the destination took the infinity a function evaluates to
+there and dropped the bounded part beside it, which a function of it turns into a direction: `arctan(u)` tends to
+`pi/4 - ooi` as `u` tends to `-i` from below, and evaluates to `-ooi` there, so `sin(arctan(-i + x^2))` was read as
+`sin(-ooi)`, `-ooi`, where it grows along `e^(-i pi/4)` (`5.0E+4 - 5.0E+4i` at `x = 1e-5`, by mpmath). An infinity is now
+answered only where the values on the way point along its axis, or keep a bounded part across it; `+oo`, `-oo`, `+ooi`
+and `-ooi` are the directions the library writes, and any other is left unevaluated, as
+[#2697](https://github.com/asc-community/AngouriMath/issues/2697) settled. A limit that took such a part's wrong infinity
+on the way to an answer is left unevaluated with it, including a few whose answer was right by accident. A two-sided
+limit whose sides agree on an infinity where the function is not real, or stop at an infinity off the real line or at a
+pole, as `1 / 0` or `arctan(i)`, was NaN, the claim that there is no limit; it is left unevaluated, as a finite
+agreement there is since
+[#2804](https://github.com/asc-community/AngouriMath/issues/2804). Measured on master `34f4ecad6` and on this branch,
+and checked against mpmath ([#2807](https://github.com/asc-community/AngouriMath/issues/2807)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `sin(arctan(-i + x^2))`; `sin(arctan(x - i))` from the right | `-ooi` | unevaluated; along `e^(-i pi/4)` |
+| `cos(arctan(-i + x^2))` | `+oo` | unevaluated; along `e^(i pi/4)` |
+| `sin(arctan(-i + (1 + i) x^2))` from the right | `-ooi` | unevaluated; along `e^(-3 pi i/8)` |
+| `cos(arctan(i + i x))` from the right | `+oo` | unevaluated; it is `-ooi` |
+| `sinh(artanh(-1 + i x^2))` from the right | `-oo` | unevaluated; along `e^(3 pi i/4)` |
+| `e^(ln((2 + x)/(-x)) / 2)` from the right | `+oo` | unevaluated; it is `+ooi` |
+| `sinh(artanh(-1 - x^2))`, `cosh(artanh(-1 - x^2))` from either side | `-oo`, `+oo` | unevaluated; they are `+ooi` and `-ooi` |
+| `sinh(artanh(1 + x))` from the right | `+ooi` | unevaluated, with the part above |
+| `sinh(ln(-x^2))`, `sqrt(1 / (-x^2))` | `NaN` | unevaluated; each side is `+oo`, and `+ooi` |
+| `x^(x - 1) / x`, `x^(x - 2)`, `ln(x^(x - 1))` | `NaN` | unevaluated; each side is `+oo` |
+| `sqrt(1 / ((1 + i) x^2))`, `sqrt(arctan(i - i x^2))` | `NaN` | unevaluated; along `e^(-i pi/8)`, and `e^(i pi/4)` |
+| `cos(cot(i x))`, `cos(tan(pi/2 + i x))` | `NaN` | unevaluated; each side is `+oo` |
+| `sqrt(tan(pi/2 + i x))`, `sqrt(arctan(i + i x))`, `sin(artanh(-1 + i x^2))`, `e^(1 / ((1 + i) x))` | `NaN` | unevaluated; there is no limit, but the sides are no longer read as differing |
 
 ### A definite integral counts a branch cut its antiderivative's argument crosses after leaving the real line by itself
 
@@ -327,6 +413,32 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(e^x * sgn(x * sqrt(x)), x, -1, 0)` | `i / e` | `-i + i / e` |
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
+
+### The derivative of Si and Shi has its value where the argument is 0
+
+**Silent: `NaN` becomes the derivative, and the printed derivative is a piecewise.** `Si(a)'` is `sin(a)/a a'` and
+`Shi(a)'` is `sinh(a)/a a'`, quotients with no value at `a = 0`, where the derivative exists: `Si'(0) = Shi'(0) = 1`.
+The derivative is now `sin(a)/a` where `a` is not 0, and `1 / ((a/pi)! (-a/pi)!)` where it is, the same function by
+the reflection formula (DLMF 5.5.3) and analytic at 0, so that a derivative of the derivative is right there too; a
+constant 1 would make `Si'''(0)` 0, where it is -1/3. `sin(x)/x` written by hand is still `NaN` at 0, as it has no
+value there. The derivatives of `Ci`, `Chi`, `Ei` and `li` keep their poles. `Integrate`, which reads a
+derivative only almost everywhere, and l'Hôpital's rule in a limit, which reads it only beside the point, still
+differentiate with the quotient alone, so `integral(Shi(x) e^(-2x), x, 0, +oo)` is still `ln(3) / 4` and
+`limit(floor(Si(sqrt(x)^(1/3))), x, 0)` is still declined in under a second. Measured on master `07b9f4813` and on
+this branch against mpmath, over 1540 derivatives of `Si`, `Shi`, `Ci`, `Chi`, `Ei`, `li` and `erf` of 22 inner
+arguments at their zeros, beside them and at six other points, real and complex: 580 values go from `NaN` to right,
+none changes otherwise, and 350 limits through them are unchanged
+([#2827](https://github.com/asc-community/AngouriMath/issues/2827)).
+
+| Derivative in `x` | at | Was | Now |
+|---|---|---|---|
+| `Si(x)` | 0 | `sin(x) / x`, `NaN` | `piecewise(sin(x) / x provided not x = 0, 1 / ((x / pi)! * (-x / pi)!))`, 1 |
+| `Shi(x)` | 0 | `(e^x - e^(-x)) / 2 / x`, `NaN` | the same piecewise at `z = i x / pi`, 1 |
+| `Si(x - 1)` | 1 | `NaN` | 1 |
+| `Si(sin(x))` | 0, `pi` | `NaN` | 1, -1 |
+| `x Si(x)` | 0 | `NaN` | 0 |
+| `Si(x)`, three times | 0 | `NaN` | -1/3 |
+| `derivative(Si(x), x).Simplify()` | 0 | `sin(x) / x`, `NaN` | the piecewise, 1 |
 
 ### The numeric definite integral of a constant, and of other integrands that converge, is not NaN
 
@@ -1062,6 +1174,29 @@ sets stays written where it gave a wrong set. Measured on master `578680eed` and
 Two numbers whose evaluations agree in every digit still share a key, and `pi + 10^(-120) in { pi }` is still
 `True`: that is [#1376](https://github.com/asc-community/AngouriMath/issues/1376).
 
+
+### A system is not solved by dividing by a coefficient that cancels
+
+**Silent: a row that is no number for any value of the symbols becomes the solutions, or no answer.** Eliminating
+an unknown can leave a coefficient that is zero without being written `0`: from `a*x + a*y = 1`, `x + y = 2` became
+`x + (1 - a x)/a - 2`, whose term in `x` is `(1 - a/a) x`. Solving it for `x` divided by that coefficient, and the
+row was NaN for every `a`, which the check of each row against the system kept. A root with no value at a point of
+the symbols now has its equation's terms tested for being zero for every value, by `Simplify` or by exact
+evaluation at three rational points, and the system is solved again without them; an equation with the unknown in a
+denominator is first gathered over one, so a cancelling term under a quotient goes too. A row still NaN at three
+points, where any condition it carries holds, declines the system. Where a symbol's value would make the system
+solvable after all, as `a = -1` does for `y + z = a`, `y + z = -1`, the answer is for the other values, as
+solving `a x = 1` divides by `a`. Measured on master `07b9f4813` and on this branch
+([#2825](https://github.com/asc-community/AngouriMath/issues/2825)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `a*x + a*y - 1`, `x + y - 2` for `x, y` | `[[-(1 / a + -2) / (1 + -a * 1 / a), ...]]`, NaN for every `a` | `null`: no solution |
+| `b*x + b*y - b + 1`, `a*x/b + a*y/b` for `x, y` | one row, NaN for every `a`, `b` | `null`: no solution |
+| `a*y + a*z - a`, `a*x + a*y + a*z - x - 1`, `y + 2*z - x` for `x, y, z` | one row, NaN for every `a` | one row, `x = -1`, `y = 3`, `z = -2` for `a` other than 0 and 1 |
+| `a^2*x + a*c*y + c*z - c`, `c*y - 3*x - z`, their sum, for `x, y, z` | one row, NaN for every `a`, `c` | `[[t_1, ..., ...]]`, the line of solutions |
+| `x*(y + z + 1) - 1`, `y + z - a`, `y + z + 1 + b*(y + z - a)` for `x, y, z` | one row, NaN for every `a`, `b` | `null`: no solution |
+| `x*(c*x + y + z + 2) - 1`, `b*y + b*z + x - a`, `a*b*y + a*b*z + a*x - a^2 + c*x + y + z + 2` for `x, y, z` | two rows, NaN for every `a`, `b`, `c` | `null`: no solution |
 
 ### A piecewise is NaN only where the case it takes is
 

@@ -60,12 +60,20 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2266
             if (res.Nodes.Any(SitsOnAJump))
                 return null;
+            // Nor where an argument is taken of two infinite parts, whose direction is a comparison of their rates that the
+            // arithmetic did not make: arg(-oo - ooi) evaluates to -3 pi/4 whichever way the number points, and
+            // -x - i x^2 points along -i. Argf's override reads it from the parts.
+            // https://github.com/asc-community/AngouriMath/issues/2841
+            if (res.Nodes.Any(static node => node is Argf(var argument) && LimitFunctional.HasNoDirection(argument)))
+                return null;
             // Nor where a step's argument is real at the destination and complex just short of it, which the node
             // declines too (LimitOfAStepFunction): x / floor(arcsin(x)) at 1 from the right is x / floor(arcsin(1 + 1/t))
             // here, whose arcsin(1) = pi/2 has the floor 1, where the floor all the way in is 1 - i, and the quotient was
             // answered 1 where it is (1 + i)/2.
             if (expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf && node.ContainsNode(x)
                     && IsComplexJustShortOfInfinity(node.DirectChildren[0], x)))
+                return null;
+            if (expr.Nodes.Any(node => ReadsAPartAnInfinityDropped(node, x)))
                 return null;
             if (res.Evaled is Complex limit)
             {
@@ -85,6 +93,11 @@ namespace AngouriMath.Functions.Algebra
                 // lim x->+oo (x!)^(1/x) came back 1 where it is +oo.
                 // https://github.com/asc-community/AngouriMath/issues/754
                 if (LimitFunctional.HoldsAnIndeterminatePowerForm(res)) return null;
+                // Nor an infinity whose direction the values on the way do not point in: the value at the destination drops
+                // the bounded part an infinity there has, and a function of it turns that part into a direction.
+                // sin(arctan(-i + x^2)) at 0 is sin(arctan(-i)) here, sin(-ooi), which is -ooi, where it grows along
+                // e^(-i pi/4). https://github.com/asc-community/AngouriMath/issues/2807
+                if (!limit.IsFinite && LimitFunctional.PointsOffTheAxisOf(expr, x, limit)) return null;
                 // An infinite real part beside a finite imaginary one is that real infinity: the imaginary part stays
                 // bounded while the modulus grows. Beside an infinite imaginary part it says nothing, since which of
                 // the two dominates is a comparison of rates the arithmetic did not make: i x + ln(x) is +oo + +ooi
@@ -103,6 +116,33 @@ namespace AngouriMath.Functions.Algebra
                     : res;
             }
             return null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is a real part, an imaginary part or an argument whose argument tends to an
+        /// infinity on an axis, whose value has dropped the bounded part that node reads, and is not known to be real
+        /// on the way.
+        /// </summary>
+        /// <remarks>
+        /// An infinity on an axis keeps the direction of the growing part and nothing of the other: <c>ln(-1/t)/2</c> at
+        /// <c>+oo</c> is <c>-ln(t)/2 + i pi/2</c>, which evaluates to <c>-oo</c>, so <c>Im</c> of it read 0 where it is
+        /// <c>pi/2</c>, and <c>Im(ln(sqrt(x)))</c> at 0 from the left was 0. Likewise <c>Re</c> of an imaginary infinity
+        /// reads 0, and <c>arg</c> of <c>-oo</c> reads <c>pi</c>, where below the axis it tends to <c>-pi</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2806
+        /// </remarks>
+        private static bool ReadsAPartAnInfinityDropped(Entity node, Variable x)
+        {
+            if (node is not (Imf or Ref or Argf) || node.DirectChildren[0] is not { } argument || !argument.ContainsNode(x)
+                || argument.Substitute(x, Infinity).Evaled is not Complex { IsFinite: false, IsNaN: false } value)
+                return false;
+            var dropsIt = node switch
+            {
+                Imf => !value.RealPart.IsFinite && value.ImaginaryPart.IsZero,
+                Ref => value.RealPart.IsFinite,
+                _ => value is Real { IsNegative: true }
+            };
+            return dropsIt && !LimitFunctional.IsRealOnTheApproach(argument, x, Infinity)
+                   && !IsRealNear(argument, x, Infinity, AngouriMath.Core.ApproachFrom.Left);
         }
 
         /// <summary>Whether <paramref name="argument"/> is real at +oo and not at a large finite point short of it.</summary>
