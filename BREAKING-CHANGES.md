@@ -201,6 +201,23 @@ is undecided rather than absent. Measured on master `e32ae34f3` and on this bran
 | `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
 | `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated |
 
+### A factor a denominator holds twice, written as a product, is counted twice
+
+**Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
+one fraction divides by twice, written `(x - 1) * (x - 1)` rather than `(x - 1)^2`, was counted once in it. The
+equation that came out was not the one asked, its roots were checked against the one asked and dropped, and
+the answer was `{ }`. On a generated sweep of 3000 rational equations with factors written as repeated products,
+as powers and with rational scalars, judged by SymPy, master answered 954 with roots missing and 9 with a
+wrong root; this branch answers all 3000. Measured on master (07b9f4813) and on this branch
+([#2830](https://github.com/asc-community/AngouriMath/issues/2830)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x + 1) / (1/4 * (x - 1) * (x - 1) * (x + 1)) = 1` | `{ }` | `{ 3 }` |
+| `(x + 1) / (2 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-5/2 - 1/2 * sqrt(17)) / (-2), (-5/2 + 1/2 * sqrt(17)) / (-2) }` |
+| `(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-6 - 4 * sqrt(3)) / (-2), (-6 + 4 * sqrt(3)) / (-2) }` |
+| `x / (1/4 * (x - 1) * (x - 1) * x) = 1` | `{ }` | `{ -1, 3 }` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for

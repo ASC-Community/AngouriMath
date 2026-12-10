@@ -1052,6 +1052,32 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2830
+        // A base the denominator holds twice, written as a product, was counted once when the equation was
+        // multiplied by its common denominator: (x + 1) / (2 (x - 1) (x - 1)) = 1 became (x + 1) / 2 - (x - 1) = 0,
+        // whose root 3 is not one of the equation's, and the answer was { }. The roots are checked by value.
+        [Theory]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1) * (x + 1)) = 1", new[] { 3.0 })]
+        [InlineData("(x + 1) / (2 * (x - 1) * (x - 1)) = 1", new[] { 2.2807764064044151, 0.21922359359558485 })]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1", new[] { 6.4641016151377546, -0.46410161513775459 })]
+        [InlineData("3 * (1/2 - x) * (x - 1/2) / ((x - 1/2) * 4 * (x - 1/2) * (x - 2)) = 1", new[] { 1.25 })]
+        public void Issue2830_ARepeatedFactorInADenominatorIsCountedEachTime(string equation, double[] expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            var values = roots.Select(root => root.EvalNumerical()).ToList();
+            Assert.All(values, value => Assert.Equal(0.0, value.ImaginaryPart.EDecimal.ToDouble(), 12));
+            Assert.Equal(expected.OrderBy(v => v), values.Select(value => value.RealPart.EDecimal.ToDouble()).OrderBy(v => v),
+                new ToleranceComparer(1e-12));
+        }
+
+        private sealed class ToleranceComparer : System.Collections.Generic.IEqualityComparer<double>
+        {
+            private readonly double tolerance;
+            public ToleranceComparer(double tolerance) => this.tolerance = tolerance;
+            public bool Equals(double a, double b) => System.Math.Abs(a - b) <= tolerance;
+            public int GetHashCode(double value) => 0;
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/2793
         // The root (s - sqrt(s^2 - 8)) / 2 of x^2 - s x + 2, about 2e-60 for s = 10^60 + 7, evaluated to 0 by cancellation,
         // and x + 2/x = s was answered with the other root alone. The product of the roots is 2, so neither is 0.
