@@ -251,9 +251,11 @@ namespace AngouriMath.Functions.Algebra
             // read as a number: (x - x) / (x - x) has none, and its NaN stands. So is a 0^0 anywhere in it: sin(x^x) at 0
             // from the left stops at sin(0^0), and tends to sin(1), so the two-sided limit, NaN, is not settled.
             // https://github.com/asc-community/AngouriMath/issues/2804
+            // An infinity off the real line is an infinity as much: x arcsin(-Ei(x)) at 0 stops at 0 (pi/2 - ooi) from
+            // each side, and tends to 0 from each. https://github.com/asc-community/AngouriMath/issues/2762
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
-                   && (limit.Nodes.Any(static node => node is Real { IsFinite: false })
+                   && (limit.Nodes.Any(static node => node is Complex { IsFinite: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
                            : (limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }

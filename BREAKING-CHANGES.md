@@ -201,6 +201,22 @@ is undecided rather than absent. Measured on master `e32ae34f3` and on this bran
 | `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
 | `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated |
 
+### A two-sided limit whose sides stop at 0 times an infinity off the real line is unevaluated, not NaN
+
+**Silent: NaN becomes unevaluated.** A side of a two-sided limit that stops at an indeterminate form with an infinity
+in it, such as `0 * +oo`, is undecided, since the rates were never compared. An infinity off the real line was not
+counted as one: `x arcsin(-Ei(x))` at 0 stops at `0 * (pi/2 - ooi)` from each side and was `NaN`, where it tends to 0
+from each side, since `arcsin(-Ei(x))` grows like `ln|ln|x||`. The sides are now undecided, and the limit is left
+unevaluated, as other two-sided limits off the real line are. Values checked against mpmath. Measured on master
+`865040692` and on this branch ([#2762](https://github.com/asc-community/AngouriMath/issues/2762)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `x arcsin(-Ei(x))`, `x arcsin(Ei(x))`, `x arccos(-Ei(x))`, `x arccos(Ei(x))` | `NaN` | unevaluated; each side is 0 |
+| `x (arcsin(-Ei(x)) - c)` for `c` = `pi`, `e`, `3`, `1/2` | `NaN` | unevaluated; each side is 0 |
+| `x arcsin(ln(abs(x)))`, `x arccos(-ln(abs(x)))`, `x arcsin(Ei(x)^2)`, `x arcsin(2 - Ei(x))` | `NaN` | unevaluated; each side is 0 |
+| `sin(x)` in place of `x` in each of the above | `NaN` | unevaluated; each side is 0 |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
