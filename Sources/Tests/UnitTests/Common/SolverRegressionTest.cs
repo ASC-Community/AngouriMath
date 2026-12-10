@@ -244,6 +244,53 @@ namespace AngouriMath.Tests.Common
             var printed = "abs(x) = a".ToEntity().Solve("x").Stringize();
             Assert.Contains("a >= 0", printed);
         }
+
+        // sgn(z) takes the values on the unit circle and 0, and no others, so sgn(x) = c has no root for any
+        // other c. It was inverted to c * r for r > 0 whatever c was, and sgn(x) = 2 answered { 2 r }, whose
+        // members have the sign 1. https://github.com/asc-community/AngouriMath/issues/2831
+        [Theory]
+        [InlineData("sgn(x) = 2")]
+        [InlineData("sgn(x) = 1/2")]
+        [InlineData("sgn(x^2 - 1) = 3")]
+        [InlineData("sgn(x) = 1 + i")]
+        [InlineData("2 * sgn(x) = 1")]
+        [InlineData("sgn(x)^2 = 4")]
+        public void Issue2831_ASignOffTheUnitCircleIsNeverTaken(string equation)
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Empty(solutions);
+        }
+
+        // A sign on the unit circle, or 0, still solves: each member, at a few values of its parameter, has the sign asked.
+        [Theory]
+        [InlineData("1", 1.0, 0.0)]
+        [InlineData("-1", -1.0, 0.0)]
+        [InlineData("i", 0.0, 1.0)]
+        [InlineData("(3 + 4i)/5", 0.6, 0.8)]
+        [InlineData("0", 0.0, 0.0)]
+        public void Issue2831_ASignOnTheUnitCircleStillSolves(string rhs, double re, double im)
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>($"sgn(x) = {rhs}".ToEntity().Solve("x"));
+            var solution = Assert.Single(solutions);
+            foreach (var point in new[] { "1/3", "2", "17" })
+            {
+                var candidate = solution;
+                foreach (var parameter in solution.Vars.Where(v => v.Name != "x"))
+                    candidate = candidate.Substitute(parameter, point);
+                var sign = MathS.Signum(candidate).EvalNumerical();
+                Assert.Equal(re, sign.RealPart.EDecimal.ToDouble(), 12);
+                Assert.Equal(im, sign.ImaginaryPart.EDecimal.ToDouble(), 12);
+            }
+        }
+
+        // A symbolic sign is answered on the condition that it is one a sign can be.
+        [Fact]
+        public void Issue2831_ASymbolicSignCarriesTheCondition()
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>("sgn(x) = a".ToEntity().Solve("x"));
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", 2).InnerSimplified));
+            Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", "i").InnerSimplified));
+        }
         // https://github.com/asc-community/AngouriMath/issues/2425
         // Over the reals a positive base to a real power is positive, so e^x = t has a real
         // root only for a positive t. e^x + 1 = 0 was answered { ln(-1) }, which is i pi, and
@@ -1050,6 +1097,32 @@ namespace AngouriMath.Tests.Common
                 var expected = root.ToEntity().EvalNumerical();
                 Assert.Contains(values, value => (value - expected).Abs().EDecimal.Abs().CompareTo(expected.Abs().EDecimal.Multiply(PeterO.Numbers.EDecimal.FromString("1E-20"))) <= 0);
             }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2830
+        // A base the denominator holds twice, written as a product, was counted once when the equation was
+        // multiplied by its common denominator: (x + 1) / (2 (x - 1) (x - 1)) = 1 became (x + 1) / 2 - (x - 1) = 0,
+        // whose root 3 is not one of the equation's, and the answer was { }. The roots are checked by value.
+        [Theory]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1) * (x + 1)) = 1", new[] { 3.0 })]
+        [InlineData("(x + 1) / (2 * (x - 1) * (x - 1)) = 1", new[] { 2.2807764064044151, 0.21922359359558485 })]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1", new[] { 6.4641016151377546, -0.46410161513775459 })]
+        [InlineData("3 * (1/2 - x) * (x - 1/2) / ((x - 1/2) * 4 * (x - 1/2) * (x - 2)) = 1", new[] { 1.25 })]
+        public void Issue2830_ARepeatedFactorInADenominatorIsCountedEachTime(string equation, double[] expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            var values = roots.Select(root => root.EvalNumerical()).ToList();
+            Assert.All(values, value => Assert.Equal(0.0, value.ImaginaryPart.EDecimal.ToDouble(), 12));
+            Assert.Equal(expected.OrderBy(v => v), values.Select(value => value.RealPart.EDecimal.ToDouble()).OrderBy(v => v),
+                new ToleranceComparer(1e-12));
+        }
+
+        private sealed class ToleranceComparer : System.Collections.Generic.IEqualityComparer<double>
+        {
+            private readonly double tolerance;
+            public ToleranceComparer(double tolerance) => this.tolerance = tolerance;
+            public bool Equals(double a, double b) => System.Math.Abs(a - b) <= tolerance;
+            public int GetHashCode(double value) => 0;
         }
 
         // https://github.com/asc-community/AngouriMath/issues/2793
