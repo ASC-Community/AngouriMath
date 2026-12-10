@@ -71,12 +71,97 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // Two sides tending to one infinity, one of them as a power of a negative base to an exponent that moves,
-        // are not compared: x^(x - 1) / x is +oo from each side, and NaN two-sided.
+        // are not compared: x^(x - 1) / x is +oo from each side, and the two-sided limit is left unevaluated, as one
+        // agreed on a finite value off the real line is. It was NaN, which says there is no limit.
+        // https://github.com/asc-community/AngouriMath/issues/2807
         [Theory]
         [InlineData("x^(x - 1) / x")]
         [InlineData("ln(x^(x - 1))")]
+        [InlineData("x^(x - 2)")]
         public void Issue2697_ASideThatIsNotRealIsNotComparedOnAnInfinity(string input)
-            => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
+
+        // arctan(u) tends to pi/4 - ooi as u tends to -i from below the real axis, and its sine and cosine grow along
+        // e^(-i pi/4) and e^(i pi/4): sin(arctan(-i + x^2)) is 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. Read at the
+        // destination, arctan(-i) is -ooi without its real part, and they were -ooi and +oo. No infinity the library
+        // writes points along those directions, so the limits are left unevaluated.
+        // https://github.com/asc-community/AngouriMath/issues/2807
+        [Theory]
+        [InlineData("sin(arctan(-i + x^2))", ApproachFrom.BothSides)]
+        [InlineData("sin(arctan(x - i))", ApproachFrom.Right)]
+        [InlineData("cos(arctan(-i + x^2))", ApproachFrom.BothSides)]
+        [InlineData("sin(arctan(-i + (1 + i) x^2))", ApproachFrom.Right)]
+        [InlineData("cos(arctan(i + i x))", ApproachFrom.Right)]
+        [InlineData("sinh(artanh(-1 + i x^2))", ApproachFrom.Right)]
+        public void Issue2807_AnInfinityOffTheAxesIsLeftUnevaluated(string input, ApproachFrom side)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, side));
+
+        // The directions that are on an axis are kept, as is one whose phase settles on it slowly: ln(x) + 5i at 0 from
+        // the right is -13.8 + 5i at x = 1e-6 and -69 + 5i at 1e-30, and arcsin(ln(ln(x))) keeps a bounded real part
+        // while its imaginary part grows as ln(ln(ln(1/x))).
+        // The expected value is a real part, to 30 digits, and the sign of an imaginary part that is an infinity, 0 where
+        // there is none.
+        [Theory]
+        [InlineData("sin(i / x)", ApproachFrom.Right, "0", 1)]
+        [InlineData("arcsin(ln(ln(x)))", ApproachFrom.Right, "pi/2", 1)]
+        [InlineData("ln(x) + 5i", ApproachFrom.Right, "-oo", 0)]
+        [InlineData("arctan(-i + x^2)", ApproachFrom.BothSides, "0", -1)]
+        // A phase that settles on the axis at the rate of a logarithm: ln(ln(x)) is ln(-ln(x)) + pi i at 0 from the right.
+        [InlineData("(1/x) * ln(ln(x))", ApproachFrom.Right, "+oo", 0)]
+        [InlineData("(1/x^2) / ln(ln(x))", ApproachFrom.Left, "+oo", 0)]
+        [InlineData("ln(abs(x)) * ln(ln(x))", ApproachFrom.Left, "-oo", 0)]
+        [InlineData("(1/sqrt(x)) * ln(ln(x))", ApproachFrom.Left, "0", -1)]
+        public void Issue2807_AnInfinityOnAnAxisStands(string input, ApproachFrom side, string realPart, int imaginaryInfinity)
+        {
+            var real = (Real)MathS.FromString(realPart).Evaled;
+            var actual = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", 0, side).Evaled);
+            if (imaginaryInfinity is 0)
+                Assert.True(actual.ImaginaryPart.IsZero, $"{actual}");
+            else
+                Assert.Equal(imaginaryInfinity > 0 ? Real.PositiveInfinity : Real.NegativeInfinity, actual.ImaginaryPart);
+            if (real.IsFinite)
+                Assert.True(actual.RealPart.EDecimal.Subtract(real.EDecimal).Abs()
+                    .CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0, $"{actual}");
+            else
+                Assert.Equal(real, actual.RealPart);
+        }
+
+        // At +oo: the angle of ln(x) (1 + i ln(ln(x))) to the imaginary axis is arctan(1 / ln(ln(x))), which settles. And a
+        // reading at a large point that the evaluation refuses is not a crash: gamma(floor(x)) there is the factorial of
+        // an integer past an int32.
+        [Theory]
+        [InlineData("ln(x) * (1 + i * ln(ln(x)))", "0", 1)]
+        [InlineData("ln(-ln(x)) * x", "+oo", 0)]
+        [InlineData("arctan(gamma(floor(x)))", "pi/2", 0)]
+        public void Issue2807_AtInfinityAnAxisLimitStands(string input, string realPart, int imaginaryInfinity)
+        {
+            var real = (Real)MathS.FromString(realPart).Evaled;
+            var actual = Assert.IsAssignableFrom<Complex>(MathS.FromString(input).Limit("x", Real.PositiveInfinity).Evaled);
+            if (imaginaryInfinity is 0)
+                Assert.True(actual.ImaginaryPart.IsZero, $"{actual}");
+            else
+                Assert.Equal(imaginaryInfinity > 0 ? Real.PositiveInfinity : Real.NegativeInfinity, actual.ImaginaryPart);
+            if (real.IsFinite)
+                Assert.True(actual.RealPart.EDecimal.Subtract(real.EDecimal).Abs()
+                    .CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0, $"{actual}");
+            else
+                Assert.Equal(real, actual.RealPart);
+        }
+
+        // Sides that agree on an infinity off the real line, or stop at one or at a pole, are not a limit that does not
+        // exist: sinh(ln(-x^2)) is +oo from each side, sqrt(1 / (-x^2)) is +ooi, sqrt(1 / ((1 + i) x^2)) stops at
+        // sqrt(+oo - +ooi) and grows along e^(-i pi/8), and cos(cot(i x)) and cos(tan(pi/2 + i x)) are cosh(coth(x)), +oo
+        // from each side. Each was NaN.
+        // https://github.com/asc-community/AngouriMath/issues/2807
+        [Theory]
+        [InlineData("sinh(ln(-x^2))")]
+        [InlineData("sqrt(1 / (-x^2))")]
+        [InlineData("sqrt(1 / ((1 + i) x^2))")]
+        [InlineData("sqrt(arctan(i - i x^2))")]
+        [InlineData("cos(cot(i x))")]
+        [InlineData("cos(tan(pi/2 + i x))")]
+        public void Issue2807_SidesAgreeingOnAnInfinityOffTheRealLineAreNotNaN(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.BothSides));
 
         // l'Hopital's rule is a theorem about real functions: x / (x + x^2 e^(i/x^2)) at 0 from the right tends to 1
         // (1.0 - 7.8E-9i at x = 1e-8, by mpmath), while the quotient of the derivatives tends to 0.
@@ -93,7 +178,6 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("ln(-x) - ln(x)", "+oo", ApproachFrom.BothSides, "i pi")]
         [InlineData("(x - 5)^x / x^x", "-oo", ApproachFrom.BothSides, "e^(-5)")]
         [InlineData("x^(x - 1)", "0", ApproachFrom.BothSides, "NaN")]
-        [InlineData("x^(x - 2)", "0", ApproachFrom.BothSides, "NaN")]
         [InlineData("ln(x)", "0", ApproachFrom.Left, "-oo")]
         [InlineData("ln(x)", "0", ApproachFrom.BothSides, "-oo")]
         public void Issue2697_IsAsItWas(string input, string destination, ApproachFrom side, string expected)

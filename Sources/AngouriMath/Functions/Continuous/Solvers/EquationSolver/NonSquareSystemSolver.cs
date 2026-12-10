@@ -398,6 +398,105 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="equation"/> without its terms in <paramref name="variable"/> whose
+        /// coefficient is zero for every value, where it is a polynomial in it, or one in it and its
+        /// reciprocal, and has any.
+        /// </summary>
+        /// <remarks>
+        /// A coefficient that cancels is not always written <c>0</c>: eliminating <c>y</c> from
+        /// <c>a x + a y = 1</c> leaves <c>x + y = 2</c> as <c>x + (1 - a x)/a - 2</c>, whose term in
+        /// <c>x</c> is <c>(1 - a/a) x</c>, and solving it for <c>x</c> divided by that. The root was
+        /// no number for any <c>a</c>, and was answered.
+        /// https://github.com/asc-community/AngouriMath/issues/2825
+        /// </remarks>
+        internal static Entity WithoutVanishingTerms(Entity equation, Variable variable)
+        {
+            if (!equation.ContainsNode(variable))
+                return equation;
+            // A negative power is a term like any other here: taking out one whose coefficient is
+            // zero for every value leaves the same equation, whatever the power.
+            if (TreeAnalyzer.TryGetPolynomial(equation, variable, out var monomials)
+                && monomials.Values.All(coefficient => !coefficient.ContainsNode(variable)))
+                return WithoutVanishing(monomials, variable) ?? equation;
+            // Where the unknown is in a denominator that is not a power of it, as in
+            // b - b (x c)/(x c) + 1, the terms are the numerator's, collected, over the
+            // denominator, which keeps where the equation has no value, as dividing by each
+            // denominator that turning a quotient over moved into the numerator does.
+            var carried = new List<Entity>();
+            var (numerator, denominator) = SingleQuotient.OverLeastCommonDenominator(equation, carried);
+            if (denominator == Integer.One
+                || !TreeAnalyzer.TryGetPolynomial(numerator, variable, out var numeratorMonomials)
+                || numeratorMonomials.Values.Any(coefficient => coefficient.ContainsNode(variable)))
+                return equation;
+            var top = WithoutVanishing(numeratorMonomials, variable) ?? Collected(numeratorMonomials, variable);
+            var without = top / carried.Aggregate(denominator, (product, factor) => product * factor);
+            return without == equation ? equation : without;
+        }
+
+        /// <summary>
+        /// The sum of <paramref name="monomials"/> in <paramref name="variable"/> without those
+        /// whose coefficient is zero for every value, or <see langword="null"/> where there is none.
+        /// </summary>
+        private static Entity? WithoutVanishing(Dictionary<EInteger, Entity> monomials, Variable variable)
+        {
+            var kept = monomials.Where(monomial => ExactlyZero(monomial.Value) switch
+            {
+                bool zero => !zero,
+                null => !Vanishes(monomial.Value, WholeIn(monomial.Value)),
+            }).ToList();
+            if (kept.Count == monomials.Count)
+                return null;
+            return kept.Count == 0 ? Integer.Zero : Collected(kept, variable);
+        }
+
+        /// <summary>The sum of <paramref name="monomials"/> in <paramref name="variable"/>.</summary>
+        private static Entity Collected(IEnumerable<KeyValuePair<EInteger, Entity>> monomials, Variable variable)
+            => Sumf.Sum(monomials.Select(term => term.Key.IsZero ? term.Value : term.Value * MathS.Pow(variable, Integer.Create(term.Key))));
+
+        /// <summary>
+        /// Whether <paramref name="expression"/>, a rational function of its symbols over the
+        /// rationals, is zero for every value: <see langword="true"/> where it is exactly 0 at each
+        /// of three points with rational coordinates, <see langword="false"/> where it is a number
+        /// other than 0 at one, and <see langword="null"/> where it is not such a function or has
+        /// no value at a point.
+        /// </summary>
+        /// <remarks>
+        /// <c>Simplify</c> does not always show such a function to be zero: a coefficient left by
+        /// eliminating from <c>a^2 x + a c y + c z = c</c>, <c>c y - 3x - z = 0</c> and their sum
+        /// came back as <c>-3 + ((3 a c^2 - a^3)/c - a^2 + a (3 - 3c) + 3c)/(a + c) + a^2/c</c>.
+        /// Evaluated exactly it is 0 where it is not 0 only on the zeros of its numerator, which
+        /// the three points are chosen to miss.
+        /// https://github.com/asc-community/AngouriMath/issues/2825
+        /// </remarks>
+        private static bool? ExactlyZero(Entity expression)
+        {
+            if (!expression.Vars.Any() || !expression.Nodes.All(node => node is Rational or Variable or Sumf or Minusf or Mulf or Divf
+                    || node is Powf(_, Integer)))
+                return null;
+            var coordinates = new[] { (1009, 997), (-733, 1021), (1213, 587), (-389, 1129), (877, 1301), (1051, 431), (-613, 941), (991, 1259), (-1187, 653) };
+            for (var point = 0; point < 3; point++)
+            {
+                var at = expression;
+                var index = point * 3;
+                foreach (var symbol in expression.Vars.Distinct().ToList())
+                {
+                    var (numerator, denominator) = coordinates[index++ % coordinates.Length];
+                    at = at.Substitute(symbol, Rational.Create(numerator, denominator));
+                }
+                switch (at.Evaled)
+                {
+                    case Rational { IsZero: true }:
+                        continue;
+                    case Rational:
+                        return false;
+                    default:
+                        return null;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
         /// Whether <paramref name="root"/> divides by an expression in the first
         /// <paramref name="count"/> of <paramref name="variables"/>, and so may have no value
         /// where the equation it solves still has solutions: <c>e^(x y) = 1</c> for <c>y</c> is

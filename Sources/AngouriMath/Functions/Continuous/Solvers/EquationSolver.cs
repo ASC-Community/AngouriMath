@@ -348,8 +348,23 @@ namespace AngouriMath.Functions.Algebra
                 if (residuals.Select((residual, index) => !residual.Vars.Any()
                         && (residual.Evaled is Complex { IsFinite: false } || weights[index] is StatementSolver.ResidualWeight.Against)).Any(dropped => dropped))
                     continue;
-                if (residuals.Any(residual => residual.Vars.Any() && StatementSolver.IsEvidenceAgainst(AtASamplePoint(residual, own))))
-                    return null;
+                // One residual at a time, so that the trees evaluated at the point, which keep their
+                // values, are not all held at once.
+                foreach (var residual in residuals)
+                {
+                    if (!residual.Vars.Any())
+                        continue;
+                    var at = AtASamplePoint(residual, own);
+                    if (StatementSolver.IsEvidenceAgainst(at))
+                        return null;
+                    // A row that has no value at the sample point may be at a pole of it, but one that
+                    // has none at three is no number for any value, and the elimination that made it
+                    // went wrong and may have lost rows as well.
+                    // https://github.com/asc-community/AngouriMath/issues/2825
+                    if (HasNoValueWhereItHolds(at)
+                        && Enumerable.Range(1, 2).All(shift => HasNoValueWhereItHolds(AtASamplePoint(residual, own, shift))))
+                        return null;
+                }
                 if (IsExact(row) && residuals.Any(residual => !residual.Vars.Any() && StatementSolver.IsShownNotZero(residual)))
                     return null;
                 kept.Add(row);
@@ -412,16 +427,34 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
-        /// <paramref name="residual"/> with each symbol of <paramref name="own"/> at a positive
-        /// value that is not whole, and every other symbol at 2.
+        /// Whether <paramref name="residual"/>, with every symbol at a value, is no number although
+        /// each condition in it holds there. A row that says where it holds has no value where it
+        /// does not, which is not a fault of the row.
         /// </summary>
-        private static Entity AtASamplePoint(Entity residual, HashSet<Variable> own)
+        private static bool HasNoValueWhereItHolds(Entity residual)
+        {
+            if (residual.Evaled is Complex { IsFinite: true })
+                return false;
+            var conditions = residual.Nodes.OfType<Providedf>().Select(provided => provided.Predicate).ToList();
+            if (conditions.Any(condition => condition.Evaled is not Entity.Boolean { Value: true }))
+                return false;
+            return conditions.Count == 0
+                || residual.Replace(node => node is Providedf provided ? provided.Expression : node).Evaled is not Complex { IsFinite: true };
+        }
+
+        /// <summary>
+        /// <paramref name="residual"/> with each symbol of <paramref name="own"/> at a positive
+        /// value that is not whole, and every other symbol at a whole one, 2 at the first of the
+        /// points that <paramref name="shift"/> picks.
+        /// </summary>
+        private static Entity AtASamplePoint(Entity residual, HashSet<Variable> own, int shift = 0)
         {
             var values = new[] { (137, 100), (61, 100), (223, 100), (191, 100), (83, 100), (113, 100) };
-            var index = 0;
+            var wholes = new[] { 2, 3, 5 };
+            var index = shift;
             foreach (var symbol in residual.Vars.ToList())
             {
-                Entity value = Integer.Create(2);
+                Entity value = Integer.Create(wholes[shift % wholes.Length]);
                 if (own.Contains(symbol))
                 {
                     var (numerator, denominator) = values[index++ % values.Length];
@@ -430,6 +463,61 @@ namespace AngouriMath.Functions.Algebra
                 residual = residual.Substitute(symbol, value);
             }
             return residual;
+        }
+
+        /// <summary>
+        /// Whether a root in <paramref name="roots"/> of <paramref name="equations"/>[<paramref name="at"/>]
+        /// in the last of <paramref name="vars"/> divided by a coefficient that is zero for every value,
+        /// with the system solved again without that term in <paramref name="solved"/>.
+        /// </summary>
+        /// <remarks>
+        /// A coefficient that cancels is not always written <c>0</c>: eliminating <c>y</c> from
+        /// <c>a x + a y = 1</c> leaves <c>x + y = 2</c> as <c>x + (1 - a x)/a - 2</c>, whose term in
+        /// <c>x</c> is <c>(1 - a/a) x</c>. Solving it for <c>x</c> divided by that, and the row was no
+        /// number for any <c>a</c>. Such a root has no value at a point of the symbols, which is
+        /// what is asked first, so that an equation with no such term is not expanded. Without the
+        /// term the equation may be free of the unknown, and is a system the non-square solver
+        /// takes, as one with a redundant equation is; a condition left on the symbols alone is
+        /// taken as away from zero, as solving <c>a x = 1</c> takes <c>a</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2825
+        /// </remarks>
+        private static bool WithoutACancelledTerm(List<Entity> equations, int at, IReadOnlyList<Entity> roots,
+            ReadOnlySpan<Variable> vars, Entity nameSource, BudgetLedger? ledger, out List<List<Entity>>? solved)
+        {
+            solved = null;
+            if (ledger is null || !roots.Any(root => AtASamplePoint(root, new HashSet<Variable>(root.Vars)).Evaled is not Complex { IsFinite: true }))
+                return false;
+            // Gathering a quotient again need not give the same tree, so an equation once
+            // rewritten is not rewritten again below itself.
+            var seen = rewritten ??= new HashSet<Entity>();
+            if (seen.Contains(equations[at]))
+                return false;
+            var without = NonSquareSystemSolver.WithoutVanishingTerms(equations[at], vars[^1]);
+            if (ReferenceEquals(without, equations[at]) || !seen.Add(without))
+                return false;
+            try
+            {
+                solved = SolvedWithout(equations, at, without, vars, nameSource, ledger);
+            }
+            finally
+            {
+                seen.Remove(without);
+            }
+            return true;
+        }
+
+        [ThreadStatic] private static HashSet<Entity>? rewritten;
+
+        private static List<List<Entity>>? SolvedWithout(List<Entity> equations, int at, Entity without,
+            ReadOnlySpan<Variable> vars, Entity nameSource, BudgetLedger ledger)
+        {
+            var reduced = new List<Entity>(equations);
+            reduced[at] = without;
+            reduced = reduced.Where(equation => !NonSquareSystemSolver.Vanishes(equation, System.Array.Empty<Variable>())).ToList();
+            var unknowns = vars.ToArray();
+            return reduced.Count < unknowns.Length || unknowns.Any(unknown => !reduced.Any(equation => equation.ContainsNode(unknown)))
+                ? NonSquareSystemSolver.SolveOrNone(reduced, unknowns, ledger, generic: true)
+                : InSolveSystem(reduced, vars, nameSource, ledger);
         }
 
         /// <summary>
@@ -506,6 +594,8 @@ namespace AngouriMath.Functions.Algebra
             if (equations.Count == 1)
             {
                 var solutions = SolveBound(equations[0].InnerSimplified, var).InnerSimplified;
+                if (solutions is FiniteSet roots && WithoutACancelledTerm(equations, 0, roots.ToList(), vars, nameSource, ledger, out var withoutIt))
+                    return withoutIt;
                 // A family that comes as an indexed union is a row with a parameter for its index.
                 if (SolutionParameters.Each(solutions, nameSource + equations[0]) is { } els)
                     return els.Select(sol => new List<Entity> { sol }).ToList();
@@ -558,6 +648,8 @@ namespace AngouriMath.Functions.Algebra
                 {
                     if (SolutionParameters.Each(SolveBound(equations[i], var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
                         continue;
+                    if (WithoutACancelledTerm(equations, i, sols, vars, nameSource, ledger, out var withoutIt))
+                        return withoutIt;
 
                     var rest = new List<Entity>(equations);
                     rest.RemoveAt(i);

@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -21,12 +21,15 @@ namespace AngouriMath.Tests.Calculus
     [Trait("Area", "Calculus")]
     public sealed class AStepOfAComplexArgumentNearARealLimitTest
     {
+        // Declined until the imaginary part had a limit of its own to read the side from: since #2841 im(4^((-1)^x)) is
+        // asked as a limit, and the floor at 1 from the right is -i all the way in, as floor(4^((-1)^1.000001)) is.
+        // https://github.com/asc-community/AngouriMath/issues/2841
         [Theory]
-        [InlineData("floor(4^((-1)^x))", "1", ApproachFrom.Right)]
-        [InlineData("floor(4^((-1)^x))", "-1", ApproachFrom.Right)]
-        [InlineData("ceil(4^((-1)^x))", "1", ApproachFrom.Left)]
-        public void IsNotTheStepOfTheLimit(string input, string destination, ApproachFrom side)
-            => Assert.IsType<Limitf>(MathS.FromString(input).Limit("x", destination, side));
+        [InlineData("floor(4^((-1)^x))", "1", ApproachFrom.Right, "-i")]
+        [InlineData("floor(4^((-1)^x))", "-1", ApproachFrom.Right, "-i")]
+        [InlineData("ceil(4^((-1)^x))", "1", ApproachFrom.Left, "1 + i")]
+        public void IsNotTheStepOfTheLimit(string input, string destination, ApproachFrom side, string expected)
+            => Assert.Equal(MathS.FromString(expected).Evaled, MathS.FromString(input).Limit("x", destination, side).Evaled);
 
         [Theory]
         [InlineData("floor(sqrt(x))", "4", ApproachFrom.Left, "1")]
