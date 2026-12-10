@@ -42,7 +42,15 @@ namespace AngouriMath
                 compiler.Instructions.Add(new(InstructionType.LOAD_CACHE, cacheLine));
             else
             {
-                CompileNode(compiler);
+                // A hyperbolic function, or an inverse one, spelled as the parser spells it, is compiled as the
+                // function. https://github.com/asc-community/AngouriMath/issues/2826
+                if (Core.Compilation.CompiledHyperbolic.Recognised(this, Compiler.WithConstantsAsNumbers) is { } hyperbolic)
+                {
+                    hyperbolic.Argument.InnerCompile(compiler);
+                    compiler.Instructions.Add(new(InstructionType.CALL_HYPERBOLIC, (int)hyperbolic.Function));
+                }
+                else
+                    CompileNode(compiler);
                 if (cacheLine < 0) // If cache doesn't store this entity, cacheLine will be uninitialized = 0
                 {
                     cacheLine = ~cacheLine;
@@ -1078,6 +1086,14 @@ namespace AngouriMath.Core
             /// <summary>Makes the jump at <paramref name="jump"/> land on the next instruction emitted.</summary>
             internal void Land(int jump) => Instructions[jump] = Instructions[jump] with { Reference = Instructions.Count };
 
+            /// <summary>Every named constant in <paramref name="func"/> written as its value, as it is compiled.</summary>
+            internal static Entity WithConstantsAsNumbers(Entity func)
+            {
+                foreach (var constant in Variable.NamedConstants.Values)
+                    func = func.Substitute(constant, constant.Value);
+                return func;
+            }
+
             /// <summary>Returns a compiled expression. Allows to boost substitution a lot</summary>
             /// <param name="func">The function to be compiled</param>
             /// <param name="variables">Must be equal to func's variables (ignoring constants)</param>
@@ -1088,8 +1104,7 @@ namespace AngouriMath.Core
                 foreach (var varName in variables)
                     if (!varName.IsConstant)
                         varNamespace[varName] = id++;
-                foreach (var constant in Variable.NamedConstants.Values)
-                    func = func.Substitute(constant, constant.Value);
+                func = WithConstantsAsNumbers(func);
                 // Every variable here is a number, so a scalar product, a determinant and the rest of a name beside a
                 // written matrix are carried out, and one still left cannot be a number and is refused. Left as nodes,
                 // they were refused for want of a compiled form, or read as numbers by the simplification below.
@@ -1102,7 +1117,8 @@ namespace AngouriMath.Core
                 if (func.Nodes.Any(node => node is Matrix))
                     func = func.InnerSimplified;
                 func = Compilation.CompiledMembership.Rewritten(func);
-                func = Functions.ExponentialQuotients.Rewritten(func);
+                func = Functions.ExponentialQuotients.Rewritten(func,
+                    node => Core.Compilation.CompiledHyperbolic.Recognised(node, WithConstantsAsNumbers) is not null);
                 Compilation.Binders.Check(func);
                 Compilation.StatementPositions.Check(func);
                 var visited = new HashSet<Entity>();

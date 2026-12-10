@@ -74,9 +74,13 @@ namespace AngouriMath.Core.Compilation
                 ? NumericsComplex.Conjugate(NumericsComplex.Acos(a))
                 : NumericsComplex.Acos(a);
 
-        public static NumericsComplex Arctan(NumericsComplex a) => NumericsComplex.Atan(Unsigned(a));
+        /// <summary>
+        /// The arctangent, by <see cref="CompiledHyperbolic.Arctangent"/>: <see cref="System.Numerics.Complex.Atan(System.Numerics.Complex)"/>
+        /// lost the small part of a small argument and of a large one. https://github.com/asc-community/AngouriMath/issues/2826
+        /// </summary>
+        public static NumericsComplex Arctan(NumericsComplex a) => CompiledHyperbolic.Arctangent(a);
 
-        public static NumericsComplex Arccotan(NumericsComplex a) => NumericsComplex.Atan(Unsigned(1 / a));
+        public static NumericsComplex Arccotan(NumericsComplex a) => Arctan(1 / a);
 
         public static NumericsComplex Arcsecant(NumericsComplex a) => Arccos(1 / a);
 
