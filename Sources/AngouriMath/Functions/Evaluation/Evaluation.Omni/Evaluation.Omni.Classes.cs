@@ -533,7 +533,15 @@ namespace AngouriMath
                 var res = new List<Providedf>();
                 foreach (var (@case, srcCase) in (Cases, Cases.Select(c => c.New(c.Expression.InnerSimplified(isExact), c.Predicate.InnerSimplified(isExact)))).Zip()) {
                     if (@case.Predicate.Evaled == Boolean.False || @case.Predicate.Evaled.IsNaN) continue;
-                    var toAdd = srcCase.Expression is Providedf(var inner, var pred) ? new Providedf(inner, (srcCase.Predicate & pred).InnerSimplified(isExact)) : srcCase;
+                    // A condition on a case's value stays on the value. Where the case's predicate holds and the
+                    // condition does not, the case is taken and has no value, so the piecewise has none; joined to
+                    // the predicate, the point fell through to the next case instead, and
+                    // piecewise((x provided x > 0) provided y > 0, y) was 1 at x = -1, y = 1. The condition is
+                    // dropped only where the predicate forces it.
+                    // https://github.com/asc-community/AngouriMath/issues/2829
+                    var toAdd = srcCase.Expression is Providedf(var inner, var pred)
+                        && Functions.PredicateEntailment.Entails(srcCase.Predicate, pred)
+                        ? new Providedf(inner, srcCase.Predicate) : srcCase;
 
                     // A piecewise takes its first matching case, and both rules below follow
                     // from that alone -- neither needs any predicate to be decidable, which
