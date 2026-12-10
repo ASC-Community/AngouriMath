@@ -482,16 +482,35 @@ namespace AngouriMath
             // the limit may not exist (returns NaN/undefined) for certain functions.
             private protected override Entity IntrinsicCondition => Boolean.True;
             
+            // A step's limit at a point named by a symbol depends on whether that point is on a
+            // jump, which the symbol does not say, so it is not looked for: the derivative of a
+            // step whose argument jumps carries its one-sided limits at the variable, decided once
+            // a number is put in, and looking for them at every simplification took seconds each.
+            // https://github.com/asc-community/AngouriMath/issues/2812
+            //
+            // A condition on the name the limit binds stays inside it, where it says which points
+            // near the destination the body has a value at: lifted out, 1 provided not t = 0 left t
+            // free outside the limit of floor(round(t / t)).
             /// <inheritdoc/>
-            protected override Entity InnerSimplify(bool isExact) =>
-                ExpandOnTwoAndTArguments(
+            protected override Entity InnerSimplify(bool isExact)
+            {
+                if (Expression.InnerSimplified(isExact) is Providedf { Predicate: var predicate } body && predicate.ContainsNode(Var))
+                {
+                    var destination = Destination.InnerSimplified(isExact);
+                    return Limited(body, destination, (Var, ApproachFrom)) ?? New(body, Var, destination, ApproachFrom);
+                }
+                return ExpandOnTwoAndTArguments(
                     Expression, Destination, (v: Var, ap: ApproachFrom),
-                    (expr, dest, vap) => vap.v switch
-                    {
-                        Variable v when expr.Limit(v, dest, vap.ap) is var res and not Limitf => res.InnerSimplified(isExact),
-                        _ => null
-                    },
+                    (expr, dest, vap) => Limited(expr, dest, vap),
                     (@this, expr, dest, vap) => ((Limitf)@this).New(expr, vap.v, dest, vap.ap), isExact);
+
+                Entity? Limited(Entity expr, Entity dest, (Entity v, ApproachFrom ap) vap) => vap.v switch
+                {
+                    Variable v when dest.Vars.Any() && expr.AnyNode(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(v)) => null,
+                    Variable v when expr.Limit(v, dest, vap.ap) is var res and not Limitf => res.InnerSimplified(isExact),
+                    _ => null
+                };
+            }
         }
     }
 }

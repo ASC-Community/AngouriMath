@@ -14,8 +14,9 @@ using static AngouriMath.Entity.Number;
 namespace AngouriMath.Functions.Algebra
 {
     /// <summary>
-    /// An indefinite integral of an integrand holding <c>abs(u)</c> or <c>sgn(u)</c>, where <c>u</c> leaves the real line
-    /// at a real <c>x</c>, conditioned on <c>u</c> being real where the antiderivative is not one beyond that.
+    /// An indefinite integral of an integrand holding <c>abs(u)</c>, <c>sgn(u)</c> or a part of <c>u</c> (see
+    /// <see cref="ArgumentReadAsReal"/>), where <c>u</c> leaves the real line at a real <c>x</c>, conditioned on <c>u</c>
+    /// being real where the antiderivative is not one beyond that.
     /// </summary>
     /// <remarks>
     /// The rules read <c>abs(u)^2</c> as <c>u^2</c>, <c>abs(u)</c> as <c>sgn(u) u</c>, and <c>sgn(u)</c> as a constant,
@@ -31,9 +32,9 @@ namespace AngouriMath.Functions.Algebra
     internal static class ModulusOffTheRealLine
     {
         /// <summary>
-        /// <paramref name="antiderivative"/>, or it on the condition that each modulus and sign of
+        /// <paramref name="antiderivative"/>, or it on the condition that each modulus, sign and part of
         /// <paramref name="integrand"/> has a real argument where it is shown not to be one beyond that;
-        /// <see langword="null"/> where <paramref name="antiderivative"/> is.
+        /// <see langword="null"/> where <paramref name="antiderivative"/> is, or where an argument is real nowhere.
         /// </summary>
         internal static Entity? WhereTheArgumentsAreReal(Entity? antiderivative, Entity integrand, Variable x)
         {
@@ -41,13 +42,19 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var conditions = new List<Entity>();
             foreach (var argument in integrand.Nodes
-                         .Select(node => node switch { Absf(var measured) => measured, Signumf(var signed) => signed, _ => null })
+                         .Select(ArgumentReadAsReal)
                          .Where(argument => argument is not null && argument.ContainsNode(x) && !TreeAnalyzer.IsRealValued(argument, x))
                          .Distinct())
             {
                 // Where it is defined with every node read over the reals, it is real there; a condition that is
                 // always true says the argument does not leave the real line where it has a value: 1/x, or a x + b.
+                // A constant off the line is no node read over the reals, so x + i is defined everywhere and real
+                // nowhere: where it is seen off the line where its condition holds, the condition says nothing, and
+                // there is no real argument to keep the answer to.
+                // https://github.com/asc-community/AngouriMath/issues/2810
                 var real = argument!.DomainConditionIn(Domain.Real).InnerSimplified;
+                if (IsSeenOffTheLineWhere(argument, real, x))
+                    real = Entity.Boolean.False;
                 if (real != Entity.Boolean.True && !conditions.Contains(real))
                     conditions.Add(real);
             }
@@ -55,10 +62,63 @@ namespace AngouriMath.Functions.Algebra
                 return antiderivative;
             var condition = conditions.Aggregate((left, right) => left & right);
             // With other symbols in it, the points off the line move with them: the answer keeps to the real
-            // arguments without being measured.
+            // arguments without being measured, and where there are none it is not given.
             if (integrand.Vars.Concat(antiderivative.Vars).Any(variable => variable != x && variable.Name != "C"))
-                return antiderivative.Provided(condition);
-            return HoldsOffTheLine(antiderivative, integrand, condition, x) ? antiderivative : antiderivative.Provided(condition);
+                return condition.InnerSimplified == Entity.Boolean.False ? null : antiderivative.Provided(condition);
+            return HoldsOffTheLine(antiderivative, integrand, condition, x) ? antiderivative
+                : condition.InnerSimplified == Entity.Boolean.False ? null
+                : antiderivative.Provided(condition);
+        }
+
+        /// <summary>
+        /// The argument of a node the integrator reads as it reads it for a real argument: <c>abs(u)</c>, <c>sgn(u)</c>,
+        /// and the parts <c>Re(u)</c>, <c>Im(u)</c>, <c>arg(u)</c> and <c>conj(u)</c>; <see langword="null"/> for any other
+        /// node.
+        /// </summary>
+        /// <remarks>
+        /// None of them is holomorphic, and a substitution <c>t = u</c> that reads <c>Im(t)</c> as the constant 0 or
+        /// <c>conj(t)</c> as <c>t</c> holds only where <c>u</c> is real: <c>e^x Im(sqrt(x))</c> was answered
+        /// <c>Im(sqrt(x)) e^x</c>, which over <c>[-1, 1]</c> is <c>-1/e</c> where the integral is <c>0.3789</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </remarks>
+        internal static Entity? ArgumentReadAsReal(Entity node)
+            => node switch
+            {
+                Absf(var argument) => argument,
+                Signumf(var argument) => argument,
+                Ref(var argument) => argument,
+                Imf(var argument) => argument,
+                Argf(var argument) => argument,
+                Conjugatef(var argument) => argument,
+                _ => null
+            };
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, with its other symbols at real sample values, is off the real line at a
+        /// sampled point where <paramref name="real"/> holds.
+        /// </summary>
+        private static bool IsSeenOffTheLineWhere(Entity argument, Entity real, Variable x)
+        {
+            var others = argument.Vars.Where(variable => variable != x).Distinct().ToList();
+            foreach (var at in SamplePoints)
+            {
+                var point = Real.Create(EDecimal.FromString(at));
+                var bound = argument.Substitute(x, point);
+                var holds = real.Substitute(x, point);
+                for (var k = 0; k < others.Count; k++)
+                {
+                    var value = Real.Create(EDecimal.FromString(SamplePoints[(k * 5 + 3) % SamplePoints.Length]));
+                    bound = bound.Substitute(others[k], value);
+                    holds = holds.Substitute(others[k], value);
+                }
+                if (holds.Evaled is not Entity.Boolean condition || !(bool)condition)
+                    continue;
+                if (bound.Evaled is Complex { IsFinite: true, IsNaN: false } complex and not Real
+                    && complex.ImaginaryPart.EDecimal is { IsFinite: true } imaginary && !imaginary.IsZero
+                    && imaginary.Abs().CompareTo(EDecimal.FromString("1e-20")) > 0)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>

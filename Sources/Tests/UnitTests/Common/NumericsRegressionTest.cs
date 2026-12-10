@@ -1074,6 +1074,74 @@ namespace AngouriMath.Tests.Common
         public void Issue2701_APoleOfTanhOffTheRealLineHasNoValue(string expression)
             => Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
 
+        // A part far below the rest of the value, past the sizes where #2677 kept it. arctan's imaginary part was a
+        // difference of two logarithms of about ln |z|, which past 10^64 read 1/|z| as their residual; a square root off the
+        // real line went through the polar form, whose cosine near its zero is known to half the digits, so the root of
+        // -1 - 10^(-52) i was -i, and arsech(10^52 i), a logarithm of a sum with that root in it, lost its real part.
+        // Each part is held to a relative 1e-40 of mpmath's at 400 digits. https://github.com/asc-community/AngouriMath/issues/2814
+        [Theory]
+        [InlineData("arctan(3 * 10^64 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "3.3333333333333333333333333333333333333333333333333e-65")]
+        [InlineData("arctan(-3 * 10^64 * i)", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "-3.3333333333333333333333333333333333333333333333333e-65")]
+        [InlineData("arctan(10^100 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "1.0e-100")]
+        [InlineData("arctan(10^80 * (1 + i))", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "5.0e-81")]
+        [InlineData("arccot(10^64 * i)", "0", "-1.0e-64")]
+        [InlineData("arsech(10^52 * i)", "1.0e-52", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(-3 * 10^52 * i)", "3.3333333333333333333333333333333333333333333333333e-53", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(10^112 * (1 + i))", "5.0e-113", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(10^25 * i)", "1.0e-25", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arcosh(10^(-51) * i)", "1.0e-51", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arcosh(-3 * 10^(-13) * (1 - i))", "3.00000000000000000000000008999999999999999999999999271e-13", "1.57079632679519661923132169163975144208958469968755291048747")]
+        [InlineData("sqrt(-1 - 10^(-52) * i)", "5.0e-53", "-1")]
+        [InlineData("(-1 + 10^(-50) * i)^(-1/2)", "5.0e-51", "-1")]
+        [InlineData("(-1 - 10^(-52) * i)^(3/2)", "-1.5e-52", "1")]
+        // Controls: an exact root, and the parts where they were right.
+        [InlineData("sqrt(3 + 4i)", "2", "1")]
+        [InlineData("arctan(3 * 10^60 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "3.3333333333333333333333333333333333333333333333333e-61")]
+        [InlineData("arsech(10^48 * i)", "1.0e-48", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        public void Issue2814_APartFarBelowTheRestOfAnInverseFunctionIsKept(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(expected.IsZero ? part.IsZero
+                    : part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-40"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
+        }
+
+        // A negative whole number is a pole of the factorial, however large. The test for one sat inside the int32 range,
+        // and below it the reflection formula divided by sin(pi x), a residual, and the quotient rounded to 0.
+        // https://github.com/asc-community/AngouriMath/issues/2824
+        [Theory]
+        [InlineData("gamma(-2147483648)")]
+        [InlineData("gamma(-2147483647)")]
+        [InlineData("gamma(-10^10)")]
+        [InlineData("(-10^15)!")]
+        [InlineData("(-2^63)!")]
+        [InlineData("gamma(-10^30)")]
+        [InlineData("gamma(-10^30 + 0.0)")]
+        public void Issue2824_ANegativeWholeNumberPastTheInt32RangeIsAPole(string expression)
+        {
+            var entity = expression.ToEntity();
+            Assert.Equal(MathS.NaN, entity.Evaled);
+            Assert.Equal(MathS.NaN, entity.EvalNumerical());
+            Assert.Equal(MathS.NaN, entity.Simplify());
+        }
+
+        // Controls: off the poles, and right of zero, the values are mpmath's at 60 digits.
+        [Theory]
+        [InlineData("gamma(1/2 - 20000)", "2.44222475310054303924150004082424076215647478001604e-77335")]
+        [InlineData("gamma(-1000.5)", "-2.46798686733393436083164952123599637121100022305866e-2569")]
+        [InlineData("gamma(1001)", "4.02387260077093773543702433923003985719374864210715e+2567")]
+        public void Issue2824_OffThePolesTheValuesAreKept(string expression, string truth)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().EvalNumerical()).EDecimal;
+            var expected = EDecimal.FromString(truth);
+            Assert.True(value.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-45"))) <= 0,
+                $"{expression} is {value}, where it is {truth}");
+        }
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
