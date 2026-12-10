@@ -514,6 +514,35 @@ lost its real part on 100 of 100 evaluations; the branch gives the values it giv
 | `arsech(10^68 * i)` | `-1.5707963267…i` | `1E-68 - 1.5707963267…i` |
 | `ln(1 + 10^(-25) * i)` | `1E-25i` | `5E-51 + 1E-25i` |
 
+### Compiled hyperbolic functions, their inverses, sec, csc, arctan and arccot keep their values at extreme arguments
+
+**Silent: NaN, infinite and digitless compiled values become right ones.** The parser spells `sinh`, `cosh`,
+`tanh`, `coth`, `sech` and `csch` with exponentials and their inverses with logarithms, and FastExpression and the
+LINQ compiler compiled those spellings as written: `tanh(400 + i)` divided an infinity by an infinity, `arsinh(-10^8)`
+took the logarithm of `-10^8 + 10^8`, and `sinh(10^(-17))` subtracted two numbers that round to 1. A node spelled as
+the parser spells one of these is now compiled as the function, by forms that neither overflow before the value does
+nor cancel; the spelling itself, which evaluation and simplification read, is unchanged. Compiled `sec` and `csc` off
+the real line divided 1 by an overflow and were NaN where the value is 0 to a double, and compiled `arctan` and
+`arccot` lost the small part of a small or a large argument through `System.Numerics.Complex.Atan`. Of 29 functions at
+13 magnitudes from `10^(-17)` to `10^12` in 9 directions, judged against mpmath, master gave NaN, an infinity or a
+value off by more than `10^(-6)` on 652 of 3276 compiled values (342 NaN, 306 wrong, 4 a spurious infinity) and this branch on none. Measured on master `07b9f4813`
+and on this branch ([#2826](https://github.com/asc-community/AngouriMath/issues/2826)).
+
+| Compiled, at | Was (master) | Now |
+|---|---|---|
+| `tanh(x)` at `400 + i`, over `Complex` | `NaN` | `1` |
+| `coth(x)` at `10^(-17)` | `NaN` | `1E+17` |
+| `arsinh(x)` at `-10^8` | `-Infinity` | `-19.1138279245123` |
+| `arsinh(x)` at `10^300` | `Infinity` | `691.468675078774` |
+| `sinh(x)`, `tanh(x)`, `arsinh(x)`, `artanh(x)` at `10^(-17)` | `0` | `1E-17` |
+| `arcoth(x)`, `arcsch(x)` at `10^300` | `0` | `1E-300` |
+| `csch(x)` at `10^(-300)` | `NaN` | `1E+300` |
+| `sech(x)` at `710` | `0` | `8.95257245135026E-309` |
+| `sech(x)` at `764.27 + 236.42i`, over `Complex` | `NaN` | `0`, the value being `-1.69E-332 + 1.73E-332i` |
+| `sec(x)` at `800i`, `csc(x)` at `800i`, over `Complex` | `NaN` | `0`, the values being `7.3E-348` and `-7.3E-348i` |
+| `arctan(x)` at `10^(-17) e^(0.3i)`, over `Complex` | `9.55E-18` | `9.55E-18 + 2.96E-18i` |
+| `arcoth(x)` at `+oo` | `NaN` | `0` |
+
 ### arctan past 10^64, arsech past 10^25 and arcosh below 10^(-13) off the real line, and a square root just off the negative axis, keep their small parts
 
 **Silent: wrong numbers become right ones.** The imaginary part of `arctan(z)` was the difference of two logarithms of
