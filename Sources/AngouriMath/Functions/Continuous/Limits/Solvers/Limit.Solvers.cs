@@ -87,6 +87,11 @@ namespace AngouriMath.Functions.Algebra
                 // lim x->+oo (x!)^(1/x) came back 1 where it is +oo.
                 // https://github.com/asc-community/AngouriMath/issues/754
                 if (LimitFunctional.HoldsAnIndeterminatePowerForm(res)) return null;
+                // Nor an infinity whose direction the values on the way do not point in: the value at the destination drops
+                // the bounded part an infinity there has, and a function of it turns that part into a direction.
+                // sin(arctan(-i + x^2)) at 0 is sin(arctan(-i)) here, sin(-ooi), which is -ooi, where it grows along
+                // e^(-i pi/4). https://github.com/asc-community/AngouriMath/issues/2807
+                if (!limit.IsFinite && LimitFunctional.PointsOffTheAxisOf(expr, x, limit)) return null;
                 // An infinite real part beside a finite imaginary one is that real infinity: the imaginary part stays
                 // bounded while the modulus grows. Beside an infinite imaginary part it says nothing, since which of
                 // the two dominates is a comparison of rates the arithmetic did not make: i x + ln(x) is +oo + +ooi

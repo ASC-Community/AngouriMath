@@ -227,7 +227,9 @@ namespace AngouriMath.Functions.Algebra
                 // https://github.com/asc-community/AngouriMath/issues/1019). Nor is the limit absent, so it is left
                 // undecided: x Ci(x) at 0 is 0 from each side, and x ln(x) and x^x are 0 and 1, and each was NaN.
                 // https://github.com/asc-community/AngouriMath/issues/2804
-                if (!promoting && agree && fromLeft.Evaled is Complex { IsFinite: true, IsNaN: false })
+                // So are sides that agree on an infinity: sqrt(1 / (-x^2)) at 0 is +ooi from each side, and was NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2807
+                if (!promoting && agree && fromLeft.Evaled is Complex { IsNaN: false })
                 {
                     aSideIsUndecided = true;
                     return null;
@@ -251,16 +253,34 @@ namespace AngouriMath.Functions.Algebra
             // read as a number: (x - x) / (x - x) has none, and its NaN stands. So is a 0^0 anywhere in it: sin(x^x) at 0
             // from the left stops at sin(0^0), and tends to sin(1), so the two-sided limit, NaN, is not settled.
             // https://github.com/asc-community/AngouriMath/issues/2804
+            // An infinity off the real line is one too, as +oo - +ooi in sqrt(+oo - +ooi), where sqrt(1 / ((1 + i) x^2))
+            // stops from each side, and so off the real functions is a pole, as arctan(i) in sqrt(arctan(i)), where
+            // sqrt(arctan(i - i x^2)) stops: the side tends to an infinity there, and the two-sided limit was NaN. On them a
+            // pole is undecided where the values beside it are real, however large: cos(cot(i x)) stops at cos(1 / 0), and is
+            // cosh(coth(x)), +oo from each side, too large at 10^-6 for a finite reading. cot((1 + i) x) stops at 1 / 0 too,
+            // and its values beside 0 are not real; its sides are infinities in two directions, and its NaN stands.
+            // https://github.com/asc-community/AngouriMath/issues/2807
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
-                   && (limit.Nodes.Any(static node => node is Real { IsFinite: false })
+                   && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
+                             || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
                            : (limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
                               || limit.Nodes.Any(static node => node is Powf(var @base, var exponent)
                                                                 && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true }))
-                             && HasAValueBeside(expr, x, dest, side)))
+                             && HasAValueBeside(expr, x, dest, side)
+                             || limit.Nodes.Any(IsAPole)))
                     ? null : limit;
+
+            // A function, or a quotient, of finite arguments at which it has no finite value: 1 / 0, arctan(i), cot(0). The
+            // side tends to an infinity there, in a direction the form does not say. Not 0 / 0 or 0^0, read above.
+            static bool IsAPole(Entity node)
+                => node.DirectChildren.Count > 0
+                   && node.DirectChildren.All(static child => child.Evaled is Complex { IsFinite: true, IsNaN: false })
+                   && node.Evaled is not Complex { IsFinite: true, IsNaN: false }
+                   && !(node is Divf(var above, _) && above.Evaled is Complex { IsZero: true })
+                   && !(node is Powf(var @base, _) && @base.Evaled is Complex { IsZero: true });
         }
 
         /// <summary>
@@ -294,15 +314,29 @@ namespace AngouriMath.Functions.Algebra
         /// <paramref name="side"/> of a finite real <paramref name="dest"/>, 10^-6 and 10^-9 away.
         /// A witness that the expression is defined and real there, not a proof of it near
         /// every point; a side it finds real is only ever left undecided, never answered.
+        /// With <paramref name="orAnInfinity"/>, for a side that stops at a pole, the points are 10^-3 and
+        /// 10^-4 away, nearer the reach of the evaluation, a real value past it counts too, and so does one
+        /// whose imaginary part is below 10^-20 of its real part, as the decimal pi / 2 leaves in
+        /// cos(tan(pi/2 + i x)), which is cosh(coth(x)), about 10^434 at 10^-3 and past the reach at 10^-6.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
         /// </summary>
-        private static bool IsRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static bool IsRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side, bool orAnInfinity = false)
         {
             if (dest.Evaled is not Real { IsFinite: true } at || side is ApproachFrom.BothSides)
                 return false;
             var sign = side is ApproachFrom.Left ? -1 : 1;
-            return RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
+            return orAnInfinity
+                ? RealAt(Rational.Create(sign, 1_000)) && RealAt(Rational.Create(sign, 10_000))
+                : RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
             bool RealAt(Rational offset)
-                => ValueAtADecimal(expr, x, (Real)(at + offset)) is Real { IsFinite: true };
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) switch
+                {
+                    Real { IsNaN: false } value => orAnInfinity || value.IsFinite,
+                    Complex { IsNaN: false } value => orAnInfinity && value.ImaginaryPart.IsFinite
+                        && (!value.RealPart.IsFinite
+                            || value.ImaginaryPart.EDecimal.Abs().CompareTo(value.RealPart.EDecimal.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-20"))) <= 0),
+                    _ => false
+                };
         }
 
         /// <summary>
@@ -766,7 +800,8 @@ namespace AngouriMath.Functions.Algebra
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
             try
             {
-                return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found) ? found
+                return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found)
+                       && !PointsOffTheAxisOfItsInfinity(expr, x, dest, side, found) ? found
                     // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
                     // https://github.com/asc-community/AngouriMath/issues/2709
                     : ByRealAndImaginaryParts(expr, x, dest, side);
@@ -1021,14 +1056,21 @@ namespace AngouriMath.Functions.Algebra
                 {
 
                     if (fromLeft == fromRight && (acceptNaN || fromLeft.Evaled != MathS.NaN))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
                     // The numerical comparison passes over a point where either side is NaN, so a side that is NaN
                     // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
                     // right, where the base is negative and the power not real, and the two "agreed" on +oo.
                     // https://github.com/asc-community/AngouriMath/issues/2693
                     if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
                         && ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    // Nor do two sides differ where one of them is an infinity its values do not point along: that side
+                    // is not settled. sin(arctan(i + (1 + i) x)) at 0 tends along e^(5 pi i/8) from the left and
+                    // e^(pi i/8) from the right, and each was read as +ooi.
+                    // https://github.com/asc-community/AngouriMath/issues/2807
+                    if (PointsOffTheAxisOfItsInfinity(expr, x, dest, ApproachFrom.Left, fromLeft)
+                        || PointsOffTheAxisOfItsInfinity(expr, x, dest, ApproachFrom.Right, fromRight))
+                        return null;
                     if (ApplylHopitalRule(expr, x, dest) is { } lhopital
                         && ComputeLimit(lhopital, x, dest, acceptNaN: true) is { } byRule
                         && (acceptNaN || byRule.Evaled != MathS.NaN))
@@ -1069,6 +1111,9 @@ namespace AngouriMath.Functions.Algebra
             // tending to one infinity are not compared, since on that side the infinity is a direction: x^(x - 1) / x at
             // 0 tends to +oo from the right and from the left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath,
             // and it was NaN before the left side was read. https://github.com/asc-community/AngouriMath/issues/2697
+            // Nor is the limit absent, which NaN says: the agreement is left undecided, as a finite one off the real line
+            // is (https://github.com/asc-community/AngouriMath/issues/2804). sinh(ln(-x^2)) at 0 is +oo from each side,
+            // and was NaN. https://github.com/asc-community/AngouriMath/issues/2807
             bool AnInfinityAgreedOffTheRealLine(Entity agreed)
                 => agreed.Evaled is Complex { IsFinite: false, IsNaN: false }
                    && expr.Nodes.Any(node => node is Powf(_, var exponent) && exponent.ContainsNode(x) && !IsRealOnBothSides(node, x, dest))
@@ -1093,6 +1138,32 @@ namespace AngouriMath.Functions.Algebra
         internal static bool HasNoDirection(Entity limit)
             => limit.Evaled is Complex { RealPart: { IsFinite: false } real, ImaginaryPart: { IsFinite: false } imaginary }
                && !real.IsNaN && !imaginary.IsNaN;
+
+        /// <summary>
+        /// Whether <paramref name="limit"/> is one of the infinities <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c>,
+        /// and the values of <paramref name="expr"/> on a side approached do not point along its axis.
+        /// </summary>
+        /// <remarks>
+        /// A part's limit read at the destination drops the bounded part an infinity there has, and a function of it turns
+        /// that part into a direction: arctan(-i + (1 + i) x^2) at 0 tends to -ooi with the real part pi/8, and the
+        /// sine of it grows along e^(-3 pi i/8), where the sine of -ooi is -ooi. Whichever reading answers it, the values
+        /// on the way say which direction it is, and a direction off the axes is one the library does not write.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        private static bool PointsOffTheAxisOfItsInfinity(Entity expr, Variable x, Entity dest, ApproachFrom side, Entity limit)
+        {
+            if (limit.Evaled is not Complex { IsFinite: false, IsNaN: false } infinity || dest.Evaled is not Real { IsNaN: false } at)
+                return false;
+            foreach (var oneSide in Sides(dest, side))
+            {
+                var towardsInfinity = at.IsFinite
+                    ? expr.Substitute(x, oneSide is ApproachFrom.Left ? dest - 1 / x : dest + 1 / x)
+                    : at.IsNegative ? expr.Substitute(x, -x) : expr;
+                if (PointsOffTheAxisOf(towardsInfinity, x, infinity))
+                    return true;
+            }
+            return false;
+        }
 
         internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
         {
