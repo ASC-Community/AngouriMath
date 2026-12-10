@@ -301,6 +301,11 @@ namespace AngouriMath.Functions.Algebra
         /// is not a constant; a tangent, secant, cotangent or cosecant where its argument does not meet the real line,
         /// where its poles are. Anything else with an argument off the line is not read at all.
         /// </para>
+        /// <para>
+        /// A node whose argument holds no constant off the line, but leaves the line through a logarithm or a root of
+        /// something negative, is read along the range instead, between bounds that are numbers (see
+        /// <see cref="SampledCrossings"/>).
+        /// </para>
         /// </remarks>
         internal static List<(Entity Node, Entity At, Real Value, Entity Unit)>? CutCrossings(Entity antiderivative, Variable x, Real? lower, Real? upper)
         {
@@ -308,8 +313,14 @@ namespace AngouriMath.Functions.Algebra
             var read = new HashSet<Entity>();
             foreach (var node in antiderivative.Nodes)
             {
-                if (!read.Add(node) || !node.DirectChildren.Any(child => child.ContainsNode(x) && OffTheRealLine(child)))
+                if (!read.Add(node))
                     continue;
+                if (!node.DirectChildren.Any(child => child.ContainsNode(x) && OffTheRealLine(child)))
+                {
+                    if (!SampledCrossings(antiderivative, node, x, lower, upper, crossings))
+                        return null;
+                    continue;
+                }
                 var settled = node switch
                 {
                     Sumf or Minusf or Mulf or Divf or Absf or Signumf or Sinf or Cosf
@@ -504,6 +515,238 @@ namespace AngouriMath.Functions.Algebra
                 // p is constant at a point where the value is real all along the path.
                 return null;
             return points;
+        }
+
+        /// <summary>The branch cuts read by <see cref="SampledCrossings"/>.</summary>
+        private enum Cut
+        {
+            /// <summary><c>(-oo, 0)</c>: the logarithm's and a power's.</summary>
+            NegativeReal,
+            /// <summary>The imaginary axis beyond <c>±i</c>: <c>arctan</c>'s.</summary>
+            ImaginaryBeyondOne,
+            /// <summary>The imaginary axis between <c>±i</c>: <c>arccot</c>'s.</summary>
+            ImaginaryWithinOne,
+            /// <summary>The real axis beyond <c>±1</c>: <c>arcsin</c>'s and <c>arccos</c>'s.</summary>
+            RealBeyondOne,
+            /// <summary>The real axis between <c>±1</c>: <c>arcsec</c>'s and <c>arccsc</c>'s.</summary>
+            RealWithinOne
+        }
+
+        /// <summary>
+        /// The argument of <paramref name="node"/> where it is a function with a branch cut, the cut, and the constant its
+        /// jump across the cut is a whole multiple of, <see langword="null"/> where the jump is not a constant; or
+        /// <see langword="null"/> where <paramref name="node"/> has no cut read here.
+        /// </summary>
+        private static (Entity Argument, Cut Cut, Entity? Unit)? CutOf(Entity node, Variable x)
+            => node switch
+            {
+                Logf(var @base, var argument) when !@base.ContainsNode(x) => (argument, Cut.NegativeReal, 2 * MathS.pi * MathS.i / MathS.Ln(@base)),
+                Logf(_, var argument) => (argument, Cut.NegativeReal, null),
+                Powf(var @base, var exponent) when @base.ContainsNode(x) && (exponent is not Integer || exponent.ContainsNode(x))
+                    => (@base, Cut.NegativeReal, null),
+                Arctanf(var argument) => (argument, Cut.ImaginaryBeyondOne, MathS.pi),
+                Arccotanf(var argument) => (argument, Cut.ImaginaryWithinOne, MathS.pi),
+                Arcsinf(var argument) => (argument, Cut.RealBeyondOne, null),
+                Arccosf(var argument) => (argument, Cut.RealBeyondOne, null),
+                Arcsecantf(var argument) => (argument, Cut.RealWithinOne, null),
+                Arccosecantf(var argument) => (argument, Cut.RealWithinOne, null),
+                _ => null
+            };
+
+        /// <summary>
+        /// Adds to <paramref name="crossings"/> the points of the range where the argument of
+        /// <paramref name="node"/>, which holds no constant off the real line but leaves the line by itself, crosses the
+        /// node's branch cut or leaves it; and says whether each such crossing was settled. Nothing is read, and true is
+        /// said, where the node has no cut read here, the bounds are not numbers, or the argument is real at every
+        /// point read.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// An argument with no complex constant in it leaves the real line through a logarithm or a root of something
+        /// negative, and can then cross a cut between two real points: <c>arctan(ln(x))</c>, the antiderivative of
+        /// <c>1/((1 + ln(x)^2) x)</c>, has <c>ln(x) = ln(-x) + i pi</c> below 0, which meets <c>arctan</c>'s cut at
+        /// <c>x = -1</c> and jumps by <c>pi</c> there, so its values at -2 and -1/2 differ by <c>pi</c> more than the
+        /// integral between them does. An argument can also run along a cut and leave it: the antiderivative of
+        /// <c>-x/sqrt(1 - x^2) - arccos(x)</c> over <c>x^2</c> holds <c>ln((sqrt(1 - x^2) + 1)/(sqrt(1 - x^2) - 1))/2</c>,
+        /// whose argument is negative below 1 and leaves the real line below it above 1, where the logarithm drops by
+        /// <c>2 pi i</c>. Neither has a polynomial argument for <see cref="PolynomialCrossings"/> to solve.
+        /// https://github.com/asc-community/AngouriMath/issues/2809
+        /// </para>
+        /// <para>
+        /// So the argument is read at points spread over the range, an infinite one through <c>s/(1 - s)</c>, each read
+        /// as the side of the cut's line it is on (the sign of the part across the line, 0 on it); where two neighbours
+        /// differ, the point where it changes
+        /// is found by bisection. Where the argument is on the cut there, and not at its end, the cut is crossed or
+        /// left. The point is found as a decimal, so only a node that stands in the antiderivative with a constant
+        /// coefficient is taken through it: its jump there, which <see cref="Integration"/> reads a little either side,
+        /// is then a constant whatever the exact point. A node whose jump is not a constant multiple of a unit -- a root
+        /// changing sign, <c>arcsin</c> -- or that stands with a coefficient in <c>x</c> is not settled, and the
+        /// integral is not taken through it.
+        /// </para>
+        /// </remarks>
+        private static bool SampledCrossings(Entity antiderivative, Entity node, Variable x, Real? lower, Real? upper,
+            List<(Entity Node, Entity At, Real Value, Entity Unit)> crossings)
+        {
+            if (lower is null || upper is null || lower.IsNaN || upper.IsNaN || !(lower < upper)
+                || CutOf(node, x) is not { } cutOf
+                || cutOf.Argument.Vars.Any(variable => variable != x)
+                || TreeAnalyzer.IsRealValued(cutOf.Argument, x))
+                return true;
+            var (argument, cut, unit) = cutOf;
+            // The range is read through a parameter s over a finite interval: x = s where the bounds are finite, and
+            // x = a + s/(1 - s), b - s/(1 - s) over [0, 1], or s/(1 - s^2) over [-1, 1] where they are not.
+            var (finiteBelow, finiteAbove) = (lower.EDecimal.IsFinite, upper.EDecimal.IsFinite);
+            var (first, last) = (finiteBelow, finiteAbove) switch
+            {
+                (true, true) => (lower, upper),
+                (false, false) => ((Real)Integer.MinusOne, (Real)Integer.One),
+                _ => ((Real)Integer.Zero, (Real)Integer.One)
+            };
+            Real? At(Real s)
+                => (finiteBelow, finiteAbove) switch
+                {
+                    (true, true) => s,
+                    _ when s == last || !finiteBelow && !finiteAbove && s == first => null,
+                    (true, false) => (Real)(lower + s / (1 - s)).Evaled,
+                    (false, true) => (Real)(upper - s / (1 - s)).Evaled,
+                    _ => (Real)(s / (1 - s * s)).Evaled
+                };
+            Complex? ValueAtParameter(Real s) => At(s) is { } point ? ValueAt(argument, x, point) : null;
+            const int Pieces = 64;
+            var points = new List<Real> { first };
+            for (var k = 0; k < Pieces; k++)
+                points.Add((Real)(first + (last - first) * Rational.Create(2 * k + 1, 2 * Pieces)).Evaled);
+            points.Add(last);
+            var values = points.Select(ValueAtParameter).ToList();
+            // An argument with no value inside the range, or none that can be read, is not read.
+            for (var k = 1; k < values.Count - 1; k++)
+                if (values[k] is null)
+                    return false;
+            if (values.All(value => value is null || IsTiny(value.ImaginaryPart, value)))
+                return true;
+            // A bound where the argument has no value, as ln(x) at 0, is not a point read.
+            if (values[0] is null)
+                (points, values) = (points.Skip(1).ToList(), values.Skip(1).ToList());
+            if (values[values.Count - 1] is null)
+                (points, values) = (points.Take(points.Count - 1).ToList(), values.Take(values.Count - 1).ToList());
+            Entity? coefficient = null;
+            for (var k = 0; k + 1 < points.Count; k++)
+            {
+                var (left, right) = (points[k], points[k + 1]);
+                var (leftSide, rightSide) = (Side(values[k]!, cut), Side(values[k + 1]!, cut));
+                // Every change of side between the two, each found as the first one after the last.
+                for (var changes = 0; leftSide != rightSide; changes++)
+                {
+                    if (changes > 4)
+                        return false;
+                    var (from, to, toSide) = (left, right, rightSide);
+                    for (var step = 0; step < 400 && (to - from).EDecimal.CompareTo(Width(from)) > 0; step++)
+                    {
+                        var middle = (Real)((from + to) / 2).Evaled;
+                        // A middle where the argument has no value, as ln(x) at 0 in [-2, 2], is moved off it.
+                        if (ValueAtParameter(middle) is not { } atTheMiddle)
+                        {
+                            middle = (Real)(from + (to - from) * Rational.Create(3, 7)).Evaled;
+                            if (ValueAtParameter(middle) is not { } offTheMiddle)
+                                return false;
+                            atTheMiddle = offTheMiddle;
+                        }
+                        var side = Side(atTheMiddle, cut);
+                        if (side == leftSide)
+                            from = middle;
+                        else
+                            (to, toSide) = (middle, side);
+                    }
+                    if ((to - from).EDecimal.CompareTo(Width(from)) > 0)
+                        return false;
+                    // A point on the line is the point where the side changes; else the change is between the two.
+                    var parameter = leftSide == 0 ? from : toSide == 0 ? to : (Real)((from + to) / 2).Evaled;
+                    // Within rounding of a point read, as a bound on the line is, it is that point.
+                    foreach (var point in new[] { points[k], points[k + 1] })
+                        if ((parameter - point).EDecimal.Abs().CompareTo(Width(point).Multiply(4)) <= 0)
+                            parameter = point;
+                    (left, leftSide) = (to, toSide);
+                    // A pole of the argument changes its side through infinity, and a jump of the argument is a break of a
+                    // node inside it, as ln(x) jumps at 0: neither is a crossing of this node's cut, and Inside lists both.
+                    if (At(parameter) is not { } at || ValueAt(argument, x, at) is not { } there
+                        || there.Abs().EDecimal.CompareTo(EDecimal.Create(1, 15)) > 0
+                        || !ContinuousAt(argument, x, at, there, at == lower, at == upper))
+                        continue;
+                    var along = cut is Cut.NegativeReal or Cut.RealBeyondOne or Cut.RealWithinOne ? there.RealPart : there.ImaginaryPart;
+                    var size = along.EDecimal.Abs();
+                    var end = cut is Cut.NegativeReal ? EDecimal.Zero : EDecimal.One;
+                    // At the end of the cut, its branch point, a root, arcsin and arccos are continuous, and a logarithm's
+                    // argument is zero, which Inside lists as a break; arctan and arccot are singular at ±i, where the
+                    // integrand has a pole.
+                    if (size.Subtract(end).Abs().CompareTo(EDecimal.Create(1, -25)) < 0)
+                    {
+                        if (unit is null || cut is Cut.NegativeReal)
+                            continue;
+                        return false;
+                    }
+                    var onTheCut = cut switch
+                    {
+                        Cut.NegativeReal => along.EDecimal.Sign < 0,
+                        Cut.ImaginaryBeyondOne or Cut.RealBeyondOne => size.CompareTo(EDecimal.One) > 0,
+                        _ => size.CompareTo(EDecimal.One) < 0
+                    };
+                    if (!onTheCut)
+                        continue;
+                    // A node that keeps its value across, as a root does where its argument leaves the negative real axis
+                    // above it, does not jump; one whose jump is not a constant multiple of a unit is not settled.
+                    if (node.Substitute(x, at).Evaled is not Complex { IsFinite: true, IsNaN: false } atTheNode)
+                        return false;
+                    if (ContinuousAt(node, x, at, atTheNode, at == lower, at == upper))
+                        continue;
+                    if (unit is null)
+                        return false;
+                    if (coefficient is null)
+                    {
+                        var standIn = Variable.CreateUnique(antiderivative, "u");
+                        // The conditions the antiderivative is provided on are on x, and are not its coefficient.
+                        coefficient = antiderivative.Substitute(node, standIn).Differentiate(standIn)
+                            .Replace(inner => inner is Providedf provided ? provided.Expression : inner);
+                        if (coefficient.ContainsNode(x) || coefficient.ContainsNode(standIn))
+                            return false;
+                    }
+                    // A point on the line reached from both sides is one crossing.
+                    if (!crossings.Any(crossing => crossing.Node == node && Coincide(crossing.Value, at)))
+                        crossings.Add((node, at, at, unit));
+                }
+            }
+            return true;
+
+            static EDecimal Width(Real point) => EDecimal.Create(1, -40).Multiply(EDecimal.Max(point.EDecimal.Abs(), EDecimal.One));
+        }
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, which is <paramref name="there"/> at <paramref name="at"/>, has nearly that
+        /// value a little either side of it, or on the one side inside the range at a bound.
+        /// </summary>
+        private static bool ContinuousAt(Entity argument, Variable x, Real at, Complex there, bool atTheLowerBound, bool atTheUpperBound)
+        {
+            var aside = Rational.Create(EInteger.One, EInteger.FromInt32(10).Pow(20));
+            var tolerance = EDecimal.Create(1, -6).Multiply(EDecimal.Max(there.Abs().EDecimal, EDecimal.One));
+            foreach (var (side, skipped) in new[] { (-aside, atTheLowerBound), (aside, atTheUpperBound) })
+                if (!skipped && (ValueAt(argument, x, (Real)(at + side).Evaled) is not { } near
+                        || ((Complex)(near - there).Evaled).Abs().EDecimal.CompareTo(tolerance) > 0))
+                    return false;
+            return true;
+        }
+
+        /// <summary>The value of <paramref name="argument"/> at <paramref name="point"/>, or <see langword="null"/> where it has no finite one.</summary>
+        private static Complex? ValueAt(Entity argument, Variable x, Real point)
+            => argument.Substitute(x, point).Evaled is Complex { IsFinite: true, IsNaN: false } value ? value : null;
+
+        /// <summary>Whether <paramref name="part"/> is rounding beside <paramref name="value"/>.</summary>
+        private static bool IsTiny(Real part, Complex value)
+            => part.EDecimal.Abs().CompareTo(EDecimal.Create(1, -40).Multiply(EDecimal.Max(value.Abs().EDecimal, EDecimal.One))) <= 0;
+
+        /// <summary>The sign of the part of <paramref name="value"/> across the line <paramref name="cut"/> is on, 0 on the line.</summary>
+        private static int Side(Complex value, Cut cut)
+        {
+            var across = cut is Cut.NegativeReal or Cut.RealBeyondOne or Cut.RealWithinOne ? value.ImaginaryPart : value.RealPart;
+            return IsTiny(across, value) ? 0 : across.EDecimal.Sign;
         }
 
         /// <summary>

@@ -166,7 +166,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
 
         public static System.Numerics.Complex Sec(System.Numerics.Complex a)
-            => 1 / System.Numerics.Complex.Cos(a);
+            => AngouriMath.Core.Compilation.CompiledHyperbolic.Secant(a);
         public static double Sec(double a)
             => 1 / Math.Cos(a);
         public static float Sec(float a)
@@ -180,7 +180,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
 
         public static System.Numerics.Complex Csc(System.Numerics.Complex a)
-            => 1 / System.Numerics.Complex.Sin(a);
+            => AngouriMath.Core.Compilation.CompiledHyperbolic.Cosecant(a);
         public static double Csc(double a)
             => 1 / Math.Sin(a);
         public static float Csc(float a)

@@ -41,7 +41,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (!(multiplier.ContainsNode(x) && GetPower(multiplier).Evaled is Real { IsPositive:false } realPart))
                     oneInfo.numerator *= multiplier;
                 else
-                    oneInfo.denominatorMultipliers.Add((GetBase(multiplier), realPart));
+                {
+                    // A base the term divides by more than once is one multiplier at the sum of the
+                    // powers: 1 / ((x - 1) (x - 1)) is (x - 1)^(-2). Kept as two, each was read as the
+                    // term's whole power of x - 1, so the common denominator held it once, and
+                    // (x + 1) / (2 (x - 1) (x - 1)) = 1 was multiplied out to (x + 1) / 2 - (x - 1) = 0,
+                    // whose root 3 is no root of the equation, and was answered { }.
+                    // https://github.com/asc-community/AngouriMath/issues/2830
+                    var @base = GetBase(multiplier);
+                    var same = oneInfo.denominatorMultipliers.FindIndex(known => known.den.Stringize() == @base.Stringize());
+                    if (same < 0)
+                        oneInfo.denominatorMultipliers.Add((@base, realPart));
+                    else
+                        oneInfo.denominatorMultipliers[same] = (@base, (Real)(oneInfo.denominatorMultipliers[same].pow + realPart));
+                }
             return oneInfo;
         }
 
