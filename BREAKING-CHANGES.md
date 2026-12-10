@@ -258,6 +258,28 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A definite integral counts a branch cut its antiderivative's argument crosses after leaving the real line by itself
+
+**Silent: wrong answers become right ones or unevaluated.** An antiderivative whose argument holds no complex constant
+can still leave the real line, through a logarithm or a root of something negative, and then cross a branch cut between
+two real points. `arctan(ln(x))`, the antiderivative of `1/((1 + ln(x)^2) x)`, has `ln(x) = ln(-x) + i pi` below 0 and
+meets `arctan`'s cut at `x = -1`, where it jumps by `pi`; a logarithm whose argument runs along the negative real axis
+and leaves it below jumps by `2 pi i`. Such a crossing was not looked for, and the integral was `F(b) - F(a)`. It is now
+found by reading the argument along the range, and the jump is taken out where the node stands in the antiderivative
+with a constant coefficient and jumps by a whole multiple of `pi` or `2 pi i / ln(b)`; where it does not -- a root
+changing sign, `arcsin`, a coefficient in `x` -- the integral is left unevaluated. Measured on master `34f4ecad6` and on
+this branch, and checked against mpmath ([#2809](https://github.com/asc-community/AngouriMath/issues/2809)).
+
+| simplified | Was | Now |
+|---|---|---|
+| `integral(1/((1 + ln(x)^2) x), x, -2, -1/2)` | `arctan(ln(-1/2)) - arctan(ln(-2))`, `-2.9944` | `arctan(ln(-1/2)) - arctan(ln(-2)) + pi`, `0.1472` |
+| `integral(1/((1 + ln(x)^2) x), x, -oo, -1/2)` | `-3.0680 + 0.3118i` | `arctan(ln(-1/2)) + pi/2`, `0.0736 + 0.3118i` |
+| `integral(1/((1 + ln(x)^2) x), x, -2, 0)` | `-pi/2 - arctan(ln(-2))`, `-3.0680 - 0.3118i` | `pi/2 - arctan(ln(-2))`, `0.0736 - 0.3118i` |
+| `integral(((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2, x, 1/2, 4)` | `-2.0944 - 2.6257i` | `-2.0944 + 0.5159i` |
+| `integral(((-1)/sqrt(1 - x^2) * x - arccos(x)) / x^2, x, 1, 3)` | `-2.5540i` | `0.5876i` |
+| `integral(2 ln(x)/(x (ln(x)^2 + 1)), x, -2, -1/2)` | `ln(ln(-1/2)^2 + 1) - ln(ln(-2)^2 + 1)`, `-5.3255i` | the same `+ 2i pi`, `0.9577i` |
+| `integral(-1/(4 sqrt(x) sqrt(-sqrt(x) - 2)), x, -1, 1)` | `sqrt(-3) - sqrt(-2 - i)`, `-0.3436 + 3.1874i` (it is `-0.3436 + 0.3590i`) | unevaluated |
+
 ### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 
 **Silent: wrong answers become right ones or unevaluated, and unevaluated ones get values.** A definite integral through
