@@ -2814,10 +2814,10 @@ namespace AngouriMath.Functions.Algebra
                                 if (HasAMovingPowerOfANegativeBaseBeside(numRest, x, dest, side)
                                     || HasAMovingPowerOfANegativeBaseBeside(denRest, x, dest, side))
                                     return null;
-                                if (TurnsBeside(denRest.Differentiate(x), x, dest, side))
+                                if (TurnsBeside(denRest.DerivativeBesideThePoint(x), x, dest, side))
                                 {
                                     var (upsideDownAbove, upsideDownBelow) = ((1 / denRest).InnerSimplified, (1 / numRest).InnerSimplified);
-                                    if (TurnsBeside(upsideDownBelow.Differentiate(x), x, dest, side))
+                                    if (TurnsBeside(upsideDownBelow.DerivativeBesideThePoint(x), x, dest, side))
                                         return null;
                                     (numRest, denRest) = (upsideDownAbove, upsideDownBelow);
                                 }
@@ -2826,7 +2826,7 @@ namespace AngouriMath.Functions.Algebra
                                 // produce it: d/dx ln(x)^2 is 2 * ln(x) * (1 / x), a product
                                 // with a quotient inside rather than the quotient
                                 // 2 * ln(x) / x, and only the second has a limit here.
-                                var applied = (numRest.Differentiate(x) / denRest.Differentiate(x)).Simplify();
+                                var applied = (numRest.DerivativeBesideThePoint(x) / denRest.DerivativeBesideThePoint(x)).Simplify();
                                 // The domain condition simplification leaves behind is what the
                                 // derivative of a logarithm or a root carries, and a Providedf is
                                 // not a continuous node, so the quotient would be turned away
