@@ -477,6 +477,13 @@ namespace AngouriMath.Functions.Algebra
         /// log(x, arcsin(x)^tan(1/2)) at 0, which is tan(1/2) from each side, was left unevaluated
         /// after three seconds from the right and four two-sided, where log(x, arcsin(x)) was 1 at
         /// once. Found by limitcheck at <c>DEPTH=3</c>, <c>SEED=65</c>; no issue was filed.
+        /// <para/>
+        /// Not for an exponent under which a negative base takes its real root, a fraction p/q of odd q below 10
+        /// (<see cref="Patterns.ReadingOf"/>). There a negative f has f^c = (-1)^p (-f)^c, real, and ln(f^c) is
+        /// c ln(-f) + ln((-1)^p), which is not c ln(f) for any c that is not whole: ln(x^(1/3)) at -8 is ln(-2), and was
+        /// answered ln(-8)/3. The second form above is that already, since (-1)^c evaluates to (-1)^p. Where f takes both
+        /// signs it is c ln|f| + ln(sgn(f)^p), which holds wherever f is real and not 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2806
         /// </remarks>
         private static Entity LogarithmOfAPower(Entity node, Variable x, Entity dest, ApproachFrom side)
         {
@@ -484,12 +491,18 @@ namespace AngouriMath.Functions.Algebra
                 || exponent.ContainsNode(x) || exponent.Evaled is not Real { IsFinite: true } c
                 || !power.ContainsNode(x))
                 return node;
-            if (c > -1 && c <= 1 && IsRealOnEachSide(power, x, dest, side))
+            var realRoot = Patterns.ReadingOf(exponent) is Patterns.NegativeBaseReading.RealRoot;
+            if (c > -1 && c <= 1 && !realRoot && IsRealOnEachSide(power, x, dest, side))
                 return exponent * new Logf(@base, power);
             return SignOnEachSide(power, x, dest, side) switch
             {
                 1 => exponent * new Logf(@base, power),
                 -1 => exponent * new Logf(@base, -power) + new Logf(@base, MathS.Pow(-1, exponent)),
+                _ when realRoot && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is { } numerator
+                       && IsRealOnEachSide(power, x, dest, side)
+                    => numerator.IsEven
+                        ? exponent * new Logf(@base, new Absf(power))
+                        : exponent * new Logf(@base, new Absf(power)) + new Logf(@base, new Signumf(power)),
                 _ => node
             };
         }

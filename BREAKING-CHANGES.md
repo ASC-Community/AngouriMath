@@ -219,6 +219,29 @@ is undecided rather than absent. Measured on master `e32ae34f3` and on this bran
 | `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
 | `sin(x^x)`, `arctan((-x)^(2x))` | `NaN` | unevaluated |
 
+### A limit of the logarithm of a real odd root is the logarithm of that root
+
+**Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
+its real root: `(-8)^(1/3)` is `-2`. A limit read `ln(f^c)` as `c ln(f)` wherever `f` is real, which holds for the
+principal root and not for this one: `ln(x^(1/3))` at `-8` is `ln(-2) = ln(2) + pi i`, and was `ln(-8)/3 = ln(2) + pi i/3`.
+It is now `c ln(-f) + ln((-1)^p)` where `f` is negative, and `c ln|f| + ln(sgn(f)^p)` where `f` takes both signs. And the
+imaginary part, real part or argument of an expression whose value at the destination is an infinity on an axis was read
+off that value, which has dropped the bounded part: `Im(ln(-1/x)/2)` at `+oo` tends to `pi/2` and was 0. That is left
+unevaluated. Values checked against mpmath at `10^-40` from the destination. Measured on master `34f4ecad6` and on this
+branch ([#2806](https://github.com/asc-community/AngouriMath/issues/2806)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `ln(x^(1/3))` at -8, from either side or both | `ln(-8)/3` | `ln(2) + i pi` |
+| `log(2, x^(1/3))` at -8 | `ln(-8) / (3 ln(2))` | `1 + i pi / ln(2)` |
+| `ln(x^(2/3))` at -1 | `2/3 i pi` | `0` |
+| `ln(x^(1/5))` at -1 | `1/5 i pi` | `i pi` |
+| `ln((x - 1)^(1/3))` at 0 | `1/3 i pi` | `i pi` |
+| `Im(ln(x^(1/3)))` at `-oo`, and at 0 from the left | `pi/3`, `0` | `pi` |
+| `Im(ln(sqrt(x)))` at 0 from the left | `0` | unevaluated: it is `pi/2` |
+| `Im(ln(-1/x)/2)` at `+oo` | `0` | unevaluated: it is `pi/2` |
+| `ln(x^(1/3)) - ln(x)` at 0 | `+oo` | unevaluated: the left side is not real, as for the limits above |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
