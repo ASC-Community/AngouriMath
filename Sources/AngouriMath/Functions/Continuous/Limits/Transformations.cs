@@ -1308,6 +1308,25 @@ namespace AngouriMath.Functions.Algebra
                 case Divf(var dividend, var divisor)
                     when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai):
                     return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                // By a divisor off the real line, as the product with its conjugate over its squared modulus, which is real:
+                // (a + b i) / (c + d i) is ((a c + b d) + (b c - a d) i) / (c^2 + d^2).
+                // https://github.com/asc-community/AngouriMath/issues/2841
+                case Divf(var dividend, var divisor)
+                    when RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(divisor, x, dest, side) is var (br, bi):
+                {
+                    var squaredModulus = (Times(br, br) + Times(bi, bi)).InnerSimplified;
+                    return (Over((Times(ar, br) + Times(ai, bi)).InnerSimplified, squaredModulus).InnerSimplified,
+                            Over((Times(ai, br) - Times(ar, bi)).InnerSimplified, squaredModulus).InnerSimplified);
+                }
+                // A small whole power, as the product it is.
+                case Powf(var @base, Integer { EInteger: var power }) when power.CompareTo(2) >= 0 && power.CompareTo(4) <= 0
+                    && RealAndImaginaryParts(@base, x, dest, side) is var (br, bi):
+                {
+                    var (pr, pi) = (br, bi);
+                    for (var k = power.ToInt32Checked(); k > 1; k--)
+                        (pr, pi) = ((Times(pr, br) - Times(pi, bi)).InnerSimplified, (Times(pr, bi) + Times(pi, br)).InnerSimplified);
+                    return (pr, pi);
+                }
                 // A square root of an argument real and negative near the destination is i times the root of its negation:
                 // sqrt(-x) at +oo.
                 case Powf(var radicand, Rational half)
@@ -1357,6 +1376,86 @@ namespace AngouriMath.Functions.Algebra
             if (!imaginaryValue.IsFinite)
                 return realLimit + MathS.i * (imaginaryValue.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
             return imaginaryValue.IsZero ? realLimit : realLimit + MathS.i * imaginaryLimit;
+        }
+
+        /// <summary>
+        /// The limit of <c>arg(u)</c>, <c>re(u)</c> or <c>im(u)</c>, for <paramref name="node"/> one of those, read off the
+        /// real and the imaginary part of <paramref name="argument"/> on the approach; <see langword="null"/> where the parts
+        /// are not read or do not settle it.
+        /// </summary>
+        /// <remarks>
+        /// Where both parts grow, the limit of <c>u</c> is two infinities that say nothing of its direction: <c>-x - i x^2</c>
+        /// at <c>+oo</c> tends to <c>-oo - ooi</c>, whose argument has no value, and <c>arg(-x - i x^2)</c> was NaN where it
+        /// tends to <c>-pi/2</c>. The direction is the ratio of the parts, <c>-x^2 / -x = x</c>, tending to <c>+oo</c>, with
+        /// the signs the parts keep: the imaginary part is negative, so the argument tends to <c>-pi/2</c>. Each part is
+        /// real on the approach, so the limits taken here are of real expressions.
+        /// https://github.com/asc-community/AngouriMath/issues/2841
+        /// </remarks>
+        internal static Entity? LimitOfAPart(Entity node, Entity argument, Variable x, Entity dest, ApproachFrom side)
+        {
+            // A side at a time, where a finite point is asked two-sidedly: the signs read below are a side's.
+            if (side is ApproachFrom.BothSides && dest.IsFinite)
+                return LimitOfAPart(node, argument, x, dest, ApproachFrom.Left) is { } left
+                       && LimitOfAPart(node, argument, x, dest, ApproachFrom.Right) is { } right
+                       && (left - right).Evaled is Complex { IsZero: true }
+                    ? left : null;
+            if (RealAndImaginaryParts(argument, x, dest, side) is not var (realPart, imaginaryPart))
+                return null;
+            return node switch
+            {
+                Entity.Ref => RealLimit(realPart),
+                Entity.Imf => RealLimit(imaginaryPart),
+                _ => ArgumentFromTheParts(realPart, imaginaryPart, x, dest, side)
+            };
+
+            Entity? RealLimit(Entity part)
+                => ComputeLimit(part, x, dest, side) is { } limit && limit.Evaled is Real { IsNaN: false } ? limit : null;
+        }
+
+        /// <summary>
+        /// The limit of the argument of <c>a + b i</c>, for <paramref name="realPart"/> <c>a</c> and
+        /// <paramref name="imaginaryPart"/> <c>b</c> real on the approach, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// Off the origin and the cut the argument is continuous, so it is the argument of the limit. Otherwise it is
+        /// the direction: <c>arg(a + b i)</c> is <c>arctan(b/a)</c> where <c>a &gt; 0</c>, and that turned by <c>pi</c>
+        /// towards the side <c>b</c> is on where <c>a &lt; 0</c>, so it is read off the limit of <c>b/a</c> and the signs
+        /// <c>a</c> and <c>b</c> keep. On the cut, <c>(-pi, pi]</c> takes <c>pi</c> from above and along it, and
+        /// <c>-pi</c> is the limit from below.
+        /// </remarks>
+        private static Entity? ArgumentFromTheParts(Entity realPart, Entity imaginaryPart, Variable x, Entity dest, ApproachFrom side)
+        {
+            var realIsZero = realPart is Integer { IsZero: true };
+            var imaginaryIsZero = imaginaryPart is Integer { IsZero: true };
+            if (realIsZero && imaginaryIsZero)
+                return null;
+            if (imaginaryIsZero)
+                return Sign(realPart) switch { 1 => Integer.Zero, -1 => MathS.pi, _ => null };
+            if (realIsZero)
+                return Sign(imaginaryPart) switch { 1 => MathS.pi / 2, -1 => -MathS.pi / 2, _ => null };
+            if (ComputeLimit(realPart, x, dest, side) is not { } realLimit || realLimit.Evaled is not Real { IsNaN: false } a
+                || ComputeLimit(imaginaryPart, x, dest, side) is not { } imaginaryLimit || imaginaryLimit.Evaled is not Real { IsNaN: false } b)
+                return null;
+            if (a.IsFinite && b.IsFinite && !(a.IsZero && b.IsZero))
+                return !b.IsZero || a.IsPositive
+                    ? new Argf(realLimit + MathS.i * imaginaryLimit).InnerSimplified
+                    : OnTheCut();
+            if (Sign(realPart) is not { } realSign || realSign == 0)
+                return null;
+            if (ComputeLimit(imaginaryPart / realPart, x, dest, side) is not { } ratioLimit
+                || ratioLimit.Evaled is not Real { IsNaN: false } ratio)
+                return null;
+            if (!ratio.IsFinite)
+                return ratio.IsPositive == realSign > 0 ? MathS.pi / 2 : -MathS.pi / 2;
+            var angle = MathS.Arctan(ratioLimit);
+            if (realSign > 0)
+                return angle.InnerSimplified;
+            if (!ratio.IsZero)
+                return (ratio.IsPositive ? angle - MathS.pi : angle + MathS.pi).InnerSimplified;
+            return OnTheCut();
+
+            Entity? OnTheCut() => Sign(imaginaryPart) switch { 1 or 0 => MathS.pi, -1 => -MathS.pi, _ => null };
+            int? Sign(Entity part) => SignOf(part, x, dest, side);
         }
 
         /// <summary>

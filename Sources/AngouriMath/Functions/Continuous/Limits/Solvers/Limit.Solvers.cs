@@ -60,6 +60,12 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2266
             if (res.Nodes.Any(SitsOnAJump))
                 return null;
+            // Nor where an argument is taken of two infinite parts, whose direction is a comparison of their rates that the
+            // arithmetic did not make: arg(-oo - ooi) evaluates to -3 pi/4 whichever way the number points, and
+            // -x - i x^2 points along -i. Argf's override reads it from the parts.
+            // https://github.com/asc-community/AngouriMath/issues/2841
+            if (res.Nodes.Any(static node => node is Argf(var argument) && LimitFunctional.HasNoDirection(argument)))
+                return null;
             // Nor where a step's argument is real at the destination and complex just short of it, which the node
             // declines too (LimitOfAStepFunction): x / floor(arcsin(x)) at 1 from the right is x / floor(arcsin(1 + 1/t))
             // here, whose arcsin(1) = pi/2 has the floor 1, where the floor all the way in is 1 - i, and the quotient was

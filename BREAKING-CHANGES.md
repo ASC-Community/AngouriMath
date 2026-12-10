@@ -63,6 +63,37 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### A limit of arg, re or im is read off the parts of the number
+
+**Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
+whose two parts both grow is a comparison of their rates: `-x - i x^2` at `+oo` tends to `-oo - ooi`, which has no
+argument, while it points along `-i`. Such limits of `arg` were NaN or a wrong number, and most other limits of
+`arg`, `re` and `im` were left unevaluated. Each is now read off the limits of the real and the imaginary part,
+and of their ratio where both grow, with `pi` or `-pi` on the negative half-line by the side the imaginary part
+arrives from. Where the two sides of a point disagree, as across the cut, there is no limit. Values checked against
+mpmath; on 2000 generated limits of `arg`, `abs`, `re` and `im` of polynomials and quotients with complex
+coefficients, master gives 1027 right, 29 wrong and 743 unevaluated, and this branch 1775 right, 0 wrong and 23
+unevaluated. Measured on master `865040692` and on this branch
+([#2841](https://github.com/asc-community/AngouriMath/issues/2841)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `arg(-x - i x^2) / 2` at `+oo` | `NaN` | `-pi/4` |
+| `arg(x + i x^2) + 1` at `+oo` | `NaN` | `pi/2 + 1` |
+| `cos(arg(x - i x^2))` at `+oo` | `1` | `0` |
+| `cos(arg(i x/2 + x^3/2))` at `-oo` | `1` | `-1` |
+| `cos(arg(i x/2 - x))` at `+oo` | `1` | `cos(arctan(-1/2) + pi)`, `-0.894` |
+| `re((3x + i)/x) / 1` at `0` | `0` | `3` |
+| `arg(3 i x^3 - 1/2) / 2` at `0` | `pi/2` | `NaN`: `-pi/2` from the left, `pi/2` from the right |
+| `arg(-x - i x^2)` at `+oo` | unevaluated | `-pi/2` |
+| `arg(-x + i)` at `+oo` | unevaluated | `pi` |
+| `arg(x)` at `0` from the left | unevaluated | `pi` |
+| `re((3x + i)/x)` at `0` | unevaluated | `3` |
+| `im((x + i)^2/x)` at `+oo` | unevaluated | `2` |
+| `x / floor(arcsin(x))` at `1` from the right | unevaluated | `(1 + i)/2`: the imaginary part of `arcsin(x)` now has a limit, read from below |
+| `floor(4^((-1)^x))` at `1` from the right | unevaluated | `-i` |
+| `ceil(4^((-1)^x))` at `1` from the left | unevaluated | `1 + i` |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
