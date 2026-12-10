@@ -260,6 +260,8 @@ namespace AngouriMath.Functions.Algebra
             // cosh(coth(x)), +oo from each side, too large at 10^-6 for a finite reading. cot((1 + i) x) stops at 1 / 0 too,
             // and its values beside 0 are not real; its sides are infinities in two directions, and its NaN stands.
             // https://github.com/asc-community/AngouriMath/issues/2807
+            // So is x arcsin(-Ei(x)) at 0, which stops at 0 (pi/2 - ooi) from each side and tends to 0 from each.
+            // https://github.com/asc-community/AngouriMath/issues/2762
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })

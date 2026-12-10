@@ -210,5 +210,20 @@ namespace AngouriMath.Tests.Calculus
             Assert.IsNotType<Entity.Limitf>(limit);
             Assert.Equal(expected, Assert.IsAssignableFrom<Real>(limit.Evaled).AsDouble(), 10);
         }
+
+        // Each side of x arcsin(-Ei(x)) at 0 stops at 0 (pi/2 - ooi), a product whose rates were not compared, and so is
+        // undecided rather than absent: the limit is 0 from each side, where arcsin(-Ei(x)) grows like ln|ln|x||, and
+        // x (arcsin(-Ei(x)) - 3) is -1.43e-5 - 3.08e-5 i at x = 1e-5 by mpmath. Both were NaN, which says there is none.
+        // https://github.com/asc-community/AngouriMath/issues/2762
+        [Theory]
+        [InlineData("x * arcsin(-Ei(x))")]
+        [InlineData("x * (arcsin(-Ei(x)) - 3)")]
+        public void Issue2762_AProductStoppedAtAComplexInfinityIsNotWithoutALimit(string input)
+        {
+            var limit = MathS.FromString(input).Limit("x", 0);
+            Assert.NotEqual(MathS.NaN, limit.Evaled);
+            if (limit is not Entity.Limitf)
+                Assert.Equal(Integer.Zero, limit.Evaled);
+        }
     }
 }
