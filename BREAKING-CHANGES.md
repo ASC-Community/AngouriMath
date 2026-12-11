@@ -231,6 +231,29 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### Every preimage of a rational power is a root
+
+**Silent: missing roots come back.** `w^(p/q) = v` gives `w^p = v^q`, and each of its `|p|` roots whose own
+power is `v`, as the library evaluates the power -- principal, but the real root of a negative real for an odd
+denominator below ten -- is a root. Only `v^(q/p)` was taken, so `x^(3/2) = -1`, which `e^(2 pi i/3)` and
+`e^(-2 pi i/3)` satisfy, was answered `{ }`: `(-1)^(2/3)` is 1, whose power is 1, and was rightly dropped, and the
+others were never written. Where `v` is a number every preimage is now listed; a symbolic `v` is answered as
+before. On 1680 generated equations, `u^r = v` and `(u^r)^2 = v^2` for `r` in `±3/2, ±5/2, ±2/3, ±4/3, ±5/3,
+±3/4, ±7/2`, `v` in `±1, ±i, ±2, ±1 ± i` and `u` linear in `x`, judged with mpmath on the same convention, master
+answered 996 with roots missing; this branch answers all 1680 right. Measured on master (71c39db36) and on this
+branch ([#2854](https://github.com/asc-community/AngouriMath/issues/2854)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x^(3/2))^2 = -1` | `{ i ^ (2/3), (-i) ^ (2/3) }` | `{ i ^ (2/3), (-i) ^ (2/3), -1 }` |
+| `x^(3/2) = -1` | `{ }` | `{ -1/2 + i * 1/2 * sqrt(3), -1/2 + i * -1/2 * sqrt(3) }` |
+| `x^(5/2) = i` | `{ i ^ (2/5) }` | `{ i ^ (2/5), -1, i ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * -1/4 * sqrt(10 - 2 * sqrt(5))) }` |
+| `((x - 2)^(3/2))^2 + 1 = 0` | `{ i ^ (2/3) + 2, (-i) ^ (2/3) + 2 }` | `{ i ^ (2/3) + 2, (-i) ^ (2/3) + 2, 1 }` |
+| `x^(5/3) = -1` | `{ -1 }` | `{ -(1/4 * (sqrt(5) - 1) + i * -1/4 * sqrt(10 + 2 * sqrt(5))), -1, -(1/4 * (sqrt(5) - 1) + i * 1/4 * sqrt(10 + 2 * sqrt(5))) }` |
+| `x^(-3/2) = -1` | `{ }` | `{ -1/2 + i * -1/2 * sqrt(3), -1/2 + i * 1/2 * sqrt(3) }` |
+| `x^(3/2) = -8` | `{ }` | `{ 4 * (-1/2 + i * 1/2 * sqrt(3)), 4 * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `x^(4/3) = -1` | `{ (-1) ^ (3/4) }` | `{ (-1) ^ (3/4), (-1) ^ (3/4) * i }` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,

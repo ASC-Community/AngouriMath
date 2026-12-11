@@ -161,6 +161,8 @@ namespace AngouriMath
                     }
                     if (Exponent.Evaled is Real { IsNegative: true })
                         value = WhereAPowerCanBe(value, false);
+                    if (PreimagesOfANumber(value, out var preimages))
+                        return preimages is null ? null : Together(preimages.Select(preimage => Base.Invert(preimage, x)));
                     var principal = Base.Invert(MathS.Pow(value, 1 / Exponent), x)
                         ?.Select(root => root.Provided(InTheRange(value)));
                     // With an even numerator a negative base has a positive power, (-8)^(2/3) = 4,
@@ -278,6 +280,132 @@ namespace AngouriMath
             }
 
             private const int EnclosureDigits = 40;
+
+            /// <summary>
+            /// Every <c>w</c> whose power is <paramref name="value"/>, a number other than 0, for a
+            /// rational exponent <c>p/q</c>, as the evaluator takes the power: principal, but the real
+            /// root of a negative real where <see cref="TakesTheRealRootOfANegative"/> says so.
+            /// Returns <see langword="false"/> where this does not apply, and <see langword="true"/>
+            /// with <paramref name="preimages"/> <see langword="null"/> where it applies but cannot decide.
+            /// </summary>
+            /// <remarks>
+            /// <c>w^(p/q) = v</c> gives <c>w^p = v^q</c>, whose <c>|p|</c> roots are the candidates
+            /// <c>|v|^(q/p) e^(i (arg(v) + 2 pi k) q/p)</c>. Each is a preimage exactly where its own
+            /// power is <c>v</c>: with <c>arg(w)</c> taken in <c>(-pi; pi]</c>, where <c>p/q arg(w)</c>
+            /// is <c>arg(v)</c> plus a whole number of turns, or, for a negative <c>w</c> whose power
+            /// is the real root, where <c>p pi</c> is. <c>v^(q/p)</c> alone, which was all that was
+            /// taken, need not be one -- <c>(-1)^(2/3)</c> is 1, whose power is 1 -- and it is not the
+            /// only one: <c>x^(3/2) = -1</c> was answered <c>{ }</c>, where <c>e^(2 pi i/3)</c> and
+            /// <c>e^(-2 pi i/3)</c> are its roots, and <c>x^(5/2) = i</c> lacked <c>-1</c>. The angles
+            /// are compared as rational multiples of pi where <c>arg(v)</c> is one; otherwise by value,
+            /// since no candidate is then real and the comparison is of whole numbers of turns over
+            /// <c>q</c>, which the value tells apart -- a candidate that cannot be told off the real
+            /// line declines the equation. https://github.com/asc-community/AngouriMath/issues/2854
+            /// </remarks>
+            private bool PreimagesOfANumber(Entity value, out List<Entity>? preimages)
+            {
+                preimages = null;
+                if (Exponent.Evaled is not Rational { ERational: var exponent }
+                    || value.Evaled is not Complex { IsFinite: true, IsZero: false } number)
+                    return false;
+                var (p, q) = (exponent.Numerator, exponent.Denominator);
+                if (p.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(MaxPreimageCandidates)) > 0
+                    || q.CompareTo(PeterO.Numbers.EInteger.FromInt64(1_000_000_000_000)) > 0)
+                    return false;
+                var two = PeterO.Numbers.ERational.FromInt32(2);
+                var reciprocal = PeterO.Numbers.ERational.Create(q, p);
+                // A negative real to a power with an odd denominator below ten is the real root.
+                var realRootOfANegative = !q.IsEven && q.CompareTo(PeterO.Numbers.EInteger.FromInt32(10)) < 0;
+                var inverse = MathS.Pow(value, 1 / Exponent);
+                var modulus = MathS.Pow(MathS.Abs(value).InnerSimplified, 1 / Exponent);
+                var count = p.Abs().ToInt32Checked();
+                var found = new List<Entity>();
+                if (MultipleOfPi(MathS.Arg(value).InnerSimplified) is { } argument)
+                {
+                    // The angle of v^(q/p) as evaluated: the real root of a negative real is real.
+                    var inverseAngle = argument.CompareTo(PeterO.Numbers.ERational.One) == 0
+                                       && !p.IsEven && p.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(10)) < 0
+                        ? (q.IsEven ? PeterO.Numbers.ERational.Zero : PeterO.Numbers.ERational.One)
+                        : argument.Multiply(reciprocal);
+                    for (var k = 0; k < count; k++)
+                    {
+                        var angle = ReduceToAHalfTurn(argument.Add(two.Multiply(PeterO.Numbers.ERational.FromInt32(k))).Multiply(reciprocal));
+                        var negative = angle.CompareTo(PeterO.Numbers.ERational.One) == 0;
+                        var power = negative && realRootOfANegative ? PeterO.Numbers.ERational.FromEInteger(p) : exponent.Multiply(angle);
+                        if (!IsWholeTurns(power.Subtract(argument)))
+                            continue;
+                        var turn = ReduceToAHalfTurn(angle.Subtract(inverseAngle));
+                        found.Add(turn.IsZero ? inverse
+                                  : angle.IsZero ? modulus
+                                  : negative ? -modulus
+                                  : inverse * UnitAt(turn));
+                    }
+                }
+                else
+                {
+                    if ((MathS.Arg(value) / MathS.pi).Evaled is not Real { EDecimal: var turns } || !turns.IsFinite)
+                        return false;
+                    var context = PeterO.Numbers.EContext.ForPrecision(60);
+                    var tolerance = PeterO.Numbers.EDecimal.FromString("1e-30");
+                    var decimalReciprocal = reciprocal.ToEDecimal(context);
+                    var decimalExponent = exponent.ToEDecimal(context);
+                    for (var k = 0; k < count; k++)
+                    {
+                        var angle = ReduceToAHalfTurn(turns.Add(PeterO.Numbers.EDecimal.FromInt32(2 * k), context).Multiply(decimalReciprocal, context), context);
+                        if (DistanceToAWhole(angle, context).CompareTo(tolerance) < 0)
+                            return true;
+                        var excess = decimalExponent.Multiply(angle, context).Subtract(turns, context).Divide(PeterO.Numbers.EDecimal.FromInt32(2), context);
+                        if (DistanceToAWhole(excess, context).CompareTo(tolerance) >= 0)
+                            continue;
+                        var turn = ReduceToAHalfTurn(two.Multiply(PeterO.Numbers.ERational.FromInt32(k)).Multiply(reciprocal));
+                        found.Add(turn.IsZero ? inverse : inverse * UnitAt(turn));
+                    }
+                }
+                preimages = found;
+                return true;
+            }
+
+            private const int MaxPreimageCandidates = 64;
+
+            private static bool IsWholeTurns(PeterO.Numbers.ERational multipleOfPi)
+            {
+                var half = multipleOfPi.Divide(PeterO.Numbers.ERational.FromInt32(2));
+                return half.Numerator.Remainder(half.Denominator).IsZero;
+            }
+
+            /// <summary>The same angle, as a multiple of pi, in <c>(-1; 1]</c>.</summary>
+            private static PeterO.Numbers.ERational ReduceToAHalfTurn(PeterO.Numbers.ERational multiple)
+            {
+                var two = PeterO.Numbers.ERational.FromInt32(2);
+                multiple = multiple.Subtract(two.Multiply(PeterO.Numbers.ERational.FromEInteger(multiple.Divide(two).ToEInteger())));
+                if (multiple.CompareTo(PeterO.Numbers.ERational.One) > 0)
+                    multiple = multiple.Subtract(two);
+                else if (multiple.CompareTo(PeterO.Numbers.ERational.FromInt32(-1)) <= 0)
+                    multiple = multiple.Add(two);
+                return multiple;
+            }
+
+            private static PeterO.Numbers.EDecimal ReduceToAHalfTurn(PeterO.Numbers.EDecimal multiple, PeterO.Numbers.EContext context)
+            {
+                var two = PeterO.Numbers.EDecimal.FromInt32(2);
+                var turns = multiple.Divide(two, context).RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.Down));
+                multiple = multiple.Subtract(two.Multiply(turns, context), context);
+                if (multiple.CompareTo(PeterO.Numbers.EDecimal.One) > 0)
+                    multiple = multiple.Subtract(two, context);
+                else if (multiple.CompareTo(PeterO.Numbers.EDecimal.FromInt32(-1)) <= 0)
+                    multiple = multiple.Add(two, context);
+                return multiple;
+            }
+
+            private static PeterO.Numbers.EDecimal DistanceToAWhole(PeterO.Numbers.EDecimal value, PeterO.Numbers.EContext context)
+                => value.Subtract(value.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.HalfEven)), context).Abs();
+
+            /// <summary><c>e^(i multiple pi)</c>, written as its cosine and sine, exactly.</summary>
+            private static Entity UnitAt(PeterO.Numbers.ERational multiple)
+            {
+                var angle = Rational.Create(multiple.Numerator, multiple.Denominator) * MathS.pi;
+                return (MathS.Cos(angle) + MathS.i * MathS.Sin(angle)).InnerSimplified;
+            }
 
             // The principal power z^p is e^(p ln z), so its argument is p arg(z): in (-p pi, p pi]
             // for 0 < p < 1, and in [p pi, -p pi) for -1 < p < 0, where it is never 0. A value
