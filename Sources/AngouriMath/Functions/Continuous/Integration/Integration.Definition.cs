@@ -281,7 +281,8 @@ namespace AngouriMath
         /// <summary>
         /// <paramref name="antiderivative"/> as it nears the finite <paramref name="bound"/> from inside the range, toward
         /// <paramref name="inside"/>, with no break between the two: each <c>sgn(u)</c> whose value at the bound is not
-        /// the sign of <c>u</c> between them is replaced by that sign.
+        /// the sign of <c>u</c> between them is replaced by that sign, and each <c>arccotan(u)</c> and <c>arg(u)</c> whose
+        /// <c>u</c> is 0 at the bound by its limit from that sign.
         /// </summary>
         /// <remarks>
         /// <c>sgn(u)</c> is 0 where <c>u</c> is, and the integral takes the antiderivative's limit from inside the range,
@@ -290,6 +291,15 @@ namespace AngouriMath
         /// <c>[0, 1/2]</c> was <c>sqrt(e)</c> where it is <c>sqrt(e) - 1</c>, and <c>abs(ln(x))</c> over <c>[1, 2]</c>,
         /// whose antiderivative is <c>x (abs(ln(x)) - sgn(ln(x)))</c>, was negative.
         /// https://github.com/asc-community/AngouriMath/issues/2714
+        /// <para>
+        /// The other breaks <see cref="AntiderivativeBreaks.Inside"/> reads at a zero of an argument with a value there
+        /// are <c>arccotan</c>'s, whose range is <c>(-pi/2, pi/2]</c>, so that <c>arccotan(0) = pi/2</c> and the limit from
+        /// below is <c>-pi/2</c>, and <c>arg</c>'s, which is 0 above zero, <c>pi</c> below it and undefined at it; the rest
+        /// are undefined or infinite at their breaks, and <see cref="AtTheBound"/> takes the limit there. Taken at the
+        /// bound, <c>x arccotan(x)</c> over <c>[-1, 0]</c> was <c>(pi + 1)/2</c> where it is <c>1/2</c>, from
+        /// <c>arccotan(0) (x^2 + 1)/2</c> at 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2856
+        /// </para>
         /// </remarks>
         private static Entity FromInside(Entity antiderivative, Variable x, Number.Real bound, Number.Real inside)
         {
@@ -298,13 +308,30 @@ namespace AngouriMath
             var between = inside.IsFinite
                 ? ((bound + inside) / 2).InnerSimplified
                 : (bound + (inside > bound ? Integer.One : Integer.MinusOne)).InnerSimplified;
-            return antiderivative.Replace(node =>
-                node is Signumf(var argument) && argument.ContainsNode(x)
-                && argument.Substitute(x, between).Evaled is Number.Real { IsFinite: true, IsZero: false } there
-                && (there.IsPositive ? Integer.One : Integer.MinusOne) is var sign
-                && MathS.Signum(argument.Substitute(x, bound)).Evaled != sign
-                    ? sign
-                    : node);
+            return antiderivative.Replace(node => node switch
+            {
+                Signumf(var argument) when SignBetween(argument) is { } sign
+                    && MathS.Signum(argument.Substitute(x, bound)).Evaled != sign => sign,
+                Arccotanf(var argument) when SignBetween(argument) is { } sign && ZeroAtTheBound(argument) => sign * MathS.pi / 2,
+                Argf(var argument) when SignBetween(argument) is { } sign && ZeroAtTheBound(argument)
+                    => sign == Integer.One ? Integer.Zero : MathS.pi,
+                _ => node
+            });
+
+            // The sign of a real argument between the bound and the nearest break, or null where it is not one.
+            Integer? SignBetween(Entity argument)
+                => argument.ContainsNode(x) && argument.Substitute(x, between).Evaled is Number.Real { IsFinite: true, IsZero: false } there
+                    ? there.IsPositive ? Integer.One : Integer.MinusOne
+                    : null;
+
+            // Exactly 0, where the value can be a rounding residue: sin(x) at pi.
+            bool ZeroAtTheBound(Entity argument)
+                => argument.Substitute(x, bound) is var atTheBound
+                   && atTheBound.Evaled is Number.Complex { IsFinite: true } value
+                   && (value.IsZero
+                       || value.RealPart.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) < 0
+                          && value.ImaginaryPart.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) < 0
+                          && atTheBound.Simplify() is Number.Complex { IsZero: true });
         }
 
         /// <summary>

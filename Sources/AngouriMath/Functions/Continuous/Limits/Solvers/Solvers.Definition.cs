@@ -68,8 +68,20 @@ namespace AngouriMath.Functions.Algebra
             if (LimitSolvers.SolveBySubstitution(expr, x) is { } beforeSimplifying
                 && beforeSimplifying.Evaled is Real { IsFinite: true })
                 return beforeSimplifying.InnerSimplified;
+            var written = expr;
             expr = expr.Simplify();
-            if (expr is Providedf(var expression, _)) expr = expression; // limits operate assuming a continuous expression even though some points may be undefined.
+            // A limit is taken of the expression read as continuous, so a condition that only excludes points says
+            // nothing about it: x/x is 1 provided x is not 0. One that fails throughout the way to +oo says the
+            // simplified form is not the expression there at all, and its limit is not the expression's: 0^(-x) is
+            // 0 provided Re(x) < 0, and has no value for any x > 0, where its limit at +oo was 0. That form is not read
+            // further; the expression has no limit where it has no value on the whole of the way in either, and
+            // otherwise is left to the rest of the machinery. https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr is Providedf(var expression, var condition))
+            {
+                if (FailsOnTheWayToInfinity(condition, x))
+                    return FailsOnTheWayToInfinity(written.DomainCondition, x) ? MathS.NaN : null;
+                expr = expression;
+            }
 
             // The second remarkable limit reads a 1^oo, and it ran once, at the top of
             // ComputeLimit, against the expression as it was written. But a form it reads can
@@ -149,19 +161,37 @@ namespace AngouriMath.Functions.Algebra
         /// that value on the whole of some interval on that side: the substitution is exact
         /// there, and not an approximation. Without it, <c>floor(x) ^ x</c> at 0+ was read as
         /// the form 0^0 and answered 1 through <c>e ^ (x ln(floor(x)))</c>, where on (0, 1) it
-        /// is 0 to a positive power, which is 0.
+        /// is 0 to a positive power, which is 0. Asked for a one-sided limit, and for a limit at
+        /// an infinity, which is approached from one side only.
         /// </summary>
-        private static Entity WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static Entity? WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (!expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf))
                 return expr;
-            return expr.Replace(node =>
+            var stepped = expr.Replace(node =>
                 node is Floorf or Ceilf or Roundf or Signumf
                 && node.ContainsNode(x)
                 && node.ComputeLimitDivideEtImpera(x, dest, side) is { } limit
                 && limit.Evaled is Integer whole
                 ? whole
                 : node);
+            // Where a value put in leaves the expression without a value on the whole of that interval, as 0 to a
+            // power that is not positive, or a constant that is NaN, as 0^0 and 1/0, the limit is not answered:
+            // 0^(-x) reads as 0 provided -x > 0, whose condition the limit drops, and floor(1/x)^(-x) at +oo was 0,
+            // where it has no value past x = 1. Nor is the expression read bare, which is the 0^0 the substitution
+            // is there to avoid: floor(x)^(-x) at 0+ was 0, and read bare it is 1.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            return ReferenceEquals(stepped, expr) ? expr
+                : LeavesNoValue(stepped) && !LeavesNoValue(expr) ? null
+                : stepped;
+
+            bool LeavesNoValue(Entity reading)
+                => reading.Nodes.Any(node =>
+                    node.ContainsNode(x)
+                        ? node is Powf(var @base, var exponent)
+                          && !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
+                          && SignNear(exponent, x, dest, side) is not 1
+                        : node.Evaled is Complex { IsNaN: true });
         }
 
         /// <summary>
@@ -945,7 +975,9 @@ namespace AngouriMath.Functions.Algebra
 
             if (side is ApproachFrom.Left or ApproachFrom.Right)
             {
-                expr = WithStepsAtTheirLimits(expr, x, dest, side);
+                if (WithStepsAtTheirLimits(expr, x, dest, side) is not { } stepped)
+                    return null;
+                expr = stepped;
                 descentRoot = expr;
                 Entity? oneSided;
                 try { oneSided = expr.ComputeLimitDivideEtImpera(x, dest, side); }
@@ -992,6 +1024,13 @@ namespace AngouriMath.Functions.Algebra
                 {
                     // just compute limit with no check for left/right equality
                     // here approach left will be ignored anyways, as dest is infinite number
+                    // An infinity is approached from one side only, so its steps go in as they do for a
+                    // one-sided limit: floor(1/x)^(1/x) at +oo is 0^(1/x) for x > 1, which is 0, and read
+                    // bare it was the form 0^0 and answered 1.
+                    // https://github.com/asc-community/AngouriMath/issues/2849
+                    if (WithStepsAtTheirLimits(expr, x, dest, ApproachFrom.Left) is not { } stepped)
+                        return null;
+                    expr = stepped;
                     descentRoot = expr;
                     Entity? atInfinity;
                     try { atInfinity = expr.ComputeLimitDivideEtImpera(x, dest, ApproachFrom.Left); }
@@ -1092,6 +1131,8 @@ namespace AngouriMath.Functions.Algebra
                         if (aSideIsUndecided)
                             return null;
                     }
+                    if (HasAValueOnOneSideOnly(expr, x, dest))
+                        return null;
                     return MathS.NaN; // A two-sided limit cannot exist if the limit from left and right don't match.
                 }
                 else
@@ -1123,11 +1164,28 @@ namespace AngouriMath.Functions.Algebra
 
             Entity? DescendComparingSides(ApproachFrom oneSide)
             {
-                var stepped = WithStepsAtTheirLimits(expr, x, dest, oneSide);
+                if (WithStepsAtTheirLimits(expr, x, dest, oneSide) is not { } stepped)
+                    return null;
                 (comparingSides, comparedRoot) = (true, stepped);
                 try { return stepped.ComputeLimitDivideEtImpera(x, dest, oneSide); }
                 finally { (comparingSides, comparedRoot) = (false, null); }
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has no value throughout one side of a finite <paramref name="dest"/> and is
+        /// not known to have none on the other.
+        /// </summary>
+        /// <remarks>
+        /// That side has no limit, and a two-sided limit is not thereby NaN: whether it is the other side's limit is a
+        /// convention about limits over a domain, not something the library has settled, and the two-sided limit is
+        /// left undecided as it is where a real codomain withdraws one side. 0^x at 0 is 0 from the right and has no
+        /// value on the left. https://github.com/asc-community/AngouriMath/issues/2859
+        /// </remarks>
+        internal static bool HasAValueOnOneSideOnly(Entity expr, Variable x, Entity dest)
+        {
+            var domain = expr.DomainCondition;
+            return (HoldsNear(domain, x, dest, ApproachFrom.Left) is false) != (HoldsNear(domain, x, dest, ApproachFrom.Right) is false);
         }
 
         /// <summary>

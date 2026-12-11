@@ -2035,6 +2035,14 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// Whether <paramref name="condition"/> fails throughout some way out to <c>+oo</c>, where a condition that
+        /// simplification leaves behind is no longer the expression's.
+        /// https://github.com/asc-community/AngouriMath/issues/2859
+        /// </summary>
+        internal static bool FailsOnTheWayToInfinity(Entity condition, Variable x)
+            => HoldsNear(condition, x, Real.PositiveInfinity, ApproachFrom.Left) is false;
+
+        /// <summary>
         /// Whether <paramref name="difference"/> is 0 throughout a punctured one-sided
         /// neighbourhood of the destination: with every abs and sign in it whose argument keeps a
         /// sign there replaced by that argument or its negative, and by that sign, it simplifies to
@@ -2964,8 +2972,14 @@ namespace AngouriMath.Functions.Algebra
         {
             var toInfinity = Real.PositiveInfinity;
             var simplified = expr.Simplify();
-            if (simplified is Providedf(var body, _))
+            if (simplified is Providedf(var body, var condition))
+            {
+                // Not a form of the expression where the condition fails on the way out, as in
+                // SimplifyAndComputeLimitToInfinityCore. https://github.com/asc-community/AngouriMath/issues/2859
+                if (FailsOnTheWayToInfinity(condition, x))
+                    return null;
                 simplified = body;
+            }
 
             rewriteDepth++;
             try

@@ -957,6 +957,34 @@ namespace AngouriMath
                        : null;
             }
 
+            /// <summary>
+            /// The limit of 0 to a power that moves, read off the sign of the exponent: 0 where it is positive on each
+            /// side approached, NaN where it is negative on each, and declined otherwise. Settled is false where the
+            /// power is not 0 to a moving exponent.
+            /// </summary>
+            /// <remarks>
+            /// 0^g is 0 where Re(g) &gt; 0 and has no value where Re(g) &lt; 0, so near the point it is 0 or nothing, and
+            /// the exponent's limit says neither: 0^(-1/x) at +oo was read as 0^0 and answered 1, and 0^(-x) through the
+            /// simplified 0 provided Re(x) &lt; 0 with its condition dropped, 0. A real exponent only, whose sign is its
+            /// real part's; one that is not real is left to the rest of the machinery. Two sides that disagree are one
+            /// side with no value, which <see cref="Functions.Algebra.LimitFunctional.HasAValueOnOneSideOnly"/> leaves undecided too.
+            /// https://github.com/asc-community/AngouriMath/issues/2859
+            /// </remarks>
+            private (bool Settled, Entity? Limit) OfZero(Variable x, Entity dist, ApproachFrom side)
+            {
+                if (Base.ContainsNode(x) || !Exponent.ContainsNode(x) || Base.Evaled is not Complex { IsZero: true })
+                    return (false, null);
+                int? sign = null;
+                foreach (var oneSide in Sides(dist, side))
+                {
+                    if (!IsRealNear(Exponent, x, dist, oneSide) || SignNear(Exponent, x, dist, oneSide) is not { } sideSign
+                        || sign is { } earlier && earlier != sideSign)
+                        return (true, null);
+                    sign = sideSign;
+                }
+                return (true, sign > 0 ? Integer.Zero : MathS.NaN);
+            }
+
             // The limit as the parts wrote it where the direction found is the infinity it evaluates to: e^(2 +oo) - 1
             // over e^(2 +oo) + 1 is 1 to the quotient that reads it, where +oo - 1 over +oo + 1 is a form, and
             // x tanh(ln((1 + 1/x)^x)) at -1 from the right took a second through the routes after it instead of a tenth.
@@ -1028,6 +1056,8 @@ namespace AngouriMath
 
             private Entity? ComputeLimitDivideEtImperaCore(Variable x, Entity dist, ApproachFrom side)
             {
+                if (OfZero(x, dist, side) is (true, var ofZero))
+                    return ofZero;
                 // A base tending to a positive number or to +oo, to a constant real exponent that is
                 // not 0, is continuous there: the power tends to the base's limit to that exponent,
                 // and nothing about the whole has to be read. Asking the whole first simplifies it,

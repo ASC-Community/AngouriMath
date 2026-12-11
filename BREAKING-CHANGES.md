@@ -122,6 +122,35 @@ unevaluated. Measured on master `865040692` and on this branch
 | `floor(4^((-1)^x))` at `1` from the right | unevaluated | `-i` |
 | `ceil(4^((-1)^x))` at `1` from the left | unevaluated | `1 + i` |
 
+### A limit of 0 to a moving power is 0 or nothing, by the exponent's sign
+
+**Silent: wrong limits become NaN or unevaluated.** `0^g` is 0 where `Re(g) > 0` and has no value where
+`Re(g) < 0`. Simplifying `0^(-x)` gives `0 provided Re(x) < 0`, and a limit at an infinity dropped that condition
+and answered 0 where the expression has no value anywhere on the way. Such a condition is no longer dropped where it
+fails on the way, a power of 0 is read off the sign of its exponent, and a limit is NaN where the expression has no
+value on the whole of the way in. A two-sided limit with a value on one side only, as `0^x` at 0, is left
+unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, as
+`0^sqrt(x)` on the left of 0, the limit is still answered 0 in some cases, as before. On 1602 generated limits of
+powers of 0, negative and complex constants with exponents going to 0 or an infinity from each side, and their
+sums, products and quotients with ordinary terms, checked against mpmath: 201 wrong answers become right, 11 become
+unevaluated, 43 with a value on one side only become unevaluated, and none that was right changes. Measured on
+master `71c39db36` and on this branch ([#2859](https://github.com/asc-community/AngouriMath/issues/2859)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `0^(-x)` at `+oo` | `0` | `NaN` |
+| `0^(-x) + 1` at `+oo` | `1` | `NaN` |
+| `x * 0^(-x)` at `+oo` | `0` | `NaN` |
+| `0^x` at `-oo` | `0` | `NaN` |
+| `0^(-1/x)` at `+oo` | `0` | `NaN` |
+| `0^(-1/x)` at `0` from the right | `0` | `NaN` |
+| `0^x` at `0` from the left | `0` | `NaN` |
+| `0^(-x^2)` at `0` | `0` | `NaN` |
+| `0^x` at `0` | `0` | unevaluated: 0 from the right, no value on the left |
+| `0^(x - 1)` at `1` | `0` | unevaluated |
+| `0^sqrt(x)` at `0` from the left | `0` | unevaluated |
+| `0^ln(x)` at `0` | `0` | unevaluated |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
@@ -231,6 +260,56 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### Every preimage of a rational power is a root
+
+**Silent: missing roots come back.** `w^(p/q) = v` gives `w^p = v^q`, and each of its `|p|` roots whose own
+power is `v`, as the library evaluates the power -- principal, but the real root of a negative real for an odd
+denominator below ten -- is a root. Only `v^(q/p)` was taken, so `x^(3/2) = -1`, which `e^(2 pi i/3)` and
+`e^(-2 pi i/3)` satisfy, was answered `{ }`: `(-1)^(2/3)` is 1, whose power is 1, and was rightly dropped, and the
+others were never written. Where `v` is a number every preimage is now listed; a symbolic `v` is answered as
+before. On 1680 generated equations, `u^r = v` and `(u^r)^2 = v^2` for `r` in `±3/2, ±5/2, ±2/3, ±4/3, ±5/3,
+±3/4, ±7/2`, `v` in `±1, ±i, ±2, ±1 ± i` and `u` linear in `x`, judged with mpmath on the same convention, master
+answered 996 with roots missing; this branch answers all 1680 right. So does a value reached through another
+inversion, a real, imaginary or exponential constant whose argument does not fold, read off its sign or its exponent:
+on 4400 equations `f(g(u^r)) = c` with `f` one of `arctan`, `ln`, `arcsin` or none, `g(w)` one of `w`, `w - 1`, `1/w`,
+`2 w`, and `c` giving `-sqrt(3)`, `-pi`, `i sqrt(2)`, `-e`, `e^(1 + i pi)` and the like, master answered 1060 with roots
+missing and declined 16; this branch answers 4384 right and leaves 16 as master did, each with roots missing, where
+the value is a sum such as `e^(1 + i pi) + 1`. Measured on master (71c39db36) and on this branch
+([#2854](https://github.com/asc-community/AngouriMath/issues/2854)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x^(3/2))^2 = -1` | `{ i ^ (2/3), (-i) ^ (2/3) }` | `{ i ^ (2/3), (-i) ^ (2/3), -1 }` |
+| `x^(3/2) = -1` | `{ }` | `{ -1/2 + i * 1/2 * sqrt(3), -1/2 + i * -1/2 * sqrt(3) }` |
+| `x^(5/2) = i` | `{ i ^ (2/5) }` | `{ i ^ (2/5), -1, i ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * -1/4 * sqrt(10 - 2 * sqrt(5))) }` |
+| `((x - 2)^(3/2))^2 + 1 = 0` | `{ i ^ (2/3) + 2, (-i) ^ (2/3) + 2 }` | `{ i ^ (2/3) + 2, (-i) ^ (2/3) + 2, 1 }` |
+| `x^(5/3) = -1` | `{ -1 }` | `{ -(1/4 * (sqrt(5) - 1) + i * -1/4 * sqrt(10 + 2 * sqrt(5))), -1, -(1/4 * (sqrt(5) - 1) + i * 1/4 * sqrt(10 + 2 * sqrt(5))) }` |
+| `x^(-3/2) = -1` | `{ }` | `{ -1/2 + i * -1/2 * sqrt(3), -1/2 + i * 1/2 * sqrt(3) }` |
+| `x^(3/2) = -8` | `{ }` | `{ 4 * (-1/2 + i * 1/2 * sqrt(3)), 4 * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `x^(4/3) = -1` | `{ (-1) ^ (3/4) }` | `{ (-1) ^ (3/4), (-1) ^ (3/4) * i }` |
+| `x^(3/2) = -sqrt(2)` | `{ }` | `{ (-sqrt(2)) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (-sqrt(2)) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `ln(x^(3/2)) = 1 + i*pi` | `{ }` | `{ (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `x^(5/2) = -i*sqrt(2)` | `{ ((-i) * sqrt(2)) ^ (2/5) }` | `{ ((-i) * sqrt(2)) ^ (2/5), ((-i) * sqrt(2)) ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * 1/4 * sqrt(10 - 2 * sqrt(5))) }` |
+
+### The numerical search keeps no point beside a jump of a floor, ceiling, rounding or sign
+
+**Silent: wrong roots go.** Left of 0, `x^2 - floor(x) - 1` is `x^2`, whose double root 0 lies on the piece to the
+right, and Newton's method stops about `10^-8` short of a double root, where the residual is `10^-16`. Such points
+were answered as roots. Each point the search finds is now checked on its piece: with every `floor`, `ceil`, `round`
+and real `sgn` held at its value there, the root of that function is found and the steps are read at it. A point
+whose root lies on another piece is dropped, and one whose root is on its own piece is answered as that root, so
+`0.99999984175792` beside the root 1 becomes 1. On 1906 generated equations `g(x) ± a step(b x + c) = k`, `g` a
+polynomial, `cosh`, `exp` or `abs`, over the reals and the complex numbers, every number of each answer checked against mpmath and the real roots in [-8, 8] checked complete, master
+answered 71 with such points; this branch answers them right and no right answer changes. Measured on master
+(71c39db36) and on this branch ([#2855](https://github.com/asc-community/AngouriMath/issues/2855)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^2 - floor(x) = 1` | `{ -9.6609252580691E-9, -8.2221128923377E-9, -5.960464477539E-9, -3.4769376118978E-9, -2.7029316528853E-9, 1.41421356..., 1.45534669... - 0.34356074...i }` | `{ 1.41421356..., 1.45534669... - 0.34356074...i }` |
+| `cosh(x) - floor(-x) = 1` | 23 roots, among them `-7.223924052156E-9` and `-3.1309463698294E-9` | the other 21 |
+| `2cosh(2x - 2) - 2floor(-2x + 2) = 2` | 19 roots, among them `0.99999984175792` and `1` | the other 18 |
+| `2x^2 - 1 + ceil(x) = 0`, over the reals | `-1`, `-0.70710678...` and four points between `2.98E-9` and `5.24E-9` | `-1`, `-0.70710678...` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
@@ -296,6 +375,36 @@ unevaluated, as other two-sided limits off the real line are. The change came wi
 | `x arcsin(ln(abs(x)))`, `x arccos(-ln(abs(x)))`, `x arcsin(Ei(x)^2)`, `x arcsin(2 - Ei(x))` | `NaN` | unevaluated; each side is 0 |
 | `sin(x)` in place of `x` in each of the above | `NaN` | unevaluated; each side is 0 |
 
+### A step at an infinity is put in as its value there, and one that leaves no value is not answered
+
+**Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** `floor`, `ceil`, `round`
+and `sgn` take only whole values, so one that has a limit takes it on the whole of some interval, and a one-sided limit
+already put it in as that value. A limit at `+oo` or `-oo` did not, although an infinity is approached from one side:
+`floor(1/x)` is 0 for `x > 1`, so `floor(1/x)^(1/x)` is 0 there, and it was read as the form `0^0` and answered 1. It
+is now put in at an infinity too. Where the value put in leaves the expression with no value on that interval, as 0 to
+a power that is not positive, or `0^0`, the limit is left unevaluated, at an infinity and from a side alike: `0^(-x)`
+reads as `0` provided `-x > 0`, and the limit dropped the condition. Values checked against mpmath. On 1200 generated
+limits at `+oo` and `-oo` of steps composed into powers, products, quotients and sums, master gives 846 right,
+26 wrong and 241 unevaluated, and this branch 954 right, 0 wrong and 157 unevaluated; on 700 one-sided limits of
+steps at a finite point, 28 answered where the expression has no value become unevaluated, and the rest are unchanged.
+Measured on master `71c39db36` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `floor(1/x)^(1/x)` at `+oo` | `1` | `0` |
+| `floor(1/x)^(1/ln(x))` at `+oo` | `1` | `0` |
+| `floor(e^(-x))^(1/x)` at `+oo` | `1` | `0` |
+| `ceil(-1/x)^(1/x)` at `+oo` | `1` | `0` |
+| `floor(1/x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `ceil(1/x)^(-1/x)` at `-oo` | `1` | `0` |
+| `ceil(-1/ln(x))^(-1/x) sgn(1/x)` at `+oo` | `1` | unevaluated: `0^(-1/x)` has no value |
+| `ceil(x - 1)^(1/(x - 1))` at `1` from the left | `0` | unevaluated: `0^(1/(x - 1))` has no value |
+| `floor(x)^(-x)` at `0` from the right | `0` | unevaluated |
+| `x^((1/x^2) - floor(1/x^2))` at `+oo` | unevaluated | `1` |
+| `(ln(x))^floor(e^(-x))` at `+oo` | unevaluated | `1` |
+| `((1 + 1/sqrt(x)) - floor(1 + 1/sqrt(x)))^(-x) + 1` at `+oo` | unevaluated | `+oo` |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
@@ -336,6 +445,54 @@ wrong root; this branch answers all 3000. Measured on master (07b9f4813) and on 
 | `(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-6 - 4 * sqrt(3)) / (-2), (-6 + 4 * sqrt(3)) / (-2) }` |
 | `x / (1/4 * (x - 1) * (x - 1) * x) = 1` | `{ }` | `{ -1, 3 }` |
 
+### A quotient of polynomials is solved through its numerator, not by Newton's method
+
+**Silent: numbers that are not roots go, and exact roots replace decimals.** An equation in trigonometric functions
+is solved as a rational function of `t = e^(ix)`, and where it was written with a quotient of quotients no exact
+route took it and Newton's method did. Its numerator has repeated roots, often at the zeros of `cos(x)` or
+`sin(x)` where a part of the equation has a pole, and Newton's method stops short of a repeated root: it answered
+a point beside the pole, where the equation is defined and its residual is small, as a root, or dozens of
+near-copies of one root. The roots are now those of the numerator over the least common denominator, found
+exactly or square-free part by square-free part, at which none of the denominators vanishes, including those
+turned over by dividing by a quotient. `tan(x) / sec(x) = 1` answered `{ }` on 2.10.0, and the near-copy since
+#2695, which kept complex arithmetic exact and so changed where the search stopped. On 1100 generated equations,
+700 products and quotients of trigonometric functions and 400 rational functions of x with nested reciprocals,
+judged with mpmath at 60 digits with a value at a pole of any part counted as no value: master answered 1019
+right, 73 wrong and 6 unsolved, and timed out on 2; this branch answers 1052 right, 40 wrong and 6 unsolved.
+33 wrong and both timeouts became right, none went the other way, and the 40 still wrong are answered as on
+master. Measured on master (71c39db36) and on this branch
+([#2853](https://github.com/asc-community/AngouriMath/issues/2853)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(x)/sec(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `cos(x)/cot(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `tan(x)^2*cos(x)^2 = 1` | about 86 families such as `ln(-1.183425E-8 - 0.9999999878986i) / i + 2 * pi * n` | `{ }` |
+| `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
+| `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
+
+### A product has no zero where another factor has no value, in a family of roots too
+
+**Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
+where a factor is and the others have a value. That was checked for roots that are numbers, so
+`tan(x) (x - pi/2) = 0` lost `pi/2`, but a family of roots was kept whole: `tan(x) cos(x) = 0` kept
+`pi/2 + 2 pi n`, where the tangent has no value. Each family is now met with the poles the product's domain
+condition names, and loses the members that are poles: all of them, a class of them, or one. Where the poles are
+not listed, or meeting them is not decided, the family is kept as it was. Measured on master (71c39db36) and on
+this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(x) * cos(x) = 0` | `union({ pi * n, pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `union({ pi * n }, n in ZZ)` |
+| `tan(x)^2 * cos(x)^2 = 0` | the same | `union({ pi * n }, n in ZZ)` |
+| `sec(x) * cos(x) = 0` | `union({ pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `tan(x) * cot(x) = 0` | `union({ pi / 2 + pi * n }, n in ZZ)` | `{ }` |
+| `cot(x) * sin(x) = 0` | `union({ pi / 2 + pi * n, pi + 2 * pi * n }, n in ZZ)` | `union({ pi / 2 + pi * n }, n in ZZ)` |
+| `ln(x) * sin(x) = 0` | `{ 1 } \/ union({ 2 * pi * n, pi + 2 * pi * n }, n in ZZ)` | `{ 1 } \/ union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `sin(x) * (1/x) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)`: `2 pi` was lost with `0` | `union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
+| `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
@@ -357,6 +514,23 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * sgn(x), x, 0, +oo)` | `0` | `1` |
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
+
+### A definite integral takes arccotan at its bound from inside the range
+
+**Silent: wrong answers become right ones.** `arccotan` has range `(-pi/2, pi/2]`, so `arccotan(0) = pi/2` and it
+tends to `-pi/2` as its argument rises to 0. An antiderivative holding `arccotan(u)` was taken at a bound where `u` is
+0, and so was `pi` off wherever `u` is negative inside the range next to that bound. The integral takes the limit from
+inside the range, as it does for `sgn(u)`; `arg(u)` at a zero of a real `u` is taken the same way. Measured on master
+(71c39db36) and on this branch, and checked against mpmath
+([#2856](https://github.com/asc-community/AngouriMath/issues/2856)).
+
+| simplified | Was (master) | Now |
+|---|---|---|
+| `integral(x * arccotan(x), x, -1, 0)` | `(pi + 1) / 2` | `1/2` |
+| `integral(x^3 * arccotan(x), x, -1, 0)` | `-1/6 + -1/8 * pi` | `-1/6 + pi / 8` |
+| `integral(x * arccotan(x^2 - 1), x, 0, 1)` | `3/8 * pi - ln(2) / 4` | `-1/4 * ln(2) + -1/8 * pi` |
+| `integral(x * arccotan(2*x - 1), x, 0, 1/2)` | `1/8 + -1/8 * ln(2) + 1/16 * pi` | `1/8 + -1/8 * ln(2) + -1/16 * pi` |
+| `integral(x * arccotan(x/2 + 1), x, -3, -2)` | `1 + -9/2 * arccotan(-1/2) + (-2) * ln(8) + 2 * ln(10) + pi` | `1 + -9/2 * arccotan(-1/2) + (-2) * ln(8) + 2 * ln(10) - pi` |
 
 ### A limit growing off the axes is unevaluated, not an axis infinity, and sides agreeing on an infinity off the real line are not NaN
 
@@ -430,6 +604,24 @@ An answer is written through that sum. Measured on master `71c39db36` and on thi
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 8pi).Evaled` | `0` | `16.7551608...` |
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
 | `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
+
+### A definite integral across a pole where arctan's argument is ±i diverges
+
+**Silent: wrong answers become right ones or unevaluated.** `arctan` and `arccot` are infinite where their argument is
+`±i`, the ends of their cuts, and the integrand has a pole there. `2 arctan(sqrt(x - 1))`, the antiderivative of
+`1/(x sqrt(x - 1))`, has `sqrt(x - 1) = i` at 0, where the integrand is about `-i/x`. That point was not read as a break,
+and the integral across it was `F(b) - F(a)`, finite, and not even the principal value. It is now a break, and the
+integral is taken through it piece by piece, as each half-range already was: its parts are `+ooi` and `-ooi`, so it has
+no value. Where the antiderivative carries a condition, as that of `1/(x (x - 2)^(3/2))` does, its limits at the break
+are not decided, and the integral is left unevaluated. Measured on master `71c39db36` and on this branch, and checked
+against mpmath ([#2857](https://github.com/asc-community/AngouriMath/issues/2857)).
+
+| simplified | Was | Now |
+|---|---|---|
+| `integral(1/(x sqrt(x - 1)), x, -1, 1)` | `(-2) * arctan(sqrt(-2))`, `-pi - 1.7627i` | `NaN` |
+| `integral(1/((x + 1) sqrt(x - 1)), x, -2, 0)` | `sqrt(2) * (arctan(1/2 * i * sqrt(2)) - arctan(sqrt(-3) * sqrt(2) / 2))`, `-2.2214 - 0.3745i` | `NaN` |
+| `integral(1/(x sqrt(x^2 - 1)), x, -1, 1)` | `0`, the principal value | `NaN` |
+| `integral(1/(x (x - 2)^(3/2)), x, -1, 1)` | `(-3)^(-1/2) + i + ...`, finite | unevaluated |
 
 ### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 

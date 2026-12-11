@@ -75,6 +75,12 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (expr.Nodes.Any(node => ReadsAPartAnInfinityDropped(node, x)))
                 return null;
+            // Nor 0 to a power that moves, which is 0 or has no value near the point by the exponent's sign, and not the
+            // power of 0 its value there is: 0^(-1/x) here is 0^0, 1, and has no value for any x > 0. Powf's override
+            // reads it from that sign. https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr.Nodes.Any(node => node is Powf(var @base, var exponent)
+                    && !@base.ContainsNode(x) && exponent.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }))
+                return null;
             if (res.Evaled is Complex limit)
             {
                 MultithreadingFunctional.ExitIfCancelled();
