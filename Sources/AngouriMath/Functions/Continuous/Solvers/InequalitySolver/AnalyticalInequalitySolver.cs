@@ -59,6 +59,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     c = c.InnerSimplified;
                     var roots = PolynomialSolver.SolveQuadratic(a, b, c);
                     var discriminant = (MathS.Sqr(b) - 4 * a * c).InnerSimplified;
+                    var ascending = false;
+                    if (a.Evaled is Real { IsZero: false } leading
+                        && PolynomialSolver.NonzeroWhereEvaluationSaysZero(discriminant) is { } exactly)
+                    {
+                        // The roots were written with sqrt of the discriminant as it was, which
+                        // evaluates to 0 just as it does, so both evaluated to their midpoint.
+                        // Written with the exact one they can still evaluate alike, where they
+                        // are closer than the digits kept, and neither sorting them nor taking
+                        // the abs of their difference can then tell which is the smaller --
+                        // but the sign of a can: -sqrt(D)/(2a) is the lower for a positive a.
+                        discriminant = exactly;
+                        if (exactly.Evaled is Real { IsNegative: false })
+                        {
+                            var (lower, upper) = leading.IsNegative
+                                ? (-b + MathS.Sqrt(exactly), -b - MathS.Sqrt(exactly))
+                                : (-b - MathS.Sqrt(exactly), -b + MathS.Sqrt(exactly));
+                            roots = new[] { (lower / (2 * a)).Simplify(), (upper / (2 * a)).Simplify() };
+                            ascending = true;
+                        }
+                    }
                     // Read off the discriminant and not off the roots. Whether a root comes back
                     // as something `is Complex` depends on how far the radical simplified:
                     // sqrt(-4) is the literal 2i and sqrt(-12) is a product that is not one, so
@@ -83,8 +103,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     if (discriminant.Evaled is Real { IsNegative: true }
                         || roots.Any(root => root is Complex and not Real))
                         return NeverZero();
-                    roots = TreeAnalyzer.SortRealsAndNonReals(roots);
-                    var (root1, root2, endpointCondition) = AscendingEndpoints(roots.First(), roots.Last());
+                    if (!ascending)
+                        roots = TreeAnalyzer.SortRealsAndNonReals(roots);
+                    var (root1, root2, endpointCondition) = ascending
+                        ? (roots.First(), roots.Last(), null)
+                        : AscendingEndpoints(roots.First(), roots.Last());
                     // A parabola is above zero between its roots when it opens downwards and
                     // outside them when it opens upwards, and which of those it does is the
                     // sign of the leading coefficient. That test read `a is Real { IsNegative:

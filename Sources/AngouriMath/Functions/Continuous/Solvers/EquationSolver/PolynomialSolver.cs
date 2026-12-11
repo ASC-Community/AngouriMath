@@ -134,8 +134,41 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (RootsOverASquareDiscriminant(a, b, c) is { } exact)
                 return exact;
             var D = MathS.Sqr(b) - 4 * a * c;
+            if (NonzeroWhereEvaluationSaysZero(D.InnerSimplified) is { } exactly)
+                D = exactly;
             return new[] { WithoutTheCancellation(((-b - MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: true),
                            WithoutTheCancellation(((-b + MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: false) };
+        }
+
+        /// <summary>
+        /// A constant discriminant that evaluates to 0 without being 0, written so that it
+        /// evaluates to its value; <see langword="null"/> where it evaluates to anything else,
+        /// or is 0, or neither could be shown.
+        /// </summary>
+        /// <remarks>
+        /// <c>(x - pi)(x - pi - 10^(-30))</c> has discriminant
+        /// <c>(2 pi + 10^(-30))^2 - 4 pi (pi + 10^(-30))</c>, exactly <c>10^(-60)</c>, and its
+        /// two terms cancel past what evaluation keeps, so it evaluated to 0. Read as a double
+        /// root, <c>&gt; 0</c> came back as every real number and <c>&lt; 0</c> as none; and
+        /// <c>(x - pi)^2 + 10^(-60)</c>, whose discriminant is negative, was answered as though
+        /// it touched zero at <c>pi</c>. Expanded, the terms that cancel are gone and what is
+        /// left evaluates to its sign. Where neither form shows a value, the discriminant may
+        /// well be 0, and the answer is left as it was.
+        /// The 0 is downcasting's, which v3 removes, and the check with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        internal static Entity? NonzeroWhereEvaluationSaysZero(Entity discriminant)
+        {
+            if (discriminant == Integer.Zero || discriminant.Evaled is not Complex { IsZero: true })
+                return null;
+            var expanded = discriminant.Expand().InnerSimplified;
+            if (expanded.Evaled is Real { IsZero: false })
+                return expanded;
+            if (expanded == Integer.Zero)
+                return null;
+            var simplified = Functions.PartialFractions.Bare(discriminant.Simplify());
+            return simplified.Evaled is Real { IsZero: false } ? simplified : null;
         }
 
         /// <summary>

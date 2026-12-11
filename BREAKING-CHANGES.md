@@ -453,6 +453,28 @@ branch ([#2806](https://github.com/asc-community/AngouriMath/issues/2806)).
 | `Im(ln(-1/x)/2)` at `+oo` | `0` | unevaluated: it is `pi/2` |
 | `ln(x^(1/3)) - ln(x)` at 0 | `+oo` | unevaluated: the left side is not real, as for the limits above |
 
+### A quadratic inequality with two irrational roots very close together has both of them
+
+**Silent: `RR` and `{ }` become the interval between the roots or outside them.** A quadratic's discriminant
+that cancels below about `10^(-50)` of its terms evaluated to 0, so two roots closer than about `10^(-25)`
+were read as one: `> 0` was every real number, including the roots, and `< 0` was nothing. A discriminant of
+`-10^(-60)` was read the same way, as a double root. The sign is now read from the discriminant expanded,
+where the terms that cancel are gone. On a generated sweep of 9816 close-root, double-root and ordinary
+quadratic inequalities judged by mpmath, master answered 2705 wrong and 1113 undecided at a sample point,
+and this branch 439 wrong and none undecided; no answer that was right changed. What is left is roots
+`10^(-60)` apart or closer, and the non-strict forms of rational centres, through other mechanisms.
+Measured on master (fcb3b1111) and on this branch
+([#2885](https://github.com/asc-community/AngouriMath/issues/2885)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x - sqrt(2))(x - sqrt(2) - 10^(-30)) > 0` | `(-oo; +oo)` | `(-oo; sqrt(2)) \/ (1/1000000000000000000000000000000 + sqrt(2); +oo)` |
+| `(x - pi)(x - pi - 10^(-30)) < 0` | `{ }` | `(pi; 1/1000000000000000000000000000000 + pi)` |
+| `(x - pi)(x - pi - 10^(-30)) <= 0` | `{ pi, -(-pi + -1/1000000000000000000000000000000) }` | `[pi; 1/1000000000000000000000000000000 + pi]` |
+| `(x - pi)(x - pi - 10^(-30)) >= 0` | `(-oo; +oo)` | `(-oo; pi] \/ [-(-pi + -1/1000000000000000000000000000000); +oo)` |
+| `(x - pi)^2 + 10^(-60) > 0` | `(-oo; pi + sqrt(...) / 2) \/ (pi - sqrt(...) / 2; +oo)`, undecided at `pi` | `RR` |
+| `(x - pi)^2 + 10^(-60) <= 0` | a root and an interval with `sqrt(-10^(-60))` in its ends | `{ }` |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
