@@ -652,6 +652,25 @@ this branch, and checked against mpmath ([#2809](https://github.com/asc-communit
 | `integral(2 ln(x)/(x (ln(x)^2 + 1)), x, -2, -1/2)` | `ln(ln(-1/2)^2 + 1) - ln(ln(-2)^2 + 1)`, `-5.3255i` | the same `+ 2i pi`, `0.9577i` |
 | `integral(-1/(4 sqrt(x) sqrt(-sqrt(x) - 2)), x, -1, 1)` | `sqrt(-3) - sqrt(-2 - i)`, `-0.3436 + 3.1874i` (it is `-0.3436 + 0.3590i`) | unevaluated |
 
+### A definite integral counts the poles of the tangent in a sum over roots
+
+**Silent: wrong answers become right ones, and some unevaluated integrals are answered.** A half-angle substitution
+integrates a rational function of the sine and cosine of `a x` to a sum over the roots of a polynomial,
+`sum(c(r) ln(tan(a x/2) - r), r)`, where the denominator is of degree three or more. Its breaks were read as if its
+terms were `ln(x - r)`, so the poles of the tangent were not listed, and the integral over a range holding one was the
+antiderivative at the bounds alone: over a whole number of periods, 0. The range is now split at those poles, where the
+sum tends to 0 on the side the tangent tends to `+oo` and to `sum(-i pi sgn(Im r) c(r))` on the side it tends to `-oo`.
+An answer is written through that sum. Measured on master `71c39db36` and on this branch, and checked against mpmath
+([#2868](https://github.com/asc-community/AngouriMath/issues/2868)).
+
+| | Was (`71c39db36`) | Now |
+|---|---|---|
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, -3pi, 5pi).Simplify()` | `0` | `16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 5pi, -3pi).Simplify()` | `0` | `-16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 8pi).Evaled` | `0` | `16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
+| `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
+
 ### A definite integral across a pole where arctan's argument is ±i diverges
 
 **Silent: wrong answers become right ones or unevaluated.** `arctan` and `arccot` are infinite where their argument is
