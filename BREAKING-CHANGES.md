@@ -63,6 +63,31 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### Over the reals, a root where the equation has no real value is not answered
+
+**Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,
+`sqrt(x) = sqrt(-2 - x)` was answered `{ -1 }`: every root is put back into the equation over the complex
+numbers, where it reads `i = i`, and so holds. A real number is now dropped where the equation's condition over
+the reals (`DomainConditionIn(Domain.Real)`) is shown false at it by intervals: an even root of a negative
+number has no real value, an odd root below 10 has one, as the evaluator takes it. A decimal root goes only where
+the condition is also false a thousandth of `1 + |root|` to either side of it. A root on the boundary and a member
+of a family are kept as before. `ln(x) = ln(-2 - x)` was already `{ }`. `sqrt(x)^2 = -1` is left unsolved rather
+than answered `{ }`. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (fcb3b1111) and on this branch
+([#2886](https://github.com/asc-community/AngouriMath/issues/2886)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sqrt(x) = sqrt(-2 - x)` | `{ -1 }` | `{ }` |
+| `sqrt(x - 1) = 2 sqrt(-x - 1)` | `{ -3/5 }` | `{ }` |
+| `(x - 4)^(1/4) = (4 x - 4)^(1/4)` | `{ 0 }` | `{ }` |
+| `sqrt(x) = i` | `{ -1 }` | `{ }` |
+| `sqrt(1 + 2 x) = sqrt(2 - 3 x - 2 x^2)` | `{ (-5 - sqrt(33)) / 4, (-5 + sqrt(33)) / 4 }` | `{ (-5 + sqrt(33)) / 4 }` |
+| `(sqrt(x) - 1)(x + 1) = 0` | `{ 1, -1 }` | `{ 1 }` |
+| `x sqrt(-3 - 2 x) = 0` | `{ 0, -3/2 }` | `{ -3/2 }` |
+| `(4 x - 5)^(1/4) = 2 (2 x - 5 x^2)^(1/4)` | `{ -0.1301638903... }` | `{ }` |
+| `sqrt(x)^2 = -1` | `{ -1 }` | `{ x : (sqrt(x)) ^ 2 = -1 }`, not solved |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
