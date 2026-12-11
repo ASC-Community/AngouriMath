@@ -76,10 +76,17 @@ namespace AngouriMath.Functions.Algebra
             // 0 provided Re(x) < 0, and has no value for any x > 0, where its limit at +oo was 0. That form is not read
             // further; the expression has no limit where it has no value on the whole of the way in either, and
             // otherwise is left to the rest of the machinery. https://github.com/asc-community/AngouriMath/issues/2859
+            // A condition about a complex part, Re(g) > 0 for 0^g, that is not settled either way is not dropped: the
+            // form is not known to be the expression on the way in. https://github.com/asc-community/AngouriMath/issues/2870
             if (expr is Providedf(var expression, var condition))
             {
-                if (FailsOnTheWayToInfinity(condition, x))
-                    return FailsOnTheWayToInfinity(written.DomainCondition, x) ? MathS.NaN : null;
+                switch (HoldsOnTheWayToInfinity(condition, x))
+                {
+                    case false:
+                        return FailsOnTheWayToInfinity(written.DomainCondition, x) ? MathS.NaN : null;
+                    case null when AsksForAComplexPart(condition, x):
+                        return null;
+                }
                 expr = expression;
             }
 
@@ -1196,7 +1203,8 @@ namespace AngouriMath.Functions.Algebra
         internal static bool HasAValueOnOneSideOnly(Entity expr, Variable x, Entity dest)
         {
             var domain = expr.DomainCondition;
-            return (HoldsNear(domain, x, dest, ApproachFrom.Left) is false) != (HoldsNear(domain, x, dest, ApproachFrom.Right) is false);
+            return (HoldsNearReadingParts(domain, x, dest, ApproachFrom.Left) is false)
+                   != (HoldsNearReadingParts(domain, x, dest, ApproachFrom.Right) is false);
         }
 
         /// <summary>
