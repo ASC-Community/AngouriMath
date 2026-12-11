@@ -89,7 +89,13 @@ namespace AngouriMath.Functions.Algebra
                     // over [-1, 1] was -pi/e, through arg(x^(1/3)) e^x taken across 0, where it is pi (1 - 1/e).
                     // https://github.com/asc-community/AngouriMath/issues/2808
                     Argf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    Arccotanf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
+                    // arctan and arccot are infinite where their argument is ±i, the ends of their cuts, and the integrand
+                    // has a pole there: 2 arctan(sqrt(x - 1)), the antiderivative of 1/(x sqrt(x - 1)), has sqrt(x - 1) = i
+                    // at 0, and the integral over [-1, 1] was -2 arctan(sqrt(-2)), where it diverges.
+                    // https://github.com/asc-community/AngouriMath/issues/2857
+                    Arctanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
+                    Arccotanf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks)
+                        && EndsOfTheCut(argument, x, lower, upper, breaks),
                     Arcsecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     Arccosecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     // Ei, Ci and Chi are ln(abs(u)) plus a continuous part near u = 0, and Ci and Chi take i pi more
@@ -119,6 +125,25 @@ namespace AngouriMath.Functions.Algebra
                 if (distinct.Count == 0 || !Coincide(distinct[distinct.Count - 1].Value, point.Value))
                     distinct.Add(point);
             return distinct;
+        }
+
+        /// <summary>
+        /// Adds the real points strictly inside the range where <paramref name="argument"/> is <c>i</c> or <c>-i</c>, where
+        /// they can all be listed; and says true either way.
+        /// </summary>
+        /// <remarks>
+        /// Where they cannot -- a root with a parameter in it, as <c>arctan((a tan(x/2) + 1)/sqrt(a^2 - 1))</c> has --
+        /// none is added, and the node is read as it was before they were looked for. Declining the whole list there
+        /// instead takes the integral at the bounds alone, across the poles of <c>tan(x/2)</c> that are listed: the
+        /// integral of <c>1/(a + sin(x))</c> over <c>[0, 2 pi]</c> came out as 0.
+        /// </remarks>
+        private static bool EndsOfTheCut(Entity argument, Variable x, Real lower, Real upper, List<(Entity At, Real Value)> breaks)
+        {
+            var ends = new List<(Entity At, Real Value)>();
+            if (ZerosOf((argument - MathS.i).InnerSimplified, x, lower, upper, ends)
+                && ZerosOf((argument + MathS.i).InnerSimplified, x, lower, upper, ends))
+                breaks.AddRange(ends);
+            return true;
         }
 
         /// <summary>

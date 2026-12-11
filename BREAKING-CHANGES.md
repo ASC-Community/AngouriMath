@@ -412,6 +412,24 @@ this branch, and checked against mpmath ([#2809](https://github.com/asc-communit
 | `integral(2 ln(x)/(x (ln(x)^2 + 1)), x, -2, -1/2)` | `ln(ln(-1/2)^2 + 1) - ln(ln(-2)^2 + 1)`, `-5.3255i` | the same `+ 2i pi`, `0.9577i` |
 | `integral(-1/(4 sqrt(x) sqrt(-sqrt(x) - 2)), x, -1, 1)` | `sqrt(-3) - sqrt(-2 - i)`, `-0.3436 + 3.1874i` (it is `-0.3436 + 0.3590i`) | unevaluated |
 
+### A definite integral across a pole where arctan's argument is ±i diverges
+
+**Silent: wrong answers become right ones or unevaluated.** `arctan` and `arccot` are infinite where their argument is
+`±i`, the ends of their cuts, and the integrand has a pole there. `2 arctan(sqrt(x - 1))`, the antiderivative of
+`1/(x sqrt(x - 1))`, has `sqrt(x - 1) = i` at 0, where the integrand is about `-i/x`. That point was not read as a break,
+and the integral across it was `F(b) - F(a)`, finite, and not even the principal value. It is now a break, and the
+integral is taken through it piece by piece, as each half-range already was: its parts are `+ooi` and `-ooi`, so it has
+no value. Where the antiderivative carries a condition, as that of `1/(x (x - 2)^(3/2))` does, its limits at the break
+are not decided, and the integral is left unevaluated. Measured on master `71c39db36` and on this branch, and checked
+against mpmath ([#2857](https://github.com/asc-community/AngouriMath/issues/2857)).
+
+| simplified | Was | Now |
+|---|---|---|
+| `integral(1/(x sqrt(x - 1)), x, -1, 1)` | `(-2) * arctan(sqrt(-2))`, `-pi - 1.7627i` | `NaN` |
+| `integral(1/((x + 1) sqrt(x - 1)), x, -2, 0)` | `sqrt(2) * (arctan(1/2 * i * sqrt(2)) - arctan(sqrt(-3) * sqrt(2) / 2))`, `-2.2214 - 0.3745i` | `NaN` |
+| `integral(1/(x sqrt(x^2 - 1)), x, -1, 1)` | `0`, the principal value | `NaN` |
+| `integral(1/(x (x - 2)^(3/2)), x, -1, 1)` | `(-3)^(-1/2) + i + ...`, finite | unevaluated |
+
 ### A sign of one phase off the real line is integrated as that phase, and between symbolic bounds a sign or modulus that may leave the real line is not integrated
 
 **Silent: wrong answers become right ones or unevaluated, and unevaluated ones get values.** A definite integral through
