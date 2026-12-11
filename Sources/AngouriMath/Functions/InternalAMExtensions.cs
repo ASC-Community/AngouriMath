@@ -1205,14 +1205,25 @@ namespace AngouriMath
             // Two exponents beyond each end, and the subnormals' digits below the least, so that
             // nothing within the range is decided here.
             var over = EDecimal.FromEInteger(context.EMax.Add(2)).Multiply(lnTenAbove);
+            // The size of the value, x / ln 10 decimal digits, is recorded with it, so that what is made of it can be
+            // read at that size. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(over) > 0)
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
                 return EDecimal.PositiveInfinity;
+            }
             var under = EDecimal.FromEInteger(context.EMin.Negate().Add(context.Precision).Add(2)).Multiply(lnTenAbove).Negate();
+            // The zero an underflow leaves, at the least exponent and not at 0, so that a value made of it is known
+            // to have been flushed. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(under) < 0)
-                return EDecimal.Zero;
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
+                return EDecimal.Create(EInteger.Zero, context.EMin.Subtract(context.Precision).Add(EInteger.One));
+            }
             return null;
         }
         [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
+        private const double lnTen = 2.302585092994046;
 
         /// <summary>Analogy of <see cref="Math.Sinh(double)"/></summary>
         public static EDecimal Sinh(this EDecimal x, EContext context)

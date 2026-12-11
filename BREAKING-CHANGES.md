@@ -484,6 +484,48 @@ intervals checked against mpmath, master had 420 NaN where the integral exists a
 | `"x^5 - 3 x".ToEntity().DefiniteIntegral("x", 1000, 1001, 1000)` | `NaN` | `1.00250333583133E+15` |
 | `"1/x".ToEntity().DefiniteIntegral("x", 0, 1)` | `NaN` | `NaN` |
 
+### A value past the decimals' range is not read as the 0 or the infinity it rounds to
+
+**Silent: wrong values become right ones or unevaluated, and `NaN` becomes an infinity or unevaluated.** Past the
+ends of the decimals' exponent range, `10^-100000` and `10^100000`, a nonzero value is flushed to 0 and a finite one
+saturates onto an infinity, and `Evaled` read the 0 or the infinity as the value of what it was made of:
+`arccotan(-exp(-3*10^5))` was `pi/2`, the arccotangent of 0, where it is `-pi/2`, and `ln(exp(e^20))` was `+oo` where
+it is `e^20`. Such a 0 or infinity is still the value of the node that made it, as it was, but it is marked, with the
+sign a flushed 0 kept, and with its size where a power of e decided it, and what is made of it is read at the numbers
+the mark stands for: at `10^-200`, `10^-250` and `10^-300` beside 0, or `10^200` to `10^300` toward the infinity. A
+value that is one there is that value; one that grows as a power of them is taken to the mark's size, and is a marked 0
+or infinity if that is past the range too; anything else is left as written. A logarithm of a power of its own base is
+the exponent however large the power. Only `Evaled` changes, and not inside a limit, whose sample points read a value
+past the range as the 0 or the infinity it rounds to as before; `Simplify` and `InnerSimplified` already declined these.
+To be removed with the decimals' range for v3
+([#1019](https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225)). Of 2160 values of 54
+functions at `exp(±c)`, `-exp(±c)`, `Ei(±c)`, `sinh(-c)` and `exp(-c) i` for `c` from `10^5 ln 10` to `10^7 ln 10`,
+judged against mpmath: 43 wrong values are right, 152 are unevaluated, and 9 have a flushed part where the part was
+wrong; none that was right changed; 15 flushed values and 7 saturated ones are unevaluated, whose size past the
+range is not known; and of 389 `NaN`s, 12 are right, 56 are infinities past the range and 254 unevaluated. Of 200 comparisons of the same values, 18 wrong
+ones and 59 unevaluated ones are right, and none is unevaluated
+([#2851](https://github.com/asc-community/AngouriMath/issues/2851)).
+
+| `.Evaled` | Was (master 71c39db36) | Now |
+|---|---|---|
+| `arccotan(-exp(-3*10^5))` | `pi/2` | `-pi/2` |
+| `sgn(-exp(-10^6))` | 0 | -1 |
+| `floor(-exp(-10^6))` | 0 | -1 |
+| `abs(-exp(-10^6)) = 0` | `True` | `False` |
+| `exp(-10^6) > 0` | `0 > 0` | `True` |
+| `ln(exp(e^20))` | `+oo` | `485165195.40979...`, `e^20` |
+| `1 / (-exp(-3*10^5))` | `NaN` | `-oo` |
+| `sqrt(exp(-3*10^5))` | 0, where it is `3.29e-65144` | unevaluated |
+| `arsinh(Ei(3*10^5))` | `+oo`, where it is `299988.08...` | unevaluated |
+| `Ei(Ei(-10^20))` | `-oo`, where it is `-1e20 - 45.47...` | unevaluated |
+| `arccotan(sec(7*10^10 + 10^50 * i))` | `pi/2`, where it is `-pi/2` | unevaluated |
+| `exp(10^6) * exp(-10^6)` | `NaN`, where it is 1 | unevaluated |
+| `ln(1 - e^230261)` | `+oo + pi i`, where it is `230261 + pi i` | unevaluated |
+| `sgn(sinh(-exp(-345388)))` | 0 | -1 |
+| `exp(-100000.5) > exp(-300002.5)` | unevaluated | `True` |
+| `sin(exp(230261))` | `NaN`, where it is a number from -1 to 1 | unevaluated |
+| `exp(-3*10^5)`, `exp(e^20)`, `tanh(10^6)`, `cos(exp(-10^6))` | 0, `+oo`, 1, 1 | unchanged |
+
 ### Evaluation keeps its digits from 1e-100000 to 1e100000
 
 **Silent: wrong numbers become right ones.** The decimals evaluation works in had a hundred digits, but exponents only
