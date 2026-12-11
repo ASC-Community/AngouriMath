@@ -781,9 +781,20 @@ namespace AngouriMath.Functions.Algebra
             var key = (expr, x, dest, side, acceptNaN);
             if (limitMemo is { } memo && memo.TryGetValue(key, out var known))
                 return known;
-            var found = ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
-                ? CancelledDifference(computed, x)
-                : null;
+            // Past the decimals' range a limit reads the 0 or the infinity a value rounds to.
+            // https://github.com/asc-community/AngouriMath/issues/2851
+            Entity? found;
+            Entity.limitsBeingTaken++;
+            try
+            {
+                found = ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
+                    ? CancelledDifference(computed, x)
+                    : null;
+            }
+            finally
+            {
+                Entity.limitsBeingTaken--;
+            }
             if (found is { } && limitMemo is { } store && found.Evaled != MathS.NaN)
                 store[key] = found;
             return found;

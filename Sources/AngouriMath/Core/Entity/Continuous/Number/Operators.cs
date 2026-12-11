@@ -1117,6 +1117,9 @@ namespace AngouriMath
                 var (pastRe, pastIm) = (PastTheReach(re), PastTheReach(im));
                 if (!pastRe && !pastIm)
                     return z;
+                // A part taken as the infinity it is near is a value past the decimals' range.
+                // https://github.com/asc-community/AngouriMath/issues/2851
+                Real.ValuesPastTheRange |= Real.PastTheRange;
                 return Complex.Create(pastRe ? (re.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : re,
                                       pastIm ? (im.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : im);
                 static bool PastTheReach(EDecimal part) => part.IsFinite && part.CompareToTotalMagnitude(specialFunctionsReach) > 0;
