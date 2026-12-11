@@ -1172,6 +1172,69 @@ namespace AngouriMath.Tests.Common
                 new ToleranceComparer(1e-12));
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2854
+        // Inverting u^(p/q) took only v^(q/p), the principal preimage, where every w with w^p = v^q whose own power is v
+        // is one: (e^(2 pi i/3))^(3/2) is e^(pi i) = -1, so x^(3/2) = -1 has that root and its conjugate, and was
+        // answered { }. The roots are shift + modulus e^(i pi t) for each listed t.
+        [Theory]
+        [InlineData("(x^(3/2))^2 = -1", 0, 1, new[] { 1.0 / 3, -1.0 / 3, 1.0 })]
+        [InlineData("x^(3/2) = -1", 0, 1, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(5/2) = i", 0, 1, new[] { 1.0 / 5, 1.0, -3.0 / 5 })]
+        [InlineData("((x - 2)^(3/2))^2 + 1 = 0", 2, 1, new[] { 1.0 / 3, -1.0 / 3, 1.0 })]
+        [InlineData("x^(5/3) = -1", 0, 1, new[] { 1.0, 3.0 / 5, -3.0 / 5 })]
+        [InlineData("x^(-3/2) = -1", 0, 1, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(3/2) = -8", 0, 4, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(2/3) = 4", 0, 8, new[] { 0.0, 1.0 })]
+        public void Issue2854_EveryPreimageOfARationalPowerIsARoot(string equation, int shift, int modulus, double[] turns)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            static System.Numerics.Complex Value(Entity entity) => entity.EvalNumerical() is var value
+                ? new(value.RealPart.EDecimal.ToDouble(), value.ImaginaryPart.EDecimal.ToDouble()) : default;
+            var values = roots.Select(Value).ToList();
+            Assert.Equal(turns.Length, values.Count);
+            foreach (var t in turns)
+            {
+                var expected = shift + System.Numerics.Complex.FromPolarCoordinates(modulus, System.Math.PI * t);
+                Assert.Contains(values, value => (value - expected).Magnitude < 1e-12);
+            }
+            // And each is a root of the equation as the library itself reads it.
+            var difference = equation.ToEntity() is Entity.Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var root in roots)
+                Assert.True(Value(difference.Substitute("x", root)).Magnitude < 1e-20, $"{root} is not a root");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2854
+        // A value reached through another inversion, -sqrt(3) from arctan(u) = -pi/3, is real, but its argument does
+        // not fold to pi, and reading it by value left every candidate on the real line undecided, so the equation was
+        // returned unsolved. sqrt never has a negative real part, so the square roots have no root; the cube root of a
+        // negative real is the real one, so x^(1/3) = -sqrt(3) is x = -3 sqrt(3). And -sqrt(2), and e^(1 + i pi) as
+        // the inverse of ln writes -e, have the preimages -1 has: 2^(1/3) e^(+-2 pi i/3) and e^(2/3) e^(+-2 pi i/3).
+        // The roots are listed as real and imaginary parts in turn.
+        [Theory]
+        [InlineData("arctan(sqrt(x + 1)) = -pi/3", new double[0])]
+        [InlineData("arctan(sqrt(x) - 1) = -pi/3", new double[0])]
+        [InlineData("arctan(1/sqrt(x)) = -pi/3", new double[0])]
+        [InlineData("arctan(x^(1/3)) = -pi/3", new[] { -5.196152422706632, 0 })]
+        [InlineData("arctan(sqrt(x)) = -pi/3", new double[0])]
+        [InlineData("x^(3/2) = -sqrt(2)", new[] { -0.6299605249474363, 1.0911236359717216, -0.6299605249474363, -1.0911236359717216 })]
+        [InlineData("ln(x^(3/2)) = 1 + i*pi", new[] { -0.9738670205273374, 1.686787159369072, -0.9738670205273374, -1.686787159369072 })]
+        public void Issue2854_AValueReachedThroughAnotherInversionIsDecided(string equation, double[] parts)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            static System.Numerics.Complex Value(Entity entity) => entity.EvalNumerical() is var value
+                ? new(value.RealPart.EDecimal.ToDouble(), value.ImaginaryPart.EDecimal.ToDouble()) : default;
+            var values = roots.Select(Value).ToList();
+            Assert.Equal(parts.Length / 2, values.Count);
+            for (var k = 0; k < parts.Length; k += 2)
+            {
+                var expected = new System.Numerics.Complex(parts[k], parts[k + 1]);
+                Assert.Contains(values, value => (value - expected).Magnitude < 1e-12);
+            }
+            var difference = equation.ToEntity() is Entity.Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var root in roots)
+                Assert.True(Value(difference.Substitute("x", root)).Magnitude < 1e-20, $"{root} is not a root");
+        }
+
         private sealed class ToleranceComparer : System.Collections.Generic.IEqualityComparer<double>
         {
             private readonly double tolerance;
