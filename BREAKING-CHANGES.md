@@ -375,6 +375,31 @@ unevaluated, as other two-sided limits off the real line are. The change came wi
 | `x arcsin(ln(abs(x)))`, `x arccos(-ln(abs(x)))`, `x arcsin(Ei(x)^2)`, `x arcsin(2 - Ei(x))` | `NaN` | unevaluated; each side is 0 |
 | `sin(x)` in place of `x` in each of the above | `NaN` | unevaluated; each side is 0 |
 
+### Gruntz's algorithm reads a series only as far as its terms were taken
+
+**Silent: wrong limits become right limits or unevaluated, and some unevaluated limits have values.** The series
+Gruntz's algorithm expands in takes at most 24 powers in a binomial, geometric, exponential, logarithmic or Taylor
+series, and it claimed the order it was asked for even where those powers fell short of it. The missing terms were
+read as 0, so two writings of one function disagreed past them. A coefficient that is 0 was then read as positive or
+negative from a leftover of `2^-50`: `(arsinh(sqrt(x) + e^(-x)) - arsinh(sqrt(x))) / e^(-x)` at `+oo`, which tends to
+`1 / sqrt(1 + x)`, was `+oo`. A series now says it is known only as far as its terms reach. And where every term of the
+series cancels to a positive order, the expression is that order of a vanishing quantity, and its limit is 0. Values
+checked against mpmath. In a sweep of 1760 difference quotients, 19 wrong answers on master became 7 right and 12
+unevaluated, with none right before and wrong or unevaluated now. Measured on master `71c39db36` and on this branch
+([#2850](https://github.com/asc-community/AngouriMath/issues/2850)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(arsinh(u + h) - arsinh(u)) / h` at `+oo`, for `u` = `sqrt(x)`, `x + 1` and `h` = `e^(-x)`, `e^(-x^2)` | `+oo` | `0` |
+| `(arcosh(x + 1 + h) - arcosh(x + 1)) / h` at `+oo`, for `h` = `e^(-x)`, `e^(-x^2)` | `+oo` | `0` |
+| `(arcosh(x + 1 + e^(-x^2)) - arcosh(x + 1)) / e^(-x^2)` at `-oo` | `-oo` | `0` |
+| `(artanh(u + h) - artanh(u)) / h` at `+oo` for `u` = `x`, `x + 1`, `sqrt(x)`, `ln(x)`, and at `-oo` for `u = x` | `+oo` or `-oo` | unevaluated; it is 0 |
+| `(tanh(ln(x) + h) - tanh(ln(x))) / h` at `+oo`, for `h` = `1/x`, `1/x^2`, `1/x^3` | `+oo` | unevaluated; it is 0 |
+| `(ln(sqrt(x) + e^(-x) + sqrt((sqrt(x) + e^(-x))^2 + 1)) - ln(sqrt(x) + sqrt(x + 1))) / e^(-x)` at `+oo` | `+oo` | unevaluated; it is 0 |
+| `(tanh(u + h) - tanh(u)) / h` at `+oo`, for `u` = `x`, `sqrt(x)`, `x + 1` and `h` = `1/x^2`, `1/x^3` | unevaluated | `0` |
+| `(ln(sqrt(x) + h) - ln(sqrt(x))) / h` at `-oo`, for `h` = `1/x`, `1/x^2`, `1/x^3` | unevaluated | `0` |
+| `(tanh(ln(x) + 1/x^3) - tanh(ln(x))) / (1/x^3)` at `-oo` | unevaluated | `0` |
+
 ### A step at an infinity is put in as its value there, and one that leaves no value is not answered
 
 **Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** `floor`, `ceil`, `round`

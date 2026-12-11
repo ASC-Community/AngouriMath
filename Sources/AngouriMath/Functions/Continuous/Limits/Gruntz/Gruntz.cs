@@ -185,8 +185,15 @@ namespace AngouriMath.Functions.Algebra
             {
                 MultithreadingFunctional.ExitIfCancelled();
                 Trace($"limitinf({e.Stringize()})", "...");
-                if (MrvLeadTerm(e, x) is not var (coefficient, power, inARealW))
-                { Trace($"limitinf({e.Stringize()}) leadterm", null); return null; }
+                if (MrvLeadTerm(e, x, out var vanishes) is not var (coefficient, power, inARealW))
+                {
+                    Trace($"limitinf({e.Stringize()}) leadterm", vanishes ? "0 to a positive order" : null);
+                    // Every term known cancelled, to an order above w^0: what is left is O(w^p) for some p > 0, with
+                    // coefficients of slower classes than w, which tends to 0. (tanh(x + 1/x) - tanh(x)) * x at +oo,
+                    // which is 0, leads with e^(2/x) / e^(2/x) - 1, which is 0 and cancels to every order the series
+                    // is known to. https://github.com/asc-community/AngouriMath/issues/2850
+                    return vanishes ? Integer.Zero : null;
+                }
                 Trace($"  leadterm({e.Stringize()})", $"({coefficient.Stringize()}, {power})");
                 if (power.Sign is not { } sign)
                     return null;
@@ -521,7 +528,18 @@ namespace AngouriMath.Functions.Algebra
         /// coefficient's. https://github.com/asc-community/AngouriMath/issues/2697
         /// </remarks>
         private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x)
+            => MrvLeadTerm(e, x, out _);
+
+        /// <inheritdoc cref="MrvLeadTerm(Entity, Variable)"/>
+        /// <param name="e">The expression.</param>
+        /// <param name="x">The variable, tending to +oo.</param>
+        /// <param name="vanishes">
+        /// Where there is no leading term: whether every term of the series was known to cancel to an order above
+        /// <c>w^0</c>, in a real <c>w</c>, so that the expression is <c>O(w^p)</c> for some <c>p &gt; 0</c>.
+        /// </param>
+        private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x, out bool vanishes)
         {
+            vanishes = false;
             if (!e.ContainsNode(x))
                 return (e, SeriesExponent.Zero, true);
             if (Mrv(e, x) is not { } omega)
@@ -566,11 +584,16 @@ namespace AngouriMath.Functions.Algebra
                 // whose terms did not merge, so no leading term read from it can be trusted.
                 // https://github.com/asc-community/AngouriMath/issues/2597
                 if (undecided)
-                { Trace($"  series(order {order})", "undecided exponents"); return null; }
+                { Trace($"  series(order {order})", "undecided exponents"); vanishes = false; return null; }
                 if (series is null)
-                { Trace($"  series(order {order})", null); return null; }
+                { Trace($"  series(order {order})", null); vanishes = false; return null; }
                 if (series.LeadingTerm() is not var (coefficient, power))
+                {
+                    vanishes = series.Order.Sign is > 0
+                        && !logarithmOfW.Nodes.Any(static node => node is Complex and not Real) && IsRealOnTheWay(logarithmOfW, x);
                     continue;                       // everything cancelled; look further out
+                }
+                vanishes = false;
                 // The coefficient has to be free of w and slower than it, or the split into
                 // coefficient and power is not the one the algorithm's conclusion rests on.
                 return coefficient.ContainsNode(w) ? null
