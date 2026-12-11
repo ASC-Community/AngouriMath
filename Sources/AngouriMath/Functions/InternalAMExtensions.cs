@@ -1026,27 +1026,25 @@ namespace AngouriMath
         /// it are. Zero, a negative, an infinity and NaN are PeterO's answers.
         /// https://github.com/asc-community/AngouriMath/issues/1338
         /// </summary>
+        /// <remarks>
+        /// The exponent is kept as an <see cref="EInteger"/>, as <see cref="EDecimal"/> keeps it: under a
+        /// context with no bound on it a square is past <c>10^(2^31)</c> long before its digits are many, and
+        /// the modulus of <c>(-10^20 + 3/10 + i/5)!</c>'s reflected denominator, about <c>10^(2 10^21)</c>,
+        /// threw an <see cref="OverflowException"/> where the factorial is 0 in the caller's range.
+        /// https://github.com/asc-community/AngouriMath/issues/2878
+        /// </remarks>
         public static EDecimal SqrtByIntegerRoot(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.IsNegative || x.IsZero)
                 return x.Sqrt(context);
-            // An exponent past an int32, from a working context with no bound on it: the root of the mantissa times
-            // an even power of ten taken out exactly. It threw, and the factorial of -10^10 + i, whose terms are near
-            // 10^(+-2e11), was an OverflowException. https://github.com/asc-community/AngouriMath/issues/2874
-            if (!x.Exponent.CanFitInInt32())
-            {
-                var even = x.Exponent.IsEven ? x.Exponent : x.Exponent.Subtract(EInteger.One);
-                return EDecimal.Create(x.Mantissa, x.Exponent.Subtract(even)).SqrtByIntegerRoot(context)
-                    .ScaleByPowerOfTen(even.Divide(2));
-            }
-            var exponent = x.Exponent.ToInt32Checked();
+            var exponent = x.Exponent;
             var mantissa = ToBig(x.Mantissa);
             var digits = x.Precision().ToInt32Checked();
-            if ((exponent & 1) != 0)
+            if (!exponent.IsEven)
             {
                 // sqrt(m 10^e) = sqrt(10 m) 10^((e - 1)/2): the power taken out must be even.
                 mantissa *= BigTen;
-                exponent -= 1;
+                exponent = exponent.Subtract(EInteger.One);
                 digits += 1;
             }
             // Padded so that the root has two digits past the context's precision, for the
@@ -1057,7 +1055,7 @@ namespace AngouriMath
                 mantissa *= BigInteger.Pow(BigTen, 2 * padding);
             var root = IntegerSquareRoot(mantissa);
             var sticky = root * root == mantissa ? BigInteger.Zero : BigInteger.One;
-            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent / 2 - padding - 1).RoundToPrecision(context);
+            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent.Divide(2).Subtract(padding + 1)).RoundToPrecision(context);
         }
 
         /// <summary>
@@ -1214,14 +1212,25 @@ namespace AngouriMath
             // Two exponents beyond each end, and the subnormals' digits below the least, so that
             // nothing within the range is decided here.
             var over = EDecimal.FromEInteger(context.EMax.Add(2)).Multiply(lnTenAbove);
+            // The size of the value, x / ln 10 decimal digits, is recorded with it, so that what is made of it can be
+            // read at that size. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(over) > 0)
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
                 return EDecimal.PositiveInfinity;
+            }
             var under = EDecimal.FromEInteger(context.EMin.Negate().Add(context.Precision).Add(2)).Multiply(lnTenAbove).Negate();
+            // The zero an underflow leaves, at the least exponent and not at 0, so that a value made of it is known
+            // to have been flushed. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(under) < 0)
-                return EDecimal.Zero;
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
+                return EDecimal.Create(EInteger.Zero, context.EMin.Subtract(context.Precision).Add(EInteger.One));
+            }
             return null;
         }
         [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
+        private const double lnTen = 2.302585092994046;
 
         /// <summary>Analogy of <see cref="Math.Sinh(double)"/></summary>
         public static EDecimal Sinh(this EDecimal x, EContext context)

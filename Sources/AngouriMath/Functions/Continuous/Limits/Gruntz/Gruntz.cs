@@ -88,6 +88,13 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2266
             if (expr.Nodes.Any(node => LimitFunctional.TakesItsValueOnACut(node, x, Real.PositiveInfinity)))
                 return null;
+            // Nor 0 to a power that moves, which AsExponentials would write as e to a multiple of ln(0), -oo: it is 0 or
+            // has no value near +oo by the exponent's sign, which Powf's own limit reads, and 0^(-1/x) was read as
+            // e^(+oo / x) and answered 1, where it has no value for any x > 0.
+            // https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr.Nodes.Any(node => node is Powf(var @base, var power)
+                    && !@base.ContainsNode(x) && power.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }))
+                return null;
             expr = AsExponentials(expr, x);
             // An analytic function is read through its Taylor series at the real point its argument tends to, and only
             // where that argument is real on the way. Asked of the argument rather than of the whole expression:
@@ -178,8 +185,15 @@ namespace AngouriMath.Functions.Algebra
             {
                 MultithreadingFunctional.ExitIfCancelled();
                 Trace($"limitinf({e.Stringize()})", "...");
-                if (MrvLeadTerm(e, x) is not var (coefficient, power, inARealW))
-                { Trace($"limitinf({e.Stringize()}) leadterm", null); return null; }
+                if (MrvLeadTerm(e, x, out var vanishes) is not var (coefficient, power, inARealW))
+                {
+                    Trace($"limitinf({e.Stringize()}) leadterm", vanishes ? "0 to a positive order" : null);
+                    // Every term known cancelled, to an order above w^0: what is left is O(w^p) for some p > 0, with
+                    // coefficients of slower classes than w, which tends to 0. (tanh(x + 1/x) - tanh(x)) * x at +oo,
+                    // which is 0, leads with e^(2/x) / e^(2/x) - 1, which is 0 and cancels to every order the series
+                    // is known to. https://github.com/asc-community/AngouriMath/issues/2850
+                    return vanishes ? Integer.Zero : null;
+                }
                 Trace($"  leadterm({e.Stringize()})", $"({coefficient.Stringize()}, {power})");
                 if (power.Sign is not { } sign)
                     return null;
@@ -514,7 +528,18 @@ namespace AngouriMath.Functions.Algebra
         /// coefficient's. https://github.com/asc-community/AngouriMath/issues/2697
         /// </remarks>
         private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x)
+            => MrvLeadTerm(e, x, out _);
+
+        /// <inheritdoc cref="MrvLeadTerm(Entity, Variable)"/>
+        /// <param name="e">The expression.</param>
+        /// <param name="x">The variable, tending to +oo.</param>
+        /// <param name="vanishes">
+        /// Where there is no leading term: whether every term of the series was known to cancel to an order above
+        /// <c>w^0</c>, in a real <c>w</c>, so that the expression is <c>O(w^p)</c> for some <c>p &gt; 0</c>.
+        /// </param>
+        private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x, out bool vanishes)
         {
+            vanishes = false;
             if (!e.ContainsNode(x))
                 return (e, SeriesExponent.Zero, true);
             if (Mrv(e, x) is not { } omega)
@@ -559,11 +584,16 @@ namespace AngouriMath.Functions.Algebra
                 // whose terms did not merge, so no leading term read from it can be trusted.
                 // https://github.com/asc-community/AngouriMath/issues/2597
                 if (undecided)
-                { Trace($"  series(order {order})", "undecided exponents"); return null; }
+                { Trace($"  series(order {order})", "undecided exponents"); vanishes = false; return null; }
                 if (series is null)
-                { Trace($"  series(order {order})", null); return null; }
+                { Trace($"  series(order {order})", null); vanishes = false; return null; }
                 if (series.LeadingTerm() is not var (coefficient, power))
+                {
+                    vanishes = series.Order.Sign is > 0
+                        && !logarithmOfW.Nodes.Any(static node => node is Complex and not Real) && IsRealOnTheWay(logarithmOfW, x);
                     continue;                       // everything cancelled; look further out
+                }
+                vanishes = false;
                 // The coefficient has to be free of w and slower than it, or the split into
                 // coefficient and power is not the one the algorithm's conclusion rests on.
                 return coefficient.ContainsNode(w) ? null

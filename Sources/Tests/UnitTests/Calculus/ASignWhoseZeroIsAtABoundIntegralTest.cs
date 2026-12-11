@@ -46,6 +46,29 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// The library's <c>arccotan</c> has range <c>(-pi/2, pi/2]</c>, so <c>arccotan(0) = pi/2</c> and it tends to
+        /// <c>-pi/2</c> as its argument rises to 0. An antiderivative holding it was taken at a bound where its argument is
+        /// 0 rather than at its limit from inside the range: <c>x arccotan(x)</c> over <c>[-1, 0]</c> was <c>(pi + 1)/2</c>.
+        /// Checked against mpmath's quad of <c>atan(1/u)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2856
+        /// </summary>
+        [Theory]
+        [InlineData("x * arccotan(x)", "-1", "0", "1/2")]
+        [InlineData("x * arccotan(x)", "0", "-1", "-1/2")]
+        [InlineData("x^3 * arccotan(x)", "-1", "0", "pi/8 - 1/6")]
+        [InlineData("x * arccotan(x^2 - 1)", "0", "1", "-pi/8 - ln(2)/4")]
+        [InlineData("x * arccotan(x)", "0", "1", "1/2")]
+        [InlineData("x * arccotan(x)", "-1", "1", "1")]
+        [InlineData("x * arccotan(x^2 - 1)", "1", "2", "1.05827210484347471110660478521")]
+        public void Issue2856_AnArccotanWhoseZeroIsAtABound(string integrand, string from, string to, string expected)
+        {
+            var integral = integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify();
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var difference = (integral - expected.ToEntity()).EvalNumerical();
+            Assert.True(difference.Abs() < 1e-12, $"{integrand} from {from} to {to} was {integral}, not {expected}");
+        }
+
+        /// <summary>
         /// <c>sgn(u)</c> and <c>abs(u)</c> are integrated as steps of a real <c>u</c>; where <c>u</c> is not real on part
         /// of the range, the antiderivative that holds them constant between zeros is not one. Each was answered wrongly: <c>sgn(ln(x))</c> over <c>[-2, -1]</c> as <c>-i + 2 sgn(ln(-2))</c>. Either left as written
         /// or answered with the value mpmath's quad gives with <c>sgn(z) = z/abs(z)</c>.

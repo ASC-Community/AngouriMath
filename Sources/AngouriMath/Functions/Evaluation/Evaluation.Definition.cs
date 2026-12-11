@@ -419,7 +419,24 @@ namespace AngouriMath
 
         private Entity InnerSimplifyWithCheck(bool isExact)
         {
-            var innerSimplified = InnerSimplify(isExact);
+            // The values past the decimals' range are counted for this node alone: a child's are its own, and the
+            // child answered for them already. https://github.com/asc-community/AngouriMath/issues/2851
+            var (outer, outerSize) = (Number.Real.ValuesPastTheRange, Number.Real.SizePastTheRange);
+            Number.Real.ValuesPastTheRange = 0;
+            Entity innerSimplified;
+            int pastTheRange;
+            double size;
+            try
+            {
+                innerSimplified = InnerSimplify(isExact);
+                (pastTheRange, size) = (Number.Real.ValuesPastTheRange, Number.Real.SizePastTheRange);
+            }
+            finally
+            {
+                (Number.Real.ValuesPastTheRange, Number.Real.SizePastTheRange) = (outer, outerSize);
+            }
+            if (!isExact)
+                innerSimplified = ReadPastTheRange(innerSimplified, pastTheRange, size);
             // A piecewise has the value of the case it takes and of no other, so a NaN in a case it may not take
             // says nothing of it: piecewise(NaN provided y > 0, y) is y wherever y <= 0. Piecewise.InnerSimplify
             // answers NaN where the case taken is NaN, or every case is.
@@ -431,6 +448,537 @@ namespace AngouriMath
             else
                 return MathS.NaN;
         }
+
+        /// <summary>
+        /// This node's value, <paramref name="evaluated"/>, as read where the decimals' exponent range, ten to the plus or
+        /// minus a hundred thousand by default, was left. A nonzero value past it is flushed to a zero and a finite one
+        /// saturated onto an infinity, and a function of one read it as the zero or the infinity:
+        /// <c>arccotan(-exp(-3*10^5))</c> was <c>pi/2</c>, the arccotangent of 0, where it is <c>-pi/2</c>, and
+        /// <c>ln(exp(e^20))</c> was <c>+oo</c> where it is <c>e^20</c>. Such a value is marked here: a zero, with the
+        /// direction the flush kept where it kept one, an infinity, or a value with a part past the range, as
+        /// <c>1 + exp(-10^6) i</c> is <c>1</c> but for an imaginary part. The marked value is still this node's value, as
+        /// it was; what reads it is asked at the numbers it stands for (<see cref="ReadNearTheMarkedValues"/>), or left as
+        /// written, which is no answer and not a wrong one. An infinity is marked where the node is infinite at arguments
+        /// a little away from its own too, as <c>exp(e^20)</c> is; where it is finite there, as <c>ln</c> is at <c>10^-30</c>,
+        /// the infinity is a pole's and is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2851
+        /// To be removed with the decimals' range for v3:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private Entity ReadPastTheRange(Entity evaluated, int rangeLeft, double size)
+        {
+            if (askingForAPole || limitsBeingTaken > 0 || evaluated is not (Number.Complex or Boolean) && this is not Statement)
+                return evaluated;
+            // Nothing to read where nothing was marked, no value left the range and the value is not infinite: the
+            // children are not even listed, which allocates for a fresh node.
+            if (!anyMarked && rangeLeft == 0 && !(evaluated is Number.Complex number && HasAnInfinitePart(number)))
+                return evaluated;
+            var children = DirectChildren;
+            // Only the values this node read: a child it did not evaluate, the body of a binder, is not evaluated for this.
+            // But an infinite value of an arithmetic node is asked of its operands, which a difference of two powers of e
+            // takes without evaluating (https://github.com/asc-community/AngouriMath/issues/2074): e^230261 - 1 is +oo
+            // because e^230261 is past the range.
+            var operandsAsked = this is Sumf or Minusf or Mulf or Divf && evaluated is Number.Complex infinite && HasAnInfinitePart(infinite);
+            List<int>? marked = null;
+            // (Evaluated first: the operand's evaluation is what marks a value.)
+            if (operandsAsked || anyMarked)
+                for (var i = 0; i < children.Count; i++)
+                    if ((operandsAsked ? children[i].Evaled : ValueRead(children[i])) is Number.Complex read && MarkOf(read) is not null)
+                        (marked ??= new()).Add(i);
+            // A sum or a difference of powers of e is evaluated from their exponents, which the powers are not evaluated
+            // for: in sinh(-exp(-345388)), (e^x - e^(-x)) / 2, the marked value is x, and sinh was 0 where it is negative.
+            // Where it is a zero or an infinity, the marked values below it that were read are moved instead.
+            if (marked is null && anyMarked && this is Sumf or Minusf && evaluated is Number.Complex extreme && IsZeroOrInfinite(extreme))
+            {
+                var below = new List<Entity>();
+                foreach (var node in Nodes)
+                    if (!ReferenceEquals(node, this) && ValueRead(node) is Number.Complex read && MarkOf(read) is not null
+                        && !below.Any(other => other.Nodes.Any(n => ReferenceEquals(n, node))))
+                        below.Add(node);
+                if (below.Count > 0)
+                {
+                    children = below;
+                    marked = Enumerable.Range(0, below.Count).ToList();
+                }
+            }
+            // An operand that is an infinity as written decides the value as it did: a limit's sides are taken at +oo, and
+            // ln(1 - 1/+oo - 1) / ln(ln(1 - 1/+oo)), read beside a marked denominator, was +oo where it is NaN, and the
+            // limit of ln(x - 1) / ln(ln(x)) at 1 was +oo.
+            if (marked is not null && OfAnInfinity(children))
+                return evaluated;
+            if (marked is not null)
+                return evaluated switch
+                {
+                    Number.Complex value when ReadNearTheMarkedValues(children, marked, value) is { } nearValue => nearValue,
+                    Boolean or Statement when this is Statement && StatementNearTheMarkedValues(children, marked) is { } truth => truth,
+                    _ => AsWrittenOrMonotone()
+                };
+            if (evaluated is not Number.Complex result)
+                return evaluated;
+            // A zero or an infinity made where the range was left, by an underflow or by a power of e decided past it.
+            // Its size is known where it is a power of e, which decided it from the exponent; and its sign where the flush
+            // kept one, but not for a sum or a difference, which may take the sign of a flushed power of e as it is:
+            // e^(-2*10^6) - e^(-10^6) is e^(-10^6) (e^(-10^6) - 1), and its sign was the power's, positive.
+            // But not of an infinity that is one: 1 / +oo is 0, which PeterO writes at the least exponent as it writes a
+            // flushed value, and a limit read it as such, so that 0^0 at it was no NaN and limit(x^x, x, 0) was NaN.
+            if (rangeLeft != 0 && IsZeroOrInfinite(result) && !result.IsNaN && !OfAnInfinity(children))
+                return MarkedPastTheRange(result, result is Number.Real && !HasAnInfinitePart(result) && this is not (Sumf or Minusf)
+                    ? (rangeLeft & (Number.Real.FlushedPositive | Number.Real.FlushedNegative)) switch
+                    {
+                        Number.Real.FlushedPositive => Number.Integer.One,
+                        Number.Real.FlushedNegative => Number.Integer.MinusOne,
+                        _ => null
+                    }
+                    : null,
+                    this is Powf && result is Number.Real && (rangeLeft & Number.Real.SizeRecorded) != 0 && !double.IsNaN(size) ? size : null);
+            if (HasAnInfinitePart(result) && IsInfiniteAwayFromItsArguments(children))
+                return MarkedPastTheRange(result);
+            return evaluated;
+        }
+
+        /// <summary>
+        /// The marked children's values replaced by the numbers they stand for, one set at a time: a marked zero, or a
+        /// value with a part past the range, moved by <c>10^-200</c>, <c>10^-250</c> and <c>10^-300</c> in the direction
+        /// the mark kept, or in each of four where one of them kept none; a marked real infinity by <c>10^200</c>,
+        /// <c>10^250</c> and <c>10^300</c> with its sign. Three moves to a direction, one after another. The moves are
+        /// smaller than any other operand this node read, by those factors, or larger: <c>10^-200</c> beside
+        /// <c>exp(-100000.5)</c> is no number near 0, and <c>exp(-100000.5) &gt; exp(-300002.5)</c> was false. Returned
+        /// with the decimal logarithm of that scale. Null where a mark is not of these, or the moves would leave the range.
+        /// </summary>
+        private (Entity[] Nodes, double Offset)? NearTheMarkedValues(IReadOnlyList<Entity> children, List<int> marked)
+        {
+            var directionsKnown = true;
+            foreach (var i in marked)
+                if (ValueRead(children[i]) is not Number.Complex value || MarkOf(value) is not { } mark)
+                    return null;
+                else if (mark.Unit is null && !HasAnInfinitePart(value))
+                    directionsKnown = false;
+            var count = moves * (directionsKnown ? 1 : directions.Length);
+            // The scale: the least part of another operand below 1 for marks toward 0, the greatest above 1 for infinities.
+            var towardZeroMarks = ValueRead(children[marked[0]]) is Number.Complex firstMark && !HasAnInfinitePart(firstMark);
+            var offset = 0.0;
+            foreach (var other in DirectChildren)
+            {
+                if (marked.Exists(i => ReferenceEquals(children[i], other)) || ValueRead(other) is not Number.Complex number
+                    || MarkOf(number) is not null || !Number.PartsAreFinite(number))
+                    continue;
+                foreach (var part in new[] { number.RealPart.EDecimal, number.ImaginaryPart.EDecimal })
+                    if (!part.IsZero && Log10Of(part.Abs()) is var size && (towardZeroMarks ? size < offset : size > offset))
+                        offset = size;
+            }
+            offset = towardZeroMarks ? System.Math.Floor(offset) : System.Math.Ceiling(offset);
+            if (System.Math.Abs(offset) + 300 > beyondTheRange)
+                return null;
+            var shift = EDecimal.FromInt32(1).ScaleByPowerOfTen((int)offset);
+            var lists = new Number.Complex[marked.Count][];
+            for (var m = 0; m < marked.Count; m++)
+            {
+                var value = (Number.Complex)ValueRead(children[marked[m]])!;
+                var mark = MarkOf(value)!;
+                var points = new Number.Complex[count];
+                if (HasAnInfinitePart(value))
+                {
+                    if (value is not Number.Real { EDecimal: var infinity })
+                        return null;
+                    for (var k = 0; k < count; k++)
+                    {
+                        var point = (Number.Complex)(awayFromZero[k % moves] * Number.Real.CreateWithoutDowncasting(shift));
+                        points[k] = infinity.IsNegative ? -point : point;
+                    }
+                }
+                else
+                    for (var k = 0; k < count; k++)
+                        points[k] = (Number.Complex)(value + (mark.Unit ?? directions[k / moves]) * towardZero[k % moves] * Number.Real.CreateWithoutDowncasting(shift));
+                lists[m] = points;
+            }
+            var nodes = new Entity[count];
+            for (var k = 0; k < count; k++)
+            {
+                var at = k;
+                nodes[k] = Replace(node =>
+                {
+                    for (var m = 0; m < marked.Count; m++)
+                        if (ReferenceEquals(node, children[marked[m]]))
+                            return lists[m][at];
+                    return node;
+                });
+            }
+            return (nodes, offset);
+        }
+        private const int moves = 3;
+        [ConstantField] private static readonly Number.Real[] towardZero =
+        {
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E-200")),
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E-250")),
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E-300"))
+        };
+        [ConstantField] private static readonly Number.Real[] awayFromZero =
+        {
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E+200")),
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E+250")),
+            Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E+300"))
+        };
+        [ConstantField] private static readonly Number.Complex[] directions =
+            { Number.Integer.One, Number.Integer.MinusOne, Number.Complex.ImaginaryOne, Number.Complex.MinusImaginaryOne };
+
+        /// <summary>
+        /// This node's value where children of it have marked values, read where it is one at every set of numbers they
+        /// stand for (<see cref="NearTheMarkedValues"/>), to ninety digits of each part: <c>cos(exp(-10^6))</c> is 1,
+        /// <c>1 + exp(-10^6)</c> is 1, <c>arctan(exp(10^6))</c> is <c>pi/2</c> and <c>arccotan(-exp(-3*10^5))</c>, the zero
+        /// having kept its sign, is <c>-pi/2</c>, where at 0 it is <c>pi/2</c>. A size at the marks is taken from its sizes
+        /// at the three moves, as the power of the move it grows as (<see cref="AtTheMarks"/>). A part that is past the range
+        /// below there is past it itself: the value without it is marked, with the direction the part leaves 0 in, as
+        /// <c>1 + exp(-10^6) i</c> is. A value that is past it below is a marked zero, as <c>-exp(-3*10^5)</c> and
+        /// <c>sin(exp(-10^6))</c> are, and one past it above a marked infinity, as <c>1 / exp(-3*10^5)</c> is; while
+        /// <c>sqrt(exp(-3*10^5))</c>, about <c>10^-65144</c>, is within the range, has no value as a decimal, and is left
+        /// as written. Where two of the marked values are zeros or infinities, their sizes are not known against each
+        /// other, and only a zero or an infinity is read: <c>exp(10^6) * exp(-10^6)</c> is left as written, and tanh's
+        /// spelling, rewritten as one quotient that is within the range, keeps its value.
+        /// (The least and the greatest decimals of the range are not the moves: a sum aligns its terms' exponents, and <c>5 - 10^-99999</c> took ten seconds.)
+        /// https://github.com/asc-community/AngouriMath/issues/2851
+        /// </summary>
+        private Entity? ReadNearTheMarkedValues(IReadOnlyList<Entity> children, List<int> marked, Number.Complex value)
+        {
+            var (dominant, infinite) = (0, 0);
+            foreach (var i in marked)
+                if (ValueRead(children[i]) is Number.Complex v && IsZeroOrInfinite(v))
+                {
+                    dominant++;
+                    if (HasAnInfinitePart(v))
+                        infinite++;
+                }
+            // Marks toward 0 and toward an infinity at once have no one size to be read at; but a sum or a difference
+            // that is infinite is so by its infinite terms, as cosh(10^6), (e^(10^6) + e^(-10^6)) / 2, is.
+            if (infinite > 0 && infinite < marked.Count)
+                return this is Sumf or Minusf && HasAnInfinitePart(value) && !value.IsNaN ? MarkedPastTheRange(value) : null;
+            var towardZeroMarks = infinite == 0;
+            // The size the marks stand for: a mark's own, where it is the only one and its size is known, and otherwise the
+            // nearest past the range, ten to the minus or the plus 100100.
+            var at = towardZeroMarks ? -nearestPastTheRange : nearestPastTheRange;
+            if (marked.Count == 1 && ValueRead(children[marked[0]]) is Number.Complex markedValue
+                && MarkOf(markedValue)?.Log10Size is double known && (towardZeroMarks ? known < -beyondTheRange : known > beyondTheRange))
+                at = known;
+            // Two marks or more are moved by the same amounts, which their values are not: only what that cannot change is
+            // read. A product of them is as far past the range as its factors; a sum or a difference of zeros is past it
+            // below; and one of infinities that do not cancel, the terms having one sign, is past it above. But at the
+            // moves -e^u + sqrt(e^(2u) + 1) is 0 where it is 1/(2e^u), and arsinh(-exp(345388)) was -oo.
+            var (belowRead, aboveRead) = (true, true);
+            if (dominant > 1 && this is not Mulf)
+            {
+                if (this is not (Sumf or Minusf))
+                    return TanhSpelling(value);
+                if (towardZeroMarks)
+                    aboveRead = false;
+                else
+                {
+                    belowRead = false;
+                    var signs = 0;
+                    for (var m = 0; m < marked.Count; m++)
+                        if (ValueRead(children[marked[m]]) is Number.Real { EDecimal: var infinity })
+                            signs |= infinity.IsNegative == (this is Minusf minus && ReferenceEquals(children[marked[m]], minus.Subtrahend)) ? 1 : 2;
+                        else
+                            signs = 3;
+                    if (signs == 3)
+                        return null;
+                }
+            }
+            if (NearTheMarkedValues(children, marked) is not var (nodes, offset))
+                return null;
+            var values = new Number.Complex[nodes.Length];
+            askingForAPole = true;
+            try
+            {
+                for (var k = 0; k < nodes.Length; k++)
+                {
+                    if (nodes[k].Evaled is not Number.Complex there || there.IsNaN)
+                        return null;
+                    values[k] = there;
+                }
+            }
+            finally
+            {
+                askingForAPole = false;
+            }
+            // Past the range below, or above, at the size the marks stand for, extrapolated from the three moves in each
+            // direction: a value growing as a power of the move is that power at it.
+            var (below, above) = (true, true);
+            var size = double.NaN;
+            for (var k = 0; k < values.Length; k += moves)
+            {
+                var there = AtTheMarks(Log10Of(values[k]), Log10Of(values[k + 1]), Log10Of(values[k + 2]), towardZeroMarks, at, offset);
+                below &= there < -beyondTheRange;
+                above &= there > beyondTheRange;
+                // The size nearest the range of the directions', which is the one it is least sure to be past.
+                size = double.IsNaN(size) || System.Math.Abs(there) < System.Math.Abs(size) ? there : size;
+            }
+            // The size is carried where the marks' was known.
+            double? sizeThere = at == (towardZeroMarks ? -nearestPastTheRange : nearestPastTheRange) || double.IsInfinity(size) ? null : size;
+            if (below && belowRead)
+                return MarkedPastTheRange(Number.Integer.Zero, OneDirection(values, Number.Integer.Zero), sizeThere);
+            if (above && aboveRead)
+            {
+                // An infinity in the direction of each near value, where they all have one.
+                if (values[0] is not Number.Real { EDecimal: var direction })
+                    return null;
+                for (var k = 1; k < values.Length; k++)
+                    if (values[k] is not Number.Real { EDecimal: var other } || other.Sign != direction.Sign)
+                        return null;
+                return MarkedPastTheRange(direction.IsNegative ? Number.Real.NegativeInfinity : Number.Real.PositiveInfinity, null, sizeThere);
+            }
+            if (dominant > 1)
+                return null;
+            // Each part one value at every set, or past the range at every set.
+            var last = values[values.Length - 1];
+            if (!Number.PartsAreFinite(last))
+                return null;
+            var (realFixed, realPast) = ReadPart(values, towardZeroMarks, at, offset, static v => v.RealPart);
+            var (imaginaryFixed, imaginaryPast) = ReadPart(values, towardZeroMarks, at, offset, static v => v.ImaginaryPart);
+            if (!(realFixed || realPast) || !(imaginaryFixed || imaginaryPast))
+                return null;
+            if (realFixed && imaginaryFixed)
+                // The value at the mark where it is that value too, which carries none of the move; the last otherwise.
+                return Agree(value, last) ? value : last;
+            var kept = Number.Complex.Create(realFixed ? last.RealPart.EDecimal : EDecimal.Zero, imaginaryFixed ? last.ImaginaryPart.EDecimal : EDecimal.Zero);
+            return MarkedPastTheRange(kept, OneDirection(values, kept));
+        }
+
+        /// <summary>
+        /// tanh's spelling, a quotient of two powers past the range rewritten as one that is not, which has its value:
+        /// <c>tanh(10^6)</c> is 1. Null for anything else. https://github.com/asc-community/AngouriMath/issues/2254
+        /// </summary>
+        private Entity? TanhSpelling(Number.Complex value)
+            => this is Divf(var dividend, var divisor) && Number.PartsAreFinite(value)
+               && Functions.ExponentialQuotients.Rescaled(dividend, divisor) is not null ? value : null;
+
+        /// <summary>
+        /// Whether a part of the values is one value at every set, to ninety digits of its own, and whether it is past the
+        /// range below at the size the marks stand for (<see cref="AtTheMarks"/>), and not one value.
+        /// </summary>
+        private static (bool Fixed, bool Past) ReadPart(Number.Complex[] values, bool towardZeroMarks, double at, double offset, System.Func<Number.Complex, Number.Real> part)
+        {
+            var last = part(values[values.Length - 1]);
+            var isFixed = true;
+            var past = true;
+            for (var k = 0; k < values.Length; k++)
+                isFixed &= PartsAgree(part(values[k]), last);
+            for (var k = 0; k < values.Length; k += moves)
+                past &= AtTheMarks(Log10Of(part(values[k]).EDecimal.Abs()), Log10Of(part(values[k + 1]).EDecimal.Abs()),
+                    Log10Of(part(values[k + 2]).EDecimal.Abs()), towardZeroMarks, at, offset) < -beyondTheRange;
+            return (isFixed, past && !isFixed);
+        }
+
+        /// <summary>
+        /// The decimal logarithm of a size at the marks, from its logarithms at the three moves, <c>10^-200</c>,
+        /// <c>10^-250</c> and <c>10^-300</c>, or <c>10^200</c> to <c>10^300</c>: where it grows as one power of the move
+        /// over both steps, that power taken to the size the marks stand for, ten to the <paramref name="at"/>. NaN where
+        /// it does not, as a logarithm does not, whose growth slows: a power read off two moves alone took
+        /// <c>ln(exp(e^20))</c> past the range.
+        /// </summary>
+        private static double AtTheMarks(double atNear, double atNearer, double atNearest, bool towardZeroMarks, double at, double offset)
+        {
+            if (double.IsNegativeInfinity(atNear) && double.IsNegativeInfinity(atNearer) && double.IsNegativeInfinity(atNearest))
+                return double.NegativeInfinity;
+            if (double.IsPositiveInfinity(atNear) && double.IsPositiveInfinity(atNearer) && double.IsPositiveInfinity(atNearest))
+                return double.PositiveInfinity;
+            if (double.IsInfinity(atNear) || double.IsInfinity(atNearer) || double.IsInfinity(atNearest))
+                return double.NaN;
+            var first = (towardZeroMarks ? -200.0 : 200.0) + offset;
+            var step = towardZeroMarks ? -50.0 : 50.0;
+            var (power, nextPower) = ((atNearer - atNear) / step, (atNearest - atNearer) / step);
+            if (System.Math.Abs(power - nextPower) > onePower * System.Math.Abs(power) + 1E-9)
+                return double.NaN;
+            return atNear + power * (at - first);
+        }
+        /// <summary>
+        /// How far apart the two steps' powers may be, as a part of the power: <c>li</c>, which is <c>x / ln x</c> to
+        /// within a part in <c>ln x</c>, is past the range with <c>exp(345388)</c>, and <c>ln</c>, whose power falls
+        /// by a fifth from one step to the next, is not.
+        /// </summary>
+        private const double onePower = 1E-2;
+
+        /// <summary>The decimal logarithm of <paramref name="size"/>, and an infinity for 0 or an infinity.</summary>
+        private static double Log10Of(EDecimal size)
+        {
+            if (size.IsZero)
+                return double.NegativeInfinity;
+            if (!size.IsFinite)
+                return double.PositiveInfinity;
+            var digits = size.Precision().Subtract(EInteger.One);
+            // The leading digits, as a number from 1 to 10, and the power of ten they stand at.
+            var leading = EDecimal.Create(size.Mantissa.Abs(), digits.Negate()).ToDouble();
+            return (double)size.Exponent.Add(digits).ToInt64Checked() + System.Math.Log10(leading);
+        }
+        private static double Log10Of(Number.Complex value) => Log10Of(value.Abs().EDecimal);
+        private const double beyondTheRange = 100000, nearestPastTheRange = 100100;
+
+        /// <summary>The direction, of modulus 1, the values leave <paramref name="from"/> in, where they all leave it in one.</summary>
+        private static Number.Complex? OneDirection(Number.Complex[] values, Number.Complex from)
+        {
+            Number.Complex? direction = null;
+            foreach (var value in values)
+            {
+                var away = (Number.Complex)(value - from);
+                if (away.IsZero)
+                    return null;
+                var unit = (Number.Complex)(away / away.Abs());
+                if (direction is null)
+                    direction = unit;
+                else if ((unit - direction).Abs().EDecimal.CompareTo(sameDirection) > 0)
+                    return null;
+            }
+            return direction;
+        }
+
+        /// <summary>
+        /// Whether this node, a statement, is true or false at every set of numbers its marked children stand for, and
+        /// which: <c>cosh(10^6) &gt; 0</c> is true, and <c>abs(-exp(-10^6)) = 0</c>, true at 0, is false. Null where they
+        /// do not agree. https://github.com/asc-community/AngouriMath/issues/2851
+        /// </summary>
+        private Boolean? StatementNearTheMarkedValues(IReadOnlyList<Entity> children, List<int> marked)
+        {
+            // Two marks are moved by the same amounts, which their values are not: exp(600000) >= exp(610000) was true.
+            if (marked.Count > 1 || NearTheMarkedValues(children, marked) is not var (nodes, _))
+                return null;
+            Boolean? agreed = null;
+            askingForAPole = true;
+            try
+            {
+                foreach (var node in nodes)
+                {
+                    if (node.Evaled is not Boolean there || agreed is not null && there != agreed)
+                        return null;
+                    agreed = there;
+                }
+                return agreed;
+            }
+            finally
+            {
+                askingForAPole = false;
+            }
+        }
+
+        [ConstantField] private static readonly EDecimal sameDirection = EDecimal.FromString("1E-50");
+        [ConstantField] private static readonly EDecimal agreement = EDecimal.FromString("1E-90");
+
+        /// <summary>Whether each part of <paramref name="one"/> is that of <paramref name="other"/> to ninety digits of its own.</summary>
+        private static bool Agree(Number.Complex one, Number.Complex other)
+            => Number.PartsAreFinite(one) && Number.PartsAreFinite(other)
+               && PartsAgree(one.RealPart, other.RealPart) && PartsAgree(one.ImaginaryPart, other.ImaginaryPart);
+
+        private static bool PartsAgree(Number.Real one, Number.Real other)
+        {
+            var (a, b) = (one.EDecimal, other.EDecimal);
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            return a.Subtract(b, context).Abs().CompareTo(EDecimal.Max(a.Abs(), b.Abs()).Multiply(agreement, context)) <= 0;
+        }
+
+        /// <summary>
+        /// Left as written, but for a logarithm of a power of its own base to a real exponent, which is the exponent:
+        /// <c>ln(exp(e^20))</c> is <c>e^20</c> however far past the range <c>exp(e^20)</c> is.
+        /// </summary>
+        private Entity AsWrittenOrMonotone()
+            => this is Logf(var @base, Powf(var powerBase, var exponent)) && @base == powerBase
+               && @base.Evaled is Number.Real { IsPositive: true } b && !b.EDecimal.Equals(EDecimal.One) && b.IsFinite
+               && exponent.Evaled is Number.Real { IsFinite: true } real && MarkOf(real) is null
+                ? real
+                : this;
+
+        /// <summary>
+        /// Whether this node is infinite at its arguments moved a little, by one part in 10^30, or by 10^-30 from 0: a
+        /// pole's infinity is a finite value there, and a saturation's is not.
+        /// </summary>
+        private bool IsInfiniteAwayFromItsArguments(IReadOnlyList<Entity> children)
+        {
+            if (children.Count == 0)
+                return false;
+            // An infinity written in it is one, and what is made of it is no saturation: ln(ln(1 - 1/+oo)) is -oo.
+            foreach (var node in Nodes)
+                if (node is Number.Complex written && HasAnInfinitePart(written))
+                    return false;
+            var nudged = new Entity[children.Count];
+            for (var i = 0; i < children.Count; i++)
+            {
+                // An argument that is itself infinite, or no number, makes the infinity no saturation of this node's.
+                if (ValueRead(children[i]) is not Number.Complex argument || !Number.PartsAreFinite(argument))
+                    return false;
+                nudged[i] = argument.IsZero ? nudge : (Number.Complex)(argument * (Number.Integer.One + nudge));
+            }
+            var moved = Replace(node =>
+            {
+                for (var i = 0; i < children.Count; i++)
+                    if (ReferenceEquals(node, children[i]))
+                        return nudged[i];
+                return node;
+            });
+            askingForAPole = true;
+            try
+            {
+                return moved.Evaled is not Number.Complex near || HasAnInfinitePart(near);
+            }
+            finally
+            {
+                askingForAPole = false;
+            }
+        }
+
+        /// <summary>Whether one of <paramref name="children"/> is an infinity that is not marked, an infinity as written.</summary>
+        private static bool OfAnInfinity(IReadOnlyList<Entity> children)
+        {
+            foreach (var child in children)
+                if (ValueRead(child) is Number.Complex value && HasAnInfinitePart(value) && MarkOf(value) is null)
+                    return true;
+            return false;
+        }
+
+        /// <summary>The value of <paramref name="child"/> where it is a number or was evaluated already, and null otherwise.</summary>
+        private static Entity? ValueRead(Entity child)
+            => child is Number ? child : child.evaled.TryGetValue(out var value) ? value : null;
+
+        private static bool IsInfinite(Number.Real part) => part is not Number.Rational && part.EDecimal.IsInfinity();
+        private static bool HasAnInfinitePart(Number.Complex value) => IsInfinite(value.RealPart) || IsInfinite(value.ImaginaryPart);
+        private static bool IsZeroOrInfinite(Number.Complex value)
+            => HasAnInfinitePart(value) || IsExactlyZero(value.RealPart) && IsExactlyZero(value.ImaginaryPart);
+        private static bool IsExactlyZero(Number.Real part) => part is Number.Rational r ? r.ERational.IsZero : part.EDecimal.IsZero;
+
+        /// <summary>
+        /// The mark of a value past the decimals' range, with the direction, of modulus 1, of what it stands for from it
+        /// where that is known; null for a value that is not marked.
+        /// </summary>
+        private static Mark? MarkOf(Number.Complex value)
+            => markedPastTheRange.TryGetValue(value, out var mark) ? (Mark)mark : null;
+        private sealed class Mark
+        {
+            /// <summary>The direction, of modulus 1, of what the value stands for from it; null where not known.</summary>
+            internal readonly Number.Complex? Unit;
+            /// <summary>The decimal logarithm of the size of what it stands for; null where not known.</summary>
+            internal readonly double? Log10Size;
+            internal Mark(Number.Complex? unit, double? log10Size) => (Unit, Log10Size) = (unit, log10Size);
+        }
+
+        /// <summary>A copy of <paramref name="value"/> marked as past the range; a copy, since a zero may be a shared one.</summary>
+        private static Number.Complex MarkedPastTheRange(Number.Complex value, Number.Complex? direction = null, double? log10Size = null)
+        {
+            if (markedPastTheRange.TryGetValue(value, out _))
+                return value;
+            var copy = value with { };
+            markedPastTheRange.Add(copy, direction is null && log10Size is null ? unknownDirection : new Mark(direction, log10Size));
+            anyMarked = true;
+            return copy;
+        }
+        [ConstantField] private static readonly Mark unknownDirection = new(null, null);
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Number.Complex, object> markedPastTheRange = new();
+        /// <summary>Whether any value was marked in this process, so that a process that never left the range looks nothing up.</summary>
+        [ConcurrentField] private static volatile bool anyMarked;
+        [System.ThreadStatic] private static bool askingForAPole;
+
+        /// <summary>
+        /// How many limits are being taken on this thread. A limit reads a value past the range as the 0 or the infinity it
+        /// rounds to, which is where its sample points are going, and is not read near it: limit(Ci(ln(-gamma(x^x))), x,
+        /// +oo) is 0, and read near its saturated samples it took a minute and was not found.
+        /// https://github.com/asc-community/AngouriMath/issues/2851
+        /// </summary>
+        [System.ThreadStatic] internal static int limitsBeingTaken;
+        [ConstantField] private static readonly Number.Real nudge = Number.Real.CreateWithoutDowncasting(EDecimal.FromString("1E-30"));
 
         /// <summary>
         /// Represents the evaluated value of the given expression, allowing imprecise <see cref="Real"/> values unlike <see cref="InnerSimplified"/>.

@@ -228,14 +228,15 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 0; i < MaxExpansionTerms; i++)
+            var taken = 0;
+            for (; taken < MaxExpansionTerms; taken++)
             {
                 term = term.Multiply(rest.Negate());
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term);
             }
-            return sum.WithOrder(Min(requested, rest.Order)).Multiply(Monomial((1 / coefficient).InnerSimplified, power.Negate()));
+            return sum.WithOrder(KnownTo(requested, rest, taken == MaxExpansionTerms ? taken + 1 : null)).Multiply(Monomial((1 / coefficient).InnerSimplified, power.Negate()));
         }
 
         /// <summary>How many times over a part may be expanded again to reach the order asked of it.</summary>
@@ -243,6 +244,29 @@ namespace AngouriMath.Functions.Algebra
 
         /// <summary>How many terms of a geometric, exponential or logarithmic series to take.</summary>
         private const int MaxExpansionTerms = 24;
+
+        /// <summary>
+        /// How far a series in powers of <paramref name="rest"/> is known: as far as was asked and as far as the rest
+        /// is known, and where the terms ran out before the order asked for, <paramref name="firstOmitted"/> being the
+        /// first power of the rest left out, no further than where that power can start, which is that many times the
+        /// rest's leading exponent.
+        /// </summary>
+        /// <remarks>
+        /// The terms stop at <see cref="MaxExpansionTerms"/> whether or not they have reached the order asked
+        /// for, and the order claimed was the one asked for regardless, so the terms that were never added were
+        /// read as known to be 0. sqrt(1 + w) to w^32 was known only to w^23, and the w^24 to w^31 its powers
+        /// were short by did not cancel against the same series written another way: the coefficient
+        /// (sqrt(x) + sqrt(x + 1)) / (sqrt(x) (1 + sqrt(1 + 1/x))) - 1, which is 0, was read as positive from
+        /// a w^25 term of 2^-50, and the difference quotient of arsinh at sqrt(x) with the step e^(-x), which
+        /// tends to 0, had the limit +oo. https://github.com/asc-community/AngouriMath/issues/2850
+        /// </remarks>
+        private static SeriesExponent KnownTo(SeriesExponent requested, AsymptoticSeries rest, int? firstOmitted)
+        {
+            var known = Min(requested, rest.Order);
+            return firstOmitted is { } omitted && rest.LeadingTerm() is var (_, least)
+                ? Min(known, least.Scale(ERational.FromInt32(omitted)))
+                : known;
+        }
 
         /// <summary>
         /// The exponential of the series. The argument must not run off to infinity -- a
@@ -263,14 +287,15 @@ namespace AngouriMath.Functions.Algebra
             var scale = MathS.Pow(MathS.e, constant).InnerSimplified;
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest).Multiply(Constant(Rational.Create(1, i)));
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term);
             }
-            return sum.WithOrder(Min(requested, rest.Order)).Multiply(Constant(scale));
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null)).Multiply(Constant(scale));
         }
 
         /// <summary>
@@ -305,7 +330,8 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var sum = Constant(value);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest).Multiply(Constant(Rational.Create(1, i)));
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
@@ -315,7 +341,7 @@ namespace AngouriMath.Functions.Algebra
                     return null;
                 sum = sum.Add(term.Multiply(Constant(coefficient)));
             }
-            return sum.WithOrder(rest.Order.CompareTo(requested) < 0 ? rest.Order : requested);
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
 
             // A derivative written as a quotient whose divisor vanishes at the constant would read as no number there,
             // and a coefficient that is no number is no series; where the constant still holds x it is left to the
@@ -345,14 +371,15 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(head);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest);
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term.Multiply(Constant(Rational.Create(i % 2 == 1 ? 1 : -1, i))));
             }
-            return sum.WithOrder(Min(requested, rest.Order));
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
         }
 
         /// <summary>
@@ -496,7 +523,8 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 // The binomial coefficient built up one factor at a time, so that it works
                 // for a fractional exponent as much as a whole one.
@@ -506,7 +534,7 @@ namespace AngouriMath.Functions.Algebra
                     break;
                 sum = sum.Add(term);
             }
-            sum = sum.WithOrder(Min(requested, rest.Order));
+            sum = sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
             var scaled = MathS.Pow(coefficient, power).InnerSimplified;
             return sum.Multiply(Monomial(scaled, leading.Scale(wanted)));
         }
