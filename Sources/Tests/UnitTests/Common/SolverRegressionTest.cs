@@ -1099,6 +1099,61 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2853
+        // In t = e^(i x) these are quotients of polynomials whose numerator has a repeated root at a zero of
+        // cos(x), where sec, tan or the turned-over 1/cot has a pole. Newton's method crawled to it and stopped
+        // short, at 1.0000034 i for tan(x) / sec(x) = 1, and that near-copy was answered as a root:
+        // ln(1.000003366349i) / i + 2 pi n, where sin(x) is 1 + 5.7e-12. tan(x) / sec(x) is sin(x) where cos(x)
+        // is not 0, and sin(x) = 1 only where it is, so there are no roots.
+        [Theory]
+        [InlineData("tan(x) / sec(x) = 1")]
+        [InlineData("cos(x) / cot(x) = 1")]
+        [InlineData("tan(x)^2 * cos(x)^2 = 1")]
+        public void Issue2853_NoRootBesideAPole(string equation)
+            => Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+
+        // cos(x)^2 / cot(x) is sin(x) cos(x), which is 1/2 at pi/4 + pi n, as cos(x)^2 tan(x) = 1/2 is answered;
+        // it came back as dozens of numbers off the real line, good to 7 digits.
+        [Fact]
+        public void Issue2853_RepeatedRootsOfTheNumeratorAreExact()
+        {
+            var members = new System.Collections.Generic.List<Entity.Number.Complex>();
+            void Collect(Entity set)
+            {
+                switch (set)
+                {
+                    case Entity.Set.Unionf(var left, var right):
+                        Collect(left);
+                        Collect(right);
+                        break;
+                    case Entity.Set.IndexedUnionf family:
+                        for (var n = -2; n <= 2; n++)
+                            Collect(family.Body.Substitute(family.Var, n));
+                        break;
+                    case Entity.Set.FiniteSet finite:
+                        members.AddRange(finite.Select(member => Assert.IsAssignableFrom<Entity.Number.Complex>(member.Evaled)));
+                        break;
+                    default:
+                        Assert.True(false, $"{set} is not a union of families of numbers");
+                        break;
+                }
+            }
+            Collect("cos(x)^2 / cot(x) = 1/2".ToEntity().Solve("x").InnerSimplified);
+            Assert.NotEmpty(members);
+            var halfTurns = new System.Collections.Generic.HashSet<bool>();
+            var tolerance = PeterO.Numbers.EDecimal.FromString("1E-25");
+            foreach (var member in members)
+            {
+                Assert.True(member.ImaginaryPart.EDecimal.Abs().CompareTo(tolerance) <= 0, member.Stringize());
+                var turns = ((member - "pi / 4".ToEntity()) / MathS.pi).EvalNumerical().RealPart.EDecimal;
+                var nearest = turns.RoundToExponent(0, PeterO.Numbers.ERounding.HalfEven);
+                Assert.True(turns.Subtract(nearest).Abs().CompareTo(tolerance) <= 0, member.Stringize());
+                halfTurns.Add(nearest.ToEInteger().IsEven);
+            }
+            // Both pi/4 and 5 pi/4 + 2 pi n: no root is missing.
+            Assert.Equal(2, halfTurns.Count);
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/2830
         // A base the denominator holds twice, written as a product, was counted once when the equation was
         // multiplied by its common denominator: (x + 1) / (2 (x - 1) (x - 1)) = 1 became (x + 1) / 2 - (x - 1) = 0,
