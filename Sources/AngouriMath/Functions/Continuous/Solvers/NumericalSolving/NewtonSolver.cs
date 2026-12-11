@@ -237,9 +237,12 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // https://github.com/asc-community/AngouriMath/issues/1420
             if (forTheSolver && !AreIsolated(distinct, f))
                 return null;
+            var unconditioned = WithoutConditions(expr);
+            var steps = StepsIn(unconditioned, v);
             var refined = new HashSet<Complex>();
             foreach (var root in distinct)
-                if (Refined(function, derivative, v, root) is { } kept)
+                if ((steps.Count == 0 ? root : OnItsPiece(unconditioned, v, steps, root)) is { } start
+                    && Refined(function, derivative, v, start) is { } kept)
                     refined.Add(kept);
             return refined;
         }
@@ -354,6 +357,160 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 var next = at - step;
                 return step.IsFinite && next.IsFinite ? (next, step) : null;
             }
+        }
+
+        /// <summary>
+        /// The outermost floors, ceilings, roundings and signs in <paramref name="expr"/> whose argument holds
+        /// <paramref name="v"/>: the nodes that are constant on pieces and jump between them.
+        /// </summary>
+        private static List<Entity> StepsIn(Entity expr, Entity.Variable v)
+        {
+            var steps = new List<Entity>();
+            void Walk(Entity node)
+            {
+                if (node is Entity.Floorf or Entity.Ceilf or Entity.Roundf or Entity.Signumf && node.ContainsNode(v))
+                {
+                    if (!steps.Contains(node))
+                        steps.Add(node);
+                    return;
+                }
+                foreach (var child in node.DirectChildren)
+                    Walk(child);
+            }
+            Walk(expr);
+            return steps;
+        }
+
+        /// <summary>The step <paramref name="step"/> is, of <paramref name="argument"/>.</summary>
+        private static Entity StepOf(Entity step, Entity argument) => step switch
+        {
+            Entity.Floorf => new Entity.Floorf(argument),
+            Entity.Ceilf => new Entity.Ceilf(argument),
+            Entity.Roundf => new Entity.Roundf(argument),
+            _ => new Entity.Signumf(argument),
+        };
+
+        /// <summary>
+        /// Where <paramref name="root"/>, a point the search found for <paramref name="expr"/>, which holds the
+        /// <paramref name="steps"/>, is a root: the root of the piece it lies on, with every step held at its value
+        /// there, where that root lies on the piece; <see langword="null"/> where it lies on another piece, so that
+        /// the point is no root; and <paramref name="root"/> itself where that is not decided.
+        /// </summary>
+        /// <remarks>
+        /// Beside a jump the equation on one piece can tend to 0 at the jump and not reach it. Left of 0,
+        /// <c>x^2 - floor(x) - 1</c> is <c>x^2</c>, whose double root 0 is on the piece to the right, and Newton's
+        /// method in <c>double</c> stops about 10^-8 short of a double root, where the residual, 10^-16, is under any
+        /// tolerance: <c>x^2 - floor(x) = 1</c> was answered with five points between -10^-8 and -2.7 10^-9 beside
+        /// <c>sqrt(2)</c>, and <c>2 cosh(2x - 2) - 2 floor(-2x + 2) = 2</c> with 0.99999984175792 beside 1. So each
+        /// step is held at its value at the point, the root of that smooth function is found by Newton's method on
+        /// <c>g / g'</c>, which converges to a multiple root as fast as to a simple one, and the steps are read at
+        /// it: where one has another value there, the point was a root of the piece's equation and not of this
+        /// one. A step whose argument is exact at the root is read exactly; one that is not, and is within the
+        /// rounding of its jump, is not decided, and the point is kept as it was.
+        /// https://github.com/asc-community/AngouriMath/issues/2855
+        /// </remarks>
+        private static Complex? OnItsPiece(Entity expr, Entity.Variable v, List<Entity> steps, Complex root)
+        {
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                return root;
+            var precision = context.Precision.ToInt32Checked();
+            var digits = 2 * precision + 20;
+            var held = new Dictionary<Entity, Entity>();
+            foreach (var step in steps)
+            {
+                if (step.Substitute(v, root).Evaled is not Complex { IsFinite: true } value)
+                    return root;
+                // A sign off the real line is the argument over its modulus, which is not constant near it.
+                if (step is Entity.Signumf && !(value is Real || value.ImaginaryPart.EDecimal.IsZero)
+                    || step is Entity.Signumf && value.RealPart.EDecimal.IsZero)
+                    return root;
+                held[step] = value;
+            }
+            var g = expr.Substitute(held);
+            if (!g.ContainsNode(v))
+                return root;
+            var g1 = g.Differentiate(v);
+            // A simple root found in double is within about 10^-16 of the point, and so on its piece unless a jump is
+            // nearer than that, which nothing here could decide; the Newton step from it says so. Only a point the
+            // search stopped short at, a multiple root's, is searched for its root and read on its piece.
+            if (g.Substitute(v, root).Evaled is Complex { IsFinite: true } atRoot
+                && g1.Substitute(v, root).Evaled is Complex { IsFinite: true, IsZero: false } slopeAtRoot
+                && (atRoot / slopeAtRoot) is Complex { IsFinite: true } newtonStep
+                && newtonStep.Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -12))) <= 0)
+                return root;
+            var g2 = g1.Differentiate(v);
+            var current = root;
+            var converged = false;
+            using (MathS.Settings.DecimalPrecisionContext.Set(
+                context.WithPrecision(digits).WithExponentRange(-2 * digits,
+                    context.HasExponentRange && context.EMax.CanFitInInt32() ? System.Math.Max(context.EMax.ToInt32Unchecked(), 2 * digits) : 2 * digits)))
+            {
+                var enough = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits - 10)));
+                for (var count = 0; count < 60; count++)
+                {
+                    if (g.Substitute(v, current).Evaled is not Complex { IsFinite: true } value)
+                        return root;
+                    if (value.IsZero)
+                    {
+                        converged = true;
+                        break;
+                    }
+                    if (g1.Substitute(v, current).Evaled is not Complex { IsFinite: true } slope
+                        || g2.Substitute(v, current).Evaled is not Complex { IsFinite: true } curvature)
+                        return root;
+                    var denominator = (Complex)(slope * slope - value * curvature);
+                    if (denominator.IsZero || (Complex)(value * slope / denominator) is not { IsFinite: true } move)
+                        return root;
+                    current = (Complex)(current - move);
+                    if (move.Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, current.Abs().EDecimal).Multiply(enough)) <= 0)
+                    {
+                        converged = true;
+                        break;
+                    }
+                }
+            }
+            // The root of the piece is the point's, close to it; one that went far is another, and decides nothing.
+            if (!converged || ((Complex)(current - root)).Abs().EDecimal.CompareTo(
+                    EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -3))) > 0)
+                return root;
+            var rounded = RoundedTo(current, precision);
+            var undecided = false;
+            var side = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(precision / 2)));
+            foreach (var step in steps)
+            {
+                var argument = ((Entity)step.DirectChildren[0]).Substitute(v, rounded).InnerSimplified;
+                if (argument is Rational)
+                {
+                    if (StepOf(step, argument).Evaled is not Complex exact)
+                        return root;
+                    if (exact != held[step])
+                        return null;
+                    continue;
+                }
+                if (argument.Evaled is not Complex { IsFinite: true } at)
+                    return root;
+                // Read on either side of the argument, in each of its parts; where those differ the jump is within
+                // the rounding, and the step's value at the root is not known.
+                var width = EDecimal.Max(EDecimal.One, at.Abs().EDecimal).Multiply(side);
+                Complex? read = null;
+                foreach (var (re, im) in new[] { (1, 1), (1, -1), (-1, 1), (-1, -1) })
+                {
+                    var shifted = Complex.Create(at.RealPart.EDecimal.Add(width.Multiply(EDecimal.FromInt32(re))),
+                                                 at.ImaginaryPart.EDecimal.Add(width.Multiply(EDecimal.FromInt32(im))));
+                    if (StepOf(step, at.ImaginaryPart.EDecimal.IsZero ? Real.Create(shifted.RealPart.EDecimal) : shifted).Evaled is not Complex value)
+                        return root;
+                    if (read is { } first && first != value)
+                    {
+                        undecided = true;
+                        break;
+                    }
+                    read = value;
+                }
+                if (!undecided && read is { } decided && decided != held[step])
+                    return null;
+            }
+            return undecided ? root : current;
         }
 
         /// <summary>

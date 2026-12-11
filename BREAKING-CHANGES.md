@@ -231,6 +231,25 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### The numerical search keeps no point beside a jump of a floor, ceiling, rounding or sign
+
+**Silent: wrong roots go.** Left of 0, `x^2 - floor(x) - 1` is `x^2`, whose double root 0 lies on the piece to the
+right, and Newton's method stops about `10^-8` short of a double root, where the residual is `10^-16`. Such points
+were answered as roots. Each point the search finds is now checked on its piece: with every `floor`, `ceil`, `round`
+and real `sgn` held at its value there, the root of that function is found and the steps are read at it. A point
+whose root lies on another piece is dropped, and one whose root is on its own piece is answered as that root, so
+`0.99999984175792` beside the root 1 becomes 1. On 1906 generated equations `g(x) ± a step(b x + c) = k`, `g` a
+polynomial, `cosh`, `exp` or `abs`, over the reals and the complex numbers, every number of each answer checked against mpmath and the real roots in [-8, 8] checked complete, master
+answered 71 with such points; this branch answers them right and no right answer changes. Measured on master
+(71c39db36) and on this branch ([#2855](https://github.com/asc-community/AngouriMath/issues/2855)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^2 - floor(x) = 1` | `{ -9.6609252580691E-9, -8.2221128923377E-9, -5.960464477539E-9, -3.4769376118978E-9, -2.7029316528853E-9, 1.41421356..., 1.45534669... - 0.34356074...i }` | `{ 1.41421356..., 1.45534669... - 0.34356074...i }` |
+| `cosh(x) - floor(-x) = 1` | 23 roots, among them `-7.223924052156E-9` and `-3.1309463698294E-9` | the other 21 |
+| `2cosh(2x - 2) - 2floor(-2x + 2) = 2` | 19 roots, among them `0.99999984175792` and `1` | the other 18 |
+| `2x^2 - 1 + ceil(x) = 0`, over the reals | `-1`, `-0.70710678...` and four points between `2.98E-9` and `5.24E-9` | `-1`, `-0.70710678...` |
+
 ### Through an inverse trigonometric function, only the angles in its range are roots
 
 **Silent: wrong roots go, and missing ones come back.** `f(g(x)) = c` with `g` one of arcsin, arccos, arctan,
