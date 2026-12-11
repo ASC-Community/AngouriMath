@@ -240,8 +240,13 @@ denominator below ten -- is a root. Only `v^(q/p)` was taken, so `x^(3/2) = -1`,
 others were never written. Where `v` is a number every preimage is now listed; a symbolic `v` is answered as
 before. On 1680 generated equations, `u^r = v` and `(u^r)^2 = v^2` for `r` in `±3/2, ±5/2, ±2/3, ±4/3, ±5/3,
 ±3/4, ±7/2`, `v` in `±1, ±i, ±2, ±1 ± i` and `u` linear in `x`, judged with mpmath on the same convention, master
-answered 996 with roots missing; this branch answers all 1680 right. Measured on master (71c39db36) and on this
-branch ([#2854](https://github.com/asc-community/AngouriMath/issues/2854)).
+answered 996 with roots missing; this branch answers all 1680 right. So does a value reached through another
+inversion, a real, imaginary or exponential constant whose argument does not fold, read off its sign or its exponent:
+on 4400 equations `f(g(u^r)) = c` with `f` one of `arctan`, `ln`, `arcsin` or none, `g(w)` one of `w`, `w - 1`, `1/w`,
+`2 w`, and `c` giving `-sqrt(3)`, `-pi`, `i sqrt(2)`, `-e`, `e^(1 + i pi)` and the like, master answered 1060 with roots
+missing and declined 16; this branch answers 4384 right and leaves 16 as master did, each with roots missing, where
+the value is a sum such as `e^(1 + i pi) + 1`. Measured on master (71c39db36) and on this branch
+([#2854](https://github.com/asc-community/AngouriMath/issues/2854)).
 
 | `.Solve("x")` | Was (master) | Now |
 |---|---|---|
@@ -253,6 +258,9 @@ branch ([#2854](https://github.com/asc-community/AngouriMath/issues/2854)).
 | `x^(-3/2) = -1` | `{ }` | `{ -1/2 + i * -1/2 * sqrt(3), -1/2 + i * 1/2 * sqrt(3) }` |
 | `x^(3/2) = -8` | `{ }` | `{ 4 * (-1/2 + i * 1/2 * sqrt(3)), 4 * (-1/2 + i * -1/2 * sqrt(3)) }` |
 | `x^(4/3) = -1` | `{ (-1) ^ (3/4) }` | `{ (-1) ^ (3/4), (-1) ^ (3/4) * i }` |
+| `x^(3/2) = -sqrt(2)` | `{ }` | `{ (-sqrt(2)) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (-sqrt(2)) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `ln(x^(3/2)) = 1 + i*pi` | `{ }` | `{ (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
+| `x^(5/2) = -i*sqrt(2)` | `{ ((-i) * sqrt(2)) ^ (2/5) }` | `{ ((-i) * sqrt(2)) ^ (2/5), ((-i) * sqrt(2)) ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * 1/4 * sqrt(10 - 2 * sqrt(5))) }` |
 
 ### Through an inverse trigonometric function, only the angles in its range are roots
 

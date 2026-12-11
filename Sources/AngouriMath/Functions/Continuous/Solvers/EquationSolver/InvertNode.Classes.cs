@@ -161,8 +161,8 @@ namespace AngouriMath
                     }
                     if (Exponent.Evaled is Real { IsNegative: true })
                         value = WhereAPowerCanBe(value, false);
-                    if (PreimagesOfANumber(value, out var preimages))
-                        return preimages is null ? null : Together(preimages.Select(preimage => Base.Invert(preimage, x)));
+                    if (PreimagesOfANumber(value) is { } preimages)
+                        return Together(preimages.Select(preimage => Base.Invert(preimage, x)));
                     var principal = Base.Invert(MathS.Pow(value, 1 / Exponent), x)
                         ?.Select(root => root.Provided(InTheRange(value)));
                     // With an even numerator a negative base has a positive power, (-8)^(2/3) = 4,
@@ -285,8 +285,8 @@ namespace AngouriMath
             /// Every <c>w</c> whose power is <paramref name="value"/>, a number other than 0, for a
             /// rational exponent <c>p/q</c>, as the evaluator takes the power: principal, but the real
             /// root of a negative real where <see cref="TakesTheRealRootOfANegative"/> says so.
-            /// Returns <see langword="false"/> where this does not apply, and <see langword="true"/>
-            /// with <paramref name="preimages"/> <see langword="null"/> where it applies but cannot decide.
+            /// <see langword="null"/> where this does not apply or cannot be decided, which leaves the
+            /// principal preimage, as it was taken before.
             /// </summary>
             /// <remarks>
             /// <c>w^(p/q) = v</c> gives <c>w^p = v^q</c>, whose <c>|p|</c> roots are the candidates
@@ -299,19 +299,24 @@ namespace AngouriMath
             /// <c>e^(-2 pi i/3)</c> are its roots, and <c>x^(5/2) = i</c> lacked <c>-1</c>. The angles
             /// are compared as rational multiples of pi where <c>arg(v)</c> is one; otherwise by value,
             /// since no candidate is then real and the comparison is of whole numbers of turns over
-            /// <c>q</c>, which the value tells apart -- a candidate that cannot be told off the real
-            /// line declines the equation. https://github.com/asc-community/AngouriMath/issues/2854
+            /// <c>q</c>, which the value tells apart. A candidate that cannot be told off the real line
+            /// leaves the principal preimage alone, as before: that is where <c>arg(v)</c> is a
+            /// rational multiple of pi that did not fold, and declining there turned answers that
+            /// were right into unsolved sets. <see cref="ArgumentOf"/> reads the argument of a real
+            /// value, and of a product of such and of numbers, exactly: <c>arg(-sqrt(3))</c> stays
+            /// as written, and <c>arctan(sqrt(x)) = -pi/3</c>, which is <c>sqrt(x) = -sqrt(3)</c>,
+            /// has no root.
+            /// https://github.com/asc-community/AngouriMath/issues/2854
             /// </remarks>
-            private bool PreimagesOfANumber(Entity value, out List<Entity>? preimages)
+            private List<Entity>? PreimagesOfANumber(Entity value)
             {
-                preimages = null;
                 if (Exponent.Evaled is not Rational { ERational: var exponent }
                     || value.Evaled is not Complex { IsFinite: true, IsZero: false } number)
-                    return false;
+                    return null;
                 var (p, q) = (exponent.Numerator, exponent.Denominator);
                 if (p.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(MaxPreimageCandidates)) > 0
                     || q.CompareTo(PeterO.Numbers.EInteger.FromInt64(1_000_000_000_000)) > 0)
-                    return false;
+                    return null;
                 var two = PeterO.Numbers.ERational.FromInt32(2);
                 var reciprocal = PeterO.Numbers.ERational.Create(q, p);
                 // A negative real to a power with an odd denominator below ten is the real root.
@@ -320,7 +325,7 @@ namespace AngouriMath
                 var modulus = MathS.Pow(MathS.Abs(value).InnerSimplified, 1 / Exponent);
                 var count = p.Abs().ToInt32Checked();
                 var found = new List<Entity>();
-                if (MultipleOfPi(MathS.Arg(value).InnerSimplified) is { } argument)
+                if (ArgumentOf(value) is { } argument)
                 {
                     // The angle of v^(q/p) as evaluated: the real root of a negative real is real.
                     var inverseAngle = argument.CompareTo(PeterO.Numbers.ERational.One) == 0
@@ -344,7 +349,7 @@ namespace AngouriMath
                 else
                 {
                     if ((MathS.Arg(value) / MathS.pi).Evaled is not Real { EDecimal: var turns } || !turns.IsFinite)
-                        return false;
+                        return null;
                     var context = PeterO.Numbers.EContext.ForPrecision(60);
                     var tolerance = PeterO.Numbers.EDecimal.FromString("1e-30");
                     var decimalReciprocal = reciprocal.ToEDecimal(context);
@@ -353,7 +358,7 @@ namespace AngouriMath
                     {
                         var angle = ReduceToAHalfTurn(turns.Add(PeterO.Numbers.EDecimal.FromInt32(2 * k), context).Multiply(decimalReciprocal, context), context);
                         if (DistanceToAWhole(angle, context).CompareTo(tolerance) < 0)
-                            return true;
+                            return null;
                         var excess = decimalExponent.Multiply(angle, context).Subtract(turns, context).Divide(PeterO.Numbers.EDecimal.FromInt32(2), context);
                         if (DistanceToAWhole(excess, context).CompareTo(tolerance) >= 0)
                             continue;
@@ -361,11 +366,69 @@ namespace AngouriMath
                         found.Add(turn.IsZero ? inverse : inverse * UnitAt(turn));
                     }
                 }
-                preimages = found;
-                return true;
+                return found;
             }
 
             private const int MaxPreimageCandidates = 64;
+
+            /// <summary>
+            /// The argument of <paramref name="value"/> as a multiple of pi in <c>(-1; 1]</c>, or
+            /// <see langword="null"/>: where it folds to one; where the value is real, by its sign;
+            /// for <c>e^z</c>, the imaginary part of <c>z</c> where that is a rational multiple of pi;
+            /// and for a product or a quotient, the sum or the difference of its factors'. Neither
+            /// <c>arg(-sqrt(3))</c> nor <c>arg(i sqrt(2))</c> nor <c>arg(e^(1 + i pi))</c> folds, and
+            /// the codomain of <c>-sqrt(3)</c> is the complex numbers.
+            /// </summary>
+            private static PeterO.Numbers.ERational? ArgumentOf(Entity value)
+            {
+                if (MultipleOfPi(MathS.Arg(value).InnerSimplified) is { } folded)
+                    return ReduceToAHalfTurn(folded);
+                if (RealValue(value) is { IsZero: false } real)
+                    return real.IsNegative ? PeterO.Numbers.ERational.One : PeterO.Numbers.ERational.Zero;
+                return value switch
+                {
+                    Powf(var @base, var exponent) when @base == MathS.e && ImaginaryPartOverPi(exponent) is { } turns
+                        => ReduceToAHalfTurn(turns),
+                    Mulf(var a, var b) when ArgumentOf(a) is { } left && ArgumentOf(b) is { } right
+                        => ReduceToAHalfTurn(left.Add(right)),
+                    Divf(var a, var b) when ArgumentOf(a) is { } left && ArgumentOf(b) is { } right
+                        => ReduceToAHalfTurn(left.Subtract(right)),
+                    _ => null
+                };
+            }
+
+            /// <summary>
+            /// The value of <paramref name="expr"/> where it is real: written with no number off the
+            /// real line, and evaluated with no imaginary part, so that the part is 0 because nothing
+            /// complex was computed rather than because something cancelled.
+            /// </summary>
+            private static Real? RealValue(Entity expr)
+                => !expr.Nodes.Any(node => node is Complex { ImaginaryPart.IsZero: false })
+                   && expr.Evaled is Complex { IsFinite: true, ImaginaryPart.IsZero: true, RealPart: var real } ? real : null;
+
+            /// <summary>
+            /// <c>t</c> where <paramref name="z"/> is a real number plus <c>i t pi</c> for a rational
+            /// <c>t</c>, read off the terms: <c>-(-1 + -i pi)</c>, as the inverse of <c>ln</c> writes
+            /// <c>1 + i pi</c>, is 1.
+            /// </summary>
+            private static PeterO.Numbers.ERational? ImaginaryPartOverPi(Entity z)
+            {
+                if (RealValue(z) is { })
+                    return PeterO.Numbers.ERational.Zero;
+                static PeterO.Numbers.ERational? Imaginary(Entity number)
+                    => number is Complex { RealPart.IsZero: true, ImaginaryPart: Rational { ERational: var t } } ? t : null;
+                return z switch
+                {
+                    Sumf(var a, var b) => ImaginaryPartOverPi(a) is { } left && ImaginaryPartOverPi(b) is { } right ? left.Add(right) : null,
+                    Minusf(var a, var b) => ImaginaryPartOverPi(a) is { } left && ImaginaryPartOverPi(b) is { } right ? left.Subtract(right) : null,
+                    Mulf(Rational r, var b) => ImaginaryPartOverPi(b) is { } t ? t.Multiply(r.ERational) : null,
+                    Mulf(var a, Rational r) => ImaginaryPartOverPi(a) is { } t ? t.Multiply(r.ERational) : null,
+                    Mulf(var a, var b) when Imaginary(a) is { } t && MultipleOfPi(b) is { } m => t.Multiply(m),
+                    Mulf(var a, var b) when Imaginary(b) is { } t && MultipleOfPi(a) is { } m => t.Multiply(m),
+                    Divf(var a, Rational r) when !r.ERational.IsZero => ImaginaryPartOverPi(a) is { } t ? t.Divide(r.ERational) : null,
+                    _ => null
+                };
+            }
 
             private static bool IsWholeTurns(PeterO.Numbers.ERational multipleOfPi)
             {
