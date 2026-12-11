@@ -149,19 +149,37 @@ namespace AngouriMath.Functions.Algebra
         /// that value on the whole of some interval on that side: the substitution is exact
         /// there, and not an approximation. Without it, <c>floor(x) ^ x</c> at 0+ was read as
         /// the form 0^0 and answered 1 through <c>e ^ (x ln(floor(x)))</c>, where on (0, 1) it
-        /// is 0 to a positive power, which is 0.
+        /// is 0 to a positive power, which is 0. Asked for a one-sided limit, and for a limit at
+        /// an infinity, which is approached from one side only.
         /// </summary>
-        private static Entity WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static Entity? WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (!expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf))
                 return expr;
-            return expr.Replace(node =>
+            var stepped = expr.Replace(node =>
                 node is Floorf or Ceilf or Roundf or Signumf
                 && node.ContainsNode(x)
                 && node.ComputeLimitDivideEtImpera(x, dest, side) is { } limit
                 && limit.Evaled is Integer whole
                 ? whole
                 : node);
+            // Where a value put in leaves the expression without a value on the whole of that interval, as 0 to a
+            // power that is not positive, or a constant that is NaN, as 0^0 and 1/0, the limit is not answered:
+            // 0^(-x) reads as 0 provided -x > 0, whose condition the limit drops, and floor(1/x)^(-x) at +oo was 0,
+            // where it has no value past x = 1. Nor is the expression read bare, which is the 0^0 the substitution
+            // is there to avoid: floor(x)^(-x) at 0+ was 0, and read bare it is 1.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            return ReferenceEquals(stepped, expr) ? expr
+                : LeavesNoValue(stepped) && !LeavesNoValue(expr) ? null
+                : stepped;
+
+            bool LeavesNoValue(Entity reading)
+                => reading.Nodes.Any(node =>
+                    node.ContainsNode(x)
+                        ? node is Powf(var @base, var exponent)
+                          && !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
+                          && SignNear(exponent, x, dest, side) is not 1
+                        : node.Evaled is Complex { IsNaN: true });
         }
 
         /// <summary>
@@ -945,7 +963,9 @@ namespace AngouriMath.Functions.Algebra
 
             if (side is ApproachFrom.Left or ApproachFrom.Right)
             {
-                expr = WithStepsAtTheirLimits(expr, x, dest, side);
+                if (WithStepsAtTheirLimits(expr, x, dest, side) is not { } stepped)
+                    return null;
+                expr = stepped;
                 descentRoot = expr;
                 Entity? oneSided;
                 try { oneSided = expr.ComputeLimitDivideEtImpera(x, dest, side); }
@@ -992,6 +1012,13 @@ namespace AngouriMath.Functions.Algebra
                 {
                     // just compute limit with no check for left/right equality
                     // here approach left will be ignored anyways, as dest is infinite number
+                    // An infinity is approached from one side only, so its steps go in as they do for a
+                    // one-sided limit: floor(1/x)^(1/x) at +oo is 0^(1/x) for x > 1, which is 0, and read
+                    // bare it was the form 0^0 and answered 1.
+                    // https://github.com/asc-community/AngouriMath/issues/2849
+                    if (WithStepsAtTheirLimits(expr, x, dest, ApproachFrom.Left) is not { } stepped)
+                        return null;
+                    expr = stepped;
                     descentRoot = expr;
                     Entity? atInfinity;
                     try { atInfinity = expr.ComputeLimitDivideEtImpera(x, dest, ApproachFrom.Left); }
@@ -1123,7 +1150,8 @@ namespace AngouriMath.Functions.Algebra
 
             Entity? DescendComparingSides(ApproachFrom oneSide)
             {
-                var stepped = WithStepsAtTheirLimits(expr, x, dest, oneSide);
+                if (WithStepsAtTheirLimits(expr, x, dest, oneSide) is not { } stepped)
+                    return null;
                 (comparingSides, comparedRoot) = (true, stepped);
                 try { return stepped.ComputeLimitDivideEtImpera(x, dest, oneSide); }
                 finally { (comparingSides, comparedRoot) = (false, null); }

@@ -360,9 +360,24 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var fromFactors = factors.Select(factor => Solve(factor, x, compensateSolving)).Unite();
                     // Collapsed first: uniting sets builds a Unionf, and the roots cannot be
                     // looked at one at a time until it is a finite set again.
-                    return fromFactors.InnerSimplified is FiniteSet found
-                        ? found.Where(ProductIsDefinedAt).ToSet()
-                        : fromFactors;
+                    if (fromFactors.InnerSimplified is not FiniteSet found)
+                        return fromFactors;
+                    // A family is checked member by member against the poles, which are where
+                    // the product's domain condition fails: tan(x) cos(x) = 0 is pi n, not also
+                    // pi/2 + 2 pi n, where the tangent has no value, and ln(x) sin(x) = 0 has no
+                    // root at 0. https://github.com/asc-community/AngouriMath/issues/2852
+                    List<Entity>? poles = null;
+                    var kept = new List<Entity>();
+                    foreach (var root in found)
+                        if (!root.Vars.Any())
+                        {
+                            if (ProductIsDefinedAt(root))
+                                kept.Add(root);
+                        }
+                        else
+                            kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
+                                member => !ProductIsDefinedAt(member)));
+                    return kept.ToSet();
                 }
                 default:
                     break;
@@ -602,6 +617,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     ? found : Unsolved(expr, x);
 
             return Unsolved(expr, x);
+        }
+
+        /// <summary>
+        /// The points and the families where <paramref name="expr"/> has no value, as far as its
+        /// domain condition says it with <c>not u = v</c>: the roots of each such <c>u = v</c> that
+        /// are listed. A condition of another shape, or a root set that is not listed, gives none,
+        /// so a member is kept that may be a pole rather than dropped. <c>tan(x) cos(x)</c> is
+        /// defined where <c>not cos(x) = 0</c>, whose roots are <c>pi/2 + 2 pi n</c> and
+        /// <c>-pi/2 + 2 pi n</c>. https://github.com/asc-community/AngouriMath/issues/2852
+        /// </summary>
+        private static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving)
+        {
+            var poles = new List<Entity>();
+            var pending = new Stack<Entity>();
+            pending.Push(expr.DomainCondition);
+            while (pending.Count > 0)
+                switch (pending.Pop())
+                {
+                    case Andf(var left, var right):
+                        pending.Push(left);
+                        pending.Push(right);
+                        break;
+                    case Notf(Equalsf(var left, var right)) when left.ContainsNode(x) || right.ContainsNode(x):
+                        if (Solve(left - right, x, compensateSolving).InnerSimplified is FiniteSet zeros)
+                            poles.AddRange(zeros);
+                        break;
+                }
+            return poles;
         }
 
         /// <summary>
