@@ -129,8 +129,8 @@ unevaluated. Measured on master `865040692` and on this branch
 and answered 0 where the expression has no value anywhere on the way. Such a condition is no longer dropped where it
 fails on the way, a power of 0 is read off the sign of its exponent, and a limit is NaN where the expression has no
 value on the whole of the way in. A two-sided limit with a value on one side only, as `0^x` at 0, is left
-unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, as
-`0^sqrt(x)` on the left of 0, the limit is still answered 0 in some cases, as before. On 1602 generated limits of
+unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, see the
+next entry. On 1602 generated limits of
 powers of 0, negative and complex constants with exponents going to 0 or an infinity from each side, and their
 sums, products and quotients with ordinary terms, checked against mpmath: 201 wrong answers become right, 11 become
 unevaluated, 43 with a value on one side only become unevaluated, and none that was right changes. Measured on
@@ -150,6 +150,33 @@ master `71c39db36` and on this branch ([#2859](https://github.com/asc-community/
 | `0^(x - 1)` at `1` | `0` | unevaluated |
 | `0^sqrt(x)` at `0` from the left | `0` | unevaluated |
 | `0^ln(x)` at `0` | `0` | unevaluated |
+
+### A limit of 0 to a power that is not real is read off the exponent's real part
+
+**Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
+point, its condition `Re(g) > 0` was one the limit could not settle, and it was dropped: `0^sqrt(x)` at `-oo` was
+answered 0, where `sqrt(x)` is `i sqrt(-x)`, whose real part is 0, and the expression has no value for any `x < 0`.
+The real part is now written out where it can be -- through sums, products and quotients, the square root and
+logarithm of a negative expression, the arccosine of one greater than 1, and a positive base to a power -- and the
+limit is 0 where it is positive, NaN where it is not, and unevaluated where its sign is not settled, as
+`0^(x e^(i x))` at `+oo`, rather than answered from the dropped condition. On 1224 generated limits of 0 and other
+constants to exponents real and not real near `+-oo`, 0, 1 and 2, from each side and both, bare and in sums, products
+and quotients, and 900 random limits of the kind `limitcheck` generates, checked against mpmath: 112 wrong answers
+become NaN, 109 unevaluated limits are answered, 27 whose expression has a value on one side only or on no settled
+part of the way become unevaluated, and none that was right changes. Measured on master `792b0e2cb` and on this
+branch ([#2870](https://github.com/asc-community/AngouriMath/issues/2870)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `0^sqrt(x)` at `-oo` | `0` | `NaN` |
+| `0^(-sqrt(x))` at `-oo` | `0` | `NaN` |
+| `x * 0^sqrt(x)` at `-oo` | `0` | `NaN` |
+| `0^(i x)` at `+oo` | `0` | `NaN` |
+| `0^arccos(x)` at `+oo` | `0` | `NaN` |
+| `0^sqrt(x)` at `0` from the left | unevaluated | `NaN` |
+| `0^ln(x)` at `0` from the left | unevaluated | `NaN` |
+| `0^(x e^(i x))` at `+oo` | `0` | unevaluated |
+| `0^(i x + sin(x))` at `+oo` | `0` | unevaluated |
 
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 

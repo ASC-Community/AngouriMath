@@ -71,5 +71,50 @@ namespace AngouriMath.Tests.Calculus
             var answer = LimitOf(expression, destination, ApproachFrom.BothSides);
             Assert.True(answer.Nodes.Any(node => node is Entity.Limitf), $"{expression} at {destination} is {answer}");
         }
+
+        /// <summary>
+        /// An exponent that is not real is read by its real part: sqrt(x) at -oo is i sqrt(-x), whose real part is 0,
+        /// and 0^sqrt(x) has no value for any x &lt; 0, where its limit was 0 with the undecided condition
+        /// Re(sqrt(x)) &gt; 0 dropped. <a href="https://github.com/asc-community/AngouriMath/issues/2870">#2870</a>
+        /// </summary>
+        [Theory]
+        [InlineData("0^sqrt(x)", "-oo", ApproachFrom.BothSides)]
+        [InlineData("0^(-sqrt(x))", "-oo", ApproachFrom.BothSides)]
+        [InlineData("0^sqrt(x) + 1", "-oo", ApproachFrom.BothSides)]
+        [InlineData("x * 0^sqrt(x)", "-oo", ApproachFrom.BothSides)]
+        [InlineData("0^(sqrt(x) - 1)", "-oo", ApproachFrom.BothSides)]
+        [InlineData("0^(i * x)", "+oo", ApproachFrom.BothSides)]
+        [InlineData("0^(i * sqrt(x))", "+oo", ApproachFrom.BothSides)]
+        [InlineData("0^arccos(x)", "+oo", ApproachFrom.BothSides)]
+        [InlineData("0^ln(x)", "0", ApproachFrom.Left)]
+        [InlineData("0^sqrt(x)", "0", ApproachFrom.Left)]
+        public void Issue2870_HasNoLimitWhereTheExponentsRealPartIsNotPositive(string expression, string destination, ApproachFrom side)
+        {
+            var answer = LimitOf(expression, destination, side);
+            Assert.True(answer == MathS.NaN, $"{expression} at {destination} {side} is {answer}");
+        }
+
+        /// <summary>A positive real part is 0 to it, the exponent's imaginary part notwithstanding.</summary>
+        [Theory]
+        [InlineData("0^(sqrt(x) + 1)", "-oo")]
+        [InlineData("0^(x + i * x)", "+oo")]
+        [InlineData("0^arcsin(x)", "+oo")]
+        [InlineData("0^ln(x)", "-oo")]
+        public void Issue2870_IsZeroWhereTheExponentsRealPartIsPositive(string expression, string destination)
+            => Assert.Equal(Entity.Number.Integer.Zero, LimitOf(expression, destination, ApproachFrom.BothSides));
+
+        /// <summary>
+        /// A real part whose sign is not settled near the point leaves it unsettled whether the expression has a value
+        /// there, and the limit is left unevaluated: x cos(x) and sin(x) change sign on the way to +oo.
+        /// </summary>
+        [Theory]
+        [InlineData("0^(x * e^(i * x))", "+oo")]
+        [InlineData("0^(i * x + sin(x))", "+oo")]
+        [InlineData("0^sqrt(x)", "0")]
+        public void Issue2870_IsUndecidedWhereTheRealPartsSignIsNot(string expression, string destination)
+        {
+            var answer = LimitOf(expression, destination, ApproachFrom.BothSides);
+            Assert.True(answer.Nodes.Any(node => node is Entity.Limitf), $"{expression} at {destination} is {answer}");
+        }
     }
 }

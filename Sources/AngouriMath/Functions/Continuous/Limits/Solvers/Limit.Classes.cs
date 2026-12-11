@@ -965,24 +965,30 @@ namespace AngouriMath
             /// <remarks>
             /// 0^g is 0 where Re(g) &gt; 0 and has no value where Re(g) &lt; 0, so near the point it is 0 or nothing, and
             /// the exponent's limit says neither: 0^(-1/x) at +oo was read as 0^0 and answered 1, and 0^(-x) through the
-            /// simplified 0 provided Re(x) &lt; 0 with its condition dropped, 0. A real exponent only, whose sign is its
-            /// real part's; one that is not real is left to the rest of the machinery. Two sides that disagree are one
-            /// side with no value, which <see cref="Functions.Algebra.LimitFunctional.HasAValueOnOneSideOnly"/> leaves undecided too.
+            /// simplified 0 provided Re(x) &lt; 0 with its condition dropped, 0. A real exponent is read by its sign, and
+            /// one that is not real by its real part, where <see cref="Functions.Algebra.LimitFunctional.HoldsNearReadingParts"/>
+            /// settles whether that is positive. Two sides that disagree are one side with no value, which
+            /// <see cref="Functions.Algebra.LimitFunctional.HasAValueOnOneSideOnly"/> leaves undecided too.
             /// https://github.com/asc-community/AngouriMath/issues/2859
             /// </remarks>
             private (bool Settled, Entity? Limit) OfZero(Variable x, Entity dist, ApproachFrom side)
             {
                 if (Base.ContainsNode(x) || !Exponent.ContainsNode(x) || Base.Evaled is not Complex { IsZero: true })
                     return (false, null);
-                int? sign = null;
+                bool? positive = null;
                 foreach (var oneSide in Sides(dist, side))
                 {
-                    if (!IsRealNear(Exponent, x, dist, oneSide) || SignNear(Exponent, x, dist, oneSide) is not { } sideSign
-                        || sign is { } earlier && earlier != sideSign)
+                    // An exponent that is not real is read by its real part where that can be written out: sqrt(x) at
+                    // -oo is i sqrt(-x), whose real part is 0, so 0^sqrt(x) has no value there.
+                    // https://github.com/asc-community/AngouriMath/issues/2870
+                    var sidePositive = IsRealNear(Exponent, x, dist, oneSide)
+                        ? SignNear(Exponent, x, dist, oneSide) is { } sideSign ? sideSign > 0 : null
+                        : HoldsNearReadingParts(new Ref(Exponent) > 0, x, dist, oneSide, orAsWritten: false);
+                    if (sidePositive is not { } here || positive is { } earlier && earlier != here)
                         return (true, null);
-                    sign = sideSign;
+                    positive = here;
                 }
-                return (true, sign > 0 ? Integer.Zero : MathS.NaN);
+                return (true, positive is true ? Integer.Zero : MathS.NaN);
             }
 
             // The limit as the parts wrote it where the direction found is the infinity it evaluates to: e^(2 +oo) - 1
