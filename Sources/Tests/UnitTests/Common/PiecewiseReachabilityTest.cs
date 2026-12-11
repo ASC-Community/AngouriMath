@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
 using AngouriMath;
 using AngouriMath.Extensions;
 using Xunit;
@@ -112,5 +113,69 @@ namespace AngouriMath.Tests.Common
                     Assert.Equal(expected.ToEntity().Evaled, value);
             }
         }
+
+        // Two spellings of one bound were ordered by their decimals, and sqrt(2) sqrt(3) evaluates one unit in the last
+        // digit above sqrt(6): x >= sqrt(2) sqrt(3) was read as forcing x > sqrt(6). The middle case is the value at
+        // x = sqrt(6), and the outer condition leaves no value there. https://github.com/asc-community/AngouriMath/issues/2894
+        [Theory]
+        [InlineData("piecewise(1 provided x > sqrt(6), 2 provided x >= sqrt(2)*sqrt(3), 3)")]
+        [InlineData("piecewise(1 provided x < sqrt(6), 2 provided x <= sqrt(2)*sqrt(3), 3)")]
+        [InlineData("piecewise(1 provided x > ln(6), 2 provided x >= ln(2) + ln(3), 3)")]
+        [InlineData("piecewise(1 provided x > 6^(1/3), 2 provided x >= 2^(1/3)*3^(1/3), 3)")]
+        [InlineData("piecewise(1 provided x > sqrt(2/3), 2 provided sqrt(2)/sqrt(3) <= x, 3)")]
+        public void Issue2894_ACaseAtABoundSpelledTwoWaysIsKept(string written)
+        {
+            var expression = written.ToEntity();
+            foreach (var form in new[] { expression.InnerSimplified, expression.Simplify() })
+                Assert.Contains(((Entity.Piecewise)form).Cases, @case => @case.Expression == 2);
+        }
+
+        [Theory]
+        [InlineData("(5 provided x >= sqrt(2)*sqrt(3)) provided x > sqrt(6)")]
+        [InlineData("(5 provided x <= sqrt(2)*sqrt(3)) provided x < sqrt(6)")]
+        [InlineData("(5 provided x >= ln(2) + ln(3)) provided x > ln(6)")]
+        public void Issue2894_AStrictConditionAtABoundSpelledTwoWaysIsKept(string written)
+        {
+            var expression = written.ToEntity();
+            foreach (var form in new[] { expression.InnerSimplified, expression.Simplify() })
+                Assert.Contains(((Entity.Providedf)form).Predicate.Nodes, node => node is Entity.Greaterf or Entity.Lessf);
+        }
+
+        // What is proven is still decided: a bound equal to another as written over the primes, and two bounds 10^(-60) apart.
+        [Theory]
+        [InlineData("(5 provided x >= sqrt(6)) provided x > sqrt(2)*sqrt(3)")]
+        [InlineData("(5 provided x >= ln(6)) provided x > ln(2) + ln(3)")]
+        [InlineData("(5 provided x >= sqrt(8)) provided x > 2 sqrt(2)")]
+        [InlineData("(5 provided x > sqrt(2)) provided x >= sqrt(2) + 10^(-60)")]
+        [InlineData("(5 provided x < sqrt(2)) provided x <= sqrt(2) - 10^(-60)")]
+        public void Issue2894_AProvenBoundStillDecides(string written)
+        {
+            var expression = written.ToEntity();
+            foreach (var form in new[] { expression.InnerSimplified, expression.Simplify() })
+                Assert.Single(((Entity.Providedf)form).Predicate.Nodes.OfType<Entity.ComparisonSign>());
+        }
+
+        // Rounding made 1 - e^(-200) the integer 1, so x > 1 - e^(-200) was read as forcing x >= 1, and kept in its place.
+        [Fact]
+        public void Issue2894_ABoundRoundingMadeRationalIsOrderedByItsEnclosure()
+        {
+            var expression = "(5 provided x >= 1) provided x > 1 - e^(-200)".ToEntity();
+            foreach (var form in new[] { expression.InnerSimplified, expression.Simplify() })
+                Assert.Equal("x >= 1".ToEntity(), ((Entity.Providedf)form).Predicate);
+        }
+
+        // A condition not e = 0 is dropped where the expression has no value at the zeros of e. A zero side, or the
+        // expression at the root of a linear e, that only rounding made 0 decided it: 1/x has a value at
+        // sqrt(2) - sqrt(2 + 10^(-80)), and 1/(x^2 - 2) at sqrt(2) + 10^(-80). https://github.com/asc-community/AngouriMath/issues/2894
+        [Theory]
+        [InlineData("(1/x) provided not x = sqrt(2) - sqrt(2 + 10^(-80))", true)]
+        [InlineData("(1/(x^2 - 2)) provided not x - sqrt(2) - 10^(-80) = 0", true)]
+        [InlineData("(1/(x - sqrt(2))) provided not x - sqrt(2) - 10^(-80) = 0", true)]
+        [InlineData("(1/(x^2 - 2)) provided not x - sqrt(2) - e^(-1000) = 0", true)]
+        [InlineData("(1/(x^2 - 2)) provided not x - sqrt(2) = 0", false)]
+        [InlineData("(1/(x^2 - x - 1)) provided not x - (1 + sqrt(5))/2 = 0", false)]
+        [InlineData("(1/x) provided not x = 0", false)]
+        public void Issue2894_AConditionAtAPointRoundingMadeAZeroIsKept(string written, bool kept)
+            => Assert.Equal(kept, written.ToEntity().Simplify() is Entity.Providedf);
     }
 }
