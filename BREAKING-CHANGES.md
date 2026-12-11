@@ -430,6 +430,22 @@ Measured on master `71c39db36` and on this branch
 | `(ln(x))^floor(e^(-x))` at `+oo` | unevaluated | `1` |
 | `((1 + 1/sqrt(x)) - floor(1 + 1/sqrt(x)))^(-x) + 1` at `+oo` | unevaluated | `+oo` |
 
+### A two-sided limit whose steps leave a side without a value is not a value
+
+**Silent: wrong limits become unevaluated.** A `floor`, `ceil`, `round` or `sgn` that is 0 on both sides of a point can
+leave the expression with no value there, as `0^(-x^2) * 0` or `0 / 0^abs(x)`. Each one-sided limit already declined,
+but the two-sided limit was then answered by rules that read the expression without its steps put in, and gave a
+value. Such a value is now withheld, and a NaN stands. Values checked against mpmath. On 7653 generated limits of steps
+in powers, products, quotients and sums, at `+oo`, at `-oo`, and at `0` and `1` from either side and from both, 120 values
+master gave where the expression has no value become unevaluated. No other answer changes. Measured on master `cd99f2906`
+and on this branch ([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `round(x^3)^(-x^2) * floor(1 - x^2)` at `0` | `0` | unevaluated: `0^(-x^2)` has no value |
+| `round(x^3)^(-x^2) * floor(cos(x))` at `0` | `0` | unevaluated |
+| `floor(cos(x)) / round(x)^abs(x)` at `0` | `0` | unevaluated: `0 / 0^abs(x)` has no value |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
