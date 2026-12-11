@@ -1142,6 +1142,27 @@ namespace AngouriMath.Tests.Common
                 $"{expression} is {value}, where it is {truth}");
         }
 
+        // Near a pole of the gamma function the reflection formula's sin(pi x) was the sine of pi x to the working digits,
+        // whose real part near x = -1 is the rounding of pi, about 10^-200, as large as the sine: gamma(10^-150 i) had a
+        // real part of -1.13e100 and gamma(10^-300 i) was -8.8e199 - 7.8e99 i. Polygamma took its whole part off toward 0,
+        // so near -1 it kept the digits of the distance above the working precision, and an exact rational near a pole was
+        // written out to the digits first, which made it the pole: gamma(-10^-150) was NaN. The true values are mpmath's,
+        // from the Laurent series at each pole so that each part is right on its own.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("gamma(10^(-150) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+150")]
+        [InlineData("gamma(10^(-300) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+300")]
+        [InlineData("gamma(-3 + 3/5 * 10^(-300) + 4/5 * 10^(-300) * i)", "-1e+299", "1.33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333e+299")]
+        [InlineData("gamma(-10^(-150))", "-1e+150", "0")]
+        [InlineData("gamma(-1 + 10^(-300))", "-1e+300", "0")]
+        [InlineData("digamma(-1 + 10^(-99))", "-9.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999577216e+98", "0")]
+        [InlineData("polygamma(1, -1 + 10^(-99))", "1e+198", "0")]
+        [InlineData("polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)", "-7.04e+296", "1.872e+297")]
+        [InlineData("digamma(-3 + 10^(-150))", "-1e+150", "0")]
+        [InlineData("beta(10^(-150), 1/2)", "1e+150", "0")]
+        public void Issue2874_NearAPoleOfTheGammaFunctionEachPartIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);

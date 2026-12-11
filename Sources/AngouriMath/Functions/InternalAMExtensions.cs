@@ -1440,11 +1440,63 @@ namespace AngouriMath
             // neared -a, and past -a had none: at 30 digits (-38.0785)! was -3.1e-35, where it is
             // 7.03e-43. https://github.com/asc-community/AngouriMath/issues/1614
             if (x.IsNegative)
-            {
-                var piX = ConstantCache.Lookup(mc).Pi.Multiply(x, mc);
-                return piX.Divide(piX.Sin(mc).Multiply(SpougeFactorial(x.Negate(), precision, mc), mc), mc).RoundToPrecision(mathContext);
-            }
+                return Reflected(x, AWholeNumberApart(x), precision, mc).RoundToPrecision(mathContext);
             return SpougeFactorial(x, precision, mc).RoundToPrecision(mathContext);
+        }
+
+        /// <summary>
+        /// <c>q!</c> for a negative rational <paramref name="q"/> that is not whole, by the reflection formula with
+        /// <c>q</c>'s distance from its nearest whole number taken exactly. Written out to the digits first, <c>q</c>
+        /// near a pole was the pole: <c>gamma(10^-101)</c>, <c>(-1 + 10^-101)!</c>, was NaN, where it is <c>10^101</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2874
+        /// </summary>
+        internal static EDecimal FactorialOfANegativeFraction(ERational q, EContext mathContext)
+        {
+            if (!mathContext.Precision.CanFitInInt32())
+                throw new WrongNumberOfArgumentsException($"The precision of the {nameof(mathContext)} is outside the int32 range");
+            var precision = mathContext.Precision.ToInt32Checked();
+            var mc = FactorialWorkingContext(precision);
+            return Reflected(q.ToEDecimal(mc), AWholeNumberApart(q, mc), precision, mc).RoundToPrecision(mathContext);
+        }
+
+        /// <summary>
+        /// <c>x! = pi x/(sin(pi x) (-x)!)</c> for <c>x &lt; 0</c>, with <c>sin(pi x)</c> taken as
+        /// <c>(-1)^m sin(pi (x - m))</c> from <paramref name="apart"/>, <c>x</c> less its nearest whole number <c>m</c>.
+        /// </summary>
+        private static EDecimal Reflected(EDecimal x, (EDecimal Fraction, bool Odd) apart, int precision, EContext mc)
+        {
+            var pi = ConstantCache.Lookup(mc).Pi;
+            var sin = pi.Multiply(apart.Fraction, mc).Sin(mc);
+            return pi.Multiply(x, mc).Divide((apart.Odd ? sin.Negate() : sin).Multiply(SpougeFactorial(x.Negate(), precision, mc), mc), mc);
+        }
+
+        /// <summary>
+        /// <paramref name="x"/> less its nearest whole number <c>m</c>, exactly, and whether <c>m</c> is odd: so that
+        /// the reflection formula's <c>sin(pi x)</c> is taken as <c>(-1)^m sin(pi (x - m))</c>. Taken as the sine of
+        /// <c>pi x</c> to the working digits, it was the sine of <c>pi m</c>'s rounding as well, about <c>10^-200</c>,
+        /// which near a pole is as large as the sine itself: <c>gamma(10^-150 i)</c> had a real part of <c>-1.1e100</c>,
+        /// where it is <c>-0.577</c>. https://github.com/asc-community/AngouriMath/issues/2874
+        /// </summary>
+        internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(EDecimal x)
+        {
+            var whole = x.RoundToExponent(0, ERounding.HalfEven);
+            // A whole number with a positive exponent is a multiple of ten.
+            return (x.Subtract(whole), whole.Exponent.Sign <= 0 && !whole.ToEInteger().IsEven);
+        }
+
+        /// <summary>
+        /// As <see cref="AWholeNumberApart(EDecimal)"/>, for an exact rational: the difference is taken exactly and only
+        /// then written out to <paramref name="context"/>'s digits, so that <c>-1 + 10^-300</c> is <c>10^-300</c> apart
+        /// from <c>-1</c> and not 0, as its decimal to a hundred or two hundred digits is.
+        /// </summary>
+        internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(ERational q, EContext context)
+        {
+            // The nearest whole number, floor(q + 1/2).
+            var shifted = q.Add(ERational.Create(EInteger.One, EInteger.FromInt32(2)));
+            var whole = shifted.ToEInteger();
+            if (shifted.IsNegative && !ERational.FromEInteger(whole).Equals(shifted))
+                whole = whole.Subtract(EInteger.One);
+            return (q.Subtract(ERational.FromEInteger(whole)).ToEDecimal(context), !whole.IsEven);
         }
 
         /// <summary>

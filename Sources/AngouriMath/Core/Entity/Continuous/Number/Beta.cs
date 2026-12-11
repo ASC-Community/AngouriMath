@@ -127,8 +127,12 @@ namespace AngouriMath
                 var scale = EDecimal.Max(re.Abs(), im.Abs());
                 return Complex.CreateAtScales(re, im, im.IsZero ? EDecimal.Zero : scale, re.IsZero ? EDecimal.Zero : scale);
 
+                // A rational is whole as a rational, and not as its decimal, which near a pole can be the pole:
+                // beta(-1 + 10^-150, 1/2) was NaN. https://github.com/asc-community/AngouriMath/issues/2874
                 static Integer? WholeOrNull(Complex z)
-                    => z.ImaginaryPart.EDecimal.IsZero && z.RealPart.EDecimal.IsInteger() ? Integer.Create(z.RealPart.EDecimal.ToEInteger()) : null;
+                    => !z.ImaginaryPart.EDecimal.IsZero ? null
+                    : z.RealPart is Rational and not Integer ? null
+                    : z.RealPart.EDecimal.IsInteger() ? Integer.Create(z.RealPart.EDecimal.ToEInteger()) : null;
             }
 
             /// <summary>
@@ -142,8 +146,12 @@ namespace AngouriMath
                     static digits => EContext.ForPrecision(digits).WithRounding(ERounding.HalfEven).WithUnlimitedExponents());
             [ConcurrentField] private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, EContext> betaWorkingContexts = new();
 
+            // A rational that is not whole goes to the factorial whole, which takes its distance from a pole exactly:
+            // its decimal near one could be the pole, and beta(10^-150, 1/2) was NaN.
+            // https://github.com/asc-community/AngouriMath/issues/2874
             private static Complex GammaAt(Complex z, EContext context)
-                => z.ImaginaryPart.EDecimal.IsZero
+                => z is Rational and not Integer ? Gamma(z)
+                    : z.ImaginaryPart.EDecimal.IsZero
                     ? Real.Create(z.RealPart.EDecimal.Subtract(EDecimal.One, context).Factorial(context))
                     : Gamma(z);
         }

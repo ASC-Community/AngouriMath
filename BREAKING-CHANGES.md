@@ -481,6 +481,33 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### gamma, digamma, polygamma and beta near a pole keep each part
+
+**Silent: wrong numbers, and `NaN`, become right ones.** Left of 0 the gamma function is reflected,
+`x! = pi x/(sin(pi x) (-x)!)`, and `sin(pi x)` was the sine of `pi x` to the working digits. Near a whole number `m` that
+is the sine of `pi m`'s rounding as well, about `10^(-200)`, and near a pole the sine is that small itself: by `10^(-150)`
+off the pole along the imaginary axis the real part was lost, and by `10^(-300)` both were. `x - m` is now taken exactly
+and `sin(pi x)` is `(-1)^m sin(pi (x - m))`. The polygamma functions already reduced their `cot(pi z)` exactly, but by the
+whole part toward 0, so near `-1` the fraction was near `-1` and kept only the digits of the distance above the working
+precision. And an exact rational near a pole was written out to the digits before its distance from the pole was taken,
+so that one within the digits was the pole itself and `NaN`; `beta` asked whether an argument was whole of its decimal
+too. Measured on master (71c39db36) and on this branch; the true
+values are mpmath's, from the Laurent series at each pole
+([#2874](https://github.com/asc-community/AngouriMath/issues/2874)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `gamma(10^(-150) * i)` | `-1.1322661122…E+100 - 1E+150i` | `-0.5772156649… - 1E+150i` |
+| `gamma(10^(-300) * i)` | `-8.8318460583…E+199 - 7.8001504797…E+99i` | `-0.5772156649… - 1E+300i` |
+| `gamma(-3 + 3/5 * 10^(-300) + 4/5 * 10^(-300) * i)` | `3.6799358576…E+198 + 6.5001253998…E+97i` | `-1E+299 + 1.3333333333…E+299i` |
+| `gamma(10^(-101))` | `NaN` | `1E+101` |
+| `gamma(-1 + 10^(-300))` | `NaN` | `-1E+300` |
+| `digamma(-1 + 10^(-99))` | `-1.0000000000000000101…E+99` | `-9.9999999999…E+98`, right to its last digit |
+| `digamma(-3 + 10^(-150))` | `NaN` | `-1E+150` |
+| `polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)` | `-6.3606757581…E+295 + 1.2594138001…E+297i` | `-7.04E+296 + 1.872E+297i` |
+| `beta(10^(-150), 1/2)` | `NaN` | `1E+150` |
+| `beta(-1 + 10^(-150), 1/2)` | `NaN` | `5E+149` |
+
 ### The derivative of Si and Shi has its value where the argument is 0
 
 **Silent: `NaN` becomes the derivative, and the printed derivative is a piecewise.** `Si(a)'` is `sin(a)/a a'` and
