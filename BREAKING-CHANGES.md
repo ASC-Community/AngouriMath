@@ -864,6 +864,24 @@ mpmath's at 4500 digits.
 | `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
 | `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
 
+### A hyperbolic function of an argument below 10^(-1000) keeps its value
+
+**Silent: wrong numbers become right ones.** `e^d - 1`, which `sinh`, `tanh`, `coth` and `csch` are evaluated through,
+was taken as `e^d` less 1 with as many more digits as `d` has below 1, but at most a thousand. Past that every digit of
+`d` cancelled, so `sinh` and `tanh` of `10^(-50000)` were 0 and `coth` and `csch` there `NaN`, though the decimals reach
+`1e-100000`. Such a `d` is now summed as `d + d^2/2 + d^3/6`. Measured on master (bb8cc3440) and on this branch
+([#2873](https://github.com/asc-community/AngouriMath/issues/2873)).
+
+| `.Evaled` | Was | Now |
+|---|---|---|
+| `sinh(10^(-50000))` | `0` | `1E-50000` |
+| `tanh(10^(-50000))` | `0` | `1E-50000` |
+| `sinh(10^(-1100))` | `0` | `1E-1100` |
+| `e^(10^(-1200)) - 1` | `0` | `1E-1200` |
+| `coth(10^(-50000))` | `NaN` | `10^50000`, printed in full |
+| `csch(10^(-50000))` | `NaN` | `10^50000`, printed in full |
+| `sinh(10^(-50000)) / 10^(-50000)` | `0` | `1` |
+
 ### Simplify's answer is its own answer
 
 **Silent: same values, shorter forms.** `Simplify` gave answers that a second `Simplify` shortened. Numbers in a

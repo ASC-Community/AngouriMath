@@ -1508,7 +1508,12 @@ namespace AngouriMath
                 // https://github.com/asc-community/AngouriMath/issues/2668
                 if (InternalAMExtensions.PastTheExponents(x, context) is { } past)
                     return past.IsZero ? -Exp(v) : Exp(v + d);
-                var extra = 10 + DigitsBelowOne(x, y);
+                // A d too small for the digits taken below is summed as its series instead: e^d - 1 worked out as e^d and
+                // less 1 keeps d only with as many digits below 1 as d has, which are capped at a thousand, so
+                // sinh(10^(-50000)) and tanh(10^(-50000)) were 0, and coth and csch there NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2873
+                var series = PastTheDigitsTaken(x, y, context);
+                var extra = series ? 10 : 10 + DigitsBelowOne(x, y);
                 var work = Working(context, extra);
                 // A factor of either power that is a residual of its argument is 0, as Exp reads it: with the downcasting
                 // off, e^(2000 + pi i)'s sine was pi's residual times e^2000, and sinh(1000 + pi/2 i), which is i cosh(1000),
@@ -1522,9 +1527,18 @@ namespace AngouriMath
                     // An exact d as it is: written out as decimals, 2 * 10^100 i was past the working digits, whose
                     // exponential has no value, and sinh(10^100 i) was NaN where it is i sin(10^100).
                     // https://github.com/asc-community/AngouriMath/issues/2685
-                    power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
                     lower = Exp(v, readsResiduals);
-                    product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    if (series)
+                    {
+                        // power is e^d - 1 here, not e^d.
+                        power = ExpMinusOneOfTiny(x, y, work);
+                        product = lower * power;
+                    }
+                    else
+                    {
+                        power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
+                        product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    }
                 }
                 // Each sum rounded: taken exactly, 1 added to e^(10^7) was an integer of four million digits, and
                 // tanh(10^7) did not return. https://github.com/asc-community/AngouriMath/issues/2563
@@ -1534,12 +1548,48 @@ namespace AngouriMath
                 // quotient takes it once from each side, had half its imaginary part.
                 // https://github.com/asc-community/AngouriMath/issues/2701
                 var (lowerRe, lowerIm) = (lower.RealPart.EDecimal.Abs(), lower.ImaginaryPart.EDecimal.Abs());
-                var cancelled = power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
+                // The series cancels nothing, so each of its parts is the size it is a sum of.
+                var cancelled = series ? power.RealPart.EDecimal.Abs() : power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
                 var powerIm = power.ImaginaryPart.EDecimal.Abs();
                 EDecimal Scale(EDecimal withTheOne, EDecimal withTheSine)
                     => withTheOne.Multiply(cancelled, work).Add(withTheSine.Multiply(powerIm, work), work).ScaleByPowerOfTen(-extra);
                 return Complex.CreateAtScales(product.RealPart.EDecimal.RoundToPrecision(context), product.ImaginaryPart.EDecimal.RoundToPrecision(context),
                     Scale(lowerRe, lowerIm), Scale(lowerIm, lowerRe));
+            }
+
+            /// <summary>
+            /// Whether both parts of <c>d = x + i y</c> are below <c>10^(-k)</c>, with <c>k</c> the working digits and ten
+            /// more, or a thousand where that is less: past those digits <see cref="DigitsBelowOne"/> stops taking more.
+            /// </summary>
+            private static bool PastTheDigitsTaken(EDecimal x, EDecimal y, EContext context)
+            {
+                var digits = Math.Min(context.Precision.ToInt32Checked() + 10, 1000);
+                var bound = EDecimal.Create(EInteger.One, EInteger.FromInt32(-digits));
+                return x.IsFinite && y.IsFinite && x.Abs().CompareTo(bound) < 0 && y.Abs().CompareTo(bound) < 0;
+            }
+
+            /// <summary>
+            /// <c>e^d - 1</c> for a nonzero <c>d = x + i y</c> that <see cref="PastTheDigitsTaken"/> admits, as the series
+            /// <c>d + d^2/2 + d^3/6 + ...</c>, summed a part at a time until a term is below each part's last digit. Each
+            /// term is the one before times <c>d/n</c>, under <c>10^(-110)</c> at the default hundred digits, so that is
+            /// the second or the third.
+            /// </summary>
+            private static Complex ExpMinusOneOfTiny(EDecimal x, EDecimal y, EContext work)
+            {
+                var (re, im, termRe, termIm) = (x, y, x, y);
+                var digits = work.Precision.ToInt32Checked() + 1;
+                for (var n = 2; n < 10000; n++)
+                {
+                    (termRe, termIm) = (termRe.Multiply(x, work).Subtract(termIm.Multiply(y, work), work).Divide(n, work),
+                                        termRe.Multiply(y, work).Add(termIm.Multiply(x, work), work).Divide(n, work));
+                    re = re.Add(termRe, work);
+                    im = im.Add(termIm, work);
+                    if (BelowTheLastDigit(termRe, re) && BelowTheLastDigit(termIm, im))
+                        break;
+                }
+                return Complex.Create(re, im);
+                bool BelowTheLastDigit(EDecimal term, EDecimal sum)
+                    => term.IsZero || term.Abs().CompareTo(sum.Abs().ScaleByPowerOfTen(-digits)) < 0;
             }
 
             /// <summary>
