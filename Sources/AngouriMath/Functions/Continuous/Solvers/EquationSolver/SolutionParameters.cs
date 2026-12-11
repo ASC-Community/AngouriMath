@@ -303,6 +303,185 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         [ConstantField] private static readonly Integer[] Nearest = { 0, 1, -1, 2, -2 };
 
         /// <summary>
+        /// The family <paramref name="root"/> without its members that are among
+        /// <paramref name="poles"/>, as families whose members are all kept; <paramref name="root"/>
+        /// alone where which members are poles is not decided.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The root is <c>a n + b</c> in a whole parameter <c>n</c> the equation being solved
+        /// minted, over the whole numbers. A pole <c>p</c> is a member at <c>n = (p - b)/a</c> where
+        /// that is a whole number. A family of poles <c>c k + d</c> meets it where
+        /// <c>(a/c) n + (b - d)/c</c> is a whole number: with <c>a/c = p/q</c> in lowest terms that is
+        /// one class of <c>n</c> modulo <c>q</c>, or none, and with <c>a/c</c> not real it is one
+        /// <c>n</c> at most. So <c>tan(x) cos(x) = 0</c> loses <c>pi/2 + 2 pi n</c>, every member of
+        /// which is a pole of the tangent, and <c>ln(x) sin(x) = 0</c> loses <c>2 pi n</c> at
+        /// <c>n = 0</c> alone. What is left is written over the classes modulo the least common
+        /// multiple of the <c>q</c>s that are kept, each with a new parameter, and over the whole
+        /// numbers other than the single members dropped from it.
+        /// </para>
+        /// <para>
+        /// The ratios are read off values to a hundred digits, a <c>q</c> up to
+        /// <see cref="MostPoleClasses"/>; a member is dropped only where <paramref name="isPole"/>
+        /// says so of it, and a class only where it says so of two of its members, so a coincidence
+        /// in the digits keeps a member rather than dropping one.
+        /// https://github.com/asc-community/AngouriMath/issues/2852
+        /// </para>
+        /// </remarks>
+        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, bool> isPole)
+        {
+            var unchanged = new[] { root };
+            if (poles.Count == 0
+                || current is not { } scope
+                || root.Vars.Distinct().ToList() is not { Count: 1 } vars
+                || vars[0] is not Variable n
+                || !scope.IsOwnWholeParameter(n)
+                || scope.SetOf(n) != MathS.Sets.Z
+                || Line(root, n) is not var (a, b))
+                return unchanged;
+            var classes = new List<(int Modulus, int Residue)>();
+            var points = new List<EInteger>();
+            bool IsPoleAt(EInteger index) => isPole(root.Substitute(n, Integer.Create(index)));
+            foreach (var pole in poles)
+            {
+                var poleVars = pole.Vars.Distinct().ToList();
+                if (poleVars.Count == 0)
+                {
+                    if (pole.Evaled is not Complex point)
+                        continue;
+                    if (WholeNear(Divide(Subtract(Parts(point), Parts(b)), Parts(a))) is { } index && IsPoleAt(index))
+                        points.Add(index);
+                    continue;
+                }
+                if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) != MathS.Sets.Z
+                    || Line(pole, k) is not var (c, d))
+                    continue;
+                var ratio = Divide(Parts(a), Parts(c));
+                var offset = Divide(Subtract(Parts(b), Parts(d)), Parts(c));
+                if (!IsTiny(ratio.Im))
+                {
+                    // a n - c k = d - b in the real and the imaginary parts, two equations in n and k.
+                    var (ar, ai) = Parts(a);
+                    var (cr, ci) = Parts(c);
+                    var (er, ei) = Subtract(Parts(d), Parts(b));
+                    var determinant = cr.Multiply(ai, Context).Subtract(ar.Multiply(ci, Context), Context);
+                    var atN = cr.Multiply(ei, Context).Subtract(ci.Multiply(er, Context), Context).Divide(determinant, Context);
+                    var atK = ar.Multiply(ei, Context).Subtract(ai.Multiply(er, Context), Context).Divide(determinant, Context);
+                    if (WholeNear((atN, EDecimal.Zero)) is { } index && WholeNear((atK, EDecimal.Zero)) is not null && IsPoleAt(index))
+                        points.Add(index);
+                    continue;
+                }
+                if (Fraction(ratio.Re) is not var (p, q))
+                    return unchanged;
+                // (p/q) n + offset is whole only where offset q is.
+                if (!IsTiny(offset.Im)
+                    || WholeNear((offset.Re.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is not { } scaled)
+                    continue;
+                // p n = -scaled modulo q, and p is a unit modulo q.
+                var residue = Mod(scaled.Negate().Multiply(EInteger.FromInt32(Inverse(Mod(EInteger.FromInt32(p), q), q))), q);
+                if (!IsPoleAt(EInteger.FromInt32(residue)) || !IsPoleAt(EInteger.FromInt32(residue + q)))
+                    return unchanged;
+                classes.Add((q, residue));
+            }
+            if (classes.Count == 0 && points.Count == 0)
+                return unchanged;
+            var modulus = 1;
+            foreach (var (m, _) in classes)
+                if ((modulus = modulus / Gcd(modulus, m) * m) > MostPoleClasses)
+                    return unchanged;
+            bool IsKept(int residue) => !classes.Any(@class => residue % @class.Modulus == @class.Residue);
+            // The classes kept modulo the least modulus that tells them apart: n = 0 and 2 modulo 3
+            // rather than 0, 2, 3 and 5 modulo 6, where two families of poles are pi + 2 pi k and 2 pi k.
+            var period = Enumerable.Range(1, modulus).First(d => modulus % d == 0
+                && Enumerable.Range(0, modulus).All(residue => IsKept(residue) == IsKept(residue % d)));
+            var step = root.Differentiate(n).InnerSimplified;
+            var kept = new List<Entity>();
+            for (var residue = 0; residue < period; residue++)
+            {
+                if (!IsKept(residue))
+                    continue;
+                var excluded = points
+                    .Where(point => Mod(point, period) == residue)
+                    .Select(point => (Entity)Integer.Create(point.Subtract(EInteger.FromInt32(residue)).Divide(EInteger.FromInt32(period))))
+                    .Distinct()
+                    .ToList();
+                if (period == 1 && excluded.Count == 0)
+                    return unchanged;
+                var over = excluded.Count == 0 ? MathS.Sets.Z : (Set)MathS.SetSubtraction(MathS.Sets.Z, new FiniteSet(excluded));
+                var parameter = Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, over);
+                // a (period m + residue) + b, written as the member at the residue and a step of period a.
+                kept.Add(period == 1
+                    ? root.Substitute(n, parameter)
+                    : root.Substitute(n, Integer.Create(residue)).Simplify() + (period * step).Simplify() * parameter);
+            }
+            return kept;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> as <c>a n + b</c> with numbers <c>a</c>, not 0, and <c>b</c>, read
+        /// off its derivative in <paramref name="n"/> and its value at 0, so that a line written
+        /// over a quotient, <c>(pi n - pi) / 3</c>, is read as one; otherwise <see langword="null"/>.
+        /// </summary>
+        private static (Complex Slope, Complex Constant)? Line(Entity value, Variable n)
+        {
+            var slope = value.Differentiate(n).InnerSimplified;
+            return !slope.Vars.Any() && slope.Evaled is Complex { IsZero: false, IsFinite: true } a
+                && value.Substitute(n, Integer.Zero).Evaled is Complex { IsFinite: true } b
+                ? (a, b) : null;
+        }
+
+        /// <summary>The largest modulus <see cref="AwayFromPoles"/> splits a family over.</summary>
+        private const int MostPoleClasses = 24;
+
+        private static EContext Context => MathS.Settings.DecimalPrecisionContext.Value;
+
+        private static (EDecimal Re, EDecimal Im) Parts(Complex value) => (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+
+        private static (EDecimal Re, EDecimal Im) Subtract((EDecimal Re, EDecimal Im) u, (EDecimal Re, EDecimal Im) v)
+            => (u.Re.Subtract(v.Re, Context), u.Im.Subtract(v.Im, Context));
+
+        private static (EDecimal Re, EDecimal Im) Divide((EDecimal Re, EDecimal Im) u, (EDecimal Re, EDecimal Im) v)
+        {
+            var norm = v.Re.Multiply(v.Re, Context).Add(v.Im.Multiply(v.Im, Context), Context);
+            return (u.Re.Multiply(v.Re, Context).Add(u.Im.Multiply(v.Im, Context), Context).Divide(norm, Context),
+                    u.Im.Multiply(v.Re, Context).Subtract(u.Re.Multiply(v.Im, Context), Context).Divide(norm, Context));
+        }
+
+        /// <summary>Whether a value read to a hundred digits is 0 within its rounding.</summary>
+        private static bool IsTiny(EDecimal value) => value.IsFinite && value.Abs().CompareTo(EDecimal.Create(1, -40)) < 0;
+
+        /// <summary>The whole number <paramref name="value"/> is within its rounding, or <see langword="null"/>.</summary>
+        private static EInteger? WholeNear((EDecimal Re, EDecimal Im) value)
+        {
+            if (!value.Re.IsFinite || !IsTiny(value.Im))
+                return null;
+            var whole = value.Re.RoundToIntegerNoRoundedFlag(EContext.Unlimited.WithRounding(ERounding.HalfEven));
+            return IsTiny(value.Re.Subtract(whole, Context)) ? whole.ToEInteger() : null;
+        }
+
+        /// <summary><paramref name="value"/> as <c>p/q</c> in lowest terms with <c>0 &lt; q &lt;=</c> <see cref="MostPoleClasses"/>, or <see langword="null"/>.</summary>
+        private static (int P, int Q)? Fraction(EDecimal value)
+        {
+            for (var q = 1; q <= MostPoleClasses; q++)
+                if (WholeNear((value.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is { } p)
+                    return p.CanFitInInt32() && p.ToInt32Checked() != 0 ? (p.ToInt32Checked(), q) : null;
+            return null;
+        }
+
+        private static int Mod(EInteger value, int modulus) => value.Mod(EInteger.FromInt32(modulus)).ToInt32Checked();
+
+        private static int Gcd(int u, int v) => v == 0 ? Math.Abs(u) : Gcd(v, u % v);
+
+        /// <summary>The inverse of <paramref name="unit"/> modulo <paramref name="modulus"/>, which it is coprime to.</summary>
+        private static int Inverse(int unit, int modulus)
+        {
+            for (var candidate = 0; candidate < modulus; candidate++)
+                if (unit * candidate % modulus == 1 % modulus)
+                    return candidate;
+            return 0;
+        }
+
+        /// <summary>
         /// Whether no member of the family <paramref name="root"/> is real: each symbol in it is a
         /// whole parameter minted in the scope open, the root is <c>c + k n</c> in each with
         /// <c>k</c> real and not 0, and <c>c</c> is shown not real.

@@ -385,6 +385,28 @@ wrong root; this branch answers all 3000. Measured on master (07b9f4813) and on 
 | `(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-6 - 4 * sqrt(3)) / (-2), (-6 + 4 * sqrt(3)) / (-2) }` |
 | `x / (1/4 * (x - 1) * (x - 1) * x) = 1` | `{ }` | `{ -1, 3 }` |
 
+### A product has no zero where another factor has no value, in a family of roots too
+
+**Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
+where a factor is and the others have a value. That was checked for roots that are numbers, so
+`tan(x) (x - pi/2) = 0` lost `pi/2`, but a family of roots was kept whole: `tan(x) cos(x) = 0` kept
+`pi/2 + 2 pi n`, where the tangent has no value. Each family is now met with the poles the product's domain
+condition names, and loses the members that are poles: all of them, a class of them, or one. Where the poles are
+not listed, or meeting them is not decided, the family is kept as it was. Measured on master (71c39db36) and on
+this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(x) * cos(x) = 0` | `union({ pi * n, pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `union({ pi * n }, n in ZZ)` |
+| `tan(x)^2 * cos(x)^2 = 0` | the same | `union({ pi * n }, n in ZZ)` |
+| `sec(x) * cos(x) = 0` | `union({ pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `tan(x) * cot(x) = 0` | `union({ pi / 2 + pi * n }, n in ZZ)` | `{ }` |
+| `cot(x) * sin(x) = 0` | `union({ pi / 2 + pi * n, pi + 2 * pi * n }, n in ZZ)` | `union({ pi / 2 + pi * n }, n in ZZ)` |
+| `ln(x) * sin(x) = 0` | `{ 1 } \/ union({ 2 * pi * n, pi + 2 * pi * n }, n in ZZ)` | `{ 1 } \/ union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `sin(x) * (1/x) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)`: `2 pi` was lost with `0` | `union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
+| `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
