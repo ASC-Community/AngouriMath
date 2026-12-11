@@ -621,13 +621,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// The points and the families where <paramref name="expr"/> has no value, as far as its
-        /// domain condition says it with <c>not u = v</c>: the roots of each such <c>u = v</c> that
-        /// are listed. A condition of another shape, or a root set that is not listed, gives none,
-        /// so a member is kept that may be a pole rather than dropped. <c>tan(x) cos(x)</c> is
-        /// defined where <c>not cos(x) = 0</c>, whose roots are <c>pi/2 + 2 pi n</c> and
-        /// <c>-pi/2 + 2 pi n</c>. https://github.com/asc-community/AngouriMath/issues/2852
+        /// domain condition says it with <c>not u = v</c>, or with <c>u in ZZ implies u &gt;= 0</c>,
+        /// the factorial's: the roots of each such <c>u = v</c>, and of <c>u = -1 - k</c> for whole
+        /// <c>k &gt;= 0</c>, that are listed. A condition of another shape, or a root set that is not
+        /// listed, gives none, so a member is kept that may be a pole rather than dropped.
+        /// <c>tan(x) cos(x)</c> is defined where <c>not cos(x) = 0</c>, whose roots are
+        /// <c>pi/2 + 2 pi n</c> and <c>-pi/2 + 2 pi n</c>, and <c>gamma(x)</c>, which is
+        /// <c>(x - 1)!</c>, where <c>x - 1 in ZZ implies x - 1 &gt;= 0</c>: everywhere but <c>-k</c> for whole <c>k &gt;= 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </summary>
-        private static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving)
+        internal static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving = false)
         {
             var poles = new List<Entity>();
             var pending = new Stack<Entity>();
@@ -642,6 +645,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     case Notf(Equalsf(var left, var right)) when left.ContainsNode(x) || right.ContainsNode(x):
                         if (Solve(left - right, x, compensateSolving).InnerSimplified is FiniteSet zeros)
                             poles.AddRange(zeros);
+                        break;
+                    case Impliesf(Inf(var argument, var integers), GreaterOrEqualf(var bounded, Integer { IsZero: true }))
+                        when integers == MathS.Sets.Z && bounded == argument && argument.ContainsNode(x):
+                        var k = SolutionParameters.Mint(expr, "k", MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(Integer.Zero, true, Real.PositiveInfinity, false)));
+                        if (Solve(argument + 1 + k, x, compensateSolving).InnerSimplified is FiniteSet negatives)
+                            poles.AddRange(negatives);
                         break;
                 }
             return poles;
