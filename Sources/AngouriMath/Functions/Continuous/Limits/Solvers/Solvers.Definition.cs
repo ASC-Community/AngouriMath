@@ -68,8 +68,20 @@ namespace AngouriMath.Functions.Algebra
             if (LimitSolvers.SolveBySubstitution(expr, x) is { } beforeSimplifying
                 && beforeSimplifying.Evaled is Real { IsFinite: true })
                 return beforeSimplifying.InnerSimplified;
+            var written = expr;
             expr = expr.Simplify();
-            if (expr is Providedf(var expression, _)) expr = expression; // limits operate assuming a continuous expression even though some points may be undefined.
+            // A limit is taken of the expression read as continuous, so a condition that only excludes points says
+            // nothing about it: x/x is 1 provided x is not 0. One that fails throughout the way to +oo says the
+            // simplified form is not the expression there at all, and its limit is not the expression's: 0^(-x) is
+            // 0 provided Re(x) < 0, and has no value for any x > 0, where its limit at +oo was 0. That form is not read
+            // further; the expression has no limit where it has no value on the whole of the way in either, and
+            // otherwise is left to the rest of the machinery. https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr is Providedf(var expression, var condition))
+            {
+                if (FailsOnTheWayToInfinity(condition, x))
+                    return FailsOnTheWayToInfinity(written.DomainCondition, x) ? MathS.NaN : null;
+                expr = expression;
+            }
 
             // The second remarkable limit reads a 1^oo, and it ran once, at the top of
             // ComputeLimit, against the expression as it was written. But a form it reads can
@@ -1119,6 +1131,8 @@ namespace AngouriMath.Functions.Algebra
                         if (aSideIsUndecided)
                             return null;
                     }
+                    if (HasAValueOnOneSideOnly(expr, x, dest))
+                        return null;
                     return MathS.NaN; // A two-sided limit cannot exist if the limit from left and right don't match.
                 }
                 else
@@ -1156,6 +1170,22 @@ namespace AngouriMath.Functions.Algebra
                 try { return stepped.ComputeLimitDivideEtImpera(x, dest, oneSide); }
                 finally { (comparingSides, comparedRoot) = (false, null); }
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has no value throughout one side of a finite <paramref name="dest"/> and is
+        /// not known to have none on the other.
+        /// </summary>
+        /// <remarks>
+        /// That side has no limit, and a two-sided limit is not thereby NaN: whether it is the other side's limit is a
+        /// convention about limits over a domain, not something the library has settled, and the two-sided limit is
+        /// left undecided as it is where a real codomain withdraws one side. 0^x at 0 is 0 from the right and has no
+        /// value on the left. https://github.com/asc-community/AngouriMath/issues/2859
+        /// </remarks>
+        internal static bool HasAValueOnOneSideOnly(Entity expr, Variable x, Entity dest)
+        {
+            var domain = expr.DomainCondition;
+            return (HoldsNear(domain, x, dest, ApproachFrom.Left) is false) != (HoldsNear(domain, x, dest, ApproachFrom.Right) is false);
         }
 
         /// <summary>

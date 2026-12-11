@@ -122,6 +122,35 @@ unevaluated. Measured on master `865040692` and on this branch
 | `floor(4^((-1)^x))` at `1` from the right | unevaluated | `-i` |
 | `ceil(4^((-1)^x))` at `1` from the left | unevaluated | `1 + i` |
 
+### A limit of 0 to a moving power is 0 or nothing, by the exponent's sign
+
+**Silent: wrong limits become NaN or unevaluated.** `0^g` is 0 where `Re(g) > 0` and has no value where
+`Re(g) < 0`. Simplifying `0^(-x)` gives `0 provided Re(x) < 0`, and a limit at an infinity dropped that condition
+and answered 0 where the expression has no value anywhere on the way. Such a condition is no longer dropped where it
+fails on the way, a power of 0 is read off the sign of its exponent, and a limit is NaN where the expression has no
+value on the whole of the way in. A two-sided limit with a value on one side only, as `0^x` at 0, is left
+unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, as
+`0^sqrt(x)` on the left of 0, the limit is still answered 0 in some cases, as before. On 1602 generated limits of
+powers of 0, negative and complex constants with exponents going to 0 or an infinity from each side, and their
+sums, products and quotients with ordinary terms, checked against mpmath: 201 wrong answers become right, 11 become
+unevaluated, 43 with a value on one side only become unevaluated, and none that was right changes. Measured on
+master `71c39db36` and on this branch ([#2859](https://github.com/asc-community/AngouriMath/issues/2859)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `0^(-x)` at `+oo` | `0` | `NaN` |
+| `0^(-x) + 1` at `+oo` | `1` | `NaN` |
+| `x * 0^(-x)` at `+oo` | `0` | `NaN` |
+| `0^x` at `-oo` | `0` | `NaN` |
+| `0^(-1/x)` at `+oo` | `0` | `NaN` |
+| `0^(-1/x)` at `0` from the right | `0` | `NaN` |
+| `0^x` at `0` from the left | `0` | `NaN` |
+| `0^(-x^2)` at `0` | `0` | `NaN` |
+| `0^x` at `0` | `0` | unevaluated: 0 from the right, no value on the left |
+| `0^(x - 1)` at `1` | `0` | unevaluated |
+| `0^sqrt(x)` at `0` from the left | `0` | unevaluated |
+| `0^ln(x)` at `0` | `0` | unevaluated |
+
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
 **Silent: wrong limits become right ones, unevaluated ones get values, and one whose side keeps changing becomes
