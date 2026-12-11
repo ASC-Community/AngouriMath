@@ -336,6 +336,32 @@ wrong root; this branch answers all 3000. Measured on master (07b9f4813) and on 
 | `(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1` | `{ }` | `{ (-6 - 4 * sqrt(3)) / (-2), (-6 + 4 * sqrt(3)) / (-2) }` |
 | `x / (1/4 * (x - 1) * (x - 1) * x) = 1` | `{ }` | `{ -1, 3 }` |
 
+### A quotient of polynomials is solved through its numerator, not by Newton's method
+
+**Silent: numbers that are not roots go, and exact roots replace decimals.** An equation in trigonometric functions
+is solved as a rational function of `t = e^(ix)`, and where it was written with a quotient of quotients no exact
+route took it and Newton's method did. Its numerator has repeated roots, often at the zeros of `cos(x)` or
+`sin(x)` where a part of the equation has a pole, and Newton's method stops short of a repeated root: it answered
+a point beside the pole, where the equation is defined and its residual is small, as a root, or dozens of
+near-copies of one root. The roots are now those of the numerator over the least common denominator, found
+exactly or square-free part by square-free part, at which none of the denominators vanishes, including those
+turned over by dividing by a quotient. `tan(x) / sec(x) = 1` answered `{ }` on 2.10.0, and the near-copy since
+#2695, which kept complex arithmetic exact and so changed where the search stopped. On 1100 generated equations,
+700 products and quotients of trigonometric functions and 400 rational functions of x with nested reciprocals,
+judged with mpmath at 60 digits with a value at a pole of any part counted as no value: master answered 1019
+right, 73 wrong and 6 unsolved, and timed out on 2; this branch answers 1052 right, 40 wrong and 6 unsolved.
+33 wrong and both timeouts became right, none went the other way, and the 40 still wrong are answered as on
+master. Measured on master (71c39db36) and on this branch
+([#2853](https://github.com/asc-community/AngouriMath/issues/2853)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `tan(x)/sec(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `cos(x)/cot(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `tan(x)^2*cos(x)^2 = 1` | about 86 families such as `ln(-1.183425E-8 - 0.9999999878986i) / i + 2 * pi * n` | `{ }` |
+| `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
+| `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
