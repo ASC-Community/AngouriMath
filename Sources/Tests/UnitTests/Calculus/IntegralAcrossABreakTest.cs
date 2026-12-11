@@ -195,5 +195,36 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void Issue2809_ACrossingWhoseJumpIsNotAConstantIsNotAnswered()
             => Assert.Contains(Definite("-1/(4 sqrt(x) sqrt(-sqrt(x) - 2))", "-1", "1").Nodes, node => node is Entity.Integralf);
+
+        /// <summary>
+        /// <c>arctan</c> is infinite where its argument is <c>±i</c>, the ends of its cut, and the integrand has a pole
+        /// there: <c>2 arctan(sqrt(x - 1))</c>, the antiderivative of <c>1/(x sqrt(x - 1))</c>, has <c>sqrt(x - 1) = i</c> at
+        /// 0, where the integrand is about <c>-i/x</c>, so its parts on either side are <c>+ooi</c> and <c>-ooi</c>. Across
+        /// it the integral was <c>-2 arctan(sqrt(-2))</c>, finite.
+        /// https://github.com/asc-community/AngouriMath/issues/2857
+        /// </summary>
+        [Theory]
+        [InlineData("1/(x sqrt(x - 1))", "-1", "1")]
+        [InlineData("1/(x sqrt(x - 1))", "1", "-1")]
+        [InlineData("1/((x + 1) sqrt(x - 1))", "-2", "0")]
+        public void Issue2857_APoleWhereArctansArgumentIsIHasNoValue(string integrand, string from, string to)
+            => Assert.Equal(MathS.NaN, Definite(integrand, from, to));
+
+        /// <summary>Each part on its own grows along <c>-i</c> or <c>+i</c>, as before.</summary>
+        [Fact]
+        public void Issue2857_EachPartOnItsOwnDivergesAlongTheImaginaryAxis()
+        {
+            var above = Assert.IsAssignableFrom<Entity.Number.Complex>(Definite("1/(x sqrt(x - 1))", "0", "1").Evaled);
+            var below = Assert.IsAssignableFrom<Entity.Number.Complex>(Definite("1/(x sqrt(x - 1))", "-1", "0").Evaled);
+            Assert.True(above.RealPart.EDecimal.IsFinite && above.ImaginaryPart.EDecimal.IsNegativeInfinity(), $"{above}");
+            Assert.True(below.RealPart.EDecimal.IsFinite && below.ImaginaryPart.EDecimal.IsPositiveInfinity(), $"{below}");
+        }
+
+        /// <summary>A range where the argument is never <c>±i</c> keeps its value.</summary>
+        [Theory]
+        [InlineData("1/(x sqrt(x - 1))", "2", "5", "2 arctan(2) - pi/2")]
+        [InlineData("1/(x^2 + 1)", "-1", "1", "pi/2")]
+        public void Issue2857_ARangeAwayFromThePoleKeepsItsValue(string integrand, string from, string to, string value)
+            => Assert.Equal(value.ToEntity().Simplify(), Definite(integrand, from, to));
     }
 }
