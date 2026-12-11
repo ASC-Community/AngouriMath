@@ -7,6 +7,9 @@
 
 using AngouriMath.Core.Multithreading;
 using AngouriMath.Extensions;
+using PeterO.Numbers;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 {
@@ -82,13 +85,33 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return false;
         }
 
-        // solves equation f(sin(x), cos(x), tan(x), cot(x)) for x
+        /// <summary>
+        /// Solves an equation in sines and cosines of <c>a x + b</c>, the tangent and the
+        /// cotangent among them, for <paramref name="variable"/>, as a polynomial in
+        /// <c>t = e^(i u x)</c>.
+        /// </summary>
+        /// <remarks>
+        /// <c>e^(i a x)</c> is <c>t^(a / u)</c> only where <c>a / u</c> is a whole number: a power
+        /// of <c>t</c> that is not is its principal value, one of several, so the roots in <c>t</c>
+        /// were put back with the period of <c>e^(i x)</c> whatever the arguments' periods were.
+        /// <c>(cos(x/2 + 1) - 1) / tan(x) = 0</c> was answered <c>-2 + 2 pi n</c>, where the roots are
+        /// <c>-2 + 4 pi n</c>, and <c>sin(x/2) - sin(x/3) = 0</c> was answered <c>2 pi n</c>. So
+        /// <c>u</c> is <c>1</c> where every slope <c>a</c> is a whole number, as it always was, and
+        /// otherwise the largest that each slope is a whole multiple of. Where two slopes have a
+        /// ratio that is not rational, <c>sin(2x/pi) / sec(2x + 1/2)</c>, there is no such
+        /// <c>u</c>, and the equation is not one polynomial in a single <c>t</c>; it is left to
+        /// the routes after this one.
+        /// https://github.com/asc-community/AngouriMath/issues/2882
+        /// </remarks>
         internal static bool TrySolveLinear(Entity expr, Variable variable, out Set res)
         {
             res = Empty;
             var replacement = Variable.CreateTemp(expr.Vars);
             expr = expr.Replace(Patterns.NormalTrigonometricForm);
-            expr = expr.Replace(Patterns.TrigonometricToExponentialRules(variable, replacement));
+            if (CommonPeriodUnit(expr, variable) is not var (unit, exponents))
+                return false;
+            expr = expr.Replace(Patterns.TrigonometricToExponentialRules(variable, replacement,
+                exponents is null ? null : slope => exponents.TryGetValue(slope, out var power) ? power : slope));
             MultithreadingFunctional.ExitIfCancelled();
             // if there is still original variable after replacements,
             // equation is not in a form f(sin(x), cos(x), tan(x), cot(x))
@@ -100,11 +123,59 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 MultithreadingFunctional.ExitIfCancelled();
                 if (MathS.Pow(MathS.e, MathS.i * variable).InvertEach(els, variable) is not { } inverted)
                     return false;
-                res = inverted;
+                // The roots of e^(i u x) = t are those of e^(i x) = t over u.
+                if (exponents is null)
+                    res = inverted;
+                else if (inverted is FiniteSet roots && (1 / unit).Simplify() is var reciprocal)
+                    res = roots.Select(root => (root * reciprocal).InnerSimplified).ToSet();
+                else
+                    return false;
                 return true;
             }
             else
                 return false;
+        }
+
+        /// <summary>
+        /// The <c>u</c> <see cref="TrySolveLinear"/> writes <c>t = e^(i u x)</c> with, and the
+        /// whole power <c>a / u</c> of <c>t</c> for each slope <c>a</c> of an argument
+        /// <c>a x + b</c>; <see langword="null"/> powers where every slope is a whole number and
+        /// <c>u</c> is <c>1</c>. <see langword="null"/> where two slopes have a ratio that is not
+        /// shown rational.
+        /// </summary>
+        private static (Entity Unit, Dictionary<Entity, Entity>? Exponents)? CommonPeriodUnit(Entity expr, Variable x)
+        {
+            var slopes = new List<Entity>();
+            foreach (var node in expr.Nodes)
+            {
+                var argument = node switch { Sinf(var arg) => arg, Cosf(var arg) => arg, _ => null };
+                if (argument is not null && argument.ContainsNode(x)
+                    && TreeAnalyzer.TryGetPolyLinear(argument, x, out var a, out _)
+                    && a.InnerSimplified is var slope && !slopes.Contains(slope))
+                    slopes.Add(slope);
+            }
+            if (slopes.All(slope => slope is Integer))
+                return (Integer.One, null);
+            // Each slope as a rational multiple p/q of the first; then u is the first over the least
+            // common multiple of the qs, and each slope is (p/q) lcm u.
+            var first = slopes[0];
+            var ratios = new List<Rational>(slopes.Count);
+            var denominators = EInteger.One;
+            foreach (var slope in slopes)
+            {
+                var quotient = (slope / first).InnerSimplified;
+                if (quotient is not Rational && !quotient.Vars.Any())
+                    quotient = quotient.Simplify();
+                if (quotient is not Rational ratio)
+                    return null;
+                ratios.Add(ratio);
+                denominators = denominators.Lcm(ratio.ERational.Denominator);
+            }
+            var exponents = new Dictionary<Entity, Entity>();
+            for (var i = 0; i < slopes.Count; i++)
+                exponents[slopes[i]] = Integer.Create(ratios[i].ERational.Numerator.Multiply(denominators)
+                    .Divide(ratios[i].ERational.Denominator));
+            return ((first / Integer.Create(denominators)).InnerSimplified, exponents);
         }
     }
 }

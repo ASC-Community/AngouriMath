@@ -91,6 +91,28 @@ Measured on master (865040692) and on this branch
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
 
+### An equation in sines and cosines of different periods has its roots at their period
+
+**Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
+a polynomial in `t = e^(i x)`, and `e^(i a x)` was written `t^a` whatever `a` was. That is `e^(i a x)` only for a
+whole `a`; otherwise it is one value of several, and the roots came back with the period `2 pi` of `e^(i x)`, or not
+at all. `t` is now `e^(i u x)`, with `u` the largest number every slope is a whole multiple of; where two slopes have
+a ratio that is not rational, no such `u` exists, and the equation is left to the routes after this one. Where every
+slope is a whole number nothing changes there. A quotient whose numerator has families of roots is now solved
+through its numerator, as one with finitely many roots was, and its families are met with the quotient's poles as a
+product's are, so its answers are written as the numerator's. Measured on master (fcb3b1111) and on this branch
+([#2882](https://github.com/asc-community/AngouriMath/issues/2882)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(cos(x/2 + 1) - 1) / tan(x) = 0` | `union({ -2 + 2 * pi * n }, n in ZZ)` | `union({ (2 * pi * n - 1) * 2 }, n in ZZ)` |
+| `sin(2x/pi) / sec(2x + 1/2) = 0` | `union({ 2 * pi * n / 2 }, n in ZZ)` | `union({ 2 * pi * n * pi / 2, (pi + 2 * pi * n) * pi / 2 }, n in ZZ)` |
+| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`; `4 pi n` for `n` other than 0 are roots too, and are still left out ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)) |
+| `sin(x) / tan(x/3) = 0` | `{ }` | `union({ 2 * pi + 6 * pi * n, 4 * pi + 6 * pi * n, pi + 6 * pi * n, 5 * pi + 6 * pi * n }, n in ZZ)` |
+| `(sin(x) - 1/2) / tan(x + 2) = 0` | `union({ ln((1/2 - sqrt(-3/4)) / (-i)) / i + 2 * pi * n, ln((1/2 + sqrt(-3/4)) / (-i)) / i + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)`, the same roots |
+| `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
+| `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
