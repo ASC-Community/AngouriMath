@@ -545,6 +545,29 @@ this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
 | `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
 | `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
 
+### A family of roots loses its members at poles whichever route found it, and gamma's poles are among them
+
+**Silent: members at a pole go, and families lost for one member at a pole come back.** Every solve's roots are
+checked against the equation, and a family was judged there by one member, `n = 0`: where that member was a pole
+the whole family went, and where it was not, members at poles stayed. Each family is now met with the equation's
+poles there too, before it is judged, so a quotient loses them as a product did. The poles include the gamma
+function's and the factorial's, `u = 0, -1, -2, ...`, a family running one way only, which a class of roots meets
+from one member on; and a family of poles whose step is not a rational multiple of the roots' step meets them once
+at most. Measured on master (cd99f2906) and on this branch
+([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sin(x) * gamma(x) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `cos(x) * gamma(x - pi/2) = 0` | `union({ -pi / 2 + 2 * pi * n }, n in ZZ)` | `union({ pi / 2 + 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ -pi / 2 + 2 * pi * n }, n in ZZ)` |
+| `(cos(x) - 1) * gamma(x) = 0` | `{ }` | `union({ 2 * pi * n }, n in ZZ \ { 0 })` |
+| `sin(pi x) * gamma(x) = 0` | `union({ (pi + 2 * pi * n) / pi }, n in ZZ)`: `-1, -3, ...` are poles, `2, 4, ...` roots | `union({ 2 * pi * n / pi }, n in ZZ /\ [1; +oo)) \/ union({ (pi + 2 * pi * n) / pi }, n in ZZ /\ [0; +oo))` |
+| `sin(x) * gamma(x/pi) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n }, n in ZZ /\ [1; +oo)) \/ union({ pi + 2 * pi * n }, n in ZZ /\ [0; +oo))` |
+| `cot(x) * sin(pi x) = 0` | `union({ pi / 2 + pi * n, (pi + 2 * pi * n) / pi }, n in ZZ)` | `union({ pi / 2 + pi * n, (pi + 2 * pi * n) / pi }, n in ZZ) \/ union({ 2 * pi * n / pi }, n in ZZ \ { 0 })` |
+| `sin(2x) / csc(2x) = 0` | `union({ (pi + 2 * pi * n) / 2 }, n in ZZ)` | `{ }` |
+| `cos(2x) / cot(2x) = 0` | `union({ (pi + 2 * pi * n) / 2 provided not cos(pi + 2 * pi * n) = 0 }, n in ZZ)` | `{ }` |
+| `sin(x + 1) / csc(x + 1) = 0` | `union({ pi + 2 * pi * n - 1 }, n in ZZ)` | `{ }` |
+
 ### The gamma function far left of the real axis and off it is 0, not an exception
 
 **An `OverflowException` becomes a value.** Left of 0 the gamma function is reflected, `x! = pi x/(sin(pi x) (-x)!)`,

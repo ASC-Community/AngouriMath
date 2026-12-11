@@ -313,35 +313,54 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// minted, over the whole numbers. A pole <c>p</c> is a member at <c>n = (p - b)/a</c> where
         /// that is a whole number. A family of poles <c>c k + d</c> meets it where
         /// <c>(a/c) n + (b - d)/c</c> is a whole number: with <c>a/c = p/q</c> in lowest terms that is
-        /// one class of <c>n</c> modulo <c>q</c>, or none, and with <c>a/c</c> not real it is one
-        /// <c>n</c> at most. So <c>tan(x) cos(x) = 0</c> loses <c>pi/2 + 2 pi n</c>, every member of
-        /// which is a pole of the tangent, and <c>ln(x) sin(x) = 0</c> loses <c>2 pi n</c> at
-        /// <c>n = 0</c> alone. What is left is written over the classes modulo the least common
-        /// multiple of the <c>q</c>s that are kept, each with a new parameter, and over the whole
-        /// numbers other than the single members dropped from it.
+        /// one class of <c>n</c> modulo <c>q</c>, or none, and with <c>a/c</c> not rational it is one
+        /// <c>n</c> at most, since two would make <c>a/c</c> a ratio of whole numbers. So
+        /// <c>tan(x) cos(x) = 0</c> loses <c>pi/2 + 2 pi n</c>, every member of which is a pole of the
+        /// tangent, <c>ln(x) sin(x) = 0</c> loses <c>2 pi n</c> at <c>n = 0</c> alone, and so does
+        /// <c>cot(x) sin(pi x) = 0</c> lose <c>n</c>, whose members meet <c>pi k</c> at 0 only.
+        /// </para>
+        /// <para>
+        /// A family of poles can run one way only: <c>gamma(u)</c> has no value at
+        /// <c>u = -k</c> for <c>k &gt;= 0</c>. Where it meets a class of <c>n</c>, the members of the
+        /// class from one of them on are poles, so <c>sin(pi x) gamma(x) = 0</c> keeps the whole numbers
+        /// from 1 on.
+        /// </para>
+        /// <para>
+        /// What is left is written over the classes modulo the least common multiple of the
+        /// <c>q</c>s that are kept, each with a new parameter, over the whole numbers other than the
+        /// single members dropped from it, or over the whole numbers on one side of the first pole.
         /// </para>
         /// <para>
         /// The ratios are read off values to a hundred digits, a <c>q</c> up to
-        /// <see cref="MostPoleClasses"/>; a member is dropped only where <paramref name="isPole"/>
-        /// says so of it, and a class only where it says so of two of its members, so a coincidence
-        /// in the digits keeps a member rather than dropping one.
+        /// <see cref="MostPoleClasses"/>, and the one meeting of a ratio that is not rational is
+        /// looked for among <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/>; a member is dropped only
+        /// where <paramref name="isPole"/> says so of it, and a class or a run of one only where it says
+        /// so of two of its members, so a coincidence in the digits keeps a member rather than dropping
+        /// one.
         /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </para>
         /// </remarks>
         internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, bool> isPole)
         {
             var unchanged = new[] { root };
+            // A root with a condition is read by its value; a member its condition leaves out is no
+            // member, and not taken for a pole: sin(x)/x = 0 is 2 pi n provided not 2 pi n = 0.
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
             if (poles.Count == 0
                 || current is not { } scope
                 || root.Vars.Distinct().ToList() is not { Count: 1 } vars
                 || vars[0] is not Variable n
                 || !scope.IsOwnWholeParameter(n)
                 || scope.SetOf(n) != MathS.Sets.Z
-                || Line(root, n) is not var (a, b))
+                || Line(value, n) is not var (a, b))
                 return unchanged;
             var classes = new List<(int Modulus, int Residue)>();
+            // The members n = Residue modulo Modulus from From on, upwards or downwards, are poles.
+            var runs = new List<(int Modulus, int Residue, EInteger From, bool Upwards)>();
             var points = new List<EInteger>();
-            bool IsPoleAt(EInteger index) => isPole(root.Substitute(n, Integer.Create(index)));
+            bool IsPoleAt(EInteger index)
+                => (condition is null || condition.Substitute(n, Integer.Create(index)).Evaled != Entity.Boolean.False)
+                   && isPole(value.Substitute(n, Integer.Create(index)));
             foreach (var pole in poles)
             {
                 var poleVars = pole.Vars.Distinct().ToList();
@@ -353,9 +372,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         points.Add(index);
                     continue;
                 }
-                if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) != MathS.Sets.Z
+                if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) is not { } over
+                    || WholeRange(over) is not var (low, high)
                     || Line(pole, k) is not var (c, d))
                     continue;
+                bool Within(EInteger at) => (low is null || at.CompareTo(low) >= 0) && (high is null || at.CompareTo(high) <= 0);
                 var ratio = Divide(Parts(a), Parts(c));
                 var offset = Divide(Subtract(Parts(b), Parts(d)), Parts(c));
                 if (!IsTiny(ratio.Im))
@@ -367,55 +388,187 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var determinant = cr.Multiply(ai, Context).Subtract(ar.Multiply(ci, Context), Context);
                     var atN = cr.Multiply(ei, Context).Subtract(ci.Multiply(er, Context), Context).Divide(determinant, Context);
                     var atK = ar.Multiply(ei, Context).Subtract(ai.Multiply(er, Context), Context).Divide(determinant, Context);
-                    if (WholeNear((atN, EDecimal.Zero)) is { } index && WholeNear((atK, EDecimal.Zero)) is not null && IsPoleAt(index))
+                    if (WholeNear((atN, EDecimal.Zero)) is { } index && WholeNear((atK, EDecimal.Zero)) is { } at && Within(at) && IsPoleAt(index))
                         points.Add(index);
                     continue;
                 }
+                // The k at n is (a/c) n + offset, which has to be whole, and real.
+                if (!IsTiny(offset.Im))
+                    continue;
                 if (Fraction(ratio.Re) is not var (p, q))
-                    return unchanged;
+                {
+                    if (MeetingOnce(ratio.Re, offset.Re, Within, IsPoleAt, out var once) is not true)
+                        return unchanged;
+                    if (once is { } index)
+                        points.Add(index);
+                    continue;
+                }
                 // (p/q) n + offset is whole only where offset q is.
-                if (!IsTiny(offset.Im)
-                    || WholeNear((offset.Re.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is not { } scaled)
+                if (WholeNear((offset.Re.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is not { } scaled)
                     continue;
                 // p n = -scaled modulo q, and p is a unit modulo q.
                 var residue = Mod(scaled.Negate().Multiply(EInteger.FromInt32(Inverse(Mod(EInteger.FromInt32(p), q), q))), q);
-                if (!IsPoleAt(EInteger.FromInt32(residue)) || !IsPoleAt(EInteger.FromInt32(residue + q)))
+                if (low is null && high is null)
+                {
+                    if (!IsPoleAt(EInteger.FromInt32(residue)) || !IsPoleAt(EInteger.FromInt32(residue + q)))
+                        return unchanged;
+                    classes.Add((q, residue));
+                    continue;
+                }
+                if (low is not null && high is not null)
                     return unchanged;
-                classes.Add((q, residue));
+                // Along the class, n = residue + q t, k is p t + k0: at least low, or at most high, from
+                // one t on, upwards where that bound and p have the same sense.
+                if (WholeNear((ratio.Re.Multiply(EDecimal.FromInt32(residue), Context).Add(offset.Re, Context), EDecimal.Zero)) is not { } k0)
+                    return unchanged;
+                var upwards = low is not null == p > 0;
+                var span = (low ?? high)!.Subtract(k0);
+                var from = EInteger.FromInt32(residue).Add(EInteger.FromInt32(q).Multiply(upwards ? CeilingOf(span, p) : FloorOf(span, p)));
+                var step = EInteger.FromInt32(upwards ? q : -q);
+                if (!IsPoleAt(from) || !IsPoleAt(from.Add(step)) || IsPoleAt(from.Subtract(step)) && !points.Contains(from.Subtract(step)))
+                    return unchanged;
+                runs.Add((q, residue, from, upwards));
             }
-            if (classes.Count == 0 && points.Count == 0)
+            if (classes.Count == 0 && runs.Count == 0 && points.Count == 0)
                 return unchanged;
             var modulus = 1;
-            foreach (var (m, _) in classes)
+            foreach (var m in classes.Select(@class => @class.Modulus).Concat(runs.Select(run => run.Modulus)))
                 if ((modulus = modulus / Gcd(modulus, m) * m) > MostPoleClasses)
                     return unchanged;
             bool IsKept(int residue) => !classes.Any(@class => residue % @class.Modulus == @class.Residue);
             // The classes kept modulo the least modulus that tells them apart: n = 0 and 2 modulo 3
             // rather than 0, 2, 3 and 5 modulo 6, where two families of poles are pi + 2 pi k and 2 pi k.
-            var period = Enumerable.Range(1, modulus).First(d => modulus % d == 0
+            // A run splits its class from the others at its own modulus.
+            var period = runs.Count > 0 ? modulus : Enumerable.Range(1, modulus).First(d => modulus % d == 0
                 && Enumerable.Range(0, modulus).All(residue => IsKept(residue) == IsKept(residue % d)));
-            var step = root.Differentiate(n).InnerSimplified;
+            var step0 = value.Differentiate(n).InnerSimplified;
             var kept = new List<Entity>();
             for (var residue = 0; residue < period; residue++)
             {
                 if (!IsKept(residue))
                     continue;
+                // n = period m + residue; the runs of poles bound m from above or below.
+                EInteger? lowest = null, highest = null;
+                foreach (var run in runs.Where(run => residue % run.Modulus == run.Residue))
+                {
+                    var at = run.From.Subtract(EInteger.FromInt32(residue));
+                    if (run.Upwards)
+                        highest = Least(highest, CeilingOf(at, period).Subtract(EInteger.One));
+                    else
+                        lowest = Greatest(lowest, FloorOf(at, period).Add(EInteger.One));
+                }
                 var excluded = points
                     .Where(point => Mod(point, period) == residue)
-                    .Select(point => (Entity)Integer.Create(point.Subtract(EInteger.FromInt32(residue)).Divide(EInteger.FromInt32(period))))
+                    .Select(point => point.Subtract(EInteger.FromInt32(residue)).Divide(EInteger.FromInt32(period)))
                     .Distinct()
                     .ToList();
-                if (period == 1 && excluded.Count == 0)
+                // A point at the end of what a run leaves moves the end.
+                while (lowest is { } low && excluded.Contains(low))
+                    lowest = low.Add(EInteger.One);
+                while (highest is { } high && excluded.Contains(high))
+                    highest = high.Subtract(EInteger.One);
+                excluded.RemoveAll(point => lowest is { } low && point.CompareTo(low) < 0 || highest is { } high && point.CompareTo(high) > 0);
+                if (lowest is { } bottom && highest is { } top && bottom.CompareTo(top) > 0)
+                    continue;
+                if (period == 1 && excluded.Count == 0 && lowest is null && highest is null)
                     return unchanged;
-                var over = excluded.Count == 0 ? MathS.Sets.Z : (Set)MathS.SetSubtraction(MathS.Sets.Z, new FiniteSet(excluded));
+                Set over;
+                if (lowest is null && highest is null)
+                    over = excluded.Count == 0 ? MathS.Sets.Z : MathS.SetSubtraction(MathS.Sets.Z, new FiniteSet(excluded.Select(point => (Entity)Integer.Create(point))));
+                else if (excluded.Count == 0)
+                    over = MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(
+                        lowest is { } start ? Integer.Create(start) : Real.NegativeInfinity, lowest is not null,
+                        highest is { } end ? Integer.Create(end) : Real.PositiveInfinity, highest is not null));
+                else
+                    return unchanged;
                 var parameter = Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, over);
+                if (period == 1)
+                {
+                    kept.Add(root.Substitute(n, parameter));
+                    continue;
+                }
                 // a (period m + residue) + b, written as the member at the residue and a step of period a.
-                kept.Add(period == 1
-                    ? root.Substitute(n, parameter)
-                    : root.Substitute(n, Integer.Create(residue)).Simplify() + (period * step).Simplify() * parameter);
+                var member = value.Substitute(n, Integer.Create(residue)).Simplify() + (period * step0).Simplify() * parameter;
+                kept.Add(condition is null ? member : member.Provided(condition.Substitute(n, period * parameter + residue)));
             }
             return kept;
         }
+
+        /// <summary>
+        /// The one whole <c>n</c>, if any, with <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/> at
+        /// which <c>ratio n + offset</c> is a whole number <paramref name="within"/> takes and
+        /// <paramref name="isPoleAt"/> confirms, for a ratio that is not a fraction
+        /// <see cref="Fraction"/> reads; <see langword="false"/> where there are two, which makes the
+        /// ratio a fraction after all, and one that meets the family again further on.
+        /// </summary>
+        private static bool? MeetingOnce(EDecimal ratio, EDecimal offset, Func<EInteger, bool> within, Func<EInteger, bool> isPoleAt, out EInteger? once)
+        {
+            once = null;
+            // Screened in doubles, then read to the hundred digits.
+            var (r, s) = (ratio.ToDouble(), offset.ToDouble());
+            if (double.IsNaN(r) || double.IsInfinity(r) || double.IsNaN(s) || double.IsInfinity(s))
+                return false;
+            for (var i = -MostMeetingSearched; i <= MostMeetingSearched; i++)
+            {
+                var near = r * i + s;
+                if (Math.Abs(near - Math.Round(near)) > 1e-6)
+                    continue;
+                var index = EInteger.FromInt32(i);
+                if (WholeNear((ratio.Multiply(EDecimal.FromInt32(i), Context).Add(offset, Context), EDecimal.Zero)) is not { } at
+                    || !within(at) || !isPoleAt(index))
+                    continue;
+                if (once is not null)
+                    return false;
+                once = index;
+            }
+            return true;
+        }
+
+        /// <summary>The widest <c>|n|</c> <see cref="MeetingOnce"/> looks at.</summary>
+        private const int MostMeetingSearched = 256;
+
+        /// <summary>
+        /// The least and the greatest member of <paramref name="set"/>, the whole numbers or the whole
+        /// numbers in an interval, <see langword="null"/> for an end that is not there; or
+        /// <see langword="null"/> for a set of another kind.
+        /// </summary>
+        private static (EInteger? Low, EInteger? High)? WholeRange(Set set)
+        {
+            if (set == MathS.Sets.Z)
+                return (null, null);
+            if (set is not Intersectionf(var whole, Interval { Left: var left, LeftClosed: var leftClosed, Right: var right, RightClosed: var rightClosed })
+                || whole != MathS.Sets.Z
+                || End(left, leftClosed, EInteger.One) is not var (hasLow, low)
+                || End(right, rightClosed, EInteger.One.Negate()) is not var (hasHigh, high))
+                return null;
+            return (hasLow ? low : null, hasHigh ? high : null);
+        }
+
+        /// <summary>
+        /// An interval's end as the whole number nearest inside it, moved by <paramref name="inwards"/> where it is
+        /// open; no end where it is infinite; <see langword="null"/> where it is not a whole number.
+        /// </summary>
+        private static (bool Is, EInteger At)? End(Entity end, bool closed, EInteger inwards)
+            => end switch
+            {
+                Integer { EInteger: var at } => (true, closed ? at : at.Add(inwards)),
+                Real { IsFinite: false } => (false, EInteger.Zero),
+                _ => null,
+            };
+
+        private static EInteger FloorOf(EInteger numerator, int denominator)
+        {
+            if (denominator < 0)
+                (numerator, denominator) = (numerator.Negate(), -denominator);
+            var divisor = EInteger.FromInt32(denominator);
+            return numerator.Subtract(numerator.Mod(divisor)).Divide(divisor);
+        }
+
+        private static EInteger CeilingOf(EInteger numerator, int denominator) => FloorOf(numerator.Negate(), denominator).Negate();
+
+        private static EInteger Least(EInteger? u, EInteger v) => u is { } value && value.CompareTo(v) < 0 ? value : v;
+
+        private static EInteger Greatest(EInteger? u, EInteger v) => u is { } value && value.CompareTo(v) > 0 ? value : v;
 
         /// <summary>
         /// <paramref name="value"/> as <c>a n + b</c> with numbers <c>a</c>, not 0, and <c>b</c>, read
