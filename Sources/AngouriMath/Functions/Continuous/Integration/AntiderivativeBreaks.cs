@@ -171,13 +171,13 @@ namespace AngouriMath.Functions.Algebra
                 switch (root.Evaled)
                 {
                     case Real { EDecimal.IsFinite: true } value:
-                        if (value > lower && value < upper)
+                        if (StrictlyInside(value, lower, upper))
                             breaks.Add((root, value));
                         break;
                     // A real root written through i, ln(r) / i + 2 pi n, evaluates with an imaginary
                     // part that is rounding alone.
                     case Complex { RealPart.EDecimal.IsFinite: true } nearlyReal when IsRounding(nearlyReal.ImaginaryPart):
-                        if (nearlyReal.RealPart > lower && nearlyReal.RealPart < upper)
+                        if (StrictlyInside(nearlyReal.RealPart, lower, upper))
                             breaks.Add((root, nearlyReal.RealPart));
                         break;
                     case Complex { ImaginaryPart.IsZero: false }:
@@ -239,6 +239,21 @@ namespace AngouriMath.Functions.Algebra
             return true;
         }
 
+        /// <summary>
+        /// Whether a break's decimal <paramref name="value"/> is strictly inside the range, and not a bound however it
+        /// rounds.
+        /// </summary>
+        /// <remarks>
+        /// A zero at a bound is not a break inside: the antiderivative is taken there from inside the range. Its exact
+        /// spelling and the bound's evaluate a few units in the last digit apart, and where the zero's fell inside it
+        /// was counted as one, and the integral took a jump the range does not hold: 2 pi under <c>sin(2x)</c> fell a
+        /// hair below 2 pi, and the integral of <c>x sgn(sin(2x))</c> over <c>[pi, 2 pi]</c> was <c>-9/4 pi^2</c>, where
+        /// it is <c>-pi^2/4</c>. Two rational multiples of pi that differ at all differ by far more than the tolerance.
+        /// https://github.com/asc-community/AngouriMath/issues/2858
+        /// </remarks>
+        private static bool StrictlyInside(Real value, Real lower, Real upper)
+            => value > lower && value < upper && !Coincide(value, lower) && !Coincide(value, upper);
+
         private static bool IsRounding(Real part) => part.EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0;
 
         /// <summary>
@@ -267,7 +282,7 @@ namespace AngouriMath.Functions.Algebra
             for (var k = first; k.CompareTo(last) <= 0; k += EInteger.One)
             {
                 var at = ((halfPeriodShift ? MathS.pi / 2 : Integer.Zero) + Integer.Create(k) * MathS.pi - b) / a;
-                if (at.InnerSimplified.Evaled is Real { EDecimal.IsFinite: true } value && value > lower && value < upper)
+                if (at.InnerSimplified.Evaled is Real { EDecimal.IsFinite: true } value && StrictlyInside(value, lower, upper))
                     breaks.Add((at.InnerSimplified, value));
             }
             return true;
