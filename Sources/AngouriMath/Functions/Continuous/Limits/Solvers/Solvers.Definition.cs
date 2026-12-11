@@ -172,9 +172,18 @@ namespace AngouriMath.Functions.Algebra
         /// an infinity, which is approached from one side only.
         /// </summary>
         private static Entity? WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+            => WithStepsPutIn(expr, x, dest, side, readingQuotients: false) is (var stepped, false) ? stepped : null;
+
+        /// <summary>
+        /// <paramref name="expr"/> with its steps put in as in <see cref="WithStepsAtTheirLimits"/>, and whether that
+        /// leaves it without a value on the whole of an interval on <paramref name="side"/> where the expression read
+        /// bare does not already say so. With <paramref name="readingQuotients"/>, a quotient by what is then 0 there,
+        /// and 0 to a power that stays positive raised to one that does not, are read as leaving it without one too.
+        /// </summary>
+        private static (Entity Stepped, bool LeavesNoValue) WithStepsPutIn(Entity expr, Variable x, Entity dest, ApproachFrom side, bool readingQuotients)
         {
             if (!expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf))
-                return expr;
+                return (expr, false);
             var stepped = expr.Replace(node =>
                 node is Floorf or Ceilf or Roundf or Signumf
                 && node.ContainsNode(x)
@@ -188,17 +197,28 @@ namespace AngouriMath.Functions.Algebra
             // where it has no value past x = 1. Nor is the expression read bare, which is the 0^0 the substitution
             // is there to avoid: floor(x)^(-x) at 0+ was 0, and read bare it is 1.
             // https://github.com/asc-community/AngouriMath/issues/2849
-            return ReferenceEquals(stepped, expr) ? expr
-                : LeavesNoValue(stepped) && !LeavesNoValue(expr) ? null
-                : stepped;
+            return (stepped, !ReferenceEquals(stepped, expr) && LeavesNoValue(stepped) && !LeavesNoValue(expr));
 
             bool LeavesNoValue(Entity reading)
                 => reading.Nodes.Any(node =>
                     node.ContainsNode(x)
                         ? node is Powf(var @base, var exponent)
-                          && !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
+                          && (@base.ContainsNode(x)
+                              ? readingQuotients && IsZeroThere(@base)
+                              : @base.Evaled is Complex { IsZero: true })
                           && SignNear(exponent, x, dest, side) is not 1
+                          || readingQuotients && node is Divf(_, var divisor) && divisor.ContainsNode(x) && IsZeroThere(divisor)
                         : node.Evaled is Complex { IsNaN: true });
+
+            // 0 on the whole of the interval: 0 to a power that stays positive there, or a product with such a factor.
+            bool IsZeroThere(Entity reading)
+                => reading switch
+                {
+                    Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
+                                                     && SignNear(exponent, x, dest, side) is 1,
+                    Mulf(var left, var right) => IsZeroThere(left) || IsZeroThere(right),
+                    _ => !reading.ContainsNode(x) && reading.Evaled is Complex { IsZero: true }
+                };
         }
 
         /// <summary>
@@ -850,11 +870,21 @@ namespace AngouriMath.Functions.Algebra
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
             try
             {
-                return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found)
+                var limit = ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found)
                        && !PointsOffTheAxisOfItsInfinity(expr, x, dest, side, found) ? found
                     // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
                     // https://github.com/asc-community/AngouriMath/issues/2709
                     : ByRealAndImaginaryParts(expr, x, dest, side);
+                // A value is not the two-sided limit where a side, its steps put in, has no value on the whole of an
+                // interval beside the point. The rules that answer it may read the expression bare, where a step is not
+                // yet the 0 it is there: round(x^3)^(-x^2) floor(1 - x^2) at 0 is 0^(-x^2) 0 on each side, and
+                // floor(cos(x)) / round(x)^abs(x) is 0 / 0^abs(x), and each was 0. A NaN, that there is no limit, stands.
+                // https://github.com/asc-community/AngouriMath/issues/2849
+                return limit is { } && side is ApproachFrom.BothSides && dest.IsFinite && limit.Evaled != MathS.NaN
+                       && (WithStepsPutIn(expr, x, dest, ApproachFrom.Left, readingQuotients: true).LeavesNoValue
+                           || WithStepsPutIn(expr, x, dest, ApproachFrom.Right, readingQuotients: true).LeavesNoValue)
+                    ? null
+                    : limit;
             }
             finally
             {
