@@ -88,6 +88,13 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2266
             if (expr.Nodes.Any(node => LimitFunctional.TakesItsValueOnACut(node, x, Real.PositiveInfinity)))
                 return null;
+            // Nor 0 to a power that moves, which AsExponentials would write as e to a multiple of ln(0), -oo: it is 0 or
+            // has no value near +oo by the exponent's sign, which Powf's own limit reads, and 0^(-1/x) was read as
+            // e^(+oo / x) and answered 1, where it has no value for any x > 0.
+            // https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr.Nodes.Any(node => node is Powf(var @base, var power)
+                    && !@base.ContainsNode(x) && power.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }))
+                return null;
             expr = AsExponentials(expr, x);
             // An analytic function is read through its Taylor series at the real point its argument tends to, and only
             // where that argument is real on the way. Asked of the argument rather than of the whole expression:
