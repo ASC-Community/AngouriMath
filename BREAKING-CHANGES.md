@@ -515,6 +515,23 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A definite integral's bound at a zero of a periodic break is not a break inside the range
+
+**Silent: wrong answers become right ones, and some unevaluated integrals are answered.** The zeros of the sine or
+cosine of `a x + b`, where `sgn`, `tan`, `sec`, `cot` and `csc` of it break, and the members of a periodic family of
+zeros the solver lists, were kept as breaks inside the range when their decimal value fell a hair inside a bound,
+which depended on how the bound rounded. The integral then took a jump at the bound that is not inside the range, or,
+through `abs`, was left unevaluated. A zero at a bound is now never a break inside. Measured on master `71c39db36` and
+on this branch, and checked against mpmath ([#2858](https://github.com/asc-community/AngouriMath/issues/2858)).
+
+| simplified | Was (`71c39db36`) | Now |
+|---|---|---|
+| `integral(x * sgn(sin(2x)), x, pi, 2 pi)` | `-9/4 * pi ^ 2` | `-1/4 * pi ^ 2` |
+| `integral(sgn(cos(3x)), x, 0, 3 pi)` | `-2/3 * pi` | `0` |
+| `integral(1 / (2 + cos(3x)), x, pi, 3 pi)` | `8/9 * sqrt(3) * pi` | `2/3 * sqrt(3) * pi` |
+| `integral(sgn(cos(3x + pi/2)), x, -3 pi, -2 pi)` | `pi / 2` | `pi / 3` |
+| `integral(x * abs(sin(2/3 x + pi/3)), x, 4 pi, pi)` | unevaluated | `-15 * pi` |
+
 ### A definite integral takes arccotan at its bound from inside the range
 
 **Silent: wrong answers become right ones.** `arccotan` has range `(-pi/2, pi/2]`, so `arccotan(0) = pi/2` and it
