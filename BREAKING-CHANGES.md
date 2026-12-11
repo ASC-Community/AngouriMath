@@ -296,6 +296,36 @@ unevaluated, as other two-sided limits off the real line are. The change came wi
 | `x arcsin(ln(abs(x)))`, `x arccos(-ln(abs(x)))`, `x arcsin(Ei(x)^2)`, `x arcsin(2 - Ei(x))` | `NaN` | unevaluated; each side is 0 |
 | `sin(x)` in place of `x` in each of the above | `NaN` | unevaluated; each side is 0 |
 
+### A step at an infinity is put in as its value there, and one that leaves no value is not answered
+
+**Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** `floor`, `ceil`, `round`
+and `sgn` take only whole values, so one that has a limit takes it on the whole of some interval, and a one-sided limit
+already put it in as that value. A limit at `+oo` or `-oo` did not, although an infinity is approached from one side:
+`floor(1/x)` is 0 for `x > 1`, so `floor(1/x)^(1/x)` is 0 there, and it was read as the form `0^0` and answered 1. It
+is now put in at an infinity too. Where the value put in leaves the expression with no value on that interval, as 0 to
+a power that is not positive, or `0^0`, the limit is left unevaluated, at an infinity and from a side alike: `0^(-x)`
+reads as `0` provided `-x > 0`, and the limit dropped the condition. Values checked against mpmath. On 1200 generated
+limits at `+oo` and `-oo` of steps composed into powers, products, quotients and sums, master gives 846 right,
+26 wrong and 241 unevaluated, and this branch 954 right, 0 wrong and 157 unevaluated; on 700 one-sided limits of
+steps at a finite point, 28 answered where the expression has no value become unevaluated, and the rest are unchanged.
+Measured on master `71c39db36` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `floor(1/x)^(1/x)` at `+oo` | `1` | `0` |
+| `floor(1/x)^(1/ln(x))` at `+oo` | `1` | `0` |
+| `floor(e^(-x))^(1/x)` at `+oo` | `1` | `0` |
+| `ceil(-1/x)^(1/x)` at `+oo` | `1` | `0` |
+| `floor(1/x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `ceil(1/x)^(-1/x)` at `-oo` | `1` | `0` |
+| `ceil(-1/ln(x))^(-1/x) sgn(1/x)` at `+oo` | `1` | unevaluated: `0^(-1/x)` has no value |
+| `ceil(x - 1)^(1/(x - 1))` at `1` from the left | `0` | unevaluated: `0^(1/(x - 1))` has no value |
+| `floor(x)^(-x)` at `0` from the right | `0` | unevaluated |
+| `x^((1/x^2) - floor(1/x^2))` at `+oo` | unevaluated | `1` |
+| `(ln(x))^floor(e^(-x))` at `+oo` | unevaluated | `1` |
+| `((1 + 1/sqrt(x)) - floor(1 + 1/sqrt(x)))^(-x) + 1` at `+oo` | unevaluated | `+oo` |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
