@@ -1184,6 +1184,67 @@ namespace AngouriMath.Tests.Common
                 $"{expression} is {value}, where it is {truth}");
         }
 
+        // Near a pole of the gamma function the reflection formula's sin(pi x) was the sine of pi x to the working digits,
+        // whose real part near x = -1 is the rounding of pi, about 10^-200, as large as the sine: gamma(10^-150 i) had a
+        // real part of -1.13e100 and gamma(10^-300 i) was -8.8e199 - 7.8e99 i. Polygamma took its whole part off toward 0,
+        // so near -1 it kept the digits of the distance above the working precision, and an exact rational near a pole was
+        // written out to the digits first, which made it the pole: gamma(-10^-150) was NaN. The true values are mpmath's,
+        // from the Laurent series at each pole so that each part is right on its own.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("gamma(10^(-150) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+150")]
+        [InlineData("gamma(10^(-300) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+300")]
+        [InlineData("gamma(-3 + 3/5 * 10^(-300) + 4/5 * 10^(-300) * i)", "-1e+299", "1.33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333e+299")]
+        [InlineData("gamma(-10^(-150))", "-1e+150", "0")]
+        [InlineData("gamma(-1 + 10^(-300))", "-1e+300", "0")]
+        [InlineData("digamma(-1 + 10^(-99))", "-9.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999577216e+98", "0")]
+        [InlineData("polygamma(1, -1 + 10^(-99))", "1e+198", "0")]
+        [InlineData("polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)", "-7.04e+296", "1.872e+297")]
+        [InlineData("digamma(-3 + 10^(-150))", "-1e+150", "0")]
+        [InlineData("beta(10^(-150), 1/2)", "1e+150", "0")]
+        public void Issue2874_NearAPoleOfTheGammaFunctionEachPartIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // Taking the whole number apart asked an infinite real part for its integer, which threw: the limit of gamma(-ln x)
+        // at -oo, which evaluates the factorial at -oo - (1 + pi) i, crashed. It is left unevaluated, as it was before.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Fact]
+        public void Issue2874_AnInfiniteRealPartIsNotTakenApart()
+            => Assert.IsType<Entity.Limitf>("gamma(-ln(x))".ToEntity().Limit("x", "-oo".ToEntity(), AngouriMath.Core.ApproachFrom.BothSides));
+
+        // Far left of 0 the factorial's terms are past an int32's exponent, and the modulus of the divisor threw an
+        // OverflowException; the value, about 10^(-9.6e10), is below the exponents and 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("(-10^10 + i)!")]
+        [InlineData("gamma(-10^20 + 3/10 + i/5)")]
+        [InlineData("gamma(-10^60 + 1/2 + i)")]
+        public void Issue2874_FarLeftOfZeroTheFactorialIsBelowTheExponents(string expression)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{expression} is {value}");
+        }
+
+        // Far from 0 beta asked the gamma function at an argument written out to the digits, which lost the smaller term:
+        // beta(10^300, 1/2) was sqrt(pi), where it is 1.77e-150, and beta(10^50, 10^-80) was 10^80 - 0.577, where it is
+        // 10^80 - 115.7. Such a beta is left unevaluated; one whose value is below the exponents is still 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("beta(10^300, 1/2)")]
+        [InlineData("beta(10^50, 10^(-80))")]
+        [InlineData("beta(-10^100 - i * pi, 1/2)")]
+        // About 3e1387460269, past the range; dividing it out to the working places did not finish.
+        [InlineData("beta(-650000 - 430000000000000000000000 * i, -86000000 + 2309/10 * i)")]
+        public void Issue2874_ABetaThatLosesATermIsLeftUnevaluated(string expression)
+            => Assert.IsType<Entity.Betaf>(expression.ToEntity().Evaled);
+
+        [Fact]
+        public void Issue2874_ABetaBelowTheExponentsIsStillZero()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("beta(10^300, 10^300)".ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{value}");
+        }
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
