@@ -461,8 +461,9 @@ were read as one: `> 0` was every real number, including the roots, and `< 0` wa
 `-10^(-60)` was read the same way, as a double root. The sign is now read from the discriminant expanded,
 where the terms that cancel are gone. On a generated sweep of 9816 close-root, double-root and ordinary
 quadratic inequalities judged by mpmath, master answered 2705 wrong and 1113 undecided at a sample point,
-and this branch 439 wrong and none undecided; no answer that was right changed. What is left is roots
-`10^(-60)` apart or closer, and the non-strict forms of rational centres, through other mechanisms.
+and this branch 462 wrong and 243 undecided; no answer that was right or undecided became wrong. Roots
+apart by less than `10^(-90)` of their size are left as they were, since an interval between them
+collapses to nothing.
 Measured on master (fcb3b1111) and on this branch
 ([#2885](https://github.com/asc-community/AngouriMath/issues/2885)).
 

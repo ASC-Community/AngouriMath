@@ -65,18 +65,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     {
                         // The roots were written with sqrt of the discriminant as it was, which
                         // evaluates to 0 just as it does, so both evaluated to their midpoint.
-                        // Written with the exact one they can still evaluate alike, where they
-                        // are closer than the digits kept, and neither sorting them nor taking
-                        // the abs of their difference can then tell which is the smaller --
-                        // but the sign of a can: -sqrt(D)/(2a) is the lower for a positive a.
-                        discriminant = exactly;
-                        if (exactly.Evaled is Real { IsNegative: false })
+                        // Written with the exact one, their difference can still cancel past
+                        // what evaluation keeps, so the abs that orders them in AscendingEndpoints
+                        // read 10^(-60) as 0 and swapped them -- but the sign of a orders them:
+                        // -sqrt(D)/(2a) is the lower for a positive a. Where they evaluate alike,
+                        // an interval between them collapses and the answer is left as it was.
+                        if (exactly.Evaled is Real { IsNegative: true })
+                            discriminant = exactly;
+                        else
                         {
                             var (lower, upper) = leading.IsNegative
                                 ? (-b + MathS.Sqrt(exactly), -b - MathS.Sqrt(exactly))
                                 : (-b - MathS.Sqrt(exactly), -b + MathS.Sqrt(exactly));
-                            roots = new[] { (lower / (2 * a)).Simplify(), (upper / (2 * a)).Simplify() };
-                            ascending = true;
+                            var (low, high) = ((lower / (2 * a)).Simplify(), (upper / (2 * a)).Simplify());
+                            if (PolynomialSolver.ApartWhenEvaluated(low, high))
+                            {
+                                discriminant = exactly;
+                                roots = new[] { low, high };
+                                ascending = true;
+                            }
                         }
                     }
                     // Read off the discriminant and not off the roots. Whether a root comes back
