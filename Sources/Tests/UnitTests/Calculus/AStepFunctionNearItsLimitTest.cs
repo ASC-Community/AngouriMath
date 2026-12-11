@@ -38,5 +38,31 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void BothSidesDiffer()
             => Assert.Equal(MathS.NaN, "floor(x)^x".ToEntity().Limit("x", 0).Simplify());
+
+        // An infinity is approached from one side. floor(1/x) is 0 for x > 1, so floor(1/x)^(1/x) is 0 there, and it was
+        // read as the form 0^0 and answered 1. https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("floor(1/x)^(1/x)", "+oo", "0")]
+        [InlineData("floor(1/x)^(1/ln(x))", "+oo", "0")]
+        [InlineData("floor(e^(-x))^(1/x)", "+oo", "0")]
+        [InlineData("ceil(-1/x)^(1/x)", "+oo", "0")]
+        [InlineData("floor(1/x)^(1/x) + 1", "+oo", "1")]
+        [InlineData("ceil(1/x)^(-1/x)", "-oo", "0")]
+        [InlineData("floor(1/x)^x", "+oo", "0")]
+        public void Issue2849_AtAnInfinity(string expression, string destination, string limit)
+            => Assert.Equal(limit.ToEntity(), expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
+
+        // A step that is 0 there, to a power that is not positive, has no value on the way in: 0^(-x) and 0^0. Each was 0,
+        // read through 0^(-x), which is 0 provided -x > 0. https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("floor(1/x)^(-x)", "+oo")]
+        [InlineData("round(-2/x)^(-x) + 1", "+oo")]
+        [InlineData("round(-1/x)^round(-1/2 + 1/ln(-x))", "-oo")]
+        public void Issue2849_NoValueAtAnInfinity(string expression, string destination)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
+
+        [Fact]
+        public void Issue2849_NoValueFromTheRight()
+            => Assert.IsType<Entity.Limitf>("floor(x)^(-x)".ToEntity().Limit("x", 0, ApproachFrom.Right).Simplify());
     }
 }
