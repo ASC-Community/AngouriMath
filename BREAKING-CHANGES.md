@@ -358,6 +358,23 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A definite integral takes arccotan at its bound from inside the range
+
+**Silent: wrong answers become right ones.** `arccotan` has range `(-pi/2, pi/2]`, so `arccotan(0) = pi/2` and it
+tends to `-pi/2` as its argument rises to 0. An antiderivative holding `arccotan(u)` was taken at a bound where `u` is
+0, and so was `pi` off wherever `u` is negative inside the range next to that bound. The integral takes the limit from
+inside the range, as it does for `sgn(u)`; `arg(u)` at a zero of a real `u` is taken the same way. Measured on master
+(71c39db36) and on this branch, and checked against mpmath
+([#2856](https://github.com/asc-community/AngouriMath/issues/2856)).
+
+| simplified | Was (master) | Now |
+|---|---|---|
+| `integral(x * arccotan(x), x, -1, 0)` | `(pi + 1) / 2` | `1/2` |
+| `integral(x^3 * arccotan(x), x, -1, 0)` | `-1/6 + -1/8 * pi` | `-1/6 + pi / 8` |
+| `integral(x * arccotan(x^2 - 1), x, 0, 1)` | `3/8 * pi - ln(2) / 4` | `-1/4 * ln(2) + -1/8 * pi` |
+| `integral(x * arccotan(2*x - 1), x, 0, 1/2)` | `1/8 + -1/8 * ln(2) + 1/16 * pi` | `1/8 + -1/8 * ln(2) + -1/16 * pi` |
+| `integral(x * arccotan(x/2 + 1), x, -3, -2)` | `1 + -9/2 * arccotan(-1/2) + (-2) * ln(8) + 2 * ln(10) + pi` | `1 + -9/2 * arccotan(-1/2) + (-2) * ln(8) + 2 * ln(10) - pi` |
+
 ### A limit growing off the axes is unevaluated, not an axis infinity, and sides agreeing on an infinity off the real line are not NaN
 
 **Silent: wrong answers become unevaluated.** A limit read at the destination took the infinity a function evaluates to
