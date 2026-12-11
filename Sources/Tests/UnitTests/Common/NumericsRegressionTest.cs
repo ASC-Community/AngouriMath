@@ -1163,6 +1163,46 @@ namespace AngouriMath.Tests.Common
         public void Issue2874_NearAPoleOfTheGammaFunctionEachPartIsKept(string expression, string real, string imaginary)
             => AssertTheParts(expression, real, imaginary);
 
+        // Taking the whole number apart asked an infinite real part for its integer, which threw: the limit of gamma(-ln x)
+        // at -oo, which evaluates the factorial at -oo - (1 + pi) i, crashed. It is left unevaluated, as it was before.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Fact]
+        public void Issue2874_AnInfiniteRealPartIsNotTakenApart()
+            => Assert.IsType<Entity.Limitf>("gamma(-ln(x))".ToEntity().Limit("x", "-oo".ToEntity(), AngouriMath.Core.ApproachFrom.BothSides));
+
+        // Far left of 0 the factorial's terms are past an int32's exponent, and the modulus of the divisor threw an
+        // OverflowException; the value, about 10^(-9.6e10), is below the exponents and 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("(-10^10 + i)!")]
+        [InlineData("gamma(-10^20 + 3/10 + i/5)")]
+        [InlineData("gamma(-10^60 + 1/2 + i)")]
+        public void Issue2874_FarLeftOfZeroTheFactorialIsBelowTheExponents(string expression)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{expression} is {value}");
+        }
+
+        // Far from 0 beta asked the gamma function at an argument written out to the digits, which lost the smaller term:
+        // beta(10^300, 1/2) was sqrt(pi), where it is 1.77e-150, and beta(10^50, 10^-80) was 10^80 - 0.577, where it is
+        // 10^80 - 115.7. Such a beta is left unevaluated; one whose value is below the exponents is still 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("beta(10^300, 1/2)")]
+        [InlineData("beta(10^50, 10^(-80))")]
+        [InlineData("beta(-10^100 - i * pi, 1/2)")]
+        // About 3e1387460269, past the range; dividing it out to the working places did not finish.
+        [InlineData("beta(-650000 - 430000000000000000000000 * i, -86000000 + 2309/10 * i)")]
+        public void Issue2874_ABetaThatLosesATermIsLeftUnevaluated(string expression)
+            => Assert.IsType<Entity.Betaf>(expression.ToEntity().Evaled);
+
+        [Fact]
+        public void Issue2874_ABetaBelowTheExponentsIsStillZero()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("beta(10^300, 10^300)".ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{value}");
+        }
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);

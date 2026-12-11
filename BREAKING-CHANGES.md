@@ -507,6 +507,20 @@ values are mpmath's, from the Laurent series at each pole
 | `polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)` | `-6.3606757581…E+295 + 1.2594138001…E+297i` | `-7.04E+296 + 1.872E+297i` |
 | `beta(10^(-150), 1/2)` | `NaN` | `1E+150` |
 | `beta(-1 + 10^(-150), 1/2)` | `NaN` | `5E+149` |
+| `gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `0` |
+| `(-10^10 + i)!` | `OverflowException` | `0` |
+| `beta(10^300, 1/2)` | `1.7724538509…` | unevaluated |
+| `beta(10^50, 10^(-80))` | `99999999999999999999999999999999999999999999999999999999999999999999999999999999.4227843350…` | unevaluated |
+| `beta(-10^100 - i*pi, 1/2)` | `OverflowException` | unevaluated |
+| `beta(-650000 - 430000000000000000000000*i, -86000000 + 2309/10*i)` | `OverflowException` | unevaluated |
+
+Far left of 0 the factorial's terms are past an int32's exponent in its working context, which has none, and the modulus
+of its divisor threw: those values are below the exponents and are now 0. `beta` far from 0 asked the gamma function at
+`a + b` written out to the caller's digits and at each argument less 1 written out to the working ones, and lost the
+smaller term: `beta(10^300, 1/2)` was `sqrt(pi)` where it is `1.77E-150`, and `beta(10^50, 10^(-80))` was
+`10^80 - 0.577…` where it is `10^80 - 115.706…`. Where that rounding moves the value past the caller's digits, and the
+value is not below the exponents, `beta` is now left unevaluated, and so is one more than a million digits past 1, which
+is past the range.
 
 ### The derivative of Si and Shi has its value where the argument is 0
 

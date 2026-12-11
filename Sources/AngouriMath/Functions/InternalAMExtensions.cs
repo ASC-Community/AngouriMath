@@ -1030,6 +1030,15 @@ namespace AngouriMath
         {
             if (!x.IsFinite || x.IsNegative || x.IsZero)
                 return x.Sqrt(context);
+            // An exponent past an int32, from a working context with no bound on it: the root of the mantissa times
+            // an even power of ten taken out exactly. It threw, and the factorial of -10^10 + i, whose terms are near
+            // 10^(+-2e11), was an OverflowException. https://github.com/asc-community/AngouriMath/issues/2874
+            if (!x.Exponent.CanFitInInt32())
+            {
+                var even = x.Exponent.IsEven ? x.Exponent : x.Exponent.Subtract(EInteger.One);
+                return EDecimal.Create(x.Mantissa, x.Exponent.Subtract(even)).SqrtByIntegerRoot(context)
+                    .ScaleByPowerOfTen(even.Divide(2));
+            }
             var exponent = x.Exponent.ToInt32Checked();
             var mantissa = ToBig(x.Mantissa);
             var digits = x.Precision().ToInt32Checked();
@@ -1479,6 +1488,14 @@ namespace AngouriMath
         /// </summary>
         internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(EDecimal x)
         {
+            // An infinity or NaN has no whole number to take apart, and is passed on for the sine to answer as it did:
+            // ToEInteger of one throws, and the limit of gamma(-ln x) at -oo, which evaluates the factorial at
+            // -oo - (1 + pi) i, crashed.
+            if (!x.IsFinite)
+                return (x, false);
+            // Whole already; with a positive exponent a multiple of ten, and written out it would have every digit.
+            if (x.Exponent.Sign >= 0)
+                return (EDecimal.Zero, x.Exponent.IsZero && !x.UnsignedMantissa.IsEven);
             var whole = x.RoundToExponent(0, ERounding.HalfEven);
             // A whole number with a positive exponent is a multiple of ten.
             return (x.Subtract(whole), whole.Exponent.Sign <= 0 && !whole.ToEInteger().IsEven);

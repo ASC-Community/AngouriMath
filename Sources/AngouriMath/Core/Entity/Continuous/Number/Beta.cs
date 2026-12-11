@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System;
 using PeterO.Numbers;
 
 namespace AngouriMath
@@ -117,15 +118,78 @@ namespace AngouriMath
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var working = BetaWorkingContext(context);
                 Complex value;
+                bool unsettled;
                 using (MathS.Settings.DowncastingEnabled.Set(false))
                 using (MathS.Settings.DecimalPrecisionContext.Set(working))
-                    value = GammaAt(a, working) * GammaAt(b, working) / GammaAt(sum, working);
+                {
+                    var (numerator, denominator) = (GammaAt(a, working) * GammaAt(b, working), GammaAt(sum, working));
+                    // A quotient more than a million digits past 1 is not divided out to the working places, which takes
+                    // longer than it is worth: it is past the range, and below it the value is 0.
+                    // beta(-650000 - 4.3e23 i, -86000000 + 230.9 i) is about 3e1387460269, and did not finish.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    var gap = SizeOf(numerator) is { } top && SizeOf(denominator) is { } bottom ? top.Subtract(bottom) : EInteger.Zero;
+                    if (gap.CompareTo(aMillion) > 0)
+                        return null;
+                    if (gap.CompareTo(aMillion.Negate()) < 0)
+                        return Integer.Zero;
+                    value = numerator / denominator;
+                    // Each gamma function is asked at its argument less 1 written out to the working digits, and a + b is
+                    // written out to the caller's. Far from 0 that loses the smaller term: beta(-10^100 - i pi, 1/2) asked
+                    // gamma at a + b = a, and was sqrt(pi) where it is about 1.8e-50 i. Rounding an argument z by delta
+                    // moves the value by about delta |psi(z)|, at most delta (ln(|z| + 2) + 1) off the poles; where that is
+                    // past the caller's digits the value is not known and is not given, unless it is below the exponents.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    var limit = -(context.Precision.ToInt32Checked() - 10);
+                    unsettled = !value.RealPart.EDecimal.RoundToPrecision(context).IsZero || !value.ImaginaryPart.EDecimal.RoundToPrecision(context).IsZero
+                        ? Log10OfTheError(Exact(a.RealPart).Subtract(ERational.One), Exact(a.ImaginaryPart), a - Integer.One) > limit
+                          || Log10OfTheError(Exact(b.RealPart).Subtract(ERational.One), Exact(b.ImaginaryPart), b - Integer.One) > limit
+                          || Log10OfTheError(Exact(a.RealPart).Add(Exact(b.RealPart)).Subtract(ERational.One),
+                                 Exact(a.ImaginaryPart).Add(Exact(b.ImaginaryPart)), sum - Integer.One) > limit
+                        : false;
+                }
+                if (unsettled)
+                    return null;
                 // The value of a product and a quotient, which is never a residual of cancellation, however small:
                 // B(100.5, 100.25) is 1.3e-61, and was 0. A part that is small beside the other is one, its scale the
                 // larger part's. https://github.com/asc-community/AngouriMath/issues/1944
                 var (re, im) = (value.RealPart.EDecimal.RoundToPrecision(context), value.ImaginaryPart.EDecimal.RoundToPrecision(context));
                 var scale = EDecimal.Max(re.Abs(), im.Abs());
                 return Complex.CreateAtScales(re, im, im.IsZero ? EDecimal.Zero : scale, re.IsZero ? EDecimal.Zero : scale);
+
+                // The decimal exponent past the leading digit of the larger part, or null for zero or a part not finite.
+                static EInteger? SizeOf(Complex z)
+                {
+                    EInteger? size = null;
+                    foreach (var part in new[] { z.RealPart.EDecimal, z.ImaginaryPart.EDecimal })
+                        if (part.IsFinite && !part.IsZero && part.Exponent.Add(part.UnsignedMantissa.GetDigitCountAsEInteger()) is var of
+                            && (size is null || of.CompareTo(size) > 0))
+                            size = of;
+                        else if (!part.IsFinite)
+                            return null;
+                    return size;
+                }
+
+                static ERational Exact(Real part) => part is Rational { ERational: var q } ? q : ERational.FromEDecimal(part.EDecimal);
+
+                // log10 of delta (ln(|z| + 2) + 1), delta the distance of the argument z as given from its exact value.
+                static double Log10OfTheError(ERational re, ERational im, Complex given)
+                {
+                    // As the gamma function reads it: its decimal, to the working digits in force.
+                    var delta = re.Subtract(ERational.FromEDecimal(given.RealPart.EDecimal)).Abs()
+                        .Add(im.Subtract(ERational.FromEDecimal(given.ImaginaryPart.EDecimal)).Abs());
+                    if (delta.IsZero)
+                        return double.NegativeInfinity;
+                    var size = re.Abs().Add(im.Abs());
+                    var log10OfSize = size.IsZero ? 0 : Math.Max(0, Log10(size));
+                    return Log10(delta) + Math.Log10(log10OfSize * Math.Log(10) + 3);
+                }
+
+                // Within one of log10 |q|, from its decimal exponent.
+                static double Log10(ERational q)
+                {
+                    var d = q.ToEDecimal(EContext.ForPrecision(20)).Abs();
+                    return (double)d.Exponent.Add(d.UnsignedMantissa.GetDigitCountAsEInteger()).ToInt64Checked() - 1;
+                }
 
                 // A rational is whole as a rational, and not as its decimal, which near a pole can be the pole:
                 // beta(-1 + 10^-150, 1/2) was NaN. https://github.com/asc-community/AngouriMath/issues/2874
@@ -145,6 +209,7 @@ namespace AngouriMath
                 => betaWorkingContexts.GetOrAdd(context.Precision.ToInt32Checked() + 16,
                     static digits => EContext.ForPrecision(digits).WithRounding(ERounding.HalfEven).WithUnlimitedExponents());
             [ConcurrentField] private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, EContext> betaWorkingContexts = new();
+            [ConstantField] private static readonly EInteger aMillion = EInteger.FromInt32(1_000_000);
 
             // A rational that is not whole goes to the factorial whole, which takes its distance from a pole exactly:
             // its decimal near one could be the pole, and beta(10^-150, 1/2) was NaN.
