@@ -1026,18 +1026,25 @@ namespace AngouriMath
         /// it are. Zero, a negative, an infinity and NaN are PeterO's answers.
         /// https://github.com/asc-community/AngouriMath/issues/1338
         /// </summary>
+        /// <remarks>
+        /// The exponent is kept as an <see cref="EInteger"/>, as <see cref="EDecimal"/> keeps it: under a
+        /// context with no bound on it a square is past <c>10^(2^31)</c> long before its digits are many, and
+        /// the modulus of <c>(-10^20 + 3/10 + i/5)!</c>'s reflected denominator, about <c>10^(2 10^21)</c>,
+        /// threw an <see cref="OverflowException"/> where the factorial is 0 in the caller's range.
+        /// https://github.com/asc-community/AngouriMath/issues/2878
+        /// </remarks>
         public static EDecimal SqrtByIntegerRoot(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.IsNegative || x.IsZero)
                 return x.Sqrt(context);
-            var exponent = x.Exponent.ToInt32Checked();
+            var exponent = x.Exponent;
             var mantissa = ToBig(x.Mantissa);
             var digits = x.Precision().ToInt32Checked();
-            if ((exponent & 1) != 0)
+            if (!exponent.IsEven)
             {
                 // sqrt(m 10^e) = sqrt(10 m) 10^((e - 1)/2): the power taken out must be even.
                 mantissa *= BigTen;
-                exponent -= 1;
+                exponent = exponent.Subtract(EInteger.One);
                 digits += 1;
             }
             // Padded so that the root has two digits past the context's precision, for the
@@ -1048,7 +1055,7 @@ namespace AngouriMath
                 mantissa *= BigInteger.Pow(BigTen, 2 * padding);
             var root = IntegerSquareRoot(mantissa);
             var sticky = root * root == mantissa ? BigInteger.Zero : BigInteger.One;
-            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent / 2 - padding - 1).RoundToPrecision(context);
+            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent.Divide(2).Subtract(padding + 1)).RoundToPrecision(context);
         }
 
         /// <summary>
