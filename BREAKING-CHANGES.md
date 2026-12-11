@@ -518,6 +518,30 @@ this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
 | `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
 | `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
 
+### The gamma function far left of the real axis and off it is 0, not an exception
+
+**An `OverflowException` becomes a value.** Left of 0 the gamma function is reflected, `x! = pi x/(sin(pi x) (-x)!)`,
+and the denominator is formed under a working context that bounds no exponent. Once `-Re x` is past about `10^8` its
+modulus is past `10^(2^31)`, and the square root taken for it read the exponent as an `int32` and threw; so did a
+point far up the imaginary axis, from about `10^10 i`. The square
+root now keeps the exponent as `EDecimal` does. The values are below `1e-100000`, so they are `0`, as
+`gamma(-10^6 + 3/10 + i/5)` and `gamma(-10^20 + 3/10)` already were; a beta function or a binomial coefficient built on
+such a factorial has its value in range, and now gets it. Measured on master (1dee66667) and on this branch, against
+mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are unchanged
+([#2878](https://github.com/asc-community/AngouriMath/issues/2878)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `0` |
+| `(-10^20 + 3/10 + i/5)!` | `OverflowException` | `0` |
+| `gamma(-10^60 + 3/10 + i/5)` | `OverflowException` | `0` |
+| `gamma(-2 * 10^8 + 3/10 + i/5)` | `OverflowException` | `0` |
+| `gamma(3/10 + 10^20 * i)` | `OverflowException` | `0` |
+| `beta(-10^20 + 3/10 + i/5, 1/2)` | `OverflowException` | `7.634131857963148613e-11 - 1.295949754080074495e-10i` |
+| `binomial(10^20 + i, 3/10)` | `OverflowException` | `1114242.508547301846591940 + 3.342727525641905539e-15i` |
+| `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
+| `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for

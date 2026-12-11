@@ -1110,6 +1110,48 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // Far left of the real axis and off it, the reflection formula divides by sin(pi x) (-x)!, whose modulus is past
+        // 10^(2^31) once -x is past about 10^8, under the working context, which bounds no exponent; so is it far up the
+        // imaginary axis, from about 10^10 i, where sin(pi x) grows as e^(pi |Im x|). The modulus's square
+        // root read the exponent as an int32 and threw an OverflowException where the value is about 10^(-2 10^21), which
+        // is 0 in the caller's range, as gamma(-10^6 + 3/10 + i/5) and gamma(-10^20 + 3/10) already were. A beta function
+        // and a binomial coefficient built on those factorials threw too, where their values are in range: they are
+        // mpmath's, at 200 digits.
+        // https://github.com/asc-community/AngouriMath/issues/2878
+        [Theory]
+        [InlineData("gamma(-10^20 + 3/10 + i/5)", "0", "0")]
+        [InlineData("(-10^20 + 3/10 + i/5)!", "0", "0")]
+        [InlineData("gamma(-10^60 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-2 * 10^8 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-10^20 - 10^20 * i)", "0", "0")]
+        [InlineData("gamma(3/10 + 10^20 * i)", "0", "0")]
+        [InlineData("beta(-10^20 + 3/10 + i/5, 1/2)",
+            "7.63413185796314861347952888703036711601086196357689860744343696485102588488694731130544878434087183737706e-11",
+            "-1.29594975408007449592346284765097505762864494356848390561247066786398613587217874407681999242487769800379e-10")]
+        [InlineData("beta(-10^9 + 3/10 + i/5, 2 + i)",
+            "6.26719460643098546539639052698169709523346001751774011997935269068823847835718753561278159846798331823043e-18",
+            "-1.38776681328995161912978601322342199590217906457911213886215783523968336574097637832408565340216481323805e-17")]
+        [InlineData("binomial(10^20 + i, 3/10)",
+            "1114242.50854730184659194005151827817709054509129058021173291906133740251850164522551037925832059454300556",
+            "3.34272752564190553976412060821508786188233410665764057209712006867364304014904706237442479125989853611974e-15")]
+        // Controls: in range, and on the real line, where nothing changed.
+        [InlineData("gamma(-10^6 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-10^20 + 3/10)", "0", "0")]
+        [InlineData("gamma(-150 + i/5)",
+            "6.91419102576125023004932082721341137486638333993646914467188241146693373338649713407205149306588992405007e-263",
+            "-4.41232626129529395661578499426951847568215870430241795639429087953312268271011794505092355240254470031216e-263")]
+        public void Issue2878_FarLeftOffTheRealLineTheFactorialIsNotPastAnInt32Exponent(string expression, string real, string imaginary)
+        {
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (number.RealPart.EDecimal, real), (number.ImaginaryPart.EDecimal, imaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(expected.IsZero ? part.IsZero
+                    : part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-60"))) <= 0,
+                    $"{expression} is {number}, where it is {real} + {imaginary}i");
+            }
+        }
+
         // A negative whole number is a pole of the factorial, however large. The test for one sat inside the int32 range,
         // and below it the reflection formula divided by sin(pi x), a residual, and the quotient rounded to 0.
         // https://github.com/asc-community/AngouriMath/issues/2824
