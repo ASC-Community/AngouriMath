@@ -518,6 +518,36 @@ branch ([#2806](https://github.com/asc-community/AngouriMath/issues/2806)).
 | `Im(ln(-1/x)/2)` at `+oo` | `0` | unevaluated: it is `pi/2` |
 | `ln(x^(1/3)) - ln(x)` at 0 | `+oo` | unevaluated: the left side is not real, as for the limits above |
 
+### Powers with a symbol in the exponent are combined only where no value reads the base two ways
+
+**Silent: wrong answers are left as written, and some integrals are written differently.** A negative real base
+takes the real root under an exact exponent of odd denominator below 10, as `(-1)^(1/3)` is -1, and the principal
+power under any other. The guards that #2735 put on `u^a * u^b = u^(a+b)` and `(u^a)^n = u^(a n)` read an
+exponent with a symbol in it as principal, but a symbol can take either kind of value: at x = -1, a = 1/2, b = -1/6, `x^a * x^b` is `1/2 + 0.866i` and `x^(a + b)` is -1. Each is made now only where no
+value of the exponents can do that: over a base that is never a negative real (a positive number, a number off the
+real line, `abs`, a square root), beside a whole number (`x^a * x^2` is `x^(a + 2)`), where the exponents differ by
+a whole number (`x^(a + 1) / x^a` is `x`), or, for a power of a power, an outer exponent of 1 or -1. `e^a * e^b` is
+still `e^(a + b)`. The integrator, which flattened `(x^n)^3` to `x^(3n)`, answers a product of powers of `x` with
+symbolic exponents as `x g/(1 + sum)`, whose derivative is `g` on every branch. Measured on master (04034277a) and on
+this branch, each value the library's own evaluation of the input
+([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
+
+| | Was (04034277a) | Now | at |
+|---|---|---|---|
+| `simplify(x^a * x^b)` | `x ^ (a + b)`: -1 | `x ^ a * x ^ b`: 0.5 + 0.866i | x = -1, a = 1/2, b = -1/6 |
+| `simplify(x^a / x^b)` | `x ^ (a - b)`: -1 | `x ^ a / x ^ b`: 0.5 + 0.866i | x = -1, a = 1/2, b = 1/6 |
+| `simplify(x^a * x^(1/2))` | `x ^ (1/2 + a)`: -1 | `sqrt(x) * x ^ a`: 0.5 + 0.866i | x = -1, a = -1/6 |
+| `expand((x^b)^2 + 1)` | `x ^ (b * 2) + 1`: -1 | `(x ^ b) ^ 2 + 1`: 2 + 1.732i | x = -8, b = 1/6 |
+| `expand(((-8)^x)^2 + 1)` | `(-8) ^ (x * 2) + 1`: -1 | `((-8) ^ x) ^ 2 + 1`: 2 + 1.732i | x = 1/6 |
+| `integrate((x^n)^3, x)` | `1 / (1 + n * 3) * x ^ (1 + n * 3) + C` | `x * (x ^ n) ^ 3 / (1 + 3 * n) + C` | |
+| `integrate(x^n * x^n, x)` | `1 / (1 + n * 2) * x ^ (1 + n * 2) + C` | `x * (x ^ n) ^ 2 / (1 + 2 * n) + C` | |
+| `integrate(e^(x^x) * x^(2x) * (1 + ln(x)), x)` | `e ^ x ^ x * (-1 + x ^ x) + C`, whose derivative is 26.7 + 19.0i off at x = -1/6 | unevaluated | |
+| `integrate((a + b x^n)^2 (c + d x^n)^(-4 - 1/n), x)` | an antiderivative whose derivative is 7.08 + 38.7i off at x = -1.2, n = 1/6 | unevaluated; with `n` a number it is answered | |
+
+Still made: `e^a * e^b`, `2^a * 2^b`, `abs(x)^a * abs(x)^b`, `x^a * x^2`, `x^(a + 1) / x^a`. Not yet changed:
+`e^(a ln(x))` is still `x ^ a`, as the entry for #2735 says, though at x = -8, a = 1/3 it is `1 + 1.732i` and
+`x ^ a` is -2.
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
