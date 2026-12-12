@@ -114,5 +114,69 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(Entity.Number.Integer.Create(1), solutions[0, 0]);
             Assert.IsType<Entity.Variable>(solutions[0, 1]);
         }
+
+        /// <summary>
+        /// A branch whose equations leave an unknown that none of them mentions once another is
+        /// eliminated: <c>x, x, x + y + z - 1</c>, solved for <c>z</c> first, leaves <c>x, x</c> in
+        /// <c>x</c> and <c>y</c>. That was answered as no solutions, and <c>x y, x z, x + y + z - 1</c>
+        /// came back as three points without the line <c>x = 0, y + z = 1</c>, in that order of the
+        /// unknowns only. Each system is solved in every order of its unknowns, and every point
+        /// listed must be in the answer, the ones on a family at a value of its parameters.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2907">#2907</a>
+        /// </summary>
+        [Theory]
+        [InlineData("x; x; x + y + z - 1", "x y z", "0 3/10 7/10")]
+        [InlineData("x * y; x * z; x + y + z - 1", "x y z", "0 3/10 7/10; 1 0 0")]
+        [InlineData("(x - 1) * (y - 2); (x - 1) * (z - 3); x + y + z - 7", "x y z", "1 5/2 7/2; 2 2 3")]
+        [InlineData("(x - 1) * y; (x - 1) * z; y + z - 1", "x y z", "1 3/10 7/10")]
+        [InlineData("x * (y - z); x * (y + z - 2); x + y + z - 2", "x y z", "0 1/2 3/2")]
+        [InlineData("(x - 1) * (y - 1); (x - 1) * (z - 1); (x - 1) * (w - 1); y + z + w - 3", "x y z w", "1 1/2 1/4 9/4; 5/8 1 1 1")]
+        [InlineData("(y - 2) * (y + 2); -x - y - 2 * z + 2; (y - 2) * (-x + 2 * y + z - 2)", "x y z", "-3/4 2 3/8; -8/3 -2 10/3")]
+        public void Issue2907_AFamilyInABranchIsKeptInEveryOrder(string system, string unknowns, string points)
+        {
+            var equations = system.Split(';').Select(equation => equation.ToEntity()).ToArray();
+            var names = unknowns.Split(' ');
+            var expected = points.Split(';').Select(point => point.Trim().Split(' ').Select(value => value.ToEntity()).ToArray()).ToList();
+            foreach (var order in Orders(names.Length))
+            {
+                var vars = order.Select(index => (Entity.Variable)names[index]).ToArray();
+                var solutions = MathS.Equations(equations).Solve(vars);
+                Assert.NotNull(solutions);
+                foreach (var point in expected)
+                    Assert.True(Enumerable.Range(0, solutions!.RowCount).Any(row => Reaches(solutions, row, order.Select(index => point[index]).ToArray())),
+                        $"({string.Join(", ", (object[])point)}) is not among {solutions} for {string.Join(", ", (object[])vars)}");
+                for (var row = 0; row < solutions!.RowCount; row++)
+                    foreach (var equation in equations)
+                    {
+                        var residual = equation;
+                        for (var column = 0; column < vars.Length; column++)
+                            residual = residual.Substitute(vars[column], solutions[row, column]);
+                        foreach (var symbol in residual.Vars.ToList())
+                            residual = residual.Substitute(symbol, "13/10");
+                        Assert.Equal(Entity.Number.Integer.Zero, residual.Simplify());
+                    }
+            }
+        }
+
+        /// <summary>Every order of <paramref name="count"/> indices.</summary>
+        private static System.Collections.Generic.IEnumerable<int[]> Orders(int count)
+            => count == 1
+                ? new[] { new[] { 0 } }
+                : Orders(count - 1).SelectMany(rest => Enumerable.Range(0, count).Select(at =>
+                    rest.Take(at).Append(count - 1).Concat(rest.Skip(at)).ToArray()));
+
+        /// <summary>
+        /// Whether <paramref name="row"/> is <paramref name="point"/> at some value of its
+        /// parameters, each of which is the whole of one entry.
+        /// </summary>
+        private static bool Reaches(Entity.Matrix solutions, int row, Entity[] point)
+        {
+            var values = Enumerable.Range(0, solutions.ColumnCount).Select(column => solutions[row, column]).ToArray();
+            for (var column = 0; column < values.Length; column++)
+                if (values[column] is Entity.Variable parameter)
+                    for (var other = 0; other < values.Length; other++)
+                        values[other] = values[other].Substitute(parameter, point[column]);
+            return values.Zip(point, (value, wanted) => (value - wanted).Simplify() == 0).All(equal => equal);
+        }
     }
 }

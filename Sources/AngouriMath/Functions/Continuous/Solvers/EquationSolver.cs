@@ -130,7 +130,7 @@ namespace AngouriMath.Functions.Algebra
             // A system solved as a step of another, one of its branches, is filtered with the rest of
             // the answer: a branch declined there would be read as a branch with no solution.
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || inRealRows)
-                return AllRows(inputEquations, vars);
+                return AllRows(inputEquations, vars, out _);
             var written = inputEquations.ToList();
             // Open here, so that the parameters of the rows still say what they range over below.
             var parameters = SolutionParameters.Open(out var opened);
@@ -138,7 +138,7 @@ namespace AngouriMath.Functions.Algebra
             try
             {
                 var variables = vars.ToArray();
-                return AllRows(written, vars) is { } solved ? RealRows(solved, written, variables) : null;
+                return AllRows(written, vars, out _) is { } solved ? RealRows(solved, written, variables) : null;
             }
             finally
             {
@@ -194,9 +194,14 @@ namespace AngouriMath.Functions.Algebra
             return unchanged ? solved : new MatrixBuilder(rows, solved.ColumnCount).ToMatrix();
         }
 
-        /// <summary><see cref="SolveSystem"/> in every codomain: each row it finds, real or not.</summary>
-        private static Matrix? AllRows(IEnumerable<Entity> inputEquations, ReadOnlySpan<Variable> vars)
+        /// <summary>
+        /// <see cref="SolveSystem"/> in every codomain: each row it finds, real or not, with
+        /// <paramref name="none"/> saying whether a <see langword="null"/> is the answer that the
+        /// system has no solutions, rather than that it could not be solved.
+        /// </summary>
+        private static Matrix? AllRows(IEnumerable<Entity> inputEquations, ReadOnlySpan<Variable> vars, out bool none)
         {
+            none = false;
             var written = inputEquations.ToList();
             var equations = new List<Entity>(written.Select(equation => equation.InnerSimplified));
 
@@ -231,7 +236,10 @@ namespace AngouriMath.Functions.Algebra
                 // begins -- which is the bound that was missing, without conflating the two
                 // meanings of "stopped".
                 if (Groebner.GroebnerSystemSolver.TrySolve(equations, variables, out var triangularised))
+                {
+                    none = triangularised is null;
                     return triangularised;
+                }
 
                 // Fewer equations than unknowns is not a mistake by the caller, which is what an
                 // exception here used to say it was. A linear system of that shape has infinitely
@@ -243,7 +251,10 @@ namespace AngouriMath.Functions.Algebra
                 if (equations.Count < vars.Length
                     && Functions.Algebra.AnalyticalSolving.LinearSystemSolver.TrySolve(
                         equations, variables, out var family))
+                {
+                    none = family is null;
                     return family;
+                }
 
                 // A product is zero where any one of its factors is, and the elimination solves
                 // `x * y = 0` for `y` as `0`, which is the answer only where `x` is not zero. So a
@@ -251,7 +262,7 @@ namespace AngouriMath.Functions.Algebra
                 // factor, and its solutions are theirs together.
                 // https://github.com/asc-community/AngouriMath/issues/2128
                 if (Branches(equations, variables) is { } branches)
-                    return Together(branches, written, vars, variables);
+                    return Together(branches, written, vars, variables, out none);
 
                 // Nor is any other count: `x^2 + y^2 = 1` has a family of solutions in a
                 // parameter, and `sin(x) = 0` with `x = 0` has one solution. Those are eliminated,
@@ -260,9 +271,16 @@ namespace AngouriMath.Functions.Algebra
                 // An unknown that no equation mentions is free, as one is in a short system, and
                 // the eliminator has no equation to take it from.
                 if (equations.Count != vars.Length || variables.Any(variable => !equations.Any(equation => equation.ContainsNode(variable))))
-                    return NonSquareSystemSolver.Solve(equations, variables, ledger) is { } families
-                        ? new MatrixBuilder(families, vars.Length).ToMatrix()
-                        : null;
+                {
+                    if (NonSquareSystemSolver.SolveOrNone(equations, variables, ledger) is not { } families)
+                        return null;
+                    if (families.Count == 0)
+                    {
+                        none = true;
+                        return null;
+                    }
+                    return new MatrixBuilder(families, vars.Length).ToMatrix();
+                }
                 int initVarCount = vars.Length;
 
                 if (InSolveSystem(equations, vars, Sumf.Sum(equations), ledger) is not { } res)
@@ -271,13 +289,21 @@ namespace AngouriMath.Functions.Algebra
                     if (tuple.Count != initVarCount)
                         throw new AngouriBugException("InSolveSystem incorrect output");
                 if (res.Count == 0)
+                {
+                    none = true;
                     return null;
+                }
                 // Each row is put back into the system as the caller wrote it, as a root of one
                 // equation is: `sqrt(y) = x` is solved for `y` as `x^2`, which is no solution
                 // where `x` is negative, and `sqrt(y) - x`, `x + 1` was answered [[-1, 1]].
                 // https://github.com/asc-community/AngouriMath/issues/2123
-                if (RowsThatHold(written, variables, res) is not { Count: > 0 } rows)
+                if (RowsThatHold(written, variables, res) is not { } rows)
                     return null;
+                if (rows.Count == 0)
+                {
+                    none = true;
+                    return null;
+                }
                 var tb = new MatrixBuilder(rows, initVarCount);
                 return tb.ToMatrix();
             }
@@ -335,17 +361,25 @@ namespace AngouriMath.Functions.Algebra
         /// defined, as <c>x ln(y)</c> is at <c>x = 0</c> and <c>y = 0</c>.
         /// </summary>
         /// <remarks>
-        /// A branch answered by <see langword="null"/> is taken to have no solutions, which is
-        /// what <see cref="EquationSystem.Solve"/> says of it: <c>x e^y = 0</c> has none where
-        /// <c>e^y</c> is zero.
+        /// A branch shown to have no solutions adds none: <c>x e^y = 0</c> has none where
+        /// <c>e^y</c> is zero. A branch that could not be solved declines the system, since the
+        /// rows of the others would read as all of its solutions: <c>x y, x z, x + y + z - 1</c>
+        /// for <c>x, y, z</c> declined its branch <c>x, x, x + y + z - 1</c>, which holds the line
+        /// <c>x = 0, y + z = 1</c>, and was answered with three points.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2907">#2907</a>
         /// </remarks>
-        private static Matrix? Together(List<List<Entity>> branches, List<Entity> written, ReadOnlySpan<Variable> vars, Variable[] variables)
+        private static Matrix? Together(List<List<Entity>> branches, List<Entity> written, ReadOnlySpan<Variable> vars, Variable[] variables, out bool none)
         {
+            none = false;
             var rows = new List<List<Entity>>();
             foreach (var branch in branches)
             {
-                if (SolveSystem(branch, vars) is not { } solved)
-                    continue;
+                if (AllRows(branch, vars, out var branchHasNone) is not { } solved)
+                {
+                    if (branchHasNone)
+                        continue;
+                    return null;
+                }
                 for (var row = 0; row < solved.RowCount; row++)
                 {
                     var values = Enumerable.Range(0, solved.ColumnCount).Select(column => solved[row, column]).ToList();
@@ -353,8 +387,14 @@ namespace AngouriMath.Functions.Algebra
                         rows.Add(values);
                 }
             }
-            if (rows.Count == 0 || RowsThatHold(written, variables, rows) is not { Count: > 0 } kept)
+            var kept = rows.Count == 0 ? rows : RowsThatHold(written, variables, rows);
+            if (kept is null)
                 return null;
+            if (kept.Count == 0)
+            {
+                none = true;
+                return null;
+            }
             return new MatrixBuilder(kept, vars.Length).ToMatrix();
         }
 
@@ -639,6 +679,19 @@ namespace AngouriMath.Functions.Algebra
                     return NonSquareSystemSolver.Solve(constraining, unknowns, ledger);
                 equations = constraining;
             }
+            // An unknown that no equation mentions is free, and there is no equation to take it
+            // from: the search below finds no candidate and answers no rows, which says the system
+            // has no solutions. Eliminating z from x, x, x + y + z - 1 leaves x, x in x and y, and
+            // the line x = 0, y + z = 1 was answered as none -- in that order of the unknowns only,
+            // since eliminating x first leaves 0, y + z - 1. That is the non-square solver's shape,
+            // as it is where SolveSystem is asked it directly.
+            // https://github.com/asc-community/AngouriMath/issues/2907
+            if (ledger is not null && equations.Count > 1)
+            {
+                var unknowns = vars.ToArray();
+                if (unknowns.Any(unknown => !equations.Any(equation => equation.ContainsNode(unknown))))
+                    return NonSquareSystemSolver.SolveOrNone(equations, unknowns, ledger);
+            }
             // A factor free of the last unknown is solved apart from what is left of its equation,
             // as NonSquareSystemSolver does: x y - x, x + y - 3 solved for y as x/x left out (0, 3).
             // A branch can leave an unknown that no equation mentions, which is that solver's shape.
@@ -776,6 +829,18 @@ namespace AngouriMath.Functions.Algebra
                     if (!decided)
                         (inDecimals, decided) = (result, true);
                 }
+            // No candidate gave a row, and an equation `var` is written in may not be in it: it
+            // cancels, as y does from -2w + 2x - y + (w + x + 2y)/2 - 2, and solving for it has
+            // nothing to say. No rows would claim the system has no solutions, where `var` is free
+            // in it; written without it, the system is the shape for an unknown no equation mentions.
+            // https://github.com/asc-community/AngouriMath/issues/2907
+            if (!firstUndecided && inDecimals is null && ledger is not null)
+            {
+                var cancelled = equations.Select(equation => equation.ContainsNode(var)
+                    && equation.Expand().InnerSimplified is var without && !without.ContainsNode(var) ? without : equation).ToList();
+                if (!cancelled.SequenceEqual(equations))
+                    return InSolveSystem(cancelled, vars, nameSource, ledger);
+            }
             return firstUndecided ? null : inDecimals ?? new List<List<Entity>>();
         }
         /// <summary>
