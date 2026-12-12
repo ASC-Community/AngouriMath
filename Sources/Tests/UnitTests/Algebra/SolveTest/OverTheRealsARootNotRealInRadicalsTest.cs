@@ -1,0 +1,71 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Linq;
+using AngouriMath.Core;
+using AngouriMath.Extensions;
+using Xunit;
+using static AngouriMath.Entity;
+using static AngouriMath.Entity.Set;
+
+namespace AngouriMath.Tests.Algebra
+{
+    /// <summary>
+    /// Over the reals a root written in Ferrari's or Cardano's radicals that is not real is not answered:
+    /// <c>sqrt(-3 + 2x) - sqrt(3 + 5x + x^2) = -1</c> was answered with two roots worth
+    /// <c>-0.256 -+ 1.640i</c>. Each takes the square root of a number that is <c>-10.755</c>, reached
+    /// through complex cube roots, so its interval crossed the negative real axis and the root was not
+    /// decided. A real root written through complex radicals, as each root of <c>x^3 - 3x + 1</c> is,
+    /// is kept.
+    /// https://github.com/asc-community/AngouriMath/issues/2891
+    /// </summary>
+    [Trait("Area", "Algebra")]
+    public sealed class OverTheRealsARootNotRealInRadicalsTest
+    {
+        private static Set OverTheReals(string equation)
+        {
+            using (MathS.Settings.Codomain.Set(Domain.Real))
+                return equation.ToEntity().Solve("x");
+        }
+
+        [Theory]
+        [InlineData("sqrt(-3 + 2 * x) - sqrt(3 + 5 * x + x^2) = -1")]
+        public void Issue2891_HasNoRealRoot(string equation)
+            => Assert.Equal(Empty, OverTheReals(equation));
+
+        /// <summary>Over the complex numbers the two roots are kept.</summary>
+        [Fact]
+        public void Issue2891_OverTheComplexNumbersTheRootsAreKept()
+        {
+            var roots = Assert.IsType<FiniteSet>("sqrt(-3 + 2 * x) - sqrt(3 + 5 * x + x^2) = -1".ToEntity().Solve("x"));
+            Assert.Equal(2, roots.Count);
+            Assert.All(roots, root => Assert.True(
+                (root.Evaled is Number.Complex value) && System.Math.Abs(value.ImaginaryPart.AsDouble()) > 1.6));
+        }
+
+        /// <summary>
+        /// Real roots written through the square root of a negative number and complex cube roots, the
+        /// three of casus irreducibilis among them, are kept, with rational coefficients and without.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 - 3 * x + 1 = 0", 3)]
+        [InlineData("x^3 - 3 * sqrt(2) * x + 1 = 0", 3)]
+        [InlineData("x^3 - 7 * x + 7 = 0", 3)]
+        [InlineData("x^3 - 3 * x + 4 = 0", 1)]
+        // (x^2 + sqrt(2) x - 3)(x^2 - sqrt(3) x - 2): four real roots, by Ferrari's formula.
+        [InlineData("x^4 + (sqrt(2) - sqrt(3)) * x^3 + (-sqrt(6) - 5) * x^2 + (3 * sqrt(3) - 2 * sqrt(2)) * x + 6 = 0", 4)]
+        // (x^2 + 2x + 1 + 10^-80)(x^2 - sqrt(3) x - 5): the roots -1 -+ 10^-40 i are not real, and are
+        // told from the axis in twice the digits.
+        [InlineData("x^4 + (2 - sqrt(3)) * x^3 + (-4 - 2 * sqrt(3) + 10^(-80)) * x^2 + (-10 - sqrt(3) * (1 + 10^(-80))) * x - 5 * (1 + 10^(-80)) = 0", 2)]
+        public void Issue2891_ARealRootIsKept(string equation, int count)
+        {
+            var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));
+            Assert.Equal(count, roots.Count);
+            Assert.All(roots, root => Assert.IsAssignableFrom<Number.Real>(root.Evaled));
+        }
+    }
+}

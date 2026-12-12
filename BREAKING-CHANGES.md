@@ -88,6 +88,24 @@ than answered `{ }`. The default codomain,
 | `(4 x - 5)^(1/4) = 2 (2 x - 5 x^2)^(1/4)` | `{ -0.1301638903... }` | `{ }` |
 | `sqrt(x)^2 = -1` | `{ -1 }` | `{ x : (sqrt(x)) ^ 2 = -1 }`, not solved |
 
+### Over the reals, a root in Ferrari's or Cardano's radicals that is not real is not answered
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root is dropped where an
+interval shows its imaginary part is not 0. A root written in Ferrari's radicals takes the square root of a number
+that is a negative real but is reached through complex cube roots. Its interval crossed the negative real axis,
+where the principal square root jumps, so the root had no interval and was kept. Such a root is now worked out on
+each side of the axis, and on the axis itself, with the real root where the library takes one. It is dropped only
+where every one of those intervals leaves 0 out of its imaginary part, in twice the digits where the first do not
+show it. A real root written through complex radicals,
+as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(47d7dc226) and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sqrt(-3 + 2x) - sqrt(3 + 5x + x^2) = -1` | two roots, `-0.256 - 1.640i` and `-0.256 + 1.640i` | `{ }` |
+| `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
+| `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
