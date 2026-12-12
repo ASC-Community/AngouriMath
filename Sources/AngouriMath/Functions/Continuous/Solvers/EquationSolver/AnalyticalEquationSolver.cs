@@ -324,12 +324,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // method, which answered three near-copies of 3 beside it and left out -2. Only
                 // where the numerator's roots are finitely many numbers, each of which can be put
                 // into the denominator; anything else is left to the routes below.
+                //
+                // And where they are families, each family is met with the quotient's poles as a
+                // product's are, below. Left to the routes below, a quotient of sines and cosines
+                // whose slopes have a ratio that is not rational, sin(2x/pi) / sec(2x + 1/2), is no
+                // polynomial in one e^(i u x), and its numerator's family pi^2 n / 2 was reached
+                // only by way of conditions or Newton's method.
+                // https://github.com/asc-community/AngouriMath/issues/2882
                 case Divf(var numerator, var denominator)
                     when numerator.ContainsNode(x) && denominator.ContainsNode(x)
                          && Solve(numerator, x, compensateSolving) is FiniteSet zeros
-                         && zeros.All(root => !root.Vars.Any()):
-                    return zeros.Where(root => denominator.Substitute(x, root).Evaled is not Complex value
-                        || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value))).ToSet();
+                         && zeros.All(root => !root.Vars.Any() || IsAFamilyOfThisSolve(root)):
+                {
+                    var quotient = expr;
+                    bool IsAZeroOfTheQuotient(Entity root)
+                        => denominator.Substitute(x, root).Evaled is not Complex value
+                           || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value));
+                    List<Entity>? poles = null;
+                    var kept = new List<Entity>();
+                    foreach (var root in zeros)
+                        if (!root.Vars.Any())
+                        {
+                            if (IsAZeroOfTheQuotient(root))
+                                kept.Add(root);
+                        }
+                        else
+                            kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
+                                member => !IsAZeroOfTheQuotient(member)));
+                    return kept.ToSet();
+                }
                 // A product is zero exactly where one of its factors is. Without this the
                 // factors are expanded back into a polynomial and the equation is answered
                 // by the general formula for whatever degree that turns out to be, so
@@ -618,6 +641,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             return Unsolved(expr, x);
         }
+
+        /// <summary>
+        /// Whether <paramref name="root"/> is a family whose every parameter is a whole number this
+        /// solve minted, so that <see cref="SolutionParameters.AwayFromPoles"/> can meet it with poles.
+        /// </summary>
+        private static bool IsAFamilyOfThisSolve(Entity root)
+            => SolutionParameters.Current is { } scope
+               && root.Vars.All(parameter => scope.IsOwnWholeParameter(parameter) && scope.SetOf(parameter) == MathS.Sets.Z);
 
         /// <summary>
         /// The points and the families where <paramref name="expr"/> has no value, as far as its
