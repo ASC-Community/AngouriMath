@@ -205,6 +205,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// enclosure of its imaginary part holds zero without being zero. Such a root is kept.
         /// </para>
         /// <para>
+        /// So is a root whose imaginary part is too small for the digits: <c>sqrt(2) -+ 10^-150 i</c>,
+        /// the roots of <c>x^2 - 2 sqrt(2) x + 2 + 10^-300</c>, hold zero in a hundred digits. Where no count
+        /// of the real roots checks what is kept, an undecided root is enclosed again in more digits, by
+        /// <see cref="IsShownNotRealAsTheDigitsRise"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </para>
+        /// <para>
         /// Where the equation is a polynomial with rational coefficients, Sturm's count of its
         /// distinct real roots checks what is left. Where as many roots are shown real, each a
         /// different number, the undecided ones are not real. Otherwise more roots kept than the
@@ -235,17 +242,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         break;
                     case null when IsShownNotRealOnEachSideOfTheCuts(root, digits):
                         break;
-                    // A root off the real line by less than the working digits, which a cluster of roots closer
-                    // than those has: x^4 - ... with the roots sqrt(2) -+ 10^(-100) and 1 -+ 10^(-100) i was
-                    // answered with all four over the reals. https://github.com/asc-community/AngouriMath/issues/2913
-                    case var _ when IsShownNotRealToTheDigitsWritten(root):
-                        break;
                     default:
                         kept.Add(root);
                         (undecided ??= new()).Add(root);
                         break;
                 }
             var count = DistinctRealRootCount(equation, x);
+            // Without a count to check against, an undecided root, whose interval holds 0 in its imaginary
+            // part or which had none, is enclosed again in as many more digits as its numbers are written
+            // with, where a root with an imaginary part of 1e-150 is told from the axis; a real root still
+            // holds 0 there, and is kept.
+            if (undecided is not null && count is null)
+                foreach (var root in undecided)
+                    if (IsShownNotRealAsTheDigitsRise(root))
+                        kept.Remove(root);
             if (undecided is not null && count is { } most)
             {
                 // The real roots shown real, each a different number, are all of them: the rest are not real.
@@ -1062,32 +1072,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Whether an interval enclosing <paramref name="root"/>, a number with no symbol in it, leaves out the real
-        /// line at some number of digits up to twice the digits of the longest number it is written with, as
-        /// <see cref="IsShownNotZeroToTheDigitsWritten"/> does for zero: roots of a polynomial written with numbers
-        /// of a hundred digits can be off the real line by <c>10^(-100)</c>.
-        /// https://github.com/asc-community/AngouriMath/issues/2913
-        /// </summary>
-        internal static bool IsShownNotRealToTheDigitsWritten(Entity root)
-        {
-            if (risingDigitsOff > 0 || root.Vars.Count > 0 || SizeOf(root) is not { HasAWorkedOutDecimal: false } size || size.MostDigits <= FewWrittenDigits)
-                return false;
-            var start = IntervalDigits();
-            var most = start + System.Math.Min(2 * size.MostDigits, MostRisenDigits);
-            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
-            for (var digits = FirstOfTheRise(start + size.MostDigits, most); ; digits = System.Math.Min(2 * digits, most))
-            {
-                if (Numerics.PreciseEvaluation.Of(root, digits) is { } enclosure
-                        ? enclosure.Im.Mignitude.Sign > 0
-                        : Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
-                          && values.All(value => value.Im.Mignitude.Sign > 0))
-                    return true;
-                if (digits >= most)
-                    return false;
-            }
-        }
-
-        /// <summary>
         /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the orders the
         /// numbers <paramref name="residual"/> is written with span and <paramref name="reach"/> the digits past
         /// the working ones to enclose it to at most, as <see cref="SizeOf"/> works them out.
@@ -1113,6 +1097,55 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// first is more than two thirds of it, as a residual enclosed to 4099 digits and then to 4100 cost twice.
         /// </summary>
         private static int FirstOfTheRise(int first, int most) => 3 * first > 2 * most ? most : System.Math.Min(first, most);
+
+        /// <summary>
+        /// Whether an interval enclosing <paramref name="root"/>, a number with no symbol in it, leaves 0 out of
+        /// its imaginary part at some number of digits up to a reach set by the numbers it is written with, as
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> encloses a residual; never where a decimal in it
+        /// was worked out.
+        /// </summary>
+        /// <remarks>
+        /// A root that is not real but is within <c>10^-100</c> of the axis encloses with an imaginary part that
+        /// holds 0, as a real root written through non-real intermediates does. Its imaginary part is that
+        /// small only where the numbers it is written with are large, small, or written with many digits:
+        /// <c>sqrt(2) -+ 10^-150 i</c>, the roots of <c>x^2 - 2 sqrt(2) x + 2 + 10^-300</c>, and
+        /// <c>0.7071... -+ 4.1e-121 i</c>, two roots of <c>x^3 - 3/2 x + (2 + 10^-240) / (2 sqrt(2))</c>, whose
+        /// <c>2 + 10^-240</c> has 241 digits. So the digits start past those the numbers take, and double as
+        /// far as twice them, or as the reach <see cref="SizeOf"/> works out where that is further. A real
+        /// root holds 0 at every step, so that is what it costs; with numbers of <see cref="FewWrittenDigits"/>
+        /// digits or fewer nothing is evaluated here, which keeps the real roots of a cubic or a quartic with
+        /// small coefficients, written through non-real intermediates, free of it.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// <para>
+        /// A root with no interval, where an argument of a logarithm or a power is enclosed across the negative
+        /// real axis, is not real where it is shown not real on each side of each: a cluster of roots closer
+        /// than the working digits answered by Ferrari's formula has such roots, and over the reals the four
+        /// roots of a quartic with the roots <c>sqrt(2) -+ 10^-100</c> and <c>1 -+ 10^-100 i</c> were all answered.
+        /// The powers its roots share are worked out once for each number of digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </para>
+        /// </remarks>
+        private static bool IsShownNotRealAsTheDigitsRise(Entity root)
+        {
+            if (root.Vars.Any() || risingDigitsOff > 0 || SizeOf(root) is not { HasAWorkedOutDecimal: false } size)
+                return false;
+            var written = System.Math.Max(size.WrittenDigits, size.MostDigits);
+            if (written <= FewWrittenDigits)
+                return false;
+            var start = IntervalDigits();
+            var most = start + (int)System.Math.Min(System.Math.Max((long)size.Reach, 2L * written), MostRisenDigits);
+            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
+            for (var digits = FirstOfTheRise(start + System.Math.Min(written, MostRisenDigits), most); ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure
+                        ? enclosure.Im.Mignitude.Sign > 0
+                        : Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
+                          && values.All(value => value.Im.Mignitude.Sign > 0))
+                    return true;
+                if (digits >= most)
+                    return false;
+            }
+        }
 
         [System.ThreadStatic] private static int risingDigitsOff;
 

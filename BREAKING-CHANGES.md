@@ -106,6 +106,23 @@ as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Comple
 | `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
 | `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
 
+### Over the reals, a root just off the real axis is not answered
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is
+smaller than a hundred digits resolve encloses with an imaginary part that holds 0, and where the equation is not a
+polynomial with rational coefficients, whose real roots are counted, it was kept. Where the numbers it is written
+with are large, small or long, which is what such a root takes, it is now enclosed again in as many more digits as
+those numbers take, doubling from there to at most 4000 more, and dropped where 0 is left out of its imaginary part. A real root still holds 0
+there, and is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on the
+2.10.0 package and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 - 2 sqrt(2) x + 2 + 10^(-300) = 0` | two roots, `sqrt(2) -+ 10^(-150) i` | `{ }` |
+| `sqrt(x^2 + 2) = sqrt(2 sqrt(2) x - 10^(-300))` | two roots, `sqrt(2) -+ 10^(-150) i` | `{ }` |
+| `x^3 - 3/2 x + (2 + 10^(-240)) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071...` with an imaginary part of `4.1e-121` | `-sqrt(2)` |
+| `x^3 - 3 sqrt(2) x^2 + (6 + 10^(-300)) x - 2 sqrt(2) - 10^(-300) sqrt(2) = 0` | `{ }` | `sqrt(2)` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
@@ -176,6 +193,30 @@ product's are, so its answers are written as the numerator's. Measured on master
 | `(sin(x) - 1/2) / tan(x + 2) = 0` | `union({ ln((1/2 - sqrt(-3/4)) / (-i)) / i + 2 * pi * n, ln((1/2 + sqrt(-3/4)) / (-i)) / i + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)`, the same roots |
 | `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
 | `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
+
+### A system whose product equations split it keeps a family that one branch holds
+
+**Silent: a family of solutions that was missing is in the answer.** A system with a product equation in more
+than one unknown is solved once for each factor. A branch whose equations leave an unknown free once another is
+eliminated, such as `x; x; x + y + z - 1` solved for `z` first, was answered as having no solutions, so the
+family it holds was dropped and the other branches' points read as every solution. Which branch lost it depended
+on the order of the unknowns. Now an unknown that no equation is left to mention, or that cancels from every
+equation it is written in, becomes a parameter. A branch that cannot be solved declines the system instead of
+being dropped. Measured on master (f0bd49b1b) and on this branch
+([#2907](https://github.com/asc-community/AngouriMath/issues/2907)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x*y, x*z, x + y + z - 1` for `x, y, z` | `[[0, 1, 0], [0, 0, 1], [1, 0, 0]]` | `[[0, t_1, -(t_1 - 1)], [0, 1, 0], [0, 0, 1], [1, 0, 0]]` |
+| `(x-1)(y-2), (x-1)(z-3), x + y + z - 7` for `x, y, z` | `[[1, 3, 3], [1, 2, 4], [2, 2, 3]]` | `[[1, t_1, -(t_1 - 6)], [1, 3, 3], [1, 2, 4], [2, 2, 3]]` |
+| `(x-1) y, (x-1) z, y + z - 1` for `x, y, z` | `[[1, 1, 0], [1, 0, 1]]` | `[[1, t_1, -(t_1 - 1)], [1, 1, 0], [1, 0, 1]]` |
+| `x (y-z), x (y+z-2), x + y + z - 2` for `x, y, z` | `[[0, 1, 1]]` | `[[0, t_1, -(t_1 - 2)], [0, 1, 1]]` |
+| `(x-1)(y-1), (x-1)(z-1), (x-1)(w-1), y + z + w - 3` for `x, y, z, w` | `[[1, 1, 1, 1], [t_1, 1, 1, 1]]` | the plane `[1, t_1, t_2, -(t_1 + t_2 - 3)]` as well |
+| `(y-2)(y+2), -x - y - 2z + 2, (y-2)(-x + 2y + z - 2)` for `y, x, z` | `[[2, 4/3, -2/3], [-2, -8/3, 10/3]]` | `[[2, t_1, (-t_1 - 2 + 2)/2], ...]`, the line `y = 2, x = -2z` as well |
+| `x; x; x + y + z - 1` for `x, y, z` | `null` | `[[0, t_1, -(t_1 - 1)]]` |
+| `x^2 + y^2 + z^2 - 85/36, x y z, sqrt(x) + y z - sqrt(6)/2` for `z, y, x` over the reals | four rows that are not real, without `(0, 1/3, 3/2)` | `null`, not solved |
+
+Rows that were already right are unchanged, though some answers also keep points that lie on the new family.
 
 ### A limit of arg, re or im is read off the parts of the number
 
@@ -752,7 +793,7 @@ made one only where their difference is shown to be 0; where neither is shown, b
 formula also took a `D0` under a part in `10^30` of its terms for 0, and the quadratic formula a discriminant
 that simplifying flushed to 0, each of which wrote a cluster of roots as one root, often none of them; both are
 now read past the cancellation, expanded with each radical and constant in them as a symbol where that is what
-shows it: `(2 - 4*sqrt(2))^2 - 4*(9 - 10^(-150) - 4*sqrt(2))` is `4*10^(-150)`. Over 328 polynomials of degree 2 to 4 written with `sqrt(2)`, `sqrt(3)` and `pi`, whose roots are `10^(-20)` to `10^(-500)` apart, 311 are answered with every root, once, where 100 were in the complex numbers and 99 over the reals; no answer that was right changed, and none that was declined is now wrong. A root off the real line by less than the working digits is also left out over the reals.
+shows it: `(2 - 4*sqrt(2))^2 - 4*(9 - 10^(-150) - 4*sqrt(2))` is `4*10^(-150)`. Over 328 polynomials of degree 2 to 4 written with `sqrt(2)`, `sqrt(3)` and `pi`, whose roots are `10^(-20)` to `10^(-500)` apart, 311 are answered with every root, once, where 100 were in the complex numbers and 99 over the reals; no answer that was right changed, and none that was declined is now wrong. Over the reals, a root written through Ferrari's formula whose argument is enclosed across the negative real axis is now also checked as [the roots just off the real axis](#over-the-reals-a-root-just-off-the-real-axis-is-not-answered) are.
 Long integers below are written as powers of ten. Measured on 2.10.0 and on this branch
 ([#2913](https://github.com/asc-community/AngouriMath/issues/2913)).
 
