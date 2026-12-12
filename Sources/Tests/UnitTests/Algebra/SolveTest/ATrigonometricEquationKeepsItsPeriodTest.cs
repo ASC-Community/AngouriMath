@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
 using AngouriMath.Extensions;
 using Xunit;
 using static AngouriMath.Entity;
@@ -46,6 +47,77 @@ namespace AngouriMath.Tests.Algebra
             foreach (var value in notRoots.Split(", "))
                 Assert.False(answer.TryContains(value.ToEntity(), out var contains) && contains,
                     $"{value} is not a root of {equation}, answered {answer}");
+        }
+
+        /// <summary>
+        /// With <c>t = e^(i x/6)</c>, <c>cos(3x/2 + 1) - cos(x/3) = 1/2</c> is a polynomial of
+        /// degree 18 in <c>t</c> whose coefficients <c>e^(+-i)/2</c> are complex and not exact. No
+        /// route took one of those but Newton's method, which is started from finitely many points,
+        /// and 8 of the 18 roots came back, 6 of the 12 real families among them. Each of the 12 real
+        /// roots in one period <c>[0, 12 pi)</c> is put here, from sign changes of the left-hand side
+        /// refined in mpmath.
+        /// https://github.com/asc-community/AngouriMath/issues/2888
+        /// </summary>
+        [Fact]
+        public void Issue2888_EveryRootOfThePolynomialInTIsAFamily()
+        {
+            var answer = Assert.IsType<Set.IndexedUnionf>("cos(3 * x / 2 + 1) - cos(x / 3) = 1/2".ToEntity().Solve("x"));
+            var families = Assert.IsType<Set.FiniteSet>(answer.Body);
+            Assert.Equal(18, families.Count);
+            var period = 12 * System.Math.PI;
+            var members = families.Select(family => family.Substitute(answer.Var, 0).EvalNumerical())
+                .Where(value => System.Math.Abs(value.ImaginaryPart.EDecimal.ToDouble()) < 1e-20)
+                .Select(value => value.RealPart.EDecimal.ToDouble())
+                .Select(value => value - period * System.Math.Floor(value / period)).ToList();
+            Assert.Equal(12, members.Count);
+            foreach (var root in new[] { 3.3110686, 4.027287, 6.6039297, 9.102755, 10.556402, 12.88394,
+                                         23.726466, 25.59883, 27.298323, 29.940257, 31.892267, 33.42345 })
+                Assert.True(members.Any(member => System.Math.Abs(member - root) < 1e-5), $"{root} is missing from {answer}");
+        }
+
+        /// <summary>
+        /// A root in <c>t</c> is one family in <c>x</c>, and every family's member at <c>n = 0</c>
+        /// is a root. Past degree 32 the iteration that finds every root was not asked, and Newton's
+        /// method answered 16 of 34; and a polynomial whose expansion holds only where <c>t</c> is
+        /// not 0, which is how <c>t^17 (t^17 + t^(-17))</c> expands, was not read as one at all, and
+        /// came back with 2 of 34.
+        /// https://github.com/asc-community/AngouriMath/issues/2888
+        /// </summary>
+        [Theory]
+        [InlineData("cos(3 * x / 2 + 1) - cos(x / 3) = 1/2", 18)]
+        [InlineData("3 * sin(17/9 * x + 3) + 2 * sin(-11/9 * x + pi/3) = 0", 34)]
+        [InlineData("-cos(-17/6 * x - 2) - sin(17/6 * x) + 3 * cos(-13/6 * x + pi/3) = 0", 34)]
+        public void Issue2888_EachRootInTIsAFamily(string equation, int families)
+        {
+            var answer = Assert.IsType<Set.IndexedUnionf>(equation.ToEntity().Solve("x"));
+            var members = Assert.IsType<Set.FiniteSet>(answer.Body);
+            Assert.Equal(families, members.Count);
+            var difference = equation.ToEntity() is Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var member in members)
+            {
+                var value = difference.Substitute("x", member.Substitute(answer.Var, 0)).EvalNumerical();
+                Assert.True(value.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) < 0, $"{member} leaves {value}");
+            }
+        }
+
+        /// <summary>
+        /// The polynomial in <c>t</c> itself, as it is written and with its negative powers cleared:
+        /// every one of its 18 roots, where Newton's method answered 17 and 8 of them.
+        /// https://github.com/asc-community/AngouriMath/issues/2888
+        /// </summary>
+        [Theory]
+        [InlineData("(e^i * t^9 + e^(-i) * t^(-9)) / 2 - (t^2 + t^(-2)) / 2 - 1/2 = 0")]
+        [InlineData("e^i * t^18 - t^11 - t^9 - t^7 + e^(-i) = 0")]
+        public void Issue2888_EveryRootOfAPolynomialWithInexactComplexCoefficients(string equation)
+        {
+            var roots = Assert.IsType<Set.FiniteSet>(equation.ToEntity().Solve("t"));
+            Assert.Equal(18, roots.Count);
+            var difference = equation.ToEntity() is Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var root in roots)
+            {
+                var value = difference.Substitute("t", root).EvalNumerical();
+                Assert.True(value.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) < 0, $"{root} leaves {value}");
+            }
         }
     }
 }
