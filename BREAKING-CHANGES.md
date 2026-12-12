@@ -91,6 +91,28 @@ Measured on master (865040692) and on this branch
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
 
+### An equation in sines and cosines of different periods has its roots at their period
+
+**Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
+a polynomial in `t = e^(i x)`, and `e^(i a x)` was written `t^a` whatever `a` was. That is `e^(i a x)` only for a
+whole `a`; otherwise it is one value of several, and the roots came back with the period `2 pi` of `e^(i x)`, or not
+at all. `t` is now `e^(i u x)`, with `u` the largest number every slope is a whole multiple of; where two slopes have
+a ratio that is not rational, no such `u` exists, and the equation is left to the routes after this one. Where every
+slope is a whole number nothing changes there. A quotient whose numerator has families of roots is now solved
+through its numerator, as one with finitely many roots was, and its families are met with the quotient's poles as a
+product's are, so its answers are written as the numerator's. Measured on master (fcb3b1111) and on this branch
+([#2882](https://github.com/asc-community/AngouriMath/issues/2882)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(cos(x/2 + 1) - 1) / tan(x) = 0` | `union({ -2 + 2 * pi * n }, n in ZZ)` | `union({ (2 * pi * n - 1) * 2 }, n in ZZ)` |
+| `sin(2x/pi) / sec(2x + 1/2) = 0` | `union({ 2 * pi * n / 2 }, n in ZZ)` | `union({ 2 * pi * n * pi / 2, (pi + 2 * pi * n) * pi / 2 }, n in ZZ)` |
+| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`; `4 pi n` for `n` other than 0 are roots too, and are still left out ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)) |
+| `sin(x) / tan(x/3) = 0` | `{ }` | `union({ 2 * pi + 6 * pi * n, 4 * pi + 6 * pi * n, pi + 6 * pi * n, 5 * pi + 6 * pi * n }, n in ZZ)` |
+| `(sin(x) - 1/2) / tan(x + 2) = 0` | `union({ ln((1/2 - sqrt(-3/4)) / (-i)) / i + 2 * pi * n, ln((1/2 + sqrt(-3/4)) / (-i)) / i + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)`, the same roots |
+| `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
+| `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
@@ -129,8 +151,8 @@ unevaluated. Measured on master `865040692` and on this branch
 and answered 0 where the expression has no value anywhere on the way. Such a condition is no longer dropped where it
 fails on the way, a power of 0 is read off the sign of its exponent, and a limit is NaN where the expression has no
 value on the whole of the way in. A two-sided limit with a value on one side only, as `0^x` at 0, is left
-unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, as
-`0^sqrt(x)` on the left of 0, the limit is still answered 0 in some cases, as before. On 1602 generated limits of
+unevaluated rather than answered with that side's limit or NaN. Where the exponent is not real on the way, see the
+next entry. On 1602 generated limits of
 powers of 0, negative and complex constants with exponents going to 0 or an infinity from each side, and their
 sums, products and quotients with ordinary terms, checked against mpmath: 201 wrong answers become right, 11 become
 unevaluated, 43 with a value on one side only become unevaluated, and none that was right changes. Measured on
@@ -150,6 +172,33 @@ master `71c39db36` and on this branch ([#2859](https://github.com/asc-community/
 | `0^(x - 1)` at `1` | `0` | unevaluated |
 | `0^sqrt(x)` at `0` from the left | `0` | unevaluated |
 | `0^ln(x)` at `0` | `0` | unevaluated |
+
+### A limit of 0 to a power that is not real is read off the exponent's real part
+
+**Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
+point, its condition `Re(g) > 0` was one the limit could not settle, and it was dropped: `0^sqrt(x)` at `-oo` was
+answered 0, where `sqrt(x)` is `i sqrt(-x)`, whose real part is 0, and the expression has no value for any `x < 0`.
+The real part is now written out where it can be -- through sums, products and quotients, the square root and
+logarithm of a negative expression, the arccosine of one greater than 1, and a positive base to a power -- and the
+limit is 0 where it is positive, NaN where it is not, and unevaluated where its sign is not settled, as
+`0^(x e^(i x))` at `+oo`, rather than answered from the dropped condition. On 1224 generated limits of 0 and other
+constants to exponents real and not real near `+-oo`, 0, 1 and 2, from each side and both, bare and in sums, products
+and quotients, and 900 random limits of the kind `limitcheck` generates, checked against mpmath: 112 wrong answers
+become NaN, 109 unevaluated limits are answered, 27 whose expression has a value on one side only or on no settled
+part of the way become unevaluated, and none that was right changes. Measured on master `792b0e2cb` and on this
+branch ([#2870](https://github.com/asc-community/AngouriMath/issues/2870)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `0^sqrt(x)` at `-oo` | `0` | `NaN` |
+| `0^(-sqrt(x))` at `-oo` | `0` | `NaN` |
+| `x * 0^sqrt(x)` at `-oo` | `0` | `NaN` |
+| `0^(i x)` at `+oo` | `0` | `NaN` |
+| `0^arccos(x)` at `+oo` | `0` | `NaN` |
+| `0^sqrt(x)` at `0` from the left | unevaluated | `NaN` |
+| `0^ln(x)` at `0` from the left | unevaluated | `NaN` |
+| `0^(x e^(i x))` at `+oo` | `0` | unevaluated |
+| `0^(i x + sin(x))` at `+oo` | `0` | unevaluated |
 
 ### A limit at an inverse trigonometric cut takes the side it arrives from
 
@@ -430,6 +479,22 @@ Measured on master `71c39db36` and on this branch
 | `(ln(x))^floor(e^(-x))` at `+oo` | unevaluated | `1` |
 | `((1 + 1/sqrt(x)) - floor(1 + 1/sqrt(x)))^(-x) + 1` at `+oo` | unevaluated | `+oo` |
 
+### A two-sided limit whose steps leave a side without a value is not a value
+
+**Silent: wrong limits become unevaluated.** A `floor`, `ceil`, `round` or `sgn` that is 0 on both sides of a point can
+leave the expression with no value there, as `0^(-x^2) * 0` or `0 / 0^abs(x)`. Each one-sided limit already declined,
+but the two-sided limit was then answered by rules that read the expression without its steps put in, and gave a
+value. Such a value is now withheld, and a NaN stands. Values checked against mpmath. On 7653 generated limits of steps
+in powers, products, quotients and sums, at `+oo`, at `-oo`, and at `0` and `1` from either side and from both, 120 values
+master gave where the expression has no value become unevaluated. No other answer changes. Measured on master `cd99f2906`
+and on this branch ([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `round(x^3)^(-x^2) * floor(1 - x^2)` at `0` | `0` | unevaluated: `0^(-x^2)` has no value |
+| `round(x^3)^(-x^2) * floor(cos(x))` at `0` | `0` | unevaluated |
+| `floor(cos(x)) / round(x)^abs(x)` at `0` | `0` | unevaluated: `0 / 0^abs(x)` has no value |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
@@ -517,6 +582,29 @@ this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
 | `sin(x) * (1/x) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)`: `2 pi` was lost with `0` | `union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
 | `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
 | `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
+
+### A family of roots loses its members at poles whichever route found it, and gamma's poles are among them
+
+**Silent: members at a pole go, and families lost for one member at a pole come back.** Every solve's roots are
+checked against the equation, and a family was judged there by one member, `n = 0`: where that member was a pole
+the whole family went, and where it was not, members at poles stayed. Each family is now met with the equation's
+poles there too, before it is judged, so a quotient loses them as a product did. The poles include the gamma
+function's and the factorial's, `u = 0, -1, -2, ...`, a family running one way only, which a class of roots meets
+from one member on; and a family of poles whose step is not a rational multiple of the roots' step meets them once
+at most. Measured on master (cd99f2906) and on this branch
+([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sin(x) * gamma(x) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ pi + 2 * pi * n }, n in ZZ)` |
+| `cos(x) * gamma(x - pi/2) = 0` | `union({ -pi / 2 + 2 * pi * n }, n in ZZ)` | `union({ pi / 2 + 2 * pi * n }, n in ZZ \ { 0 }) \/ union({ -pi / 2 + 2 * pi * n }, n in ZZ)` |
+| `(cos(x) - 1) * gamma(x) = 0` | `{ }` | `union({ 2 * pi * n }, n in ZZ \ { 0 })` |
+| `sin(pi x) * gamma(x) = 0` | `union({ (pi + 2 * pi * n) / pi }, n in ZZ)`: `-1, -3, ...` are poles, `2, 4, ...` roots | `union({ 2 * pi * n / pi }, n in ZZ /\ [1; +oo)) \/ union({ (pi + 2 * pi * n) / pi }, n in ZZ /\ [0; +oo))` |
+| `sin(x) * gamma(x/pi) = 0` | `union({ pi + 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n }, n in ZZ /\ [1; +oo)) \/ union({ pi + 2 * pi * n }, n in ZZ /\ [0; +oo))` |
+| `cot(x) * sin(pi x) = 0` | `union({ pi / 2 + pi * n, (pi + 2 * pi * n) / pi }, n in ZZ)` | `union({ pi / 2 + pi * n, (pi + 2 * pi * n) / pi }, n in ZZ) \/ union({ 2 * pi * n / pi }, n in ZZ \ { 0 })` |
+| `sin(2x) / csc(2x) = 0` | `union({ (pi + 2 * pi * n) / 2 }, n in ZZ)` | `{ }` |
+| `cos(2x) / cot(2x) = 0` | `union({ (pi + 2 * pi * n) / 2 provided not cos(pi + 2 * pi * n) = 0 }, n in ZZ)` | `{ }` |
+| `sin(x + 1) / csc(x + 1) = 0` | `union({ pi + 2 * pi * n - 1 }, n in ZZ)` | `{ }` |
 
 ### The gamma function far left of the real axis and off it is 0, not an exception
 
@@ -652,6 +740,25 @@ this branch, and checked against mpmath ([#2809](https://github.com/asc-communit
 | `integral(2 ln(x)/(x (ln(x)^2 + 1)), x, -2, -1/2)` | `ln(ln(-1/2)^2 + 1) - ln(ln(-2)^2 + 1)`, `-5.3255i` | the same `+ 2i pi`, `0.9577i` |
 | `integral(-1/(4 sqrt(x) sqrt(-sqrt(x) - 2)), x, -1, 1)` | `sqrt(-3) - sqrt(-2 - i)`, `-0.3436 + 3.1874i` (it is `-0.3436 + 0.3590i`) | unevaluated |
 
+### A definite integral counts the poles of the tangent in a sum over roots
+
+**Silent: wrong answers become right ones, and some unevaluated integrals are answered.** A half-angle substitution
+integrates a rational function of the sine and cosine of `a x` to a sum over the roots of a polynomial,
+`sum(c(r) ln(tan(a x/2) - r), r)`, where the denominator is of degree three or more. Its breaks were read as if its
+terms were `ln(x - r)`, so the poles of the tangent were not listed, and the integral over a range holding one was the
+antiderivative at the bounds alone: over a whole number of periods, 0. The range is now split at those poles, where the
+sum tends to 0 on the side the tangent tends to `+oo` and to `sum(-i pi sgn(Im r) c(r))` on the side it tends to `-oo`.
+An answer is written through that sum. Measured on master `71c39db36` and on this branch, and checked against mpmath
+([#2868](https://github.com/asc-community/AngouriMath/issues/2868)).
+
+| | Was (`71c39db36`) | Now |
+|---|---|---|
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, -3pi, 5pi).Simplify()` | `0` | `16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 5pi, -3pi).Simplify()` | `0` | `-16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 8pi).Evaled` | `0` | `16.7551608...` |
+| `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
+| `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
+
 ### A definite integral across a pole where arctan's argument is ±i diverges
 
 **Silent: wrong answers become right ones or unevaluated.** `arctan` and `arccot` are infinite where their argument is
@@ -722,6 +829,47 @@ left unevaluated, the 1944 right ones are unchanged, and 20 wrong ones at branch
 | `cos(sqrt(i x - 2))`, 0 | `-0.6841i` | the same |
 | `ln(i x^2 - 2)`, 0 | `0` | the same: it touches the cut from above |
 | `(i x - 2)^(1/3)`, 0 | `0.2100i` | unevaluated: `(-2)^(1/3)` is the real root |
+
+### gamma, digamma, polygamma and beta near a pole keep each part
+
+**Silent: wrong numbers, and `NaN`, become right ones.** Left of 0 the gamma function is reflected,
+`x! = pi x/(sin(pi x) (-x)!)`, and `sin(pi x)` was the sine of `pi x` to the working digits. Near a whole number `m` that
+is the sine of `pi m`'s rounding as well, about `10^(-200)`, and near a pole the sine is that small itself: by `10^(-150)`
+off the pole along the imaginary axis the real part was lost, and by `10^(-300)` both were. `x - m` is now taken exactly
+and `sin(pi x)` is `(-1)^m sin(pi (x - m))`. The polygamma functions already reduced their `cot(pi z)` exactly, but by the
+whole part toward 0, so near `-1` the fraction was near `-1` and kept only the digits of the distance above the working
+precision. And an exact rational near a pole was written out to the digits before its distance from the pole was taken,
+so that one within the digits was the pole itself and `NaN`; `beta` asked whether an argument was whole of its decimal
+too. Measured on master (71c39db36) and on this branch; the true
+values are mpmath's, from the Laurent series at each pole
+([#2874](https://github.com/asc-community/AngouriMath/issues/2874)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `gamma(10^(-150) * i)` | `-1.1322661122…E+100 - 1E+150i` | `-0.5772156649… - 1E+150i` |
+| `gamma(10^(-300) * i)` | `-8.8318460583…E+199 - 7.8001504797…E+99i` | `-0.5772156649… - 1E+300i` |
+| `gamma(-3 + 3/5 * 10^(-300) + 4/5 * 10^(-300) * i)` | `3.6799358576…E+198 + 6.5001253998…E+97i` | `-1E+299 + 1.3333333333…E+299i` |
+| `gamma(10^(-101))` | `NaN` | `1E+101` |
+| `gamma(-1 + 10^(-300))` | `NaN` | `-1E+300` |
+| `digamma(-1 + 10^(-99))` | `-1.0000000000000000101…E+99` | `-9.9999999999…E+98`, right to its last digit |
+| `digamma(-3 + 10^(-150))` | `NaN` | `-1E+150` |
+| `polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)` | `-6.3606757581…E+295 + 1.2594138001…E+297i` | `-7.04E+296 + 1.872E+297i` |
+| `beta(10^(-150), 1/2)` | `NaN` | `1E+150` |
+| `beta(-1 + 10^(-150), 1/2)` | `NaN` | `5E+149` |
+| `gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `0` |
+| `(-10^10 + i)!` | `OverflowException` | `0` |
+| `beta(10^300, 1/2)` | `1.7724538509…` | unevaluated |
+| `beta(10^50, 10^(-80))` | `99999999999999999999999999999999999999999999999999999999999999999999999999999999.4227843350…` | unevaluated |
+| `beta(-10^100 - i*pi, 1/2)` | `OverflowException` | unevaluated |
+| `beta(-650000 - 430000000000000000000000*i, -86000000 + 2309/10*i)` | `OverflowException` | unevaluated |
+
+Far left of 0 the factorial's terms are past an int32's exponent in its working context, which has none, and the modulus
+of its divisor threw: those values are below the exponents and are now 0. `beta` far from 0 asked the gamma function at
+`a + b` written out to the caller's digits and at each argument less 1 written out to the working ones, and lost the
+smaller term: `beta(10^300, 1/2)` was `sqrt(pi)` where it is `1.77E-150`, and `beta(10^50, 10^(-80))` was
+`10^80 - 0.577…` where it is `10^80 - 115.706…`. Where that rounding moves the value past the caller's digits, and the
+value is not below the exponents, `beta` is now left unevaluated, and so is one more than a million digits past 1, which
+is past the range.
 
 ### The derivative of Si and Shi has its value where the argument is 0
 
@@ -877,6 +1025,24 @@ mpmath's at 4500 digits.
 | `e^(i*exp(300))` | `0.23214…` | `NaN` | `-0.98403… + 0.17801…i` |
 | `Ci(exp(300))` | `0` | `NaN` | below `1e-130`, sign unknown |
 | `cos(10^150/3)` | `-0.44819…` | `0.80881903093981837173…` | `0.80881903093981837173…` |
+
+### A hyperbolic function of an argument below 10^(-1000) keeps its value
+
+**Silent: wrong numbers become right ones.** `e^d - 1`, which `sinh`, `tanh`, `coth` and `csch` are evaluated through,
+was taken as `e^d` less 1 with as many more digits as `d` has below 1, but at most a thousand. Past that every digit of
+`d` cancelled, so `sinh` and `tanh` of `10^(-50000)` were 0 and `coth` and `csch` there `NaN`, though the decimals reach
+`1e-100000`. Such a `d` is now summed as `d + d^2/2 + d^3/6`. Measured on master (bb8cc3440) and on this branch
+([#2873](https://github.com/asc-community/AngouriMath/issues/2873)).
+
+| `.Evaled` | Was | Now |
+|---|---|---|
+| `sinh(10^(-50000))` | `0` | `1E-50000` |
+| `tanh(10^(-50000))` | `0` | `1E-50000` |
+| `sinh(10^(-1100))` | `0` | `1E-1100` |
+| `e^(10^(-1200)) - 1` | `0` | `1E-1200` |
+| `coth(10^(-50000))` | `NaN` | `10^50000`, printed in full |
+| `csch(10^(-50000))` | `NaN` | `10^50000`, printed in full |
+| `sinh(10^(-50000)) / 10^(-50000)` | `0` | `1` |
 
 ### Simplify's answer is its own answer
 

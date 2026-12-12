@@ -65,11 +65,29 @@ namespace AngouriMath.Functions.Algebra
             // it, whose zeros the solver cannot list, and so the root sum's breaks were never listed, and the integral
             // of 1/(x^3 + x + 1) over [-1, 0] was taken across the pole at its real root as a complex number.
             // https://github.com/asc-community/AngouriMath/issues/2624
+            // One of sum(c(r) ln(u - r)), as a half-angle substitution writes with u = tan(x/2), breaks where u is a
+            // real root and where u itself breaks. Read as one in x, the poles of the tangent were hidden, and the
+            // integral of sin(x/2)^2/(5/4 + sin(3x/2)), positive, over [-3 pi, 5 pi] was 0.
+            // https://github.com/asc-community/AngouriMath/issues/2868
             if (antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
             {
                 foreach (var sum in antiderivative.Nodes.OfType<SumOverSetf>().Where(sum => sum.ContainsNode(x)).Distinct())
-                    if (RootPolynomial(sum, x) is not { } polynomial || !ZerosOf(polynomial, x, lower, upper, breaks))
+                {
+                    if (RootPolynomial(sum, x) is not { } polynomial || ArgumentOfTheRoots(sum, x) is not { } argument)
                         return null;
+                    if (argument == x)
+                    {
+                        if (!ZerosOf(polynomial, x, lower, upper, breaks))
+                            return null;
+                    }
+                    else if (!ZerosOf(polynomial.Substitute(x, argument), x, lower, upper, breaks)
+                             || Inside(argument, x, lower, upper) is not { } ofTheArgument)
+                        return null;
+                    else
+                        // Not a break of u at a bound, which can evaluate a hair inside it: the antiderivative is taken
+                        // there from inside the range. https://github.com/asc-community/AngouriMath/issues/2858
+                        breaks.AddRange(ofTheArgument.Where(point => !Coincide(point.Value, lower) && !Coincide(point.Value, upper)));
+                }
                 var standIn = Variable.CreateUnique(antiderivative, "s");
                 antiderivative = antiderivative.Replace(node => node is SumOverSetf sum && sum.ContainsNode(x) ? standIn : node);
             }
@@ -144,6 +162,32 @@ namespace AngouriMath.Functions.Algebra
                 && ZerosOf((argument + MathS.i).InnerSimplified, x, lower, upper, ends))
                 breaks.AddRange(ends);
             return true;
+        }
+
+        /// <summary>
+        /// The one subexpression <c>u</c> of <paramref name="sum"/>'s terms that holds <paramref name="x"/> and not the
+        /// root, as in <c>sum(c(r) ln(u - r))</c>, or <see langword="null"/> where there is not exactly one.
+        /// </summary>
+        internal static Entity? ArgumentOfTheRoots(SumOverSetf sum, Variable x)
+        {
+            if (sum.Var is not Variable root)
+                return null;
+            var found = new HashSet<Entity>();
+            Collect(sum.Expression);
+            return found.Count == 1 ? found.First() : null;
+
+            void Collect(Entity expr)
+            {
+                if (!expr.ContainsNode(x))
+                    return;
+                if (!expr.ContainsNode(root))
+                {
+                    found.Add(expr);
+                    return;
+                }
+                foreach (var child in expr.DirectChildren)
+                    Collect(child);
+            }
         }
 
         /// <summary>

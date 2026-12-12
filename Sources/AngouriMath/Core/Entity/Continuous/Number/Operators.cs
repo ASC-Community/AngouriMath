@@ -1508,7 +1508,12 @@ namespace AngouriMath
                 // https://github.com/asc-community/AngouriMath/issues/2668
                 if (InternalAMExtensions.PastTheExponents(x, context) is { } past)
                     return past.IsZero ? -Exp(v) : Exp(v + d);
-                var extra = 10 + DigitsBelowOne(x, y);
+                // A d too small for the digits taken below is summed as its series instead: e^d - 1 worked out as e^d and
+                // less 1 keeps d only with as many digits below 1 as d has, which are capped at a thousand, so
+                // sinh(10^(-50000)) and tanh(10^(-50000)) were 0, and coth and csch there NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2873
+                var series = PastTheDigitsTaken(x, y, context);
+                var extra = series ? 10 : 10 + DigitsBelowOne(x, y);
                 var work = Working(context, extra);
                 // A factor of either power that is a residual of its argument is 0, as Exp reads it: with the downcasting
                 // off, e^(2000 + pi i)'s sine was pi's residual times e^2000, and sinh(1000 + pi/2 i), which is i cosh(1000),
@@ -1522,9 +1527,18 @@ namespace AngouriMath
                     // An exact d as it is: written out as decimals, 2 * 10^100 i was past the working digits, whose
                     // exponential has no value, and sinh(10^100 i) was NaN where it is i sin(10^100).
                     // https://github.com/asc-community/AngouriMath/issues/2685
-                    power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
                     lower = Exp(v, readsResiduals);
-                    product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    if (series)
+                    {
+                        // power is e^d - 1 here, not e^d.
+                        power = ExpMinusOneOfTiny(x, y, work);
+                        product = lower * power;
+                    }
+                    else
+                    {
+                        power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
+                        product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    }
                 }
                 // Each sum rounded: taken exactly, 1 added to e^(10^7) was an integer of four million digits, and
                 // tanh(10^7) did not return. https://github.com/asc-community/AngouriMath/issues/2563
@@ -1534,12 +1548,48 @@ namespace AngouriMath
                 // quotient takes it once from each side, had half its imaginary part.
                 // https://github.com/asc-community/AngouriMath/issues/2701
                 var (lowerRe, lowerIm) = (lower.RealPart.EDecimal.Abs(), lower.ImaginaryPart.EDecimal.Abs());
-                var cancelled = power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
+                // The series cancels nothing, so each of its parts is the size it is a sum of.
+                var cancelled = series ? power.RealPart.EDecimal.Abs() : power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
                 var powerIm = power.ImaginaryPart.EDecimal.Abs();
                 EDecimal Scale(EDecimal withTheOne, EDecimal withTheSine)
                     => withTheOne.Multiply(cancelled, work).Add(withTheSine.Multiply(powerIm, work), work).ScaleByPowerOfTen(-extra);
                 return Complex.CreateAtScales(product.RealPart.EDecimal.RoundToPrecision(context), product.ImaginaryPart.EDecimal.RoundToPrecision(context),
                     Scale(lowerRe, lowerIm), Scale(lowerIm, lowerRe));
+            }
+
+            /// <summary>
+            /// Whether both parts of <c>d = x + i y</c> are below <c>10^(-k)</c>, with <c>k</c> the working digits and ten
+            /// more, or a thousand where that is less: past those digits <see cref="DigitsBelowOne"/> stops taking more.
+            /// </summary>
+            private static bool PastTheDigitsTaken(EDecimal x, EDecimal y, EContext context)
+            {
+                var digits = Math.Min(context.Precision.ToInt32Checked() + 10, 1000);
+                var bound = EDecimal.Create(EInteger.One, EInteger.FromInt32(-digits));
+                return x.IsFinite && y.IsFinite && x.Abs().CompareTo(bound) < 0 && y.Abs().CompareTo(bound) < 0;
+            }
+
+            /// <summary>
+            /// <c>e^d - 1</c> for a nonzero <c>d = x + i y</c> that <see cref="PastTheDigitsTaken"/> admits, as the series
+            /// <c>d + d^2/2 + d^3/6 + ...</c>, summed a part at a time until a term is below each part's last digit. Each
+            /// term is the one before times <c>d/n</c>, under <c>10^(-110)</c> at the default hundred digits, so that is
+            /// the second or the third.
+            /// </summary>
+            private static Complex ExpMinusOneOfTiny(EDecimal x, EDecimal y, EContext work)
+            {
+                var (re, im, termRe, termIm) = (x, y, x, y);
+                var digits = work.Precision.ToInt32Checked() + 1;
+                for (var n = 2; n < 10000; n++)
+                {
+                    (termRe, termIm) = (termRe.Multiply(x, work).Subtract(termIm.Multiply(y, work), work).Divide(n, work),
+                                        termRe.Multiply(y, work).Add(termIm.Multiply(x, work), work).Divide(n, work));
+                    re = re.Add(termRe, work);
+                    im = im.Add(termIm, work);
+                    if (BelowTheLastDigit(termRe, re) && BelowTheLastDigit(termIm, im))
+                        break;
+                }
+                return Complex.Create(re, im);
+                bool BelowTheLastDigit(EDecimal term, EDecimal sum)
+                    => term.IsZero || term.Abs().CompareTo(sum.Abs().ScaleByPowerOfTen(-digits)) < 0;
             }
 
             /// <summary>
@@ -1722,6 +1772,10 @@ namespace AngouriMath
                 {
                     case Integer { EInteger: var value } when value.Sign >= 0:
                         return value.Factorial();
+                    // Its distance from the pole taken exactly, which its decimal loses: (-1 + 10^-101)! was NaN.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    case Rational { ERational: var value } and not Integer when value.IsNegative:
+                        return Real.CreateAtScale(InternalAMExtensions.FactorialOfANegativeFraction(value, mathContext), EDecimal.Zero);
                     // The gamma function has no zero, so its value is never a residual of a cancellation: (-61.5)!,
                     // about -4.8e-83, was 0. https://github.com/asc-community/AngouriMath/issues/1944
                     case Real { EDecimal: var value }:
@@ -1746,7 +1800,7 @@ namespace AngouriMath
                 using (MathS.Settings.DecimalPrecisionContext.Set(working))
                     result = x.RealPart.EDecimal.IsNegative
                         ? Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x
-                            / (Sin(Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x) * SpougeFactorial(-x, precision))
+                            / (SinOfPiTimes(x, InternalAMExtensions.ConstantCache.Lookup(working).Pi) * SpougeFactorial(-x, precision))
                         : SpougeFactorial(x, precision);
 
                 // Made outside the scope, under the caller's downcasting, and at scale 0, since the gamma function has
@@ -1756,6 +1810,30 @@ namespace AngouriMath
                 return Complex.CreateAtScales(result.RealPart.EDecimal.RoundToPrecision(mathContext),
                                         result.ImaginaryPart.EDecimal.RoundToPrecision(mathContext), EDecimal.Zero, EDecimal.Zero);
             }
+
+            /// <summary>
+            /// <c>sin(pi x)</c> as <c>(-1)^m sin(pi (x - m))</c>, with <c>m</c> the whole number nearest <c>Re x</c> taken out
+            /// exactly, in the context in force. As <c>sin(pi x)</c> its real part was the sine of <c>pi m</c>'s rounding, about
+            /// <c>10^-200</c> in the working digits, where near a pole on <c>Re x = m</c> it is 0 and the imaginary part
+            /// <c>sinh(pi Im x)</c>: <c>gamma(10^-150 i)</c> had a real part of <c>-1.1e100</c>, where it is <c>-0.577</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            private static Complex SinOfPiTimes(Complex x, EDecimal pi)
+            {
+                var (fraction, odd) = AWholeNumberApart(x.RealPart, MathS.Settings.DecimalPrecisionContext);
+                var sin = Sin(Real.Create(pi) * Complex.Create(fraction, x.ImaginaryPart.EDecimal));
+                return odd ? -sin : sin;
+            }
+
+            /// <summary>
+            /// <paramref name="x"/> less its nearest whole number, written out to <paramref name="context"/>'s digits, and
+            /// whether that number is odd; exactly first for a rational, whose decimal near a whole number can be it.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(Real x, EContext context)
+                => x is Rational { ERational: var q }
+                    ? InternalAMExtensions.AWholeNumberApart(q, context)
+                    : InternalAMExtensions.AWholeNumberApart(x.EDecimal);
 
             /// <summary>
             /// <c>x!</c> by Spouge's approximation, for <c>Re x &gt;= 0</c>, in the working context

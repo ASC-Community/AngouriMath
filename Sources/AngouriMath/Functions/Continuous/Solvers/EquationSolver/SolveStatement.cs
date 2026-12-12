@@ -58,17 +58,28 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (finite.Count == 0)
                 return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
             List<Entity>? survivors = null;
+            List<Entity>? poles = null;
             var failedARealCandidate = false;
             var index = 0;
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
             foreach (var written in finite)
             {
+                // A family is its members where the equation has a value: sin(2x)/csc(2x) = 0 was
+                // answered pi/2 + pi n, each a pole of csc(2x), whichever route found it, and a family
+                // is judged below by one member, which can be a pole when the rest are roots.
+                // https://github.com/asc-community/AngouriMath/issues/2852
+                IReadOnlyList<Entity> pieces = written.Vars.Any()
+                    ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
+                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false })
+                    : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
                 // https://github.com/asc-community/AngouriMath/issues/2811
                 // And sgn(x) = i was answered i r for r > 0, none of whose members is real.
                 // https://github.com/asc-community/AngouriMath/issues/2843
-                IReadOnlyList<Entity> members = overTheReals && written.Vars.Any() ? SolutionParameters.WhereReal(written) : new[] { written };
+                IReadOnlyList<Entity> members = overTheReals
+                    ? pieces.SelectMany(piece => piece.Vars.Any() ? SolutionParameters.WhereReal(piece) : new[] { piece }).ToList()
+                    : pieces;
                 if (members.Count != 1 || !ReferenceEquals(members[0], written))
                     survivors ??= finite.Take(index).ToList();
                 foreach (var root in members)

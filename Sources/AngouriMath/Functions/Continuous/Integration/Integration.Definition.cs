@@ -193,6 +193,12 @@ namespace AngouriMath
             if (breaks is null && antiderivative.Nodes.Any(node => node is Signumf(var argument) && argument.ContainsNode(x)
                     && AntiderivativeBreaks.ZerosOf(argument, x, Integer.Zero, Integer.One, new List<(Entity At, Number.Real Value)>())))
                 return null;
+            // Nor does a sum over roots, sum(c(r) ln(u - r)), at the breaks of u: sin(x/2)^2/(5/4 + sin(3x/2)), whose
+            // antiderivative has one with u = tan(x/4), integrated to 0 over [0, 8 pi] where it is 16 pi/3.
+            // https://github.com/asc-community/AngouriMath/issues/2868
+            if (breaks is null && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)
+                    && AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) != x))
+                return null;
             if (breaks is null)
                 // A break could not be listed, and no point is known to have none between it and a bound.
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
@@ -223,8 +229,11 @@ namespace AngouriMath
                 // a^2 - 1 and a pole of tan(x/2) at pi in each, did not finish. Not under its budget: a limit at a break
                 // can take more limits than one at a bound and still be decided, as the antiderivative of
                 // 1/((1 + x^2)^(1/3) (9 + x^2)) at 0 does. https://github.com/asc-community/AngouriMath/issues/2658
-                var before = LimitAtTheBound(antiderivative, x, at, arriving, budgeted: false);
-                var after = LimitAtTheBound(antiderivative, x, at, leaving, budgeted: false);
+                if (WithTheRootSumsBeside(antiderivative, x, at, arriving) is not { } arrivingAt
+                    || WithTheRootSumsBeside(antiderivative, x, at, leaving) is not { } leavingAt)
+                    return null;
+                var before = LimitAtTheBound(arrivingAt, x, at, arriving, budgeted: false);
+                var after = LimitAtTheBound(leavingAt, x, at, leaving, budgeted: false);
                 if (before.Nodes.Any(node => node is Limitf) || after.Nodes.Any(node => node is Limitf))
                     return null;
                 total += before - after;
@@ -901,7 +910,9 @@ namespace AngouriMath
             // and evaluating Gamma(3/4) at every step, for over a minute. https://github.com/asc-community/AngouriMath/issues/2075
             if (HoldsAnIncompleteGammaFunction(antiderivative))
                 return null;
-            var limit = LimitAtTheBound(antiderivative, x, bound, inside);
+            if (WithTheRootSumsBeside(antiderivative, x, bound, inside) is not { } nearing)
+                return null;
+            var limit = LimitAtTheBound(nearing, x, bound, inside);
             // A limit that is not decided is no value: the integral is left as written. Undefined would say it does not
             // exist, and the integral of ln(x) erf(x) from 0 to 1 was NaN where it is -0.2613, for want of erf's limit at
             // 0. https://github.com/asc-community/AngouriMath/issues/2081
@@ -948,6 +959,67 @@ namespace AngouriMath
             if (settled.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return null;
             return AtTheBound(settled.InnerSimplified, x, bound, otherBound, continuousInside);
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each sum over the roots of a polynomial <c>p</c>, <c>sum(c(r) ln(u - r))</c>
+        /// with <c>u</c> a function of <paramref name="x"/> other than <paramref name="x"/>, replaced by its limit as
+        /// <paramref name="x"/> nears <paramref name="at"/> from <paramref name="side"/>; or <see langword="null"/> where
+        /// one is not decided.
+        /// </summary>
+        /// <remarks>
+        /// A half-angle substitution writes such a sum with <c>u = tan(x/2)</c>, which the limit took apart and did not
+        /// come back from. With <c>t</c> for <c>u</c>, the sum is continuous at every <c>t</c> that is not a real root, and
+        /// at an infinite <c>t</c> it is <c>sigma ln(abs(t))</c> plus a part with a limit, where <c>sigma = 0</c> (see
+        /// <see cref="GrowthAtPlusInfinity"/>): at <c>+oo</c>, <c>ln(t - r) = ln(t) + ln(1 - r/t)</c>, and the limit is 0.
+        /// At <c>-oo</c>, <c>ln(t - r) = ln(-t) + ln(-1 - r/t)</c>, and <c>-1 - r/t</c> nears <c>-1</c> from below the
+        /// cut where <c>Im r &gt; 0</c> and from above where <c>Im r &lt; 0</c>: the limit is
+        /// <c>sum(-i pi sgn(Im r) c(r))</c>, where <c>p</c> has no real root to make the side undecided.
+        /// https://github.com/asc-community/AngouriMath/issues/2868
+        /// </remarks>
+        private static Entity? WithTheRootSumsBeside(Entity antiderivative, Variable x, Entity at, ApproachFrom side)
+        {
+            foreach (var sum in antiderivative.Nodes.OfType<SumOverSetf>().Where(sum => sum.ContainsNode(x)).Distinct().ToList())
+            {
+                if (Functions.Algebra.AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) is not { } argument)
+                    return null;
+                if (argument == x)
+                    continue;
+                if (Beside(sum, argument) is not { } value)
+                    return null;
+                antiderivative = antiderivative.Replace(node => node == sum ? value : node);
+            }
+            return antiderivative;
+
+            Entity? Beside(SumOverSetf sum, Entity argument)
+            {
+                if (sum.Var is not Variable root)
+                    return null;
+                var limit = LimitAtTheBound(argument, x, at, side);
+                if (limit.Nodes.Any(node => node is Limitf) || limit.Evaled is not Number.Real { IsNaN: false } there)
+                    return null;
+                var t = Variable.CreateUnique(sum, "t");
+                var inT = new SumOverSetf(sum.Expression.Substitute(argument, t), root, sum.Over);
+                if (AntiderivativeBreaks.RootPolynomial(inT, t) is not { } polynomial)
+                    return null;
+                if (there.IsFinite)
+                    // Not at a real root, where the sum has a pole.
+                    return polynomial.Substitute(t, there).Evaled is Number.Complex { IsZero: false, IsFinite: true } beside
+                        && beside.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) > 0
+                        ? inT.Substitute(t, limit)
+                        : null;
+                if (GrowthAtPlusInfinity(inT, t) is not Integer { IsZero: true })
+                    return null;
+                if (there.IsPositive)
+                    return Integer.Zero;
+                var realRoots = new List<(Entity At, Number.Real Value)>();
+                if (!AntiderivativeBreaks.ZerosOf(polynomial, t, Number.Real.NegativeInfinity, Number.Real.PositiveInfinity, realRoots)
+                    || realRoots.Count > 0)
+                    return null;
+                var logarithm = inT.Expression.Nodes.First(node =>
+                    node is Logf(var logBase, Minusf(var variable, var subtracted)) && logBase == MathS.e && variable == t && subtracted == root);
+                return new SumOverSetf(inT.Expression.Substitute(logarithm, -MathS.i * MathS.pi * MathS.Signum(MathS.Im(root))), root, sum.Over);
+            }
         }
 
         /// <summary>

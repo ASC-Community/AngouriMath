@@ -2040,7 +2040,122 @@ namespace AngouriMath.Functions.Algebra
         /// https://github.com/asc-community/AngouriMath/issues/2859
         /// </summary>
         internal static bool FailsOnTheWayToInfinity(Entity condition, Variable x)
-            => HoldsNear(condition, x, Real.PositiveInfinity, ApproachFrom.Left) is false;
+            => HoldsOnTheWayToInfinity(condition, x) is false;
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> holds throughout some way out to <c>+oo</c>, fails throughout one, or
+        /// is not settled (<see langword="null"/>), reading its real and imaginary parts as
+        /// <see cref="HoldsNearReadingParts"/> does.
+        /// </summary>
+        internal static bool? HoldsOnTheWayToInfinity(Entity condition, Variable x)
+            => HoldsNearReadingParts(condition, x, Real.PositiveInfinity, ApproachFrom.Left);
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> asks for the real or imaginary part of something that moves, as the
+        /// condition <c>0 ^ g</c> is simplified under, <c>Re(g) &gt; 0</c>, does. Where such a condition is not settled
+        /// near the point, the simplified form is not known to be the expression there, and the limit is declined
+        /// rather than taken of that form: <c>0 ^ (sqrt(x) i + sin(x))</c> at +oo was 0, and has no value wherever
+        /// sin(x) &lt; 0. A condition that only excludes points, as <c>x / x</c>'s does, is not one of these.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </summary>
+        internal static bool AsksForAComplexPart(Entity condition, Variable x)
+            => condition.Nodes.Any(node => node is Ref or Imf && node.ContainsNode(x));
+
+        /// <summary>
+        /// <see cref="HoldsNear"/>, with each real or imaginary part of something that moves written out first as a real
+        /// expression near the destination, where <see cref="PartsNear"/> can; where it cannot, or that does not settle
+        /// the predicate, the predicate as written, unless <paramref name="orAsWritten"/> is false.
+        /// </summary>
+        /// <remarks>
+        /// The sign of <c>Re(g)</c> is not one <see cref="SignNear"/> reads, and where it is 0 throughout, as it is
+        /// for <c>sqrt(x)</c> at -oo or <c>i x</c> at +oo, no sign is there to read: <c>0 ^ sqrt(x)</c>, which is 0
+        /// provided <c>Re(sqrt(x)) &gt; 0</c>, had its condition dropped as undecided and its limit at -oo answered 0,
+        /// where it has no value for any x &lt; 0. Written out, the part is 0 and the condition is false.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </remarks>
+        internal static bool? HoldsNearReadingParts(Entity predicate, Variable x, Entity dest, ApproachFrom side, bool orAsWritten = true)
+        {
+            // The parts first: they are a sign each, where SignNear of Re(g) asks limits of it, which took seconds on
+            // 0^(-sqrt(-x)) at 0 and settled nothing.
+            if (!AsksForAComplexPart(predicate, x))
+                return HoldsNear(predicate, x, dest, side);
+            var unread = false;
+            var read = predicate.Replace(node => node switch
+            {
+                Ref(var z) when z.ContainsNode(x) => PartsNear(z, x, dest, side) is var (re, _) ? Unconditional(re) : Unread(node),
+                Imf(var z) when z.ContainsNode(x) => PartsNear(z, x, dest, side) is var (_, im) ? Unconditional(im) : Unread(node),
+                _ => node
+            });
+            return (unread ? null : HoldsNear(read.InnerSimplified, x, dest, side))
+                   ?? (orAsWritten ? HoldsNear(predicate, x, dest, side) : null);
+            Entity Unread(Entity node) { unread = true; return node; }
+            // The parts of a quotient are quotients by its divisor's squared modulus, and 0 over it, or 0 times a
+            // logarithm, comes back as 0 provided the divisor or the logarithm's argument is not 0, which only excludes
+            // points and is no question about the parts.
+            static Entity Unconditional(Entity part)
+                => part.InnerSimplified.Replace(static node => node is Providedf(var inner, _) ? inner : node).InnerSimplified;
+        }
+
+        /// <summary>
+        /// The real and imaginary parts of <paramref name="z"/> near the destination on one side, each written as an
+        /// expression real there, or <see langword="null"/> where they are not read.
+        /// </summary>
+        /// <remarks>
+        /// Structural, on the principal branches the evaluator takes: an expression real near the point is its own real
+        /// part; a constant has the parts of its value; sums, products and quotients combine their parts'; the square
+        /// root of a real expression negative near the point is <c>i sqrt(-h)</c>, the logarithm of one is
+        /// <c>ln(-h) + i pi</c>, and the arccosine of one greater than 1 is <c>i ln(h + sqrt(h^2 - 1))</c>, as
+        /// <c>arccos(2)</c> evaluates to <c>1.3170 i</c>; and a positive base to a power is read through
+        /// <c>e ^ (g ln(b))</c>. Unlisted is not read, which leaves a condition undecided and never decides it wrongly.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </remarks>
+        private static (Entity Re, Entity Im)? PartsNear(Entity z, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!z.ContainsNode(x))
+                return z.Evaled is Complex { IsNaN: false, IsFinite: true } value ? (value.RealPart, value.ImaginaryPart) : null;
+            if (Entity.IsRealNear(z, x, dest, side))
+                return (z, Integer.Zero);
+            switch (z)
+            {
+                case Sumf(var augend, var addend)
+                    when Parts(augend) is var (ar, ai) && Parts(addend) is var (br, bi):
+                    return (ar + br, ai + bi);
+                case Minusf(var minuend, var subtrahend)
+                    when Parts(minuend) is var (ar, ai) && Parts(subtrahend) is var (br, bi):
+                    return (ar - br, ai - bi);
+                case Mulf(var multiplier, var multiplicand)
+                    when Parts(multiplier) is var (ar, ai) && Parts(multiplicand) is var (br, bi):
+                    return (ar * br - ai * bi, ar * bi + ai * br);
+                case Divf(var dividend, var divisor)
+                    when Parts(dividend) is var (ar, ai) && Parts(divisor) is var (br, bi):
+                    {
+                        var modulusSquared = br.Pow(2) + bi.Pow(2);
+                        return ((ar * br + ai * bi) / modulusSquared, (ai * br - ar * bi) / modulusSquared);
+                    }
+                case Powf(var radicand, Rational half) when half == Rational.Create(1, 2) && NegativeNear(radicand):
+                    return (Integer.Zero, MathS.Sqrt(-radicand));
+                case Powf(var radicand, Rational minusHalf) when minusHalf == Rational.Create(-1, 2) && NegativeNear(radicand):
+                    return (Integer.Zero, -1 / MathS.Sqrt(-radicand));
+                case Powf(var @base, var exponent)
+                    when PositiveNear(@base) && Parts(exponent) is var (er, ei):
+                    {
+                        var lnBase = MathS.Ln(@base);
+                        var modulus = MathS.Pow(@base, er);
+                        return (modulus * MathS.Cos(ei * lnBase), modulus * MathS.Sin(ei * lnBase));
+                    }
+                case Logf(var @base, var antilogarithm) when @base == MathS.e && NegativeNear(antilogarithm):
+                    return (MathS.Ln(-antilogarithm), MathS.pi);
+                case Arccosf(var argument) when Entity.IsRealNear(argument, x, dest, side) && SignNear(argument - 1, x, dest, side) is 1:
+                    return (Integer.Zero, MathS.Ln(argument + MathS.Sqrt(argument.Pow(2) - 1)));
+                default:
+                    return null;
+            }
+            (Entity Re, Entity Im)? Parts(Entity part) => PartsNear(part, x, dest, side);
+            bool NegativeNear(Entity part) => Entity.IsRealNear(part, x, dest, side) && SignNear(part, x, dest, side) is -1;
+            bool PositiveNear(Entity part)
+                => !part.ContainsNode(x) ? part.Evaled is Real { IsPositive: true }
+                   : Entity.IsRealNear(part, x, dest, side) && SignNear(part, x, dest, side) is 1;
+        }
 
         /// <summary>
         /// Whether <paramref name="difference"/> is 0 throughout a punctured one-sided
@@ -2976,7 +3091,8 @@ namespace AngouriMath.Functions.Algebra
             {
                 // Not a form of the expression where the condition fails on the way out, as in
                 // SimplifyAndComputeLimitToInfinityCore. https://github.com/asc-community/AngouriMath/issues/2859
-                if (FailsOnTheWayToInfinity(condition, x))
+                // Nor where a condition about a complex part is not settled. https://github.com/asc-community/AngouriMath/issues/2870
+                if (HoldsOnTheWayToInfinity(condition, x) is var holds && (holds is false || holds is null && AsksForAComplexPart(condition, x)))
                     return null;
                 simplified = body;
             }

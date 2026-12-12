@@ -77,6 +77,25 @@ namespace AngouriMath.Tests.Common
                 AssertNear(expected, value, "1E-98");
         }
 
+        [Theory]
+        // e^d - 1 for a d past the thousand digits below 1 that are taken for it was 0: sinh and tanh of
+        // 10^(-50000) were 0, and coth and csch there NaN. https://github.com/asc-community/AngouriMath/issues/2873
+        [InlineData("sinh(10^(-50000))", "1E-50000", "0")]
+        [InlineData("tanh(10^(-50000))", "1E-50000", "0")]
+        [InlineData("sinh(-10^(-1100))", "-1E-1100", "0")]
+        [InlineData("sinh(10^(-99999))", "1E-99999", "0")]
+        [InlineData("e^(10^(-50000)) - 1", "1E-50000", "0")]
+        [InlineData("coth(10^(-50000))", "1E+50000", "0")]
+        [InlineData("csch(-10^(-50000))", "-1E+50000", "0")]
+        [InlineData("sinh(10^(-50000)) / 10^(-50000)", "1", "0")]
+        [InlineData("tanh(10^(-50000) * (1 + i))", "1E-50000", "1E-50000")]
+        public void Issue2873_ATinyArgumentKeepsItsValue(string expression, string real, string imaginary)
+        {
+            var value = Assert.IsAssignableFrom<Number.Complex>(expression.ToEntity().Evaled);
+            AssertNear(real, value.RealPart.EDecimal, "1E-90");
+            AssertNear(imaginary, value.ImaginaryPart.EDecimal, "1E-90");
+        }
+
         private static void AssertNear(string expectedText, EDecimal actual, string tolerance)
         {
             var expected = EDecimal.FromString(expectedText);
