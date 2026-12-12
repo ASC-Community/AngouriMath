@@ -1045,6 +1045,33 @@ namespace AngouriMath.Tests.Common
         public void Issue2733_ANonStrictInequalityHasOnlyRealSolutions(string inequality, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), inequality.ToEntity().Solve("x").Simplify());
 
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // The discriminant of two irrational roots 10^-30 apart is 10^-60, and it evaluated to 0: > 0 was RR
+        // and < 0 was { }. A discriminant of -10^-60 was read the same way, as a double root.
+        [Theory]
+        [InlineData("(x - sqrt(2))(x - sqrt(2) - 10^(-30)) > 0", "(-oo; sqrt(2)) \\/ (sqrt(2) + 10^(-30); +oo)")]
+        [InlineData("(x - pi)(x - pi - 10^(-30)) < 0", "(pi; pi + 10^(-30))")]
+        [InlineData("x^2 - (2 pi + 10^(-30)) x + pi (pi + 10^(-30)) < 0", "(pi; pi + 10^(-30))")]
+        [InlineData("(x - pi)(x - pi - 10^(-30)) <= 0", "[pi; pi + 10^(-30)]")]
+        [InlineData("(x - pi)(x - pi - 10^(-60)) > 0", "(-oo; pi) \\/ (pi + 10^(-60); +oo)")]
+        [InlineData("-(x - e)(x - e - 10^(-40)) > 0", "(e; e + 10^(-40))")]
+        [InlineData("(x - pi)^2 + 10^(-60) > 0", "RR")]
+        [InlineData("(x - pi)^2 + 10^(-60) <= 0", "{ }")]
+        public void Issue2885_CloseIrrationalRootsAreTwoRoots(string inequality, string expected)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            var wanted = Assert.IsAssignableFrom<Entity.Set>(expected.ToEntity().Simplify());
+            var (gap, centre) = inequality.Contains("10^(-60)") ? ("10^(-60)", "pi") : inequality.Contains("10^(-40)") ? ("10^(-40)", "e")
+                : ("10^(-30)", inequality.Contains("sqrt(2)") ? "sqrt(2)" : "pi");
+            foreach (var at in new[] { $"{centre}", $"{centre} + {gap}/2", $"{centre} + {gap}", $"{centre} - 1", $"{centre} + 1" })
+            {
+                var point = at.ToEntity();
+                Assert.True(wanted.TryContains(point, out var expectedly), $"{at} in {wanted} undecided");
+                Assert.True(solved.TryContains(point, out var contains), $"{at} in {solved} undecided");
+                Assert.True(expectedly == contains, $"{inequality} solved to {solved}, which disagrees at x = {at}");
+            }
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/2793
         // An integer written out with more digits than half the working precision was parsed as a decimal,
         // so -1/10^60 written out was a decimal and not the rational it is.
