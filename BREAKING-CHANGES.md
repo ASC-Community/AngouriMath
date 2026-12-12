@@ -751,6 +751,24 @@ The same for `e^(n atanh(a x))` and the other powers of `c - a^2 c x^2` it is in
 `e^(2 ln(x))` is `x ^ 2`, `e^(k ln(2))` is `2 ^ k`, `e^(k ln(abs(x)))` is `abs(x) ^ k`, `x^(2 / ln(x))` is `e ^ 2`,
 `(-x)^(x / log(2, -x))` is `2 ^ x`.
 
+### A limit that reads the logarithm of a power of a negative base is left undecided where its imaginary part wraps
+
+**Silent: limits become unevaluated.** Gruntz's series reads `ln(e^s)` as `s`, which is the principal value only
+while the imaginary part of `s` stays in (-pi, pi]. `x^x` at `-oo` is `e^(-x ln(-x))` at `+oo`, whose exponent has
+the imaginary part `-pi x`, so `ln(x^x) / x` was read as `ln(x)`, which is `ln|x| + i pi` where it is `ln|x|`.
+Such a limit is now left unevaluated, unless the imaginary part stays inside the strip, as for `x^x` at 0 from the
+left. Those that came out right did so only because the answer's size did not depend on the phase. The truth is from
+mpmath at x = -1000000.7 ([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
+
+| | Was (2.10.0) | Now | truth |
+|---|---|---|---|
+| `limit((x^x)^(1/x) / x, x, -oo)` | `1` | unevaluated | -1.0 - 2.2e-6i |
+| `limit(arsinh(ln(x)) - (x^x)^(1/x), x, -oo)` | `-oo` | unevaluated | -999997.35 - 1.98i |
+| `limit((x^x)^(1/x), x, -oo)` | `+oo` | unevaluated | 1000000.7 + 2.2i |
+| `limit(ln(x^x) / x, x, -oo)` | `+oo` | unevaluated | 13.82 + 2.2e-6i |
+| `limit((x^x)^(2/3), x, -oo)` | `0` | unevaluated | 1.0e-4000004 - 9.9e-4000004i |
+| `limit((ln(x)^ln(x))^(3/2) - (x/2 + 1), x, 0, right)` | `-1` | unevaluated | -1 |
+
 ### A quadratic inequality with two irrational roots very close together has both of them
 
 **Silent: `RR` and `{ }` become the interval between the roots or outside them.** A quadratic's discriminant

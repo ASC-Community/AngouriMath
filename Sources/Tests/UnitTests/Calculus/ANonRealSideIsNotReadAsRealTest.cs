@@ -63,5 +63,17 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x^(x - 1) * x")]
         public void Issue2693_AnIndeterminatePowerIsStillReadFromTheLeft(string input)
             => Assert.Equal(Entity.Number.Integer.One, MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+
+        // x^x at -oo is (-x)^(-x) at +oo, and written as the exponential e^(-x ln(-x)) it passed the checks above, which
+        // look for a power: x - (x^x)^(1/x) there was 0, where it is about 2 x (-2000001.4 - 2.2i at x = -1000000.7, by
+        // mpmath), and arsinh(ln(x)) - (x^x)^(1/x) was +oo, where it tends to -oo (-999997.35 - 1.98i). They are left
+        // unevaluated, as before the simplifier stopped writing e^(k ln(u)) as u^k.
+        // https://github.com/asc-community/AngouriMath/issues/2895
+        [Theory]
+        [InlineData("x - (x^x)^(1/x)")]
+        [InlineData("arsinh(ln(x)) - (x^x)^(1/x)")]
+        [InlineData("(x^x)^(1/x) / x")]
+        public void Issue2895_APowerToAMovingExponentIsReadAsAPower(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", Entity.Number.Real.NegativeInfinity, ApproachFrom.BothSides));
     }
 }

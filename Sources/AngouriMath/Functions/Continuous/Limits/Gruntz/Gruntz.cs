@@ -81,6 +81,12 @@ namespace AngouriMath.Functions.Algebra
         {
             if (depth > 0)
                 return null;                       // already inside; the caller is the entry
+            // Asked with each e^(k ln(u)) as u^k first, and as written where that is not answered: see AsThePowerItIs.
+            return AsPowers(expr, x) is var powers && !ReferenceEquals(powers, expr) ? AsWritten(powers, x) ?? AsWritten(expr, x) : AsWritten(expr, x);
+        }
+
+        private static Entity? AsWritten(Entity expr, Variable x)
+        {
             // The algorithm is for real functions, and its series takes the logarithm of a
             // negative leading coefficient as the principal one, which is the limit from above
             // the cut. ln(x^x) at -1 from the right is ln((1/x - 1)^(1/x - 1)) here, whose
@@ -104,7 +110,58 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (expr.Nodes.Any(node => ArrivesOnTheCutOffTheRealLine(node, x)))
                 return null;
+            if (expr.Nodes.Any(node => WrapsAnExponentOffTheRealLine(node, x)))
+                return null;
             return LimitInf(expr, x, directed: true);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is a logarithm, or a power to a constant exponent that is not whole, of something
+        /// holding an exponential whose exponent is not real on the way and does not settle at a value with an imaginary
+        /// part in (-pi, pi).
+        /// </summary>
+        /// <remarks>
+        /// The series reads ln(e^s) as s and (e^s)^c as e^(c s), which are the principal values only while the imaginary
+        /// part of s is in (-pi, pi]; past it the principal logarithm wraps it back, by a multiple of 2 pi i that moves with
+        /// x. x^x at -oo is (-x)^(-x) at +oo, e^(-x ln(-x)), whose exponent has the imaginary part -pi x: read as the
+        /// exponent, ln(x^x) / x was ln(x), which is ln|x| + i pi, where it is ln|x| and a vanishing imaginary part, and
+        /// x - (x^x)^(1/x) at -oo was 0, where it is about 2 x (-2000001.4 - 2.2i at x = -1000000.7, by mpmath). Where
+        /// only the size of the answer showed it came out right, and (x^x)^(1/x) at -oo, which is |x|, was +oo; that is
+        /// undecided with the rest. An exponent that settles inside the strip is read as before: x^x at 0 from the left is
+        /// (-1/x)^(-1/x) at +oo, whose exponent tends to 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </remarks>
+        private static bool WrapsAnExponentOffTheRealLine(Entity node, Variable x)
+        {
+            var argument = node switch
+            {
+                Logf(_, var antilog) => antilog,
+                Powf(var @base, var power) when @base != MathS.e && !power.ContainsNode(x) && power.Evaled is not Integer => @base,
+                _ => null
+            };
+            return argument is not null && argument.ContainsNode(x) && argument.Nodes.Any(inner =>
+                IsExponential(inner, out var exponent) && exponent.ContainsNode(x)
+                && (!IsRealOnTheWay(exponent, x) || exponent.Nodes.Any(static n => n is Complex and not Real))
+                && !StaysInsideTheStrip(exponent, x));
+        }
+
+        /// <summary>
+        /// Whether the imaginary part of <paramref name="exponent"/> is eventually strictly between -pi and pi.
+        /// </summary>
+        /// <remarks>
+        /// For k ln(u) with k and u real, the imaginary part is 0 where u is positive and pi k where it is negative, which
+        /// is inside exactly where 1 - k^2 is eventually positive, whatever the real part does: ((x - 1)^(-x))^(-x) at 1
+        /// from the left has k tending to -1 from inside, and is 0 (-1.0E-8 + 6.3E-16i at x = 1 - 1e-8, by mpmath).
+        /// Otherwise the exponent has to settle at a value inside.
+        /// </remarks>
+        private static bool StaysInsideTheStrip(Entity exponent, Variable x)
+        {
+            if (AMultipleOfALogarithm(exponent) is var (k, u) && IsReal(k) && IsReal(u))
+                return Sign(1 - k * k, x) is 1;
+            return LimitInf(exponent, x) is { } limit && Bare(limit).Evaled is Complex { IsFinite: true, IsNaN: false } value
+                   && value.ImaginaryPart.EDecimal.Abs().CompareTo(MathS.DecimalConst.pi) < 0;
+
+            bool IsReal(Entity e) => !e.Nodes.Any(static n => n is Complex and not Real) && IsRealOnTheWay(e, x);
         }
 
         /// <summary>
@@ -337,6 +394,44 @@ namespace AngouriMath.Functions.Algebra
             && power.ContainsNode(x)
                 ? Exponential((power * MathS.Ln(@base)).InnerSimplified)
                 : node);
+
+        /// <summary>
+        /// An exponential of a moving multiple of a logarithm, e^(k ln u), as the power it is, u^k; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// They are the same value for any k, and a moving k is never the constant fraction under which u^k would take a
+        /// real root, which is why the simplifier no longer makes this rewrite and why a limit can. The power is asked first,
+        /// as it was when the simplifier wrote the exponential as the power, and the exponential where that is not answered,
+        /// since the two are read by different rules. Asked as the exponential first, x - e^(x ln(x + 1)) at -1 from the
+        /// left was -oo, its exponential's limit taken as e to the limit of the exponent, where it is +oo
+        /// (1.0000002E+8 - 3.14i at x = -1 - 1e-8, by mpmath); e^(x ln(x)) x at 0 is 0 from each side, and was undecided.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </remarks>
+        internal static Entity AsThePowerItIs(Entity e, Variable x)
+            => IsExponential(e, out var exponent) && exponent switch
+            {
+                Mulf(var k, Logf(var @base, var u)) when @base == MathS.e && k.ContainsNode(x) => MathS.Pow(u, k),
+                Mulf(Logf(var @base, var u), var k) when @base == MathS.e && k.ContainsNode(x) => MathS.Pow(u, k),
+                _ => null
+            } is { } power ? power : e;
+
+        /// <summary>Every exponential in <paramref name="e"/> that <see cref="AsThePowerItIs"/> writes as a power, so written.</summary>
+        internal static Entity AsPowers(Entity e, Variable x)
+            => e.Nodes.Any(node => !ReferenceEquals(AsThePowerItIs(node, x), node)) ? e.Replace(node => AsThePowerItIs(node, x)) : e;
+
+        /// <summary>
+        /// <paramref name="e"/> as k ln(u), where it is a product or quotient with a natural logarithm among the factors of
+        /// its numerator, or <see langword="null"/>.
+        /// </summary>
+        private static (Entity Multiple, Entity Antilogarithm)? AMultipleOfALogarithm(Entity e)
+            => e switch
+            {
+                Logf(var @base, var u) when @base == MathS.e => (Integer.One, u),
+                Mulf(var left, var right) => AMultipleOfALogarithm(left) is var (k, u) ? (k * right, u)
+                    : AMultipleOfALogarithm(right) is var (k2, u2) ? (left * k2, u2) : null,
+                Divf(var dividend, var divisor) => AMultipleOfALogarithm(dividend) is var (k, u) ? (k / divisor, u) : null,
+                _ => null
+            };
 
         /// <summary>
         /// The expression without the domain conditions simplification leaves behind. A limit
