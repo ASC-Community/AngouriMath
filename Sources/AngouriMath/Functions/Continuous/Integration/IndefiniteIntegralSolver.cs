@@ -17304,8 +17304,11 @@ namespace AngouriMath.Functions.Algebra
             if (ofTheFirstKind != Number.Integer.Zero)
             {
                 var derivative = 2 * q2 * x + q1;
+                // Over the reals with the modulus, real where the root is, which is where the integrand is: the logarithm
+                // of 2 sqrt(x^2 - 1) + 2x for sqrt(x^2 - 1)/x^2 was of a negative number below -1.
+                // https://github.com/asc-community/AngouriMath/issues/2902
                 answer = answer + BySign(q2,
-                    ofTheFirstKind * MathS.Ln(2 * MathS.Sqrt(q2) * root + derivative) / MathS.Sqrt(q2),
+                    ofTheFirstKind * LogarithmRealWhereTheRootIs(2 * MathS.Sqrt(q2) * root + derivative, offTheRealLine) / MathS.Sqrt(q2),
                     -ofTheFirstKind * MathS.Arcsin(LowestOverTheSymbols(derivative / MathS.Sqrt(q1 * q1 - 4 * q0 * q2))) / MathS.Sqrt(-q2));
             }
             if (ofTheThirdKind != Number.Integer.Zero)
@@ -17316,7 +17319,7 @@ namespace AngouriMath.Functions.Algebra
                 // z^2 - 4 H Q is (q1^2 - 4 q0 q2) (g + h x)^2, so z/(2 sqrt(H) S) is less than 1 in
                 // size where that is negative, and the logarithm of (1 + it)/(1 - it) is real, and
                 // more where it is positive, and the logarithm of (it + 1)/(it - 1) is.
-                Entity Logarithm(Entity ratio) => -ofTheThirdKind * MathS.Ln(ratio) / (2 * MathS.Sqrt(atThePole[0]));
+                Entity Logarithm(Entity ratio) => -ofTheThirdKind * LogarithmRealWhereTheRootIs(ratio, offTheRealLine) / (2 * MathS.Sqrt(atThePole[0]));
                 answer = answer + (offTheRealLine ? Logarithm((twiceTheRoot + z) / (twiceTheRoot - z)) : BySigns(atThePole[0], q1 * q1 - 4 * q0 * q2,
                     Logarithm((z + twiceTheRoot) / (z - twiceTheRoot)),
                     Logarithm((twiceTheRoot + z) / (twiceTheRoot - z)),
@@ -17324,6 +17327,16 @@ namespace AngouriMath.Functions.Algebra
             }
             return (constantBelow == Number.Integer.One ? answer : answer / constantBelow).InnerSimplified;
         }
+
+        /// <summary>
+        /// The logarithm of <paramref name="argument"/>, a real function of <c>x</c> and the root of a real quadratic
+        /// wherever that root is real, as <see cref="IntegralPatterns.AntiderivativeLog"/> writes it; and as
+        /// <c>ln</c> alone <paramref name="offTheRealLine"/>, where it is not real, and below the question asked, where
+        /// the variable may be a substitution's that is off the real line where the integrand is on it:
+        /// <c>sqrt((x + 1)/x)</c> under <c>u = x^(-1/2)</c>, imaginary below -1.
+        /// </summary>
+        private static Entity LogarithmRealWhereTheRootIs(Entity argument, bool offTheRealLine)
+            => offTheRealLine || !Integration.AnsweringTheQuestionAsked ? MathS.Ln(argument) : IntegralPatterns.AntiderivativeLog(argument);
 
         /// <summary>
         /// Whether the quadratic with coefficients <paramref name="q"/> is a real square beside a
@@ -25443,7 +25456,14 @@ namespace AngouriMath.Functions.Algebra
                 if (ratio.Evaled is Number.Real { IsNegative: true })
                 {
                     var kappa = MathS.Sqrt((-ratio).InnerSimplified).InnerSimplified;
-                    pieces[i] = 2 * triple.Rho * MathS.Hyperbolic.Artanh(kappa * u) / (triple.Alpha * kappa);
+                    // artanh(z) is ln((1 + z)/(1 - z))/2, and over the reals with the modulus where z is a real
+                    // multiple of (lambda + mu x)/sqrt(B), real where the root is, which is where the integrand is:
+                    // sqrt(x^2 + x - 6)/(x^2 + 1) was off the real line by a constant past one of the root's ends.
+                    // https://github.com/asc-community/AngouriMath/issues/2902
+                    pieces[i] = MathS.Settings.Codomain.Value is AngouriMath.Core.Domain.Real && Integration.AnsweringTheQuestionAsked
+                                && new[] { kappa, lambda, mu }.All(number => number.Evaled is Number.Real)
+                        ? triple.Rho * IntegralPatterns.AntiderivativeLog((1 + kappa * u) / (1 - kappa * u)) / (triple.Alpha * kappa)
+                        : 2 * triple.Rho * MathS.Hyperbolic.Artanh(kappa * u) / (triple.Alpha * kappa);
                 }
                 else
                 {
@@ -26853,9 +26873,18 @@ namespace AngouriMath.Functions.Algebra
             var simplified = rewritten.InnerSimplified;
             Entity? answer;
             takingTheWholePowersOut = true;
+            // K is constant only between its jumps, and can be off the real line where the integrand is on it: see
+            // IntegralPatterns.AFactorOffTheRealLineWhereTheIntegrandIsOnIt.
+            var overTheComplexNumbers = IntegralPatterns.AFactorOffTheRealLineWhereTheIntegrandIsOnIt(constant, expr, x);
             try
             {
-                answer = Integration.ComputeAsTheSameQuestion(simplified, x, integrateByParts);
+                if (overTheComplexNumbers)
+                {
+                    using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Complex);
+                    answer = Integration.ComputeAsTheSameQuestion(simplified, x, integrateByParts);
+                }
+                else
+                    answer = Integration.ComputeAsTheSameQuestion(simplified, x, integrateByParts);
             }
             finally
             {

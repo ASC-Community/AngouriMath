@@ -334,6 +334,30 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
 
+### Over the reals, an antiderivative's logarithms take the modulus where their argument can be negative
+
+**Silent: answers change form, and one was wrong.** Under `MathS.Settings.Codomain = Domain.Real`, `Integrate`
+answered `((x^2 - 1)^2)^(1/4)` with an expression whose derivative is not the integrand on `(-1, 1)`: it took out
+the factor `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1)`, which is `-i` there, and integrated the rest with `ln|u|`, which
+is an antiderivative of `u'/u` only where `u` is real. That rest is now integrated over the complex numbers, and the
+answer is right on every interval (it is still off the real line by a constant on `(-1, 1)`). Elsewhere a logarithm
+of an argument that is negative on some interval, which left an answer off the real line by `i pi` times a constant,
+now takes the modulus: the logarithms of Rothstein–Trager, of the routes beside the root of a quadratic, and of a
+sum over the roots of a polynomial, which is split into the real roots, with `ln|x - r|`, and the rest. A sum whose
+roots are all real stays one sum. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(47d7dc226) and on this branch ([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `((x^2 - 1)^2)^(1/4)` | `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1) * (2x sqrt(x^2 - 1) / 4 - 1/2 ln(abs(2x + 2 sqrt(x^2 - 1))))`, wrong on `(-1, 1)` | the same with `ln(2x + 2 sqrt(x^2 - 1))` |
+| `1 / (2x^3 + 2x - 1)` | `sum(1/2 / (3r^2 + 1) * ln(x - r), r in { r : 2r^3 + 2r - 1 = 0 })` | `sum(1/2 / (3r^2 + 1) * ln(abs(x - r)), r in { r in RR : 2r^3 + 2r - 1 = 0 }) + sum(1/2 / (3r^2 + 1) * ln(x - r), r in { r in CC \ RR : 2r^3 + 2r - 1 = 0 })` |
+| `sqrt(x^2 - 1) / x^2` | `-sqrt(x^2 - 1) / x + ln(2 sqrt(x^2 - 1) + 2x)` | `-sqrt(x^2 - 1) / x + ln(abs(2 sqrt(x^2 - 1) + 2x))` |
+| `1 / sqrt((x - 1)^2)` | `sgn(x - 1) * ln(x - 1)` | `sgn(x - 1) * ln(abs(x - 1))` |
+| `1 / sqrt((x^2 - 1)^2)` | `sgn(x^2 - 1) * (-1/2 ln(x + 1) + 1/2 ln(x - 1))` | `sgn(x^2 - 1) * (-1/2 ln(abs(x + 1)) + 1/2 ln(abs(x - 1)))` |
+| `log(2, 1 - x^2)` | `... -1/2 ln(x - 1) + 1/2 ln(x + 1) ...` | `... -1/2 ln(abs(x - 1)) + 1/2 ln(abs(x + 1)) ...` |
+| `sqrt(2x^2 + 3x - 2) / (x^2 + 1)` | `3/10 * (-40) * 1/2 * ln((1 + ...) / (1 - ...)) / (8 * 1/2 * sqrt(2)) + ...`, off the real line where the ratio is negative | `3/10 * (-20) * ln(abs((1 + ...) / (1 - ...))) / (8 * 1/2 * sqrt(2)) + ...` |
+| `sqrt(x^2 + x - 6) / (x^2 + 1)` | `... * ln((1 + ...) / (1 - ...)) + ...` with constants in `sqrt(2)`, off the real line | `ln(abs(sqrt(x^2 + x - 6) + x + 1/2)) + sum(... * ln(sqrt(x^2 + x - 6) + x - r), r in { r : r^4 + 16r^2 + 4r + 37 = 0 })`, real |
+
 ### A polynomial whose coefficients are complex and not exact has every root
 
 **Silent: answers that left roots out have all of them, or are left unsolved.** A polynomial with no
