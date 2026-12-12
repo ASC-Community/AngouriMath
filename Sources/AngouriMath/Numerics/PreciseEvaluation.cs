@@ -81,6 +81,12 @@ namespace AngouriMath.Numerics
         // rectangle that encloses it.
         private Dictionary<Variable, PreciseComplexInterval>? bound;
 
+        // Set only by OnEachSideOfTheCuts: for each node whose logarithm or power takes an argument
+        // enclosed across the negative real axis, the side it is taken on this time and how many there
+        // are, and the order those nodes were met in.
+        private Dictionary<Entity, (int Side, int Sides)>? sides;
+        private List<Entity>? met;
+
         // One set of contexts per precision, for the life of the process: the library's constant
         // cache and its guard-digit contexts are keyed by the context instance, so contexts
         // built afresh for every evaluation had pi and the logarithm tables recomputed each time.
@@ -107,6 +113,71 @@ namespace AngouriMath.Numerics
 
         /// <summary>The interval <paramref name="expr"/> evaluates to in <paramref name="digits"/> digits, or null.</summary>
         internal static PreciseComplexInterval? Of(Entity expr, int digits) => In(digits).ValueOf(expr);
+
+        /// <summary>
+        /// Intervals of which one holds the value of <paramref name="expr"/>, one for each choice of side
+        /// at the logarithms and powers whose argument is enclosed across the negative real axis; null
+        /// where one of them cannot be worked out, or more than <paramref name="most"/> are needed.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A number that is a negative real is enclosed across the axis when it is reached through
+        /// complex intermediates, and the principal logarithm jumps there, so <see cref="Of"/> has no
+        /// value for its square root. A root of a quartic written by Ferrari's formula is such a
+        /// square root: in <c>sqrt(-3 + 2x) - sqrt(3 + 5x + x^2) = -1</c> its argument is
+        /// <c>-10.755</c> with an imaginary part of <c>2e-96</c> either way, and the root,
+        /// <c>-0.256 - 1.640i</c>, was undecided over the reals.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </para>
+        /// <para>
+        /// The argument is above the axis or on it, where the principal argument is <c>pi</c>, or below
+        /// it, and the logarithm of each part is enclosed apart. Where the library takes the real root
+        /// of a negative real (<see cref="IntervalEvaluation.TheRealRootIsTaken"/>) the argument may
+        /// be that real number too, and that root is a third side. Whichever side the exact argument
+        /// is on, the interval worked out with that choice at every such node holds the value.
+        /// </para>
+        /// </remarks>
+        internal static List<PreciseComplexInterval>? OnEachSideOfTheCuts(Entity expr, int digits, int most)
+        {
+            var sides = new Dictionary<Entity, (int Side, int Sides)>(ByReference.Instance);
+            var met = new List<Entity>();
+            var values = new List<PreciseComplexInterval>();
+            while (values.Count < most)
+            {
+                if (new PreciseEvaluation(digits) { sides = sides, met = met }.ValueOf(expr) is not { } value)
+                    return null;
+                values.Add(value);
+                // The next choice, the last node met taken on its next side. A node's argument is worked
+                // out before its side is chosen, from the nodes met before it, so those keep their sides
+                // and the nodes after it are met afresh.
+                while (met.Count > 0 && sides[met[met.Count - 1]] is var last && last.Side == last.Sides - 1)
+                {
+                    sides.Remove(met[met.Count - 1]);
+                    met.RemoveAt(met.Count - 1);
+                }
+                if (met.Count == 0)
+                    return values;
+                var next = sides[met[met.Count - 1]];
+                sides[met[met.Count - 1]] = (next.Side + 1, next.Sides);
+            }
+            return null;
+        }
+
+        /// <summary>The side <paramref name="node"/> is taken on, of <paramref name="count"/>, in <see cref="OnEachSideOfTheCuts"/>.</summary>
+        private int SideOf(Entity node, int count)
+        {
+            if (!sides!.TryGetValue(node, out var chosen))
+            {
+                chosen = (0, count);
+                sides[node] = chosen;
+                met!.Add(node);
+            }
+            return chosen.Side;
+        }
+
+        /// <summary>Whether <paramref name="a"/> is enclosed across the negative real axis.</summary>
+        private static bool AcrossTheCut(PreciseComplexInterval a)
+            => !a.IsReal && a.Re.High.Sign < 0 && a.Im.ContainsZero;
 
         /// <summary>The interval <paramref name="expr"/> evaluates to, or null.</summary>
         internal PreciseComplexInterval? ValueOf(Entity expr)
@@ -353,6 +424,27 @@ namespace AngouriMath.Numerics
             return Exp(Multiply(exponent, Log(a)));
         }
 
+        /// <summary>
+        /// The principal logarithm of the part of <paramref name="a"/>, which is across the negative
+        /// real axis, above the axis or on it where <paramref name="upper"/>, and below it otherwise.
+        /// </summary>
+        private PreciseComplexInterval LogOnASide(PreciseComplexInterval a, bool upper)
+        {
+            var logModulus = Log(Add(Square(a.Re), Square(a.Im)));
+            var half = EDecimal.FromString("0.5");
+            var re = new PreciseInterval(logModulus.Low.Multiply(half, down), logModulus.High.Multiply(half, up));
+            var pi = Pi();
+            // With the real part negative, the argument is furthest from +-pi at the corners with the
+            // largest imaginary part on that side.
+            var im = upper ? a.Im.High : a.Im.Low;
+            var corners = new[] { im.Arctan2(a.Re.Low, near), im.Arctan2(a.Re.High, near) };
+            var nearest = upper ? Min(corners) : Max(corners);
+            var slack = nearest.Abs().Multiply(unit, up).Add(fixedPointError, up);
+            return new(re, upper
+                ? new PreciseInterval(nearest.Subtract(slack, down), pi.High)
+                : new PreciseInterval(pi.High.Negate(), nearest.Add(slack, up)));
+        }
+
         private PreciseComplexInterval Sin(PreciseComplexInterval a)
         {
             if (a.IsReal)
@@ -491,13 +583,23 @@ namespace AngouriMath.Numerics
                     if (@base == MathS.e)
                         return Exp(Evaluate(exponent));
                     var evaluatedBase = Evaluate(@base);
+                    var realRoot = IntervalEvaluation.TheRealRootIsTaken(exponent);
                     // The real root where the library's power takes it, as in the doubles.
                     // https://github.com/asc-community/AngouriMath/issues/2089
-                    if (IntervalEvaluation.TheRealRootIsTaken(exponent) is { } numerator && evaluatedBase.IsReal && evaluatedBase.Re.High.Sign < 0)
+                    if (realRoot is { } numerator && evaluatedBase.IsReal && evaluatedBase.Re.High.Sign < 0)
                     {
                         var modulus = Pow(Real(evaluatedBase.Re.Negate()), Evaluate(exponent));
                         return numerator.IsEven ? modulus : Negate(modulus);
                     }
+                    if (sides is not null && AcrossTheCut(evaluatedBase))
+                        switch (SideOf(expr, realRoot is null ? 2 : 3))
+                        {
+                            case 2:
+                                var modulus = Pow(Real(evaluatedBase.Re.Negate()), Evaluate(exponent));
+                                return realRoot!.IsEven ? modulus : Negate(modulus);
+                            case var side:
+                                return Exp(Multiply(Evaluate(exponent), LogOnASide(evaluatedBase, upper: side == 0)));
+                        }
                     return Pow(evaluatedBase, Evaluate(exponent));
                 }
                 case Sinf(var argument):
@@ -519,7 +621,13 @@ namespace AngouriMath.Numerics
                 case Cosecantf(var argument):
                     return Divide(Real(PreciseInterval.Exactly(EDecimal.One)), Sin(Evaluate(argument)));
                 case Logf(var @base, var antilogarithm):
-                    return @base == MathS.e ? Log(Evaluate(antilogarithm)) : Divide(Log(Evaluate(antilogarithm)), Log(Evaluate(@base)));
+                {
+                    var evaluatedAntilogarithm = Evaluate(antilogarithm);
+                    var logarithm = sides is not null && AcrossTheCut(evaluatedAntilogarithm)
+                        ? LogOnASide(evaluatedAntilogarithm, upper: SideOf(expr, 2) == 0)
+                        : Log(evaluatedAntilogarithm);
+                    return @base == MathS.e ? logarithm : Divide(logarithm, Log(Evaluate(@base)));
+                }
                 case Arctanf(var argument):
                     return RealOnly(Evaluate(argument), Atan);
                 case Arcsinf(var argument):

@@ -88,6 +88,24 @@ than answered `{ }`. The default codomain,
 | `(4 x - 5)^(1/4) = 2 (2 x - 5 x^2)^(1/4)` | `{ -0.1301638903... }` | `{ }` |
 | `sqrt(x)^2 = -1` | `{ -1 }` | `{ x : (sqrt(x)) ^ 2 = -1 }`, not solved |
 
+### Over the reals, a root in Ferrari's or Cardano's radicals that is not real is not answered
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root is dropped where an
+interval shows its imaginary part is not 0. A root written in Ferrari's radicals takes the square root of a number
+that is a negative real but is reached through complex cube roots. Its interval crossed the negative real axis,
+where the principal square root jumps, so the root had no interval and was kept. Such a root is now worked out on
+each side of the axis, and on the axis itself, with the real root where the library takes one. It is dropped only
+where every one of those intervals leaves 0 out of its imaginary part, in twice the digits where the first do not
+show it. A real root written through complex radicals,
+as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(47d7dc226) and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sqrt(-3 + 2x) - sqrt(3 + 5x + x^2) = -1` | two roots, `-0.256 - 1.640i` and `-0.256 + 1.640i` | `{ }` |
+| `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
+| `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
@@ -115,6 +133,27 @@ Measured on master (865040692) and on this branch
 | `sin(x^3) = 1/2` | six families, four of them the complex cube roots | `union({ (pi / 6 + 2 * pi * n) ^ (1/3), (5/6 * pi + 2 * pi * n) ^ (1/3) }, n in ZZ)` |
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
+
+### Over the reals, a system answers its real rows only
+
+**Silent: rows that are not real go, and a system with none is `null`.** Under
+`MathS.Settings.Codomain = Domain.Real`, `MathS.Equations(...).Solve(...)` answered every row it found over the
+complex numbers, where one equation is answered with its real roots only. A row is now dropped where an interval
+enclosing an entry leaves the real line out, and kept where that cannot be told. A row in one parameter, `t_1`
+over `RR`, that is real at one value of it alone is that one row; one real on a part of the line only declines
+the system. Where no row is left the answer is `null`, which is what a system with no solution answers. The
+default codomain, `Domain.Complex`, is unchanged. Measured on master (f0bd49b1b) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + y^2 = 1`, `x + y = 2` | two rows through `sqrt(-2)` | `null`: the line misses the circle |
+| `x^3 = 1`, `y = x` | `[1, 1]` and the two complex cube roots of 1 | `[[1, 1]]` |
+| `x^2 + y^2 = 0`, `x^3 + x y^2 = 0` | `[0, 0]`, `[t_1, -i t_1]`, `[t_1, i t_1]` | `[[0, 0]]` |
+| `x = y^3` | `[t_1, t_1^(1/3)]` and two rows through the complex cube roots of 1 | `[[t_1, t_1^(1/3)], [0, 0]]` |
+| `x^3 = -2`, `y = x` | `[(-2)^(1/3), (-2)^(1/3)]` and two complex rows | `[[(-2)^(1/3), (-2)^(1/3)]]` |
+| `sqrt(x) = y`, `x = -2` | `[[-2, sqrt(-2)]]` | `null` |
+| `x + y = 2`, `x y = 1.0001` | `[1 + i/100, 1 - i/100]` and its conjugate | `null` |
 
 ### An equation in sines and cosines of different periods has its roots at their period
 
@@ -339,6 +378,30 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `2 Ei(-1 + i x)` at 0 from the right | `2 Ei(-1)` | unevaluated: it tends to `2 Ei(-1) + 2 pi i` |
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
+
+### Over the reals, an antiderivative's logarithms take the modulus where their argument can be negative
+
+**Silent: answers change form, and one was wrong.** Under `MathS.Settings.Codomain = Domain.Real`, `Integrate`
+answered `((x^2 - 1)^2)^(1/4)` with an expression whose derivative is not the integrand on `(-1, 1)`: it took out
+the factor `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1)`, which is `-i` there, and integrated the rest with `ln|u|`, which
+is an antiderivative of `u'/u` only where `u` is real. That rest is now integrated over the complex numbers, and the
+answer is right on every interval (it is still off the real line by a constant on `(-1, 1)`). Elsewhere a logarithm
+of an argument that is negative on some interval, which left an answer off the real line by `i pi` times a constant,
+now takes the modulus: the logarithms of Rothstein–Trager, of the routes beside the root of a quadratic, and of a
+sum over the roots of a polynomial, which is split into the real roots, with `ln|x - r|`, and the rest. A sum whose
+roots are all real stays one sum. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(47d7dc226) and on this branch ([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `((x^2 - 1)^2)^(1/4)` | `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1) * (2x sqrt(x^2 - 1) / 4 - 1/2 ln(abs(2x + 2 sqrt(x^2 - 1))))`, wrong on `(-1, 1)` | the same with `ln(2x + 2 sqrt(x^2 - 1))` |
+| `1 / (2x^3 + 2x - 1)` | `sum(1/2 / (3r^2 + 1) * ln(x - r), r in { r : 2r^3 + 2r - 1 = 0 })` | `sum(1/2 / (3r^2 + 1) * ln(abs(x - r)), r in { r in RR : 2r^3 + 2r - 1 = 0 }) + sum(1/2 / (3r^2 + 1) * ln(x - r), r in { r in CC \ RR : 2r^3 + 2r - 1 = 0 })` |
+| `sqrt(x^2 - 1) / x^2` | `-sqrt(x^2 - 1) / x + ln(2 sqrt(x^2 - 1) + 2x)` | `-sqrt(x^2 - 1) / x + ln(abs(2 sqrt(x^2 - 1) + 2x))` |
+| `1 / sqrt((x - 1)^2)` | `sgn(x - 1) * ln(x - 1)` | `sgn(x - 1) * ln(abs(x - 1))` |
+| `1 / sqrt((x^2 - 1)^2)` | `sgn(x^2 - 1) * (-1/2 ln(x + 1) + 1/2 ln(x - 1))` | `sgn(x^2 - 1) * (-1/2 ln(abs(x + 1)) + 1/2 ln(abs(x - 1)))` |
+| `log(2, 1 - x^2)` | `... -1/2 ln(x - 1) + 1/2 ln(x + 1) ...` | `... -1/2 ln(abs(x - 1)) + 1/2 ln(abs(x + 1)) ...` |
+| `sqrt(2x^2 + 3x - 2) / (x^2 + 1)` | `3/10 * (-40) * 1/2 * ln((1 + ...) / (1 - ...)) / (8 * 1/2 * sqrt(2)) + ...`, off the real line where the ratio is negative | `3/10 * (-20) * ln(abs((1 + ...) / (1 - ...))) / (8 * 1/2 * sqrt(2)) + ...` |
+| `sqrt(x^2 + x - 6) / (x^2 + 1)` | `... * ln((1 + ...) / (1 - ...)) + ...` with constants in `sqrt(2)`, off the real line | `ln(abs(sqrt(x^2 + x - 6) + x + 1/2)) + sum(... * ln(sqrt(x^2 + x - 6) + x - r), r in { r : r^4 + 16r^2 + 4r + 37 = 0 })`, real |
 
 ### A polynomial whose coefficients are complex and not exact has every root
 
@@ -650,6 +713,36 @@ branch ([#2806](https://github.com/asc-community/AngouriMath/issues/2806)).
 | `Im(ln(-1/x)/2)` at `+oo` | `0` | unevaluated: it is `pi/2` |
 | `ln(x^(1/3)) - ln(x)` at 0 | `+oo` | unevaluated: the left side is not real, as for the limits above |
 
+### Powers with a symbol in the exponent are combined only where no value reads the base two ways
+
+**Silent: wrong answers are left as written, and some integrals are written differently.** A negative real base
+takes the real root under an exact exponent of odd denominator below 10, as `(-1)^(1/3)` is -1, and the principal
+power under any other. The guards that #2735 put on `u^a * u^b = u^(a+b)` and `(u^a)^n = u^(a n)` read an
+exponent with a symbol in it as principal, but a symbol can take either kind of value: at x = -1, a = 1/2, b = -1/6, `x^a * x^b` is `1/2 + 0.866i` and `x^(a + b)` is -1. Each is made now only where no
+value of the exponents can do that: over a base that is never a negative real (a positive number, a number off the
+real line, `abs`, a square root), beside a whole number (`x^a * x^2` is `x^(a + 2)`), where the exponents differ by
+a whole number (`x^(a + 1) / x^a` is `x`), or, for a power of a power, an outer exponent of 1 or -1. `e^a * e^b` is
+still `e^(a + b)`. The integrator, which flattened `(x^n)^3` to `x^(3n)`, answers a product of powers of `x` with
+symbolic exponents as `x g/(1 + sum)`, whose derivative is `g` on every branch. Measured on master (04034277a) and on
+this branch, each value the library's own evaluation of the input
+([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
+
+| | Was (04034277a) | Now | at |
+|---|---|---|---|
+| `simplify(x^a * x^b)` | `x ^ (a + b)`: -1 | `x ^ a * x ^ b`: 0.5 + 0.866i | x = -1, a = 1/2, b = -1/6 |
+| `simplify(x^a / x^b)` | `x ^ (a - b)`: -1 | `x ^ a / x ^ b`: 0.5 + 0.866i | x = -1, a = 1/2, b = 1/6 |
+| `simplify(x^a * x^(1/2))` | `x ^ (1/2 + a)`: -1 | `sqrt(x) * x ^ a`: 0.5 + 0.866i | x = -1, a = -1/6 |
+| `expand((x^b)^2 + 1)` | `x ^ (b * 2) + 1`: -1 | `(x ^ b) ^ 2 + 1`: 2 + 1.732i | x = -8, b = 1/6 |
+| `expand(((-8)^x)^2 + 1)` | `(-8) ^ (x * 2) + 1`: -1 | `((-8) ^ x) ^ 2 + 1`: 2 + 1.732i | x = 1/6 |
+| `integrate((x^n)^3, x)` | `1 / (1 + n * 3) * x ^ (1 + n * 3) + C` | `x * (x ^ n) ^ 3 / (1 + 3 * n) + C` | |
+| `integrate(x^n * x^n, x)` | `1 / (1 + n * 2) * x ^ (1 + n * 2) + C` | `x * (x ^ n) ^ 2 / (1 + 2 * n) + C` | |
+| `integrate(e^(x^x) * x^(2x) * (1 + ln(x)), x)` | `e ^ x ^ x * (-1 + x ^ x) + C`, whose derivative is 26.7 + 19.0i off at x = -1/6 | unevaluated | |
+| `integrate((a + b x^n)^2 (c + d x^n)^(-4 - 1/n), x)` | an antiderivative whose derivative is 7.08 + 38.7i off at x = -1.2, n = 1/6 | unevaluated; with `n` a number it is answered | |
+
+Still made: `e^a * e^b`, `2^a * 2^b`, `abs(x)^a * abs(x)^b`, `x^a * x^2`, `x^(a + 1) / x^a`. Not yet changed:
+`e^(a ln(x))` is still `x ^ a`, as the entry for #2735 says, though at x = -8, a = 1/3 it is `1 + 1.732i` and
+`x ^ a` is -2.
+
 ### A quadratic inequality with two irrational roots very close together has both of them
 
 **Silent: `RR` and `{ }` become the interval between the roots or outside them.** A quadratic's discriminant
@@ -807,6 +900,26 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `binomial(10^20 + i, 3/10)` | `OverflowException` | `1114242.508547301846591940 + 3.342727525641905539e-15i` |
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
+
+### An exponential of a multiple of the logarithm of an even power is integrated as the power it is
+
+**Silent: wrong answers become right ones.** The integrator writes `e^(c ln(w))` as `w^c` before integrating, and
+merged a power inside the logarithm into it: `e^(ln(x^2)/2)`, which is `|x|`, was integrated as `x`, and its
+antiderivative's derivative was `-2` at `x = -2`, where the integrand is `2`. The power `w = u^m` is kept as it is now,
+`(x^2)^(1/2)`, unless `e^(c ln(u^m))` is `u^(m c)` wherever it is real: for a whole `c`, an odd `m`, or an `m` in
+`(-1, 1]` read as principal. On a generated sweep of 403 exponentials of logarithms of powers, master answered 114
+wrongly and this branch none. Measured on master (47d7dc226) and on this branch
+([#2901](https://github.com/asc-community/AngouriMath/issues/2901)).
+
+| `.Integrate("x")` | Was (47d7dc226) | Now |
+|---|---|---|
+| `e^(ln(x^2)/2)` | `x ^ 2 / 2 + C` | `sgn(x) * x ^ 2 / 2 + C` |
+| `e^(-ln(x^2)/2)` | `ln(x) + C` | `sgn(x) * ln(x) + C` |
+| `e^(ln(sin(x)^2)/2)` | `-cos(x) + C` | `sgn(sin(x)) * -cos(x) + C` |
+| `e^(3/2*ln(x^2))` | `x ^ 4 / 4 + C` | `sgn(x) * x ^ 4 / 4 + C` |
+| `e^(ln(x^2)/4)` | `x ^ (3/2) / (3/2) + C` | `sgn(x) * abs(x) ^ (3/2) / (3/2) + C` |
+| `e^(ln((x-1)^2)/2)` | `(x - 1) ^ 2 / 2 + C` | `sgn(x + -1) * (x ^ 2 / 2 + -x) + C` |
+| `e^(ln(x^2)*a)` | `x ^ (2 * a + 1) / (2 * a + 1) + C` | `(x ^ 2) ^ a / x ^ (2 * a) * x ^ (2 * a + 1) / (2 * a + 1) + C` |
 
 ### A definite integral takes a sign at its bound from inside the range
 
@@ -974,6 +1087,28 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(e^x * sgn(x * sqrt(x)), x, -1, 0)` | `i / e` | `-i + i / e` |
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
+
+### The antiderivative of a logarithm of a power keeps what the power's logarithm differs by
+
+**Silent: wrong antiderivatives become right ones.** `log(b, y^p)` was integrated as `p/ln(b)` times the integral
+of `ln(y)`, but `ln(y^p)` is `p ln(y)` only up to `2 pi i k`, with `k` constant between the points where either
+logarithm crosses its cut, and under the integral sign that constant is `2 pi i k x`: `integrate(ln((x - 1)^2))`
+was off by `2 pi i x` on `x < 1`. For an even whole `p` and a real `y`, the logarithm is now integrated as
+`p ln|y|`, with each `ln|y|` in the answer written back as `ln(y^p)/p`; otherwise the difference is carried as
+`x (ln(y^p) - p ln(y))`. Of 323 generated integrands of `ln` or `log` of a power, 90 were wrong and none is now.
+Measured on master `47d7dc226` and on this branch ([#2900](https://github.com/asc-community/AngouriMath/issues/2900)).
+
+| `integrate(f, x)` | Was | Now |
+|---|---|---|
+| `ln((x-1)^2)` | `2 * ((-1 + x) * ln(x - 1) - x)` | `2 * (x - 1) * (ln((x - 1) ^ 2) / 2 - 1)` |
+| `log(2, x^2)` | `2 / ln(2) * (x * ln(x) - x)` | `2 / ln(2) * x * (ln(x ^ 2) / 2 - 1)` |
+| `log(10, (x-1)^2)` | `2 / ln(10) * ((-1 + x) * ln(x - 1) - x)` | `2 / ln(10) * (x - 1) * (ln((x - 1) ^ 2) / 2 - 1)` |
+| `ln((x^2-1)^(-2))` | `(-2) * (x * ln(x ^ 2 - 1) - (2 * x + 2 * ln((2 * x - 2) / (2 * x + 2)) / 2))` | `ln((x ^ 2 - 1) ^ (-2)) / (-2) * (-2) * x - (-4) * (x + ln((2 * x - 2) / (2 * x + 2)) / 2)` |
+| `ln((x^2-1)^(2/3))` | `2/3 * (x * ln(x ^ 2 - 1) - (2 * x + 2 * ln((2 * x - 2) / (2 * x + 2)) / 2))` | the same `+ x * (ln((x ^ 2 - 1) ^ (2/3)) - 2/3 * ln(x ^ 2 - 1))` |
+| `ln(ln(x)^2)` | `2 * (ln(ln(x)) * e ^ ln(x) - li(x))` | the same `+ x * (ln(ln(x) ^ 2) - 2 * ln(ln(x)))` |
+
+`ln(x^2)` is unchanged. Answers that were right keep their value, but some change form: `log(2, x^3)` was
+`3 / ln(2) * (x * ln(x) - x)` and is now that `+ x * (ln(x ^ 3) - 3 * ln(x)) / ln(2)`, a term that is 0 for `x > 0`.
 
 ### A derivative at a point where a function's argument crosses its branch cut is NaN, not one side's
 

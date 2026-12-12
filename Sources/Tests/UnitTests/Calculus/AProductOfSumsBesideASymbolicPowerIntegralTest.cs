@@ -20,22 +20,47 @@ namespace AngouriMath.Tests.Calculus
     [Trait("Area", "Calculus")]
     public sealed class AProductOfSumsBesideASymbolicPowerIntegralTest
     {
+        // Integrated with n written as the number 23/10, so the exponents are numbers the
+        // integrator can tell apart; and n past the wrap, so that x^n at a negative x is not
+        // confined to a half-plane.
         [Theory]
         [InlineData("(a + b*x^n)^3*(c + d*x^n)^(-4 - 1/n)")]
         [InlineData("(a + b*x^n)^2*(c + d*x^n)^(-4 - 1/n)")]
         public void WrittenOutBesideThePower(string integrand)
         {
-            var integral = integrand.ToEntity().Integrate("x");
+            var exact = integrand.ToEntity().Substitute("n", "23/10".ToEntity());
+            var integral = exact.Integrate("x");
             var text = integral.Stringize();
             Assert.DoesNotContain("integral(", text);
             Assert.True(text.Length < 10000, $"{text.Length} characters of answer for {integrand}");
-            // n past the wrap, so that x^n at a negative x is not confined to a half-plane.
-            Entity Pinned(Entity e) => e.Substitute("a", 1.3).Substitute("b", 0.7).Substitute("c", 0.4).Substitute("d", 0.3)
-                .Substitute("n", 2.3);
+            AssertDifferentiatesBack(integrand, integral, exact, new[] { -1.2, -0.7, 0.3, 0.8, 1.3, 2.9 });
+        }
+
+        // With n a symbol, an answer that writes x^(1 + 2n) beside (c + d x^n)^(-3 - 1/n) reads a
+        // negative x one way for the one and the other way for the other once n is a fraction:
+        // at n = 1/6 and x = -1.2 its derivative was 7.08 + 38.7i off the integrand, and at
+        // n = 23/10 -1.20 + 4.25i. So any answer is checked there, and none may be the honest one.
+        // https://github.com/asc-community/AngouriMath/issues/2895
+        [Theory]
+        [InlineData("(a + b*x^n)^3*(c + d*x^n)^(-4 - 1/n)")]
+        [InlineData("(a + b*x^n)^2*(c + d*x^n)^(-4 - 1/n)")]
+        public void OverASymbolicPowerAnAnswerHoldsAtEveryFraction(string integrand)
+        {
+            var integral = integrand.ToEntity().Integrate("x");
+            if (integral.Stringize().Contains("integral("))
+                return;
+            foreach (var n in new[] { "1/6", "23/10" })
+                AssertDifferentiatesBack(integrand, integral.Substitute("n", n.ToEntity()),
+                    integrand.ToEntity().Substitute("n", n.ToEntity()), new[] { -1.2, 0.8 });
+        }
+
+        private static void AssertDifferentiatesBack(string integrand, Entity integral, Entity exact, double[] points)
+        {
+            Entity Pinned(Entity e) => e.Substitute("a", 1.3).Substitute("b", 0.7).Substitute("c", 0.4).Substitute("d", 0.3);
             var derivative = Pinned(integral.Substitute("C", 0)).Differentiate("x");
-            var original = Pinned(integrand.ToEntity());
+            var original = Pinned(exact);
             var compared = 0;
-            foreach (var at in new[] { -1.2, -0.7, 0.3, 0.8, 1.3, 2.9 })
+            foreach (var at in points)
             {
                 var want = original.Substitute("x", at).EvalNumerical();
                 var got = derivative.Substitute("x", at).EvalNumerical();
@@ -46,7 +71,7 @@ namespace AngouriMath.Tests.Calculus
                             < 1e-9 * Math.Max(1, Math.Abs((double)want.RealPart) + Math.Abs((double)want.ImaginaryPart)),
                     $"d/dx of the antiderivative of {integrand} is {got} at x = {at}, where the integrand is {want}");
             }
-            Assert.True(compared >= 5, $"only {compared} points could be compared for {integrand}");
+            Assert.True(compared >= points.Length - 1, $"only {compared} points could be compared for {integrand}");
         }
     }
 }

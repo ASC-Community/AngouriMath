@@ -237,7 +237,10 @@ namespace AngouriMath.Core.Transformations.Matching
         /// any base when the outer exponent is whole — and false outside those two, which is
         /// <a href="https://github.com/asc-community/AngouriMath/issues/752">#752</a>: applied
         /// unconditionally it turned <c>sqrt(x^2)</c> into <c>x</c>, which at -0.63 is -0.63
-        /// where the expression is 0.63.
+        /// where the expression is 0.63. A whole outer exponent over a symbolic inner one is the
+        /// one power only over a base that is never a negative real, since the inner one can be
+        /// 1/6 where twice it is a real root
+        /// (<a href="https://github.com/asc-community/AngouriMath/issues/2895">#2895</a>).
         /// </para>
         /// <para>
         /// It is also the first rule here whose <see cref="Soundness"/> carries information
@@ -3029,9 +3032,12 @@ namespace AngouriMath.Core.Transformations.Matching
                 growth: RewriteRuleGrowth.Collects),
 
             // True for a positive base whatever the exponents, and for any base when the outer
-            // exponent is whole. Outside those two it moves the branch, which is what #752
-            // measured: sqrt(x^2) came back as x, and at -0.63 that is the negation.
-            // https://github.com/asc-community/AngouriMath/issues/752
+            // exponent is whole and the inner one numeric. Outside those two it moves the branch,
+            // which is what #752 measured: sqrt(x^2) came back as x, and at -0.63 that is the
+            // negation. https://github.com/asc-community/AngouriMath/issues/752
+            // A symbolic inner exponent can be 1/6 where twice it is a real root, so a whole outer
+            // one other than 1 and -1 needs a base that is never a negative real.
+            // https://github.com/asc-community/AngouriMath/issues/2895
             new MatchedRule(
                 "a-power-of-a-power-multiplies-the-exponents",
                 MatchPattern.Node<Powf>(

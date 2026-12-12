@@ -672,9 +672,13 @@ namespace AngouriMath.Tests.Core.Transformations
             Assert.NotNull(backwards);
             Assert.Equal(powerOfPower.Soundness, backwards!.Soundness);
 
-            // (a^b)^c = a^(b*c) needs a whole c or a positive real a. Read backwards the same
-            // condition decides, so a^(b*c) is only rewritten to (a^b)^c where it is true.
-            Assert.Equal("(x ^ y) ^ 2".ToEntity(), backwards.TryApply("x ^ (y * 2)".ToEntity()));
+            // (a^b)^c = a^(b*c) needs a whole c or a positive real a, and for a symbolic b and a
+            // whole c other than 1 or -1 a base that is never a negative real: (x^y)^2 is not
+            // x^(2 y) at x = -1, y = 1/6 (https://github.com/asc-community/AngouriMath/issues/2895).
+            // Read backwards the same condition decides, so a^(b*c) is only rewritten to (a^b)^c
+            // where it is true.
+            Assert.Equal("(2 ^ y) ^ 2".ToEntity(), backwards.TryApply("2 ^ (y * 2)".ToEntity()));
+            Assert.Null(backwards.TryApply("x ^ (y * 2)".ToEntity()));
             Assert.Null(backwards.TryApply("x ^ (y * z)".ToEntity()));
         }
     }

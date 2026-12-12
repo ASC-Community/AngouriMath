@@ -232,6 +232,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         kept.Add(root);
                         real.Add(enclosure.Re);
                         break;
+                    case null when IsShownNotRealOnEachSideOfTheCuts(root, digits):
+                        break;
                     default:
                         kept.Add(root);
                         (undecided ??= new()).Add(root);
@@ -263,6 +265,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     _ when root.Vars.Any() => null,
                     _ => Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure ? enclosure : null,
                 };
+
+            // A root with no interval, where an argument of a logarithm or a power is enclosed across
+            // the negative real axis, is not real where it is shown not real on each side of each: in as
+            // many digits again where the first digits do not show it, since a root of a quartic with an
+            // imaginary part of 1e-40 is not told from the axis in 100.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            static bool IsShownNotRealOnEachSideOfTheCuts(Entity root, int digits)
+                => root is not Integer && !root.Vars.Any()
+                    && (IsShownNotRealIn(root, digits) || IsShownNotRealIn(root, 2 * digits));
+
+            static bool IsShownNotRealIn(Entity root, int digits)
+                => Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
+                    && values.All(value => value.Im.Mignitude.Sign > 0);
 
             static bool AreApart(List<Numerics.PreciseInterval> values)
             {
@@ -1074,6 +1089,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// residual costs: a thousand digits is terms past <c>1e900</c>.
         /// </summary>
         private const int MostMoreDigits = 1000;
+
+        /// <summary>
+        /// The most intervals <see cref="InTheCodomain"/> works a root out to, one for each choice of side at
+        /// the arguments enclosed across the negative real axis: six such arguments, or four where a cube root
+        /// may be the real one.
+        /// </summary>
+        private const int MostSidesOfTheCuts = 64;
 
         /// <summary>
         /// Whether <paramref name="substituted"/>, with no symbol left in it, has no value because
