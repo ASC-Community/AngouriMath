@@ -262,6 +262,59 @@ namespace AngouriMath.Tests.Convenience
             Assert.True(derivative.Substitute("x", jump.ToEntity()).Evaled is Entity.Number { IsNaN: true });
         }
 
+        /// <summary>
+        /// A function with a branch cut whose argument crosses the cut jumps there, and the
+        /// derivative at that point was one side's: <c>exp(arctan(ln(x)))</c> at -1, where
+        /// <c>ln(x) = i pi</c> crosses arctan's cut, was <c>0.5131 + 0.1756 i</c>, and
+        /// <c>arcsin(ln(x)^2)</c> at -1, where <c>ln(x)^2</c> crosses the reals below -1, was
+        /// <c>-0.6399</c>. So was arccot at 0, where its range (-pi/2, pi/2] makes it jump. Where the
+        /// argument moves along the cut, or touches it from the side the function takes its value
+        /// from, or the expression heals the jump, the derivative is kept: <c>ln(i x^2 - 2)</c>
+        /// touches the negative reals from above at 0, the side <c>ln(-2) = ln(2) + i pi</c> is
+        /// taken from, and <c>cos(sqrt(i x - 2))</c> is even in the root. Where it touches from
+        /// the other side, the derivative is the other branch's: <c>ln(-i x^2 - 2)^2</c> is
+        /// <c>(ln(-i x^2 - 2) - 2 pi i)^2</c> beside 0, and jumps at 0; <c>exp(ln(-i x^2 - 2))</c>
+        /// does not. The expected values are mpmath's one-sided difference quotients, which agree;
+        /// NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("exp(arctan(ln(x)))", "-1", double.NaN, 0.0)]
+        [InlineData("arcsin(ln(x) ^ 2)", "-1", double.NaN, 0.0)]
+        [InlineData("arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-i * x ^ 2 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("arctan(x + 2 * i)", "0", double.NaN, 0.0)]
+        [InlineData("x * sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-i * x ^ 2 - 2) ^ 2", "0", double.NaN, 0.0)]
+        [InlineData("ln(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x ^ 2)", "0", 0.0, 0.0)]
+        [InlineData("arctan(x ^ 2 + 2 * i)", "0", 0.0, 0.0)]
+        [InlineData("arcsin(x ^ 2 + 2)", "1", 0.0, -0.707106781186548)]
+        [InlineData("arctan(i * x)", "2", 0.0, -1.0 / 3)]
+        [InlineData("arctan(ln(x))", "-3", 0.0240137744552882, 0.0216324371571158)]
+        [InlineData("cos(sqrt(i * x - 2))", "0", 0.0, -0.684149436004295)]
+        [InlineData("exp(ln(-i * x ^ 2 - 2))", "0", 0.0, 0.0)]
+        public void Issue2819_AFunctionHasNoDerivativeWhereItsArgumentCrossesItsCut(string input, string at, double re, double im)
+        {
+            var value = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            if (double.IsNaN(re))
+            {
+                Assert.True(value is Entity.Number { IsNaN: true }, $"expected no derivative, got {value}");
+                return;
+            }
+            var number = (System.Numerics.Complex)Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-9 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-9 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        // The symbolic derivative is a function, and is as it was: right wherever the expression
+        // is one branch around the point, and asked at a point only through the node above.
+        [Fact]
+        public void Issue2819_TheSymbolicDerivativeIsUnchanged()
+            => Assert.DoesNotContain("arctan(ln(x))".ToEntity().Differentiate("x").Nodes,
+                node => node is Entity.Piecewise or Entity.Derivativef);
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]

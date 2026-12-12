@@ -102,6 +102,93 @@ namespace AngouriMath
             => node is Set or Matrix or Providedf or Piecewise || node.IsNaN;
 
         /// <summary>
+        /// The derivative of <paramref name="expression"/> in <paramref name="variable"/>, taken
+        /// <paramref name="iterations"/> times, at <paramref name="point"/>, where a function with
+        /// a branch cut in it has its argument on the cut there: <see langword="null"/> where none
+        /// has, or where the rules' derivative, <paramref name="rules"/>' value, holds;
+        /// <c>NaN</c> where there is none; and <paramref name="declined"/> where it is not decided.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The rules write the derivative of the branch a function takes at the point, and where its
+        /// argument crosses its cut that is one side's: <c>exp(arctan(ln(x)))</c> at -1, where
+        /// <c>ln(x) = i pi</c> crosses arctan's cut, jumps from <c>4.5513 + 1.5577 i</c> to
+        /// <c>0.1967 + 0.0673 i</c>, and its derivative was <c>0.5131 + 0.1756 i</c>, the left
+        /// side's. The symbolic derivative is a function, and right wherever the expression is
+        /// one branch around the point; this is where it is asked at a point.
+        /// </para>
+        /// <para>
+        /// The expression with the function replaced by its other branch is the expression on the
+        /// other side: see <see cref="Functions.TreeAnalyzer.TheOtherBranch"/>. Where the argument
+        /// crosses, the expression is continuous where the two agree at the point, and has a
+        /// derivative where their derivatives agree too, the rules' one; it jumps, or has a corner,
+        /// where they differ, and has no derivative. The expression can heal the jump:
+        /// <c>cos(sqrt(i x - 2))</c> is even in the root, and has a derivative at 0. Where the
+        /// argument touches the cut from the side the function does not take its value from, the
+        /// other branch holds on both sides, and the derivative is its derivative where the two
+        /// agree at the point. Where more than one function meets its cut, or how is not decided,
+        /// it is declined.
+        /// </para>
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </remarks>
+        internal static Entity? AtAPointOfACut(Entity expression, Variable variable, int iterations, Entity point,
+            System.Func<Entity> rules, Entity declined)
+        {
+            // Where the rules' value is NaN, they say there is no derivative, as they did.
+            if (point.Evaled is not Complex { IsNaN: false } || !expression.ContainsNode(variable)
+                || rules() is not Complex { IsNaN: false })
+                return null;
+            var (met, how) = ((Entity?)null, Functions.TreeAnalyzer.MeetingACut.Off);
+            foreach (var node in expression.Nodes.Where(node => node.ContainsNode(variable)).Distinct().ToList())
+            {
+                var meeting = Functions.TreeAnalyzer.HowItMeetsItsCut(node, variable, point);
+                if (meeting is Functions.TreeAnalyzer.MeetingACut.Off)
+                    continue;
+                if (met is not null || meeting is Functions.TreeAnalyzer.MeetingACut.Undecided)
+                    return declined;
+                (met, how) = (node, meeting);
+            }
+            if (met is null)
+                return null;
+            if (Functions.TreeAnalyzer.TheOtherBranch(met, variable, point) is not { } other)
+                return declined;
+            var across = expression.Substitute(met, other);
+            switch (Compare(expression.Substitute(variable, point).Evaled, across.Substitute(variable, point).Evaled))
+            {
+                case false:
+                    return MathS.NaN;
+                case null:
+                    return declined;
+            }
+            if (iterations != 1)
+                return declined;
+            var acrossDerivative = across.DerivativeOver(variable).Substitute(variable, point).Evaled;
+            if (how is Functions.TreeAnalyzer.MeetingACut.TouchesFromTheOtherSide)
+                return acrossDerivative is Complex { IsNaN: false } ? acrossDerivative : declined;
+            return Compare(rules(), acrossDerivative) switch
+            {
+                true => null,
+                false => MathS.NaN,
+                null => declined
+            };
+
+            // Equal, different, or neither decided: values computed apart agree to far more digits
+            // than any two values that differ.
+            static bool? Compare(Entity a, Entity b)
+            {
+                if (a is not Complex { IsNaN: false } left || b is not Complex { IsNaN: false } right)
+                    return null;
+                var difference = (Complex)(left - right).Evaled;
+                var size = 1 + System.Math.Max(Magnitude(left), Magnitude(right));
+                var apart = Magnitude(difference);
+                return apart <= 1e-40 * size ? true : apart > 1e-12 * size ? false : null;
+            }
+
+            static double Magnitude(Complex c)
+                => System.Math.Max(System.Math.Abs(c.RealPart.EDecimal.ToDouble()), System.Math.Abs(c.ImaginaryPart.EDecimal.ToDouble()));
+        }
+
+        /// <summary>
         /// The chain rule's product <c>f'(u) u'</c> for <paramref name="node"/>, <c>f(u)</c>, or
         /// zero where <paramref name="inner"/>, the derivative <c>u'</c> of
         /// <paramref name="argument"/>, is zero identically: see

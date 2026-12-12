@@ -797,6 +797,39 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### A derivative at a point where a function's argument crosses its branch cut is NaN, not one side's
+
+**Silent: wrong values become `NaN`, and some are left unevaluated.** A derivative node put in at a point,
+`derivative(f, x)` with `x` substituted, applied the chain rule through a branch cut: where the argument of `ln`, a
+power, `arcsin`, `arccos`, `arcsec`, `arccsc`, `arctan`, `arccot`, `Ci` or `Chi` crosses its cut, the function jumps,
+and the answer was the derivative on the side whose value the function takes at the point. `exp(arctan(ln(x)))` at -1,
+where `ln(x) = i pi` crosses arctan's cut, jumps from `4.5513 + 1.5577i` to `0.1967 + 0.0673i`, and was answered
+`0.5131 + 0.1756i`. The expression with the function on the other branch, as the limits at these cuts take it, is now
+compared with it at the point: where the two differ, or their derivatives do, there is no derivative, and the answer is
+`NaN`; where both agree the expression heals the jump and the answer is as before, as for `cos(sqrt(i x - 2))` at 0;
+where the argument touches the cut from the side the function does not take its value from, it is the other branch's
+derivative. Where two functions meet their cuts at the point, or a real root of a negative base or `Ei` does, which take
+neither side's value, it is left unevaluated. `Differentiate` is unchanged: the symbolic derivative is a function, right
+wherever the expression is one branch around the point, and conditioning it on the cuts left integrals that check
+their answer by differentiating it unanswered. Measured on master cd99f2906 and on this branch, over 2246 generated
+compositions `outer(inner(x))` at points where `inner` lands on `outer`'s cut and a sample off it, judged by mpmath's
+one-sided difference quotients at 60 digits: of the 2078 points the judge decides, 98 wrong answers are right, 16 are
+left unevaluated, the 1944 right ones are unchanged, and 20 wrong ones at branch points, not on a cut, are unchanged; the
+168 it does not decide are answered as before, and `Differentiate` followed by `Substitute` is identical on every row
+([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `derivative(…, x)` at | Was | Now |
+|---|---|---|
+| `exp(arctan(ln(x)))`, -1 | `0.5131 + 0.1756i` | `NaN` |
+| `arcsin(ln(x)^2)`, -1 | `-0.6399` | `NaN` |
+| `arccotan(x)`, 0 | `-1` | `NaN`: `arccotan` has range `(-pi/2, pi/2]` |
+| `arccotan(i x)`, 0 | `-i` | `NaN` |
+| `sqrt(i x - 2)`, 0 | `0.3536` | `NaN` |
+| `x sqrt(i x - 2)`, 0 | `1.4142i` | `NaN`: continuous, with a corner |
+| `cos(sqrt(i x - 2))`, 0 | `-0.6841i` | the same |
+| `ln(i x^2 - 2)`, 0 | `0` | the same: it touches the cut from above |
+| `(i x - 2)^(1/3)`, 0 | `0.2100i` | unevaluated: `(-2)^(1/3)` is the real root |
+
 ### gamma, digamma, polygamma and beta near a pole keep each part
 
 **Silent: wrong numbers, and `NaN`, become right ones.** Left of 0 the gamma function is reflected,
