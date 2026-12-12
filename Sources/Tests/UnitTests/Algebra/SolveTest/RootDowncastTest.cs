@@ -18,18 +18,21 @@ namespace AngouriMath.Tests.Algebra
     [Trait("Area", "Algebra")]
     public sealed class RootDowncastTest
     {
-        private static Entity SingleRoot(string equation) =>
-            Assert.Single((Entity.Set.FiniteSet)equation.ToEntity().Solve("x"));
-
         // https://github.com/asc-community/AngouriMath/issues/235
         // x^41 + 6x + 1 = 0 answered -1/6, which is not a root: it leaves
         // -1/80204967233062404407033075859456. The tolerance that guesses the ratio was
         // also deciding whether the guess was right, and at 1e-7 a residual of 1.25e-32
         // passes for zero.
+        // It has 41 roots, one of them real, and came back with that one alone until the
+        // Durand-Kerner iteration took a polynomial past degree 32.
+        // https://github.com/asc-community/AngouriMath/issues/2888
         [Fact]
         public void Issue235_NearRationalRootIsNotPresentedAsExact()
         {
-            var root = SingleRoot("x + x + x + x + x + x + x41 + 1 = 0");
+            var roots = (Entity.Set.FiniteSet)"x + x + x + x + x + x + x41 + 1 = 0".ToEntity().Solve("x");
+            Assert.Equal(41, roots.Count);
+            var root = Assert.Single(roots, r => r.EvalNumerical() is Entity.Number.Complex c
+                && System.Math.Abs(c.ImaginaryPart.EDecimal.ToDouble()) < 1e-20);
             Assert.False(root is Entity.Number.Rational,
                 $"root came back as the exact {root.Stringize()}, which is not a root");
             // It is still the right root, to the accuracy the numeric solver has.

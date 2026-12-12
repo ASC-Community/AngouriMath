@@ -268,6 +268,37 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
 
+### A polynomial whose coefficients are complex and not exact has every root
+
+**Silent: answers that left roots out have all of them, or are left unsolved.** A polynomial with no
+closed-form roots is solved by the Durand–Kerner iteration, which finds every root or none, where its
+coefficients are rational or real and its degree at most 32. Where they were complex and not exact,
+`e^i` among them, where the polynomial had negative powers of the unknown, or where its degree was
+higher, it went to Newton's method, which is started from finitely many points and answered the roots
+it found as though they were all. That is what an equation in sines and cosines becomes in
+`t = e^(i u x)`, so such equations lost families of roots. The iteration now takes complex
+coefficients and negative powers, up to degree 64. It also held the roots of a polynomial of degree
+`n` with inexact coefficients `10^(-digits / (2 n))` apart, which at degree 32 is a tenth; it now
+finds them again with the coefficients to twice the digits, and answers them where none moved by more
+than half the digits and no two are within a quarter of them. A repeated root's do not come apart, and
+neither the iteration nor Newton's method can tell one from a cluster, so such a polynomial, and an
+equation in sines and cosines that becomes one, is left unsolved; and where Newton's method answers a
+polynomial with constant coefficients, an answer with other than as many roots as its degree is left
+unsolved too. Measured on master (317888196) and on this branch
+([#2888](https://github.com/asc-community/AngouriMath/issues/2888)).
+
+| `.Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `cos(3x/2 + 1) - cos(x/3) = 1/2` for `x` | 8 families of period `12 pi`, 6 of the 12 real ones among them | all 18 |
+| `cos(8/5 x + 3) + cos(x/10) = 1/2` for `x` | 15 families of period `20 pi` | all 32 |
+| `3 sin(17x/9 + 3) + 2 sin(-11x/9 + pi/3) = 0` for `x` | 16 families of period `18 pi` | all 34 |
+| `1/2 + 1/2 e^(11/6 i x) - 3 e^(13/6 i x) + e^i e^(31/6 i x) = 0` for `x` | 4 families | all 31 |
+| `x^41 + 6x + 1 = 0` for `x` | its one real root | all 41 roots |
+| `e^i t^18 - t^11 - t^9 - t^7 + e^(-i) = 0` for `t` | 8 numbers | all 18 roots |
+| `(e^i t^9 + e^(-i) t^(-9)) / 2 - (t^2 + t^(-2)) / 2 = 1/2` for `t` | 17 numbers | all 18 roots |
+| `sin(3x) + cos(x/2 + pi/4) = 0` for `x`, a double root in `t = e^(i x/2)` | families, some of the roots missing | unsolved |
+| `x^5 - 2 sqrt(2) x^4 + 2 x^3 + pi x^2 - 2 sqrt(2) pi x + 2 pi = 0`, which is `(x - sqrt(2))^2 (x^3 + pi)` | 81 numbers, 78 of them near `sqrt(2)` | unsolved |
+
 ### Over the reals, a family through a polynomial is its real members
 
 **Silent: families of roots answered over the reals keep only their real members.** Under
