@@ -80,20 +80,85 @@ namespace AngouriMath
 
                 private static Dictionary<Entity, Entity> BuildDictionaryFromElements(IEnumerable<Entity> elements, bool noCheck)
                 {
-                    var enumerable = elements as Entity[] ?? elements.ToArray();
-                    Dictionary<Entity, Entity> dict = new(enumerable.Length);
-                    foreach (var elem in enumerable)
+                    var dict = Keyed(elements as IReadOnlyCollection<Entity> ?? elements.ToArray(), noCheck);
+                    return noCheck ? dict : WithRespelledSetsMerged(WithRespelledMembersMerged(dict));
+                }
+
+                /// <summary>
+                /// <paramref name="elements"/> keyed by <see cref="KeyOf"/>, where members that share a key are
+                /// one member unless they may be two numbers: then the members at that key are each keyed by
+                /// themselves, but for those <see cref="SameNumber"/> shows are one, which are made one unless
+                /// <paramref name="noCheck"/> says the elements are the members of a set already.
+                /// </summary>
+                /// <remarks>
+                /// A key is an evaluation rounded to the working digits, and two numbers nearer each other than
+                /// those digits share one: <c>sqrt(2) - 10^(-150)</c> and <c>sqrt(2) + 10^(-150)</c>, the roots of
+                /// <c>x^2 - 2 sqrt(2) x + 2 - 10^(-300) = 0</c>, were one member, so the solve answered one root of
+                /// two, and <c>sqrt(2) + 10^(-150) in { sqrt(2) - 10^(-150) }</c> was true. Members whose equality
+                /// is not decided are both kept: a set written with a number twice is the same set, and one
+                /// written without a number is not.
+                /// https://github.com/asc-community/AngouriMath/issues/2913
+                /// </remarks>
+                private static Dictionary<Entity, Entity> Keyed(IReadOnlyCollection<Entity> elements, bool noCheck)
+                {
+                    Dictionary<Entity, Entity> dict = new(elements.Count);
+                    List<(Entity Key, Entity Element)>? sharing = null;
+                    foreach (var elem in elements)
                     {
                         if (elem == MathS.NaN)
                             continue;
                         var key = KeyOf(elem);
-                        if (noCheck)
+                        if (!dict.TryGetValue(key, out var there))
                             dict[key] = elem;
+                        else if (there == elem)
+                            continue;
+                        else if (MayBeTwoNumbersAt(key, there, elem))
+                            (sharing ??= new()).Add((key, elem));
                         else
-                            dict[key] = dict.TryGetValue(key, out var value) ? Simplificator.PickSimplest(elem, value) : elem;
+                            dict[key] = noCheck ? elem : Simplificator.PickSimplest(elem, there);
                     }
-                    return noCheck ? dict : WithRespelledSetsMerged(WithRespelledMembersMerged(dict));
+                    if (sharing is null)
+                        return dict;
+                    foreach (var key in sharing.Select(pair => pair.Key).Distinct().ToList())
+                    {
+                        var kept = new List<Entity> { dict[key] };
+                        foreach (var (otherKey, elem) in sharing)
+                        {
+                            if (otherKey != key || kept.Contains(elem))
+                                continue;
+                            var merged = false;
+                            if (!noCheck)
+                                for (var k = 0; k < kept.Count && !merged; k++)
+                                    if (SameNumber(kept[k], (Complex)key, elem, (Complex)key) is true)
+                                    {
+                                        kept[k] = Simplificator.PickSimplest(kept[k], elem);
+                                        merged = true;
+                                    }
+                            if (!merged)
+                                kept.Add(elem);
+                        }
+                        if (kept.Count == 1)
+                        {
+                            dict[key] = kept[0];
+                            continue;
+                        }
+                        dict.Remove(key);
+                        foreach (var elem in kept)
+                            dict[elem] = elem;
+                    }
+                    return dict;
                 }
+
+                /// <summary>
+                /// Whether <paramref name="first"/> and <paramref name="second"/>, written otherwise and both at
+                /// <paramref name="key"/>, may be two numbers: neither is a number, which is its own evaluation,
+                /// neither has a variable, and the key is a decimal, which only rounding made theirs. Two exact
+                /// keys that are the same are the same number.
+                /// </summary>
+                private static bool MayBeTwoNumbersAt(Entity key, Entity first, Entity second)
+                    => key is Complex { IsFinite: true } value && !IsExact(value)
+                       && first is not Number && second is not Number
+                       && first.Vars.Count == 0 && second.Vars.Count == 0;
 
                 /// <summary>
                 /// Constructor of a finite set
@@ -226,20 +291,28 @@ namespace AngouriMath
                     }
                     if (merged is null)
                         return members;
-                    var result = new Dictionary<Entity, Entity>(members.Count);
+                    var kept = new List<Entity>(members.Count);
                     for (var k = 0; k < entries.Length; k++)
                         if (!merged[k])
-                            result[KeyOf(entries[k].Value)] = entries[k].Value;
-                    return result;
+                            kept.Add(entries[k].Value);
+                    return Keyed(kept, noCheck: true);
                 }
 
                 /// <inheritdoc/>
                 public override bool TryContains(Entity entity, out bool contains)
                 {
                     if (IsSetEmpty) { contains = false; return true; } // a in {} is unambiguously false
-                    contains = elements.ContainsKey(KeyOf(entity));
+                    var key = KeyOf(entity);
+                    contains = elements.TryGetValue(key, out var atTheKey)
+                        && (atTheKey == entity || !MayBeTwoNumbersAt(key, atTheKey, entity)
+                            || SameNumber(entity, (Complex)key, atTheKey, (Complex)key) is true)
+                        // a member keyed by itself, as members sharing their evaluation are
+                        || !ReferenceEquals(key, entity) && elements.TryGetValue(entity, out var itself) && itself == entity;
                     // x in { x, 2 } and 2 in { x, 2 } are both unambiguously true
                     if (contains) return true;
+                    // A key is an evaluation rounded to the working digits, and the member at it may
+                    // be another number: sqrt(2) + 10^(-150) in { sqrt(2) - 10^(-150) } is false, and
+                    // is decided below, by value. https://github.com/asc-community/AngouriMath/issues/2913
                     // The keys are evaluations rounded to the working digits, and sqrt(8) in
                     // { 2 sqrt(2) } misses its key in the last digit, so the members near it are
                     // compared as numbers, and a set as an element with the sets among the members.

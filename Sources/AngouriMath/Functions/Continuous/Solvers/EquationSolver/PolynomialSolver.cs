@@ -126,19 +126,53 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <param name="a">Coefficient of x^2</param>
         /// <param name="b">Coefficient of x</param>
         /// <param name="c">Free coefficient</param>
+        /// <param name="nearRootsExactly">
+        /// Whether roots that evaluate alike, their discriminant flushed to 0, are written with the discriminant
+        /// that evaluates to its value. An equation's are: a set keeps two members that evaluate alike apart, and
+        /// <c>x^2 - 2 (1 + sqrt(3)) x + (1 + sqrt(3))^2 - 10^(-500) = 0</c> was answered with one root that is
+        /// neither of its two, <c>1 + sqrt(3)</c>. An inequality's are not, since the interval between
+        /// two such ends collapses (see <see cref="ApartWhenEvaluated"/>).
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </param>
         /// <returns>Set of roots</returns>
-        internal static IEnumerable<Entity> SolveQuadratic(Entity a, Entity b, Entity c)
+        internal static IEnumerable<Entity> SolveQuadratic(Entity a, Entity b, Entity c, bool nearRootsExactly = true)
         {
             if (TreeAnalyzer.IsZero(c)) return SolveLinear(a, b).Append(0);
             if (TreeAnalyzer.IsZero(a)) return SolveLinear(b, c);
             if (RootsOverASquareDiscriminant(a, b, c) is { } exact)
                 return exact;
             var D = MathS.Sqr(b) - 4 * a * c;
-            if (NonzeroWhereEvaluationSaysZero(D.InnerSimplified) is { } exactly
-                && ApartWhenEvaluated(((-b - MathS.Sqrt(exactly)) / (2 * a)).InnerSimplified, ((-b + MathS.Sqrt(exactly)) / (2 * a)).InnerSimplified))
+            // Simplifying a sum whose terms cancel past the working digits can flush it to 0, which
+            // is then no longer read: (2 + 2 sqrt(3))^2 - 4 (2 sqrt(3) + 4 - 10^(-500)) is 4 10^(-500).
+            // https://github.com/asc-community/AngouriMath/issues/2913
+            var simplifiedD = D.InnerSimplified;
+            if (NonzeroWhereEvaluationSaysZero(simplifiedD == Integer.Zero ? D : simplifiedD) is { } exactly
+                && (nearRootsExactly || ApartWhenEvaluated(((-b - MathS.Sqrt(exactly)) / (2 * a)).InnerSimplified, ((-b + MathS.Sqrt(exactly)) / (2 * a)).InnerSimplified)))
                 D = exactly;
             return new[] { WithoutTheCancellation(((-b - MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: true),
                            WithoutTheCancellation(((-b + MathS.Sqrt(D)) / (2 * a)).InnerSimplified, b, D, c, plus: false) };
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, a number, expanded with each radical of a number and each constant in it read
+        /// as a symbol, then simplified with them put back; null where nothing in it is either. Terms that cancel
+        /// are then cancelled before anything is evaluated: <c>(2 - 4 sqrt(2))^2 - 4 (9 - 10^(-150) - 4 sqrt(2))</c>,
+        /// a discriminant, was 0, because a sum whose parts evaluate alike is read as 0, and is <c>4 10^(-150)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </summary>
+        internal static Entity? ExpandedOverItsAtoms(Entity value)
+        {
+            var atoms = new Dictionary<Entity, Variable>();
+            var symbolic = value.Replace(node =>
+                node is Variable.Constant || node is Powf(Number, Rational and not Integer)
+                    ? atoms.TryGetValue(node, out var symbol) ? symbol : atoms[node] = Variable.CreateVariableUnchecked("%atom" + atoms.Count)
+                    : node);
+            if (atoms.Count == 0)
+                return null;
+            var expanded = symbolic.Expand();
+            foreach (var pair in atoms)
+                expanded = expanded.Substitute(pair.Value, pair.Key);
+            return expanded.InnerSimplified;
         }
 
         /// <summary>
@@ -166,6 +200,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var expanded = discriminant.Expand().InnerSimplified;
             if (expanded.Evaled is Real { IsZero: false })
                 return expanded;
+            if (ExpandedOverItsAtoms(discriminant) is { } overAtoms && overAtoms.Evaled is Real { IsZero: false })
+                return overAtoms;
             if (expanded == Integer.Zero)
                 return null;
             var simplified = Functions.PartialFractions.Bare(discriminant.Simplify());
@@ -381,7 +417,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var u2 = Rational.Create(-1, 2) + coeff;
             var u3 = Rational.Create(-1, 2) - coeff;
             var D0 = MathS.Sqr(b) - 3 * a * c;
-            var D1 = (2 * MathS.Pow(b, 3) - 9 * a * b * c + 27 * MathS.Sqr(a) * d).InnerSimplified;
+            var writtenD1 = 2 * MathS.Pow(b, 3) - 9 * a * b * c + 27 * MathS.Sqr(a) * d;
+            var D1 = writtenD1.InnerSimplified;
             // C is a cube root of either root of C^6 - D1 C^3 + D0^3 = 0, and only one that is not 0
             // can be divided by. With D0 = 0 those roots are D1 and 0, and the square root of D1^2
             // is |D1|, so for a negative D1 the sum below is 0: a(x + h)^3 = k, a cube shifted, had
@@ -391,6 +428,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // cube root is written as the negative of the cube root of -D1, which is a cube root of
             // D1 whichever root of a negative number a power is read as.
             var shifted = IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
+            if (!shifted)
+            {
+                D0 = EvaluableWhereSmall(D0, MathS.Sqr(b), 3 * a * c);
+                D1 = EvaluableWhereSmall(D1 is Rational { IsZero: true } ? writtenD1 : D1, 2 * MathS.Pow(b, 3), 9 * a * b * c, 27 * MathS.Sqr(a) * d);
+            }
             var C = !shifted
                 ? MathS.Pow((D1 + MathS.Sqrt(MathS.Sqr(D1) - 4 * MathS.Pow(D0, 3))) / 2, Rational.Create(1, 3))
                 : D1.Evaled is Real { IsNegative: true }
@@ -403,8 +445,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// Whether <paramref name="value"/>, which a formula below divides by or branches on, is zero: exactly where
-        /// it is a rational number, and otherwise where its value is no more than a part in 10^30 of the largest of
-        /// the <paramref name="terms"/> it is the sum of; never where it is not a number.
+        /// it is a rational number, and otherwise where it is small beside its terms, by <see cref="IsSmallBesideItsTerms"/>,
+        /// and enclosures to the digits its numbers are written with do not show it is not zero; never where it is not
+        /// a number.
         /// </summary>
         /// <remarks>
         /// The formulas asked <c>value.Evaled == 0</c>, and two numbers are equal within
@@ -416,13 +459,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// value that is not zero gives roots that fail their check and are not answered, so this decides zero only
         /// where it is.
         /// https://github.com/asc-community/AngouriMath/issues/2650
+        /// A part in 10^30 is no bound for roots closer than that: <c>(x - a)(x - a - s)(x - a + s)</c> has
+        /// <c>D0 = 3 s^2</c>, and taken for 0 its three roots were answered as <c>a</c> alone.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
         /// </remarks>
         private static bool IsZeroBesideItsTerms(Entity value, params Entity[] terms)
         {
             var simplified = value.InnerSimplified;
+            // Simplifying a sum whose terms cancel past the working digits can flush it to 0.
+            if (simplified is Rational { IsZero: true } && value is not Rational)
+                simplified = value.Expand().InnerSimplified;
+            if (simplified is Rational { IsZero: true } && ExpandedOverItsAtoms(value) is { } overAtoms)
+                simplified = overAtoms;
             if (simplified is Rational exactly)
                 return exactly.IsZero;
-            if (simplified.Evaled is not Complex { IsFinite: true } number)
+            return IsSmallBesideItsTerms(simplified, terms) && !StatementSolver.IsShownNotZeroToTheDigitsWritten(simplified);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="value"/> evaluates to no more than a part in 10^30 of the largest of the
+        /// <paramref name="terms"/> it is the sum of; never where it is not a number.
+        /// </summary>
+        private static bool IsSmallBesideItsTerms(Entity value, params Entity[] terms)
+        {
+            if (value.Evaled is not Complex { IsFinite: true } number)
                 return false;
             var largest = EDecimal.Zero;
             foreach (var term in terms)
@@ -430,6 +490,41 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     largest = EDecimal.Max(largest, part.Abs().EDecimal);
             var size = number.Abs().EDecimal;
             return size.IsZero || !largest.IsZero && size.CompareTo(largest.Multiply(EDecimal.Create(1, -30))) <= 0;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, small beside its <paramref name="terms"/> and not zero, written so that it
+        /// evaluates to its value where expanding it or simplifying it does that; otherwise as it is.
+        /// </summary>
+        /// <remarks>
+        /// Its terms cancel past the working digits, so as written it evaluates to what rounding leaves, and a
+        /// formula that takes its root or divides by it gives roots that evaluate to nothing near their values:
+        /// the roots <c>a</c> and <c>a +- 10^(-100)</c> make the <c>D0</c> of Cardano's formula <c>3 10^(-200)</c>
+        /// from terms near ten. Expanded, the terms that cancel are gone, as
+        /// <see cref="NonzeroWhereEvaluationSaysZero"/> does for a quadratic's discriminant.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </remarks>
+        private static Entity EvaluableWhereSmall(Entity value, params Entity[] terms)
+        {
+            if (value is Rational || !IsSmallBesideItsTerms(value, terms))
+                return value;
+            bool Evaluable(Entity candidate)
+                => candidate is Rational { IsZero: false }
+                   || candidate.Evaled is Complex { IsFinite: true, IsZero: false } && !IsSmallBesideItsTerms(candidate, terms);
+            var expanded = value.Expand().InnerSimplified;
+            if (Evaluable(expanded))
+                return expanded;
+            var overAtoms = ExpandedOverItsAtoms(value);
+            if (overAtoms is not null && Evaluable(overAtoms))
+                return overAtoms;
+            var simplified = Functions.PartialFractions.Bare(value.Simplify());
+            if (Evaluable(simplified))
+                return simplified;
+            // Zero only where nothing shows otherwise: a sum whose parts evaluate alike is read as 0 by
+            // each of these, and x^3 + (3 - 6 sqrt(2)) x^2 + ... with three roots 10^(-300) apart has a D1 so read.
+            return expanded is Rational { IsZero: true } && overAtoms is null or Rational { IsZero: true }
+                   && !StatementSolver.IsShownNotZeroToTheDigitsWritten(value)
+                ? expanded : value;
         }
 
         [ConstantField] private static readonly int[] sqrtsOf1 = { -1, 1 };

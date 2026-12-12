@@ -57,7 +57,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     a = a.InnerSimplified;
                     b = b.InnerSimplified;
                     c = c.InnerSimplified;
-                    var roots = PolynomialSolver.SolveQuadratic(a, b, c);
+                    var roots = PolynomialSolver.SolveQuadratic(a, b, c, nearRootsExactly: false);
                     var discriminant = (MathS.Sqr(b) - 4 * a * c).InnerSimplified;
                     var ascending = false;
                     if (a.Evaled is Real { IsZero: false } leading

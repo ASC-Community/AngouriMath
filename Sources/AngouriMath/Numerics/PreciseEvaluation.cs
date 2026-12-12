@@ -519,9 +519,47 @@ namespace AngouriMath.Numerics
                 return root;
             if (known.TryGetValue(expr, out var value))
                 return value;
+            if (sharedPowers is { } shared && bound is null && sides is null && expr is Powf(_, not Number.Integer))
+            {
+                if (!shared.TryGetValue(digits, out var atTheseDigits))
+                    shared[digits] = atTheseDigits = new();
+                if (!atTheseDigits.TryGetValue(expr, out value))
+                    atTheseDigits[expr] = value = EvaluateNode(expr);
+                known[expr] = value;
+                return value;
+            }
             value = EvaluateNode(expr);
             known[expr] = value;
             return value;
+        }
+
+        // Set by SharingPowers: the powers worked out in this scope, by digits and by what they are written as.
+        [System.ThreadStatic] private static Dictionary<int, Dictionary<Entity, PreciseComplexInterval>>? sharedPowers;
+        [System.ThreadStatic] private static int sharingPowers;
+
+        /// <summary>
+        /// A scope in which a power other than a whole one, the costly node, is worked out once for each number
+        /// of digits however many evaluations meet it, matched by what it is written as rather than by node.
+        /// The three roots of a cubic by Cardano's formula are each written with the same cube root, and each
+        /// was enclosed to more than four thousand digits apart, in about half a minute.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// A thread-static scope, so what it covers is synchronous.
+        /// </summary>
+        internal static PowersShared SharingPowers()
+        {
+            if (sharingPowers++ == 0)
+                sharedPowers = new();
+            return default;
+        }
+
+        /// <summary>Closes <see cref="SharingPowers"/>.</summary>
+        internal readonly struct PowersShared : System.IDisposable
+        {
+            public void Dispose()
+            {
+                if (--sharingPowers == 0)
+                    sharedPowers = null;
+            }
         }
 
         /// <remarks>

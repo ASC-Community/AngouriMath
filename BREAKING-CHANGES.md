@@ -742,6 +742,31 @@ Measured on master (fcb3b1111) and on this branch
 | `(x - pi)^2 + 10^(-60) > 0` | `(-oo; pi + sqrt(...) / 2) \/ (pi - sqrt(...) / 2; +oo)`, undecided at `pi` | `RR` |
 | `(x - pi)^2 + 10^(-60) <= 0` | a root and an interval with `sqrt(-10^(-60))` in its ends | `{ }` |
 
+### Roots closer together than the working digits are each answered
+
+**Silent: missing roots come back, and a near number is no longer a member.** A finite set keys its members
+by their values to the working digits, so two numbers closer than those digits were one member: the two roots
+`sqrt(2) -+ 10^(-150)` of a quadratic were answered as one, and `sqrt(2) + 10^(-150)` was a member of
+`{ sqrt(2) - 10^(-150) }`. Members that evaluate alike are now told apart by enclosures to more digits, and
+made one only where their difference is shown to be 0; where neither is shown, both are kept. Cardano's
+formula also took a `D0` under a part in `10^30` of its terms for 0, and the quadratic formula a discriminant
+that simplifying flushed to 0, each of which wrote a cluster of roots as one root, often none of them; both are
+now read past the cancellation, expanded with each radical and constant in them as a symbol where that is what
+shows it: `(2 - 4*sqrt(2))^2 - 4*(9 - 10^(-150) - 4*sqrt(2))` is `4*10^(-150)`. Over 328 polynomials of degree 2 to 4 written with `sqrt(2)`, `sqrt(3)` and `pi`, whose roots are `10^(-20)` to `10^(-500)` apart, 311 are answered with every root, once, where 100 were in the complex numbers and 99 over the reals; no answer that was right changed, and none that was declined is now wrong. A root off the real line by less than the working digits is also left out over the reals.
+Long integers below are written as powers of ten. Measured on 2.10.0 and on this branch
+([#2913](https://github.com/asc-community/AngouriMath/issues/2913)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `"x^2 - 2*sqrt(2)*x + 2 - 10^(-300) = 0".Solve("x")` | `{ -(-2) * sqrt(2) / 2 }` | `{ (-(-2) * sqrt(2) - 1/(5 * 10^149)) / 2, (-(-2) * sqrt(2) + 1/(5 * 10^149)) / 2 }` |
+| `"x^3 - 3*sqrt(2)*x^2 + (6 - 10^(-300))*x - 2*sqrt(2) + 10^(-300)*sqrt(2) = 0".Solve("x")` | `{ }` | its three roots, in Cardano's radicals |
+| `"x^3 - (3 + 3*sqrt(3))*x^2 + (6*sqrt(3) + 12 - 10^(-200))*x - (1 + sqrt(3))*(4 + 2*sqrt(3) - 10^(-200)) = 0".Solve("x")` | `{ (3 + 3 * sqrt(3)) / 3 }` | its three roots, in Cardano's radicals |
+| `"(x - sqrt(2) + 10^(-150))*(x - sqrt(2) - 10^(-150)) = 0".Solve("x")` | `{ -(-sqrt(2) + 1/10^150) }` | `{ -(-sqrt(2) + 1/10^150), -(-sqrt(2) + -1/10^150) }` |
+| `"x^2 - 2*(1 + sqrt(3))*x + (1 + sqrt(3))^2 - 10^(-500) = 0".Solve("x")` | `{ -(-2) * (1 + sqrt(3)) / 2 }`, which is no root | `{ (-(-2) * (1 + sqrt(3)) - 1/(5 * 10^249)) / 2, (-(-2) * (1 + sqrt(3)) + 1/(5 * 10^249)) / 2 }` |
+| `sqrt(2) + 10^(-150) in { sqrt(2) - 10^(-150) }` | decided: yes | decided: no |
+| `{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }` | `{ sqrt(2) + -1/10^150 }` | both members |
+| `{ sqrt(2) - 10^(-150) } \ { sqrt(2) + 10^(-150) }` | `{ }` | `{ sqrt(2) + -1/10^150 }` |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base

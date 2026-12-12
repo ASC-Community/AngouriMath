@@ -51,6 +51,12 @@ namespace AngouriMath
                     // not told apart by it, as an equality of two such decimals is not decided.
                     if (left is Number { IsExact: false } || right is Number { IsExact: false })
                         return null;
+                    // Two members that evaluate alike to the working digits share a key, and are told apart
+                    // only by more: the roots sqrt(2) -+ 10^(-150) of x^2 - 2 sqrt(2) x + 2 - 10^(-300) were
+                    // one. https://github.com/asc-community/AngouriMath/issues/2913
+                    var alike = leftValue == rightValue;
+                    if (alike)
+                        return SameNumberAlike(left, right);
                     var digits = EnclosureDigits;
                     if (PreciseEvaluation.Of(left, digits) is { } leftBox
                         && PreciseEvaluation.Of(right, digits) is { } rightBox
@@ -100,6 +106,95 @@ namespace AngouriMath
                 }
 
                 /// <summary>
+                /// <see cref="SameNumber"/> for two members whose evaluations to the working digits are the same,
+                /// which share a key. Decided once for each pair of members, since a set is built again from the
+                /// members of another many times over in a solve.
+                /// </summary>
+                private static bool? SameNumberAlike(Entity left, Entity right)
+                {
+                    var precision = EnclosureDigits;
+                    var decided = alikeDecisions.GetValue(left, static _ => new());
+                    lock (decided)
+                        foreach (var (other, at, same) in decided)
+                            if (ReferenceEquals(other, right) && at == precision)
+                                return same;
+                    var result = DecideAlike(left, right);
+                    lock (decided)
+                        decided.Add((right, precision, result));
+                    return result;
+                }
+
+                [AngouriMath.Core.ConstantField]
+                private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, List<(Entity Other, int Precision, bool? Same)>> alikeDecisions = new();
+
+                /// <summary>
+                /// <paramref name="member"/> enclosed to <paramref name="digits"/>, worked out once for each member and
+                /// number of digits: three roots that evaluate alike are three pairs, and each root is in two.
+                /// </summary>
+                private static PreciseComplexInterval? EnclosureOf(Entity member, int digits)
+                {
+                    var enclosed = enclosures.GetValue(member, static _ => new());
+                    lock (enclosed)
+                        foreach (var (at, box) in enclosed)
+                            if (at == digits)
+                                return box;
+                    var result = PreciseEvaluation.Of(member, digits);
+                    lock (enclosed)
+                        enclosed.Add((digits, result));
+                    return result;
+                }
+
+                [AngouriMath.Core.ConstantField]
+                private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, List<(int Digits, PreciseComplexInterval? Box)>> enclosures = new();
+
+                /// <summary>
+                /// Whether two members that evaluate alike are one number: the same once simplified, or enclosures
+                /// apart, or their difference simplified to 0 or to another number. The enclosures start at the digits
+                /// the longest number either is written with has beyond the working ones, where two such members first
+                /// come apart, and rise to twice that, and no further than <see cref="MostEnclosureDigits"/>: the roots
+                /// <c>a</c> and <c>a +- 10^(-150)</c> of a cubic written with numbers of 300 digits come apart in its
+                /// <c>D0</c>, of 600. A difference is not simplified at length: of two roots in Cardano's radicals it
+                /// took more than a minute.
+                /// https://github.com/asc-community/AngouriMath/issues/2913
+                /// </summary>
+                private static bool? DecideAlike(Entity left, Entity right)
+                {
+                    if (left.InnerSimplified == right.InnerSimplified)
+                        return true;
+                    var written = System.Math.Max(Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(left),
+                        Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(right));
+                    var start = System.Math.Min(MostEnclosureDigits, System.Math.Max(EnclosureDigits, EnclosureDigits / 2 + written));
+                    var most = System.Math.Min(MostEnclosureDigits, start + 2 * written + EnclosureDigits / 2);
+                    using var sharing = PreciseEvaluation.SharingPowers();
+                    for (var digits = start; ; digits = System.Math.Min(2 * digits, most))
+                    {
+                        if (EnclosureOf(left, digits) is { } leftBox
+                            && EnclosureOf(right, digits) is { } rightBox
+                            && (Apart(leftBox.Re, rightBox.Re) || Apart(leftBox.Im, rightBox.Im)))
+                            return false;
+                        if (digits >= most)
+                            break;
+                    }
+                    if ((left - right).Complexity > MostComplexityToSimplify)
+                        return (left - right).InnerSimplified is Integer { IsZero: true } ? true : null;
+                    return (left - right).Simplify() switch
+                    {
+                        Integer { IsZero: true } => true,
+                        Complex { RealPart: Rational, ImaginaryPart: Rational } => false,
+                        _ => null,
+                    };
+                }
+
+                /// <summary>The most digits two members that evaluate alike are enclosed to, to tell them apart.</summary>
+                private const int MostEnclosureDigits = 2000;
+
+                /// <summary>
+                /// The most nodes the difference of two members that evaluate alike may have to be simplified, to
+                /// show it is 0: past that, simplifying it costs more than a duplicate member does.
+                /// </summary>
+                private const int MostComplexityToSimplify = 60;
+
+                /// <summary>
                 /// <paramref name="entity"/>, which has no variables, against the members of the
                 /// set near it, where its key is not one of theirs: <see langword="true"/> where
                 /// one of them is the same number, <see langword="false"/> where each is apart from
@@ -112,7 +207,7 @@ namespace AngouriMath
                     var undecided = false;
                     foreach (var pair in members)
                     {
-                        if (pair.Key is not Complex memberValue || IsExact(value) && IsExact(memberValue) || !AreNear(value, memberValue))
+                        if (ValueOf(pair) is not { } memberValue || IsExact(value) && IsExact(memberValue) || !AreNear(value, memberValue))
                             continue;
                         switch (SameNumber(entity, value, pair.Value, memberValue))
                         {
@@ -166,8 +261,8 @@ namespace AngouriMath
                     if (members.Count < 2)
                         return members;
                     var anyInexact = false;
-                    foreach (var key in members.Keys)
-                        if (key is Complex { IsFinite: true } candidate && !IsExact(candidate))
+                    foreach (var pair in members)
+                        if (ValueOf(pair) is { IsFinite: true } candidate && !IsExact(candidate))
                         {
                             anyInexact = true;
                             break;
@@ -179,7 +274,7 @@ namespace AngouriMath
                     var index = 0;
                     foreach (var pair in members)
                     {
-                        if (pair.Key is Complex { IsFinite: true } value && pair.Value.Vars.Count == 0)
+                        if (ValueOf(pair) is { IsFinite: true } value && pair.Value.Vars.Count == 0)
                         {
                             (numbers ??= new()).Add((index, value, Roughly(value.RealPart.EDecimal), value is Real ? 0 : Roughly(value.ImaginaryPart.EDecimal)));
                             anInexactKey |= !IsExact(value);
@@ -205,6 +300,10 @@ namespace AngouriMath
                                 || IsExact(numbers[i].Value) && IsExact(numbers[j].Value))
                                 continue;
                             var (first, second) = numbers[i].Index < numbers[j].Index ? (numbers[i], numbers[j]) : (numbers[j], numbers[i]);
+                            // Members keyed by themselves at one evaluation were compared as they were keyed.
+                            if (entries[first.Index].Key is not Complex && entries[second.Index].Key is not Complex
+                                && first.Value == second.Value)
+                                continue;
                             if (mergedInto is not null && (mergedInto[first.Index] != first.Index || mergedInto[second.Index] != second.Index))
                                 continue;
                             if (SameNumber(entries[first.Index].Value, first.Value, entries[second.Index].Value, second.Value) is not true)
@@ -220,12 +319,24 @@ namespace AngouriMath
                         }
                     if (mergedInto is null)
                         return members;
-                    var merged = new Dictionary<Entity, Entity>(members.Count);
+                    var merged = new List<Entity>(members.Count);
                     for (var k = 0; k < entries.Length; k++)
                         if (mergedInto[k] == k)
-                            merged[KeyOf(entries[k].Value)] = entries[k].Value;
-                    return merged;
+                            merged.Add(entries[k].Value);
+                    return Keyed(merged, noCheck: true);
                 }
+
+                /// <summary>
+                /// The value a member is keyed by, or for a member keyed by itself because another shares its
+                /// evaluation, that evaluation; <see langword="null"/> for a member whose key is no number.
+                /// A member keyed by itself because its evaluation is a rational only rounding made is not
+                /// valued by it. https://github.com/asc-community/AngouriMath/issues/2913
+                /// </summary>
+                private static Complex? ValueOf(KeyValuePair<Entity, Entity> pair)
+                    => pair.Key is Complex value ? value
+                       : ReferenceEquals(pair.Key, pair.Value) || pair.Key == pair.Value
+                         ? pair.Value.Vars.Count == 0 && pair.Value.Evaled is Complex evaluated && !IsExact(evaluated) ? evaluated : null
+                         : null;
 
                 /// <summary>
                 /// <paramref name="value"/> as a double to about fifteen digits, from the leading bits of
