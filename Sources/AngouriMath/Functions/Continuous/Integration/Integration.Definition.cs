@@ -31,9 +31,15 @@ namespace AngouriMath
         /// inspects the answer rather than evaluating it saw all three. `Piecewise` already
         /// drops a branch whose guard is decidably false; nothing was asking it to.
         /// https://github.com/asc-community/AngouriMath/issues/772
+        /// <para>
+        /// Under <see cref="AngouriMath.Core.Domain.Real"/> a sum over the roots of a polynomial is written with its real
+        /// roots apart, so that it is real where the integrand is: see
+        /// <see cref="Functions.Algebra.RothsteinTrager.WithTheRealRootsApart"/>.
+        /// </para>
         /// </remarks>
         public Entity Integrate(Variable x) =>
-            Transformation.Integration(x).Apply(this).Output is { } antiderivative
+            Transformation.Integration(x).Apply(this).Output is { } written
+            && Functions.Algebra.RothsteinTrager.WithTheRealRootsApart(written, x) is var antiderivative
             ? antiderivative + (antiderivative.VarsAndConsts.Contains("C") ? Variable.CreateUnique(antiderivative, "C") : "C")
             : new Integralf(this, x, null);
         /// <summary>
