@@ -213,6 +213,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             if (candidates.Count > 0)
             {
+                // An equation the unknown is written in but cancels from has no root in it, and
+                // reads as no equation in it at all once the terms that cancel are taken out:
+                // 4 + 2x - y - (2 - x - 2y)/2 - 2 is 1 + 5x/2. Left as it was, it is the only
+                // equation y is in, so neither another candidate nor another unknown first is
+                // tried, and x + 2y - 2z = 2, 2x - y + z = -2, with a third equation that is
+                // zero, was declined. https://github.com/asc-community/AngouriMath/issues/2907
+                var cancelled = equations.Select(equation => equation.ContainsNode(variable)
+                    && equation.Expand().InnerSimplified is var without && !without.ContainsNode(variable) ? without : equation).ToList();
+                if (!cancelled.SequenceEqual(equations))
+                    return Eliminate(cancelled, variables, count, parameterFor, ledger, generic, rotations);
                 // Another unknown may be told first, from an equation this one is not in: with
                 // x^2 = 0 beside y^3 + x y^2 = a, y is a cube root that divides by x, and x is 0.
                 // The unknowns are rotated, so that the one before this is eliminated first, at

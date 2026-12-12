@@ -138,6 +138,30 @@ product's are, so its answers are written as the numerator's. Measured on master
 | `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
 | `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
 
+### A system whose product equations split it keeps a family that one branch holds
+
+**Silent: a family of solutions that was missing is in the answer.** A system with a product equation in more
+than one unknown is solved once for each factor. A branch whose equations leave an unknown free once another is
+eliminated, such as `x; x; x + y + z - 1` solved for `z` first, was answered as having no solutions, so the
+family it holds was dropped and the other branches' points read as every solution. Which branch lost it depended
+on the order of the unknowns. Now an unknown that no equation is left to mention, or that cancels from every
+equation it is written in, becomes a parameter. A branch that cannot be solved declines the system instead of
+being dropped. Measured on master (f0bd49b1b) and on this branch
+([#2907](https://github.com/asc-community/AngouriMath/issues/2907)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x*y, x*z, x + y + z - 1` for `x, y, z` | `[[0, 1, 0], [0, 0, 1], [1, 0, 0]]` | `[[0, t_1, -(t_1 - 1)], [0, 1, 0], [0, 0, 1], [1, 0, 0]]` |
+| `(x-1)(y-2), (x-1)(z-3), x + y + z - 7` for `x, y, z` | `[[1, 3, 3], [1, 2, 4], [2, 2, 3]]` | `[[1, t_1, -(t_1 - 6)], [1, 3, 3], [1, 2, 4], [2, 2, 3]]` |
+| `(x-1) y, (x-1) z, y + z - 1` for `x, y, z` | `[[1, 1, 0], [1, 0, 1]]` | `[[1, t_1, -(t_1 - 1)], [1, 1, 0], [1, 0, 1]]` |
+| `x (y-z), x (y+z-2), x + y + z - 2` for `x, y, z` | `[[0, 1, 1]]` | `[[0, t_1, -(t_1 - 2)], [0, 1, 1]]` |
+| `(x-1)(y-1), (x-1)(z-1), (x-1)(w-1), y + z + w - 3` for `x, y, z, w` | `[[1, 1, 1, 1], [t_1, 1, 1, 1]]` | the plane `[1, t_1, t_2, -(t_1 + t_2 - 3)]` as well |
+| `(y-2)(y+2), -x - y - 2z + 2, (y-2)(-x + 2y + z - 2)` for `y, x, z` | `[[2, 4/3, -2/3], [-2, -8/3, 10/3]]` | `[[2, t_1, (-t_1 - 2 + 2)/2], ...]`, the line `y = 2, x = -2z` as well |
+| `x; x; x + y + z - 1` for `x, y, z` | `null` | `[[0, t_1, -(t_1 - 1)]]` |
+| `x^2 + y^2 + z^2 - 85/36, x y z, sqrt(x) + y z - sqrt(6)/2` for `z, y, x` over the reals | four rows that are not real, without `(0, 1/3, 3/2)` | `null`, not solved |
+
+Rows that were already right are unchanged, though some answers also keep points that lie on the new family.
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
