@@ -495,6 +495,35 @@ and on this branch ([#2849](https://github.com/asc-community/AngouriMath/issues/
 | `round(x^3)^(-x^2) * floor(cos(x))` at `0` | `0` | unevaluated |
 | `floor(cos(x)) / round(x)^abs(x)` at `0` | `0` | unevaluated: `0 / 0^abs(x)` has no value |
 
+### A step of a quotient or a root at an infinity takes the side its argument arrives from
+
+**Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** `x / (x + 1)` tends to 1
+from below at `+oo`, so `floor(x / (x + 1))` is 0 there. Whether a step's argument arrives at a whole number from above
+or below is the sign of the argument less that number, and at an infinity that sign was not read for a quotient less a
+constant or for a sum with a square root, so the step was left unevaluated. Where it stood inside a larger expression,
+the other steps were put in and it was not, and a power of it that is 0 was read as `0^0`, and a quotient by it as
+nonzero. Both signs are now read: `x / (x + 1) - 1` as that of `x - (x + 1)` over `x + 1`, and `x - sqrt(x^2 + 1)` as that
+of `x^2 - (x^2 + 1)`. A step whose argument's own limit the descent does not find is asked whole, once, at the limit
+asked. Where a step that stays undecided could be 0 beside a step put in as 0, as `0 / floor(u)`, the limit is left
+unevaluated. Values checked against mpmath. On 12615 generated limits of steps in powers, products, quotients and sums,
+the 7653 of the previous entry and 4962 of quotients, exponentials, logarithms, `tanh`, `arctan` and square roots tending
+to whole numbers and halves at `+oo` and `-oo`, master gives 43 wrong and this branch 5, with 1344 unevaluated ones
+answered right and no right answer lost. Measured on master `7cc515753` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `floor(x/(x+1))` at `+oo` | unevaluated | `0` |
+| `floor(x/(x+1))` at `-oo` | unevaluated | `1` |
+| `ceil((2x+1)/x)` at `+oo` | unevaluated | `3` |
+| `round((x+1)/(2x))` at `+oo` | unevaluated | `1` |
+| `floor(tanh(x))` at `+oo` | unevaluated | `0` |
+| `floor(x/sqrt(x^2+1))^(1/x)` at `+oo` | `1` | `0` |
+| `floor(sqrt(x^2+x)-x)^(1/x)` at `+oo` | `1` | `0` |
+| `ceil(x/sqrt(x^2+1))^(-1/x)` at `-oo` | `1` | `0` |
+| `ceil(-1/x) / floor(x/(x+1))^x` at `+oo` | `0` | unevaluated: `0 / 0^x` has no value |
+| `floor(-1/x) / ceil(x/sqrt(x^2+1))^x` at `-oo` | `0` | unevaluated: `0 / 0^x` has no value |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is

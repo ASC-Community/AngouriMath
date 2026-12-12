@@ -74,5 +74,39 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("floor(cos(x)) / round(x)^abs(x)")]
         public void Issue2849_NoValueOnEitherSide(string expression)
             => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0).Simplify());
+
+        // A step of a quotient that tends to a whole number at an infinity, or to a half for round: x / (x + 1) is below
+        // 1 at +oo and above it at -oo, so its floor is 0 and 1 there. The side is the sign of (x - (x + 1)) / (x + 1), and
+        // for x / sqrt(x^2 + 1) that of x^2 - (x^2 + 1). Each step was left unevaluated, and a power of one that is 0 was
+        // read as 0^0 and was 1. https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("floor(x/(x+1))", "+oo", "0")]
+        [InlineData("ceil(x/(x+1))", "+oo", "1")]
+        [InlineData("floor(x/(x+1))", "-oo", "1")]
+        [InlineData("floor(x/(x-1))", "-oo", "0")]
+        [InlineData("ceil((2*x+1)/x)", "+oo", "3")]
+        [InlineData("round((x+1)/(2*x))", "+oo", "1")]
+        [InlineData("round((x-1)/(2*x))", "+oo", "0")]
+        [InlineData("floor(tanh(x))", "+oo", "0")]
+        [InlineData("sgn(x/(x+1) - 1)", "+oo", "-1")]
+        [InlineData("floor(x/(x+1))^(1/x)", "+oo", "0")]
+        [InlineData("floor(x/(x+1))^x * floor(1/x) * x", "+oo", "0")]
+        [InlineData("floor(x/sqrt(x^2+1))^(1/x)", "+oo", "0")]
+        [InlineData("ceil(x/sqrt(x^2+1))^(-1/x)", "-oo", "0")]
+        [InlineData("ceil(x/(x+1))^2 + ceil(x/sqrt(x^2+1))^(-1/x)", "-oo", "4")]
+        [InlineData("round(1/x) / ceil(ln(x+1)/ln(x))^x", "+oo", "0")]
+        [InlineData("floor(sqrt(x^2+x)-x)^(1/x)", "+oo", "0")]
+        [InlineData("floor(x+sqrt(x^2+1))^(-1/x)", "-oo", "0")]
+        public void Issue2849_AQuotientsStepAtAnInfinity(string expression, string destination, string limit)
+            => Assert.Equal(limit.ToEntity(), expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
+
+        // With that step put in as 0, these are 0^(-x) 0, 0 / 0^x and 0 / 0^2, which have no value on the way to +oo. The
+        // second was 0, with only ceil(-1/x) put in. https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("floor(x/(x+1))^(-x) * ceil(-1/x)")]
+        [InlineData("ceil(-1/x) / floor(x/(x+1))^x")]
+        [InlineData("floor(e^x/(e^x+1)) / floor(x/sqrt(x^2+1))^2")]
+        public void Issue2849_NoValueWithAQuotientsStepAtAnInfinity(string expression)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", Entity.Number.Real.PositiveInfinity).Simplify());
     }
 }
