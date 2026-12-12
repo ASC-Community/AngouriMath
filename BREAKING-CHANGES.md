@@ -106,6 +106,23 @@ as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Comple
 | `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
 | `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
 
+### Over the reals, a root just off the real axis is not answered
+
+**Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is
+smaller than a hundred digits resolve encloses with an imaginary part that holds 0, and where the equation is not a
+polynomial with rational coefficients, whose real roots are counted, it was kept. Where the numbers it is written
+with are large, small or long, which is what such a root takes, it is now enclosed again in as many more digits as
+those numbers take, doubling from there to at most 4000 more, and dropped where 0 is left out of its imaginary part. A real root still holds 0
+there, and is kept. The default codomain, `Domain.Complex`, is unchanged. Measured on the
+2.10.0 package and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 - 2 sqrt(2) x + 2 + 10^(-300) = 0` | two roots, `sqrt(2) -+ 10^(-150) i` | `{ }` |
+| `sqrt(x^2 + 2) = sqrt(2 sqrt(2) x - 10^(-300))` | two roots, `sqrt(2) -+ 10^(-150) i` | `{ }` |
+| `x^3 - 3/2 x + (2 + 10^(-240)) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071...` with an imaginary part of `4.1e-121` | `-sqrt(2)` |
+| `x^3 - 3 sqrt(2) x^2 + (6 + 10^(-300)) x - 2 sqrt(2) - 10^(-300) sqrt(2) = 0` | `{ }` | `sqrt(2)` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter

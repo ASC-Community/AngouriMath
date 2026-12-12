@@ -67,5 +67,29 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(count, roots.Count);
             Assert.All(roots, root => Assert.IsAssignableFrom<Number.Real>(root.Evaled));
         }
+
+        /// <summary>
+        /// A root whose imaginary part is smaller than a hundred digits resolve, where no count of the real
+        /// roots checks what is kept, is not answered over the reals: its interval holds 0 in a hundred
+        /// digits and leaves it out in more. The real roots beside it are kept.
+        /// </summary>
+        [Theory]
+        // sqrt(2) -+ 10^-150 i.
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + 10^(-300) = 0", new string[0])]
+        // -sqrt(2), and a pair 1/sqrt(2) -+ 4.1e-121 i.
+        [InlineData("x^3 - 3/2 * x + (2 + 10^(-240)) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
+        // (x - sqrt(2)) ((x - sqrt(2))^2 + 10^-300): sqrt(2), and sqrt(2) -+ 10^-150 i.
+        [InlineData("x^3 - 3 * sqrt(2) * x^2 + (6 + 10^(-300)) * x - 2 * sqrt(2) - 10^(-300) * sqrt(2) = 0", new[] { "sqrt(2)" })]
+        // x^2 - 2 sqrt(2) x + 2 + 10^-300 = 0 once squared.
+        [InlineData("sqrt(x^2 + 2) = sqrt(2 * sqrt(2) * x - 10^(-300))", new string[0])]
+        public void Issue2891_ARootJustOffTheAxisIsNotReal(string equation, string[] expected)
+        {
+            var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));
+            Assert.Equal(expected.Length, roots.Count);
+            foreach (var root in expected)
+                Assert.Contains(roots, found => found.Evaled is Number.Real value
+                    && ((Entity)value - root).Evaled is Number.Real difference
+                    && difference.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-50")) < 0);
+        }
     }
 }
