@@ -630,10 +630,17 @@ namespace AngouriMath.Functions.Algebra
         /// limit node of its own -- which is evaluated, and so asks the same question again. Where
         /// the limit of ln(f) is not decided, that did not end, and the stack overflowed.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2273">#2273</a>
+        /// <para/>
+        /// A logarithm to base 0 has no value, and is kept as written, where <see cref="HasNoValueAnywhere"/> reads it. As a
+        /// quotient it was ln(f) / ln(0), which is ln(f) / (-oo), and piecewise(log(0, x) provided x &gt; 0, x) at +oo was 0.
+        /// An exact zero only, as in evaluation.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2889">#2889</a>
         /// </remarks>
         private static Entity ExpandLogarithm(Entity expr)
             => expr switch
             {
+                Logf(var @base, _) when @base.Evaled is Complex { RealPart.EDecimal.IsZero: true, ImaginaryPart.EDecimal.IsZero: true }
+                    => expr,
                 Logf(var @base, var antilog) when @base == MathS.e.Evaled => MathS.Ln(antilog),
                 Logf(var @base, var antilog) when @base != MathS.e => MathS.Ln(antilog) / MathS.Ln(@base),
                 _ => expr
@@ -803,24 +810,93 @@ namespace AngouriMath.Functions.Algebra
             };
         }
 
+        /// <summary>
+        /// Whether <paramref name="expr"/> has no value at any point, and so no limit anywhere.
+        /// </summary>
+        /// <remarks>
+        /// A part with no value leaves the whole without one: x + 0/0, x + 0^0, x + log(1, pi) and x + (+oo - +oo) are NaN
+        /// for every x, and log(0, x) has no value for any x, since 0 is not a base. The rules read a constant part as
+        /// finite, or put the point in for the variable, and answered +oo for the sums at +oo and 0 for log(0, x) at 2.
+        /// <para/>
+        /// Two readings. One is the domain condition, which is <c>false</c> where a part has no value for any value of its
+        /// variables, as log(0, x) and log(0, a), and is kept where a part is only a condition or a case not taken. An
+        /// expression evaluated at a point to a number other than NaN is not counted by it: ln(0) is outside the domain and
+        /// evaluates to -oo, and x + ln(0) keeps the limit it had. The point is not an integer, so that a pole or an integer
+        /// point of x is not what is evaluated. The other is a constant that evaluates to NaN, whose domain condition can
+        /// be <c>true</c>, as for NaN and +oo - +oo, wherever it is an argument of what carries a NaN through.
+        /// <para/>
+        /// Asked of every limit taken inside one whose expression has such a part, as <see cref="partsWithoutAValue"/>
+        /// says, so that a case of a piecewise reached on the way in is asked too; and of no other, since a domain
+        /// condition is simplified at every node and the limits inside are of new expressions each time.
+        /// https://github.com/asc-community/AngouriMath/issues/2889
+        /// </remarks>
+        private static bool HasNoValueAnywhere(Entity expr, Variable x)
+            => HasANaNConstantPart(expr, x)
+               || expr.DomainCondition == Boolean.False
+                  && expr.Substitute(x, Rational.Create(17, 7)).Evaled is not Complex { IsNaN: false };
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a constant that evaluates to NaN, or has one as an argument, through
+        /// arguments of nodes that are NaN where an argument is: a sum, a product, a power, a logarithm, a trigonometric
+        /// function and the like, and the expression under a condition. Not a case of a piecewise or a condition.
+        /// </summary>
+        private static bool HasANaNConstantPart(Entity expr, Variable x)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled.IsNaN;
+            if (expr is Providedf(var underTheCondition, _))
+                return HasANaNConstantPart(underTheCondition, x);
+            if (expr is not (Sumf or Minusf or Mulf or Divf or Powf or Logf or TrigonometricFunction
+                    or Absf or Signumf or Floorf or Ceilf or Roundf or Factorialf))
+                return false;
+            foreach (var child in expr.DirectChildren)
+                if (HasANaNConstantPart(child, x))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether a node of <paramref name="expr"/> has no value anywhere: a constant that evaluates to NaN or has no
+        /// value for any value of its variables, or a node with the variable whose own arguments have a domain, as
+        /// log(0, x), and not each node above it. In a method of its own, so that the closure is not allocated for every
+        /// limit.
+        /// </summary>
+        private static bool HasAPartWithNoValueAnywhere(Entity expr, Variable x)
+            => expr.Nodes.Any(node => node.ContainsNode(x)
+                ? node.DomainCondition == Boolean.False
+                  && node.DirectChildren.All(static child => child.DomainCondition != Boolean.False)
+                  && HasNoValueAnywhere(node, x)
+                : node.Evaled.IsNaN || node.Evaled is not Complex && node.DomainCondition == Boolean.False);
+
+        /// <summary>
+        /// Whether the outermost limit being taken is of an expression with a part that has no value anywhere, where
+        /// it may be a case or a condition and not the whole. See <see cref="HasNoValueAnywhere"/>.
+        /// </summary>
+        [System.ThreadStatic] private static bool partsWithoutAValue;
+
         public static Entity? ComputeLimit(Entity expr, Variable x, Entity dest, ApproachFrom side = ApproachFrom.BothSides, bool acceptNaN = false)
         {
             var key = (expr, x, dest, side, acceptNaN);
             if (limitMemo is { } memo && memo.TryGetValue(key, out var known))
                 return known;
+            var enclosingPartsWithoutAValue = partsWithoutAValue;
+            if (Entity.limitsBeingTaken == 0)
+                partsWithoutAValue = HasAPartWithNoValueAnywhere(expr, x);
             // Past the decimals' range a limit reads the 0 or the infinity a value rounds to.
             // https://github.com/asc-community/AngouriMath/issues/2851
             Entity? found;
             Entity.limitsBeingTaken++;
             try
             {
-                found = ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
+                found = partsWithoutAValue && HasNoValueAnywhere(expr, x) ? MathS.NaN
+                    : ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
                     ? CancelledDifference(computed, x)
                     : null;
             }
             finally
             {
                 Entity.limitsBeingTaken--;
+                partsWithoutAValue = enclosingPartsWithoutAValue;
             }
             if (found is { } && limitMemo is { } store && found.Evaled != MathS.NaN)
                 store[key] = found;

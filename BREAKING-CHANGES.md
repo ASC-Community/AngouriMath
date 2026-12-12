@@ -198,6 +198,29 @@ master `71c39db36` and on this branch ([#2859](https://github.com/asc-community/
 | `0^sqrt(x)` at `0` from the left | `0` | unevaluated |
 | `0^ln(x)` at `0` | `0` | unevaluated |
 
+### A limit of an expression with a part that has no value is not a value
+
+**Silent: wrong limits become NaN.** A part with no value leaves the whole without one: `x + 0/0`, `x + 0^0`,
+`x + log(1, pi)` and `x + NaN` are NaN for every `x`, and `log(0, x)` has no value for any `x`, since 0 is not a base.
+The limit read the constant part as finite, or put the point in for the variable, and gave a value. Such a limit is
+now NaN, with a side named or without. Where the part is only in a case not taken or in a condition, nothing changes,
+and neither does `ln(0)`, which evaluates to `-oo`. On 15030 generated limits of sums,
+products, quotients and powers of parts with the variable and constants with no value or ordinary ones, of
+logarithms to base 0 and 1, and of piecewise expressions with such a part in the case taken or the case not taken, at
+`+oo`, `-oo`, and `0`, `1` and `2` from either side and both, judged against mpmath: 2112 wrong answers become NaN, 5802
+limits left unevaluated become NaN, and none of the 5810 with a value changes. Measured on master `04034277a` and on
+this branch ([#2889](https://github.com/asc-community/AngouriMath/issues/2889)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `x + 0/0` at `+oo` | `+oo` | `NaN` |
+| `x + log(1, pi)` at `+oo` | `+oo` | `NaN` |
+| `(0/0) / x` at `+oo` | `0` | `NaN` |
+| `x * log(0, 3)` at `+oo` | `0` | `NaN` |
+| `log(0, x)` at `2` | `0` | `NaN` |
+| `piecewise(log(0, x) provided x > 0, x)` at `+oo` | `0` | `NaN` |
+| `x + ln(0)` at `2` | `-oo` | `-oo` |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
