@@ -75,9 +75,11 @@ namespace AngouriMath.Functions
         /// <summary>
         /// How a power with a given exponent reads a negative real base: every reading agrees for
         /// a whole exponent; an exact fraction of odd denominator below 10 takes the real root,
-        /// as <c>(-8)^(1/3)</c> is -2; anything else, a symbolic exponent included, is the
-        /// principal <c>e^(n Log u)</c>, as <c>(-1)^(1/2)</c> is <c>i</c> and <c>(-1)^(1/11)</c> is
-        /// <c>0.959 + 0.282i</c>.
+        /// as <c>(-8)^(1/3)</c> is -2; anything else is the principal <c>e^(n Log u)</c>, as
+        /// <c>(-1)^(1/2)</c> is <c>i</c> and <c>(-1)^(1/11)</c> is <c>0.959 + 0.282i</c>. A symbolic
+        /// exponent answers <see cref="NegativeBaseReading.Principal"/> here, but it can take a value
+        /// of either reading: the rules that combine powers ask about it separately, and
+        /// <see cref="ThePowerIsPrincipal"/> does not yet. https://github.com/asc-community/AngouriMath/issues/2895
         /// </summary>
         internal enum NegativeBaseReading { Whole, RealRoot, Principal }
 
@@ -103,27 +105,92 @@ namespace AngouriMath.Functions
         /// for this base.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// For the principal power it is an identity. But a negative real base takes the real
         /// root under an exponent of odd denominator below 10 (<see cref="NegativeBaseReading"/>),
         /// and a real root beside a principal power is not one power: at u = -1,
         /// <c>u^(1/3) * u^(1/2)</c> is -i and <c>u^(5/6)</c> is <c>-0.866 + 0.5i</c>; and
         /// <c>u^(1/6) * u^(1/6)</c> is <c>0.5 + 0.866i</c> where <c>u^(1/3)</c> is -1. So the three
         /// exponents must read a negative base alike -- whole ones go with either -- or the base
-        /// must be a positive real. A symbolic exponent is read as principal, so adding a whole
-        /// number to it still combines. https://github.com/asc-community/AngouriMath/issues/2735
+        /// must be a positive real. https://github.com/asc-community/AngouriMath/issues/2735
+        /// </para>
+        /// <para>
+        /// A symbolic exponent can take any value, so it reads a negative base both ways: at
+        /// u = -1, a = 1/2, b = -1/6, <c>u^a * u^b</c> is <c>0.5 + 0.866i</c> and <c>u^(a + b)</c> is
+        /// -1. It combines where no value can do that: over a base that is never a negative real
+        /// (<see cref="NeverANegativeReal"/>), beside a whole number, or where the two exponents
+        /// differ by a whole number (sum to one, for a product), since adding a whole number to a
+        /// fraction keeps its denominator: <c>u^(a + 1) / u^a</c> is u.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </para>
         /// </remarks>
         internal static bool PowersOfOneBaseCombine(Entity @base, Entity first, Entity second, bool subtract)
         {
-            var one = ReadingOf(first);
-            var other = ReadingOf(second);
             first = AsANumber(first);
             second = AsANumber(second);
-            var combined = first is Number a && second is Number b
-                ? ReadingOf(subtract ? a - b : a + b)
-                : one is NegativeBaseReading.Whole ? other
-                : other is NegativeBaseReading.Whole ? one
-                : NegativeBaseReading.Principal;
+            if (first is not Number || second is not Number)
+                return NeverANegativeReal(@base)
+                       || first is Number a && ReadingOf(a) is NegativeBaseReading.Whole
+                       || second is Number b && ReadingOf(b) is NegativeBaseReading.Whole
+                       || DifferByAWholeNumber(first, second, subtract);
+            var one = ReadingOf(first);
+            var other = ReadingOf(second);
+            var combined = ReadingOf(subtract ? (Number)first - (Number)second : (Number)first + (Number)second);
             return ReadAlike(one, other, combined) || @base.Evaled is Real { IsPositive: true };
+        }
+
+        /// <summary>
+        /// Whether no value of the variables makes <paramref name="base"/> a negative real, the one
+        /// kind of base whose power is not principal under every exponent (see
+        /// <see cref="NegativeBaseReading"/>): a positive number, a number off the real line, a
+        /// modulus, or a square root, which is principal and so has a real part of at least 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </summary>
+        internal static bool NeverANegativeReal(Entity @base) => @base switch
+        {
+            Absf => true,
+            Powf(_, Rational { ERational: var half }) when half.Equals(ERational.Create(1, 2)) => true,
+            _ => @base.Evaled is Real { IsPositive: true } or Complex { ImaginaryPart: Rational { IsZero: false } }
+        };
+
+        /// <summary>
+        /// Whether <c>first + second</c> (or <c>first - second</c>) is a whole number whatever the
+        /// variables are: <c>(a + 1) - a</c> and <c>2a + (1 - 2a)</c> are. See
+        /// <see cref="TheConstantItAlwaysIs"/>.
+        /// </summary>
+        private static bool DifferByAWholeNumber(Entity first, Entity second, bool subtract)
+            => TheConstantItAlwaysIs(subtract ? first - second : first + second) is { } constant
+               && constant.Denominator.Equals(EInteger.One);
+
+        /// <summary>
+        /// The number a sum is whatever its variables are, read term by term with the numeric
+        /// factors of each term gathered, or <see langword="null"/> where some term does not cancel:
+        /// <c>a + 1 - a</c> is 1, which the library's own normalisation leaves as it is, and
+        /// <c>a + (a + 1)</c> is no number. A sum this cannot cancel is taken as not constant.
+        /// </summary>
+        internal static ERational? TheConstantItAlwaysIs(Entity sum)
+        {
+            var coefficients = new System.Collections.Generic.Dictionary<string, ERational>();
+            foreach (var term in Sumf.LinearChildren(sum))
+            {
+                var coefficient = ERational.One;
+                var rest = new System.Collections.Generic.List<string>();
+                foreach (var factor in Mulf.LinearChildren(term))
+                    if ((factor as Rational ?? (factor.Vars.Any() ? null : factor.Evaled as Rational)) is { } number)
+                        coefficient = coefficient.Multiply(number.ERational);
+                    else
+                        rest.Add(factor.Stringize());
+                rest.Sort(System.StringComparer.Ordinal);
+                var key = string.Join(" * ", rest);
+                coefficients[key] = coefficients.TryGetValue(key, out var already) ? already.Add(coefficient) : coefficient;
+            }
+            var constant = ERational.Zero;
+            foreach (var pair in coefficients)
+                if (pair.Key.Length == 0)
+                    constant = pair.Value;
+                else if (!pair.Value.IsZero)
+                    return null;
+            return constant;
         }
 
         private static bool ReadAlike(NegativeBaseReading one, NegativeBaseReading other, NegativeBaseReading third)
@@ -154,6 +221,8 @@ namespace AngouriMath.Functions
         /// <c>(x^(1/3))^(1/3)</c> is <c>x^(1/9)</c>, and <c>(x^(5/3))^(5/3)</c> is not
         /// <c>x^(25/9)</c> at <c>x = -1.5 + 0.75i</c>, nor <c>(x^(1/3))^(1/5)</c> <c>x^(1/15)</c> at
         /// <c>x = -1</c>. https://github.com/asc-community/AngouriMath/issues/2780
+        /// A symbolic n with a whole m other than 1 and -1 can be principal where <c>n m</c> is a
+        /// real root, as n = 1/6, m = 2. https://github.com/asc-community/AngouriMath/issues/2895
         /// </summary>
         internal static bool APowerOfAPowerOfAnyBaseMultiplies(Entity inner, Entity outer)
         {
@@ -161,7 +230,8 @@ namespace AngouriMath.Functions
             outer = AsANumber(outer);
             if (outer is Integer whole)
                 return inner is not Number innerNumber
-                       || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
+                       ? whole.EInteger.Abs().CompareTo(EInteger.One) <= 0
+                       : ReadingOf(innerNumber) is not NegativeBaseReading.Principal
                        || ReadingOf(innerNumber * whole) is not NegativeBaseReading.RealRoot;
             return inner is Rational { ERational: var n } && outer is Rational { ERational: var m }
                    && n.CompareTo(ERational.FromInt32(-1)) > 0 && n.CompareTo(ERational.One) <= 0
@@ -177,6 +247,10 @@ namespace AngouriMath.Functions
         /// is -- unless <c>a^n</c> is principal and <c>a^(n m)</c> a real root: at a = -1,
         /// <c>(a^(1/6))^2</c> is <c>0.5 + 0.866i</c> and <c>a^(1/3)</c> is -1
         /// (<see cref="PowersOfOneBaseCombine"/>). https://github.com/asc-community/AngouriMath/issues/752
+        /// A symbolic n can be that 1/6, so it multiplies only by 1 or -1, which keep its
+        /// denominator, or over a base that is never a negative real (<see cref="NeverANegativeReal"/>):
+        /// <c>(x^b)^2</c> is not <c>x^(2 b)</c> at x = -8, b = 1/6.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
         /// </para>
         /// <para>
         /// For any other m it needs a positive a, and that is not enough on its own: the principal
@@ -196,7 +270,8 @@ namespace AngouriMath.Functions
             outer = AsANumber(outer);
             if (outer is Integer)
                 return inner is not Number innerNumber
-                       || ReadingOf(innerNumber) is not NegativeBaseReading.Principal
+                       ? ((Integer)outer).EInteger.Abs().CompareTo(EInteger.One) <= 0 || NeverANegativeReal(@base)
+                       : ReadingOf(innerNumber) is not NegativeBaseReading.Principal
                        || ReadingOf(innerNumber * (Integer)outer) is not NegativeBaseReading.RealRoot
                        || @base.Evaled is Real { IsPositive: true };
             if (MayTakeLogOfPower(@base, inner))
@@ -240,6 +315,8 @@ namespace AngouriMath.Functions
             //     (x^2)^(3/2)    came back as x^3,  which at -2 is -8 where it is 8
             //
             // https://github.com/asc-community/AngouriMath/issues/752
+            // Nor, for a symbolic b, is a whole exponent enough: see APowerOfAPowerMultiplies.
+            // https://github.com/asc-community/AngouriMath/issues/2895
             // And a positive base is not enough off the real line: see APowerOfAPowerMultiplies.
             // https://github.com/asc-community/AngouriMath/issues/2736
             Powf(Powf(var any1, var any2), var any3)
