@@ -715,9 +715,41 @@ this branch, each value the library's own evaluation of the input
 | `integrate(e^(x^x) * x^(2x) * (1 + ln(x)), x)` | `e ^ x ^ x * (-1 + x ^ x) + C`, whose derivative is 26.7 + 19.0i off at x = -1/6 | unevaluated | |
 | `integrate((a + b x^n)^2 (c + d x^n)^(-4 - 1/n), x)` | an antiderivative whose derivative is 7.08 + 38.7i off at x = -1.2, n = 1/6 | unevaluated; with `n` a number it is answered | |
 
-Still made: `e^a * e^b`, `2^a * 2^b`, `abs(x)^a * abs(x)^b`, `x^a * x^2`, `x^(a + 1) / x^a`. Not yet changed:
-`e^(a ln(x))` is still `x ^ a`, as the entry for #2735 says, though at x = -8, a = 1/3 it is `1 + 1.732i` and
-`x ^ a` is -2.
+Still made: `e^a * e^b`, `2^a * 2^b`, `abs(x)^a * abs(x)^b`, `x^a * x^2`, `x^(a + 1) / x^a`. `e^(a ln(x))` with a
+symbol in `a` is the next entry.
+
+### An exponential of a symbolic multiple of a logarithm is a power only where both are principal
+
+**Silent: wrong answers are left as written, and some antiderivatives are written as exponentials.**
+`e^(k ln(u))` is the principal power, and `u^k` is the real root wherever `u` is a negative real and `k` an exact
+fraction of odd denominator below 10: at u = -8, k = 1/3 the first is `1 + 1.732i` and the second -2. The guard
+#2735 put on `e^(k ln(u)) = u^k`, `c^(k log(c, u)) = u^k` and `u^(n / log(c, u)) = c^n` read a symbol in `k` or `n`
+as principal. Each is made now where both powers are principal for every value: a whole or principal numeric
+exponent; a base that is never a negative real (a positive number, `abs`, a square root); an even power of `w` under
+a real multiple of `w` or `1/w`, which is off the real line wherever the base is negative (`e^(x ln(x^2))` is still
+`(x^2)^x`); and for `u^(n / log(c, u))`, a real `c` with a real `n` or a real multiple of `u`. The integrator folds
+`e^(n acoth(a x))` to a power of `(a x + 1)/(a x - 1)` as before, and writes the power back as the exponential in its
+answer. Measured on 2.10.0 and on this branch; each value is the library's own evaluation
+([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
+
+| | Was (2.10.0) | Now | at |
+|---|---|---|---|
+| `simplify(e^(k ln(u)))` | `u ^ k`: -2 | `e ^ (k * ln(u))`: 1 + 1.732i | u = -8, k = 1/3 |
+| `simplify(e^(ln(u) / n))` | `u ^ (1 / n)`: -2 | `e ^ (ln(u) / n)`: 1 + 1.732i | u = -8, n = 3 |
+| `simplify(e^(k ln(x + 1)))` | `(1 + x) ^ k`: -2 | `e ^ (k * ln(1 + x))`: 1 + 1.732i | x = -9, k = 1/3 |
+| `simplify(2^(k log(2, x)))`, `simplify(pi^(k log(pi, x)))` | `x ^ k`: -2 | unchanged: 1 + 1.732i | x = -8, k = 1/3 |
+| `simplify(e^(x ln(x)))` | `x ^ x`: -1.442 | `e ^ (x * ln(x))`: 0.721 - 1.249i | x = -1/3 |
+| `simplify(cosh(y ln(y)))` | `(e ^ (-y * ln(y)) + y ^ y) / 2`: -0.548 + 0.300i | `(e ^ (y * ln(y)) + e ^ (-y * ln(y))) / 2`: 0.534 - 0.324i | y = -1/3 |
+| `simplify(e^(k ln(u)) - u^k)` | `0 provided k > 0 or not u = 0` | `e ^ (k * ln(u)) - u ^ k`: 3 + 1.732i | u = -8, k = 1/3 |
+| `simplify(a^(k log(a, x)))`, `simplify(a^(2 log(a, x)))` | `x ^ k provided not a = 0 and not a = 1`, `x ^ 2 provided ...`: 1 + 1.732i | unchanged: -2 | a = -8, x = e^(ln(-8)/6), k = 2 |
+| `simplify((-2)^(3 log(-2, x)))` | `x ^ 3`: 0.630 + 1.091i | unchanged: -1.260 | x = e^(ln(-2)/9) |
+| `simplify(x^(k / ln(x)))` | `e ^ k`: 1 + 1.732i | unchanged: -2 | x = -8, k = ln(-8)/3 |
+| `integrate(e^(k ln(x)), x)` | `x ^ (k + 1) / (k + 1) + C` | `e ^ ((k + 1) * ln(x)) / (k + 1) + C` | |
+| `integrate(e^(n acoth(a x))/(c - a^2 c x^2)^(3/2), x)` | `((a * x + 1) / (a * x - 1)) ^ (1/2 * n) * (...) + C`, whose derivative is -2.22 where the integrand is 1.11 + 1.92i | `e ^ (1/2 * n * ln((a * x + 1) / (a * x - 1))) * (...) + C` | a = c = 1, n = 2/3, x = 1/2 |
+
+The same for `e^(n atanh(a x))` and the other powers of `c - a^2 c x^2` it is integrated against. Still made:
+`e^(2 ln(x))` is `x ^ 2`, `e^(k ln(2))` is `2 ^ k`, `e^(k ln(abs(x)))` is `abs(x) ^ k`, `x^(2 / ln(x))` is `e ^ 2`,
+`(-x)^(x / log(2, -x))` is `2 ^ x`.
 
 ### A quadratic inequality with two irrational roots very close together has both of them
 

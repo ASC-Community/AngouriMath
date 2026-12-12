@@ -1108,7 +1108,9 @@ namespace AngouriMath.Tests.Common
         [InlineData("((x * 3) * (-1)) / (x * x - 3)", "(-3) * x / (x ^ 2 - 3)")]
         [InlineData("e / ((x * 2) * (pi * (-1)))", "e / ((-2) * x * pi)")]
         [InlineData("(e^2)^(1/2) / ((5 - e) * e)", "1 / (5 - e)")]
-        [InlineData("cosh(y * ln(y))", "(y ^ y + y ^ (-y)) / 2")]
+        // Over abs(y), since y ^ y is the real root at y = -1/3 and e ^ (y ln(y)) is not
+        // (https://github.com/asc-community/AngouriMath/issues/2895).
+        [InlineData("cosh(y * ln(abs(y)))", "(abs(y) ^ y + abs(y) ^ (-y)) / 2")]
         public void Issue2725_TheAnswerIsTheShorterForm(string input, string expected)
             => Assert.Equal(expected.ToEntity().Complexity, input.Simplify().Complexity);
     }

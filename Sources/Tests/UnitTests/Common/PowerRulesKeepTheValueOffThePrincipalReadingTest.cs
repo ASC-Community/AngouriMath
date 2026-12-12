@@ -137,6 +137,47 @@ namespace AngouriMath.Tests.Common
         public void Issue2895_WhereNoValueReadsTheBaseTwoWaysThePowersCombine(string expression, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), expression.ToEntity().Simplify());
 
+        // e^(a ln(x)) is the principal power, and x^a under a symbolic a can be the real root: at x = -8,
+        // a = 1/3, the first is 1 + 1.732i and the second -2. So is c^(a log(c, x)) for a positive c, and a
+        // power of a base that can be a negative real is not the principal one either.
+        // https://github.com/asc-community/AngouriMath/issues/2895
+        [Theory]
+        [InlineData("e^(a * ln(x))", "-8", "1/3", "0")]
+        [InlineData("e^(ln(x) * a)", "-8", "1/3", "0")]
+        [InlineData("e^(ln(x) / a)", "-8", "3", "0")]
+        [InlineData("e^(a * ln(x + 1))", "-9", "1/3", "0")]
+        [InlineData("e^((a * ln(x)) * b)", "-8", "1/3", "1")]
+        [InlineData("2^(a * log(2, x))", "-8", "1/3", "0")]
+        [InlineData("pi^(a * log(pi, x))", "-8", "1/3", "0")]
+        [InlineData("e^(a * ln(x)) * e^(b * ln(x))", "-8", "1/3", "1/3")]
+        [InlineData("e^(a * ln(x)) - x^a", "-8", "1/3", "0")]
+        [InlineData("e^(x * ln(x))", "-1/3", "0", "0")]
+        public void Issue2895_AnExponentialOfAMultipleOfALogarithmKeepsItsValue(string expression, string x, string a, string b)
+        {
+            AssertSameValueAt(expression, expression.ToEntity().Simplify(), x, a, b);
+            AssertSameValueAt(expression, expression.ToEntity().Expand().Simplify(), x, a, b);
+        }
+
+        // Where neither power can be the real root, the exponential is still the power.
+        [Theory]
+        [InlineData("e^(a * ln(2))", "2 ^ a")]
+        [InlineData("e^(a * ln(abs(x)))", "abs(x) ^ a")]
+        [InlineData("e^(a * ln(sqrt(x)))", "sqrt(x) ^ a")]
+        [InlineData("2^(a * log(2, 3))", "3 ^ a")]
+        [InlineData("e^(2 * ln(x))", "x ^ 2")]
+        [InlineData("x^(2 / ln(x))", "e ^ 2")]
+        public void Issue2895_WhereNeitherPowerIsARealRootTheExponentialIsThePower(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), expression.ToEntity().Simplify());
+
+        // With a base that can be a negative real on both sides, c^(k log(c, x)) is x^k for no k but a
+        // whole one: at c = -8 and k log(c, x) = 1/3, the left is -2 and x^k is principal.
+        [Theory]
+        [InlineData("(-2)^(3 * log(-2, x))")]
+        [InlineData("a^(2 * log(a, x))")]
+        [InlineData("a^(k * log(a, x))")]
+        public void Issue2895_ABaseThatCanBeANegativeRealIsNotFolded(string expression)
+            => Assert.Equal(expression.ToEntity().Simplify(), expression.ToEntity().InnerSimplified);
+
         // And x^(2/3) / x^(1/3) is a real root over a real root, as the answer is.
         [Fact]
         public void TwoRealRootsCombine()
