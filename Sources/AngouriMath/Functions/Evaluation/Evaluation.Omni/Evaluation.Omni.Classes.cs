@@ -817,7 +817,20 @@ namespace AngouriMath
                 var taken = body.InnerSimplified(isExact);
                 if (taken.Nodes.Any(node => IsAFunctionOf(node, parameter)))
                     return New(new Lambda(parameter, taken), Arguments.Map(argument => argument.InnerSimplified(isExact)));
-                return ApplyOthersIfNeeded(taken.Substitute(parameter, first.InnerSimplified(isExact)), rest).InnerSimplified(isExact);
+                var point = first.InnerSimplified(isExact);
+                // A derivative at a point where a function in it meets its branch cut: the rules
+                // write one side's. https://github.com/asc-community/AngouriMath/issues/2819
+                if (body is Derivativef { Expression: var expression, Var: var over, Iterations: var iterations } && over == parameter)
+                {
+                    var declined = New(new Lambda(parameter, body), Arguments.Map(argument => argument.InnerSimplified(isExact)));
+                    var atTheCut = AtAPointOfACut(expression, parameter, iterations, point,
+                        () => taken.Substitute(parameter, point).Evaled, declined);
+                    if (ReferenceEquals(atTheCut, declined))
+                        return declined;
+                    if (atTheCut is not null)
+                        return ApplyOthersIfNeeded(atTheCut, rest).InnerSimplified(isExact);
+                }
+                return ApplyOthersIfNeeded(taken.Substitute(parameter, point), rest).InnerSimplified(isExact);
             }
 
             private Entity ApplyingTheSimplified(bool isExact)

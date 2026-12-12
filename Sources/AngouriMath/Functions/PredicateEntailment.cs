@@ -75,14 +75,15 @@ namespace AngouriMath.Functions
         /// </summary>
         private static bool ComparisonEntails(Entity stronger, Entity weaker)
         {
-            if (!TryRead(stronger, out var strongSubject, out var strongAbove, out var strongBound, out var strongStrict)
-                || !TryRead(weaker, out var weakSubject, out var weakAbove, out var weakBound, out var weakStrict))
+            if (!TryRead(stronger, out var strongSubject, out var strongAbove, out var strongWritten, out var strongBound, out var strongStrict)
+                || !TryRead(weaker, out var weakSubject, out var weakAbove, out var weakWritten, out var weakBound, out var weakStrict))
                 return false;
             // The same unknown, and both bounding it from the same side. A lower bound says
             // nothing about an upper one.
             if (strongSubject != weakSubject || strongAbove != weakAbove)
                 return false;
-            var comparison = strongBound.EDecimal.CompareTo(weakBound.EDecimal);
+            if (OrderOfBounds(strongWritten, weakWritten, strongBound, weakBound) is not { } comparison)
+                return false;
             // Bounding from below: `subject > s` forces `subject > w` when s is at least w, and
             // where the bounds are equal only if the stronger is no looser about the endpoint.
             // Bounding from above the comparison is the other way round.
@@ -94,46 +95,91 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// The sign of <paramref name="left"/> less <paramref name="right"/>, the values of the bounds
+        /// <paramref name="leftWritten"/> and <paramref name="rightWritten"/>, where it is proven;
+        /// <see langword="null"/> where it is not.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Ordered as a comparison standing alone orders two numbers, except that two decimals decide
+        /// down to a relative difference of <see cref="BoundsTolerance"/> rather than the downcasting
+        /// tolerance, as they always have here: <c>a &gt; sqrt(2) + 10^(-60)</c> still forces
+        /// <c>a &gt; sqrt(2)</c>. Below that they are rounding, and decide nothing.
+        /// </para>
+        /// <para>
+        /// Equal is the answer that the decimals cannot give. Read off them, the last digit decided it:
+        /// <c>sqrt(2) sqrt(3)</c> evaluates one unit above <c>sqrt(6)</c>, so <c>a &gt;= sqrt(2) sqrt(3)</c>
+        /// was read as forcing <c>a &gt; sqrt(6)</c>, which it does not at <c>a = sqrt(6)</c>. Two bounds
+        /// are equal here only where they are the same node or <see cref="ExactConstantEquality"/> proves it.
+        /// https://github.com/asc-community/AngouriMath/issues/2894
+        /// A temporary reading before v3:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </para>
+        /// </remarks>
+        private static int? OrderOfBounds(Entity leftWritten, Entity rightWritten, Real left, Real right)
+            => Ordered(leftWritten, rightWritten, left, right, BoundsTolerance)
+               ?? (ExactConstantEquality.AreEqual(leftWritten, rightWritten) ? 0 : null);
+
+        /// <summary>
+        /// The relative difference of two decimal bounds at or below which they are not ordered:
+        /// <c>10^(-80)</c> at the default hundred digits, the last twenty digits being taken as rounding.
+        /// Two spellings of one number differ in about the last two.
+        /// </summary>
+        private static PeterO.Numbers.EDecimal BoundsTolerance
+        {
+            get
+            {
+                var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+                if (precision.IsZero)
+                    return MathS.Settings.DowncastingTolerance;
+                var trusted = precision.Subtract(precision.Divide(5));
+                return PeterO.Numbers.EDecimal.Create(PeterO.Numbers.EInteger.One, trusted.Negate());
+            }
+        }
+
+        /// <summary>
         /// A comparison as "this expression is above / below this number", or
         /// <see langword="false"/> where it is not one. <paramref name="above"/> is whether the
         /// subject is bounded from below, <paramref name="strict"/> whether the endpoint itself
-        /// is excluded.
+        /// is excluded, <paramref name="written"/> the bound as written and <paramref name="bound"/>
+        /// its value.
         /// </summary>
-        private static bool TryRead(Entity predicate, out Entity subject, out bool above, out Real bound, out bool strict)
+        private static bool TryRead(Entity predicate, out Entity subject, out bool above, out Entity written, out Real bound, out bool strict)
         {
             subject = predicate;
             above = false;
+            written = predicate;
             bound = Integer.Zero;
             strict = false;
             switch (predicate)
             {
                 // subject > bound, subject >= bound
                 case Greaterf(var left, var right) when Number(right) is { } b:
-                    (subject, above, bound, strict) = (left, true, b, true);
+                    (subject, above, written, bound, strict) = (left, true, right, b, true);
                     return true;
                 case GreaterOrEqualf(var left, var right) when Number(right) is { } b:
-                    (subject, above, bound, strict) = (left, true, b, false);
+                    (subject, above, written, bound, strict) = (left, true, right, b, false);
                     return true;
                 // bound < subject, bound <= subject -- the same two, written the other way.
                 case Lessf(var left, var right) when Number(left) is { } b:
-                    (subject, above, bound, strict) = (right, true, b, true);
+                    (subject, above, written, bound, strict) = (right, true, left, b, true);
                     return true;
                 case LessOrEqualf(var left, var right) when Number(left) is { } b:
-                    (subject, above, bound, strict) = (right, true, b, false);
+                    (subject, above, written, bound, strict) = (right, true, left, b, false);
                     return true;
                 // subject < bound, subject <= bound
                 case Lessf(var left, var right) when Number(right) is { } b:
-                    (subject, above, bound, strict) = (left, false, b, true);
+                    (subject, above, written, bound, strict) = (left, false, right, b, true);
                     return true;
                 case LessOrEqualf(var left, var right) when Number(right) is { } b:
-                    (subject, above, bound, strict) = (left, false, b, false);
+                    (subject, above, written, bound, strict) = (left, false, right, b, false);
                     return true;
                 // bound > subject, bound >= subject
                 case Greaterf(var left, var right) when Number(left) is { } b:
-                    (subject, above, bound, strict) = (right, false, b, true);
+                    (subject, above, written, bound, strict) = (right, false, left, b, true);
                     return true;
                 case GreaterOrEqualf(var left, var right) when Number(left) is { } b:
-                    (subject, above, bound, strict) = (right, false, b, false);
+                    (subject, above, written, bound, strict) = (right, false, left, b, false);
                     return true;
                 default:
                     return false;
@@ -214,8 +260,8 @@ namespace AngouriMath.Functions
                         (var rest, Entity.Boolean { Value: true }) => rest,
                         (var l, var r) => l == left && r == right ? predicate : new Andf(l, r),
                     },
-                Notf(Equalsf(var e, var zero)) when zero.Evaled is Complex { IsZero: true } && IsUndefinedAtTheZerosOf(expression, e) => Entity.Boolean.True,
-                Notf(Equalsf(var zero, var e)) when zero.Evaled is Complex { IsZero: true } && IsUndefinedAtTheZerosOf(expression, e) => Entity.Boolean.True,
+                Notf(Equalsf(var e, var zero)) when IsZero(zero) && IsUndefinedAtTheZerosOf(expression, e) => Entity.Boolean.True,
+                Notf(Equalsf(var zero, var e)) when IsZero(zero) && IsUndefinedAtTheZerosOf(expression, e) => Entity.Boolean.True,
                 _ => predicate,
             };
 
@@ -235,9 +281,9 @@ namespace AngouriMath.Functions
             {
                 Andf(var left, var right) => ExcludesTheZerosOf(left, e) || ExcludesTheZerosOf(right, e),
                 Orf(var left, var right) => ExcludesTheZerosOf(left, e) && ExcludesTheZerosOf(right, e),
-                Notf(Equalsf(var d, var zero)) when zero.Evaled is Complex { IsZero: true } => VanishesWith(d, e),
-                Notf(Equalsf(var zero, var d)) when zero.Evaled is Complex { IsZero: true } => VanishesWith(d, e),
-                Greaterf(var d, var zero) when zero.Evaled is Complex { IsZero: true } => VanishesWith(d, e),
+                Notf(Equalsf(var d, var zero)) when IsZero(zero) => VanishesWith(d, e),
+                Notf(Equalsf(var zero, var d)) when IsZero(zero) => VanishesWith(d, e),
+                Greaterf(var d, var zero) when IsZero(zero) => VanishesWith(d, e),
                 _ => false,
             };
 
@@ -277,8 +323,22 @@ namespace AngouriMath.Functions
                 && line.TryGetValue(PeterO.Numbers.EInteger.One, out var slope) && line.TryGetValue(PeterO.Numbers.EInteger.Zero, out var intercept)
                 && slope.Evaled is Complex { IsFinite: true } b && !b.IsZero && intercept.Evaled is Complex { IsFinite: true } a
                 && TreeAnalyzer.TryGetPolynomial(d, only, out var polynomialInIt) && polynomialInIt.Values.All(coefficient => coefficient.Evaled is Complex))
-                return d.Substitute(only, (-a / b).Evaled).Evaled is Complex { IsZero: true };
+                return d.Substitute(only, (-a / b).Evaled).Evaled is Complex { IsZero: true }
+                    // At the root as written, and not as its decimal: (x - sqrt(2) - 10^(-80)) has its root where x^2 - 2
+                    // is 2.8e-80, which the decimals read as 0. https://github.com/asc-community/AngouriMath/issues/2894
+                    && IsZero(d.Substitute(only, -intercept / slope));
             return false;
         }
+
+        /// <summary>
+        /// Whether <paramref name="constant"/> is 0, by its value where that value is not one that only rounding
+        /// made: <c>sqrt(2) - sqrt(2 + 10^(-80))</c> evaluates to 0, and an enclosure shows it is not, so
+        /// <c>1/x provided not x = sqrt(2) - sqrt(2 + 10^(-80))</c> keeps its condition.
+        /// https://github.com/asc-community/AngouriMath/issues/2894
+        /// A temporary reading before v3:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static bool IsZero(Entity constant)
+            => constant.Evaled is Complex { IsZero: true } && !RestsOnARounding(constant);
     }
 }

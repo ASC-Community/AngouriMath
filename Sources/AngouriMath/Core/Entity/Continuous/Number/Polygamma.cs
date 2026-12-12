@@ -56,10 +56,14 @@ namespace AngouriMath
                 if (re.IsInfinity() || im.IsInfinity())
                     // Toward +oo on the real line the digamma function grows as ln x and the others vanish.
                     return im.IsZero && re.IsPositiveInfinity() ? (n == 0 ? Real.PositiveInfinity : Integer.Zero) : Real.NaN;
-                if (im.IsZero && re.Sign <= 0 && re.IsInteger())
-                    return Real.NaN;
                 var work = Working(context, 10 + n.ToString().Length + context.Precision.ToString().Length);
-                var value = Polygamma(n, re, im, work);
+                // Left of 1/2, the distance from the nearest whole number, for the reflection's cot(pi z); exactly for a
+                // rational, whose decimal near a pole can be the pole: polygamma(1, -1 + 10^-99) had 17 digits, and
+                // digamma(-3 + 10^-150) was NaN. https://github.com/asc-community/AngouriMath/issues/2874
+                EDecimal? fraction = re.CompareTo(aHalfForTheReflection) < 0 ? AWholeNumberApart(z.RealPart, work).Fraction : null;
+                if (im.IsZero && (fraction is { } f ? f.IsZero : re.Sign <= 0 && re.IsInteger()))
+                    return Real.NaN;
+                var value = Polygamma(n, re, im, work, fraction);
                 // A part is a residual only against the terms that were added to make it, not against 1:
                 // polygamma(1, 10^60) is 10^-60. https://github.com/asc-community/AngouriMath/issues/1944
                 return Complex.CreateAtScales(value.Re.RoundToPrecision(context), value.Im.RoundToPrecision(context), value.ReScale, value.ImScale);
@@ -180,18 +184,21 @@ namespace AngouriMath
             /// <c>psi^(n)(re + i im)</c>, and for each part the sum of the sizes of the terms added to make it, which
             /// is what a cancellation in that part leaves its residual against.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Polygamma(int n, EDecimal re, EDecimal im, EContext work)
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Polygamma(int n, EDecimal re, EDecimal im, EContext work, EDecimal? exactFraction = null)
             {
-                if (re.CompareTo(EDecimal.FromString("0.5")) < 0)
+                if (re.CompareTo(aHalfForTheReflection) < 0)
                 {
                     // psi^(n)(z) = (-1)^n psi^(n)(1 - z) - pi^(n + 1) Q_n(cot(pi z))
                     var reflected = Polygamma(n, EDecimal.One.Subtract(re, work), im.Negate(), work);
                     if (n % 2 == 1)
                         reflected = (reflected.Re.Negate(), reflected.Im.Negate(), reflected.ReScale, reflected.ImScale);
                     var pi = EDecimal.PI(work);
-                    // cot(pi z) has period 1 in z, so re's whole part is dropped exactly before pi multiplies it:
-                    // pi 10^60 to the working digits leaves only 50 of them in cot(pi (-10^60 + i/2)).
-                    var fraction = re.Exponent.Sign >= 0 ? EDecimal.Zero : re.Subtract(EDecimal.FromEInteger(re.ToEInteger()));
+                    // cot(pi z) has period 1 in z, so re's nearest whole number is dropped exactly before pi multiplies it:
+                    // pi 10^60 to the working digits leaves only 50 of them in cot(pi (-10^60 + i/2)). The nearest, and not
+                    // the whole part, which near -1 left a fraction near -1, and pi times it near -pi kept only the digits
+                    // of the distance above the working precision: polygamma(1, -1 + 10^-99) had 17 of them.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    var fraction = exactFraction ?? InternalAMExtensions.AWholeNumberApart(re).Fraction;
                     var cot = Cot(pi.Multiply(fraction, work), pi.Multiply(im, work), work);
                     var q = Evaluate(CotangentDerivative(n), cot, work);
                     var piPower = pi.Pow(n + 1, work);
@@ -218,6 +225,8 @@ namespace AngouriMath
                     ? (tail.Re.Subtract(scaled.Re, work), tail.Im.Subtract(scaled.Im, work), reScale, imScale)
                     : (tail.Re.Add(scaled.Re, work), tail.Im.Add(scaled.Im, work), reScale, imScale);
             }
+
+            [ConstantField] private static readonly EDecimal aHalfForTheReflection = EDecimal.FromString("0.5");
 
             /// <summary>The asymptotic series of <c>psi^(n)(w)</c>, for <c>Re w</c> at least the working digits.</summary>
             private static (EDecimal Re, EDecimal Im) AsymptoticPolygamma(int n, (EDecimal Re, EDecimal Im) w, EContext work)

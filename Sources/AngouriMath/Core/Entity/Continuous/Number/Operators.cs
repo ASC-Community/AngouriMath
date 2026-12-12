@@ -1772,6 +1772,10 @@ namespace AngouriMath
                 {
                     case Integer { EInteger: var value } when value.Sign >= 0:
                         return value.Factorial();
+                    // Its distance from the pole taken exactly, which its decimal loses: (-1 + 10^-101)! was NaN.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    case Rational { ERational: var value } and not Integer when value.IsNegative:
+                        return Real.CreateAtScale(InternalAMExtensions.FactorialOfANegativeFraction(value, mathContext), EDecimal.Zero);
                     // The gamma function has no zero, so its value is never a residual of a cancellation: (-61.5)!,
                     // about -4.8e-83, was 0. https://github.com/asc-community/AngouriMath/issues/1944
                     case Real { EDecimal: var value }:
@@ -1796,7 +1800,7 @@ namespace AngouriMath
                 using (MathS.Settings.DecimalPrecisionContext.Set(working))
                     result = x.RealPart.EDecimal.IsNegative
                         ? Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x
-                            / (Sin(Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x) * SpougeFactorial(-x, precision))
+                            / (SinOfPiTimes(x, InternalAMExtensions.ConstantCache.Lookup(working).Pi) * SpougeFactorial(-x, precision))
                         : SpougeFactorial(x, precision);
 
                 // Made outside the scope, under the caller's downcasting, and at scale 0, since the gamma function has
@@ -1806,6 +1810,30 @@ namespace AngouriMath
                 return Complex.CreateAtScales(result.RealPart.EDecimal.RoundToPrecision(mathContext),
                                         result.ImaginaryPart.EDecimal.RoundToPrecision(mathContext), EDecimal.Zero, EDecimal.Zero);
             }
+
+            /// <summary>
+            /// <c>sin(pi x)</c> as <c>(-1)^m sin(pi (x - m))</c>, with <c>m</c> the whole number nearest <c>Re x</c> taken out
+            /// exactly, in the context in force. As <c>sin(pi x)</c> its real part was the sine of <c>pi m</c>'s rounding, about
+            /// <c>10^-200</c> in the working digits, where near a pole on <c>Re x = m</c> it is 0 and the imaginary part
+            /// <c>sinh(pi Im x)</c>: <c>gamma(10^-150 i)</c> had a real part of <c>-1.1e100</c>, where it is <c>-0.577</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            private static Complex SinOfPiTimes(Complex x, EDecimal pi)
+            {
+                var (fraction, odd) = AWholeNumberApart(x.RealPart, MathS.Settings.DecimalPrecisionContext);
+                var sin = Sin(Real.Create(pi) * Complex.Create(fraction, x.ImaginaryPart.EDecimal));
+                return odd ? -sin : sin;
+            }
+
+            /// <summary>
+            /// <paramref name="x"/> less its nearest whole number, written out to <paramref name="context"/>'s digits, and
+            /// whether that number is odd; exactly first for a rational, whose decimal near a whole number can be it.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(Real x, EContext context)
+                => x is Rational { ERational: var q }
+                    ? InternalAMExtensions.AWholeNumberApart(q, context)
+                    : InternalAMExtensions.AWholeNumberApart(x.EDecimal);
 
             /// <summary>
             /// <c>x!</c> by Spouge's approximation, for <c>Re x &gt;= 0</c>, in the working context

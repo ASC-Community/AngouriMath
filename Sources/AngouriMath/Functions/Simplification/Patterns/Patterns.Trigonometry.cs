@@ -300,13 +300,14 @@ namespace AngouriMath.Functions
         };
 
         /// <summary>
-        /// Here, we replace x with t which represents e^(ix).
+        /// Here, we replace x with t which represents e^(ix), or e^(i u x) where
+        /// <paramref name="exponentOf"/> gives the power of t that e^(i a x) is, a / u.
         /// <list type="table">
         /// <item>sin(ax + b) = (t^a * e^(i*b) - t^(-a) * e^(-i*b)) / (2i)</item>
         /// <item>cos(ax + b) = (t^a * e^(i*b) + t^(-a) * e^(-i*b)) / 2</item>
         /// </list>
         /// </summary>
-        internal static Func<Entity, Entity> TrigonometricToExponentialRules(Variable from, Variable to) => tree =>
+        internal static Func<Entity, Entity> TrigonometricToExponentialRules(Variable from, Variable to, Func<Entity, Entity>? exponentOf = null) => tree =>
         {
             // sin(ax + b) = (t^a * e^(i*b) - t^(-a) * e^(-i*b)) / (2i)
             Entity SinResult(Variable x, Entity a, Entity b) =>
@@ -324,10 +325,10 @@ namespace AngouriMath.Functions
             return tree switch
             {
                 Sinf(var arg) when TreeAnalyzer.TryGetPolyLinear(arg, from, out var a, out var b) =>
-                    SinResult(from, a.InnerSimplified, b.InnerSimplified),
+                    SinResult(from, exponentOf is null ? a.InnerSimplified : exponentOf(a.InnerSimplified), b.InnerSimplified),
 
                 Cosf(var arg) when TreeAnalyzer.TryGetPolyLinear(arg, from, out var a, out var b) =>
-                    CosResult(from, a.InnerSimplified, b.InnerSimplified),
+                    CosResult(from, exponentOf is null ? a.InnerSimplified : exponentOf(a.InnerSimplified), b.InnerSimplified),
 
                 _ => tree
             };
