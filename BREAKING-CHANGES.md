@@ -134,6 +134,27 @@ Measured on master (865040692) and on this branch
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
 
+### Over the reals, a system answers its real rows only
+
+**Silent: rows that are not real go, and a system with none is `null`.** Under
+`MathS.Settings.Codomain = Domain.Real`, `MathS.Equations(...).Solve(...)` answered every row it found over the
+complex numbers, where one equation is answered with its real roots only. A row is now dropped where an interval
+enclosing an entry leaves the real line out, and kept where that cannot be told. A row in one parameter, `t_1`
+over `RR`, that is real at one value of it alone is that one row; one real on a part of the line only declines
+the system. Where no row is left the answer is `null`, which is what a system with no solution answers. The
+default codomain, `Domain.Complex`, is unchanged. Measured on master (f0bd49b1b) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + y^2 = 1`, `x + y = 2` | two rows through `sqrt(-2)` | `null`: the line misses the circle |
+| `x^3 = 1`, `y = x` | `[1, 1]` and the two complex cube roots of 1 | `[[1, 1]]` |
+| `x^2 + y^2 = 0`, `x^3 + x y^2 = 0` | `[0, 0]`, `[t_1, -i t_1]`, `[t_1, i t_1]` | `[[0, 0]]` |
+| `x = y^3` | `[t_1, t_1^(1/3)]` and two rows through the complex cube roots of 1 | `[[t_1, t_1^(1/3)], [0, 0]]` |
+| `x^3 = -2`, `y = x` | `[(-2)^(1/3), (-2)^(1/3)]` and two complex rows | `[[(-2)^(1/3), (-2)^(1/3)]]` |
+| `sqrt(x) = y`, `x = -2` | `[[-2, sqrt(-2)]]` | `null` |
+| `x + y = 2`, `x y = 1.0001` | `[1 + i/100, 1 - i/100]` and its conjugate | `null` |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as

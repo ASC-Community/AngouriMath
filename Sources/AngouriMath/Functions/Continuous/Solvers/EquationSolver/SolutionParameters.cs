@@ -776,6 +776,86 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
         }
 
+        /// <summary>
+        /// Over the reals, a row of a system's answer as its real members: <see langword="null"/>
+        /// where none is real, the row at the one value of a parameter where an entry is real, and
+        /// <paramref name="row"/> itself where each member is real or that is not decided. False
+        /// where an entry is real on a part of its parameter's range only, which a row cannot say.
+        /// </summary>
+        /// <remarks>
+        /// Decided entry by entry as <see cref="WhereReal"/> decides a root: an entry with no
+        /// symbol in it is enclosed, one in a single parameter of this scope read as a function of
+        /// it, and one in a symbol of the system's own, or in two parameters, is not decided.
+        /// <c>x^2 + y^2 = 0</c>, <c>x^3 + x y^2 = 0</c> has the rows <c>[t_1, i t_1]</c> and
+        /// <c>[t_1, -i t_1]</c>, whose second entries are real at <c>t_1 = 0</c> alone, so each is
+        /// the row <c>[0, 0]</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        internal static bool TryRealMembers(IReadOnlyList<Entity> row, out IReadOnlyList<Entity>? real)
+        {
+            real = row;
+            // Each value put in takes a parameter out of the row, so there are at most as many as entries.
+            for (var put = 0; put <= row.Count; put++)
+            {
+                Variable? parameter = null;
+                Entity? at = null;
+                foreach (var entry in real)
+                {
+                    var body = entry;
+                    while (body is Providedf(var expression, _))
+                        body = expression;
+                    if (!body.Vars.Any())
+                    {
+                        if (IsShownNotReal(body))
+                        {
+                            real = null;
+                            return true;
+                        }
+                        continue;
+                    }
+                    if (current is not { } scope || body.Vars.Distinct().ToList() is not { Count: 1 } vars
+                        || scope.SetOf(vars[0]) is not { } set)
+                        continue;
+                    var t = vars[0];
+                    if (IsWhole(set))
+                    {
+                        if (RealityOf(body, t) is { Never: true })
+                        {
+                            real = null;
+                            return true;
+                        }
+                        continue;
+                    }
+                    if (!IsOfTheReals(set))
+                        continue;
+                    switch (OnAContinuum(body, t))
+                    {
+                        case { Never: true }:
+                            real = null;
+                            return true;
+                        case { At: { } point }:
+                            if (IsIn(point, set) is not { } contains)
+                                return false;
+                            if (!contains)
+                            {
+                                real = null;
+                                return true;
+                            }
+                            (parameter, at) = (t, point);
+                            break;
+                        case { From: not null } or { To: not null }:
+                            return false;
+                    }
+                    if (parameter is not null)
+                        break;
+                }
+                if (parameter is null || at is null)
+                    return true;
+                real = real.Select(entry => entry.Substitute(parameter, at).InnerSimplified).ToList();
+            }
+            return true;
+        }
+
         /// <summary>Whether <paramref name="set"/> is the reals or an interval of them with numbers for its ends.</summary>
         private static bool IsOfTheReals(Set set)
             => set == MathS.Sets.R

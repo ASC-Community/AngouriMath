@@ -127,6 +127,76 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Matrix? SolveSystem(IEnumerable<Entity> inputEquations, ReadOnlySpan<Variable> vars)
         {
+            // A system solved as a step of another, one of its branches, is filtered with the rest of
+            // the answer: a branch declined there would be read as a branch with no solution.
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || inRealRows)
+                return AllRows(inputEquations, vars);
+            var written = inputEquations.ToList();
+            // Open here, so that the parameters of the rows still say what they range over below.
+            var parameters = SolutionParameters.Open(out var opened);
+            inRealRows = true;
+            try
+            {
+                var variables = vars.ToArray();
+                return AllRows(written, vars) is { } solved ? RealRows(solved, written, variables) : null;
+            }
+            finally
+            {
+                inRealRows = false;
+                if (opened)
+                    parameters.Close();
+            }
+        }
+
+        /// <summary>Whether a system over the reals is being solved on this thread, and its rows are to be filtered on the way out.</summary>
+        [ThreadStatic] private static bool inRealRows;
+
+        /// <summary>
+        /// Over the reals, <paramref name="solved"/> without its rows that are not real, which is
+        /// <see langword="null"/>, the answer of a system with no solution, where none is left; or
+        /// <see langword="null"/> where a row is real for some values of its parameters only.
+        /// </summary>
+        /// <remarks>
+        /// A row is dropped only where an entry is shown not real, as a root of one equation is in
+        /// <see cref="StatementSolver.InTheCodomain"/>, and a row that cannot be told is kept.
+        /// <c>x^2 + y^2 = 1</c>, <c>x + y = 2</c> has two rows through <c>sqrt(-2)</c> and no real
+        /// solution, and <c>x^3 = 1</c>, <c>y = x</c> has one real row of three.
+        /// A row cut to its one real member is put back into the system, and declines it where it
+        /// is not shown to hold there.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static Matrix? RealRows(Matrix solved, List<Entity> written, Variable[] variables)
+        {
+            var rows = new List<List<Entity>>(solved.RowCount);
+            var unchanged = true;
+            for (var index = 0; index < solved.RowCount; index++)
+            {
+                var row = Enumerable.Range(0, solved.ColumnCount).Select(column => solved[index, column]).ToList();
+                if (!SolutionParameters.TryRealMembers(row, out var real))
+                    return null;
+                if (real is null)
+                {
+                    unchanged = false;
+                    continue;
+                }
+                var member = real.ToList();
+                if (!member.SequenceEqual(row))
+                {
+                    unchanged = false;
+                    if (member.Any(entry => entry is Providedf) || RowsThatHold(written, variables, new() { member }) is not { Count: 1 })
+                        return null;
+                }
+                if (!rows.Any(other => other.SequenceEqual(member)))
+                    rows.Add(member);
+            }
+            if (rows.Count == 0)
+                return null;
+            return unchanged ? solved : new MatrixBuilder(rows, solved.ColumnCount).ToMatrix();
+        }
+
+        /// <summary><see cref="SolveSystem"/> in every codomain: each row it finds, real or not.</summary>
+        private static Matrix? AllRows(IEnumerable<Entity> inputEquations, ReadOnlySpan<Variable> vars)
+        {
             var written = inputEquations.ToList();
             var equations = new List<Entity>(written.Select(equation => equation.InnerSimplified));
 
