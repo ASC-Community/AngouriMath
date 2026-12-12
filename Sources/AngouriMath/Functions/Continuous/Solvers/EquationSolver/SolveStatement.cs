@@ -58,21 +58,33 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (finite.Count == 0)
                 return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
             List<Entity>? survivors = null;
+            List<Entity>? poles = null;
             var failedARealCandidate = false;
             var index = 0;
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+            List<Entity>? realDomain = null;
             foreach (var written in finite)
             {
+                // A family is its members where the equation has a value: sin(2x)/csc(2x) = 0 was
+                // answered pi/2 + pi n, each a pole of csc(2x), whichever route found it, and a family
+                // is judged below by one member, which can be a pole when the rest are roots.
+                // https://github.com/asc-community/AngouriMath/issues/2852
+                IReadOnlyList<Entity> pieces = written.Vars.Any()
+                    ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
+                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false })
+                    : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
                 // https://github.com/asc-community/AngouriMath/issues/2811
                 // And sgn(x) = i was answered i r for r > 0, none of whose members is real.
                 // https://github.com/asc-community/AngouriMath/issues/2843
-                IReadOnlyList<Entity> members = overTheReals && written.Vars.Any() ? SolutionParameters.WhereReal(written) : new[] { written };
+                IReadOnlyList<Entity> members = overTheReals
+                    ? pieces.SelectMany(piece => piece.Vars.Any() ? SolutionParameters.WhereReal(piece) : new[] { piece }).ToList()
+                    : pieces;
                 if (members.Count != 1 || !ReferenceEquals(members[0], written))
                     survivors ??= finite.Take(index).ToList();
                 foreach (var root in members)
-                    switch (Verdict(equation, x, root))
+                    switch (overTheReals && IsShownOffTheRealDomain(equation, x, root, ref realDomain) ? RootVerdict.Spurious : Verdict(equation, x, root))
                     {
                         case RootVerdict.ShownNotARoot:
                             return Unsolved(equation, x);
@@ -100,6 +112,76 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
                 return Unsolved(equation, x);
             return survivors.ToSet();
+        }
+
+        /// <summary>
+        /// Whether <paramref name="root"/>, a number, is shown to be where <paramref name="equation"/>
+        /// has no value over the reals: where a part of its condition over the reals that mentions
+        /// <paramref name="x"/> is shown false there. <paramref name="realDomain"/> keeps those parts.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The check every root passes puts it back into the equation over the complex numbers, and a real
+        /// root can be one there while the equation has no real value at it: <c>sqrt(x) = sqrt(-2 - x)</c>
+        /// is <c>i = i</c> at <c>x = -1</c>, and was answered <c>{ -1 }</c> over the reals, as were
+        /// <c>(x - 4)^(1/4) = (4 x - 4)^(1/4)</c> with <c>{ 0 }</c> and <c>sqrt(x) = i</c> with <c>{ -1 }</c>.
+        /// <see cref="Entity.DomainConditionIn"/> says where each node has a value over the reals, an even
+        /// root a radicand of at least 0 and an odd one below 10 any radicand, as the evaluator takes it.
+        /// The logarithm solver asked this of its own arguments, so <c>ln(x) = ln(-2 - x)</c> was already
+        /// <c>{ }</c>.
+        /// </para>
+        /// <para>
+        /// Decided by intervals, so a root on the boundary, a radicand that is 0 written with radicals, is
+        /// kept. A decimal root is a rounding of the root it stands for, found by Newton's method to as
+        /// little as a few digits, so it is dropped only where the condition is shown false a thousandth of
+        /// <c>1 + |root|</c> to either side of it too: <c>(4x - 5)^(1/4) = 2 (2x - 5x^2)^(1/4)</c> was answered
+        /// with the decimal <c>-0.1301...</c>, where <c>4x - 5</c> is near <c>-5.5</c>. A member of a family is
+        /// not judged, since its other members may be in the domain. Parts without <paramref name="x"/> are
+        /// the equation's constants and not the root's.
+        /// https://github.com/asc-community/AngouriMath/issues/2886
+        /// </para>
+        /// </remarks>
+        private static bool IsShownOffTheRealDomain(Entity equation, Variable x, Entity root, ref List<Entity>? realDomain)
+        {
+            if (root.Vars.Any())
+                return false;
+            Entity[] points;
+            if (IsExact(root))
+                points = new[] { root };
+            else if (root is Real { IsFinite: true } @decimal)
+            {
+                var step = (1 + @decimal.Abs()) / 1000;
+                points = new Entity[] { root, (root - step).Evaled, (root + step).Evaled };
+            }
+            else
+                return false;
+            realDomain ??= Conjuncts(equation.DomainConditionIn(Core.Domain.Real)).Where(part => part.ContainsNode(x)).ToList();
+            var digits = IntervalDigits();
+            foreach (var part in realDomain)
+                if (points.All(point => IsShownFalse(part.Substitute(x, point))))
+                    return true;
+            return false;
+
+            static IEnumerable<Entity> Conjuncts(Entity condition)
+                => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+            // An order is false of a number whose real part is shown on the wrong side, whether or not it is
+            // real, since a number that is not real is in no order: a root that Cardano's formula writes
+            // through sqrt(-765072) encloses with an imaginary part that holds 0 without being 0.
+            bool IsShownFalse(Entity statement)
+                => statement switch
+                {
+                    Andf(var left, var right) => IsShownFalse(left) || IsShownFalse(right),
+                    Orf(var left, var right) => IsShownFalse(left) && IsShownFalse(right),
+                    GreaterOrEqualf(var left, var right) => RealPartOf(left - right) is { } re && re.High.Sign < 0,
+                    Greaterf(var left, var right) => RealPartOf(left - right) is { } re && re.High.Sign <= 0,
+                    LessOrEqualf(var left, var right) => RealPartOf(right - left) is { } re && re.High.Sign < 0,
+                    Lessf(var left, var right) => RealPartOf(right - left) is { } re && re.High.Sign <= 0,
+                    _ => Numerics.PreciseEvaluation.Of(new Iversonf(statement), digits) is { IsReal: true } holds && holds.Re.IsZero,
+                };
+
+            Numerics.PreciseInterval? RealPartOf(Entity value)
+                => Numerics.PreciseEvaluation.Of(value, digits) is { IsFinite: true } enclosure ? enclosure.Re : null;
         }
 
         /// <summary>

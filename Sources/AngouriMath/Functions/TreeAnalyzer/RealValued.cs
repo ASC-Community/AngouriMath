@@ -498,6 +498,236 @@ namespace AngouriMath.Functions
                 => IsRealValued(argument, x) ? Entity.Boolean.True : Either(!onTheCut(argument), WhereReal(argument, x));
         }
 
+        /// <summary>How the argument of a function with a branch cut meets the cut at a point.</summary>
+        internal enum MeetingACut
+        {
+            /// <summary>Off the cut, along it, or touching it from the side the function takes its value from: the function is one branch around the point.</summary>
+            Off,
+            /// <summary>Across the cut: the function takes one branch on each side.</summary>
+            Crosses,
+            /// <summary>Touching the cut from the side the function does not take its value from: it takes the other branch on both sides.</summary>
+            TouchesFromTheOtherSide,
+            /// <summary>Not decided.</summary>
+            Undecided
+        }
+
+        /// <summary>
+        /// How the arguments of <paramref name="node"/>, a function with a branch cut, meet the cut
+        /// at <paramref name="point"/> of the real line of <paramref name="x"/>. A function jumps
+        /// where its argument crosses its cut, and the chain rule writes the derivative of the
+        /// branch it takes at the point, which is one side's: <c>arctan(ln(x))</c> at -1, where
+        /// <c>ln(x) = i pi</c> crosses the imaginary axis above <c>i</c>, is
+        /// <c>1.5708 + 0.3298 i</c> there and on the left and <c>-1.5708 + 0.3298 i</c> on the right,
+        /// and the rule gave the left side's derivative, <c>0.1127</c>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Along the cut, where the argument stays on the line the cut is on for an open set
+        /// around the point -- real for a cut along the reals, <c>x^2 + 2</c> under arcsin,
+        /// imaginary for one along the imaginary axis, <c>i x</c> under arctan -- the function
+        /// takes one branch throughout. Otherwise the coordinate normal to the cut, the argument's
+        /// imaginary part for a cut along the reals and its real part for one along the imaginary
+        /// axis, says how: it crosses where its derivative is not 0, and touches from one side
+        /// where its derivative is 0 and its second derivative is not. <c>ln(i x^2 - 2)</c> has
+        /// imaginary part <c>x^2</c>, which touches the negative reals from above at 0, the side
+        /// <c>ln(-2) = ln(2) + i pi</c> is taken from, so it is one branch there;
+        /// <c>ln(-i x^2 - 2)</c> touches from below, and takes the other branch on both sides.
+        /// </para>
+        /// <para>
+        /// The sides, measured on this library by evaluating on the cut and beside it: from above
+        /// for the logarithm, a power, Ci and Chi -- <c>ln(-2) = 0.6931 + 3.1416 i</c>; from below
+        /// past 1 and from above past -1 for arcsin and arccos -- <c>arcsin(2) = 1.5708 - 1.3170 i</c>,
+        /// <c>arcsin(-2) = -1.5708 + 1.3170 i</c>; from above on (0, 1) and below on (-1, 0) for
+        /// arcsec and arccsc -- <c>arcsec(1/2) = 1.3170 i</c>, <c>arcsec(-1/2) = 3.1416 - 1.3170 i</c>;
+        /// from the right above <c>i</c> and the left below <c>-i</c> for arctan --
+        /// <c>arctan(2 i) = 1.5708 + 0.5493 i</c>; from the left on <c>(0, i)</c> and the right on
+        /// <c>[0, -i)</c> for arccot, which is <c>pi/2</c> at 0. A real root of a negative base,
+        /// <c>(-8)^(1/3) = -2</c>, and Ei, real on the negative reals, take neither side.
+        /// </para>
+        /// <para>
+        /// An argument with a name other than <paramref name="x"/> in it is not asked: its value
+        /// at the point is not a number.
+        /// </para>
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </remarks>
+        internal static MeetingACut HowItMeetsItsCut(Entity node, Variable x, Entity point)
+        {
+            var meeting = MeetingACut.Off;
+            foreach (var (argument, onTheCut, alongTheReals, fromAbove, fromBelow) in CutsOf(node, x))
+            {
+                if (!argument.ContainsNode(x) || argument.Vars.Any(name => name != x)
+                    || alongTheReals && IsRealValued(argument, x))
+                    continue;
+                // The parts as expressions real along the line where they can be written so, and
+                // as re and im of the argument otherwise.
+                var split = TrySplitIntoParts(argument, x, out var re, out var im);
+                if (!split)
+                    (re, im) = (new Ref(argument), new Imf(argument));
+                var on = At(onTheCut(re, im));
+                if (on is false)
+                    continue;
+                var along = At(alongTheReals ? WhereReal(argument, x) : WhereImaginary(argument, x));
+                if (on is null || along is null)
+                    return MeetingACut.Undecided;
+                var (normal, inThePart, above, below) = (alongTheReals ? im : re, alongTheReals, fromAbove, fromBelow);
+                if (along is true)
+                {
+                    // arccot takes the value from the left on (0, i) and from the right on (-i, 0],
+                    // so an argument moving along the imaginary axis through 0 changes side:
+                    // arccot(i x) jumps at 0. Read by the imaginary part, from below.
+                    if (node is not Arccotanf || At(im.EqualTo(Integer.Zero)) is not true)
+                        continue;
+                    (normal, inThePart, above, below) = (im, true, Never, Always);
+                }
+                var (this_, holds) = (MeetingACut.Undecided, false);
+                // The first derivative of the normal coordinate that is not 0 at the point: of odd
+                // order it crosses, of even order it touches from the side of its sign.
+                var derivative = split ? normal : Part(argument, inThePart);
+                var whole = argument;
+                for (var order = 1; order <= 4; order++)
+                {
+                    if (split)
+                        derivative = derivative.DerivativeOver(x);
+                    else
+                        derivative = Part(whole = whole.DerivativeOver(x), inThePart);
+                    var zero = At(derivative.EqualTo(Integer.Zero));
+                    if (zero is null)
+                        break;
+                    if (zero is true)
+                        continue;
+                    if (order % 2 == 1)
+                    {
+                        this_ = MeetingACut.Crosses;
+                        break;
+                    }
+                    if (above is null || below is null)
+                        break;
+                    var (fromHere, rises) = (At(above(re, im)) is true ? 1 : At(below(re, im)) is true ? -1 : 0,
+                        At(new Greaterf(derivative, Integer.Zero)));
+                    if (fromHere is not 0 && rises is { } up)
+                    {
+                        if (up == (fromHere > 0))
+                            holds = true;
+                        else
+                            this_ = MeetingACut.TouchesFromTheOtherSide;
+                    }
+                    break;
+                }
+                if (holds)
+                    continue;
+                if (this_ is MeetingACut.Undecided || meeting is not MeetingACut.Off)
+                    return MeetingACut.Undecided;
+                meeting = this_;
+            }
+            return meeting;
+
+            static Entity Always(Entity re, Entity im) => Entity.Boolean.True;
+            static Entity Never(Entity re, Entity im) => Entity.Boolean.False;
+
+            static Entity Part(Entity value, bool imaginary) => imaginary ? new Imf(value) : new Ref(value);
+
+            bool? At(Entity condition)
+                => condition.Substitute(x, point).Evaled is Entity.Boolean decided ? (bool)decided : null;
+        }
+
+        /// <summary>
+        /// The branch on the other side of its cut of <paramref name="node"/>, whose argument is on
+        /// the cut at <paramref name="point"/>, written with <paramref name="node"/> itself so that
+        /// its value and its derivative there are the other side's: <c>ln(t) - 2 pi i</c> where
+        /// <c>ln(t)</c> takes its value from above, <c>pi - arcsin(t)</c> past 1. <see langword="null"/>
+        /// where it is not written here: a real root of a negative base and Ei take neither
+        /// side's value, and a logarithm to a base that varies has two cuts.
+        /// </summary>
+        /// <remarks>The values on the far side are those the limits at these cuts take,
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2709">#2709</a> and
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2803">#2803</a>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a></remarks>
+        internal static Entity? TheOtherBranch(Entity node, Variable x, Entity point)
+        {
+            Entity? Sign(Entity part)
+                => part.Substitute(x, point).Evaled is Real { IsZero: false } value ? (value.IsPositive ? Integer.One : Integer.MinusOne) : null;
+            var twoPiI = 2 * MathS.pi * MathS.i;
+            return node switch
+            {
+                Logf(var @base, _) when @base.ContainsNode(x) => null,
+                Logf(var @base, _) => node - twoPiI / MathS.Ln(@base),
+                Powf(_, var exponent) when !exponent.ContainsNode(x) && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is not null => null,
+                Powf(_, var exponent) => node * MathS.Pow(MathS.e, -twoPiI * exponent),
+                Cif or Chif => node - twoPiI,
+                Arcsinf(var t) when Sign(new Ref(t)) is { } s => s * MathS.pi - node,
+                Arccosecantf(var t) when Sign(new Ref(t)) is { } s => s * MathS.pi - node,
+                Arccosf(var t) when Sign(new Ref(t)) is { } s => (1 - s) * MathS.pi - node,
+                Arcsecantf(var t) when Sign(new Ref(t)) is { } s => (1 - s) * MathS.pi - node,
+                Arctanf(var t) when Sign(new Imf(t)) is { } s => node - s * MathS.pi,
+                Arccotanf(var t) => node + (Sign(new Imf(t)) is { } s && s == Integer.One ? MathS.pi : -MathS.pi),
+                _ => null
+            };
+        }
+        // The arguments of `node` that it has a branch cut in, each with where it is on the cut,
+        // given its real and imaginary part, whether the cut is on the reals or on the imaginary
+        // axis, and which side's value the node takes there: from above, where the coordinate
+        // normal to the cut is positive, and from below, where it is negative; neither where both
+        // are null. The cuts are those WhereContinuous lists.
+        private static IEnumerable<(Entity Argument, Func<Entity, Entity, Entity> OnTheCut, bool AlongTheReals,
+            Func<Entity, Entity, Entity>? FromAbove, Func<Entity, Entity, Entity>? FromBelow)> CutsOf(Entity node, Variable x)
+        {
+            static Entity NegativeReal(Entity re, Entity im)
+                => im.EqualTo(Integer.Zero) & new Lessf(re, Integer.Zero);
+            static Entity PastOne(Entity re, Entity im)
+                => im.EqualTo(Integer.Zero) & new Greaterf(re.Pow(2), Integer.One);
+            static Entity WithinOne(Entity re, Entity im)
+                => im.EqualTo(Integer.Zero) & new Lessf(re.Pow(2), Integer.One);
+            static Entity Always(Entity re, Entity im) => Entity.Boolean.True;
+            static Entity Never(Entity re, Entity im) => Entity.Boolean.False;
+            static Entity LeftOfZero(Entity re, Entity im) => new Lessf(re, Integer.Zero);
+            static Entity RightOfZero(Entity re, Entity im) => new Greaterf(re, Integer.Zero);
+            switch (node)
+            {
+                case Logf(var @base, var antilogarithm):
+                    yield return (antilogarithm, NegativeReal, true, Always, Never);
+                    yield return (@base, NegativeReal, true, Always, Never);
+                    break;
+                case Powf(var @base, var exponent) when exponent.Evaled is Integer
+                        || !@base.ContainsNode(x) && IsARealNumber(@base.Evaled) && ((Complex)@base.Evaled).RealPart.IsPositive:
+                    break;
+                case Powf(var @base, var exponent):
+                    if (!exponent.ContainsNode(x) && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is not null)
+                        yield return (@base, NegativeReal, true, null, null);
+                    else
+                        yield return (@base, NegativeReal, true, Always, Never);
+                    break;
+                case Eif(var t):
+                    yield return (t, NegativeReal, true, null, null);
+                    break;
+                case Cif(var t):
+                    yield return (t, NegativeReal, true, Always, Never);
+                    break;
+                case Chif(var t):
+                    yield return (t, NegativeReal, true, Always, Never);
+                    break;
+                case Arcsinf(var t):
+                    yield return (t, PastOne, true, LeftOfZero, RightOfZero);
+                    break;
+                case Arccosf(var t):
+                    yield return (t, PastOne, true, LeftOfZero, RightOfZero);
+                    break;
+                case Arcsecantf(var t):
+                    yield return (t, WithinOne, true, RightOfZero, LeftOfZero);
+                    break;
+                case Arccosecantf(var t):
+                    yield return (t, WithinOne, true, RightOfZero, LeftOfZero);
+                    break;
+                case Arctanf(var t):
+                    yield return (t, static (re, im) => re.EqualTo(Integer.Zero) & new Greaterf(im.Pow(2), Integer.One), false,
+                        static (re, im) => new Greaterf(im, Integer.Zero), static (re, im) => new Lessf(im, Integer.Zero));
+                    break;
+                case Arccotanf(var t):
+                    yield return (t, static (re, im) => re.EqualTo(Integer.Zero) & new Lessf(im.Pow(2), Integer.One), false,
+                        static (re, im) => !new Greaterf(im, Integer.Zero), static (re, im) => new Greaterf(im, Integer.Zero));
+                    break;
+            }
+        }
+
         // Conjunction and disjunction that fold the constant truth values, the left one asked first.
         private static Entity Both(Entity a, Entity b)
             => a == Entity.Boolean.False || b == Entity.Boolean.False ? Entity.Boolean.False

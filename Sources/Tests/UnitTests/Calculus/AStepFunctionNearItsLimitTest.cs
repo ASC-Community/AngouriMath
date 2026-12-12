@@ -64,5 +64,15 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void Issue2849_NoValueFromTheRight()
             => Assert.IsType<Entity.Limitf>("floor(x)^(-x)".ToEntity().Limit("x", 0, ApproachFrom.Right).Simplify());
+
+        // The same at a finite point from both sides. round(x^3), floor(1 - x^2), floor(cos(x)) and round(x) are 0 on either
+        // side of 0, so these are 0^(-x^2) 0 and 0 / 0^abs(x), which have no value there, and each was 0: the rules that
+        // answered read the expression without its steps put in. https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("round(x^3)^(-x^2) * floor(1 - x^2)")]
+        [InlineData("round(x^3)^(-x^2) * floor(cos(x))")]
+        [InlineData("floor(cos(x)) / round(x)^abs(x)")]
+        public void Issue2849_NoValueOnEitherSide(string expression)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0).Simplify());
     }
 }
