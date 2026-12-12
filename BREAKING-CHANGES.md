@@ -751,23 +751,24 @@ The same for `e^(n atanh(a x))` and the other powers of `c - a^2 c x^2` it is in
 `e^(2 ln(x))` is `x ^ 2`, `e^(k ln(2))` is `2 ^ k`, `e^(k ln(abs(x)))` is `abs(x) ^ k`, `x^(2 / ln(x))` is `e ^ 2`,
 `(-x)^(x / log(2, -x))` is `2 ^ x`.
 
-### A limit that reads the logarithm of a power of a negative base is left undecided where its imaginary part wraps
+### A limit that reads the logarithm of a power of a negative base keeps the phase of the power
 
-**Silent: limits become unevaluated.** Gruntz's series reads `ln(e^s)` as `s`, which is the principal value only
-while the imaginary part of `s` stays in (-pi, pi]. `x^x` at `-oo` is `e^(-x ln(-x))` at `+oo`, whose exponent has
-the imaginary part `-pi x`, so `ln(x^x) / x` was read as `ln(x)`, which is `ln|x| + i pi` where it is `ln|x|`.
-Such a limit is now left unevaluated, unless the imaginary part stays inside the strip, as for `x^x` at 0 from the
-left. Those that came out right did so only because the answer's size did not depend on the phase. The truth is from
-mpmath at x = -1000000.7 ([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
+**Silent: limits change value, and one becomes unevaluated.** Gruntz's series read `ln(e^s)` as `s`, which is the
+principal value only while the imaginary part of `s` stays in (-pi, pi]. `x^x` at `-oo` is `e^(-x ln(-x))` at `+oo`,
+whose exponent has the imaginary part `-pi x`. Such a logarithm is now read as the real part of `s` plus its wrapped
+imaginary part, which is bounded and is carried as a constant of its own; an answer that depends on that constant is
+left unevaluated. And a value read at an infinity through an exponential whose exponent's imaginary part may grow is
+no longer taken as that infinity: `e^(-x ln(ln(x)))` at `-oo` turns round without a direction. The truth is from
+mpmath, at x = -1000000.7 where no point is given
+([#2895](https://github.com/asc-community/AngouriMath/issues/2895)).
 
 | | Was (2.10.0) | Now | truth |
 |---|---|---|---|
-| `limit((x^x)^(1/x) / x, x, -oo)` | `1` | unevaluated | -1.0 - 2.2e-6i |
-| `limit(arsinh(ln(x)) - (x^x)^(1/x), x, -oo)` | `-oo` | unevaluated | -999997.35 - 1.98i |
-| `limit((x^x)^(1/x), x, -oo)` | `+oo` | unevaluated | 1000000.7 + 2.2i |
-| `limit(ln(x^x) / x, x, -oo)` | `+oo` | unevaluated | 13.82 + 2.2e-6i |
-| `limit((x^x)^(2/3), x, -oo)` | `0` | unevaluated | 1.0e-4000004 - 9.9e-4000004i |
-| `limit((ln(x)^ln(x))^(3/2) - (x/2 + 1), x, 0, right)` | `-1` | unevaluated | -1 |
+| `limit((x^x)^(1/x) / x, x, -oo)` | `1` | `-1` | -1.0 - 2.2e-6i |
+| `limit(x - (x^x)^(1/x), x, -oo)` | unevaluated | `-oo` | -2000001.4 - 2.2i |
+| `limit(ln(x^x) / x - ln(x), x, -oo)` | unevaluated | `-i * pi` | 0.0 - 3.14i |
+| `limit(sqrt((-x)^(x - 1)), x, 0, right)` | unevaluated | `-ooi` | 1.6e-10 - 1.0e+10i at x = 1e-20 |
+| `limit(e^(-x ln(ln(x))) - x, x, -oo)` | `+oo` | unevaluated | 2.6e+880 - 8.5e+879i at x = -1000.3, 1.2e+107677 - 7.6e+107678i at x = -100000.7 |
 
 ### A quadratic inequality with two irrational roots very close together has both of them
 
