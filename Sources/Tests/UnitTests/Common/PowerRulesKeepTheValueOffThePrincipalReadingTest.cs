@@ -90,6 +90,53 @@ namespace AngouriMath.Tests.Common
         public void WhereItHoldsTheRewriteIsMade(string expression, string expected)
             => Assert.Equal(expected.ToEntity().Simplify(), expression.ToEntity().Simplify());
 
+        private static void AssertSameValueAt(string expression, Entity rewritten, string x, string a, string b)
+        {
+            Entity.Number.Complex At(Entity e) => Assert.IsAssignableFrom<Entity.Number.Complex>(
+                e.Substitute("x", x.ToEntity()).Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity()).Evaled);
+            var before = At(expression.ToEntity());
+            var after = At(rewritten);
+            var re = before.RealPart.EDecimal.ToDouble() - after.RealPart.EDecimal.ToDouble();
+            var im = before.ImaginaryPart.EDecimal.ToDouble() - after.ImaginaryPart.EDecimal.ToDouble();
+            Assert.True(System.Math.Abs(re) + System.Math.Abs(im) < 1e-9,
+                $"{expression} became {rewritten}: {before} against {after} at x = {x}, a = {a}, b = {b}");
+        }
+
+        // A symbolic exponent can take any value, a fraction of odd denominator below 10 among them, so it
+        // reads a negative base either way: at x = -1, a = 1/2, b = -1/6, x^a * x^b is 1/2 + 0.866i and
+        // x^(a + b) = (-1)^(1/3) is -1. https://github.com/asc-community/AngouriMath/issues/2895
+        [Theory]
+        [InlineData("x^a * x^b", "-1", "1/2", "-1/6")]
+        [InlineData("x^a / x^b", "-1", "1/2", "1/6")]
+        [InlineData("x^a * x^(1/2)", "-1", "-1/6", "0")]
+        [InlineData("x^a * x^a", "-1", "1/6", "0")]
+        [InlineData("(x^a)^3", "-1", "1/15", "0")]
+        [InlineData("((-8)^a)^2", "0", "1/6", "0")]
+        [InlineData("(x^3)^(2 * x) * (x^3)^(-x)", "-1/6", "0", "0")]
+        public void Issue2895_SimplifyKeepsTheValueOfSymbolicExponents(string expression, string x, string a, string b)
+            => AssertSameValueAt(expression, expression.ToEntity().Simplify(), x, a, b);
+
+        [Theory]
+        [InlineData("(x^b)^2 + 1", "-8", "0", "1/6")]
+        [InlineData("((-8)^x)^2 + 1", "1/6", "0", "0")]
+        [InlineData("x^a * x^b - x", "-1", "1/2", "-1/6")]
+        public void Issue2895_ExpandKeepsTheValueOfSymbolicExponents(string expression, string x, string a, string b)
+            => AssertSameValueAt(expression, expression.ToEntity().Expand(), x, a, b);
+
+        // Where no value of the exponents can read the base two ways, the powers still combine: over a base
+        // that is never a negative real, beside a whole exponent, and where the exponents differ by a whole
+        // number, which keeps the denominator.
+        [Theory]
+        [InlineData("e^a * e^b", "e ^ (a + b)")]
+        [InlineData("2^a * 2^b", "2 ^ (a + b)")]
+        [InlineData("2^a / 2^b", "2 ^ (a - b)")]
+        [InlineData("abs(x)^a * abs(x)^b", "abs(x) ^ (a + b)")]
+        [InlineData("x^a * x^2", "x ^ (a + 2)")]
+        [InlineData("x^(a + 1) / x^a", "x")]
+        [InlineData("x^(2 * a + 1) * x^(1 - 2 * a)", "x ^ 2")]
+        public void Issue2895_WhereNoValueReadsTheBaseTwoWaysThePowersCombine(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), expression.ToEntity().Simplify());
+
         // And x^(2/3) / x^(1/3) is a real root over a real root, as the answer is.
         [Fact]
         public void TwoRealRootsCombine()

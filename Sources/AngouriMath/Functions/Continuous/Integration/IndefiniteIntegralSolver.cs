@@ -46770,7 +46770,7 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveByAProductOfPowersOfOneLinear(Entity expr, Entity.Variable x)
         {
-            if (expr is not (Mulf or Divf))
+            if (expr is not (Mulf or Divf or Powf(Powf, Number.Integer)))
                 return null;
             Entity? linear = null;
             var sum = (Entity)Number.Integer.One;
@@ -46779,8 +46779,12 @@ namespace AngouriMath.Functions.Algebra
             if (!Read(expr, false))
                 return null;
             if (linear is null || powers < 2 || !aFractionalOne
-                || !TreeAnalyzer.TryGetPolyLinear(linear, x, out var slope, out _) || slope.ContainsNode(x)
-                || sum.InnerSimplified is not Number.Real total || total.IsZero)
+                || !TreeAnalyzer.TryGetPolyLinear(linear, x, out var slope, out _) || slope.ContainsNode(x))
+                return null;
+            // A symbolic sum of exponents is the answer's denominator as it stands, as for x^(n + 1)/(n + 1);
+            // one that cancels to 0 is a logarithm, and not this.
+            var total = sum.InnerSimplified;
+            if (total is Number.Real { IsZero: true } || total is not Number && (total.ContainsNode(x) || Functions.Patterns.TheConstantItAlwaysIs(total) is { IsZero: true }))
                 return null;
             var answer = linear * expr / (total * slope).InnerSimplified;
             return Functions.PartialFractions.DerivativeHoldsAtSampledPoints(answer, expr, x) ? answer : null;
@@ -46799,17 +46803,28 @@ namespace AngouriMath.Functions.Algebra
                 var (@base, exponent) = node switch
                 {
                     Powf(var e, var power) when e == MathS.e && AnExponentOfALogarithm(power) is var (u, a) => (u, a),
+                    // A symbol in the exponent, and a whole power of such a power: d/dx (u^a)^k is
+                    // k a u' (u^a)^k/u on every branch too, since (u^a)^(k - 1) u^a is (u^a)^k for a
+                    // whole k and u^(a - 1) is u^a/u for any a. Gathered, (x^n)^3 is not x^(3n) at
+                    // n = 1/15 and a negative x. Counted twice, as the product it is.
+                    // https://github.com/asc-community/AngouriMath/issues/2895
+                    Powf(Powf(var b, var power), Number.Integer whole) when !power.ContainsNode(x) && power.Evaled is not Number
+                        => (b, whole * power),
                     Powf(var b, var power) when power.Evaled is Number.Real => (b, power.Evaled),
+                    Powf(var b, var power) when !power.ContainsNode(x) && power.Evaled is not Number => (b, power),
                     _ => (node, (Entity)Number.Integer.One)
                 };
+                if (node is Powf(Powf, Number.Integer) && exponent is not Number)
+                    powers++;
                 if (linear is null)
                     linear = @base;
                 else if (linear != @base)
                     return false;
                 // Whole powers alone are the rules' for a polynomial; a decimal exponent is not read.
-                if (exponent is not Number.Rational)
+                if (exponent is not Number.Rational && (exponent is Number || exponent.ContainsNode(x)))
                     return false;
-                if (exponent is Number.Rational { ERational.Denominator: var denominator } && !denominator.Abs().Equals(EInteger.One))
+                if (exponent is not Number.Rational
+                    || exponent is Number.Rational { ERational.Denominator: var denominator } && !denominator.Abs().Equals(EInteger.One))
                     aFractionalOne = true;
                 sum = below ? sum - exponent : sum + exponent;
                 powers++;
