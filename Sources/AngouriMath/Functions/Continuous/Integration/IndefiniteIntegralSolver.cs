@@ -30523,58 +30523,99 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         private static Entity? FoldTheExponent(Entity exponent, Entity.Variable x)
         {
-            var folded = Fold(exponent, out var found);
+            var folded = Fold(exponent, out var found, out _);
             return found ? folded : null;
 
-            Entity? Fold(Entity exponent, out bool found)
+            // `power` is the folded part as the principal power it stands for, `e^(Exponent ln Base)`,
+            // where the fold wrote one: `ln q` is `q^1`, a part free of x is `e^part`. Only such a
+            // power multiplies its exponent when it is raised. A power inside the logarithm is the
+            // argument, not one the fold wrote: `e^(1/2 ln(x^2))` is `(x^2)^(1/2)`, which is |x|,
+            // and merged it was `x`. https://github.com/asc-community/AngouriMath/issues/2901
+            Entity? Fold(Entity exponent, out bool found, out (Entity Base, Entity Exponent)? power)
             {
                 found = false;
+                power = null;
                 switch (exponent)
                 {
                     case Logf(var logBase, var inner) when logBase == MathS.e:
                         found = true;
+                        power = (inner, Number.Integer.One);
                         return inner;
                     case Sumf(var left, var right):
                     {
-                        var foldedLeft = Fold(left, out var leftFound);
-                        var foldedRight = Fold(right, out var rightFound);
+                        var foldedLeft = Fold(left, out var leftFound, out _);
+                        var foldedRight = Fold(right, out var rightFound, out _);
                         found = leftFound || rightFound;
                         return foldedLeft is null || foldedRight is null ? null : foldedLeft * foldedRight;
                     }
                     case Minusf(var left, var right):
                     {
-                        var foldedLeft = Fold(left, out var leftFound);
-                        var foldedRight = Fold(right, out var rightFound);
+                        var foldedLeft = Fold(left, out var leftFound, out _);
+                        var foldedRight = Fold(right, out var rightFound, out _);
                         found = leftFound || rightFound;
                         return foldedLeft is null || foldedRight is null ? null : foldedLeft / foldedRight;
                     }
                     case Mulf(var left, var right) when !left.ContainsNode(x):
-                        return Raised(Fold(right, out found), left);
+                        return Raised(Fold(right, out found, out var writtenRight), writtenRight, left, out power);
                     case Mulf(var left, var right) when !right.ContainsNode(x):
-                        return Raised(Fold(left, out found), right);
+                        return Raised(Fold(left, out found, out var writtenLeft), writtenLeft, right, out power);
                     case Divf(var above, var below) when !below.ContainsNode(x):
-                        return Raised(Fold(above, out found), (Number.Integer.One / below).InnerSimplified);
+                        return Raised(Fold(above, out found, out var writtenAbove), writtenAbove, (Number.Integer.One / below).InnerSimplified, out power);
                     default:
                         // A part free of the variable stays an exponential of itself.
-                        return exponent.ContainsNode(x) ? null : MathS.Pow(MathS.e, exponent);
+                        if (exponent.ContainsNode(x))
+                            return null;
+                        power = (MathS.e, exponent);
+                        return MathS.Pow(MathS.e, exponent);
                 }
             }
 
             // The power of a power as one power: `n (1/2 ln q)` is `q^(n/2)` and not
             // `(sqrt(q))^n`, whose nesting the rules below read as a different question --
             // `e^(n acoth(a x))/(c - a^2 c x^2)^4` was a search of fifty seconds written that
-            // way and is declined in three written flat.
+            // way and is declined in three written flat. That is `e^(n/2 ln q)` exactly, since the
+            // inner power is `e^(1/2 ln q)` by construction; a power that is not one the fold wrote
+            // is raised as it stands.
             //
             // Every power written here stands for the principal e^(power ln base), which is what
             // the power is unless a negative base takes the real root: e^(1/3 ln x) is not x^(1/3)
             // at x = -8, where the one is 1 + 1.732i and the other -2. Such a fold is not made.
             // https://github.com/asc-community/AngouriMath/issues/2780
-            static Entity? Raised(Entity? folded, Entity power)
+            static Entity? Raised(Entity? folded, (Entity Base, Entity Exponent)? written, Entity power, out (Entity Base, Entity Exponent)? raised)
             {
+                raised = null;
                 if (folded is null)
                     return null;
-                var (@base, exponent) = folded is Powf(var b, var inner) ? (b, (inner * power).InnerSimplified) : (folded, power);
-                return Functions.Patterns.ThePowerIsPrincipal(@base, exponent) ? MathS.Pow(@base, exponent) : null;
+                var (@base, exponent) = written is var (b, inner) ? (b, (inner * power).InnerSimplified) : (folded, power);
+                if (@base is Powf(var argument, var m) && TheArgumentsPowerMultiplies(m, exponent))
+                {
+                    var flat = (m * exponent).InnerSimplified;
+                    if (!Functions.Patterns.ThePowerIsPrincipal(argument, flat))
+                        return null;
+                    raised = (@base, exponent);
+                    return MathS.Pow(argument, flat);
+                }
+                if (!Functions.Patterns.ThePowerIsPrincipal(@base, exponent))
+                    return null;
+                raised = (@base, exponent);
+                return MathS.Pow(@base, exponent);
+            }
+
+            // Whether e^(k ln(q^m)), which is (q^m)^k, is q^(m k) wherever it is real for a real q:
+            // for a whole k, as for any power; for an m in (-1, 1] that the power reads as principal,
+            // since then ln(q^m) is m ln(q); and for an odd m, since a negative q^m leaves e^(k ln(q^m))
+            // real only for a whole k. Not for an even m: (x^2)^(1/2) is |x|, and x^(2/2) is x.
+            // https://github.com/asc-community/AngouriMath/issues/2901
+            static bool TheArgumentsPowerMultiplies(Entity m, Entity k)
+            {
+                if (k.Evaled is Number.Rational { ERational.Denominator: var denominator } && denominator.Abs().Equals(EInteger.One) && !k.Vars.Any())
+                    return true;
+                if (m.Vars.Any() || m.Evaled is not Number.Rational { ERational: var power })
+                    return false;
+                if (power.Denominator.Abs().Equals(EInteger.One))
+                    return !power.Numerator.IsEven;
+                return power.CompareTo(ERational.FromInt32(-1)) > 0 && power.CompareTo(ERational.One) <= 0
+                       && Functions.Patterns.ReadingOf(m) is Functions.Patterns.NegativeBaseReading.Principal;
             }
         }
 
