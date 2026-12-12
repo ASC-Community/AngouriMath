@@ -104,8 +104,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2882
         /// </remarks>
         internal static bool TrySolveLinear(Entity expr, Variable variable, out Set res)
+            => TrySolveLinear(expr, variable, out res, out _);
+
+        /// <summary>
+        /// <see cref="TrySolveLinear(Entity, Variable, out Set)"/>, and whether the equation is a
+        /// polynomial in <c>t</c> whose coefficients are constants and whose roots were not found.
+        /// Its roots are then infinitely many families in <c>x</c>, none of which a route after
+        /// this one writes, and a numerical search in <c>x</c> answered finitely many points of
+        /// some of them: <c>sin(3x) + cos(x/2 + pi/4) = 0</c>, whose polynomial in
+        /// <c>t = e^(i x/2)</c> has a double root, came back as nine numbers, two of them near-copies.
+        /// https://github.com/asc-community/AngouriMath/issues/2888
+        /// </summary>
+        internal static bool TrySolveLinear(Entity expr, Variable variable, out Set res, out bool unsolvedPolynomial)
         {
             res = Empty;
+            unsolvedPolynomial = false;
             var replacement = Variable.CreateTemp(expr.Vars);
             expr = expr.Replace(Patterns.NormalTrigonometricForm);
             if (CommonPeriodUnit(expr, variable) is not var (unit, exponents))
@@ -132,12 +145,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return false;
                 return true;
             }
-            else
-                return false;
+            unsolvedPolynomial = AnalyticalEquationSolver.DistinctRootsAtMost(expr, replacement) is > 0;
+            return false;
         }
 
         /// <summary>
-        /// The <c>u</c> <see cref="TrySolveLinear"/> writes <c>t = e^(i u x)</c> with, and the
+        /// The <c>u</c> <see cref="TrySolveLinear(Entity, Variable, out Set)"/> writes <c>t = e^(i u x)</c> with, and the
         /// whole power <c>a / u</c> of <c>t</c> for each slope <c>a</c> of an argument
         /// <c>a x + b</c>; <see langword="null"/> powers where every slope is a whole number and
         /// <c>u</c> is <c>1</c>. <see langword="null"/> where two slopes have a ratio that is not

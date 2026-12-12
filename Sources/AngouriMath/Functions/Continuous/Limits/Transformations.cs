@@ -1865,14 +1865,53 @@ namespace AngouriMath.Functions.Algebra
             // over, and sgn(sinh(e^x)) at -oo asked it. The factors are read at the infinity.
             if (dest.Evaled is Real { IsFinite: false, IsNaN: false } infinity)
                 return SignFromVanishingOrder(expr.Substitute(x, infinity.IsNegative ? -1 / x : 1 / x), x, Integer.Zero, ApproachFrom.Right)
-                    ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side);
+                    ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side)
+                    ?? SignOfAQuotientLessAConstant(expr, x, dest, side) ?? SignOfASumWithARoot(expr, x, dest, side);
             // A power is read by its base before its slope: a positive base to a real power is positive, and the base is
             // the smaller question. sgn((x * x)^arctan(1/2)) at 0 from the left asked for the slope of the power, which
             // l'Hopital's rule took 6.6 s over, for the sign x * x has as a product.
             return SignFromVanishingOrder(expr, x, dest, side)
                 ?? (expr is Powf ? SignOfTheFactors(expr, x, dest, side) : null) ?? SignOfAQuotientLessAConstant(expr, x, dest, side)
                 ?? SignFromTheSlope(expr, x, dest, side)
-                ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side);
+                ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side)
+                ?? SignOfASumWithARoot(expr, x, dest, side);
+        }
+
+        // A sum of two terms of opposite signs, one of them holding a square root, has the sign of the larger, and which
+        // is larger is the sign of the difference of their squares, which has the root squared away: x - sqrt(x^2 + 1)
+        // at +oo is negative, as x^2 - (x^2 + 1) is, so x / sqrt(x^2 + 1) arrives at 1 from below, and its floor there is
+        // 0. Nothing above read it, and floor(x / sqrt(x^2 + 1))^(1/x) was read as 0^0, and was 1 where it is 0. Asked
+        // once, not of the difference of squares it asks about. https://github.com/asc-community/AngouriMath/issues/2849
+        [ThreadStatic] private static bool readingASumWithARoot;
+        private static int? SignOfASumWithARoot(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (readingASumWithARoot)
+                return null;
+            var (left, right) = expr switch
+            {
+                Sumf(var a, var b) => (a, b),
+                Minusf(var a, var b) => (a, -b),
+                _ => (null!, null!)
+            };
+            if (left is null || !left.ContainsNode(x) || !right.ContainsNode(x)
+                || !expr.Nodes.Any(static node => node is Powf(_, Rational { Denominator: var denominator }) && denominator == 2))
+                return null;
+            readingASumWithARoot = true;
+            try
+            {
+                if (SignNear(left, x, dest, side) is not { } leftSign || SignNear(right, x, dest, side) is not { } rightSign
+                    || leftSign == 0 || rightSign == 0)
+                    return null;
+                if (leftSign == rightSign)
+                    return leftSign;
+                return SignNear(MathS.Pow(left, 2) - MathS.Pow(right, 2), x, dest, side) switch
+                {
+                    1 => leftSign,
+                    -1 => rightSign,
+                    _ => null
+                };
+            }
+            finally { readingASumWithARoot = false; }
         }
 
         // A quotient less a constant, a / b - c, is the one quotient (a - c b) / b, and has the sign of a - c b times that
@@ -1880,14 +1919,32 @@ namespace AngouriMath.Functions.Algebra
         // floor of ln(tan(x)) / ln(x / 2), which tends to 1, and asks the sign of that less 1: a - b tends to ln(2) and
         // b to -oo, so it is negative, and the floor is 0. Read through the slope, l'Hopital's rule spent 20 s and
         // declined, and the limit was left unevaluated.
+        //
+        // Near an infinity as well, after the readers there, and with the constant in more than one term: x / (x + 1) - 1
+        // at +oo is (x - (x + 1)) / (x + 1), negative, so floor(x / (x + 1)) there is 0, and round((x + 1) / (2 x)) asks
+        // the sign of (x + 1) / (2 x) + 1/2 - 1. Through 1/x the first is a derivative with 1/x in it, which has no value
+        // at 0, and both limits were left unevaluated. https://github.com/asc-community/AngouriMath/issues/2849
         private static int? SignOfAQuotientLessAConstant(Entity expr, Variable x, Entity dest, ApproachFrom side)
-            => expr switch
-            {
-                Minusf(Divf(var dividend, var divisor), var constant) when !constant.ContainsNode(x)
-                    => SignNear(dividend - constant * divisor, x, dest, side) is { } top && SignNear(divisor, x, dest, side) is { } bottom
-                        ? top * bottom : null,
-                _ => null
-            };
+        {
+            return expr is not Divf && QuotientLessAConstant(expr) is (Divf(var dividend, var divisor), var constant)
+                   && SignNear(dividend - constant.InnerSimplified * divisor, x, dest, side) is { } top
+                   && SignNear(divisor, x, dest, side) is { } bottom
+                ? top * bottom : null;
+
+            // expr as q - c for a quotient q and a constant c, where its terms are a quotient and constants.
+            (Divf Quotient, Entity Constant)? QuotientLessAConstant(Entity part)
+                => part switch
+                {
+                    Divf quotient when quotient.ContainsNode(x) => (quotient, Integer.Zero),
+                    Minusf(var rest, var constant) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less + constant) : null,
+                    Sumf(var rest, var constant) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less - constant) : null,
+                    Sumf(var constant, var rest) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less - constant) : null,
+                    _ => null
+                };
+        }
 
         // Where the variable is only ever inside one part u, the expression is h(u), and near the destination it has the
         // sign h(t) has as t tends to the limit of u, from the side u arrives from. sinh(e^x) at -oo is (e^t - e^-t) / 2

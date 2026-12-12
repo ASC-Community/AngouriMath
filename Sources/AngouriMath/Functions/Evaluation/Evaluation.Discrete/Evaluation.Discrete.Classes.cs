@@ -365,8 +365,12 @@ namespace AngouriMath
         /// before v3, which decides an exact comparison exactly and an approximate one to a requested accuracy:
         /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
         /// https://github.com/asc-community/AngouriMath/issues/2664
+        /// <para>
+        /// <paramref name="tolerance"/>, where given, is the relative difference at or below which two decimals decide
+        /// nothing, in place of the downcasting tolerance: see <see cref="Functions.PredicateEntailment"/>.
+        /// </para>
         /// </remarks>
-        private static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right)
+        internal static int? Ordered(Entity leftWritten, Entity rightWritten, Number.Real left, Number.Real right, EDecimal? tolerance = null)
         {
             if (leftWritten == rightWritten)
                 return 0;
@@ -386,7 +390,7 @@ namespace AngouriMath
                 return a.CompareTo(b);
             var difference = a.Subtract(b);
             var larger = a.Abs().CompareTo(b.Abs()) >= 0 ? a.Abs() : b.Abs();
-            if (difference.Abs().CompareTo(MathS.Settings.DowncastingTolerance.Multiply(larger)) <= 0)
+            if (difference.Abs().CompareTo((tolerance ?? MathS.Settings.DowncastingTolerance).Multiply(larger)) <= 0)
                 return null;
             return difference.Sign;
         }

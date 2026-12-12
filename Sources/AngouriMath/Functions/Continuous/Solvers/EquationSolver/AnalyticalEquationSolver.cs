@@ -450,6 +450,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (LambertWSolver.Solve(expr, x) is FiniteSet lambert)
                 return (Set)lambert.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
 
+            // A polynomial whose coefficients are constants, and whose roots the Durand-Kerner iteration
+            // has already found would not come apart, is not solved by any spelling of it either: the
+            // routes above have declined, and the spellings below only reach it again. Asking each of
+            // them took sin(3x) + cos(x/2 + pi/4) = 0, whose polynomial in t = e^(i x/2) has a double
+            // root, past 20 seconds. https://github.com/asc-community/AngouriMath/issues/2888
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1
+                && Algebra.NumericalSolving.DurandKerner.IsKnownToCluster(expr, x, MathS.Settings.DecimalPrecisionContext.Value))
+                return Unsolved(expr, x);
+
             // If the replacement isn't one-variable one,
             // then solving over replacements is already useless,
             // so we skip this part and go to other solvers
@@ -533,8 +542,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return (Set)elsPythagorean.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
 
             // if no replacement worked, try trigonometric solver
-            if (TrigonometricSolver.TrySolveLinear(expr, x, out var trig) && trig is FiniteSet elsTrig)
+            if (TrigonometricSolver.TrySolveLinear(expr, x, out var trig, out var unsolvedPolynomial) && trig is FiniteSet elsTrig)
                 return (Set)elsTrig.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
+            if (unsolvedPolynomial)
+                return Unsolved(expr, x);
             // // //
 
             MultithreadingFunctional.ExitIfCancelled();
@@ -575,11 +586,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // only where Newton's method would have been: turning that off asks for analytical answers.
             // So does one whose coefficients are real constants, sqrt(2) or pi among them, which
             // Newton's method left the same way: x^5 + 37x^4 - 4x^2 - 2 sqrt(2) x + 4 = 0 has a root
-            // near -18.5, and was answered with four roots of its five.
+            // near -18.5, and was answered with four roots of its five. And so does one whose
+            // coefficients are complex constants, e^i among them, or with negative powers of x, which
+            // is what an equation in sines and cosines is in t = e^(i u x): cos(3x/2 + 1) - cos(x/3) = 1/2
+            // is of degree 18 in t = e^(i x/6), and Newton's method answered 8 of its 18 roots.
+            // https://github.com/asc-community/AngouriMath/issues/2888
+            var clustered = false;
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1
                 && (SumOverSet.NumericRoots(expr, x)
-                    ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value)
-                    ?? RootsOfAPolynomialWithNonRealCoefficients(expr, x)) is { Count: > 0 } numeric)
+                    ?? RootsOfAPolynomialWithNonRealCoefficients(expr, x)
+                    ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value, out clustered)) is { Count: > 0 } numeric)
                 return numeric.Select(ent => TryDowncast(expr, x, ent)).ToSet();
 
             // An identity is satisfied by every x, and not by the points a numerical search
@@ -633,13 +649,55 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // And one the compiler has no form for -- `floor(x)`, or the derivative `max(x, 1)`
             // has -- is not the search's to run, and is left unsolved rather than thrown out of
             // `Solve`. https://github.com/asc-community/AngouriMath/issues/1603
+            // And a polynomial whose coefficients are constants has as many roots as its degree, so
+            // where the search found fewer it has missed some, or met a repeated root it cannot tell
+            // from a cluster, and where it found more it has answered near-copies of one, and the
+            // answer is left unsolved: the Durand-Kerner iteration above declined to settle them,
+            // x^5 - 2 sqrt(2) x^4 + 2 x^3 + pi x^2 - 2 sqrt(2) pi x + 2 pi = 0, which is
+            // (x - sqrt(2))^2 (x^3 + pi), came back with a dozen numbers near sqrt(2), and
+            // 3 sin(17x/9 + 3) + 2 sin(-11x/9 + pi/3) = 0, of degree 34 in t = e^(i x/9), came back
+            // with 16 roots of its 34 while the iteration stopped at degree 32. Where the iteration
+            // declined because two of its approximations would not come apart, the search cannot do
+            // better, and is not asked: sin(3x) + cos(x/2 + pi/4) = 0 has a double root in
+            // t = e^(i x/2), and asking it of each spelling of the polynomial took over 20 seconds.
+            // https://github.com/asc-community/AngouriMath/issues/2888
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && clustered)
+                return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
                 return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
                        && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
                        && (!solvedByCases || AreRealRootsEach(found, expr, x))
+                       && !(DistinctRootsAtMost(expr, x) is { } most && found.Count != most)
                     ? found : Unsolved(expr, x);
 
             return Unsolved(expr, x);
+        }
+
+        /// <summary>
+        /// How many roots <paramref name="expr"/> has, counted with their multiplicities but for 0,
+        /// which is counted once or not at all where it is excluded, where it is a polynomial in
+        /// <paramref name="x"/>, with negative powers or without, whose coefficients are constants;
+        /// <see langword="null"/> otherwise.
+        /// </summary>
+        internal static int? DistinctRootsAtMost(Entity expr, Variable x)
+        {
+            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(expr, x, out var monomials, out var zeroExcluded))
+                return null;
+            EInteger? lowest = null, highest = null;
+            foreach (var monomial in monomials)
+            {
+                var (power, coefficient) = (monomial.Key, monomial.Value);
+                if (coefficient.Vars.Count > 0 || coefficient.EvalNumerical() is not Complex { IsFinite: true } value)
+                    return null;
+                if (value.IsZero)
+                    continue;
+                lowest = lowest is null || power.CompareTo(lowest) < 0 ? power : lowest;
+                highest = highest is null || power.CompareTo(highest) > 0 ? power : highest;
+            }
+            if (lowest is null || highest is null)
+                return null;
+            var count = highest.Subtract(lowest).Add(lowest.Sign > 0 && !zeroExcluded ? 1 : 0);
+            return count.CanFitInInt32() ? count.ToInt32Checked() : null;
         }
 
         /// <summary>

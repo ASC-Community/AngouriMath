@@ -175,6 +175,44 @@ namespace AngouriMath.Functions.Algebra
             => WithStepsPutIn(expr, x, dest, side, readingQuotients: false) is (var stepped, false) ? stepped : null;
 
         /// <summary>
+        /// The limit of a step from its argument's limit asked whole, where the descent does not find that, and once: the
+        /// descent reads the argument term by term, and sqrt(x^2 + x) - x at +oo is +oo - +oo there, which the whole limit
+        /// settles as 1/2, so floor(sqrt(x^2 + x) - x) is 0. Left in, floor(sqrt(x^2 + x) - x)^(1/x) was read as 0^0 and
+        /// was 1, where it is 0. At a jump the side the argument arrives from decides it, as in the descent.
+        /// https://github.com/asc-community/AngouriMath/issues/2849
+        /// </summary>
+        private static Entity? WholeLimitOfAStep(Entity step, Variable x, Entity dest, ApproachFrom side)
+        {
+            // Only where the argument's own limit is what the descent missed: where it has one, the side it arrives from
+            // is what is undecided, and asking again costs a second decline. And only for the limit asked, not for the
+            // limits taken on the way: asked at every one, (round(x / (x + sin(x))))^x + 1 at +oo took over 20 s to decline,
+            // where it took 5.
+            if (Entity.limitsBeingTaken > 1)
+                return null;
+            var argument = step switch { Floorf(var a) => a, Ceilf(var a) => a, Roundf(var a) => a + Rational.Create(1, 2), Signumf(var a) => a, _ => null };
+            if (askingAStepWhole || side is ApproachFrom.BothSides || argument is null
+                || ((IUnaryNode)step).NodeChild.ComputeLimitDivideEtImpera(x, dest, side) is not null)
+                return null;
+            askingAStepWhole = true;
+            try
+            {
+                if (ComputeLimit(argument, x, dest, side) is not { } limit || limit.Evaled is not Real { IsFinite: true, IsNaN: false } value)
+                    return null;
+                var isWhole = value is Integer || value.EDecimal.CompareTo(value.EDecimal.Floor()) == 0;
+                if (step is Signumf)
+                    return !value.IsZero ? (value.IsNegative ? -1 : 1)
+                        : SignNear(argument, x, dest, side) is { } sign and not 0 ? sign : null;
+                if (!isWhole)
+                    return step is Ceilf ? new Ceilf(value).Evaled : new Floorf(value).Evaled;
+                if (value.Evaled is not Integer jump || SignNear(argument - jump, x, dest, side) is not { } arrivesFrom || arrivesFrom == 0)
+                    return null;
+                return step is Ceilf ? (arrivesFrom > 0 ? jump + 1 : jump) : (arrivesFrom > 0 ? jump : jump - 1);
+            }
+            finally { askingAStepWhole = false; }
+        }
+        [System.ThreadStatic] private static bool askingAStepWhole;
+
+        /// <summary>
         /// <paramref name="expr"/> with its steps put in as in <see cref="WithStepsAtTheirLimits"/>, and whether that
         /// leaves it without a value on the whole of an interval on <paramref name="side"/> where the expression read
         /// bare does not already say so. With <paramref name="readingQuotients"/>, a quotient by what is then 0 there,
@@ -184,22 +222,69 @@ namespace AngouriMath.Functions.Algebra
         {
             if (!expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf))
                 return (expr, false);
+            var aZeroPutIn = false;
             var stepped = expr.Replace(node =>
-                node is Floorf or Ceilf or Roundf or Signumf
-                && node.ContainsNode(x)
-                && node.ComputeLimitDivideEtImpera(x, dest, side) is { } limit
-                && limit.Evaled is Integer whole
-                ? whole
-                : node);
+            {
+                if (node is Floorf or Ceilf or Roundf or Signumf
+                    && node.ContainsNode(x)
+                    && (node.ComputeLimitDivideEtImpera(x, dest, side) ?? WholeLimitOfAStep(node, x, dest, side)) is { } limit
+                    && limit.Evaled is Integer whole)
+                {
+                    aZeroPutIn |= whole.IsZero;
+                    return whole;
+                }
+                return node;
+            });
             // Where a value put in leaves the expression without a value on the whole of that interval, as 0 to a
             // power that is not positive, or a constant that is NaN, as 0^0 and 1/0, the limit is not answered:
             // 0^(-x) reads as 0 provided -x > 0, whose condition the limit drops, and floor(1/x)^(-x) at +oo was 0,
             // where it has no value past x = 1. Nor is the expression read bare, which is the 0^0 the substitution
             // is there to avoid: floor(x)^(-x) at 0+ was 0, and read bare it is 1.
             // https://github.com/asc-community/AngouriMath/issues/2849
-            return (stepped, !ReferenceEquals(stepped, expr) && LeavesNoValue(stepped) && !LeavesNoValue(expr));
+            if (ReferenceEquals(stepped, expr))
+                return (stepped, false);
+            if (LeavesNoValue(stepped, readingQuotients) && !LeavesNoValue(expr, readingQuotients))
+                return (stepped, true);
+            // A step whose limit is not decided stays in, and where another was put in as 0 it may be 0 there too: then
+            // 0 / floor(u) is read as 0, where it has no value if floor(u) is 0 on the way in. floor(e^x / (e^x + 1)) /
+            // floor(x / sqrt(x^2 + 1))^2 at +oo is 0 / 0^2 for x > 0, and with only its dividend put in it was 0. So where
+            // a 0 in place of each step left leaves no value, the stepped form is not read either.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            // A step whose argument tends to a number its value cannot be 0 beside is not: ceil(ln(x + 1) / ln(x)) at +oo
+            // is 1 or 2 there, whichever side its argument arrives at 1 from.
+            if (aZeroPutIn && stepped.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x)))
+            {
+                var withZeros = stepped.Replace(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x) && MayBeZeroThere(node)
+                    ? Integer.Zero : node);
+                if (LeavesNoValue(withZeros, readingQuotients: true) && !LeavesNoValue(stepped, readingQuotients: true))
+                    return (stepped, true);
+            }
+            // A product with a factor put in as 0 is 0 where the expression has a value: floor(x / (x + 1)) * x at +oo is
+            // 0 * x, which is 0, and read on as a product of limits it is 0 * oo.
+            return (stepped.Replace(node => node is Mulf(var left, var right)
+                                            && (left is Integer { IsZero: true } || right is Integer { IsZero: true })
+                                            && !(left.Evaled is Complex { IsNaN: true } || right.Evaled is Complex { IsNaN: true })
+                                        ? Integer.Zero : node), false);
 
-            bool LeavesNoValue(Entity reading)
+            bool MayBeZeroThere(Entity step)
+            {
+                var (argument, low, high) = step switch
+                {
+                    Floorf(var a) => (a, 0m, 1m),
+                    Ceilf(var a) => (a, -1m, 0m),
+                    Roundf(var a) => (a, -0.5m, 0.5m),
+                    Signumf(var a) => (a, 0m, 0m),
+                    _ => (step, 0m, 0m)
+                };
+                if (argument.ComputeLimitDivideEtImpera(x, dest, side) is not { } limit || limit.Evaled is not Real { IsNaN: false } value)
+                    return true;
+                if (!value.IsFinite)
+                    return false;
+                return value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(low)) >= 0
+                       && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(high)) <= 0;
+            }
+
+            bool LeavesNoValue(Entity reading, bool readingQuotients)
                 => reading.Nodes.Any(node =>
                     node.ContainsNode(x)
                         ? node is Powf(var @base, var exponent)
