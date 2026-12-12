@@ -868,6 +868,28 @@ against mpmath with `sgn(z) = z/abs(z)`, and measured on master `d1d8de139` and 
 | `integral(sgn(i * x), x, 0, 2)` | unevaluated | `2i` |
 | `integral(sgn(ln(x)), x, a, b)` | `-a * sgn(ln(a)) + b * sgn(ln(b))`, `0.4309 + 0.9530i` at `a = -2`, `b = -1`, where it is `0.1214 + 0.9907i` | unevaluated |
 
+### The antiderivative of a logarithm of a power keeps what the power's logarithm differs by
+
+**Silent: wrong antiderivatives become right ones.** `log(b, y^p)` was integrated as `p/ln(b)` times the integral
+of `ln(y)`, but `ln(y^p)` is `p ln(y)` only up to `2 pi i k`, with `k` constant between the points where either
+logarithm crosses its cut, and under the integral sign that constant is `2 pi i k x`: `integrate(ln((x - 1)^2))`
+was off by `2 pi i x` on `x < 1`. For an even whole `p` and a real `y`, the logarithm is now integrated as
+`p ln|y|`, with each `ln|y|` in the answer written back as `ln(y^p)/p`; otherwise the difference is carried as
+`x (ln(y^p) - p ln(y))`. Of 323 generated integrands of `ln` or `log` of a power, 90 were wrong and none is now.
+Measured on master `47d7dc226` and on this branch ([#2900](https://github.com/asc-community/AngouriMath/issues/2900)).
+
+| `integrate(f, x)` | Was | Now |
+|---|---|---|
+| `ln((x-1)^2)` | `2 * ((-1 + x) * ln(x - 1) - x)` | `2 * (x - 1) * (ln((x - 1) ^ 2) / 2 - 1)` |
+| `log(2, x^2)` | `2 / ln(2) * (x * ln(x) - x)` | `2 / ln(2) * x * (ln(x ^ 2) / 2 - 1)` |
+| `log(10, (x-1)^2)` | `2 / ln(10) * ((-1 + x) * ln(x - 1) - x)` | `2 / ln(10) * (x - 1) * (ln((x - 1) ^ 2) / 2 - 1)` |
+| `ln((x^2-1)^(-2))` | `(-2) * (x * ln(x ^ 2 - 1) - (2 * x + 2 * ln((2 * x - 2) / (2 * x + 2)) / 2))` | `ln((x ^ 2 - 1) ^ (-2)) / (-2) * (-2) * x - (-4) * (x + ln((2 * x - 2) / (2 * x + 2)) / 2)` |
+| `ln((x^2-1)^(2/3))` | `2/3 * (x * ln(x ^ 2 - 1) - (2 * x + 2 * ln((2 * x - 2) / (2 * x + 2)) / 2))` | the same `+ x * (ln((x ^ 2 - 1) ^ (2/3)) - 2/3 * ln(x ^ 2 - 1))` |
+| `ln(ln(x)^2)` | `2 * (ln(ln(x)) * e ^ ln(x) - li(x))` | the same `+ x * (ln(ln(x) ^ 2) - 2 * ln(ln(x)))` |
+
+`ln(x^2)` is unchanged. Answers that were right keep their value, but some change form: `log(2, x^3)` was
+`3 / ln(2) * (x * ln(x) - x)` and is now that `+ x * (ln(x ^ 3) - 3 * ln(x)) / ln(2)`, a term that is 0 for `x > 0`.
+
 ### A derivative at a point where a function's argument crosses its branch cut is NaN, not one side's
 
 **Silent: wrong values become `NaN`, and some are left unevaluated.** A derivative node put in at a point,

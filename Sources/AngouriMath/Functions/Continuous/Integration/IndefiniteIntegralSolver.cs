@@ -6016,14 +6016,39 @@ namespace AngouriMath.Functions.Algebra
             Entity.Logf(var @base, var arg) =>
                 @base.ContainsNode(x) ?
                     Integration.ComputeIndefiniteIntegral(MathS.Ln(arg) / MathS.Ln(@base), x, integrateByParts) :
-                arg is Entity.Powf(var y, var pow) ? // log(b, y^p) = ln(y^p) / ln(b) = ln(p) / ln(b) * ln(y)
-                    Integration.ComputeIndefiniteIntegral(pow / MathS.Ln(@base) * MathS.Ln(y), x, integrateByParts) :
+                arg is Entity.Powf(var y, var pow) ?
+                    SolveALogarithmOfAPower(arg, y, pow, @base, x, integrateByParts) :
                     SolveALogarithmOrAnArctangentOfAPolynomial(expr, x),
 
             Entity.Arctanf or Entity.Arccotanf => SolveALogarithmOrAnArctangentOfAPolynomial(expr, x),
 
             _ => null
         };
+
+        /// <summary>
+        /// <c>log(b, y^p)</c> by way of the logarithm of <c>y</c>. <c>ln(y^p)</c> is <c>p ln(y)</c>
+        /// only up to <c>2 pi i k</c>, with <c>k</c> a whole number constant on each interval
+        /// where both are continuous: <c>ln((x - 1)^2)</c> is <c>2 ln(x - 1) - 2 pi i</c> for
+        /// <c>x &lt; 1</c>. Under the integral sign that difference is <c>-2 pi i x</c>, so it
+        /// is carried as <c>x (ln(y^p) - p ln(y))</c>, whose derivative is the difference on
+        /// every interval where the difference is constant. For an even whole <c>p</c> and a
+        /// real <c>y</c>, <c>ln(y^p)</c> is <c>p ln|y|</c> on the whole real line, and that is
+        /// integrated instead, so the answer holds no <c>ln(y)</c>, complex where <c>y &lt; 0</c>;
+        /// each <c>ln|y|</c> in it is written back as <c>ln(y^p)/p</c>, which it equals there.
+        /// https://github.com/asc-community/AngouriMath/issues/2900
+        /// </summary>
+        private static Entity? SolveALogarithmOfAPower(Entity power, Entity y, Entity p, Entity @base, Entity.Variable x, bool integrateByParts)
+        {
+            var overTheBase = MathS.Ln(@base);
+            var ofTheModulus = MathS.Ln(MathS.Abs(y));
+            if (p is Integer { EInteger: { IsZero: false, IsEven: true } } && TreeAnalyzer.IsRealValued(y, x)
+                && Integration.ComputeIndefiniteIntegral(p / overTheBase * ofTheModulus, x, integrateByParts) is { } byTheModulus)
+                return byTheModulus.Replace(node => node == ofTheModulus ? MathS.Ln(power) / p : node);
+            if (Integration.ComputeIndefiniteIntegral(p / overTheBase * MathS.Ln(y), x, integrateByParts) is not { } byTheLogarithm)
+                return null;
+            var (whole, apart) = (MathS.Ln(power).InnerSimplified, (p * MathS.Ln(y)).InnerSimplified);
+            return whole == apart ? byTheLogarithm : byTheLogarithm + x * (whole - apart) / overTheBase;
+        }
 
         /// <summary>
         /// The logarithm, arctangent or arccotangent of a polynomial in <paramref name="x"/>,
