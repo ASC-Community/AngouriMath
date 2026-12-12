@@ -701,6 +701,26 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
 
+### An exponential of a multiple of the logarithm of an even power is integrated as the power it is
+
+**Silent: wrong answers become right ones.** The integrator writes `e^(c ln(w))` as `w^c` before integrating, and
+merged a power inside the logarithm into it: `e^(ln(x^2)/2)`, which is `|x|`, was integrated as `x`, and its
+antiderivative's derivative was `-2` at `x = -2`, where the integrand is `2`. The power `w = u^m` is kept as it is now,
+`(x^2)^(1/2)`, unless `e^(c ln(u^m))` is `u^(m c)` wherever it is real: for a whole `c`, an odd `m`, or an `m` in
+`(-1, 1]` read as principal. On a generated sweep of 403 exponentials of logarithms of powers, master answered 114
+wrongly and this branch none. Measured on master (47d7dc226) and on this branch
+([#2901](https://github.com/asc-community/AngouriMath/issues/2901)).
+
+| `.Integrate("x")` | Was (47d7dc226) | Now |
+|---|---|---|
+| `e^(ln(x^2)/2)` | `x ^ 2 / 2 + C` | `sgn(x) * x ^ 2 / 2 + C` |
+| `e^(-ln(x^2)/2)` | `ln(x) + C` | `sgn(x) * ln(x) + C` |
+| `e^(ln(sin(x)^2)/2)` | `-cos(x) + C` | `sgn(sin(x)) * -cos(x) + C` |
+| `e^(3/2*ln(x^2))` | `x ^ 4 / 4 + C` | `sgn(x) * x ^ 4 / 4 + C` |
+| `e^(ln(x^2)/4)` | `x ^ (3/2) / (3/2) + C` | `sgn(x) * abs(x) ^ (3/2) / (3/2) + C` |
+| `e^(ln((x-1)^2)/2)` | `(x - 1) ^ 2 / 2 + C` | `sgn(x + -1) * (x ^ 2 / 2 + -x) + C` |
+| `e^(ln(x^2)*a)` | `x ^ (2 * a + 1) / (2 * a + 1) + C` | `(x ^ 2) ^ a / x ^ (2 * a) * x ^ (2 * a + 1) / (2 * a + 1) + C` |
+
 ### A definite integral takes a sign at its bound from inside the range
 
 **Silent: wrong answers become right ones.** An antiderivative holding `sgn(u)`, which the integrator writes for
