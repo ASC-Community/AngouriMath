@@ -654,6 +654,29 @@ this branch ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)).
 | `csc(-x) * tan(3x + pi) = 0` | `union({ (pi * n - pi) / 3 }, n in ZZ)` | `union({ -1/3 * pi + pi * n, pi / 3 + pi * n }, n in ZZ)` |
 | `sin(x) * tan(x/2) = 0` | `union({ 2 * pi * n, pi + 2 * pi * n, pi * n * 2 }, n in ZZ)` | `union({ 2 * pi * n, pi * n * 2 }, n in ZZ)` |
 
+### Two spellings of one bound do not decide a piecewise case or a condition
+
+**Silent: a case or a condition dropped by the last digit of a decimal comes back, and one equal bound written two
+ways is now recognised.** Whether one comparison forces another, which drops a later piecewise case or a
+weaker conjunct of a `provided`, was decided by ordering the two bounds' decimals. `sqrt(2) sqrt(3)` evaluates
+one unit in the last digit above `sqrt(6)`, so `x >= sqrt(2) sqrt(3)` was read as forcing `x > sqrt(6)`, which
+it does not at `x = sqrt(6)`. Two decimals within a relative `10^(-80)` of each other now order nothing; the bounds
+are equal only where they are one node, or are written alike over the primes (products of rational powers of
+rationals, `pi` and `e`, and rational sums of their logarithms). A bound only rounding made rational is ordered
+by its enclosure, as a comparison standing alone is. And `not e = 0` is no longer dropped as implied by the
+expression where only rounding made its zero side, or the expression at the root of a linear `e`, 0. Measured
+on master (fcb3b1111) and on this branch ([#2894](https://github.com/asc-community/AngouriMath/issues/2894)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `piecewise(1 provided x > sqrt(6), 2 provided x >= sqrt(2)*sqrt(3), 3)`, `InnerSimplified` and `Simplify()` | `piecewise(1 provided (x > sqrt(6)), 3 provided True)` | `piecewise(1 provided (x > sqrt(6)), 2 provided (x >= sqrt(6)), 3 provided True)` (`Simplify()`) |
+| `(5 provided x >= sqrt(2)*sqrt(3)) provided x > sqrt(6)`, `Simplify()` | `5 provided x >= sqrt(6)` | `5 provided x > sqrt(6)` |
+| `(5 provided x >= ln(2) + ln(3)) provided x > ln(6)`, `Simplify()` | `5 provided x >= ln(6)` | `5 provided x > ln(6)` |
+| `(5 provided x >= 1) provided x > 1 - e^(-200)`, `Simplify()` | `5 provided x > 1 - 1 / e ^ 200` | `5 provided x >= 1` |
+| `piecewise(1 provided x > sqrt(2)*sqrt(3), 2 provided x > sqrt(6), 3)`, `InnerSimplified` | `piecewise(1 provided (x > sqrt(2) * sqrt(3)), 2 provided (x > sqrt(6)), 3 provided True)` | `piecewise(1 provided (x > sqrt(2) * sqrt(3)), 3 provided True)`: the same function, shorter |
+| `(1/x) provided not x = sqrt(2) - sqrt(2 + 10^(-80))`, `Simplify()` | `1 / x` | unchanged |
+| `(1/(x^2 - 2)) provided not x - sqrt(2) - 10^(-80) = 0`, `Simplify()` | `1 / (x ^ 2 - 2)` | unchanged |
+
 ### A family of roots loses its members at poles whichever route found it, and gamma's poles are among them
 
 **Silent: members at a pole go, and families lost for one member at a pole come back.** Every solve's roots are
