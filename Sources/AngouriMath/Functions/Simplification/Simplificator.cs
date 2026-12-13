@@ -63,7 +63,7 @@ namespace AngouriMath.Functions
         internal static Entity Simplify(Entity expr, int level)
         {
             if (ProductsOfMatrices.Frozen(expr) is var (frozen, products))
-                return ProductsOfMatrices.Thawed(Simplify(frozen, level), products, level);
+                return ProductsOfMatrices.SimplifiedSetAside(frozen, products, level);
             simplifying++;
             try
             {
@@ -71,8 +71,10 @@ namespace AngouriMath.Functions
                 // one has no runs before it. See simplifications. Not while a limit reads an
                 // approach, on which logarithms gather that do not gather on their own account:
                 // the same tree simplified on two approaches, or on one and on none, is two answers.
+                // Nor under a product of matrices set aside, whose name %1 is a matrix in one run and
+                // an entry in another.
                 if (simplifying == 1 || RewriteRecording.Current is not null || !expr.AllNodes(IsElementary)
-                    || Algebra.LimitFunctional.IsReadingAnApproach)
+                    || Algebra.LimitFunctional.IsReadingAnApproach || ProductsOfMatrices.AnySetAside)
                     return SimplifyAtDepth(expr, level);
                 var kept = simplifications ??= new();
                 if (kept.TryGetValue((expr, level), out var known) && Convenience.SettingsState.StillHolds(known.Under))
@@ -160,7 +162,9 @@ namespace AngouriMath.Functions
         /// </summary>
         internal static Entity Expanded(Entity expr)
         {
-            if (simplifying == 0 || RewriteRecording.Current is not null || !expr.AllNodes(IsElementary))
+            // Not kept under a product of matrices set aside, as simplifications are not.
+            if (simplifying == 0 || RewriteRecording.Current is not null || !expr.AllNodes(IsElementary)
+                || ProductsOfMatrices.AnySetAside)
                 return expr.Expand();
             var kept = expansions ??= new();
             if (kept.TryGetValue(expr, out var known) && Convenience.SettingsState.StillHolds(known.Under))
@@ -593,6 +597,10 @@ namespace AngouriMath.Functions
                 Entity? expanded = null;
                 foreach (var var in res.Vars)
                 {
+                    // A name a product of matrices is set aside under is not the variable of a polynomial: read
+                    // as one, AᵀB to the power 0 was the polynomial 1. https://github.com/asc-community/AngouriMath/issues/2936
+                    if (ProductsOfMatrices.IsAMatrixNotWrittenOut(var))
+                        continue;
                     var polyMark = recording?.Mark() ?? 0;
                     if ((recording is null
                             ? TryPolynomialOfExpanded(expanded ??= Expanded(res), var, out var resPoly)
@@ -609,6 +617,8 @@ namespace AngouriMath.Functions
                 // should decide between them.
                 foreach (var var in res.Vars)
                 {
+                    if (ProductsOfMatrices.IsAMatrixNotWrittenOut(var))
+                        continue;
                     var factorMark = recording?.Mark() ?? 0;
                     if (PolynomialFactoring.TryFactor(res, var, out var factoredPoly))
                         AddHistory(Noted(recording, res, factoredPoly, "Factorize", factorMark));
