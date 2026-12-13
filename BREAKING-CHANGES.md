@@ -764,6 +764,35 @@ this branch ([#2711](https://github.com/asc-community/AngouriMath/issues/2711)).
 | `tan(arccotan(x)) = i` | `{ x : tan(arccotan(x)) = i }` | `{ }` |
 | `arcsin(x) - y`, `tan(y) - 1` (system) | `[[sin(pi / 4 + pi * n_1), arcsin(sin(pi / 4 + pi * n_1))]]` | `[[1/2 * sqrt(2), pi / 4]]` |
 
+### An inverse trigonometric function equal to a symbolic value has its root only where the value is in its range
+
+**Silent: unconditional roots become conditional, and some become none.** `arcsin(x) = a` has the root `sin(a)`
+only where `a` is a value of arcsin; at `a = 2`, `sin(2)` has arcsin `pi - 2`. A number on the right was checked
+against the range, and a symbolic value was not, so every one was answered with the forward function. The root is
+now provided the value is in the range -- the interval on the real line, and off it the strip with the half of
+each edge line the function takes: arcsin below the real line at `pi/2` (`arcsin(2) = pi/2 - 1.317i`), arccos above
+it at 0, arctan and arccotan above it at `pi/2`; arccotan, arcsec and arccosec less the one point they never take.
+A value shown outside the range, such as `abs(a) + 2` for arcsin, has no root; one shown past an end is stated
+against the other end only; a value of the same function, `arcsin(x) = arcsin(a)`, keeps its root unconditional.
+A family whose real part is the same at every member is decided once: `e^(arctan(x)) = e` is `arctan(x) = 1 + 2 pi i n`,
+whose real part 1 is in the range at every `n`, and it is answered as before, `union({ tan(1 + 2 * pi * i * n) }, n in ZZ)`.
+The same for arccos, arctan, arccotan, arcsec and arccosec, and through whatever the argument is, `arcsin(2x + 1)`
+or `arcsin(x^2)`. Numbers on the right answer as before. Measured on master (717e5b8f5) and on this branch, each
+root checked by substitution at eleven values of `a`, real and complex
+([#2937](https://github.com/asc-community/AngouriMath/issues/2937)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `arcsin(x) = a` | `{ sin(a) }` | `{ sin(a) provided -1/2 * pi < Re(a) and Re(a) < 1/2 * pi or Re(a) = -1/2 * pi and Im(a) >= 0 or Re(a) = 1/2 * pi and Im(a) <= 0 }` |
+| `arctan(x) = a` | `{ tan(a) }` | `{ tan(a) provided -1/2 * pi < Re(a) and Re(a) < 1/2 * pi or Re(a) = -1/2 * pi and Im(a) < 0 or Re(a) = 1/2 * pi and Im(a) > 0 }` |
+| `arcsin(x) = abs(a) + 2` | `{ sin(-(-abs(a) + -2)) }` | `{ }` |
+| `arcsec(x) = abs(a) + 4` | `{ sec(-(-abs(a) + -4)) }` | `{ }` |
+| `arccos(x) = abs(a)` | `{ cos(abs(a)) }` | `{ cos(abs(a)) provided abs(a) <= pi }` |
+| `arccotan(x) = abs(a)` | `{ cotan(abs(a)) }` | `{ cotan(abs(a)) provided abs(a) <= 1/2 * pi and not abs(a) = 0 }` |
+| `arcsin(2 x + 1) = a` | `{ (sin(a) - 1) / 2 }` | `{ (sin(a) - 1) / 2 provided -1/2 * pi < Re(a) and Re(a) < 1/2 * pi or Re(a) = -1/2 * pi and Im(a) >= 0 or Re(a) = 1/2 * pi and Im(a) <= 0 }` |
+| `abs(arctan(x)) = 2` | `{ tan(2 * e ^ (i * r_1)) provided r_1 in RR }` | the same, and provided `2 Re(e ^ (i * r_1))` is in arctan's range, as above |
+| `arcsin(x) = arcsin(a)` | `{ sin(arcsin(a)) }` | unchanged |
+
 ### A two-sided limit whose sides agree where one is not real is unevaluated, not NaN
 
 **Silent: NaN becomes unevaluated.** A two-sided limit whose sides both exist and agree on a finite value, where the
