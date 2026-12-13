@@ -172,6 +172,32 @@ default codomain, `Domain.Complex`, is unchanged. Measured on master (f0bd49b1b)
 | `sqrt(x) = y`, `x = -2` | `[[-2, sqrt(-2)]]` | `null` |
 | `x + y = 2`, `x y = 1.0001` | `[1 + i/100, 1 - i/100]` and its conjugate | `null` |
 
+### Over the reals, a system's row real at no value of its symbols goes too
+
+**Silent: a row that is not real at any real value of its parameters or of the system's own symbols goes.** The
+filter above decided an entry with no symbol in it, or in one parameter. An entry in a symbol of the system, or in
+two parameters, was kept, and so was a family whose radicand is negative everywhere without being a line, so
+`x^2 + y^2 = -1` was answered `[t_1, ±sqrt(-(t_1^2 + 1))]`, real at no real `t_1`. Such an entry is now read with
+every symbol real: a line whose slopes are real has the imaginary part of its constant; a line in a whole `n_1`
+whose slope is not real is real only at `n_1 = -Im(c) / Im(k)`; and a root, a power, a product or a quotient of
+nodes whose signs are shown, such as `sqrt(u)` of a `u` negative everywhere, is a number times a positive function,
+and real where that number is. A power `e^(u + 2 * pi * i * k * n_1)` with a whole `k` is read as `e^u`, which it is at
+every whole `n_1`. A row real at some value of its symbols, such as `(a ± sqrt(a^2 - 4 * b)) / 2`, is kept.
+Where no row is left the answer is `null`. The default codomain, `Domain.Complex`, is unchanged. Measured on 2.10.0
+and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 + y^2 = -1` | `[t_1, sqrt(-(t_1^2 + 1))]`, `[t_1, -sqrt(-(t_1^2 + 1))]` | `null` |
+| `x^2 + x * y + y^2 = -1` | `[t_1, (-t_1 ± sqrt(t_1^2 - 4 * (t_1^2 + 1))) / 2]` | `null` |
+| `x^2 + y^2 + z^2 = -1` | `[t_1, t_2, ±sqrt(-(t_1^2 + t_2^2 + 1))]` | `null` |
+| `x^2 + a^2 + 1 = 0`, `y = a` | `[±sqrt(-(a^2 + 1)), a]` | `null` |
+| `e^x + a^2 + 1 = 0`, `y = x` | `[ln(-(a^2 + 1)), ln(-(a^2 + 1))]` | `null` |
+| `x + y = z`, `e^z = -1` | `[t_1, ln(-1) + 2 * pi * i * n_1 - t_1, t_1 + ln(-1) + 2 * pi * i * n_1 - t_1]` | `null` |
+| `x + y = z`, `sin(z) = 2` | two rows through `arcsin(2) + 2 * pi * n_1` | `null` |
+| `e^(x + y) = e`, `e^x - e^y = e^3 - e^(-2)` | two rows, one through `ln((e^3 - e^(-2) - sqrt(D)) / 2)` with `D = (e^3 - e^(-2))^2 + 4 * e^(1 + 2 * pi * i * n_1)`, the logarithm of `-e^(-2)` | the row through `+ sqrt(D)`, `(3, -2)` at `n_1 = 0` |
+| `x + y = a`, `x * y = b` | two rows through `sqrt(a^2 - 4 * b)` | the same |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
@@ -188,11 +214,30 @@ product's are, so its answers are written as the numerator's. Measured on master
 |---|---|---|
 | `(cos(x/2 + 1) - 1) / tan(x) = 0` | `union({ -2 + 2 * pi * n }, n in ZZ)` | `union({ (2 * pi * n - 1) * 2 }, n in ZZ)` |
 | `sin(2x/pi) / sec(2x + 1/2) = 0` | `union({ 2 * pi * n / 2 }, n in ZZ)` | `union({ 2 * pi * n * pi / 2, (pi + 2 * pi * n) * pi / 2 }, n in ZZ)` |
-| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`; `4 pi n` for `n` other than 0 are roots too, and are still left out ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)) |
+| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ 2 * pi * n * 2 }, n in ZZ \ { 0 }) \/ union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`, with [#2852](https://github.com/asc-community/AngouriMath/issues/2852) |
 | `sin(x) / tan(x/3) = 0` | `{ }` | `union({ 2 * pi + 6 * pi * n, 4 * pi + 6 * pi * n, pi + 6 * pi * n, 5 * pi + 6 * pi * n }, n in ZZ)` |
 | `(sin(x) - 1/2) / tan(x + 2) = 0` | `union({ ln((1/2 - sqrt(-3/4)) / (-i)) / i + 2 * pi * n, ln((1/2 + sqrt(-3/4)) / (-i)) / i + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)`, the same roots |
 | `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
 | `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
+
+### An equation in trigonometric functions is not answered with only some of its roots
+
+**Silent: finitely many roots become an unsolved equation, or more families.** An equation in sines, cosines, tangents, cotangents,
+secants and cosecants of `a x + b` with real slopes that has a root has infinitely many. Where two slopes have a
+ratio that is not rational, such as `1/2` and `1/pi`, the equation is no polynomial in one `e^(i u x)`, and it went
+on to Newton's method, which answered the finitely many roots it found near 0. It is now left unsolved. A product
+or a quotient of such factors is still solved factor by factor. And where the slopes do have a common period but the
+equation in `t = e^(i u x)` is a quotient whose numerator has complex rational coefficients and a degree past 16,
+the numerator's roots are now found by the iteration that finds all of them, where Newton's method answered some.
+Measured on master (d09a07a90) and on this branch
+([#2882](https://github.com/asc-community/AngouriMath/issues/2882)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sin(x/2) + sin(x/pi) = 0` | `{ -15.356..., -7.678..., 0, 7.678..., 15.356... }` | `{ x : sin(x / 2) + sin(x / pi) = 0 }` |
+| `sin(x/2) + sin(x/pi) = 1/2` | seven numbers, from `-69.722...` to `24.121...` | `{ x : sin(x / 2) + sin(x / pi) = 1/2 }` |
+| `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
+| `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
 ### A system whose product equations split it keeps a family that one branch holds
 
@@ -395,6 +440,28 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `2 Ei(-1 + i x)` at 0 from the right | `2 Ei(-1)` | unevaluated: it tends to `2 Ei(-1) + 2 pi i` |
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
+
+### Over the reals, an antiderivative off the real line by a constant is made real where its integrand is real
+
+**Silent: answers change form; each was off the real line.** Under `MathS.Settings.Codomain = Domain.Real`, some
+answers of `Integrate` had the integrand as their derivative but were off the real line by a constant on an interval
+where the integrand is real: a whole power taken out as a factor that is not real there, `((x^2 - 1)^2)^(1/4)` as
+`K sqrt(x^2 - 1)` with `K = -i` on `(-1, 1)`; and a logarithm of an argument negative there, written below a
+substitution or for a question respelled one level down, where the rule could not tell that its variable was real.
+`Integrate` now measures the answer at sampled points where the integrand is real. Where it is off the real line
+there, each `ln(u)` whose argument is real at every such point takes the modulus; failing that, the answer is
+written as its real part, `Re(F)`, whose derivative along the real line is the real part of `F'`. Either is kept only
+where it is real at every such point and its derivative is the integrand there. The default codomain is unchanged.
+Measured on master (d09a07a90) and on this branch
+([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `((x^2 - 1)^2)^(1/4)` | `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1) * (2 * x * sqrt(x^2 - 1) / 4 - 1/2 * ln(2 * x + 2 * sqrt(x^2 - 1)))`, off the real line below 1 | `Re(` the same `)` |
+| `((1 - x^2)^2)^(1/4)` | `((1 - x^2)^2)^(1/4) / sqrt(1 - x^2) * ((-2) * x * sqrt(1 - x^2) / (-4) + 1/2 * -arcsin((-2) * x / 2))`, off the real line past `±1` | `Re(` the same `)` |
+| `sqrt((x + 1)/x)` | `... -1/2 * ln((2 * sqrt(1 + (x^(-1/2))^2) + 2) / (2 * sqrt(1 + (x^(-1/2))^2) - 2)) ...`, off below -1 | `... ln(abs(...)) ...` |
+| `1/((x^2 + 1) * sqrt(x^2 - 4 * x + 3))` | `... * ln((1 + ...) / (1 - ...)) + ...`, off the real line | `... * ln(abs((1 + ...) / (1 - ...))) + ...` |
+| `ln(ln(2 * x - 3)^2)` | `... ln(ln(2 * x - 3)) ...`, off by a multiple of `pi i` for `3/2 < x < 2` | `... ln(abs(ln(2 * x - 3))) ...` |
 
 ### Over the reals, an antiderivative's logarithms take the modulus where their argument can be negative
 
@@ -706,6 +773,31 @@ answered right and no right answer lost. Measured on master `7cc515753` and on t
 | `ceil(x/sqrt(x^2+1))^(-1/x)` at `-oo` | `1` | `0` |
 | `ceil(-1/x) / floor(x/(x+1))^x` at `+oo` | `0` | unevaluated: `0 / 0^x` has no value |
 | `floor(-1/x) / ceil(x/sqrt(x^2+1))^x` at `-oo` | `0` | unevaluated: `0 / 0^x` has no value |
+
+### A step in one term of a limit at an infinity is put in as the whole limit puts it in, and `round` is read there
+
+**Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** A limit of a sum is first
+taken term by term, and a term's limit, asked below the outermost one, does not ask a step's argument's limit whole. So
+in `floor(sqrt(x^2+x) - x)^(1/x) + 1` at `+oo` the step was left in the term, the power was read as `0^0` and was 1, and
+the sum was 2, where the step is 0 for `x > 0` and the sum is 1. Such a term's limit is now not answered, and the whole
+limit, which asks the argument whole, puts the step in. And `round` of an argument that is real on the way to an
+infinity was not read at all, so `round(x/sqrt(x^2+1))` at `-oo`, which is -1, was left unevaluated, and a power with it
+in the base was read as `0^0`. Values checked against mpmath. On 21734 generated limits of steps in powers, logarithms,
+exponentials, products, quotients and sums, at `+oo`, `-oo` and at `0`, `1/2`, `1`, `2`, `3` and `-1` from either
+side and from both, 12 wrong limits become right or unevaluated and 82 unevaluated ones get right values; no right
+answer is lost and none becomes wrong. Measured on master `d09a07a90` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `floor(sqrt(x^2+x)-x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `ceil(sqrt(x^2-x)-x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `2 - floor(x-sqrt(x^2-1))^(sin(1/x))` at `+oo` | `1` | `2` |
+| `floor(x+sqrt(x^2+1))^(-1/x) + round(e^x) * x` at `-oo` | `1` | `0` |
+| `floor(sqrt(x^2+x)-x)^(-1/x) + sgn(sqrt(x^2+x)-x-1) * 2` at `+oo` | `-1` | unevaluated: `0^(-1/x)` has no value |
+| `(1 + round(x/sqrt(x^2+1)))^(1/ln(-x))` at `-oo` | `1` | `0` |
+| `round(x/sqrt(x^2+1))` at `-oo` | unevaluated | `-1` |
+| `round(ln(x+1)/ln(x))^(-1/x) + 1` at `+oo` | unevaluated | `2` |
 
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
@@ -1049,6 +1141,22 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `binomial(10^20 + i, 3/10)` | `OverflowException` | `1114242.508547301846591940 + 3.342727525641905539e-15i` |
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
+
+### The factorial of a whole number past the int32 range is `+oo`, not an exception
+
+**An `InvalidNumberException` becomes a value.** The factorial of a whole number was built exactly, and past the
+`int32` range that throws. Such a number is now taken as the decimal it is, as a fraction there already was. Its
+factorial is past `1e100000`, about `10^(9.6 10^10)` at `gamma(10^10)`, so it is `+oo`. Within the `int32` range the
+factorial is still exact. Measured on 2.10.0 and on this branch
+([#2878](https://github.com/asc-community/AngouriMath/issues/2878)).
+
+| `.Evaled` | Was (2.10.0) | Now |
+|---|---|---|
+| `gamma(10^10)` | `InvalidNumberException` | `+oo` |
+| `(2^31)!` | `InvalidNumberException` | `+oo` |
+| `gamma(10^2000)` | `InvalidNumberException` | `+oo` |
+| `1/gamma(10^20)` | `InvalidNumberException` | `0` |
+| `gamma(10^10 + 1/3)`, unchanged | `+oo` | `+oo` |
 
 ### An exponential of a multiple of the logarithm of an even power is integrated as the power it is
 

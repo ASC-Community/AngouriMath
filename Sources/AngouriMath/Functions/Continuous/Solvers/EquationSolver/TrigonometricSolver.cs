@@ -150,6 +150,68 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Whether <paramref name="expr"/> is a rational function of sines, cosines, tangents,
+        /// cotangents, secants and cosecants of <c>a x + b</c>, with every slope <c>a</c> a real
+        /// number, and mentions <paramref name="x"/> nowhere else. Such an equation that has a
+        /// root has infinitely many, so finitely many numbers are never all of them.
+        /// </summary>
+        /// <remarks>
+        /// Each sine and cosine of <c>a x + b</c> is a polynomial in <c>e^(i a x)</c> and its
+        /// inverse, so the expression is <c>f(x) = F(e^(i a_1 x), ..., e^(i a_k x))</c> for a
+        /// rational <c>F</c>. For real slopes there are arbitrarily large real <c>T</c> with every
+        /// <c>a_j T</c> as near a multiple of <c>2 pi</c> as wished: Dirichlet's simultaneous
+        /// approximation where the slopes are incommensurate, a common period where they are
+        /// not. Along such <c>T</c>, <c>f(x + T)</c> tends to <c>f(x)</c> uniformly near any point
+        /// where <c>f</c> has a value, and by Hurwitz's theorem a root <c>x_0</c> of <c>f</c> that is
+        /// not a root of every <c>x</c> is the limit of roots of <c>f(x + T)</c>, so <c>f</c> has
+        /// roots near <c>x_0 + T</c> for every such <c>T</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2882
+        /// </remarks>
+        internal static bool IsPeriodicInRealLinearArguments(Entity expr, Variable x)
+        {
+            var mentioned = false;
+            bool Walk(Entity node)
+            {
+                if (!node.ContainsNode(x))
+                    return true;
+                switch (node)
+                {
+                    case Sinf(var arg): return Linear(arg);
+                    case Cosf(var arg): return Linear(arg);
+                    case Tanf(var arg): return Linear(arg);
+                    case Cotanf(var arg): return Linear(arg);
+                    case Secantf(var arg): return Linear(arg);
+                    case Cosecantf(var arg): return Linear(arg);
+                    case Sumf(var a, var b): return Walk(a) && Walk(b);
+                    case Minusf(var a, var b): return Walk(a) && Walk(b);
+                    case Mulf(var a, var b): return Walk(a) && Walk(b);
+                    case Divf(var a, var b): return Walk(a) && Walk(b);
+                    case Powf(var @base, Integer): return Walk(@base);
+                    default: return false;
+                }
+            }
+            bool Linear(Entity argument)
+            {
+                if (!TreeAnalyzer.TryGetPolyLinear(argument, x, out var slope, out var shift)
+                    || shift.ContainsNode(x)
+                    || slope.Evaled is not Real { IsZero: false })
+                    return false;
+                mentioned = true;
+                return true;
+            }
+            return Walk(expr) && mentioned;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is one of <see cref="IsPeriodicInRealLinearArguments"/>
+        /// with two slopes whose ratio is not shown rational, so that it has no period and no
+        /// <c>u</c> makes it a polynomial in <c>e^(i u x)</c>.
+        /// </summary>
+        internal static bool HasIncommensurateSlopes(Entity expr, Variable x)
+            => IsPeriodicInRealLinearArguments(expr, x)
+               && CommonPeriodUnit(expr.Replace(Patterns.NormalTrigonometricForm), x) is null;
+
+        /// <summary>
         /// The <c>u</c> <see cref="TrySolveLinear(Entity, Variable, out Set)"/> writes <c>t = e^(i u x)</c> with, and the
         /// whole power <c>a / u</c> of <c>t</c> for each slope <c>a</c> of an argument
         /// <c>a x + b</c>; <see langword="null"/> powers where every slope is a whole number and

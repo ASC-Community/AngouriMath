@@ -1152,6 +1152,31 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A whole number past the int32 range had its factorial built exactly, which threw InvalidNumberException. Its
+        // value is past the decimals' range, about 10^(9.6 10^10) at gamma(10^10) by mpmath's loggamma, so it is +oo, as
+        // gamma(10^10 + 1/3) already was; and its reciprocal is 0.
+        // https://github.com/asc-community/AngouriMath/issues/2878
+        [Theory]
+        [InlineData("gamma(10^10)", "Infinity")]
+        [InlineData("(2^31)!", "Infinity")]
+        [InlineData("(10^20)!", "Infinity")]
+        [InlineData("gamma(10^1000)", "Infinity")]
+        [InlineData("gamma(10^2000)", "Infinity")]
+        [InlineData("1/gamma(10^20)", "0")]
+        // Controls: an exact factorial within the int32 range, and a fraction past it, which nothing changed.
+        [InlineData("gamma(30)", "8841761993739701954543616000000")]
+        [InlineData("gamma(10^10 + 1/3)", "Infinity")]
+        public void Issue2878_AWholeNumberPastTheInt32RangeHasAFactorialPastTheRange(string expression, string value)
+        {
+            var entity = expression.ToEntity();
+            var expected = EDecimal.FromString(value);
+            foreach (var result in new[] { entity.Evaled, entity.EvalNumerical() })
+            {
+                var number = Assert.IsAssignableFrom<Entity.Number.Real>(result);
+                Assert.True(number.EDecimal.CompareTo(expected) == 0, $"{expression} is {number}, where it is {value}");
+            }
+        }
+
         // A negative whole number is a pole of the factorial, however large. The test for one sat inside the int32 range,
         // and below it the reflection formula divided by sin(pi x), a residual, and the quotient rounded to 0.
         // https://github.com/asc-community/AngouriMath/issues/2824
