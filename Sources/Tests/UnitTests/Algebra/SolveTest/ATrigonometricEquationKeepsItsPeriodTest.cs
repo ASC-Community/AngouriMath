@@ -28,10 +28,9 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("(cos(x/2 + 1) - 1) / tan(x) = 0", "-2, 4 pi - 2, -4 pi - 2", "2 pi - 2, -2 pi - 2")]
         // pi^2 n / 2, where the slopes 2/pi and 2 have no common whole multiple.
         [InlineData("sin(2 x / pi) / sec(2 x + 1/2) = 0", "0, pi^2/2, -pi^2", "pi, pi/2")]
-        // 2 pi n but for n = 0, where csc(x/pi) has no value; was { }. The members 4 pi n with
-        // n other than 0 are roots too, and are lost with their pole at n = 0 by the check every
-        // solve's roots pass: https://github.com/asc-community/AngouriMath/issues/2852
-        [InlineData("sin(x/2) / csc(x/pi) = 0", "2 pi, -2 pi, 6 pi", "0, pi")]
+        // 2 pi n but for n = 0, where csc(x/pi) has no value; was { }.
+        // https://github.com/asc-community/AngouriMath/issues/2852
+        [InlineData("sin(x/2) / csc(x/pi) = 0", "2 pi, -2 pi, 6 pi, 4 pi, -4 pi", "0, pi")]
         // pi n but for 3 pi n, where tan(x/3) is 0; was { }.
         [InlineData("sin(x) / tan(x/3) = 0", "pi, 2 pi, -pi, 4 pi", "0, 3 pi, -3 pi")]
         // 12 pi n and 6 pi/5 + 12 pi n / 5.
@@ -47,6 +46,62 @@ namespace AngouriMath.Tests.Algebra
             foreach (var value in notRoots.Split(", "))
                 Assert.False(answer.TryContains(value.ToEntity(), out var contains) && contains,
                     $"{value} is not a root of {equation}, answered {answer}");
+        }
+
+        /// <summary>
+        /// An equation in trigonometric functions of <c>a x + b</c> with real slopes that has a root
+        /// has infinitely many, and where two slopes have a ratio that is not rational they have no
+        /// common period and are no polynomial in one <c>e^(i u x)</c>. Newton's method answered the
+        /// roots it found near 0, <c>sin(x/2) + sin(x/pi) = 0</c> five of them; such an equation is
+        /// left unsolved, and so is a quotient whose numerator is one.
+        /// https://github.com/asc-community/AngouriMath/issues/2882
+        /// </summary>
+        [Theory]
+        [InlineData("sin(x/2) + sin(x/pi) = 0")]
+        [InlineData("sin(x/2) + sin(x/pi) = 1/2")]
+        [InlineData("cos(x) + cos(pi * x) = 0")]
+        [InlineData("sin(3 * x) + tan(x / pi) = 1/2")]
+        [InlineData("2 * sin(-x/2 + 1) - sin(x/pi - 1) = 1/2")]
+        [InlineData("cos(x) = sin(2 * x / pi - 1)")]
+        [InlineData("(sin(x/2) + sin(x/pi)) / cos(x) = 0")]
+        public void Issue2882_IncommensurateSlopesAreNotAnsweredWithFinitelyManyRoots(string equation)
+            => Assert.IsType<Set.ConditionalSet>(equation.ToEntity().Solve("x"));
+
+        /// <summary>
+        /// What is a product or a quotient of factors that are each solved keeps its answer:
+        /// the families of every factor, met with the poles.
+        /// https://github.com/asc-community/AngouriMath/issues/2882
+        /// </summary>
+        [Theory]
+        // 3 * pi * n and (2 + 2 * pi * n) / pi.
+        [InlineData("sin(x/3) * sin(pi * x / 2 - 1) = 0", "0, 3 * pi, -3 * pi, 2 / pi, (2 + 2 * pi) / pi", "pi, 1")]
+        // pi * n but for n = 0, where tan(x/pi) is 0; it has no pole at pi * n.
+        [InlineData("sin(x) / tan(x / pi) = 0", "pi, -pi, 2 * pi", "0, pi^2")]
+        public void Issue2882_AProductOrQuotientOfIncommensurateFactorsIsStillSolved(string equation, string roots, string notRoots)
+            => Issue2882_TheRootsHaveTheArgumentsPeriod(equation, roots, notRoots);
+
+        /// <summary>
+        /// In <c>t = e^(i x/6)</c>, <c>cos(3x/2) + 1 / tan(2x/3) = 2</c> is a quotient whose numerator
+        /// is of degree 26 with complex rational coefficients, past the degree whose roots the exact
+        /// route finds; Newton's method answered 8 families, and 4 of the 8 real roots in a period
+        /// were not among them. Each real root in <c>[0, 12 pi)</c> is put here, from sign changes of
+        /// the left-hand side refined in mpmath.
+        /// https://github.com/asc-community/AngouriMath/issues/2882
+        /// </summary>
+        [Fact]
+        public void Issue2882_EveryRootOfAQuotientInTIsAFamily()
+        {
+            var answer = Assert.IsType<Set.IndexedUnionf>("cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2".ToEntity().Solve("x"));
+            var families = Assert.IsType<Set.FiniteSet>(answer.Body);
+            Assert.Equal(26, families.Count);
+            var period = 12 * System.Math.PI;
+            var members = families.Select(family => family.Substitute(answer.Var, 0).EvalNumerical())
+                .Where(value => System.Math.Abs(value.ImaginaryPart.EDecimal.ToDouble()) < 1e-20)
+                .Select(value => value.RealPart.EDecimal.ToDouble())
+                .Select(value => value - period * System.Math.Floor(value / period)).ToList();
+            foreach (var root in new[] { 0.8142342426, 5.357267087, 9.954408789, 14.62007228,
+                                         19.38204668, 24.45805734, 29.44059596, 33.99637407 })
+                Assert.True(members.Any(member => System.Math.Abs(member - root) < 1e-6), $"{root} is missing from {answer}");
         }
 
         /// <summary>

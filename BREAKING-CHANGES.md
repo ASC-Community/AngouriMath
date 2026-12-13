@@ -188,11 +188,30 @@ product's are, so its answers are written as the numerator's. Measured on master
 |---|---|---|
 | `(cos(x/2 + 1) - 1) / tan(x) = 0` | `union({ -2 + 2 * pi * n }, n in ZZ)` | `union({ (2 * pi * n - 1) * 2 }, n in ZZ)` |
 | `sin(2x/pi) / sec(2x + 1/2) = 0` | `union({ 2 * pi * n / 2 }, n in ZZ)` | `union({ 2 * pi * n * pi / 2, (pi + 2 * pi * n) * pi / 2 }, n in ZZ)` |
-| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`; `4 pi n` for `n` other than 0 are roots too, and are still left out ([#2852](https://github.com/asc-community/AngouriMath/issues/2852)) |
+| `sin(x/2) / csc(x/pi) = 0` | `{ }` | `union({ 2 * pi * n * 2 }, n in ZZ \ { 0 }) \/ union({ (pi + 2 * pi * n) * 2 }, n in ZZ)`, with [#2852](https://github.com/asc-community/AngouriMath/issues/2852) |
 | `sin(x) / tan(x/3) = 0` | `{ }` | `union({ 2 * pi + 6 * pi * n, 4 * pi + 6 * pi * n, pi + 6 * pi * n, 5 * pi + 6 * pi * n }, n in ZZ)` |
 | `(sin(x) - 1/2) / tan(x + 2) = 0` | `union({ ln((1/2 - sqrt(-3/4)) / (-i)) / i + 2 * pi * n, ln((1/2 + sqrt(-3/4)) / (-i)) / i + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)`, the same roots |
 | `sin(x/2) - sin(x/3) = 0` | `union({ 2 * pi * n }, n in ZZ)` | `union({ 2 * pi * n * 6, (pi + 2 * pi * n) * 6, ... }, n in ZZ)`, six families of period `12 pi` |
 | `sin(x/2) + cos(x) = 0` | `union({ pi + 2 * pi * n, ln((1/4 - sqrt(-3/16)) / (1/2)) / i + 2 * pi * n }, n in ZZ)` | `union({ (pi / 2 + 2 * pi * n) * 2, ... }, n in ZZ)`, three families of period `4 pi` |
+
+### An equation in trigonometric functions is not answered with only some of its roots
+
+**Silent: finitely many roots become an unsolved equation, or more families.** An equation in sines, cosines, tangents, cotangents,
+secants and cosecants of `a x + b` with real slopes that has a root has infinitely many. Where two slopes have a
+ratio that is not rational, such as `1/2` and `1/pi`, the equation is no polynomial in one `e^(i u x)`, and it went
+on to Newton's method, which answered the finitely many roots it found near 0. It is now left unsolved. A product
+or a quotient of such factors is still solved factor by factor. And where the slopes do have a common period but the
+equation in `t = e^(i u x)` is a quotient whose numerator has complex rational coefficients and a degree past 16,
+the numerator's roots are now found by the iteration that finds all of them, where Newton's method answered some.
+Measured on master (d09a07a90) and on this branch
+([#2882](https://github.com/asc-community/AngouriMath/issues/2882)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sin(x/2) + sin(x/pi) = 0` | `{ -15.356..., -7.678..., 0, 7.678..., 15.356... }` | `{ x : sin(x / 2) + sin(x / pi) = 0 }` |
+| `sin(x/2) + sin(x/pi) = 1/2` | seven numbers, from `-69.722...` to `24.121...` | `{ x : sin(x / 2) + sin(x / pi) = 1/2 }` |
+| `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
+| `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
 ### A system whose product equations split it keeps a family that one branch holds
 
