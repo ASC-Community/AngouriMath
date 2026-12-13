@@ -172,7 +172,53 @@ namespace AngouriMath.Functions.Algebra
         /// an infinity, which is approached from one side only.
         /// </summary>
         private static Entity? WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
-            => WithStepsPutIn(expr, x, dest, side, readingQuotients: false) is (var stepped, false) ? stepped : null;
+            => WithStepsPutIn(expr, x, dest, side, readingQuotients: false) is (var stepped, false)
+               && !HasAnUndecidedStepThatMayBeZeroUnderAPower(stepped, x, dest, side) ? stepped : null;
+
+        /// <summary>
+        /// Whether, in a limit taken below the outermost one, a step left in undecided is in the base of a power: as a
+        /// factor of it that may be 0 beside the point, or anywhere in it with an argument whose limit is not found.
+        /// Its value there is what the power is: floor(u)^(1/x) is 0 where floor(u) is 0 and tends to 1 where it is 1,
+        /// and read with the step left in it is the form 0^0, which the rules answer 1. Below the outermost limit a step's
+        /// argument is not asked whole (see <see cref="WholeLimitOfAStep"/>), so such a limit is not answered there, and
+        /// the outermost limit, which does ask it, puts the step in: floor(sqrt(x^2 + x) - x)^(1/x) + 1 at +oo was 2, from
+        /// the sum's terms taken one at a time, where it is 0 + 1. At the outermost limit nothing is withheld: what is
+        /// still undecided there may be decided by the rest, as 0 * floor(u)^x is 0 whichever value the step takes.
+        /// https://github.com/asc-community/AngouriMath/issues/2849
+        /// </summary>
+        private static bool HasAnUndecidedStepThatMayBeZeroUnderAPower(Entity stepped, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (Entity.limitsBeingTaken <= 1 || !stepped.Nodes.Any(static node => node is Floorf or Ceilf or Roundf or Signumf))
+                return false;
+            return stepped.Nodes.Any(node => node is Powf(var @base, _) && @base.ContainsNode(x)
+                && (Mulf.LinearChildren(@base).Any(factor => factor is Floorf or Ceilf or Roundf or Signumf
+                                                             && factor.ContainsNode(x) && StepMayBeZeroNear(factor, x, dest, side))
+                    || @base.Nodes.Any(inner => inner is Floorf or Ceilf or Roundf or Signumf && inner.ContainsNode(x)
+                                                && ((IUnaryNode)inner).NodeChild.ComputeLimitDivideEtImpera(x, dest, side) is null)));
+        }
+
+        /// <summary>
+        /// Whether a step may be 0 beside the point: its argument's limit is not decided, or lies in the band where the
+        /// step is 0 on one side of it or the other. ceil(ln(x + 1) / ln(x)) at +oo is 1 or 2, whichever side its
+        /// argument arrives at 1 from, and is not 0 on either.
+        /// </summary>
+        private static bool StepMayBeZeroNear(Entity step, Variable x, Entity dest, ApproachFrom side)
+        {
+            var (argument, low, high) = step switch
+            {
+                Floorf(var a) => (a, 0m, 1m),
+                Ceilf(var a) => (a, -1m, 0m),
+                Roundf(var a) => (a, -0.5m, 0.5m),
+                Signumf(var a) => (a, 0m, 0m),
+                _ => (step, 0m, 0m)
+            };
+            if (argument.ComputeLimitDivideEtImpera(x, dest, side) is not { } limit || limit.Evaled is not Real { IsNaN: false } value)
+                return true;
+            if (!value.IsFinite)
+                return false;
+            return value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(low)) >= 0
+                   && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(high)) <= 0;
+        }
 
         /// <summary>
         /// The limit of a step from its argument's limit asked whole, where the descent does not find that, and once: the
@@ -254,7 +300,7 @@ namespace AngouriMath.Functions.Algebra
             // is 1 or 2 there, whichever side its argument arrives at 1 from.
             if (aZeroPutIn && stepped.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x)))
             {
-                var withZeros = stepped.Replace(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x) && MayBeZeroThere(node)
+                var withZeros = stepped.Replace(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x) && StepMayBeZeroNear(node, x, dest, side)
                     ? Integer.Zero : node);
                 if (LeavesNoValue(withZeros, readingQuotients: true) && !LeavesNoValue(stepped, readingQuotients: true))
                     return (stepped, true);
@@ -265,24 +311,6 @@ namespace AngouriMath.Functions.Algebra
                                             && (left is Integer { IsZero: true } || right is Integer { IsZero: true })
                                             && !(left.Evaled is Complex { IsNaN: true } || right.Evaled is Complex { IsNaN: true })
                                         ? Integer.Zero : node), false);
-
-            bool MayBeZeroThere(Entity step)
-            {
-                var (argument, low, high) = step switch
-                {
-                    Floorf(var a) => (a, 0m, 1m),
-                    Ceilf(var a) => (a, -1m, 0m),
-                    Roundf(var a) => (a, -0.5m, 0.5m),
-                    Signumf(var a) => (a, 0m, 0m),
-                    _ => (step, 0m, 0m)
-                };
-                if (argument.ComputeLimitDivideEtImpera(x, dest, side) is not { } limit || limit.Evaled is not Real { IsNaN: false } value)
-                    return true;
-                if (!value.IsFinite)
-                    return false;
-                return value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(low)) >= 0
-                       && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(high)) <= 0;
-            }
 
             bool LeavesNoValue(Entity reading, bool readingQuotients)
                 => reading.Nodes.Any(node =>
