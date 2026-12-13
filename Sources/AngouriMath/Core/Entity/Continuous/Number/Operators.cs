@@ -1765,12 +1765,12 @@ namespace AngouriMath
             /// 
             public static Complex Factorial(Complex x)
             {
-                if (x is not Integer { EInteger.Sign: >= 0 })
+                if (!IsAnExactFactorialArgument(x))
                     x = WithinTheSpecialFunctionsReach(x);
                 var mathContext = MathS.Settings.DecimalPrecisionContext.Value;
                 switch (x)
                 {
-                    case Integer { EInteger: var value } when value.Sign >= 0:
+                    case Integer { EInteger: var value } when IsAnExactFactorialArgument(x):
                         return value.Factorial();
                     // Its distance from the pole taken exactly, which its decimal loses: (-1 + 10^-101)! was NaN.
                     // https://github.com/asc-community/AngouriMath/issues/2874
@@ -1810,6 +1810,15 @@ namespace AngouriMath
                 return Complex.CreateAtScales(result.RealPart.EDecimal.RoundToPrecision(mathContext),
                                         result.ImaginaryPart.EDecimal.RoundToPrecision(mathContext), EDecimal.Zero, EDecimal.Zero);
             }
+
+            /// <summary>
+            /// A whole <paramref name="x"/> from 0 to the int32 range, whose factorial is built exactly. Past it the exact
+            /// factorial throws, and <c>gamma(10^10)</c> threw <c>InvalidNumberException</c>, where it is past the decimals'
+            /// range and <c>+oo</c>: such an <paramref name="x"/> is taken as the decimal it is, as any other real.
+            /// https://github.com/asc-community/AngouriMath/issues/2878
+            /// </summary>
+            private static bool IsAnExactFactorialArgument(Complex x)
+                => x is Integer { EInteger: var n } && n.Sign >= 0 && n.CanFitInInt32();
 
             /// <summary>
             /// <c>sin(pi x)</c> as <c>(-1)^m sin(pi (x - m))</c>, with <c>m</c> the whole number nearest <c>Re x</c> taken out

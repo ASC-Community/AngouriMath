@@ -823,9 +823,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>x^2 + y^2 = 0</c>, <c>x^3 + x y^2 = 0</c> has the rows <c>[t_1, i t_1]</c> and
         /// <c>[t_1, -i t_1]</c>, whose second entries are real at <c>t_1 = 0</c> alone, so each is
         /// the row <c>[0, 0]</c>.
+        /// An entry not real at any real value of its symbols, <paramref name="symbols"/> and the
+        /// parameters of this scope, as <see cref="IsRealNowhere"/> shows it, leaves the row none.
         /// https://github.com/asc-community/AngouriMath/issues/2908
         /// </remarks>
-        internal static bool TryRealMembers(IReadOnlyList<Entity> row, out IReadOnlyList<Entity>? real)
+        internal static bool TryRealMembers(IReadOnlyList<Entity> row, IReadOnlyCollection<Variable> symbols, out IReadOnlyList<Entity>? real)
         {
             real = row;
             // Each value put in takes a parameter out of the row, so there are at most as many as entries.
@@ -838,6 +840,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var body = entry;
                     while (body is Providedf(var expression, _))
                         body = expression;
+                    if (body.Vars.Any() && IsRealNowhere(WithoutWholeTurns(body), symbols))
+                    {
+                        real = null;
+                        return true;
+                    }
                     if (!body.Vars.Any())
                     {
                         if (IsShownNotReal(body))

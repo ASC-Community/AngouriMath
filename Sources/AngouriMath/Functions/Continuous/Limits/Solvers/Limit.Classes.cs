@@ -1874,12 +1874,16 @@ namespace AngouriMath
         // so a half u arrives at from above or below is read as a jump of floor(u + 1/2), one
         // where u stays is round of that half, and the rest is round of the limit. Only where u
         // is real on the approach: off the real line round is taken on each part, and the
-        // imaginary part jumps at the halves too.
+        // imaginary part jumps at the halves too. Real on the approach is read by structure as well, as at an
+        // infinity, where there is no point just off it: round(x / sqrt(x^2 + 1)) at -oo, which is -1, was left
+        // unevaluated, and (1 + round(x / sqrt(x^2 + 1)))^(1/ln(-x)) read as 0^0 was 1 where it is 0.
         // https://github.com/asc-community/AngouriMath/issues/2812
+        // https://github.com/asc-community/AngouriMath/issues/2849
         partial record Roundf
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
-                => Argument.ContainsNode(x) && (Functions.TreeAnalyzer.IsRealValued(Argument, x) || RealJustOff(Argument, x, dist, side))
+                => Argument.ContainsNode(x) && (Functions.TreeAnalyzer.IsRealValued(Argument, x) || RealJustOff(Argument, x, dist, side)
+                                                || IsRealOnTheApproach(Argument, x, dist))
                     ? LimitOfAStepFunction(Argument + Rational.Create(1, 2), x, dist, side, static a => new Roundf(a - Rational.Create(1, 2)),
                         static (jump, arrivesFrom) => arrivesFrom > 0 ? jump : arrivesFrom < 0 ? jump - 1 : new Roundf(jump - Rational.Create(1, 2)))
                     : null;

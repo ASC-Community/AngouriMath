@@ -106,7 +106,22 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("floor(x/(x+1))^(-x) * ceil(-1/x)")]
         [InlineData("ceil(-1/x) / floor(x/(x+1))^x")]
         [InlineData("floor(e^x/(e^x+1)) / floor(x/sqrt(x^2+1))^2")]
+        // 0^(-1/x) - 2 for x > 0, which has no value; it was -1.
+        [InlineData("floor(sqrt(x^2+x)-x)^(-1/x) + sgn(sqrt(x^2+x)-x-1) * 2")]
         public void Issue2849_NoValueWithAQuotientsStepAtAnInfinity(string expression)
             => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", Entity.Number.Real.PositiveInfinity).Simplify());
+
+        // The step is 0 for x > 0, so the power is 0 there. In a sum the term's limit is asked first, below the outermost
+        // limit, where the step was left in and the power read as 0^0, and each was 2.
+        // https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("floor(sqrt(x^2+x)-x)^(1/x) + 1", "+oo", "1")]
+        [InlineData("ceil(x-sqrt(x^2+x))^(1/x) + 1", "+oo", "1")]
+        [InlineData("floor(x+sqrt(x^2+1))^(-1/x) + round(e^x) * x", "-oo", "0")]
+        // round(x / sqrt(x^2 + 1)) is -1 at -oo; it was left unevaluated, and the power was read as 0^0 and was 1.
+        [InlineData("round(x/sqrt(x^2+1))", "-oo", "-1")]
+        [InlineData("(1 + round(x/sqrt(x^2+1)))^(1/ln(-x))", "-oo", "0")]
+        public void Issue2849_AStepInATermAtAnInfinity(string expression, string destination, string limit)
+            => Assert.Equal(limit.ToEntity(), expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
     }
 }
