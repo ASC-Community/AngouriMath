@@ -403,6 +403,38 @@ namespace AngouriMath.Tests.Convenience
         }
 
         /// <summary>
+        /// The same for an argument that is a function of something the name keeps on a line
+        /// through 0, where the function is on the cut only where that is on the line:
+        /// <c>arcosh(a x)</c> is <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = a x</c>, whose
+        /// logarithm is on its cut only where <c>u = (v^2 + 1) / (2 v)</c> for a real <c>v</c>, and
+        /// <c>a x</c> at -1 is real only for a real <c>a</c>, which keeps it real. And for functions
+        /// that take their branches together and an expression the same on every branch:
+        /// <c>exp(arcosh(a x - 2))</c> at 0, whose roots are on their cuts whatever <c>a</c> is and
+        /// cross them for <c>a</c> not real. The rules' derivative is kept, and was unevaluated before
+        /// this; at <c>a = 2</c> each argument moves along its cut. The expected values are mpmath's
+        /// one-sided difference quotients, which agree.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arsinh(a * x)", "-1", "2", 0.894427190999916, 0.0)]
+        [InlineData("arsinh(a * x)", "-1", "1 + i", 0.920442065259926, 0.217286896751640)]
+        [InlineData("arcosh(a * x)", "-1", "2", -1.15470053837925, 0.0)]
+        [InlineData("arcosh(a * x)", "-1", "i", -0.707106781186548, 0.0)]
+        [InlineData("artanh(a * x)", "-1", "2", -0.666666666666667, 0.0)]
+        [InlineData("exp(artanh(a * x))", "-1", "2", 0.0, -0.384900179459751)]
+        [InlineData("exp(arcosh(a * x))", "-1", "2", 4.30940107675850, 0.0)]
+        [InlineData("exp(arcosh(a * x - 2))", "0", "i", 0.0, 2.15470053837925)]
+        [InlineData("exp(arcosh(a * x - 2))", "0", "2", 4.30940107675850, 0.0)]
+        [InlineData("exp(arcosh(a * x ^ 2 - 2))", "0", "1 + i", 0.0, 0.0)]
+        [InlineData("exp(arcosh(a * x - 2 - a))", "1", "1 + i", 2.15470053837925, 2.15470053837925)]
+        public void Issue2819_ANameThatKeepsAFunctionOfItAlongTheCutKeepsTheDerivative(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.DoesNotContain(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        /// <summary>
         /// A point off the real line is read along the real line through it: <c>x^2 - 4</c> is real
         /// for real <c>x</c>, but at <c>i</c> it is -5 and moves across the negative reals, and
         /// <c>sqrt(x^2 - 4)</c> was <c>0.4472</c> there. More than one function on its cut is read on

@@ -130,7 +130,8 @@ namespace AngouriMath
         /// written on each side with each function on the branch it takes there, from the
         /// innermost out, and compared the same way. Where how a function meets its cut is not
         /// decided, or its far side is not written, it is declined, unless the expression does not
-        /// depend on that function.
+        /// depend on that function or is the same, in value and derivative, on every branch the
+        /// functions can take, those that meet their cuts together taking theirs together.
         /// </para>
         /// <para>
         /// A name other than <paramref name="variable"/> is read for what it decides: nothing,
@@ -192,7 +193,7 @@ namespace AngouriMath
             Entity? Read()
             {
                 var met = new List<(Entity Node, Functions.TreeAnalyzer.MeetingACut How)>();
-                Entity? undecided = null;
+                var undecided = new List<Entity>();
                 foreach (var node in expression.Nodes.Where(node => node.ContainsNode(variable)).Distinct().ToList())
                 {
                     var meeting = Functions.TreeAnalyzer.HowItMeetsItsCut(node, variable, point, out _);
@@ -200,21 +201,14 @@ namespace AngouriMath
                         continue;
                     if (meeting is Functions.TreeAnalyzer.MeetingACut.Undecided)
                     {
-                        if (undecided is not null)
-                            return Decline(undecided, node);
-                        undecided = node;
+                        undecided.Add(node);
                         continue;
                     }
                     met.Add((node, meeting));
                 }
-                // How it meets its cut not decided, a name deciding it, the expression can still
-                // be the same on the other branch, in value and derivative: exp(ln(a x - 2)) at 0.
-                if (undecided is not null)
-                    return met.Count is 0 && iterations == 1 && Functions.TreeAnalyzer.TheOtherBranch(undecided, variable, point) is { } beyond
-                        && expression.Substitute(undecided, beyond) is var otherwise
-                        && Compare(expression.Substitute(variable, point).Evaled, otherwise.Substitute(variable, point).Evaled) is true
-                        && Compare(ruled, otherwise.DerivativeOver(variable).Substitute(variable, point).Evaled) is true
-                        ? null : Decline(met.Select(m => m.Node).Append(undecided).ToArray());
+                if (undecided.Count > 0)
+                    return met.Count is 0 && iterations == 1 && TheSameOnEveryBranch(undecided)
+                        ? null : Decline(met.Select(m => m.Node).Concat(undecided).ToArray());
                 if (met.Count is 0)
                     return null;
                 if (met.Count > 1)
@@ -241,6 +235,46 @@ namespace AngouriMath
                     false => MathS.NaN,
                     null => Decline(single)
                 };
+            }
+
+            // How they meet their cuts not decided, a name deciding it, the expression can still
+            // be the same, in value and derivative, whichever branch each takes: exp(ln(a x - 2))
+            // at 0. Functions that meet their cut together take their branches together:
+            // exp(arcosh(a x - 2)), ln(u + sqrt(u + 1) sqrt(u - 1)), has both roots on their cut
+            // at 0, crossing it for a that is not real, and their product and the exponential
+            // of the logarithm are the same on every branch.
+            bool TheSameOnEveryBranch(List<Entity> undecided)
+            {
+                var groups = new List<List<Entity>>();
+                foreach (var node in undecided.OrderBy(node => node.Complexity))
+                    if (groups.FirstOrDefault(group => Functions.TreeAnalyzer.MeetTheirCutTogether(group[0], node, variable, point)) is { } together)
+                        together.Add(node);
+                    else
+                        groups.Add(new List<Entity> { node });
+                if (groups.Count > 3)
+                    return false;
+                Entity? there = null;
+                for (var chosen = 1; chosen < 1 << groups.Count; chosen++)
+                {
+                    var (written, otherwise) = (new List<(Entity From, Entity To)>(), expression);
+                    foreach (var node in groups.Where((_, i) => (chosen >> i & 1) == 1).SelectMany(group => group).OrderBy(node => node.Complexity))
+                    {
+                        var current = written.Aggregate(node, (it, step) => it.Substitute(step.From, step.To));
+                        if (Functions.TreeAnalyzer.TheOtherBranch(current, variable, point) is not { } beyond)
+                            return false;
+                        written.Add((current, beyond));
+                        otherwise = otherwise.Substitute(current, beyond);
+                    }
+                    // The derivatives first, which are cheaper than the values for li and Ei.
+                    if (!Agree(ruled, otherwise.DerivativeOver(variable).Substitute(variable, point).Evaled)
+                        || !Agree(there ??= expression.Substitute(variable, point).Evaled, otherwise.Substitute(variable, point).Evaled))
+                        return false;
+                }
+                return true;
+
+                // A difference with a name in it is simplified only where it can be 0.
+                static bool Agree(Entity a, Entity b)
+                    => (a is Complex && b is Complex || Functions.TreeAnalyzer.MayVanish(a - b)) && Compare(a, b) is true;
             }
 
             // More than one function meets its cut: the expression on each side, with each
@@ -316,12 +350,16 @@ namespace AngouriMath
             }
 
             // With a name in either, the difference, where it simplifies to a number, is the
-            // difference whatever the name is: evaluating alone does not cancel a - a.
+            // difference whatever the name is: evaluating alone does not cancel a - a. One whose
+            // values at two choices of the names differ is not simplified.
             static bool? Compare(Entity a, Entity b)
             {
                 if (a is not Complex { IsNaN: false } left || b is not Complex { IsNaN: false } right)
                 {
-                    if (a.IsNaN || b.IsNaN || (a - b).Simplify().Evaled is not Complex { IsNaN: false } apartByAName)
+                    if (a.IsNaN || b.IsNaN || !Functions.TreeAnalyzer.MayBeConstant(a - b))
+                        return null;
+                    var byAName = (a - b).InnerSimplified.Evaled is Complex { IsNaN: false } cancelled ? cancelled : (a - b).Simplify().Evaled;
+                    if (byAName is not Complex { IsNaN: false } apartByAName)
                         return null;
                     var gap = Magnitude(apartByAName);
                     return gap <= 1e-40 ? true : gap > 1e-12 ? false : null;

@@ -593,8 +593,7 @@ namespace AngouriMath.Functions
             valueSide = 0;
             foreach (var (argument, onTheCut, alongTheReals, fromAbove, fromBelow) in CutsOf(node, x))
             {
-                if (!argument.ContainsNode(x) || alongTheReals && IsRealValued(argument, x)
-                    || argument.Vars.Any(name => name != x) && TheNamesKeepItAlongItsCut(node, argument, x, point, alongTheReals))
+                if (!argument.ContainsNode(x) || alongTheReals && IsRealValued(argument, x))
                     continue;
                 // The parts as expressions real along the line where they can be written so, and
                 // as re and im of the argument otherwise.
@@ -603,7 +602,8 @@ namespace AngouriMath.Functions
                     (re, im) = (new Ref(argument), new Imf(argument));
                 var on = At(onTheCut(re, im));
                 // Off the cut, or an argument that does not move: 3 / (-1 + i + i (x - 1) - i x).
-                if (on is false || argument.DerivativeOver(x).Evaled is Integer { IsZero: true } or Providedf(Integer { IsZero: true }, _))
+                if (on is false || argument.DerivativeOver(x).Evaled is Integer { IsZero: true } or Providedf(Integer { IsZero: true }, _)
+                    || argument.Vars.Any(name => name != x) && TheNamesKeepItAlongItsCut(node, argument, x, point, alongTheReals))
                     continue;
                 var along = At(alongTheReals ? WhereReal(argument, x) : WhereImaginary(argument, x));
                 if (on is null || along is null)
@@ -686,7 +686,7 @@ namespace AngouriMath.Functions
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Two shapes are read. A multiple of its value at the point by something real,
+        /// Three shapes are read. A multiple of its value at the point by something real,
         /// <c>a x</c> at -1, which is <c>-a (-x)</c>: on the line through 0 the value is on, which
         /// is the cut's own line wherever the value is on the cut. And, with a single name
         /// <c>a</c>, <c>a g + h</c> where <c>g</c> is a number <c>g(p)</c> times something real and
@@ -695,6 +695,15 @@ namespace AngouriMath.Functions
         /// <c>a g(p)</c> is on the line too, and so is the argument everywhere. <c>-2 + a (x - 1)</c>
         /// at 1 is on the negative reals for every <c>a</c> and moves along them only for a real
         /// one, so is not read; <c>a x - 2</c> at 1 is on them only for a real <c>a</c> below 2.
+        /// With any number of names, <c>h + k g</c> is read the same way, <c>h</c> what is left with
+        /// every name 0 and <c>g</c> the rest over its value at the point: <c>(a x)^2 + 1</c> at -1.
+        /// </para>
+        /// <para>
+        /// An argument that is <c>f(u)</c>, with no name in <c>f</c>, is read through <c>u</c>, where
+        /// solving <c>f(s) = v</c> says that <c>f(s)</c> is on the cut's line only where <c>s</c> is on
+        /// the real or the imaginary axis, and <c>u</c> is in one of the shapes above for that line:
+        /// <c>arcosh(a x)</c> is <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = a x</c>, and
+        /// <c>s + sqrt(s + 1) sqrt(s - 1) = v</c> where <c>s = (v^2 + 1) / (2 v)</c>.
         /// </para>
         /// <para>
         /// arccot is read only in the first shape, which is 0 at the point only where it is 0
@@ -713,19 +722,125 @@ namespace AngouriMath.Functions
             var atThePoint = argument.Substitute(x, point);
             // Where the value is 0, which no cut contains but arccot's, it is 0 throughout: a x / (-a)
             // is -x provided not a = 0.
-            if (atThePoint.Evaled is not Number && (argument / atThePoint).Simplify() is var ratio
+            if (atThePoint.Evaled is not Number && MayBeFreeOfNames(argument / atThePoint, x)
+                && (argument / atThePoint).Simplify() is var ratio
                 && (ratio is Providedf(var multiple, _) ? multiple : ratio) is var real
                 && !real.Vars.Any(name => name != x) && TrySplitIntoParts(real, x, out _, out var ratioIm) && ratioIm is Integer { IsZero: true })
                 return true;
-            if (names.Count != 1 || node is Arccotanf)
+            if (node is Arccotanf)
                 return false;
-            var name = names[0];
-            var g = argument.DerivativeOver(name).InnerSimplified;
-            if (g.ContainsNode(name) || g.Substitute(x, point).Evaled is not Complex { IsNaN: false, IsZero: false } scale)
+            if (names.Count == 1)
+            {
+                var name = names[0];
+                var g = argument.DerivativeOver(name).InnerSimplified;
+                if (!g.ContainsNode(name) && g.Substitute(x, point).Evaled is Complex { IsNaN: false, IsZero: false } scale)
+                {
+                    var h = argument.Substitute(name, Integer.Zero).InnerSimplified;
+                    if (!h.ContainsNode(name) && OnItsLine(alongTheReals ? h : h * MathS.i)
+                        && TrySplitIntoParts((g / scale).InnerSimplified, x, out _, out var im) && im is Integer { IsZero: true })
+                        return true;
+                }
+            }
+            if (TheNamesScaleSomethingReal(argument, x, point, names, alongTheReals))
+                return true;
+            return !inner && ThroughAnInnerArgument(argument, x, point, names, alongTheReals);
+        }
+
+        // Whether expr can be free of its names other than x, and of x where x is null: its values
+        // at two choices of them, which differ where it is not, and simplifying is asked only
+        // where they agree. A value that is not a number decides nothing.
+        private static bool MayBeFreeOfNames(Entity expr, Variable? x)
+        {
+            var at = x is null ? expr : expr.Substitute(x, Rational.Create(5, 11));
+            return !at.Vars.Any() || WithNamesChosen(at, 0) is not { } first || WithNamesChosen(at, 1) is not { } second
+                || (first - second).Evaled is not Complex { IsNaN: false } difference || Size(difference) <= 1e-9 * (1 + Size(first));
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> can be a constant: its values at two choices of its
+        /// names, where those are numbers, agree. Asked before it is simplified to see which.
+        /// </summary>
+        internal static bool MayBeConstant(Entity expr) => MayBeFreeOfNames(expr, null);
+
+        /// <summary>
+        /// Whether <paramref name="expr"/>, which has names in it, can be 0 whatever they are: its
+        /// value at a choice of them, where that is a number, is not far from 0. Asked before a
+        /// difference is simplified to see whether it is 0.
+        /// </summary>
+        internal static bool MayVanish(Entity expr)
+            => WithNamesChosen(expr, 0) is not { } value || Size(value) <= 1e-9;
+
+        // expr with each name a number off the real line, of two choices, where that is a number.
+        private static Complex? WithNamesChosen(Entity expr, int choice)
+            => expr.Vars.Distinct().Select((name, i) => (name, value: choice == 0
+                    ? Rational.Create(7 + 3 * i, 17) + MathS.i * Rational.Create(5, 13 + i)
+                    : Rational.Create(-11, 19 + 2 * i) + MathS.i * Rational.Create(9 + i, 23)))
+                .Aggregate(expr, (it, pair) => it.Substitute(pair.name, pair.value)).Evaled is Complex { IsNaN: false } value ? value : null;
+
+        private static double Size(Complex c)
+            => Math.Max(Math.Abs(c.RealPart.EDecimal.ToDouble()), Math.Abs(c.ImaginaryPart.EDecimal.ToDouble()));
+
+        // h + k g, where h, what is left with every name 0, has none and is on the cut's line, and
+        // g, the rest over its value at the point, is real and has none either: (a x)^2 + 1 at -1
+        // is 1 + a^2 x^2. Where it is on the cut, k g(p) is on the line, and so is the argument
+        // everywhere.
+        private static bool TheNamesScaleSomethingReal(Entity argument, Variable x, Entity point, List<Variable> names, bool alongTheReals)
+        {
+            var h = names.Aggregate(argument, (it, name) => it.Substitute(name, Integer.Zero)).InnerSimplified;
+            if (h.Vars.Any(name => name != x) || h.Substitute(x, point).Evaled is not Complex { IsNaN: false }
+                || !TrySplitIntoParts(alongTheReals ? h : h * MathS.i, x, out var hRe, out var hIm)
+                || (alongTheReals ? hIm : hRe) is not Integer { IsZero: true })
                 return false;
-            var h = argument.Substitute(name, Integer.Zero).InnerSimplified;
-            return !h.ContainsNode(name) && OnItsLine(alongTheReals ? h : h * MathS.i)
-                && TrySplitIntoParts((g / scale).InnerSimplified, x, out _, out var im) && im is Integer { IsZero: true };
+            var rest = argument - h;
+            if (rest.Substitute(x, point).Evaled is Complex { IsZero: true })
+                return false;
+            if (!MayBeFreeOfNames(rest / rest.Substitute(x, point), x))
+                return false;
+            var g = (rest / rest.Substitute(x, point)).Simplify();
+            if (g is Providedf(var unconditional, _))
+                g = unconditional;
+            return !g.Vars.Any(name => name != x) && g.Substitute(x, point).Evaled is Complex { IsNaN: false }
+                && TrySplitIntoParts(g, x, out _, out var gIm) && gIm is Integer { IsZero: true };
+        }
+
+        // An argument that is f(u) for some u in it, where f has no name in it and is on the cut's
+        // line only where u is on a line through 0, along which u moves wherever it is there:
+        // a x + sqrt(a x + 1) sqrt(a x - 1), arcosh(a x), is on the negative reals only where
+        // a x = (v^2 + 1) / (2 v) for a real v, and a x moves along the reals wherever it is real.
+        // Only f made of sums, products, quotients and powers, whose equation is solved here, and
+        // not of degree one in u, which is read as the argument itself is.
+        [ThreadStatic] private static bool inner;
+        private static bool ThroughAnInnerArgument(Entity argument, Variable x, Entity point, List<Variable> names, bool alongTheReals)
+        {
+            var s = Variable.CreateUnique(argument, "s");
+            var v = Variable.CreateUnique(argument + s, "v");
+            foreach (var u in argument.Nodes.Where(node => node != argument && node.ContainsNode(x) && node.Vars.Any(names.Contains))
+                .Distinct().OrderBy(node => node.Complexity).ToList())
+            {
+                var f = argument.Substitute(u, s);
+                if (f.ContainsNode(x) || f.Vars.Any(names.Contains)
+                    || !f.Nodes.All(node => node is Number or Variable or Sumf or Minusf or Mulf or Divf or Powf)
+                    || !f.DerivativeOver(s).ContainsNode(s))
+                    continue;
+                if (MathS.SolveEquation(f - (alongTheReals ? v : MathS.i * v), s) is not Set.FiniteSet { Count: > 0 } roots)
+                    continue;
+                var unwrapped = roots.Select(root => root is Providedf(var value, _) ? value : root).ToList();
+                bool OnALine(Entity factor) => unwrapped.All(root => IsRealValued((root * factor).InnerSimplified, v));
+                var line = OnALine(Integer.One) ? (bool?)true : OnALine(-MathS.i) ? false : null;
+                if (line is not { } real)
+                    continue;
+                inner = true;
+                try
+                {
+                    if (TheNamesKeepItAlongItsCut(u, u, x, point, real))
+                        return true;
+                }
+                finally
+                {
+                    inner = false;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -769,6 +884,30 @@ namespace AngouriMath.Functions
                 _ => null
             };
         }
+        /// <summary>
+        /// Whether <paramref name="first"/> and <paramref name="second"/>, each with one cut, the
+        /// same, have their arguments on it at <paramref name="point"/> and apart by a number on
+        /// its line, so that the coordinates normal to it are one: they cross it, touch it or move
+        /// along it together, and take the same side's branch on each side.
+        /// <c>sqrt(a x - 1)</c> and <c>sqrt(a x - 3)</c> at 0, in <c>arcosh(a x - 2)</c>, do,
+        /// whatever <c>a</c> is.
+        /// </summary>
+        internal static bool MeetTheirCutTogether(Entity first, Entity second, Variable x, Entity point)
+        {
+            if (CutsOf(first, x).Where(cut => cut.Argument.ContainsNode(x)).ToList() is not [var one]
+                || CutsOf(second, x).Where(cut => cut.Argument.ContainsNode(x)).ToList() is not [var other]
+                || !Equals(one.OnTheCut, other.OnTheCut) || one.AlongTheReals != other.AlongTheReals
+                || !Equals(one.FromAbove, other.FromAbove) || !Equals(one.FromBelow, other.FromBelow)
+                || !MayBeFreeOfNames(one.Argument - other.Argument, null)
+                || (one.Argument - other.Argument).Simplify().Evaled is not Complex { IsNaN: false } apart
+                || !(one.AlongTheReals ? apart.ImaginaryPart : apart.RealPart).IsZero)
+                return false;
+            bool OnIt(Entity argument)
+                => argument.Substitute(x, point).Simplify().Evaled is Complex { IsNaN: false } at
+                    && one.OnTheCut(at.RealPart, at.ImaginaryPart).Evaled is Entity.Boolean on && (bool)on;
+            return OnIt(one.Argument) && OnIt(other.Argument);
+        }
+
         /// <summary>Whether <paramref name="node"/> has a branch cut in an argument that has <paramref name="x"/> in it.</summary>
         internal static bool HasACut(Entity node, Variable x)
             => CutsOf(node, x).Any(cut => cut.Argument.ContainsNode(x));

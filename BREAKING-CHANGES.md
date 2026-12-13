@@ -1170,7 +1170,10 @@ on `(-oo, -1/e)`, `W(-1) = -0.3181 + 1.3372i` with `-0.3181 - 1.3372i` just belo
 negative reals, and below its cut each branch is the next one down. An argument with a name besides the variable in it,
 `ln(a x + i)` at 1, was not read, and the rules' `a / (a + i)` is the left side's derivative at `a = -1 - i`; it is now
 left unevaluated where the name decides whether the argument crosses, and decided once a value is put in, and kept where
-the argument is on the cut only for values of the name that keep it moving along the cut, as `ln(a x)` at -1. A point
+the argument is on the cut only for values of the name that keep it moving along the cut, as `ln(a x)` at -1 and
+`arcosh(a x)` at -1, or where the expression is the same on every branch the functions can take, as
+`exp(arcosh(a x - 2))` at 0; a closed form with a name left in is unevaluated only where it gave a number for some value
+of the name where there is no derivative. A point
 off the real line was read as if it were on it: `x^2 - 4` is real for real `x`, but at `i` it moves across the negative
 reals. And where more than one function meets its cut the derivative was left unevaluated; the expression is now
 written on each side with each function on the branch it takes there. `li` and `LambertW` are read by the steps'
