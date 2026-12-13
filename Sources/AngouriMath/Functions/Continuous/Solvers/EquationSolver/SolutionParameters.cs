@@ -635,6 +635,40 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Over the reals, <paramref name="roots"/> of <paramref name="equation"/> in <paramref name="x"/>
+        /// without each root that <see cref="IsRealNowhere"/> shows is not real at any real value of the
+        /// equation's other symbols and of the parameters of this scope.
+        /// </summary>
+        /// <remarks>
+        /// The codomain decided a root with no symbol in it, and a family in one parameter, so
+        /// <c>x^2 + a^2 + 1 = 0</c> was answered <c>{ sqrt(-(a^2 + 1)), -sqrt(-(a^2 + 1)) }</c> and
+        /// <c>e^x = -(a^2 + 1)</c> <c>{ ln(-(a^2 + 1)) }</c>, neither real at any real <c>a</c>. Over
+        /// the reals the symbols of the equation are real, as a system's are; a root real at some
+        /// value of them, such as <c>sqrt(a)</c>, is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        internal static Set WithoutRootsRealNowhere(Set roots, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite || !finite.Any(root => root.Vars.Any()))
+                return roots;
+            var symbols = equation.Vars.Where(symbol => symbol != x).Distinct().ToList();
+            List<Entity>? kept = null;
+            var index = 0;
+            foreach (var root in finite)
+            {
+                var body = root;
+                while (body is Providedf(var expression, _))
+                    body = expression;
+                if (body.Vars.Any() && IsRealNowhere(WithoutWholeTurns(body), symbols))
+                    kept ??= finite.Take(index).ToList();
+                else
+                    kept?.Add(root);
+                index++;
+            }
+            return kept is null ? roots : new FiniteSet(kept);
+        }
+
+        /// <summary>
         /// Whether no member of the family <paramref name="root"/> is real: each symbol in it is a
         /// whole parameter minted in the scope open, the root is <c>c + k n</c> in each with
         /// <c>k</c> real and not 0, and <c>c</c> is shown not real.
@@ -916,11 +950,88 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
                 case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
                     // ln(w p) = ln(p) + ln(w) for a positive p, whose imaginary part is arg(w).
-                    return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of));
+                    return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of))
+                        || IsNeverPositive(antilogarithm, symbols);
+                // log(b, u) = ln(u) / ln(b), with ln(b) real and not 0 for a positive b other than 1.
+                case Logf(var logBase, var antilogarithm) when IsAPositiveNumberOtherThanOne(logBase):
+                    return IsRealNowhere(MathS.Ln(antilogarithm), symbols);
+                // Each of these is real only at a real argument, arcsin and arccos only at one in [-1, 1]:
+                // sin(x) = a^2 + 2 is answered arcsin(a^2 + 2) + 2 pi n, real at no real a.
+                case Arcsinf(var argument):
+                    return IsRealNowhere(argument, symbols) || IsOutsideTheUnitInterval(argument, symbols);
+                case Arccosf(var argument):
+                    return IsRealNowhere(argument, symbols) || IsOutsideTheUnitInterval(argument, symbols);
+                case Arctanf(var argument):
+                    return IsRealNowhere(argument, symbols);
+                case Arccotanf(var argument):
+                    return IsRealNowhere(argument, symbols);
                 default:
                     return false;
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is shown not a positive real number at any real value of its
+        /// symbols, where its logarithm is not real: a number that is not positive times a positive
+        /// function, a node real nowhere, and <c>v &#177; sqrt(w)</c> with <c>v</c> negative and
+        /// <c>v^2 - w</c> positive everywhere. That last is <c>v</c> and an imaginary number where
+        /// <c>w</c> is negative and has the sign of <c>v</c> where it is not, <c>sqrt(w)</c> being smaller
+        /// than <c>|v|</c>: <c>e^x + e^(-x) = -(a^2 + 3)</c> is answered
+        /// <c>ln((-(a^2 + 3) &#177; sqrt((a^2 + 3)^2 - 4)) / 2)</c>, real at no real <c>a</c>.
+        /// </summary>
+        private static bool IsNeverPositive(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (PhaseOf(node, symbols) is { } phase && IsShownNotReal(MathS.Ln(phase)) || IsRealNowhere(node, symbols))
+                return true;
+            switch (node)
+            {
+                case Divf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNeverPositive(left, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(left):
+                    return IsNeverPositive(right, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNeverPositive(left, symbols);
+                case Sumf(var v, var root) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                case Sumf(var root, var v) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                case Minusf(var v, var root) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                default:
+                    return false;
+            }
+
+            // |k sqrt(w)| < |v| where w is not negative.
+            bool IsBelowARoot(Entity v, Entity k, Entity w)
+                => IsRealEverywhere(v, symbols) && IsRealEverywhere(w, symbols)
+                    && SignOf(v, symbols) is Sign.Negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive;
+
+            // k sqrt(w), for a real number k.
+            static (Entity K, Entity W)? SquareRoot(Entity node)
+                => node switch
+                {
+                    Powf(var w, Rational { ERational: var exponent }) when exponent.Equals(ERational.FromInt32(1).Divide(2)) => (Integer.One, w),
+                    Mulf(var k, Powf(var w, Rational { ERational: var exponent })) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                    Mulf(Powf(var w, Rational { ERational: var exponent }), var k) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                    _ => null,
+                };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is real at every real value of its symbols and shown above 1
+        /// everywhere or below -1 everywhere, where neither arcsin nor arccos of it is real.
+        /// </summary>
+        private static bool IsOutsideTheUnitInterval(Entity node, IReadOnlyCollection<Variable> symbols)
+            => IsRealEverywhere(node, symbols)
+                && (SignOf(node - 1, symbols) is Sign.Positive || SignOf(node + 1, symbols) is Sign.Negative);
+
+        private static bool IsAPositiveNumber(Entity node)
+            => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                && value.Re.Low.Sign > 0;
+
+        private static bool IsAPositiveNumberOtherThanOne(Entity node)
+            => IsAPositiveNumber(node) && Numerics.PreciseEvaluation.Of(node - 1, NeverRealDigits) is { IsFinite: true } distance
+                && distance.Re.Mignitude.Sign > 0;
 
         /// <summary>
         /// <paramref name="node"/> with each whole parameter <c>n</c> of this scope put to 0 in an
@@ -1034,6 +1145,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     {
                         Sign.Negative when exponent.Denominator.IsEven => MathS.Pow(MathS.e, MathS.i * MathS.pi / Integer.Create(exponent.Denominator)),
                         Sign.Negative => Integer.MinusOne,
+                        Sign.Positive => Integer.One,
                         _ => null,
                     };
                 default:
@@ -1083,17 +1195,90 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// quotients. Where that does not decide a polynomial, its expansion is read the same way,
         /// so that <c>t^2 - 4 (t^2 + 1)</c> is <c>-3 t^2 - 4</c>, negative.
         /// </summary>
-        private static Sign? SignOf(Entity node, IReadOnlyCollection<Variable> symbols)
+        private static Sign? SignOf(Entity node, IReadOnlyCollection<Variable> symbols, int squaresCompleted = 0)
         {
             if (StructuralSignOf(node, symbols) is { } sign)
                 return sign;
             if (node.Complexity > MostNodesToExpand || !node.Vars.Any())
                 return null;
             var expanded = node.Expand().InnerSimplified;
-            return expanded == node || expanded.Complexity > 4 * MostNodesToExpand ? null : StructuralSignOf(expanded, symbols);
+            if (expanded.Complexity > 4 * MostNodesToExpand)
+                return null;
+            if (expanded != node && StructuralSignOf(expanded, symbols) is { } expandedSign)
+                return expandedSign;
+            // Expanding leaves a^4 - a^4 standing, which gathering by powers cancels.
+            if (Gathered(expanded, 0) is { } gathered && gathered != expanded)
+            {
+                if (StructuralSignOf(gathered, symbols) is { } gatheredSign)
+                    return gatheredSign;
+                expanded = gathered;
+            }
+            return squaresCompleted < MostSquaresCompleted ? CompletedSquareSign(expanded, symbols, squaresCompleted) : null;
         }
 
+        /// <summary>
+        /// <paramref name="node"/>, a polynomial in its symbols, gathered by the powers of each in
+        /// turn, with each coefficient that comes to 0 left out; <see langword="null"/> where it is not
+        /// a polynomial with whole powers that are not negative.
+        /// </summary>
+        private static Entity? Gathered(Entity node, int depth)
+        {
+            if (node.Vars.FirstOrDefault() is not { } symbol)
+                return node.InnerSimplified;
+            if (depth > MostSquaresCompleted || !TreeAnalyzer.TryGetPolynomial(node, symbol, out var monomials)
+                || monomials.Keys.Any(power => power.Sign < 0 || power.CompareTo(MostGatheredPower) > 0))
+                return null;
+            Entity sum = Integer.Zero;
+            // .Key/.Value rather than deconstruction, which netstandard2.0 does not have.
+            foreach (var monomial in monomials.OrderByDescending(monomial => monomial.Key))
+            {
+                if (Gathered(monomial.Value, depth + 1) is not { } coefficient)
+                    return null;
+                if (coefficient is Integer { IsZero: true })
+                    continue;
+                var term = monomial.Key.IsZero ? coefficient : coefficient * MathS.Pow(symbol, Integer.Create(monomial.Key));
+                sum = sum is Integer { IsZero: true } ? term : sum + term;
+            }
+            return sum.InnerSimplified;
+        }
+
+        private const int MostGatheredPower = 16;
+
         private const int MostNodesToExpand = 60;
+
+        private const int MostSquaresCompleted = 3;
+
+        /// <summary>
+        /// The sign of <paramref name="node"/>, a quadratic <c>c_2 s^2 + c_1 s + c_0</c> in one of its
+        /// symbols or in a power of one, with a number for <c>c_2</c>, where <c>4 c_2 c_0 - c_1^2</c> is positive at every real
+        /// value of the others: it is <c>c_2 (s + c_1 / (2 c_2))^2 + (4 c_2 c_0 - c_1^2) / (4 c_2)</c>,
+        /// which has the sign of <c>c_2</c>. <c>a^2 + a + 1</c> is positive, <c>4 - 1</c> being 3, and
+        /// <c>a^2 - 2 a b + b^2 + 3</c> is, <c>4 (b^2 + 3) - 4 b^2</c> being 12.
+        /// </summary>
+        private static Sign? CompletedSquareSign(Entity node, IReadOnlyCollection<Variable> symbols, int squaresCompleted)
+        {
+            if (!IsRealEverywhere(node, symbols))
+                return null;
+            foreach (var symbol in node.Vars.Distinct().ToList())
+            {
+                // In s^k where the powers are 0, k and 2k: s^k is real too, so a^2 - 4 (a^4 + 2) is negative.
+                if (!TreeAnalyzer.TryGetPolynomial(node, symbol, out var monomials)
+                    || monomials.Keys.Where(power => !power.IsZero).DefaultIfEmpty(EInteger.Zero).Min() is not { Sign: > 0 } k
+                    || monomials.Keys.Any(power => !power.IsZero && !power.Equals(k) && !power.Equals(k.Multiply(2)))
+                    || !monomials.TryGetValue(k.Multiply(2), out var square)
+                    || square.Vars.Any()
+                    || Numerics.PreciseEvaluation.Of(square, NeverRealDigits) is not { IsFinite: true, IsReal: true } leading
+                    || leading.Re.Mignitude.Sign <= 0)
+                    continue;
+                var linear = monomials.TryGetValue(k, out var c1) ? c1 : Integer.Zero;
+                var constant = monomials.TryGetValue(EInteger.Zero, out var c0) ? c0 : Integer.Zero;
+                if (!IsRealEverywhere(linear, symbols) || !IsRealEverywhere(constant, symbols))
+                    continue;
+                if (SignOf((4 * square * constant - linear * linear).InnerSimplified, symbols, squaresCompleted + 1) is Sign.Positive)
+                    return leading.Re.Low.Sign > 0 ? Sign.Positive : Sign.Negative;
+            }
+            return null;
+        }
 
         private static Sign? StructuralSignOf(Entity node, IReadOnlyCollection<Variable> symbols)
         {

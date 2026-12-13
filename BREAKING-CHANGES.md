@@ -106,6 +106,30 @@ as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Comple
 | `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
 | `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
 
+### Over the reals, a root real at no value of the equation's symbols is not answered
+
+**Silent: roots go, and an equation with none left is `{ }`.** Under `MathS.Settings.Codomain = Domain.Real`,
+`Solve` and `SolveEquation` dropped a root that is not real only where it had no symbol in it, or where it was a
+family in one parameter. A root in the equation's other symbols was kept, so `x^2 + a^2 + 1 = 0` was answered
+`{ sqrt(-(a^2 + 1)), -sqrt(-(a^2 + 1)) }`, real at no real `a`. Those symbols are now real, as a system's are, and
+a root goes where it is shown not real at every real value of them: a root of a quantity negative everywhere, a
+number off the real line times a positive function, a logarithm of what is never a positive real, and arcsin or
+arccos of what is outside `[-1, 1]` everywhere. A root real at some value of them is kept, such as `i * a` for
+`x^2 + a^2 = 0`, real at `a = 0`. The default codomain, `Domain.Complex`, is unchanged. Measured on 2.10.0 and on
+this branch.
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 + a^2 + 1 = 0` | `{ sqrt(-(a^2 + 1)), -sqrt(-(a^2 + 1)) }` | `{ }` |
+| `x^3 + a^2 + 1 = 0` | the real cube root of `-(a^2 + 1)` and it times each complex cube root of 1 | `{ (-(a^2 + 1))^(1/3) }` |
+| `x^4 = a^2 + 1` | `(a^2 + 1)^(1/4)` times `1`, `i`, `-1` and `-i` | `{ (a^2 + 1)^(1/4), -(a^2 + 1)^(1/4) }` |
+| `x^2 - x + a^2 + a + 1 = 0` | `{ (1 - sqrt(1 - 4 * (a^2 + a + 1))) / 2, (1 + sqrt(1 - 4 * (a^2 + a + 1))) / 2 }` | `{ }` |
+| `e^x + a^2 + 1 = 0` | `{ ln(-(a^2 + 1)) }` | `{ }` |
+| `2^x + (a + 1)^2 + 1 = 0` | `{ log(2, -((a + 1)^2 + 1)) }` | `{ }` |
+| `e^x + e^(-x) + a^2 + 1 = 0` | `ln((-(a^2 + 1) ± sqrt((a^2 + 1)^2 - 4)) / 2)` | `{ }` |
+| `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is
