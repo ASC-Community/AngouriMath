@@ -169,10 +169,12 @@ namespace AngouriMath.Functions.Algebra
         {
             var rows = new List<List<Entity>>(solved.RowCount);
             var unchanged = true;
+            // The system's own symbols, which a function read over the reals takes to be real.
+            var symbols = written.SelectMany(equation => equation.Vars).Distinct().Except(variables).ToList();
             for (var index = 0; index < solved.RowCount; index++)
             {
                 var row = Enumerable.Range(0, solved.ColumnCount).Select(column => solved[index, column]).ToList();
-                if (!SolutionParameters.TryRealMembers(row, out var real))
+                if (!SolutionParameters.TryRealMembers(row, symbols, out var real))
                     return null;
                 if (real is null)
                 {
