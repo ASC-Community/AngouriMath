@@ -230,8 +230,11 @@ namespace AngouriMath
                         (Matrix m1, Matrix m2) when m1.ColumnCount == m2.RowCount => (m1 * m2).InnerSimplified(isExact),
                         (Matrix m1, Matrix m2) => a * b,
                         (Integer(-1), Mulf(Integer(-1), var any1)) => any1,
-                        (Matrix m, Integer(0)) => m.With((_, _, _) => 0),
-                        (Integer(0), Matrix m) => m.With((_, _, _) => 0),
+                        // The zero matrix where the matrix has a value, as 0 times a number is 0 where the number has
+                        // one: 0 / [[a, b], [c, d]] is 0 times the inverse, whose entries are over a d - b c, and is the
+                        // zero matrix only where a d - b c is not 0. https://github.com/asc-community/AngouriMath/issues/2935
+                        (Matrix m, Integer(0)) => m.With(static (_, _, _) => 0).Provided(m.DomainCondition),
+                        (Integer(0), Matrix m) => m.With(static (_, _, _) => 0).Provided(m.DomainCondition),
                         (Complex n1, Complex n2) when !isExact => n1 * n2,
                         // Not a property pattern on the left of the tuple: that works out the other factor's condition
                         // for every product before the right is tested, which was 15% of SimplifyHard's allocation.

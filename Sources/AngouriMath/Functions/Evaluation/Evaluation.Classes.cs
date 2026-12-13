@@ -715,8 +715,8 @@ namespace AngouriMath
                 // A condition both operands carry is stated once: (a provided b > 0) + (c provided b > 0)
                 // is a + c provided b > 0. https://github.com/asc-community/AngouriMath/issues/212
                 (Providedf a, Providedf b) => ops(a.Expression, b.Expression).Provided(Providedf.Both(a.Predicate, b.Predicate)),
-                (Providedf a, var b) => ExpandOnTwoArguments(a.Expression, b, operation, defaultCtor, isExact).Provided(a.Predicate),
-                (var a, Providedf b) => ExpandOnTwoArguments(a, b.Expression, operation, defaultCtor, isExact).Provided(b.Predicate),
+                (Providedf a, var b) => AlsoProvided(ExpandOnTwoArguments(a.Expression, b, operation, defaultCtor, isExact), a.Predicate),
+                (var a, Providedf b) => AlsoProvided(ExpandOnTwoArguments(a, b.Expression, operation, defaultCtor, isExact), b.Predicate),
                 (Piecewise a, Piecewise b) => CombinedCaseByCase(a, b, operation, defaultCtor, isExact),
                 // A sum already holding a piecewise is not copied into each case of another: it
                 // stays beside it, as CombinedCaseByCase leaves two piecewises that do not combine.
@@ -742,6 +742,17 @@ namespace AngouriMath
                 } : defaultCtor(this, left, right)
             };
         }
+
+        /// <summary>
+        /// <paramref name="result"/> provided <paramref name="predicate"/>, one condition where the result already has
+        /// one: <c>[[1, 2], [3, 4]] * det([[1, 0], [0, x]] ^ (-1)) * 0</c>, a matrix over x under the condition that x is
+        /// not 0, times 0, was the zero matrix under that condition twice, one inside the other.
+        /// https://github.com/asc-community/AngouriMath/issues/2935
+        /// </summary>
+        private static Entity AlsoProvided(Entity result, Entity predicate)
+            => result is Providedf provided
+               ? provided.Expression.Provided(Providedf.Both(provided.Predicate, predicate))
+               : result.Provided(predicate);
 
         /// <summary>
         /// Whether <paramref name="operand"/>, a condition or a choice of cases, has a written matrix

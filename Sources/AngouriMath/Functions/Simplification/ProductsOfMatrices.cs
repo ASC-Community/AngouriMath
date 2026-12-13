@@ -117,7 +117,8 @@ namespace AngouriMath.Functions
 
         /// <summary>
         /// Whether <paramref name="expr"/> is a matrix that is not written out: a transpose or a vector product that
-        /// simplification cannot carry out, its argument not a written matrix, or anything with one in it, as
+        /// simplification cannot carry out, its argument not a written matrix; a power of a written matrix, or a quotient
+        /// by one, left written; or anything with one in it, as
         /// <c>2 transpose(A)</c>, <c>transpose(A) + B</c>, <c>transpose(A)^2</c> and <c>conj(transpose(A))</c> have.
         /// Not where it stands inside a written matrix, whose entries are entries; inside a determinant, a trace, an
         /// entry, a scalar product or a norm, which are numbers; or inside a statement or a set, which are neither.
@@ -159,6 +160,12 @@ namespace AngouriMath.Functions
                     case Transposef { Argument: not Matrix }:
                         return true;
                     case CrossProductf when IsAVectorProduct(expr):
+                        return true;
+                    // A power of a written matrix, or a quotient by one, that simplification left written: one it
+                    // could not carry out, of a matrix that is not square or has no inverse. 0 times [1, 2, 3]^(-1),
+                    // which is what 0 / [1, 2, 3] is tidied to, was the number 0 under a condition made of a matrix.
+                    // https://github.com/asc-community/AngouriMath/issues/2935
+                    case Powf { Base: Matrix } or Divf { Divisor: Matrix }:
                         return true;
                     case Variable name:
                         return setAside is not null && IsSetAside(name, setAside);
