@@ -126,58 +126,244 @@ namespace AngouriMath
         /// <c>cos(sqrt(i x - 2))</c> is even in the root, and has a derivative at 0. Where the
         /// argument touches the cut from the side the function does not take its value from, the
         /// other branch holds on both sides, and the derivative is its derivative where the two
-        /// agree at the point. Where more than one function meets its cut, or how is not decided,
-        /// it is declined.
+        /// agree at the point. Where more than one function meets its cut, the expression is
+        /// written on each side with each function on the branch it takes there, from the
+        /// innermost out, and compared the same way. Where how a function meets its cut is not
+        /// decided, or its far side is not written, it is declined, unless the expression does not
+        /// depend on that function or is the same, in value and derivative, on every branch the
+        /// functions can take, those that meet their cuts together taking theirs together.
+        /// </para>
+        /// <para>
+        /// A name other than <paramref name="variable"/> is read for what it decides: nothing,
+        /// where the argument on the cut has none in it or it is outside the argument -- <c>a +
+        /// ln(i x - 2)</c> at 0, which jumps by <c>2 pi i</c> whatever <c>a</c> is -- and otherwise
+        /// whether the argument crosses, which is not decided but where it is on the cut only where
+        /// it moves along it: see <see cref="Functions.TreeAnalyzer.HowItMeetsItsCut"/>. The rules'
+        /// <c>a / (a + i)</c> for <c>ln(a x + i)</c> at 1 is the left side's derivative at
+        /// <c>a = -1 - i</c>, where <c>a + i = -1</c>, and the derivative is declined; their
+        /// <c>-1</c> for <c>ln(a x)</c> at -1 holds for every <c>a</c>. Under a <c>provided</c>,
+        /// what it says is known. A point off the real line is read along the real line
+        /// through it: <c>sqrt(x^2 - 4)</c> at <c>i</c>, where <c>x^2 - 4 = -5</c>, moves across
+        /// the cut as <c>x</c> moves along the reals, though its argument is real for real
+        /// <c>x</c>. A point that is a name is where the derivative, a function, is taken, as
+        /// <see cref="Differentiate(Variable)"/> writes it.
         /// </para>
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </remarks>
         internal static Entity? AtAPointOfACut(Entity expression, Variable variable, int iterations, Entity point,
             System.Func<Entity> rules, Entity declined)
         {
+            if (point.Evaled is not Complex { IsNaN: false } at || !expression.ContainsNode(variable))
+                return null;
+            var named = expression.Vars.Any(name => name != variable);
             // Where the rules' value is NaN, they say there is no derivative, as they did.
-            if (point.Evaled is not Complex { IsNaN: false } || !expression.ContainsNode(variable)
-                || rules() is not Complex { IsNaN: false })
+            var ruled = rules();
+            if (ruled.IsNaN || ruled is not Complex && !named)
                 return null;
-            var (met, how) = ((Entity?)null, Functions.TreeAnalyzer.MeetingACut.Off);
-            foreach (var node in expression.Nodes.Where(node => node.ContainsNode(variable)).Distinct().ToList())
-            {
-                var meeting = Functions.TreeAnalyzer.HowItMeetsItsCut(node, variable, point);
-                if (meeting is Functions.TreeAnalyzer.MeetingACut.Off)
-                    continue;
-                if (met is not null || meeting is Functions.TreeAnalyzer.MeetingACut.Undecided)
-                    return declined;
-                (met, how) = (node, meeting);
-            }
-            if (met is null)
-                return null;
-            if (Functions.TreeAnalyzer.TheOtherBranch(met, variable, point) is not { } other)
-                return declined;
-            var across = expression.Substitute(met, other);
-            switch (Compare(expression.Substitute(variable, point).Evaled, across.Substitute(variable, point).Evaled))
-            {
-                case false:
-                    return MathS.NaN;
-                case null:
-                    return declined;
-            }
-            if (iterations != 1)
-                return declined;
-            var acrossDerivative = across.DerivativeOver(variable).Substitute(variable, point).Evaled;
-            if (how is Functions.TreeAnalyzer.MeetingACut.TouchesFromTheOtherSide)
-                return acrossDerivative is Complex { IsNaN: false } ? acrossDerivative : declined;
-            return Compare(rules(), acrossDerivative) switch
-            {
-                true => null,
-                false => MathS.NaN,
-                null => declined
-            };
+            // Off the real line, along the real line through the point.
+            if (!at.ImaginaryPart.IsZero)
+                (expression, point) = (expression.Substitute(variable, variable + at), Integer.Zero);
+            return expression is Providedf(_, var predicate)
+                ? Functions.TreeAnalyzer.Assuming(predicate, ReadAsWrittenThenSimplified)
+                : ReadAsWrittenThenSimplified();
 
-            // Equal, different, or neither decided: values computed apart agree to far more digits
-            // than any two values that differ.
+            // What is not decided as written is asked again with the arguments simplified, which
+            // costs a simplification only there: a value put in for a name in a declined
+            // derivative leaves -i (x - 1) + i x - 2, which is real, and x - i put in at x + i is
+            // x + i - i. Not with a name in it, which simplifying does not decide.
+            Entity? ReadAsWrittenThenSimplified()
+            {
+                if (Read() is var read && ReferenceEquals(read, declined) && !named)
+                {
+                    expression = WithTheArgumentsSimplified(expression);
+                    return Read();
+                }
+                return read;
+            }
+
+            // Each sum and each argument of a function with a cut simplified, from the innermost
+            // out: the denominator of 2 / (-1 + i + (1 + i) (x - 1) - i x) - 1 is x - 2.
+            Entity WithTheArgumentsSimplified(Entity written)
+                => written.Replace(node => node is Sumf or Minusf && node.ContainsNode(variable) ? node.Simplify()
+                    : Functions.TreeAnalyzer.HasACut(node, variable)
+                    ? node.DirectChildren.Where(child => child.ContainsNode(variable) && child is not Variable).Distinct()
+                        .Aggregate(node, (it, child) => it.Substitute(child, child.Simplify()))
+                    : node);
+
+            Entity? Read()
+            {
+                var met = new List<(Entity Node, Functions.TreeAnalyzer.MeetingACut How)>();
+                var undecided = new List<Entity>();
+                foreach (var node in expression.Nodes.Where(node => node.ContainsNode(variable)).Distinct().ToList())
+                {
+                    var meeting = Functions.TreeAnalyzer.HowItMeetsItsCut(node, variable, point, out _);
+                    if (meeting is Functions.TreeAnalyzer.MeetingACut.Off)
+                        continue;
+                    if (meeting is Functions.TreeAnalyzer.MeetingACut.Undecided)
+                    {
+                        undecided.Add(node);
+                        continue;
+                    }
+                    met.Add((node, meeting));
+                }
+                if (undecided.Count > 0)
+                    return met.Count is 0 && iterations == 1 && TheSameOnEveryBranch(undecided)
+                        ? null : Decline(met.Select(m => m.Node).Concat(undecided).ToArray());
+                if (met.Count is 0)
+                    return null;
+                if (met.Count > 1)
+                    return OnEachSide(met.Select(m => m.Node).ToList());
+                var (single, how) = met[0];
+                if (Functions.TreeAnalyzer.TheOtherBranch(single, variable, point) is not { } other)
+                    return Decline(single);
+                var across = expression.Substitute(single, other);
+                switch (Compare(expression.Substitute(variable, point).Evaled, across.Substitute(variable, point).Evaled))
+                {
+                    case false:
+                        return MathS.NaN;
+                    case null:
+                        return Decline(single);
+                }
+                if (iterations != 1)
+                    return Decline(single);
+                var acrossDerivative = across.DerivativeOver(variable).Substitute(variable, point).Evaled;
+                if (how is Functions.TreeAnalyzer.MeetingACut.TouchesFromTheOtherSide)
+                    return acrossDerivative is Complex { IsNaN: false } ? acrossDerivative : Decline(single);
+                return Compare(ruled, acrossDerivative) switch
+                {
+                    true => null,
+                    false => MathS.NaN,
+                    null => Decline(single)
+                };
+            }
+
+            // How they meet their cuts not decided, a name deciding it, the expression can still
+            // be the same, in value and derivative, whichever branch each takes: exp(ln(a x - 2))
+            // at 0. Functions that meet their cut together take their branches together:
+            // exp(arcosh(a x - 2)), ln(u + sqrt(u + 1) sqrt(u - 1)), has both roots on their cut
+            // at 0, crossing it for a that is not real, and their product and the exponential
+            // of the logarithm are the same on every branch.
+            bool TheSameOnEveryBranch(List<Entity> undecided)
+            {
+                var groups = new List<List<Entity>>();
+                foreach (var node in undecided.OrderBy(node => node.Complexity))
+                    if (groups.FirstOrDefault(group => Functions.TreeAnalyzer.MeetTheirCutTogether(group[0], node, variable, point)) is { } together)
+                        together.Add(node);
+                    else
+                        groups.Add(new List<Entity> { node });
+                if (groups.Count > 3)
+                    return false;
+                Entity? there = null;
+                for (var chosen = 1; chosen < 1 << groups.Count; chosen++)
+                {
+                    var (written, otherwise) = (new List<(Entity From, Entity To)>(), expression);
+                    foreach (var node in groups.Where((_, i) => (chosen >> i & 1) == 1).SelectMany(group => group).OrderBy(node => node.Complexity))
+                    {
+                        var current = written.Aggregate(node, (it, step) => it.Substitute(step.From, step.To));
+                        if (Functions.TreeAnalyzer.TheOtherBranch(current, variable, point) is not { } beyond)
+                            return false;
+                        written.Add((current, beyond));
+                        otherwise = otherwise.Substitute(current, beyond);
+                    }
+                    // The derivatives first, which are cheaper than the values for li and Ei.
+                    if (!Agree(ruled, otherwise.DerivativeOver(variable).Substitute(variable, point).Evaled)
+                        || !Agree(there ??= expression.Substitute(variable, point).Evaled, otherwise.Substitute(variable, point).Evaled))
+                        return false;
+                }
+                return true;
+
+                // A difference with a name in it is simplified only where it can be 0.
+                static bool Agree(Entity a, Entity b)
+                    => (a is Complex && b is Complex || Functions.TreeAnalyzer.MayVanish(a - b)) && Compare(a, b) is true;
+            }
+
+            // More than one function meets its cut: the expression on each side, with each
+            // function on the branch it takes there, read from the innermost out, so that a
+            // function whose argument has another in it is read on what that argument is on the
+            // side. arcosh(-2 + i x), ln(u + sqrt(u + 1) sqrt(u - 1)), has all three on their cuts
+            // at 0: the roots change sign together and their product does not, and the logarithm
+            // jumps by 2 pi i, which exp(arcosh(-2 + i x)) heals.
+            Entity? OnEachSide(List<Entity> met)
+            {
+                if (iterations != 1)
+                    return Decline(met.ToArray());
+                var withACut = expression.Nodes.Where(node => node.ContainsNode(variable) && Functions.TreeAnalyzer.HasACut(node, variable))
+                    .Distinct().OrderBy(node => node.Complexity).ToList();
+                if (OnOneSide(-1) is not { } left || OnOneSide(1) is not { } right)
+                    return Decline(met.ToArray());
+                var there = expression.Substitute(variable, point).Evaled;
+                foreach (var side in new[] { left, right })
+                    switch (Compare(there, side.Substitute(variable, point).Evaled))
+                    {
+                        case false:
+                            return MathS.NaN;
+                        case null:
+                            return Decline(met.ToArray());
+                    }
+                var fromTheLeft = left.DerivativeOver(variable).Substitute(variable, point).Evaled;
+                switch (Compare(fromTheLeft, right.DerivativeOver(variable).Substitute(variable, point).Evaled))
+                {
+                    case false:
+                        return MathS.NaN;
+                    case null:
+                        return Decline(met.ToArray());
+                }
+                return Compare(ruled, fromTheLeft) switch
+                {
+                    true => null,
+                    false when fromTheLeft is Complex { IsNaN: false } => fromTheLeft,
+                    _ => Decline(met.ToArray())
+                };
+
+                Entity? OnOneSide(int side)
+                {
+                    var (written, onTheSide) = (new List<(Entity From, Entity To)>(), expression);
+                    foreach (var node in withACut)
+                    {
+                        var current = written.Aggregate(node, (it, step) => it.Substitute(step.From, step.To));
+                        var other = Functions.TreeAnalyzer.HowItMeetsItsCut(current, variable, point, out var valueSide) switch
+                        {
+                            Functions.TreeAnalyzer.MeetingACut.Off => false,
+                            Functions.TreeAnalyzer.MeetingACut.TouchesFromTheOtherSide => true,
+                            Functions.TreeAnalyzer.MeetingACut.Crosses when valueSide is not 0 => valueSide != side,
+                            _ => (bool?)null
+                        };
+                        if (other is null)
+                            return null;
+                        if (other is false)
+                            continue;
+                        if (Functions.TreeAnalyzer.TheOtherBranch(current, variable, point) is not { } branch)
+                            return null;
+                        written.Add((current, branch));
+                        onTheSide = onTheSide.Substitute(current, branch);
+                    }
+                    return onTheSide;
+                }
+            }
+
+            // An expression that does not depend on the functions on their cuts, 0 li(1/2 + i x),
+            // has the rules' derivative whatever they do.
+            Entity? Decline(params Entity[] onTheirCuts)
+            {
+                var stand = Variable.CreateUnique(expression, "cut");
+                return onTheirCuts.All(node => !expression.Substitute(node, stand).InnerSimplified.ContainsNode(stand)) ? null : declined;
+            }
+
+            // With a name in either, the difference, where it simplifies to a number, is the
+            // difference whatever the name is: evaluating alone does not cancel a - a. One whose
+            // values at two choices of the names differ is not simplified.
             static bool? Compare(Entity a, Entity b)
             {
                 if (a is not Complex { IsNaN: false } left || b is not Complex { IsNaN: false } right)
-                    return null;
+                {
+                    if (a.IsNaN || b.IsNaN || !Functions.TreeAnalyzer.MayBeConstant(a - b))
+                        return null;
+                    var byAName = (a - b).InnerSimplified.Evaled is Complex { IsNaN: false } cancelled ? cancelled : (a - b).Simplify().Evaled;
+                    if (byAName is not Complex { IsNaN: false } apartByAName)
+                        return null;
+                    var gap = Magnitude(apartByAName);
+                    return gap <= 1e-40 ? true : gap > 1e-12 ? false : null;
+                }
                 var difference = (Complex)(left - right).Evaled;
                 var size = 1 + System.Math.Max(Magnitude(left), Magnitude(right));
                 var apart = Magnitude(difference);
