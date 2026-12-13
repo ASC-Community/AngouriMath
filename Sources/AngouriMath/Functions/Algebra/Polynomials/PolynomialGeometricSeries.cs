@@ -91,6 +91,15 @@ namespace AngouriMath.Functions
             if (@base.Evaled is Complex value && value.IsZero)
                 return null;
 
+            // A base that can be zero needs the closed form written so it has a value there
+            // wherever the sum has one, as GeometricSeries.AtTheLowestPower does: every power of
+            // the base one the sum has or one above it.
+            // https://github.com/asc-community/AngouriMath/issues/2928
+            var careful = @base.Evaled is not Complex
+                && (offset != Integer.Zero || slope < 0 || from.Evaled is not Integer { IsNegative: false });
+            if (careful && !(toInfinity && slope < 0))
+                return AtTheLowestPower(constant, @base, slope, offset, from, to, toInfinity, polynomial, index, monomials, degree);
+
             if (offset != Integer.Zero)
                 constant *= MathS.Pow(@base, offset);
             var ratio = slope == 1 ? @base : MathS.Pow(@base, Integer.Create(slope));
@@ -99,26 +108,8 @@ namespace AngouriMath.Functions
                 return null;
 
             // The coefficients of q, highest first: (r - 1) q_j + r sum_{i > j} C(i, j) q_i = p_j.
-            var p = new Entity[degree + 1];
-            for (var j = 0; j <= degree; j++)
-                p[j] = monomials.TryGetValue(EInteger.FromInt32(j), out var coefficient) ? coefficient : Integer.Zero;
-            var q = new Entity[degree + 1];
-            var rMinusOne = ratio - Integer.One;
-            for (var j = degree; j >= 0; j--)
-            {
-                Entity above = Integer.Zero;
-                for (var i = j + 1; i <= degree; i++)
-                    above += Integer.Create(Binomial(i, j)) * q[i];
-                q[j] = ((p[j] - ratio * above) / rMinusOne).InnerSimplified;
-            }
-            Entity Q(Entity at)
-            {
-                Entity sum = Integer.Zero;
-                for (var j = 0; j <= degree; j++)
-                    if (q[j] != Integer.Zero)
-                        sum += j == 0 ? q[j] : q[j] * MathS.Pow(at, j);
-                return sum;
-            }
+            var q = Antidifference(monomials, degree, ratio, reversed: false);
+            Entity Q(Entity at) => Evaluate(q, at);
 
             if (toInfinity)
             {
@@ -137,19 +128,102 @@ namespace AngouriMath.Functions
                     new Providedf(closed, nonEmpty),
                     new Providedf(Integer.Zero, Entity.Boolean.True),
                 }).InnerSimplified;
-            // At r = 1 the summand is the polynomial, and that sum is the polynomial reader's:
-            // its closed form is the first case of what it answers, over the same range.
-            Entity atOne = new Summationf(constant * polynomial, index, from, to);
-            if (PolynomialSummation.ClosedForm(constant * polynomial, index, from, to) is Piecewise piecewise
-                && piecewise.Cases.FirstOrDefault() is Providedf(var polynomialSum, _))
-                atOne = polynomialSum;
             return MathS.Piecewise(new[]
             {
-                new Providedf(atOne, new Andf(new Equalsf(ratio, Integer.One), nonEmpty)),
+                new Providedf(AtOne(constant * polynomial, index, from, to), new Andf(new Equalsf(ratio, Integer.One), nonEmpty)),
                 new Providedf(closed, nonEmpty),
                 new Providedf(Integer.Zero, Entity.Boolean.True),
             }).InnerSimplified;
         }
+
+        /// <summary>
+        /// The closed form for a symbolic base <c>b</c>, which may be zero, with every power of
+        /// the base in it one the sum itself has or one above it, so that it has a value at
+        /// <c>b = 0</c> wherever the sum does: <c>sum(k y^(k - 2), k, 3, n)</c> is 0 there, as
+        /// every term is, where <c>y^(-2)</c> times the antidifference has no value.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2928">#2928</a>.
+        /// </summary>
+        /// <remarks>
+        /// With <c>p = b^|m|</c>. For <c>m &gt; 0</c>, <c>T(k) = q(k) b^(m k + s)</c> with
+        /// <c>p q(k + 1) - q(k) = p(k)</c>, the antidifference above with its power of the base
+        /// whole. For <c>m &lt; 0</c> the lowest power is the last term's, and
+        /// <c>T(k) = q(k) b^(m (k - 1) + s)</c> with <c>q(k + 1) - p q(k) = p(k)</c>, whose
+        /// coefficients are <c>q_j = (p_j - sum_{i > j} C(i, j) q_i) / (1 - p)</c>: then
+        /// <c>T(k + 1) - T(k) = b^(m k + s) (q(k + 1) - p q(k))</c>, the summand. The sum from
+        /// <c>a</c> to <c>z</c> is <c>T(z + 1) - T(a)</c> either way, and the empty range is
+        /// handled as <see cref="GeometricSeries"/> handles it. A sum to <c>+oo</c> with
+        /// <c>m &lt; 0</c> converges only where <c>|b| &gt; 1</c> and is not read here.
+        /// </remarks>
+        private static Entity? AtTheLowestPower(Entity constant, Entity @base, int slope, Entity offset, Entity from, Entity to,
+            bool toInfinity, Entity polynomial, Variable index, Dictionary<EInteger, Entity> monomials, int degree)
+        {
+            var step = slope < 0 ? -slope : slope;
+            var ratio = step == 1 ? @base : MathS.Pow(@base, Integer.Create(step));
+            var reversed = slope < 0;
+            var q = Antidifference(monomials, degree, ratio, reversed);
+            Entity Exponent(Entity at) => (Integer.Create(slope) * at + offset).InnerSimplified;
+            Entity PowerOfBase(Entity exponent) => exponent.Evaled == Integer.Zero ? Integer.One : MathS.Pow(@base, exponent);
+            // T(k), with its power of the base: b^(m k + s), or b^(m (k - 1) + s) read backwards.
+            Entity T(Entity at) => Evaluate(q, at) * PowerOfBase(reversed ? Exponent(at - Integer.One) : Exponent(at));
+
+            if (toInfinity)
+                return new Providedf(-constant * T(from), new Lessf(MathS.Abs(ratio), Integer.One)).InnerSimplified;
+
+            var after = (to + Integer.One).InnerSimplified;
+            var closed = PolynomialSummation.Simplest((constant * (T(after) - T(from))).InnerSimplified);
+            var atTheEmptyRange = reversed ? Exponent(from - Integer.One) : Exponent(from);
+            var range = atTheEmptyRange.Evaled is Integer { IsNegative: false }
+                ? PolynomialSummation.NonEmpty(from, to)
+                : PolynomialSummation.AtLeast(to, from);
+            return MathS.Piecewise(new[]
+            {
+                new Providedf(AtOne(constant * PowerOfBase(offset) * polynomial, index, from, to), new Andf(new Equalsf(ratio, Integer.One), range)),
+                new Providedf(closed, range),
+                new Providedf(Integer.Zero, Entity.Boolean.True),
+            }).InnerSimplified;
+        }
+
+        /// <summary>
+        /// The coefficients of the antidifference's polynomial, highest first. Forwards,
+        /// <c>(r - 1) q_j + r sum_{i > j} C(i, j) q_i = p_j</c>, from <c>r q(k + 1) - q(k) = p(k)</c>;
+        /// reversed, <c>(1 - r) q_j + sum_{i > j} C(i, j) q_i = p_j</c>, from
+        /// <c>q(k + 1) - r q(k) = p(k)</c>.
+        /// </summary>
+        private static Entity[] Antidifference(Dictionary<EInteger, Entity> monomials, int degree, Entity ratio, bool reversed)
+        {
+            var p = new Entity[degree + 1];
+            for (var j = 0; j <= degree; j++)
+                p[j] = monomials.TryGetValue(EInteger.FromInt32(j), out var coefficient) ? coefficient : Integer.Zero;
+            var q = new Entity[degree + 1];
+            var divisor = reversed ? Integer.One - ratio : ratio - Integer.One;
+            for (var j = degree; j >= 0; j--)
+            {
+                Entity above = Integer.Zero;
+                for (var i = j + 1; i <= degree; i++)
+                    above += Integer.Create(Binomial(i, j)) * q[i];
+                q[j] = ((p[j] - (reversed ? above : ratio * above)) / divisor).InnerSimplified;
+            }
+            return q;
+        }
+
+        private static Entity Evaluate(Entity[] q, Entity at)
+        {
+            Entity sum = Integer.Zero;
+            for (var j = 0; j < q.Length; j++)
+                if (q[j] != Integer.Zero)
+                    sum += j == 0 ? q[j] : q[j] * MathS.Pow(at, j);
+            return sum;
+        }
+
+        /// <summary>
+        /// At <c>r = 1</c> the summand is the polynomial, and that sum is the polynomial reader's:
+        /// its closed form is the first case of what it answers, over the same range.
+        /// </summary>
+        private static Entity AtOne(Entity summand, Variable index, Entity from, Entity to)
+            => PolynomialSummation.ClosedForm(summand, index, from, to) is Piecewise piecewise
+                && piecewise.Cases.FirstOrDefault() is Providedf(var polynomialSum, _)
+                ? polynomialSum
+                : new Summationf(summand, index, from, to);
 
         /// <summary>
         /// <c>ratio ^ bound</c>, as the number 1 where the bound is 0, for the reason

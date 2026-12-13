@@ -25,7 +25,9 @@ namespace AngouriMath.Functions
     /// times the constant, and below <c>b = a - 1</c> the range is empty, which this library
     /// answers with <c>0</c>. Where the ratio is a number the branch that applies is known; where it
     /// is symbolic, both are offered as a piecewise, the way
-    /// <see cref="PolynomialSummation"/> offers the empty range.
+    /// <see cref="PolynomialSummation"/> offers the empty range. A base that is symbolic, and so
+    /// may be zero, is summed from its lowest power instead wherever <c>C b^s</c> would divide by
+    /// it; see <c>AtTheLowestPower</c>.
     /// </para>
     /// <para>
     /// To <c>+oo</c> the series converges exactly when <c>|r| &lt; 1</c>, to <c>C b^s r^a / (1 - r)</c>.
@@ -83,6 +85,11 @@ namespace AngouriMath.Functions
             if (@base.Evaled is Complex value && value.IsZero)
                 return null;
 
+            // A base that can be zero needs the closed form written so it has a value there
+            // wherever the sum has one: see AtTheLowestPower.
+            if (@base.Evaled is not Complex && (offset != Integer.Zero || slope < 0 || from.Evaled is not Integer { IsNegative: false }))
+                return AtTheLowestPower(constant, @base, slope, offset, from, to, toInfinity);
+
             // C b^(m k + s) = (C b^s) r^k with r = b^m. Not b^0: that would attach
             // `provided not b = 0`, which a base already known not to be zero does not need.
             if (offset != Integer.Zero)
@@ -114,6 +121,67 @@ namespace AngouriMath.Functions
             {
                 new Providedf(constantTerms, new Andf(new Equalsf(ratio, Integer.One), nonEmpty)),
                 new Providedf(closed, nonEmpty),
+                new Providedf(Integer.Zero, Entity.Boolean.True),
+            }).InnerSimplified;
+        }
+
+        /// <summary>
+        /// The closed form for a symbolic base <c>b</c>, which may be zero, with every power of
+        /// the base in it one the sum itself has or one above it: <c>sum(y^(k - 2), k, 3, n)</c>
+        /// is <c>(y - y^(n - 1)) / (1 - y)</c>, which is 0 at <c>y = 0</c> as every term is, and
+        /// not <c>y^(-2) (y^3 - y^(n + 1)) / (1 - y)</c>, which divides by the base.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2928">#2928</a>.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// With <c>p = b^|m|</c>, the terms from <c>a</c> to <c>z</c> are
+        /// <c>C (b^L - b^P) / (1 - p)</c>, where <c>b^L</c> is the lowest power of the sum and
+        /// <c>b^P</c> the power one step past the other end. For <c>m &gt; 0</c> the lowest term
+        /// is the first, <c>L = m a + s</c> and <c>P = m (z + 1) + s</c>; for <c>m &lt; 0</c> it
+        /// is the last, <c>L = m z + s</c> and <c>P = m (a - 1) + s</c>, which is the same series
+        /// read backwards. Either way <c>P &gt; L</c> on a range that is not empty, so where the
+        /// sum is defined at <c>b = 0</c>, which is where <c>L &gt;= 0</c>, so is the closed form.
+        /// </para>
+        /// <para>
+        /// On the empty range <c>z = a - 1</c> the two powers are one, <c>b^L - b^L</c>, which has
+        /// no value at <c>b = 0</c> unless that exponent is a whole number at least 0. Where it is
+        /// not known to be, the closed form is offered for <c>z &gt;= a</c> only and the empty
+        /// range is the 0 case below it. To <c>+oo</c> the sum is <c>C b^(m a + s) / (1 - b^m)</c>
+        /// for <c>m &gt; 0</c>; for <c>m &lt; 0</c> it converges only for <c>|b| &gt; 1</c>, where
+        /// the base is not zero, and is written the way the general case writes it.
+        /// </para>
+        /// </remarks>
+        private static Entity? AtTheLowestPower(Entity constant, Entity @base, int slope, Entity offset, Entity from, Entity to, bool toInfinity)
+        {
+            var step = slope < 0 ? -slope : slope;
+            var ratio = step == 1 ? @base : MathS.Pow(@base, Integer.Create(step));
+            Entity Exponent(Entity at) => (Integer.Create(slope) * at + offset).InnerSimplified;
+            Entity PowerOfBase(Entity exponent) => exponent.Evaled == Integer.Zero ? Integer.One : MathS.Pow(@base, exponent);
+
+            if (toInfinity)
+            {
+                if (slope < 0)
+                {
+                    var reciprocal = MathS.Pow(@base, Integer.Create(slope));
+                    Entity tail = constant * PowerOfBase(offset) * PowerAt(reciprocal, from) / (Integer.One - reciprocal);
+                    return new Providedf(tail, new Lessf(MathS.Abs(reciprocal), Integer.One)).InnerSimplified;
+                }
+                Entity limit = constant * PowerOfBase(Exponent(from)) / (Integer.One - ratio);
+                return new Providedf(limit, new Lessf(MathS.Abs(ratio), Integer.One)).InnerSimplified;
+            }
+
+            var lowest = slope > 0 ? Exponent(from) : Exponent(to);
+            var past = slope > 0 ? Exponent(to + Integer.One) : Exponent(from - Integer.One);
+            Entity closed = constant * (PowerOfBase(lowest) - PowerOfBase(past)) / (Integer.One - ratio);
+            var atTheEmptyRange = slope > 0 ? Exponent(from) : Exponent(from - Integer.One);
+            var range = atTheEmptyRange.Evaled is Integer { IsNegative: false }
+                ? PolynomialSummation.NonEmpty(from, to)
+                : PolynomialSummation.AtLeast(to, from);
+            Entity constantTerms = constant * PowerOfBase(offset) * (to - from + Integer.One);
+            return MathS.Piecewise(new[]
+            {
+                new Providedf(constantTerms, new Andf(new Equalsf(ratio, Integer.One), range)),
+                new Providedf(closed, range),
                 new Providedf(Integer.Zero, Entity.Boolean.True),
             }).InnerSimplified;
         }

@@ -102,17 +102,19 @@ namespace AngouriMath.Functions
 
             // c ^ (k + s) is c ^ s * c ^ k; the offset may be symbolic, the slope must be one.
             Entity c = Integer.One;
+            Entity outside = Integer.Zero;
             if (@base is not null)
             {
                 if (!TryReadOffset(exponent!, index, out var offset))
                     return null;
                 if (@base.Evaled is Complex value && value.IsZero)
                     return null;
-                // Not c^0: that would attach `provided not c = 0` for a series whose value at
-                // c = 0 is the constant term, which the formula gives without help.
-                if (offset != Integer.Zero)
-                    constant *= MathS.Pow(@base, offset);
                 c = @base;
+                // c^s, together with the c^(-a) that takes j back to k below, as the one power
+                // c^(s - a): apart, x^(k + 3) / (k + 3)! is x^3 x^(-3) (e^x - 1 - x - x^2 / 2),
+                // which has no value at x = 0, where the sum is 0.
+                // https://github.com/asc-community/AngouriMath/issues/2928
+                outside = (offset - Integer.Create(a)).InnerSimplified;
             }
 
             // q(j) = p(j - a), as coefficients by power of j; each must be free of the index.
@@ -160,10 +162,30 @@ namespace AngouriMath.Functions
                 below += j == 0 ? term : term * MathS.Pow(c, j);
             }
 
-            // Back from j to k: the summand was p(k) c^k / (k + a)!, and c^k is c^j / c^a.
+            // Back from j to k: the summand was p(k) c^(k + s) / (k + a)!, and c^(k + s) is
+            // c^j c^(s - a). Not c^0: that would attach `provided not c = 0` for a series whose
+            // value at c = 0 is the constant term, which the formula gives without help.
             var result = constant * (whole - below);
-            if (a != 0)
-                result *= MathS.Pow(c, -a);
+            if (outside != Integer.Zero)
+                result *= MathS.Pow(c, outside);
+            // c^(s - a) with s - a a negative whole number divides by c, where the sum can still
+            // have a value: term j is a power c^(j + s - a), and if the lowest, at j = start + a,
+            // is not negative, the sum at c = 0 is the one term with c^0, j = a - s, or 0 if the
+            // range starts above it. x^k / (k + 3)! is 1/6 there.
+            if (c.Evaled is not Complex && outside.Evaled is Integer { IsNegative: true } negative && negative.EInteger.CanFitInInt32())
+            {
+                var atZero = -negative.EInteger.ToInt32Checked();
+                if (start + a < atZero)
+                    return result.InnerSimplified;
+                var term = start + a == atZero
+                    ? constant * shifted.Substitute(index, Integer.Create(atZero)) / MathS.Factorial(Integer.Create(atZero))
+                    : Integer.Zero;
+                return MathS.Piecewise(new[]
+                {
+                    new Providedf(term, new Equalsf(c, Integer.Zero)),
+                    new Providedf(result, Entity.Boolean.True),
+                }).InnerSimplified;
+            }
             return result.InnerSimplified;
         }
 

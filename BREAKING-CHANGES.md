@@ -438,6 +438,35 @@ apart rather than left unevaluated. Values checked against mpmath. Measured on m
 | `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
 | `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
 
+### A geometric sum keeps its value where its base is 0
+
+**Silent: NaN becomes the sum's value, and closed forms change shape.** A geometric sum with a shifted exponent was
+summed as the shift's power of the base times the unshifted sum, so `sum(y^(k - 2), k, 3, n)` was
+`(y^3 - y^(n + 1)) / (y^2 (1 - y))`, which has no value at `y = 0`, where every term is 0. Every power of a symbolic
+base in a closed form is now one the sum has or one above it: the lowest power, and the power one past the other end.
+With the index negated in the exponent the lowest power is the last term's, so `sum(y^(5 - k), k, 0, n)` is read
+backwards rather than over the ratio `1/y`. The empty range is 0 where the closed form at it would be `0^e - 0^e` with
+`e` negative or unknown, so such a sum's range condition reads `n >= a` instead of `n >= a - 1`. The same holds for a
+polynomial times the power, and for a series over a factorial, where `x^(k + 3) / (k + 3)!` no longer carries
+`provided not x = 0` and `x^k / (k + 3)!` is `1/6` at `x = 0`. A numeric base is answered as before. Values checked by
+exact summation. Measured on master `162b3042d` and on this branch
+([#2928](https://github.com/asc-community/AngouriMath/issues/2928)).
+
+| Expression | Was | Now |
+|---|---|---|
+| `sum(y^(k - 2), k, 3, n)` | `(y^3 - y^(n + 1)) / (y^2 (1 - y))` for `n >= 2`; `NaN` at `y = 0` | `(y - y^(n - 1)) / (1 - y)`; `0` at `y = 0` |
+| `sum(y^(k - 1), k, 2, n)` at `y = 0, n = 4` | `NaN` | `0` |
+| `sum(y^(2k - 3), k, 2, n)` at `y = 0, n = 4` | `NaN` | `0` |
+| `sum(k y^(k - 2), k, 3, n)` at `y = 0, n = 4` | `NaN` | `0` |
+| `sum(k^2 y^(k - 2), k, 3, n)` at `y = 0, n = 4` | `NaN` | `0` |
+| `sum(y^(k - 2), k, 1, n)` | `(y - y^(n + 1)) / (y^2 (1 - y))` for `n >= 0`; `NaN` at `y = 0, n = 0` | `(1/y - y^(n - 1)) / (1 - y)` for `n >= 1`; `0` at `n = 0` |
+| `sum(y^(5 - k), k, 0, n)` | `y^5 (1 - (1/y)^(n + 1)) / (1 - 1/y)`; `NaN` at `y = 0, n = 3` | `(y^(5 - n) - y^6) / (1 - y)`; `0` |
+| `sum(k y^(5 - k), k, 0, n)` at `y = 0, n = 3` | `NaN` (`provided not y = 0`) | `0` |
+| `sum(y^(k - 2), k, 3, +oo).Evaled` | `y^(-2) y^3 / (1 - y) provided abs(y) < 1`; `NaN` at `y = 0` | `y / (1 - y) provided abs(y) < 1`; `0` |
+| `sum(x^(k + 3) / (k + 3)!, k, 0, +oo)` | `e^x - 1 - (x^2/2 + x) provided not x = 0` | `e^x - (1 + x + x^2/2)` |
+| `sum(x^k / (k + 3)!, k, 0, +oo)` | `(e^x - (1 + x + x^2/2)) / x^3`; `NaN` at `x = 0` | `piecewise(1/6 provided x = 0, (e^x - (1 + x + x^2/2)) / x^3)` |
+| `sum(y^k, k, a, n)` | `(y^a - y^(n + 1)) / (1 - y)` for `n >= a - 1`; `NaN` at `y = 0, a = -1, n = -2` | the same for `n >= a`; `0` |
+
 ### li at 0, and Ei, Ci, Chi and li on their cut, keep the side a limit arrives from
 
 **Silent: wrong limits and NaN become right limits or unevaluated.** `li(u)` is not continuous at `u = 0`: its value
