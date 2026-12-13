@@ -177,6 +177,8 @@ namespace AngouriMath
                         value = WhereAPowerCanBe(value, false);
                     if (PreimagesOfANumber(value) is { } preimages)
                         return Together(preimages.Select(preimage => Base.Invert(preimage, x)));
+                    if (PreimagesBeyondThePrincipal(value, out var beyond))
+                        return beyond is null ? null : Together(beyond.Select(preimage => Base.Invert(preimage, x)));
                     var principal = Base.Invert(MathS.Pow(value, 1 / Exponent), x)
                         ?.Select(root => root.Provided(InTheRange(value)));
                     // With an even numerator a negative base has a positive power, (-8)^(2/3) = 4,
@@ -386,6 +388,214 @@ namespace AngouriMath
             private const int MaxPreimageCandidates = 64;
 
             /// <summary>
+            /// Whether the preimages of <paramref name="value"/> under this power, with a number for
+            /// an exponent, are decided here rather than by the principal preimage alone; then
+            /// <paramref name="preimages"/> is every one of them, or <see langword="null"/> where
+            /// the equation is better left unsolved. Not decided here: a rational exponent with a
+            /// number for a value, which <see cref="PreimagesOfANumber"/> answers; a value that is 0
+            /// or not finite; and a real exponent of size below 1 with a value that is not a number,
+            /// whose one preimage <see cref="InTheRange"/> states the sector of.
+            /// </summary>
+            /// <remarks>
+            /// <c>w^p = v</c> is <c>e^(p ln(w)) = v</c>, so <c>w</c> is <c>e^((ln(v) + 2 pi i k)/p)</c>
+            /// for each whole <c>k</c> whose <c>(ln(v) + 2 pi i k)/p</c> is a principal logarithm,
+            /// with its imaginary part in <c>(-pi; pi]</c>. That part is
+            /// <c>Im(ln(v)/p) + 2 pi k Re(1/p)</c>, so for a real <c>p</c> there are about
+            /// <c>|p|</c> such <c>k</c>, and for an imaginary one either every <c>k</c> or none.
+            /// <c>v^(1/p)</c>, which was all that was answered, is the one at <c>k = 0</c>:
+            /// <c>x^pi = 2</c> has <c>2^(1/pi) e^(2 i k)</c> for <c>k</c> = -1, 0 and 1, and
+            /// <c>x^i = 2</c> has <c>2^(-i) e^(2 pi k)</c> for every whole <c>k</c>; while
+            /// <c>x^i = e^10</c> has none, the modulus of <c>w^i</c> being <c>e^(-arg(w))</c>.
+            /// With a value that is not a number, which <c>k</c> it is depends on <c>arg(v)</c>, and
+            /// each is answered with the sector it holds in, as <see cref="InTheRange"/> states it for
+            /// <c>k = 0</c>; an exponent off the real line puts a condition on <c>|v|</c> as well, and
+            /// leaves the equation unsolved. Where the evaluator takes <c>v^(1/p)</c> as the real root
+            /// of a negative <c>v</c>, <c>(-1)^(2/3)</c> being 1, that is no preimage under
+            /// <c>x^(3/2)</c>, and the preimages are written <c>e^((ln(v) + 2 pi i k)/p)</c>. Where it
+            /// takes <c>w^p</c> as the real root of a negative <c>w</c>, the negative <c>w</c> are
+            /// preimages of a real value of their own, and no principal candidate lands there.
+            /// https://github.com/asc-community/AngouriMath/issues/2943
+            /// </remarks>
+            private bool PreimagesBeyondThePrincipal(Entity value, out List<Entity>? preimages)
+            {
+                preimages = null;
+                if (Exponent.Evaled is not Complex { IsFinite: true, IsZero: false } exponent)
+                    return false;
+                // Over the reals a real exponent has no preimage off the real line, and the
+                // principal one is the only real one with a value that is a number.
+                var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                // A rational exponent with more numerator than PreimagesOfANumber lists is left
+                // unsolved: x^(101/2) = 1 was answered { 1 }, one of its 51 roots.
+                if (value.Evaled is Complex { IsFinite: true, IsZero: false })
+                    return exponent is Rational { ERational.Numerator: var numerator }
+                        ? numerator.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(MaxPreimageCandidates)) > 0 && !overTheReals
+                        : !(overTheReals && exponent is Real) && PreimagesOfANumberAtAnyExponent(value, overTheReals, out preimages);
+                if (value.Evaled is Number)
+                    return false;
+                // Which k it is depends on |v| as well as on arg(v): unsolved.
+                if (exponent is not Real real)
+                    return true;
+                if (real.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.One) <= 0)
+                    return false;
+                preimages = overTheReals ? RealPreimagesOfASymbol(value, real) : PreimagesOfASymbol(value, real);
+                return true;
+            }
+
+            [ConstantField] private static readonly PeterO.Numbers.EContext PreimageContext = PeterO.Numbers.EContext.ForPrecision(60);
+            [ConstantField] private static readonly PeterO.Numbers.EDecimal PreimageTolerance = PeterO.Numbers.EDecimal.FromString("1e-30");
+
+            /// <summary>
+            /// The preimages of a number other than 0 under a power to an exponent that is a number
+            /// but not a rational, or <see langword="null"/> to leave it unsolved: where too many
+            /// <c>k</c> qualify, or where one sits too close to the edge of <c>(-pi; pi]</c> for the
+            /// value to tell which side it is on.
+            /// </summary>
+            private bool PreimagesOfANumberAtAnyExponent(Entity value, bool overTheReals, out List<Entity>? preimages)
+            {
+                preimages = null;
+                var context = PreimageContext;
+                if ((MathS.Ln(value) / Exponent).Evaled is not Complex { IsFinite: true } scaled
+                    || (1 / Exponent).Evaled is not Complex { IsFinite: true } reciprocal
+                    || MathS.pi.Evaled is not Real { EDecimal: var pi })
+                    return true;
+                // The imaginary part of (ln(v) + 2 pi i k)/p is shift + 2 pi k slope.
+                var shift = scaled.ImaginaryPart.EDecimal;
+                var slope = reciprocal.RealPart.EDecimal;
+                var principal = MathS.Pow(value, 1 / Exponent);
+                bool NearAWhole(PeterO.Numbers.EDecimal d) => DistanceToAWhole(d, context).CompareTo(PreimageTolerance) < 0;
+                if (slope.IsZero)
+                {
+                    var below = shift.Subtract(pi, context);
+                    var above = shift.Add(pi, context);
+                    if (below.Abs().CompareTo(PreimageTolerance) < 0 || above.Abs().CompareTo(PreimageTolerance) < 0)
+                        return true;
+                    preimages = new List<Entity>();
+                    // Each member is the principal one times a positive real, so over the reals
+                    // the family is there where the principal preimage is real.
+                    if (above.Sign > 0 && below.Sign <= 0
+                        && (!overTheReals || principal.Evaled is Complex { ImaginaryPart.IsZero: true }))
+                    {
+                        var n = SolutionParameters.Mint(this + value, "n", MathS.Sets.Z);
+                        preimages.Add(principal * MathS.Pow(MathS.e, 2 * MathS.pi * MathS.i * n / Exponent).InnerSimplified);
+                    }
+                    return true;
+                }
+                var twoPiSlope = pi.Multiply(slope, context).Multiply(PeterO.Numbers.EDecimal.FromInt32(2), context);
+                var a = pi.Subtract(shift, context).Divide(twoPiSlope, context);
+                var b = pi.Negate().Subtract(shift, context).Divide(twoPiSlope, context);
+                if (NearAWhole(a) || NearAWhole(b))
+                    return true;
+                var (low, high) = a.CompareTo(b) < 0 ? (a, b) : (b, a);
+                if (high.Subtract(low, context).CompareTo(PeterO.Numbers.EDecimal.FromInt32(MaxPreimageCandidates)) > 0)
+                    return true;
+                var first = low.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.Ceiling)).ToInt32Checked();
+                var last = high.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.Floor)).ToInt32Checked();
+                preimages = WholesFromZero(first, last)
+                    .Select(k => k == 0 ? principal : principal * MathS.Pow(MathS.e, 2 * MathS.pi * MathS.i * k / Exponent).InnerSimplified)
+                    .ToList();
+                return true;
+            }
+
+            /// <summary>The whole numbers from <paramref name="first"/> to <paramref name="last"/>, 0 first, then by size.</summary>
+            private static IEnumerable<int> WholesFromZero(int first, int last)
+                => Enumerable.Range(first, System.Math.Max(0, last - first + 1)).OrderBy(k => System.Math.Abs(k)).ThenBy(k => -k);
+
+            /// <summary>
+            /// The real preimages of a real value that is not a number under a power to a real
+            /// exponent of size above 1: a positive w has the one positive power, and a negative w a
+            /// real power only where the evaluator takes its real root, (-1)^m |w|^p for a numerator m.
+            /// <c>x^(3/2) = a</c> is <c>a^(2/3)</c> where <c>a</c> is not negative, and nothing where
+            /// it is: <c>a^(2/3)</c> at <c>a = -1</c> is 1, whose power is 1.
+            /// https://github.com/asc-community/AngouriMath/issues/2943
+            /// </summary>
+            private List<Entity> RealPreimagesOfASymbol(Entity value, Real exponent)
+            {
+                var inverse = MathS.Pow(value, 1 / Exponent);
+                Entity notNegative = exponent.IsPositive ? new GreaterOrEqualf(value, Integer.Zero) : new Greaterf(value, Integer.Zero);
+                if (!TakesTheRealRootOfANegative(out var oddNumerator))
+                    return new List<Entity> { inverse.Provided(notNegative) };
+                if (!oddNumerator)
+                    return new List<Entity> { inverse.Provided(notNegative), (-inverse).Provided(new Greaterf(value, Integer.Zero)) };
+                // An odd numerator below 10 is the denominator of 1/p, and v^(1/p) is then the real
+                // root at a negative v as well: x^(5/3) = -32 is (-32)^(3/5) = -8.
+                if (Exponent is Rational { ERational: var ratio } && ratio.Numerator.Abs().CompareTo(PeterO.Numbers.EInteger.FromInt32(10)) < 0)
+                    return new List<Entity> { inverse };
+                return new List<Entity> { inverse.Provided(notNegative), (-MathS.Pow((-value).InnerSimplified, 1 / Exponent)).Provided(new Lessf(value, Integer.Zero)) };
+            }
+
+            /// <summary>
+            /// The preimages of a value that is not a number under a power to a real exponent of size
+            /// above 1, each with the sector of <c>arg(v)</c> it is a preimage in; or
+            /// <see langword="null"/> where a sector's edge cannot be told from <c>pm pi</c>.
+            /// </summary>
+            private List<Entity>? PreimagesOfASymbol(Entity value, Real exponent)
+            {
+                var context = PreimageContext;
+                var positive = exponent.IsPositive;
+                var exact = exponent is Rational { ERational: var ratio } ? ratio.Abs() : null;
+                var size = exponent.EDecimal.Abs();
+                if (size.CompareTo(PeterO.Numbers.EDecimal.FromInt32(2 * MaxPreimageCandidates)) > 0)
+                    return null;
+                // The sign of s |p| - 2 k - c, exactly for a rational exponent.
+                int? Sign(int s, int k, int c)
+                {
+                    if (exact is { } q)
+                        return q.Multiply(PeterO.Numbers.ERational.FromInt32(s)).Subtract(PeterO.Numbers.ERational.FromInt32(2 * k + c)).Sign;
+                    var d = size.Multiply(PeterO.Numbers.EDecimal.FromInt32(s), context).Subtract(PeterO.Numbers.EDecimal.FromInt32(2 * k + c), context);
+                    return d.Abs().CompareTo(PreimageTolerance) < 0 ? null : d.Sign;
+                }
+                // arg(w) = (arg(v) + 2 pi k)/p is in (-pi; pi], and short of pi where the evaluator
+                // takes the real root of a negative w; so arg(v) is above (-|p| - 2 k) pi and at most
+                // (|p| - 2 k) pi for a positive p, and the other way round for a negative one.
+                var realRoot = TakesTheRealRootOfANegative(out var oddNumerator);
+                var (lowerStrict, upperStrict) = positive ? (true, realRoot) : (realRoot, true);
+                var reciprocal = (1 / Exponent).InnerSimplified;
+                var sizeExpr = positive ? Exponent : (-Exponent).InnerSimplified;
+                // The evaluator takes v^(1/p) as the real root of a negative v: (-1)^(2/3) is 1.
+                var realInverse = exact is { } e && !e.Numerator.IsEven
+                                  && e.Numerator.CompareTo(PeterO.Numbers.EInteger.FromInt32(10)) < 0;
+                var angle = MathS.Arg(value);
+                var bound = size.ToEInteger().ToInt32Checked() / 2 + 1;
+                var found = new List<Entity>();
+                foreach (var k in WholesFromZero(-bound, bound))
+                {
+                    // lo = -|p| - 2 k and hi = |p| - 2 k, as multiples of pi.
+                    if (Sign(-1, k, 1) is not { } loAbove1 || Sign(-1, k, -1) is not { } loAboveMinus1
+                        || Sign(1, k, -1) is not { } hiAboveMinus1 || Sign(1, k, 1) is not { } hiAbove1)
+                        return null;
+                    if ((lowerStrict ? loAbove1 >= 0 : loAbove1 > 0) || hiAboveMinus1 <= 0)
+                        continue;
+                    // 0 has the one preimage 0, at k = 0 for a positive p, and none for a negative
+                    // one; and the condition says so rather than leave arg(0) to be read, which has
+                    // no value, and dropped the family 2 pi n of sin(x^(3/2)) = 0 whole at n = 0.
+                    Entity condition = positive && k == 0 ? Boolean.True : !value.EqualTo(Integer.Zero);
+                    if (loAboveMinus1 > 0)
+                    {
+                        var lo = ((Integer.Create(-2 * k) - sizeExpr) * MathS.pi).InnerSimplified;
+                        condition &= lowerStrict ? new Lessf(lo, angle) : new LessOrEqualf(lo, angle);
+                    }
+                    if (upperStrict ? hiAbove1 <= 0 : hiAbove1 < 0)
+                    {
+                        var hi = ((k == 0 ? sizeExpr : sizeExpr - Integer.Create(2 * k)) * MathS.pi).InnerSimplified;
+                        condition &= upperStrict ? new Lessf(angle, hi) : new LessOrEqualf(angle, hi);
+                    }
+                    Entity preimage = realInverse
+                        ? MathS.Pow(MathS.e, (k == 0 ? MathS.Ln(value) : MathS.Ln(value) + 2 * k * MathS.i * MathS.pi) * reciprocal)
+                        : k == 0 ? MathS.Pow(value, 1 / Exponent)
+                        : MathS.Pow(value, 1 / Exponent) * (exponent is Rational { ERational: var r }
+                            ? UnitAt(ReduceToAHalfTurn(PeterO.Numbers.ERational.FromInt32(2 * k).Divide(r)))
+                            : MathS.Pow(MathS.e, 2 * MathS.pi * MathS.i * k / Exponent).InnerSimplified);
+                    found.Add(condition == Boolean.True ? preimage : preimage.Provided(condition));
+                }
+                // A negative w is a preimage of (-1)^m |w|^p where the evaluator takes its real root.
+                if (realRoot)
+                    found.Add(oddNumerator
+                        ? (-MathS.Pow((-value).InnerSimplified, 1 / Exponent)).Provided(angle.EqualTo(MathS.pi))
+                        : (-MathS.Pow(value, 1 / Exponent)).Provided(new Greaterf(value, Integer.Zero)));
+                return found;
+            }
+
+            /// <summary>
             /// The argument of <paramref name="value"/> as a multiple of pi in <c>(-1; 1]</c>, or
             /// <see langword="null"/>: where it folds to one; where the value is real, by its sign;
             /// for <c>e^z</c>, the imaginary part of <c>z</c> where that is a rational multiple of pi;
@@ -499,7 +709,8 @@ namespace AngouriMath
                 // A negative base with an odd numerator has a negative power, (-8)^(1/3) = -2, so
                 // the negative reals are in the range as well, and x^(1/3) = -2 is x = -8, as it
                 // was before the sector was stated.
-                var reachesTheNegatives = TakesTheRealRootOfANegative(out var oddNumerator) && oddNumerator;
+                var realRoot = TakesTheRealRootOfANegative(out var oddNumerator);
+                var reachesTheNegatives = realRoot && oddNumerator;
                 // Where the value is known to be real -- by its codomain, or by what the equation
                 // it came from was provided -- arg(value) is 0 or pi, so the sector is the half-line
                 // value >= 0 for p > 0 and value > 0 for p < 0, and nothing is stated where that is
@@ -520,9 +731,12 @@ namespace AngouriMath
                 var bound = (Exponent * MathS.pi).InnerSimplified;
                 var opposite = ((-Exponent).InnerSimplified * MathS.pi).InnerSimplified;
                 var angle = MathS.Arg(value);
+                // At the edge of the sector v^(1/p) is a negative real, and where the evaluator takes
+                // its real root that is no preimage: (e^(2 pi i/3))^(3/2) is -1, and (-1)^(2/3) is 1.
+                // https://github.com/asc-community/AngouriMath/issues/2943
                 Entity sector = p.IsPositive
-                    ? value.EqualTo(Integer.Zero) | (new Lessf(opposite, angle) & new LessOrEqualf(angle, bound))
-                    : !value.EqualTo(Integer.Zero) & new LessOrEqualf(bound, angle) & new Lessf(angle, opposite);
+                    ? value.EqualTo(Integer.Zero) | (new Lessf(opposite, angle) & (realRoot ? new Lessf(angle, bound) : new LessOrEqualf(angle, bound)))
+                    : !value.EqualTo(Integer.Zero) & (realRoot ? new Lessf(bound, angle) : new LessOrEqualf(bound, angle)) & new Lessf(angle, opposite);
                 return reachesTheNegatives ? sector | angle.EqualTo(MathS.pi) : sector;
             }
 
