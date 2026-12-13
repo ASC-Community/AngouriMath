@@ -287,6 +287,22 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// Whether <paramref name="expr"/> is rational numbers under sums, differences, products, quotients
+        /// and whole powers alone, whose value is the rational it evaluates to.
+        /// </summary>
+        private static bool IsRationalArithmetic(Entity expr)
+            => expr switch
+            {
+                Rational => true,
+                Sumf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+                Minusf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+                Mulf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+                Divf(var left, var right) => IsRationalArithmetic(left) && IsRationalArithmetic(right),
+                Powf(var @base, Integer) => IsRationalArithmetic(@base),
+                _ => false,
+            };
+
+        /// <summary>
         /// The coefficients of <paramref name="expr"/> in <paramref name="x"/>, lowest
         /// power first, or <see langword="false"/> if it is not a polynomial in
         /// <paramref name="x"/> with rational coefficients alone.
@@ -343,6 +359,11 @@ namespace AngouriMath.Functions
             {
                 var power = monomial.Key;
                 if (power is null || power.Sign < 0 || monomial.Value.Evaled is not Rational ratio)
+                    return false;
+                // A coefficient that evaluates to a rational and is not one, as 7 + pi 10^(-60) is not 7:
+                // read as 7, x^2 - (7 + pi 10^(-60)) x + 5 (2 + pi 10^(-60)) had the roots 2 and 5, and
+                // its <= 0 was { 2 } \/ (...; 5]. https://github.com/asc-community/AngouriMath/issues/2885
+                if (!IsRationalArithmetic(monomial.Value) && PolynomialSolver.ShownApartPastTheWorkingDigits(monomial.Value, ratio))
                     return false;
                 found[power.ToInt32Checked()] = ratio.ERational;
             }

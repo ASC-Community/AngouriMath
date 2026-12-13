@@ -234,6 +234,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // Applies an attempt to downcast roots
             static Entity TryDowncast(Entity equation, Variable x, Entity root)
             {
+                // A rational is its value, and the guess, read from its decimals, can be another rational: the
+                // root 2 + 10^(-120) of x^2 - (4 + 10^(-120)) x + 2 (2 + 10^(-120)) was 2, which the equation
+                // also has, and the answer was { 2 }. https://github.com/asc-community/AngouriMath/issues/2885
+                if (root is Rational)
+                    return root;
                 if (root.Evaled is not Complex preciseValue)
                     return root;
                 Complex downcasted;
@@ -262,7 +267,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // The root the guess is not, simplified under the solver's own settings rather than
                 // the loose tolerance the guess is made with, which would round it.
                 // https://github.com/asc-community/AngouriMath/issues/2479
+                // Nor is the guess taken where the root is shown to be another number. The equation holds at
+                // the guess to the working digits where it is the equation's other root, or nearer a root than
+                // those digits: of x^2 - (7 + pi 10^(-60)) x + 5 (2 + pi 10^(-60)) = 0 the root
+                // 2 + pi 10^(-60) was rounded to 2, which is no root; of (x - 2)^2 + (pi 10^(-30))^2 = 0 the roots
+                // 2 -+ i pi 10^(-30) were both 2, and its <= 0 was { 2 }. The root is enclosed past the working
+                // digits.
+                // https://github.com/asc-community/AngouriMath/issues/2885
                 return genuine && downcasted.RealPart is Rational && downcasted.ImaginaryPart is Rational
+                       && !PolynomialSolver.ShownApartPastTheWorkingDigits(root, downcasted)
                        ? downcasted : root.InnerSimplified;
             }
 

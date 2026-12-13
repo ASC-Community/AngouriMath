@@ -1072,6 +1072,77 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Roots closer than the working digits. The interval between two ends that evaluate alike was empty,
+        // two rationals that evaluate alike were ordered as the formula wrote them, a root was rounded onto
+        // the other root or onto a number that is no root, and 7 + pi 10^(-60) was read as the rational 7.
+        [Theory]
+        [InlineData("(x - pi)(x - pi - 10^(-120)) < 0", "(pi; pi + 10^(-120))", "pi", "10^(-120)")]
+        [InlineData("(x - pi)(x - pi - 10^(-120)) >= 0", "(-oo; pi] \\/ [pi + 10^(-120); +oo)", "pi", "10^(-120)")]
+        [InlineData("-(x - sqrt(2))(x - sqrt(2) - 10^(-99)) >= 0", "[sqrt(2); sqrt(2) + 10^(-99)]", "sqrt(2)", "10^(-99)")]
+        [InlineData("-(x - 2)(x - 2 - 10^(-100)) > 0", "(2; 2 + 10^(-100))", "2", "10^(-100)")]
+        [InlineData("(x - 2)^2 + (pi * 10^(-30))^2 <= 0", "{ }", "2", "10^(-30)")]
+        [InlineData("x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) <= 0", "[2 + pi * 10^(-60); 5]", "2", "pi * 10^(-60)")]
+        [InlineData("x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) <= 0", "[2; 2 + 10^(-51)]", "2", "10^(-51)")]
+        public void Issue2885_RootsCloserThanTheWorkingDigits(string inequality, string expected, string centre, string gap)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            var wanted = Assert.IsAssignableFrom<Entity.Set>(expected.ToEntity().Simplify());
+            foreach (var at in new[] { centre, $"{centre} + {gap} / 2", $"{centre} + {gap}", $"{centre} + 2 * {gap}", $"{centre} - 1", $"{centre} + 4", $"{centre} + 3" })
+            {
+                var point = at.ToEntity();
+                Assert.True(wanted.TryContains(point, out var expectedly), $"{at} in {wanted} undecided");
+                Assert.True(solved.TryContains(point, out var contains), $"{at} in {solved} undecided");
+                Assert.True(expectedly == contains, $"{inequality} solved to {solved}, which disagrees at x = {at}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // A root a hair from a rational was rounded to it where the equation holds there to the working digits:
+        // onto the other root, which left one, or onto 2, which is no root.
+        [Theory]
+        [InlineData("x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) = 0", "2", "2 + 10^(-51)")]
+        [InlineData("x^2 - (4 + sqrt(2) * 10^(-20)) * x + 2 * (2 + sqrt(2) * 10^(-20)) = 0", "2", "2 + sqrt(2) * 10^(-20)")]
+        [InlineData("x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) = 0", "5", "2 + pi * 10^(-60)")]
+        public void Issue2885_ARootIsNotRoundedOntoAnother(string equation, string first, string second)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(2, roots.Count);
+            foreach (var root in new[] { first, second })
+                Assert.Contains(roots, member => (member - root.ToEntity()).Simplify() == 0);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // An interval whose ends evaluate alike to the working digits was a point or empty.
+        [Theory]
+        [InlineData("(pi; pi + 10^(-120))", "pi + 10^(-121)", true)]
+        [InlineData("[sqrt(2) + 10^(-110); sqrt(2)]", "sqrt(2)", false)]
+        [InlineData("[e; e + 10^(-105)] \\/ (e + 10^(-105); e + 10^(-104))", "e + 10^(-104) / 2", true)]
+        public void Issue2885_AnIntervalOfEndsThatEvaluateAlike(string interval, string point, bool member)
+        {
+            var simplified = Assert.IsAssignableFrom<Entity.Set>(interval.ToEntity().Simplify());
+            Assert.True(simplified.TryContains(point.ToEntity(), out var contains), $"{point} in {simplified} undecided");
+            Assert.Equal(member, contains);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Ends that are one number written two ways still make a point.
+        [Fact]
+        public void Issue2885_AnIntervalOfOneNumberWrittenTwoWaysIsAPoint()
+            => Assert.Equal(MathS.Sets.Finite("2 sqrt(2)".ToEntity()), "[sqrt(8); 2 sqrt(2)]".ToEntity().Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Coefficients that evaluate to rationals and are not were read as those rationals, so the sign table
+        // answered (x - 2)(x - 2 - sqrt(2) 10^(-60))(x - 3) < 0 as though 2 were a double root.
+        [Fact]
+        public void Issue2885_ACoefficientThatOnlyEvaluatesToARational()
+        {
+            Entity.Set solved;
+            try { solved = "(x - 2)(x - 2 - sqrt(2) * 10^(-60))(x - 3) < 0".ToEntity().Solve("x"); }
+            catch (AngouriMath.Core.Exceptions.NotSufficientlySupportedException) { return; }
+            Assert.True(solved.TryContains("2 + sqrt(2) * 10^(-61)".ToEntity(), out var contains) && !contains, $"{solved}");
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/2793
         // An integer written out with more digits than half the working precision was parsed as a decimal,
         // so -1/10^60 written out was a decimal and not the rational it is.

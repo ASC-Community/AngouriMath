@@ -39,6 +39,12 @@ namespace AngouriMath.Core.Sets
                 return 0;
             if (aValue.IsNaN || bValue.IsNaN)
                 return null;
+            // Two rationals are compared exactly: their decimals are alike to the working digits for 2 and
+            // 2 + 10^(-120), and (2; 2 + 2 10^(-120)) /\ (2 + 10^(-120); 2 + 3 10^(-120)) was { }. Rationals
+            // as written, not as evaluated: 2 + sqrt(2) 10^(-60) evaluates to a rational near it.
+            // https://github.com/asc-community/AngouriMath/issues/2885
+            if (a is Entity.Number.Rational aRational && b is Entity.Number.Rational bRational)
+                return aRational.ERational.CompareTo(bRational.ERational);
             var (x, y) = (aValue.EDecimal, bValue.EDecimal);
             if (a is Entity.Number.Real && b is Entity.Number.Real || !x.IsFinite || !y.IsFinite)
                 return x.CompareTo(y);
@@ -50,6 +56,12 @@ namespace AngouriMath.Core.Sets
             foreach (var digits in OrderDigits)
                 if (Numerics.PreciseEvaluation.Of(gap, digits) is { Re: var re } && (re.Low.Sign > 0 || re.High.Sign < 0))
                     return re.Low.Sign > 0 ? 1 : -1;
+            // Ends written with a part smaller than those digits, as pi and pi + pi 10^(-150) are, come apart
+            // in as many more digits as they are written with. https://github.com/asc-community/AngouriMath/issues/2885
+            var written = Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(gap);
+            if (written > FewOrderDigits
+                && Numerics.PreciseEvaluation.Of(gap, System.Math.Min(MostOrderDigits, OrderDigits[^1] + written)) is { Re: var further } && (further.Low.Sign > 0 || further.High.Sign < 0))
+                return further.Low.Sign > 0 ? 1 : -1;
             return gap.Simplify() is Entity.Number.Complex { IsZero: true } ? 0 : null;
         }
 
@@ -66,5 +78,11 @@ namespace AngouriMath.Core.Sets
 
         /// <summary>The digits a difference nearer than <see cref="ApartShare"/> is enclosed in, in turn.</summary>
         [ConstantField] private static readonly int[] OrderDigits = { 60, 150 };
+
+        /// <summary>The most digits a difference is enclosed in for the digits its ends are written with.</summary>
+        private const int MostOrderDigits = 2000;
+
+        /// <summary>The digits of the longest number in ends past which they are enclosed for them.</summary>
+        private const int FewOrderDigits = 20;
     }
 }
