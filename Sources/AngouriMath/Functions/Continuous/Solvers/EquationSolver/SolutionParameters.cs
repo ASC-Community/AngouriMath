@@ -1186,7 +1186,36 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
         }
 
-        private enum Sign { Positive, NotNegative, Negative, NotPositive }
+        internal enum Sign { Positive, NotNegative, Negative, NotPositive }
+
+        /// <summary>
+        /// The sign of <paramref name="value"/> minus <paramref name="end"/>, a number, wherever
+        /// <paramref name="value"/> has one, every symbol taken as complex but the whole
+        /// parameters of the solve being run; or <see langword="null"/> where it is not shown. The
+        /// numbers in the difference are gathered into one first, so that <c>abs(a) + 2</c> is
+        /// shown above <c>pi / 2</c>, <c>2 - pi / 2</c> being positive, and <c>-(abs(a) + 2)</c>,
+        /// expanded, below <c>-pi / 2</c>. A sign is shown for a real difference only, so a value
+        /// with one is real.
+        /// </summary>
+        internal static Sign? SignAgainst(Entity value, Entity end)
+        {
+            var difference = new Minusf(value, end);
+            if (SignWithTheNumbersGathered(difference) is { } sign)
+                return sign;
+            return difference.Complexity <= MostNodesToExpand ? SignWithTheNumbersGathered(difference.Expand()) : null;
+
+            static Sign? SignWithTheNumbersGathered(Entity sum)
+            {
+                Entity? symbolic = null, numeric = null;
+                foreach (var term in Sumf.LinearChildren(sum))
+                    if (term.Vars.Any())
+                        symbolic = symbolic is null ? term : new Sumf(symbolic, term);
+                    else
+                        numeric = numeric is null ? term : new Sumf(numeric, term);
+                return symbolic is null ? null
+                    : SignOf(numeric is null ? symbolic : new Sumf(symbolic, numeric), Array.Empty<Variable>());
+            }
+        }
 
         /// <summary>
         /// The sign of <paramref name="node"/> at every real value of its symbols where it has a
