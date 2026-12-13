@@ -88,6 +88,31 @@ than answered `{ }`. The default codomain,
 | `(4 x - 5)^(1/4) = 2 (2 x - 5 x^2)^(1/4)` | `{ -0.1301638903... }` | `{ }` |
 | `sqrt(x)^2 = -1` | `{ -1 }` | `{ x : (sqrt(x)) ^ 2 = -1 }`, not solved |
 
+### Over the reals, an equation in moduli answered on a whole interval keeps only where it has a value
+
+**Silent: points where the equation has no value leave the answer.** Under `MathS.Settings.Codomain = Domain.Real`,
+an equation with `x` inside a modulus is solved by cases between the kinks, and a case on which the equation
+without its moduli holds everywhere was answered whole. Taking the modulus off can cancel a quotient, so
+`x / abs(x) = 1` was `[0; +oo)`, though `x / abs(x)` is `0/0` at 0; and a part of the equation outside the moduli
+was not read, so `abs(x) + sqrt(x - 5) = x + sqrt(x - 5)` was `[0; +oo)`, though `sqrt(x - 5)` is not real below 5.
+Such a case now keeps only where the equation's condition over the reals (`DomainConditionIn(Domain.Real)`) holds,
+as the inequalities already did (`x / abs(x) >= 1` is `[0; +oo) \ { 0 }`), and a root of another case is checked
+against the same condition. Where that condition is not decided, the cases are not answered and the equation goes on
+to the solver's other routes. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (717e5b8f5) and on this branch
+([#2939](https://github.com/asc-community/AngouriMath/issues/2939)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x / abs(x) = 1` | `[0; +oo)` | `(0; +oo)` |
+| `abs(x) / x = -1` | `(-oo; 0]` | `(-oo; 0)` |
+| `2 * x / abs(x) = 2` | `[0; +oo)` | `(0; +oo)` |
+| `x^2 / abs(x) = x` | `[0; +oo)` | `(0; +oo)` |
+| `x / abs(x) + 1 = 0` | `(-oo; 0]` | `(-oo; 0)` |
+| `abs(x) / abs(x) = 1` | `(-oo; +oo)` | `(-oo; 0) \/ (0; +oo)` |
+| `abs(x) + sqrt(x - 5) = x + sqrt(x - 5)` | `[0; +oo)` | `[5; +oo)` |
+| `sqrt(x + 3) + abs(x^2 - 1) = sqrt(x + 3) + (x^2 - 1)` | `(-oo; -1] \/ [1; +oo)` | `[-3; -1] \/ [1; +oo)` |
+
 ### Over the reals, a root in Ferrari's or Cardano's radicals that is not real is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root is dropped where an
