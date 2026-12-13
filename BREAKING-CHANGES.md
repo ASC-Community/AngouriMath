@@ -2820,6 +2820,28 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### A matrix under a condition, or a piecewise of matrices, is a matrix
+
+**Silent: a number becomes the matrix it should have been.** A matrix carrying a condition, or a piecewise whose
+cases are matrices, was handed whole to the rules for a number before it was taken apart, so times 0 it was the
+number 0, and 0 over it or it to the power 0 had a condition made of a matrix. Written with the 0 first it was
+already the zero matrix. It is now taken apart first, and the matrix inside is what is multiplied, divided or
+raised. A number under a condition is unchanged. Measured on master (162b3042d) and on this branch; `Evaled`
+gives the same as `Simplify` on both
+([#2926](https://github.com/asc-community/AngouriMath/issues/2926)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `[[1, 2], [3, 4]] * (1 provided not x = 0) * 0` | `0 provided not x = 0` | `[[0, 0], [0, 0]] provided not x = 0` |
+| `[[1, 2], [3, 4]] * det([[1, 0], [0, x]] ^ (-1)) * 0` | `0 provided not x = 0` | `[[0, 0], [0, 0]] provided not x = 0` |
+| `([[1, 2], [3, 4]] * (1 provided not x = 0) * 0) ^ 0` | `NaN` | `[[1, 0], [0, 1]] provided not x = 0` |
+| `[[1, 2], [3, 4]] * (1 provided not x = 0) * 0 + [[1], [1]]` | `[1, 1] provided not x = 0` | `[[0, 0], [0, 0]] + [1, 1] provided not x = 0`, the shapes not matching |
+| `0 / ([[1, 2], [3, 4]] provided not x = 0)` | `0 provided [[not x = 0, not x = 0], [not x = 0, not x = 0]]` | `[[0, 0], [0, 0]] provided not x = 0` |
+| `([[0, 0], [0, 0]] provided not x = 0) ^ 0` | `1 provided [[False, False], [False, False]]` | `[[1, 0], [0, 1]] provided not x = 0` |
+| `piecewise([[1, 2], [3, 4]] provided x > 0, [[5, 6], [7, 8]] provided x <= 0) * 0` | `0 provided x > 0 or x <= 0 and not (x > 0 and x in RR)` | `piecewise([[0, 0], [0, 0]] provided (x > 0 or x <= 0))` |
+| `0 * (1 provided not x = 0) * [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]] provided not x = 0` | unchanged |
+| `(x provided x > 0) * 0` | `0 provided x > 0 and x in RR` | unchanged |
+
 ### floor, ceil and round of a complex argument have no derivative where either part jumps, nor x mod c at its jumps
 
 **Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes

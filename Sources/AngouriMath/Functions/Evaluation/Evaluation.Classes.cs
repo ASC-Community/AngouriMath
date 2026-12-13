@@ -692,7 +692,13 @@ namespace AngouriMath
                 return MathS.NaN;
             }
 
-            if (operation(left, right) is { } preRes)
+            // A condition or a choice of cases around a matrix is a matrix, and asked about whole it
+            // reached the arms for a number: [[1, 2], [3, 4]] provided c, times 0, was the number 0
+            // provided c, and 0 over it or it to the power 0 had a condition made of a matrix. It is
+            // taken apart below instead, and the operation asked about the matrix inside.
+            // https://github.com/asc-community/AngouriMath/issues/2926
+            if (!(left is Providedf or Piecewise && HoldsAMatrix(left) || right is Providedf or Piecewise && HoldsAMatrix(right))
+                && operation(left, right) is { } preRes)
                 return preRes;
 
             Entity ops(Entity a, Entity b)
@@ -735,6 +741,26 @@ namespace AngouriMath
                     _ => defaultCtor(this, left, right)
                 } : defaultCtor(this, left, right)
             };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="operand"/>, a condition or a choice of cases, has a written matrix
+        /// as a value: <c>[[1, 2], [3, 4]] provided c</c>, or a piecewise with such a case.
+        /// </summary>
+        private static bool HoldsAMatrix(Entity operand)
+        {
+            switch (operand)
+            {
+                case Providedf provided:
+                    return provided.Expression is Matrix || HoldsAMatrix(provided.Expression);
+                case Piecewise piecewise:
+                    foreach (var @case in piecewise.Cases)
+                        if (@case.Expression is Matrix || HoldsAMatrix(@case.Expression))
+                            return true;
+                    return false;
+                default:
+                    return false;
+            }
         }
 
         /// <summary>
