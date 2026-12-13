@@ -719,6 +719,49 @@ the value is a sum such as `e^(1 + i pi) + 1`. Measured on master (71c39db36) an
 | `ln(x^(3/2)) = 1 + i*pi` | `{ }` | `{ (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
 | `x^(5/2) = -i*sqrt(2)` | `{ ((-i) * sqrt(2)) ^ (2/5) }` | `{ ((-i) * sqrt(2)) ^ (2/5), ((-i) * sqrt(2)) ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * 1/4 * sqrt(10 - 2 * sqrt(5))) }` |
 
+### A power to a number that is not rational, or to a rational with a symbol for its value, has every preimage
+
+**Silent: missing roots come back, and a root that was none goes.** `x^p = v` was answered with `v^(1/p)` alone
+where `p` is a number but not a rational, or a rational and `v` not a number. The preimages of `v` are
+`e^((ln(v) + 2 pi i k)/p)` for each whole `k` that makes that logarithm principal: about `|p|` of them for a real
+`p`, so `x^pi = 2` has three, and every `k` or none for an imaginary one, so `x^i = 2` has one for each `k`.
+Each is now listed, with a value that is a number; a family is answered for an imaginary exponent; and more than
+64 leave the equation unsolved, as now does a rational exponent with a numerator above 64, which was answered
+with its principal preimage alone. With a symbol for the value, which `k` is a preimage depends on `arg(v)`, and each
+is answered with the sector it holds in, as `x^(1/4) = a` was already; an exponent off the real line, which puts
+a condition on `|v|` too, leaves the equation unsolved. `a^(2/3)` is not written where the evaluator takes it as
+the real root of a negative `a`, `(-1)^(2/3)` being 1, whose power under `x^(3/2)` is 1 and not -1; the
+preimage is written `e^(ln(a) * 2/3)`. Over the reals only the real preimage is answered, with the condition
+that `a` is not negative where a negative base has no real power. And at the edge of the sector of an exponent
+whose real root the evaluator takes, `arg(a) = 2/3 pi` for `x^(2/3)`, the candidate `a^(3/2)` is -1, whose power
+is 1: the edge is no longer in the sector. On 115 equations, every member at sample values of the symbols
+checked by substitution with the library's evaluator and with mpmath, and the roots counted against those mpmath
+finds on the same convention, master answered 44 with a root missing or a member that is none; this branch
+answers none so, and declines `x^(200 pi) = 2`, `x^(101/2) = 1`, `x^i = a` and `x^(1 + 2i) = a`. Measured on master (83853a8c8)
+and on this branch ([#2943](https://github.com/asc-community/AngouriMath/issues/2943)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^pi = 2` | `{ 2 ^ (1 / pi) }` | `{ 2 ^ (1 / pi), 2 ^ (1 / pi) * e ^ (2i), 2 ^ (1 / pi) * e ^ (-2i) }` |
+| `x^pi = -2` | `{ (-2) ^ (1 / pi) }` | `{ (-2) ^ (1 / pi), (-2) ^ (1 / pi) * e ^ (2i), (-2) ^ (1 / pi) * e ^ (-2i), (-2) ^ (1 / pi) * e ^ (-4i) }` |
+| `x^(-pi) = 2` | `{ 2 ^ (1 / (-pi)) }` | `{ 2 ^ (1 / (-pi)), 2 ^ (1 / (-pi)) * e ^ (-2i), 2 ^ (1 / (-pi)) * e ^ (2i) }` |
+| `x^(1 + i) = 2` | `{ 2 ^ (1/2 - 1/2 * i) }` | `{ 2 ^ (1/2 - 1/2 * i), 2 ^ (1/2 - 1/2 * i) * e ^ (2 * pi * i / (1 + i)) }` |
+| `x^i = 2` | `{ 2 ^ (-i) }` | `union({ 2 ^ (-i) * e ^ (2 * pi * i * n / i) }, n in ZZ)` |
+| `x^(200 pi) = 2` | `{ 2 ^ (1 / (200 * pi)) }` | `{ x : x ^ (200 * pi) = 2 }`, 601 preimages |
+| `x^(101/2) = 1` | `{ 1 }` | `{ x : x ^ (101/2) = 1 }`, 51 preimages |
+| `x^i = a` | `{ a ^ (-i) }`, no preimage at `a = e^10` | `{ x : x ^ i = a }` |
+| `x^(3/2) = a` | `{ a ^ (2/3) }`, 1 at `a = -1` | `{ e ^ (ln(a) * 2/3), e ^ ((ln(a) + 2i * pi) * 2/3) provided not a = 0 and arg(a) <= -1/2 * pi, e ^ ((ln(a) + (-2i) * pi) * 2/3) provided not a = 0 and 1/2 * pi < arg(a) }` |
+| `x^(5/3) = a` | `{ a ^ (3/5) }` | `{ e ^ (ln(a) * 3/5), e ^ ((ln(a) + 2i * pi) * 3/5) provided not a = 0 and arg(a) < -1/3 * pi, e ^ ((ln(a) + (-2i) * pi) * 3/5) provided not a = 0 and 1/3 * pi < arg(a), -(-a) ^ (3/5) provided arg(a) = pi }` |
+| `x^(4/3) = a` | `{ a ^ (3/4), -a ^ (3/4) provided a > 0 }` | `{ a ^ (3/4), a ^ (3/4) * (-i) provided arg(a) < -2/3 * pi, a ^ (3/4) * i provided 2/3 * pi < arg(a), -a ^ (3/4) provided a > 0 }` |
+| `x^(-3/2) = a` | `{ a ^ (-2/3) }` | `{ e ^ (ln(a) * -2/3) provided not a = 0, ... }`, three |
+| `x^pi = a` | `{ a ^ (1 / pi) }` | `{ a ^ (1 / pi), a ^ (1 / pi) * e ^ (2i), a ^ (1 / pi) * e ^ (-2i), a ^ (1 / pi) * e ^ (4i) provided arg(a) <= (pi - 4) * pi, a ^ (1 / pi) * e ^ (-4i) provided (4 - pi) * pi < arg(a) }` |
+| `sin(x^(3/2)) = 0` | `union({ (2 * pi * n) ^ (2/3), (pi + 2 * pi * n) ^ (2/3) }, n in ZZ)` | six members, each `2 pi n` and `pi + 2 pi n` with its three preimages |
+| `x^(2/3) = a` | `{ a ^ (3/2) provided a = 0 or -2/3 * pi < arg(a) and arg(a) <= 2/3 * pi, ... }` | `... and arg(a) < 2/3 * pi, ...` |
+| `x^(1/3) = a` | `... -1/3 * pi < arg(a) and arg(a) <= 1/3 * pi or arg(a) = pi }` | `... and arg(a) < 1/3 * pi or arg(a) = pi }` |
+| `x^(3/2) = a`, over the reals | `{ a ^ (2/3) }` | `{ a ^ (2/3) provided a >= 0 }` |
+| `x^(4/3) = a`, over the reals | `{ a ^ (3/4), -a ^ (3/4) provided a > 0 }` | `{ a ^ (3/4) provided a >= 0, -a ^ (3/4) provided a > 0 }` |
+| `x^sqrt(2) = 3` and `x^pi = 2` over the reals, `x^(1/pi) = 2`, `x^(3/2) = -1`, `x^(1/4) = a` | | unchanged |
+
 ### The numerical search keeps no point beside a jump of a floor, ceiling, rounding or sign
 
 **Silent: wrong roots go.** Left of 0, `x^2 - floor(x) - 1` is `x^2`, whose double root 0 lies on the piece to the
