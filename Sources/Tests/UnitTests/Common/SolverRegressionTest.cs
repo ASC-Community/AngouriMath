@@ -1359,6 +1359,51 @@ namespace AngouriMath.Tests.Common
         public void Issue2913_NumbersThatEvaluateAlikeAreTwoMembers(string set, int count)
             => Assert.Equal(count, Assert.IsType<Entity.Set.FiniteSet>(set.ToEntity().Simplify()).Count);
 
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Three or four roots in a cluster. In Ferrari's formula the resolvent's P and Q, and with four roots
+        // alpha, beta and gamma, cancel past the working digits, and the cube root of the resolvent was divided by
+        // where it evaluated to 0. A root nearer a rational root than the working digits was rounded onto it. Two
+        // roots whose enclosures at the working digits overlapped were one where their difference simplified to 0.
+        [Theory]
+        // (x - sqrt(2))^3 - 10^(-80) (x - sqrt(2)), times x - 1
+        [InlineData("x^4 + (-3*sqrt(2) - 1)*x^3 + (-10^(-80) + 3*sqrt(2) + 6)*x^2 + (10^(-80)*(1 + sqrt(2)) - 6 - 2*sqrt(2))*x - sqrt(2)*10^(-80) + 2*sqrt(2) = 0",
+            "1; sqrt(2); sqrt(2) - 10^(-40); sqrt(2) + 10^(-40)")]
+        // ((x - sqrt(2))^2 + 10^(-80)) (x - sqrt(2)) (x - sqrt(3))
+        [InlineData("x^4 + (-3*sqrt(2) - sqrt(3))*x^3 + (10^(-80) + 6 + 3*sqrt(6))*x^2 + (10^(-80)*(-sqrt(3) - sqrt(2)) - 6*sqrt(3) - 2*sqrt(2))*x + sqrt(6)*10^(-80) + 2*sqrt(6) = 0",
+            "sqrt(3); sqrt(2); sqrt(2) - 10^(-40) * i; sqrt(2) + 10^(-40) * i")]
+        // (x - a) (x - a - h) (x - a - 3 h) (x - a - 7 h), a = sqrt(2) and a = 1, h = 10^(-40)
+        [InlineData("x^4 + (-11*10^(-40) - 4*sqrt(2))*x^3 + (31*10^(-80) + 33*sqrt(2)*10^(-40) + 12)*x^2 + (-21*10^(-120) - 62*sqrt(2)*10^(-80) - 66*10^(-40) - 8*sqrt(2))*x + 21*sqrt(2)*10^(-120) + 62*10^(-80) + 22*sqrt(2)*10^(-40) + 4 = 0",
+            "sqrt(2); sqrt(2) + 10^(-40); sqrt(2) + 3*10^(-40); sqrt(2) + 7*10^(-40)")]
+        [InlineData("x^4 + (-11*10^(-40) - 4)*x^3 + (31*10^(-80) + 33*10^(-40) + 6)*x^2 + (-21*10^(-120) - 62*10^(-80) - 33*10^(-40) - 4)*x + 21*10^(-120) + 31*10^(-80) + 11*10^(-40) + 1 = 0",
+            "1; 1 + 10^(-40); 1 + 3*10^(-40); 1 + 7*10^(-40)")]
+        // (x - 1/3)^3 - 10^(-120) (x - 1/3)
+        [InlineData("x^3 - x^2 + (1/3 - 10^(-120))*x + 10^(-120)/3 - 1/27 = 0", "1/3; 1/3 - 10^(-60); 1/3 + 10^(-60)")]
+        [InlineData("(x - 1/3)*(x - 1/3 - 10^(-150)*i)*(x - 1/3 + 10^(-150)*i) = 0", "1/3; 1/3 - 10^(-150)*i; 1/3 + 10^(-150)*i")]
+        [InlineData("x - 1 - 10^(-150)*i = 0", "1 + 10^(-150)*i")]
+        // Four roots in a cluster with beta 0, so biquadratic once depressed: a = sqrt(2)/2, roots a -+ h, a -+ 3 h,
+        // h = 10^(-100)
+        [InlineData("x^4 - 2*sqrt(2)*x^3 + (3 - 10*10^(-200))*x^2 + (10*sqrt(2)*10^(-200) - sqrt(2))*x + 9*10^(-400) - 5*10^(-200) + 1/4 = 0",
+            "sqrt(2)/2 - 3*10^(-100); sqrt(2)/2 - 10^(-100); sqrt(2)/2 + 10^(-100); sqrt(2)/2 + 3*10^(-100)")]
+        // Beta alone small, for a double root beside a pair: (x - sqrt(2)/2)^2 ((x - sqrt(3))^2 - 10^(-80)), the
+        // double root answered once
+        [InlineData("x^4 + (-2*sqrt(3) - sqrt(2))*x^3 + (-10^(-80) + 7/2 + 2*sqrt(6))*x^2 + (sqrt(2)*10^(-80) - 3*sqrt(2) - sqrt(3))*x + 3/2 - 10^(-80)/2 = 0",
+            "sqrt(2)/2; sqrt(3) - 10^(-40); sqrt(3) + 10^(-40)")]
+        public void Issue2913_RootsOfAClusterOfThreeOrFourAreEachAnswered(string equation, string listed)
+            => AssertAnsweredOnce(equation, listed);
+
+        [Theory]
+        [InlineData("x^4 + (-3*sqrt(2) - 1)*x^3 + (-10^(-80) + 3*sqrt(2) + 6)*x^2 + (10^(-80)*(1 + sqrt(2)) - 6 - 2*sqrt(2))*x - sqrt(2)*10^(-80) + 2*sqrt(2) = 0",
+            "1; sqrt(2); sqrt(2) - 10^(-40); sqrt(2) + 10^(-40)")]
+        [InlineData("x^4 + (-3*sqrt(2) - sqrt(3))*x^3 + (10^(-80) + 6 + 3*sqrt(6))*x^2 + (10^(-80)*(-sqrt(3) - sqrt(2)) - 6*sqrt(3) - 2*sqrt(2))*x + sqrt(6)*10^(-80) + 2*sqrt(6) = 0",
+            "sqrt(3); sqrt(2)")]
+        [InlineData("x^4 + (-11*10^(-40) - 4*sqrt(2))*x^3 + (31*10^(-80) + 33*sqrt(2)*10^(-40) + 12)*x^2 + (-21*10^(-120) - 62*sqrt(2)*10^(-80) - 66*10^(-40) - 8*sqrt(2))*x + 21*sqrt(2)*10^(-120) + 62*10^(-80) + 22*sqrt(2)*10^(-40) + 4 = 0",
+            "sqrt(2); sqrt(2) + 10^(-40); sqrt(2) + 3*10^(-40); sqrt(2) + 7*10^(-40)")]
+        public void Issue2913_OverTheRealsTheRootsOfAClusterAreEachAnswered(string equation, string listed)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

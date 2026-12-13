@@ -184,7 +184,7 @@ namespace AngouriMath
         /// Asked only of a node of exact numbers that is not rational arithmetic, whose value is exact as computed.
         /// </para>
         /// </remarks>
-        private static bool IsARationalOnlyRoundingMade(Entity node, Entity value)
+        internal static bool IsARationalOnlyRoundingMade(Entity node, Entity value)
             => value is Complex { RealPart: Rational, ImaginaryPart: Rational } exact
                && node is not Number
                && !IsRationalArithmetic(node)

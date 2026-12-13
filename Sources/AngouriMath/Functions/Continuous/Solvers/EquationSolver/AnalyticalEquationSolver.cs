@@ -236,6 +236,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (root.Evaled is not Complex preciseValue)
                     return root;
+                // A root with rational parts is exact already, and the rational a guess rounds it to is another number.
+                if (root is Complex { RealPart: Rational, ImaginaryPart: Rational })
+                    return root;
                 Complex downcasted;
                 using (MathS.Settings.FloatToRationalIterCount.Set(20))
                 using (MathS.Settings.PrecisionErrorZeroRange.Set(1e-7m))
@@ -262,7 +265,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // The root the guess is not, simplified under the solver's own settings rather than
                 // the loose tolerance the guess is made with, which would round it.
                 // https://github.com/asc-community/AngouriMath/issues/2479
+                // Nor a rational root beside it, which a root nearer it than the working digits rounds to: the
+                // roots 1/3 and 1/3 +- 10^(-60) of a cubic were each answered 1/3. An enclosure of the root that
+                // leaves the rational out shows it is another number, to as many digits as the numbers it is written
+                // with need: (x - 1)(x - 1 - h)(x - 1 - 3h)(x - 1 - 7h) with x - 1 divided out leaves a cubic whose
+                // roots, in Cardano's radicals, cancel down to their distance from 1 only past the working digits.
+                // https://github.com/asc-community/AngouriMath/issues/2913
                 return genuine && downcasted.RealPart is Rational && downcasted.ImaginaryPart is Rational
+                       && !IsARationalOnlyRoundingMade(root, downcasted)
+                       && !StatementSolver.IsShownNotZeroToTheDigitsWritten(root - downcasted)
                        ? downcasted : root.InnerSimplified;
             }
 

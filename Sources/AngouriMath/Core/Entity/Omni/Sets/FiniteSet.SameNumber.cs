@@ -62,6 +62,12 @@ namespace AngouriMath
                         && PreciseEvaluation.Of(right, digits) is { } rightBox
                         && (Apart(leftBox.Re, rightBox.Re) || Apart(leftBox.Im, rightBox.Im)))
                         return false;
+                    // Members written with more digits than those come apart further on, as members that evaluate
+                    // alike do, and their difference simplified can be 0 when they are not: the roots sqrt(2) - 10^(-100)
+                    // and sqrt(2) of a quartic, in Ferrari's radicals, were one.
+                    // https://github.com/asc-community/AngouriMath/issues/2913
+                    if (ApartAsTheDigitsRise(left, right, onlyPastTheWorkingDigits: true))
+                        return false;
                     var difference = (left - right).Simplify();
                     if (difference is Integer { IsZero: true })
                         return true;
@@ -161,20 +167,8 @@ namespace AngouriMath
                 {
                     if (left.InnerSimplified == right.InnerSimplified)
                         return true;
-                    var written = System.Math.Max(Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(left),
-                        Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(right));
-                    var start = System.Math.Min(MostEnclosureDigits, System.Math.Max(EnclosureDigits, EnclosureDigits / 2 + written));
-                    var most = System.Math.Min(MostEnclosureDigits, start + 2 * written + EnclosureDigits / 2);
-                    using var sharing = PreciseEvaluation.SharingPowers();
-                    for (var digits = start; ; digits = System.Math.Min(2 * digits, most))
-                    {
-                        if (EnclosureOf(left, digits) is { } leftBox
-                            && EnclosureOf(right, digits) is { } rightBox
-                            && (Apart(leftBox.Re, rightBox.Re) || Apart(leftBox.Im, rightBox.Im)))
-                            return false;
-                        if (digits >= most)
-                            break;
-                    }
+                    if (ApartAsTheDigitsRise(left, right, onlyPastTheWorkingDigits: false))
+                        return false;
                     if ((left - right).Complexity > MostComplexityToSimplify)
                         return (left - right).InnerSimplified is Integer { IsZero: true } ? true : null;
                     return (left - right).Simplify() switch
@@ -183,6 +177,32 @@ namespace AngouriMath
                         Complex { RealPart: Rational, ImaginaryPart: Rational } => false,
                         _ => null,
                     };
+                }
+
+                /// <summary>
+                /// Whether enclosures of two members leave them apart, at digits starting from those the longest number
+                /// either is written with has beyond the working ones, and rising to twice that, at most
+                /// <see cref="MostEnclosureDigits"/>; where <paramref name="onlyPastTheWorkingDigits"/>, never where
+                /// that start is the working enclosure digits, which the caller has tried.
+                /// </summary>
+                private static bool ApartAsTheDigitsRise(Entity left, Entity right, bool onlyPastTheWorkingDigits)
+                {
+                    var written = System.Math.Max(Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(left),
+                        Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(right));
+                    var start = System.Math.Min(MostEnclosureDigits, System.Math.Max(EnclosureDigits, EnclosureDigits / 2 + written));
+                    if (onlyPastTheWorkingDigits && start <= EnclosureDigits)
+                        return false;
+                    var most = System.Math.Min(MostEnclosureDigits, start + 2 * written + EnclosureDigits / 2);
+                    using var sharing = PreciseEvaluation.SharingPowers();
+                    for (var digits = start; ; digits = System.Math.Min(2 * digits, most))
+                    {
+                        if (EnclosureOf(left, digits) is { } leftBox
+                            && EnclosureOf(right, digits) is { } rightBox
+                            && (Apart(leftBox.Re, rightBox.Re) || Apart(leftBox.Im, rightBox.Im)))
+                            return true;
+                        if (digits >= most)
+                            return false;
+                    }
                 }
 
                 /// <summary>The most digits two members that evaluate alike are enclosed to, to tell them apart.</summary>
