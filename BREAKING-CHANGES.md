@@ -2990,6 +2990,40 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
 
+### 0 or 1 to the power of a matrix is a matrix, raised entry by entry
+
+**Silent: a number becomes the matrix it should have been.** A number to a written matrix is raised entry by entry,
+as `2 ^ [1, 2, 3]` is `[2, 4, 8]`, but the rules `0 ^ x = 0` and `1 ^ x = 1` fired on the matrix first and gave a
+number, the first under a condition made of a vector. The rules for `log(b, 1) = 0`, `0 mod b = 0` and
+`binomial(n, 0) = 1` did the same with a matrix `b` or `n`. They now leave a written matrix to be spread over its
+entries, and a matrix not written out, such as a transpose of a name, which has no entries to spread over, written.
+A number is unchanged. Measured on master (4d0b9fab5) and on this branch; `Evaled` and `InnerSimplified` give the
+same values as `Simplify` on both, master's conditions and the entries of `InnerSimplified` of a logarithm written
+unsimplified
+([#2949](https://github.com/asc-community/AngouriMath/issues/2949)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `0 ^ [1, 2, 3]` | `0 provided [True, True, True]` | `[0, 0, 0]` |
+| `1 ^ [1, 2, 3]` | `1` | `[1, 1, 1]` |
+| `0 ^ [[1, 2], [3, 4]]` | `0 provided [[True, True], [True, True]]` | `[[0, 0], [0, 0]]` |
+| `1 ^ [x, y, 2]` | `1` | `[1, 1, 1]` |
+| `0 ^ [x, 1, 2]` | `0 provided [Re(x) > 0, True, True]` | `[0 provided Re(x) > 0, 0, 0]` |
+| `0 ^ [0, 1, 2]` | `0 provided [False, True, True]` | `NaN`, as `[0 ^ 0, 0, 0]` is |
+| `0 ^ ([1, 2, 3] provided a > 0)` | `0 provided [a > 0, a > 0, a > 0]` | `[0, 0, 0] provided a > 0` |
+| `(1 ^ [1, 2]) * [1, 2]T` | `[[1, 2]]` | `[[1, 2], [1, 2]]` |
+| `0 ^ transpose(A)` | `0 provided Re(transpose(A)) > 0` | `0 ^ transpose(A)` |
+| `1 ^ transpose(A)` | `1` | `1 ^ transpose(A)` |
+| `log([2, 3], 1)` | `0 provided [True, True]` | `[0, 0]` |
+| `log(transpose(A), 1)` | `0 provided not transpose(A) = 0 and not transpose(A) = 1` | `log(transpose(A), 1)` |
+| `0 mod [2, 3]` | `0 provided [True, True]` | `[0, 0]` |
+| `[2, 3] mod [2, 3]` | `0 provided [True, True]` | `[0, 0]` |
+| `[0, 1] mod [0, 1]` | `0 provided [False, True]` | `NaN`, as `[0 mod 0, 0]` is |
+| `0 mod transpose(A)` | `0 provided not transpose(A) = 0` | `0 mod transpose(A)` |
+| `binomial([3, 4], 0)` | `1` | `[1, 1]` |
+| `binomial([3, 4], -1)` | `0` | `[0, 0]` |
+| `2 ^ [1, 2, 3]`, `x ^ [0, 1, 2]`, `0 ^ 2`, `1 ^ x`, `log(3, 1)`, `0 mod 3`, `binomial(3, 0)` | `[2, 4, 8]`, `[1 provided not x = 0, x, x ^ 2]`, `0`, `1`, `0`, `0`, `1` | unchanged |
+
 ### A matrix under a condition, or a piecewise of matrices, is a matrix
 
 **Silent: a number becomes the matrix it should have been.** A matrix carrying a condition, or a piecewise whose

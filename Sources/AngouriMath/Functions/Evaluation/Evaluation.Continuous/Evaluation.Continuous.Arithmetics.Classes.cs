@@ -429,6 +429,12 @@ namespace AngouriMath
                 (a, b) => (a, b) switch
                 {
                     (_, Integer(0)) => Real.NaN,
+                    // A remainder with a written matrix in it is a matrix, taken entry by entry: 0 mod [2, 3] was the
+                    // number 0, where it is [0, 0]. Left to ExpandOnTwoArguments, which spreads it over the entries; and
+                    // one by a matrix not written out, which has no entries to spread over, is left written.
+                    // https://github.com/asc-community/AngouriMath/issues/2949
+                    (Matrix, _) or (_, Matrix) => null,
+                    (Integer(0), var n0) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n0) => null,
                     // Only for reals: the remainder of a complex number by another is not
                     // one thing, and guessing at it would be worse than leaving it alone.
                     //
@@ -452,7 +458,7 @@ namespace AngouriMath
                         && IntegerPartByEnclosure(n1 / n2) is { } quotient => LessAMultiple(n1, n2, quotient).InnerSimplified(isExact),
                     // a % a = 0 wherever a % a means anything at all, which is wherever a is
                     // not zero -- and where it is, the whole node is undefined in any case.
-                    (var n1, var n2) when n1 == n2 => new Providedf(0, new Notf(new Equalsf(n2, 0))),
+                    (var n1, var n2) when n1 == n2 && !Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n2) => new Providedf(0, new Notf(new Equalsf(n2, 0))),
                     // (a % b) % b = a % b: the first remainder already lies strictly between
                     // -|b| and |b|, so taking it again changes nothing.
                     (Modf(_, var inner) whole, var n2) when inner == n2 => whole,
@@ -604,6 +610,13 @@ namespace AngouriMath
                     // product [1, 2] * [1, 2] into the same. It stays written.
                     // https://github.com/asc-community/AngouriMath/issues/2141
                     (Matrix, _) => MathS.Pow(a, b),
+                    // A number to a written matrix is a matrix, raised entry by entry: 2 ^ [1, 2, 3] is [2, 4, 8]. The
+                    // arms for a number below answered 0 ^ [1, 2, 3] with 0 under a condition made of a vector, and
+                    // 1 ^ [1, 2, 3] with 1. Left to ExpandOnTwoArguments, which spreads it over the entries. A matrix
+                    // not written out has no entries to spread over, and 0 or 1 to it is left written.
+                    // https://github.com/asc-community/AngouriMath/issues/2949
+                    (_, Matrix) => null,
+                    (Integer(0) or Integer(1), var x) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(x) => null,
                     // An interval raised to a number, and a number raised to an interval, are
                     // the images of the interval under a monotone function where the function
                     // is one. https://github.com/asc-community/AngouriMath/issues/322
@@ -682,6 +695,10 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Base, Antilogarithm,
                     (a, b) => (a, b) switch
                     {
+                        // A logarithm with a written matrix in it is a matrix, taken entry by entry: log([2, 3], 1) was
+                        // the number 0, where it is [0, 0]. Left to ExpandOnTwoArguments, which spreads it over the
+                        // entries. https://github.com/asc-community/AngouriMath/issues/2949
+                        (Matrix, _) or (_, Matrix) => null,
                         (Complex n1, Complex n2) when !isExact => OfASmallAreaArgument(n2)
                             ?? (Number.Log(n1, WithoutARootsCancellation(n2) ?? n2) is var logarithm && MayBeNearOne(logarithm)
                                 ? NearOneWithMoreDigits(n1, n2) ?? logarithm : logarithm),
@@ -718,7 +735,8 @@ namespace AngouriMath
                         // condition belongs on the answer rather than gating the rule, because at
                         // those bases the expression is genuinely undefined and not merely
                         // something else.
-                        ({ DomainCondition: var condition }, Integer(1))
+                        // A matrix not written out as the base has no entries to spread over, and is left written.
+                        ({ DomainCondition: var condition }, Integer(1)) when !Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(a)
                             => Integer.Zero.Provided(condition).Provided(!a.EqualTo(0) & !a.EqualTo(1)),
 
                         _ => null
@@ -1500,6 +1518,12 @@ namespace AngouriMath
                 ExpandOnTwoArguments(Upper, Lower,
                     (n, k) => (n, k) switch
                     {
+                        // A binomial coefficient with a written matrix in it is a matrix, taken entry by entry:
+                        // binomial([3, 4], 0) was the number 1, where it is [1, 1]. Left to ExpandOnTwoArguments, which
+                        // spreads it over the entries; and one of a matrix not written out, which has no entries to
+                        // spread over, is left written. https://github.com/asc-community/AngouriMath/issues/2949
+                        (Matrix, _) or (_, Matrix) => null,
+                        (var top, Integer) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(top) => null,
                         (_, Integer { EInteger.Sign: < 0 }) => Integer.Create(0),
                         (Integer top, Integer bottom) when top.EInteger.Sign >= 0 && bottom.EInteger.CompareTo(top.EInteger) > 0 => Integer.Create(0),
                         // The falling factorial over k!, exact for any number n and any whole k,
