@@ -839,8 +839,8 @@ namespace AngouriMath
                 /// </summary>
                 internal Entity Holds(Entity value)
                 {
-                    if (InsideAlongALine(value))
-                        return Boolean.True;
+                    if (AlongALine(value) is { } along)
+                        return along;
                     Entity low = End(Low), high = End(High);
                     var fromLow = SolutionParameters.SignAgainst(value, low);
                     var toHigh = SolutionParameters.SignAgainst(value, high);
@@ -874,14 +874,17 @@ namespace AngouriMath
                 }
 
                 /// <summary>
-                /// Whether <paramref name="value"/> is a line <c>a n + b</c> in a whole parameter
-                /// <c>n</c> of the solve with <c>a</c> imaginary, whose real part <c>Re(b)</c> is then
-                /// the same at every <c>n</c>, strictly inside the range, and so every member a value of
-                /// the function. e ^ arctan(x) = e is arctan(x) = 1 + 2 pi i n, and every member is
-                /// tan(1 + 2 pi i n). One whose real part is outside is ruled out by
-                /// <see cref="Members"/> already, and one on an edge is left to the condition.
+                /// Which members of <paramref name="value"/>, a line <c>a n + b</c> in a whole parameter
+                /// <c>n</c> of the solve with <c>a</c> imaginary, are values of the function, where that
+                /// is decided by the real part <c>Re(b)</c>, the same at every <c>n</c>. Strictly inside
+                /// the range every member is: e ^ arctan(x) = e is arctan(x) = 1 + 2 pi i n, and every
+                /// member is tan(1 + 2 pi i n). On the one point the function leaves out, every member
+                /// but the real one is, and that one is not: e ^ arccotan(x) = 1 is arccotan(x) = 2 pi i n,
+                /// a root at every n but 0, so <c>not n = 0</c>. <see langword="null"/> otherwise: one
+                /// whose real part is outside is ruled out by <see cref="Members"/> already, and one on
+                /// an edge is left to the condition. https://github.com/asc-community/AngouriMath/issues/2946
                 /// </summary>
-                private bool InsideAlongALine(Entity value)
+                private Entity? AlongALine(Entity value)
                 {
                     if (SolutionParameters.Current is not { } scope
                         || value.Vars.Distinct().ToList() is not { Count: 1 } vars
@@ -889,15 +892,27 @@ namespace AngouriMath
                         || !scope.IsOwnWholeParameter(n)
                         || Line(value, n) is not var (slope, constant)
                         || slope.IsZero || !slope.RealPart.IsZero)
-                        return false;
+                        return null;
                     var context = PeterO.Numbers.EContext.ForPrecision(50);
                     var pi = MathS.DecimalConst.pi;
                     var margin = PeterO.Numbers.EDecimal.FromString("1e-30");
                     var re = constant.RealPart.EDecimal;
                     PeterO.Numbers.EDecimal EndAt(int multiple) => At(multiple).ToEDecimal(context).Multiply(pi, context);
-                    return re.CompareTo(EndAt(Low).Add(margin, context)) > 0
-                        && re.CompareTo(EndAt(High).Subtract(margin, context)) < 0
-                        && (Except is not { } except || re.Subtract(EndAt(except), context).Abs().CompareTo(margin) > 0);
+                    if (re.CompareTo(EndAt(Low).Add(margin, context)) <= 0
+                        || re.CompareTo(EndAt(High).Subtract(margin, context)) >= 0)
+                        return null;
+                    if (Except is not { } except || re.Subtract(EndAt(except), context).Abs().CompareTo(margin) > 0)
+                        return Boolean.True;
+                    // On the point left out: only the member on the real line, Im(b) + Im(a) k = 0, can
+                    // be that point, and whether it is is decided exactly.
+                    var at = constant.ImaginaryPart.EDecimal.Negate().Divide(slope.ImaginaryPart.EDecimal, context);
+                    var k = at.RoundToIntegerNoRoundedFlag(context.WithRounding(PeterO.Numbers.ERounding.HalfEven));
+                    if (at.Subtract(k, context).Abs().CompareTo(margin) > 0)
+                        return Boolean.True;
+                    var whole = Integer.Create(k.ToEInteger());
+                    return MultipleOfPi(value.Substitute(n, whole).InnerSimplified) is { } q && q.CompareTo(At(except)) == 0
+                        ? !n.EqualTo(whole)
+                        : null;
                 }
 
                 /// <summary>
@@ -912,8 +927,15 @@ namespace AngouriMath
                         return q.CompareTo(At(Low)) is var low && (low < 0 || low == 0 && !LowIn)
                             || q.CompareTo(At(High)) is var high && (high > 0 || high == 0 && !HighIn)
                             || Except is { } except && q.CompareTo(At(except)) == 0;
-                    if (angle.Evaled is not Complex value)
-                        return false;
+                    return angle.Evaled is Complex value && OutsideTheEnds(value);
+                }
+
+                /// <summary>
+                /// Whether the real part of <paramref name="value"/> is outside both ends, by more than
+                /// can be told apart from them; then no number with that real part is a value.
+                /// </summary>
+                private bool OutsideTheEnds(Complex value)
+                {
                     var context = PeterO.Numbers.EContext.ForPrecision(50);
                     var pi = MathS.DecimalConst.pi;
                     var margin = PeterO.Numbers.EDecimal.FromString("1e-30");
@@ -943,8 +965,11 @@ namespace AngouriMath
                     var pi = MathS.DecimalConst.pi;
                     var a = slope.RealPart.EDecimal;
                     var b = constant.RealPart.EDecimal;
+                    // All the members share the real part Re(b), and only one of them can be on the real
+                    // line, so it is the real part that rules them out, not the member b: 2 pi i n has
+                    // arccotan's left-out 0 at n = 0 only.
                     if (a.IsZero)
-                        return RulesOut(constant) ? new List<Entity>() : null;
+                        return OutsideTheEnds(constant) ? new List<Entity>() : null;
                     // a n + b runs from Low pi to High pi between these two, one member wider each way.
                     var first = At(Low).ToEDecimal(context).Multiply(pi, context).Subtract(b, context).Divide(a, context);
                     var last = At(High).ToEDecimal(context).Multiply(pi, context).Subtract(b, context).Divide(a, context);
