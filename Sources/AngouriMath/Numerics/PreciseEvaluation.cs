@@ -519,8 +519,9 @@ namespace AngouriMath.Numerics
                 return root;
             if (known.TryGetValue(expr, out var value))
                 return value;
-            if (sharedPowers is { } shared && bound is null && sides is null && expr is Powf(_, not Number.Integer))
+            if (sharingPowers > 0 && bound is null && sides is null && expr is Powf(_, not Number.Integer))
             {
+                var shared = sharedPowers ??= new();
                 if (!shared.TryGetValue(digits, out var atTheseDigits))
                     shared[digits] = atTheseDigits = new();
                 if (!atTheseDigits.TryGetValue(expr, out value))
@@ -547,8 +548,7 @@ namespace AngouriMath.Numerics
         /// </summary>
         internal static PowersShared SharingPowers()
         {
-            if (sharingPowers++ == 0)
-                sharedPowers = new();
+            sharingPowers++;
             return default;
         }
 

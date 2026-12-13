@@ -334,9 +334,11 @@ namespace AngouriMath
                 /// </summary>
                 private static Complex? ValueOf(KeyValuePair<Entity, Entity> pair)
                     => pair.Key is Complex value ? value
-                       : ReferenceEquals(pair.Key, pair.Value) || pair.Key == pair.Value
-                         ? pair.Value.Vars.Count == 0 && pair.Value.Evaled is Complex evaluated && !IsExact(evaluated) ? evaluated : null
-                         : null;
+                       // By reference, as such a member is put, and before anything is read of a member that is not
+                       // one: comparing each member with its key as trees, and reading its variables, cost SolveHard
+                       // 3% more allocation.
+                       : ReferenceEquals(pair.Key, pair.Value) && pair.Value.Evaled is Complex evaluated && !IsExact(evaluated)
+                         ? evaluated : null;
 
                 /// <summary>
                 /// <paramref name="value"/> as a double to about fifteen digits, from the leading bits of
