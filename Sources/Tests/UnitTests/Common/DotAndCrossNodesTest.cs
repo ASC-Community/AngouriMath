@@ -215,7 +215,9 @@ namespace AngouriMath.Tests.Common
                 // And the sum is the zero vector once the operands are vectors.
                 Near(new Complex[] { 0, 0, 0 }, Components(form.Substitute("a", Column(Vectors[2])).Substitute("b", Column(Vectors[3])).Evaled));
             }
-            Assert.Equal(Entity.Number.Integer.Zero, "cross(a, b) - cross(a, b)".ToEntity().Simplify());
+            // And a vector less itself is the zero vector, not the number 0.
+            // https://github.com/asc-community/AngouriMath/issues/2931
+            Assert.Equal(MathS.ZeroVector(3), "cross(a, b) - cross(a, b)".ToEntity().Simplify());
         }
 
         // A vector product is a vector, and does not commute with a matrix: M cross(a, b) has a value where

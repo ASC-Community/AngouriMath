@@ -233,8 +233,10 @@ namespace AngouriMath
                         (Matrix m, Integer(0)) => m.With((_, _, _) => 0),
                         (Integer(0), Matrix m) => m.With((_, _, _) => 0),
                         (Complex n1, Complex n2) when !isExact => n1 * n2,
-                        ({ DomainCondition: var condition }, Integer(0)) => Integer.Zero.Provided(condition),
-                        (Integer(0), { DomainCondition: var condition }) => Integer.Zero.Provided(condition),
+                        // Not a property pattern on the left of the tuple: that works out the other factor's condition
+                        // for every product before the right is tested, which was 15% of SimplifyHard's allocation.
+                        (var other, Integer(0)) => ZeroTimes(other),
+                        (Integer(0), var other) => ZeroTimes(other),
                         (var n1, Integer(1)) => n1,
                         (Integer(1), var n2) => n2,
                         // A product of sizes, one of them infinite and neither zero, is the
@@ -249,6 +251,21 @@ namespace AngouriMath
                         _ => null
                     },
                     (@this, a, b) => ((Mulf)@this).New(a, b), isExact);
+
+            /// <summary>
+            /// <paramref name="other"/> times 0, where <paramref name="other"/> has a value: the number 0, or for a matrix
+            /// not written out the zero matrix of its shape where the shape is known, and otherwise null, the product left
+            /// written. Such a matrix times 0 is not the number 0, which <c>cross([1, 2, 3], a) * 0 + 5</c> was taken for,
+            /// and so 5, where it is <c>[5, 5, 5]</c>. A transpose of a name is a matrix to everything else that reads it,
+            /// which neither adds it to a written matrix nor commutes it in a product, and its zero is of a size no one
+            /// has said. https://github.com/asc-community/AngouriMath/issues/2931
+            /// </summary>
+            private static Entity? ZeroTimes(Entity other)
+                => !Functions.ProductsOfMatrices.IsAMatrixNotWrittenOut(other)
+                    ? Integer.Zero.Provided(other.DomainCondition)
+                    : Functions.ProductsOfMatrices.KnownShape(other) is var (rows, columns)
+                    ? (rows == 1 && columns == 1 ? Integer.Zero : (Entity)MathS.ZeroMatrix(rows, columns)).Provided(other.DomainCondition)
+                    : null;
         }
         public partial record Divf
         {
@@ -291,6 +308,9 @@ namespace AngouriMath
                     // written. A matrix over a number is still spread over the entries.
                     // https://github.com/asc-community/AngouriMath/issues/2141
                     (_, Matrix divisor) => Powf.MayHaveAnInverse(divisor) ? (a * divisor.Pow(-1)).InnerSimplified(isExact) : a / b,
+                    // 0 over a matrix not written out is 0 times its inverse, a zero matrix of a size not known, or has
+                    // no value where it is a vector; it is not the number 0. https://github.com/asc-community/AngouriMath/issues/2931
+                    (Integer(0), var n0) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n0) => null,
                     (Integer(0), var n0) =>
                         n0.Evaled is Complex c
                         ? c.IsZero ? MathS.NaN : 0
@@ -608,6 +628,9 @@ namespace AngouriMath
                     (Complex n1, Complex n2) when !isExact => Number.Pow(n1, n2), // returns 1 for 0^0 and 0 for 0^(negative real part), we need to handle these cases above
                     (Integer(1), { DomainCondition: var condition }) => Integer.One.Provided(condition),
                     (var n1, Integer(-1)) => (1 / n1).InnerSimplified(isExact),
+                    // A matrix not written out to the power 0 is an identity of a size not known, or has no value where
+                    // it is not square; it is not the number 1. https://github.com/asc-community/AngouriMath/issues/2931
+                    (var x, Integer(0)) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(x) => null,
                     (var x, Integer(0)) =>
                         x.Evaled is Complex c
                         ? c.IsZero
