@@ -302,29 +302,56 @@ namespace AngouriMath.Functions
             var x = powerOfK ?? Integer.One;
             var y = powerOfRest ?? Integer.One;
             var xPlusY = (x + y).InnerSimplified;
-            Entity closed = Integer.Zero;
+            var coefficients = new Entity[degree + 1];
             for (var j = 0; j <= degree; j++)
             {
                 Entity coefficient = Integer.Zero;
                 for (var m = j; m <= degree; m++)
                     if (monomials.TryGetValue(EInteger.FromInt32(m), out var pm))
                         coefficient += Integer.Create(stirling[m][j]) * pm;
-                coefficient = coefficient.InnerSimplified;
-                if (coefficient == Integer.Zero)
-                    continue;
-                // n^(j falling) x^j (x + y)^(n - j)
-                Entity falling = Integer.One;
-                for (var i = 0; i < j; i++)
-                    falling *= i == 0 ? upper : upper - Integer.Create(i);
-                Entity term = coefficient * falling;
-                if (j > 0 && x != Integer.One)
-                    term *= MathS.Pow(x, j);
-                term *= MathS.Pow(xPlusY, j == 0 ? upper : (upper - Integer.Create(j)).InnerSimplified);
-                closed += term;
+                coefficients[j] = coefficient.InnerSimplified;
             }
-            if (overTheTopFactorial)
-                closed /= MathS.Factorial(upper);
-            return Ranged((constant * closed).InnerSimplified, upper);
+
+            // n^(j falling) x^j (x + y)^(n - j) summed over j, for the symbolic n, or for a
+            // concrete one, small, where the power is (x + y)^0 at j = n and is written 1 as
+            // the theorem reads it, and the terms past j = n are 0 by their falling factorial.
+            Entity Closed(Entity n, int? small)
+            {
+                Entity closed = Integer.Zero;
+                for (var j = 0; j <= degree && (small is null || j <= small); j++)
+                {
+                    var coefficient = coefficients[j];
+                    if (small is not null && upper is Variable name)
+                        coefficient = coefficient.Substitute(name, n);
+                    if (coefficient.InnerSimplified == Integer.Zero)
+                        continue;
+                    Entity falling = Integer.One;
+                    for (var i = 0; i < j; i++)
+                        falling *= i == 0 ? n : n - Integer.Create(i);
+                    Entity term = coefficient * falling;
+                    if (j > 0 && x != Integer.One)
+                        term *= MathS.Pow(x, j);
+                    if (small is null || j < small)
+                        term *= MathS.Pow(xPlusY, j == 0 ? n : (n - Integer.Create(j)).InnerSimplified);
+                    closed += term;
+                }
+                if (overTheTopFactorial)
+                    closed /= MathS.Factorial(n);
+                var outside = small is not null && upper is Variable name2 ? constant.Substitute(name2, n) : constant;
+                return (outside * closed).InnerSimplified;
+            }
+
+            var general = Closed(upper, null);
+            if (upper.Evaled is Integer)
+                return general;
+            // Where x + y may be zero, the powers above are 0^0 or 0 to a negative power at
+            // n = 0, ..., degree, which have no value, though the sum has one there.
+            // https://github.com/asc-community/AngouriMath/issues/2927
+            var atSmall = new List<Entity>();
+            if (BinomialSum.MayVanish(xPlusY))
+                for (var m = 0; m <= degree; m++)
+                    atSmall.Add(Closed(Integer.Create(m), m));
+            return BinomialSum.Ranged(general, upper, atSmall);
         }
 
         /// <summary>

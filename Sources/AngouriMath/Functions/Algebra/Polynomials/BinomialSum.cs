@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Collections.Generic;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
 
@@ -28,7 +29,9 @@ namespace AngouriMath.Functions
     /// <para>
     /// The one condition is the range: for <c>N</c> below zero the summation is empty and this
     /// library answers an empty range with 0, while the formula does not, so a symbolic
-    /// <c>N</c> gets the same piecewise <see cref="PolynomialSummation"/> attaches. Recognised
+    /// <c>N</c> gets the same piecewise <see cref="PolynomialSummation"/> attaches, and, where the
+    /// base of the power may be zero, the value 1 (0 for a sine) at <c>N = 0</c> before it, which
+    /// the formula as <c>0^0</c> does not have (see <see cref="Ranged"/>). Recognised
     /// structurally, on the factors of the simplified summand: the three factorials with
     /// <c>N</c> the upper bound as written, at most one power in <c>k</c>, at most one in
     /// <c>N - k</c>, at most one cosine or sine of <c>k</c> times something free of it, and
@@ -103,6 +106,7 @@ namespace AngouriMath.Functions
                 return null;
 
             Entity closed;
+            Entity powerBase;
             if (angle is null)
             {
                 var @base = ((powerOfK ?? Integer.One) + (powerOfRest ?? Integer.One)).InnerSimplified;
@@ -123,12 +127,14 @@ namespace AngouriMath.Functions
                         });
                     return (constant * zeroPower).InnerSimplified;
                 }
+                powerBase = @base;
                 closed = MathS.Pow(@base, upper);
             }
             else
             {
                 var half = angle / 2;
-                var magnitude = MathS.Pow(2 * MathS.Cos(half), upper);
+                powerBase = 2 * MathS.Cos(half);
+                var magnitude = MathS.Pow(powerBase, upper);
                 closed = magnitude * (sine ? MathS.Sin(upper * half) : MathS.Cos(upper * half));
             }
             // sum(x^k / (k! (N - k)!)) is (1 + x)^N / N!: the top factorial is a constant the
@@ -142,11 +148,45 @@ namespace AngouriMath.Functions
             // written out or refused; a symbolic one may still be anything.
             if (upper.Evaled is Integer)
                 return closed;
-            return MathS.Piecewise(new[]
-            {
-                new Providedf(closed, PolynomialSummation.AtLeast(upper, Integer.Zero)),
-                new Providedf(Integer.Zero, Entity.Boolean.True),
-            }).InnerSimplified;
+            // At N = 0 the sum is its one term, binomial(0, 0) times the weight at k = 0, which
+            // is 1, or 0 for a sine. The closed form has no value there where its base is
+            // zero, as 0^0, so that one point is said outright.
+            // https://github.com/asc-community/AngouriMath/issues/2927
+            var atZero = MayVanish(powerBase)
+                ? new[] { sine ? Integer.Zero : constant.InnerSimplified }
+                : System.Array.Empty<Entity>();
+            return Ranged(closed, upper, atZero);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="powerBase"/> is not known to be non-zero, so that a power of
+        /// it may be <c>0^0</c>, which has no value here, or <c>0</c> to a negative power.
+        /// </summary>
+        internal static bool MayVanish(Entity powerBase)
+            => powerBase.Evaled is not Complex { IsZero: false };
+
+        /// <summary>
+        /// A closed form over the range <c>0..upper</c> for a symbolic <paramref name="upper"/>:
+        /// the sum's own value at each small <c>upper = m</c> listed in
+        /// <paramref name="atSmall"/> (index <c>m</c>), then <paramref name="closed"/> for
+        /// <c>upper &gt;= 0</c>, then 0, since this library answers an empty range with 0.
+        /// </summary>
+        /// <remarks>
+        /// The binomial theorem behind these closed forms reads <c>x^0</c> as 1 for every
+        /// <c>x</c>; evaluation does not, and answers <c>0^0</c> with no value. So where a
+        /// power's base may be zero, the closed form is NaN at exactly the small <c>upper</c>
+        /// where an exponent is zero or below, though the sum has a value there, and those
+        /// points are given their value first.
+        /// https://github.com/asc-community/AngouriMath/issues/2927
+        /// </remarks>
+        internal static Entity Ranged(Entity closed, Entity upper, IReadOnlyList<Entity> atSmall)
+        {
+            var cases = new List<Providedf>(atSmall.Count + 2);
+            for (var m = 0; m < atSmall.Count; m++)
+                cases.Add(new Providedf(atSmall[m], new Equalsf(upper, Integer.Create(m))));
+            cases.Add(new Providedf(closed, PolynomialSummation.AtLeast(upper, Integer.Zero)));
+            cases.Add(new Providedf(Integer.Zero, Entity.Boolean.True));
+            return MathS.Piecewise(cases).InnerSimplified;
         }
 
         /// <summary>Whether <paramref name="e"/> is <c>upper - index</c> as written.</summary>

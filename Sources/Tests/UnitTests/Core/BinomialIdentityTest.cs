@@ -49,12 +49,16 @@ namespace AngouriMath.Tests.Core
             Assert.Equal("binomial(n, k)".ToEntity(), "binomial(n, k)".ToEntity().Simplify());
         }
 
-        /// <summary>Thm 8.4.8, Prop 8.4.4, §8.4.5 Try 3 and Ex 8.4.9: the sum written with the node, in closed form.</summary>
+        /// <summary>
+        /// Thm 8.4.8, Prop 8.4.4, §8.4.5 Try 3 and Ex 8.4.9: the sum written with the node, in closed form.
+        /// Where the base may be zero the value at <c>n = 0</c> comes first, since the power is
+        /// <c>0^0</c> there and has no value: https://github.com/asc-community/AngouriMath/issues/2927.
+        /// </summary>
         [Theory]
         [InlineData("sum(binomial(n, k), k, 0, n)", "piecewise((2 ^ n) provided (n >= 0), 0 provided True)")]
         [InlineData("sum(binomial(n, k) * 2^(n - k), k, 0, n)", "piecewise((3 ^ n) provided (n >= 0), 0 provided True)")]
-        [InlineData("sum(binomial(n, k) * x^k * y^(n - k), k, 0, n)", "piecewise(((x + y) ^ n) provided (n >= 0), 0 provided True)")]
-        [InlineData("sum(binomial(n, n - k) * x^k, k, 0, n)", "piecewise(((x + 1) ^ n) provided (n >= 0), 0 provided True)")]
+        [InlineData("sum(binomial(n, k) * x^k * y^(n - k), k, 0, n)", "piecewise(1 provided (n = 0), ((x + y) ^ n) provided (n >= 0), 0 provided True)")]
+        [InlineData("sum(binomial(n, n - k) * x^k, k, 0, n)", "piecewise(1 provided (n = 0), ((x + 1) ^ n) provided (n >= 0), 0 provided True)")]
         [InlineData("sum(binomial(4, k) * 2^(4 - k), k, 0, 4)", "81")]
         [InlineData("sum(binomial(10, k), k, 0, 10)", "1024")]
         public void ABinomialSumIsTheTheoremReadBackwards(string sum, string expected)

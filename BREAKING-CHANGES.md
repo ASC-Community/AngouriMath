@@ -583,6 +583,31 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### A binomial sum has its value at the small upper bounds where its closed form is 0^0
+
+**Silent: answers without a value get one.** `sum(binomial(n, k) x^k, k, 0, n)` is `(1 + x)^n` by the binomial
+theorem, which reads `x^0` as 1 for every `x`; this library evaluates `0^0` to no value, so the closed form was NaN at
+`n = 0, x = -1`, where the sum is its one term, 1. With a polynomial in `k` beside the coefficient the closed form is
+`sum_j c_j n^(j falling) x^j (x + y)^(n - j)`, and every `n` up to the polynomial's degree has a power `0^0` or `0` to
+a negative power there. Where the base `x + y` (or `2 cos(t/2)` for a cosine or sine weight) is not known to be
+non-zero, the value at each of those `n` is now written before the closed form, computed from the same identity with
+the power at exponent 0 written as 1. Every value the old form had is unchanged; a base that is a non-zero number,
+`sum(binomial(n, k) 3^k)` or `sum(k binomial(n, k))`, keeps the old form exactly. Values checked against exact
+summation in sympy. Measured on master (162b3042d) and on this branch
+([#2927](https://github.com/asc-community/AngouriMath/issues/2927)).
+
+| `.Simplify()`, then substituted | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(n, k) * x ^ k, k, 0, n)` | `piecewise(((1 + x) ^ n) provided (n >= 0), 0 provided True)` | `piecewise(1 provided (n = 0), ((1 + x) ^ n) provided (n >= 0), 0 provided True)` |
+| the same at `n = 0, x = -1` | `NaN` | `1` |
+| `sum(binomial(n, k) * x ^ k * y ^ (n - k), k, 0, n)` at `n = 0, x = -1, y = 1` | `NaN` | `1` |
+| `sum(binomial(n, k) * cos(k * t), k, 0, n)` at `n = 0, t = pi` | `NaN` | `1` |
+| `sum(binomial(n, k) * sin(k * t), k, 0, n)` at `n = 0, t = pi` | `NaN` | `0` |
+| `sum(x ^ k / (k! * (n - k)!), k, 0, n)` at `n = 0, x = -1` | `NaN` | `1` |
+| `sum(k * binomial(n, k) * x ^ k, k, 0, n)` | `piecewise((n * x * (x + 1) ^ (n - 1)) provided (n >= 0), 0 provided True)` | `piecewise(0 provided (n = 0), x provided (n = 1), (n * x * (x + 1) ^ (n - 1)) provided (n >= 0), 0 provided True)` |
+| the same at `n = 1, x = -1` | `NaN` | `-1` |
+| `sum(k^2 * binomial(n, k) * x ^ k, k, 0, n)` at `n = 1`, `n = 2`, `x = -1` | `NaN`, `NaN` | `-1`, `2` |
+
 ### Every preimage of a rational power is a root
 
 **Silent: missing roots come back.** `w^(p/q) = v` gives `w^p = v^q`, and each of its `|p|` roots whose own
