@@ -32,24 +32,27 @@ namespace AngouriMath.Functions
 
     internal sealed partial class MultivariatePolynomial
     {
-        internal ERational CoefficientOf(ulong monomial)
+        internal ERational CoefficientOf(Monomial monomial)
             => terms.TryGetValue(monomial, out var value) ? value : ERational.Zero;
 
-        internal IEnumerable<ulong> Monomials => terms.Keys;
+        internal IEnumerable<Monomial> Monomials => terms.Keys;
 
-        internal static MultivariatePolynomial Term(int variableCount, ulong monomial, ERational coefficient)
+        /// <summary>The coefficient of the monomial with every exponent zero.</summary>
+        internal ERational ConstantCoefficient => CoefficientOf(Functions.Monomial.One);
+
+        internal static MultivariatePolynomial Term(int variableCount, Monomial monomial, ERational coefficient)
         {
-            var built = new Dictionary<ulong, ERational>();
+            var built = new Dictionary<Monomial, ERational>();
             if (!coefficient.IsZero)
                 built[monomial] = coefficient.InLowestTerms();
             return new(variableCount, built);
         }
 
         /// <summary>The greatest monomial under <paramref name="order"/>; zero if there is none.</summary>
-        internal ulong LeadingMonomial(MonomialOrder order)
+        internal Monomial LeadingMonomial(MonomialOrder order)
         {
             var found = false;
-            ulong best = 0;
+            var best = Functions.Monomial.One;
             foreach (var monomial in terms.Keys)
                 if (!found || Greater(order, monomial, best))
                 {
@@ -61,67 +64,37 @@ namespace AngouriMath.Functions
 
         internal ERational LeadingCoefficient(MonomialOrder order) => terms[LeadingMonomial(order)];
 
-        internal static bool Greater(MonomialOrder order, ulong left, ulong right)
+        internal static bool Greater(MonomialOrder order, Monomial left, Monomial right)
         {
             if (order is MonomialOrder.Lexicographic)
                 return left > right;
-            int leftDegree = TotalDegree(left), rightDegree = TotalDegree(right);
+            int leftDegree = left.TotalDegree, rightDegree = right.TotalDegree;
             if (leftDegree != rightDegree)
                 return leftDegree > rightDegree;
-            for (var variable = MaxVariables - 1; variable >= 0; variable--)
-            {
-                int here = PowerOf(left, variable), there = PowerOf(right, variable);
-                if (here != there)
-                    return here < there;
-            }
-            return false;
+            return left.ReverseLexicographicallyAfter(right);
         }
 
-        internal static int PowerOfMonomial(ulong monomial, int variable) => PowerOf(monomial, variable);
+        internal static int PowerOfMonomial(Monomial monomial, int variable) => PowerOf(monomial, variable);
 
-        internal static ulong PackMonomial(int variable, int power) => Pack(variable, power);
+        internal static Monomial PackMonomial(int variable, int power) => Pack(variable, power);
 
-        internal static int TotalDegree(ulong monomial)
-        {
-            var degree = 0;
-            for (var variable = 0; variable < MaxVariables; variable++)
-                degree += PowerOf(monomial, variable);
-            return degree;
-        }
+        internal static int TotalDegree(Monomial monomial) => monomial.TotalDegree;
 
-        internal static bool MonomialDivides(ulong divisor, ulong dividend)
-        {
-            for (var variable = 0; variable < MaxVariables; variable++)
-                if (PowerOf(divisor, variable) > PowerOf(dividend, variable))
-                    return false;
-            return true;
-        }
+        internal static bool MonomialDivides(Monomial divisor, Monomial dividend) => divisor.Divides(dividend);
 
         /// <summary>Only valid where <see cref="MonomialDivides"/> holds.</summary>
-        internal static ulong MonomialQuotient(ulong dividend, ulong divisor)
-        {
-            ulong quotient = 0;
-            for (var variable = 0; variable < MaxVariables; variable++)
-                quotient |= Pack(variable, PowerOf(dividend, variable) - PowerOf(divisor, variable));
-            return quotient;
-        }
+        internal static Monomial MonomialQuotient(Monomial dividend, Monomial divisor) => dividend - divisor;
 
-        internal static ulong MonomialLcm(ulong left, ulong right)
-        {
-            ulong lcm = 0;
-            for (var variable = 0; variable < MaxVariables; variable++)
-                lcm |= Pack(variable, Math.Max(PowerOf(left, variable), PowerOf(right, variable)));
-            return lcm;
-        }
+        internal static Monomial MonomialLcm(Monomial left, Monomial right) => Functions.Monomial.Lcm(left, right);
 
         /// <summary>
         /// Reaches the private multiplication by a single term, which already refuses rather
         /// than wraps when an exponent would outgrow its byte.
         /// </summary>
-        internal MultivariatePolynomial? TimesTerm(ulong monomial, ERational coefficient)
+        internal MultivariatePolynomial? TimesTerm(Monomial monomial, ERational coefficient)
             => MultiplyByTerm(monomial, coefficient);
 
-        internal static bool TryTimesMonomials(ulong left, ulong right, int variableCount, out ulong product)
+        internal static bool TryTimesMonomials(Monomial left, Monomial right, int variableCount, out Monomial product)
             => TryMultiplyMonomials(left, right, variableCount, out product);
 
         internal MultivariatePolynomial MakeMonic(MonomialOrder order)

@@ -144,8 +144,8 @@ namespace AngouriMath.Tests.Core.Transformations
         /// <remarks>
         /// <para>
         /// Over every rule rather than within a set, because the relation is about patterns and
-        /// nothing about it stops at a set boundary: <b>976</b> ordered pairs claim subsumption,
-        /// <b>502</b> of them (501 before the constant antilogarithm rule of #994 subsumed the symbolic one) are put to the test by the corpus containing something the narrower
+        /// nothing about it stops at a set boundary: <b>988</b> ordered pairs claim subsumption,
+        /// <b>511</b> of them (501 before the constant antilogarithm rule of #994 subsumed the symbolic one, 502 before the two rules of #2725) are put to the test by the corpus containing something the narrower
         /// pattern matches, and none is contradicted across <b>85,153</b> nodes. All three counts
         /// are asserted — a corpus that stopped reaching these shapes would otherwise turn this
         /// into a test that passes by asking nothing, and a witnessed count means nothing without
@@ -205,8 +205,8 @@ namespace AngouriMath.Tests.Core.Transformations
                 if (put) witnessed++;
             }
 
-            Assert.Equal(976, claims.Count);
-            Assert.Equal(502, witnessed);
+            Assert.Equal(988, claims.Count);
+            Assert.Equal(511, witnessed);
             // Asserted so the two figures in the remark above cannot go stale in silence: the
             // whole point of `witnessed` is that it is a coverage number, and it means nothing
             // without knowing what it was measured over.
@@ -284,6 +284,12 @@ namespace AngouriMath.Tests.Core.Transformations
                 // https://github.com/asc-community/AngouriMath/issues/994
                 "Power: a-constant-raised-to-a-logarithm-of-itself-is-the-antilogarithm before a-symbol-raised-to-a-logarithm-of-itself-is-the-antilogarithm-where-defined",
                 "Power: a-constant-raised-to-a-multiple-of-a-logarithm-of-itself-is-a-power-of-the-antilogarithm before a-symbol-raised-to-a-multiple-of-a-logarithm-of-itself-is-a-power-of-the-antilogarithm-where-defined",
+                // The logarithm as one of the top two factors is read by the three arms above; a
+                // product holding it further down, by the arm after them, whose helper declines
+                // the top-level shape. https://github.com/asc-community/AngouriMath/issues/2725
+                "Power: a-constant-raised-to-a-multiple-of-a-logarithm-of-itself-is-a-power-of-the-antilogarithm before a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm",
+                "Power: a-number-raised-to-a-multiple-of-a-logarithm-of-itself-is-a-power-of-the-antilogarithm before a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm",
+                "Power: a-symbol-raised-to-a-multiple-of-a-logarithm-of-itself-is-a-power-of-the-antilogarithm-where-defined before a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm",
             };
             Assert.Equal(recorded.OrderBy(name => name, StringComparer.Ordinal), Subsumptions());
         }

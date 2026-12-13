@@ -57,21 +57,46 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // https://github.com/asc-community/AngouriMath/issues/2448
             if (finite.Count == 0)
                 return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
+            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
             List<Entity>? survivors = null;
+            List<Entity>? poles = null;
+            var failedARealCandidate = false;
             var index = 0;
-            foreach (var root in finite)
+            var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+            List<Entity>? realDomain = null;
+            foreach (var written in finite)
             {
-                switch (Verdict(equation, x, root))
-                {
-                    case RootVerdict.ShownNotARoot:
-                        return Unsolved(equation, x);
-                    case RootVerdict.Spurious:
-                        survivors ??= finite.Take(index).ToList();
-                        break;
-                    default:
-                        survivors?.Add(root);
-                        break;
-                }
+                // A family is its members where the equation has a value: sin(2x)/csc(2x) = 0 was
+                // answered pi/2 + pi n, each a pole of csc(2x), whichever route found it, and a family
+                // is judged below by one member, which can be a pole when the rest are roots.
+                // https://github.com/asc-community/AngouriMath/issues/2852
+                IReadOnlyList<Entity> pieces = written.Vars.Any()
+                    ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
+                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false })
+                    : new[] { written };
+                // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
+                // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
+                // https://github.com/asc-community/AngouriMath/issues/2811
+                // And sgn(x) = i was answered i r for r > 0, none of whose members is real.
+                // https://github.com/asc-community/AngouriMath/issues/2843
+                IReadOnlyList<Entity> members = overTheReals
+                    ? pieces.SelectMany(piece => piece.Vars.Any() ? SolutionParameters.WhereReal(piece) : new[] { piece }).ToList()
+                    : pieces;
+                if (members.Count != 1 || !ReferenceEquals(members[0], written))
+                    survivors ??= finite.Take(index).ToList();
+                foreach (var root in members)
+                    switch (overTheReals && IsShownOffTheRealDomain(equation, x, root, ref realDomain) ? RootVerdict.Spurious : Verdict(equation, x, root))
+                    {
+                        case RootVerdict.ShownNotARoot:
+                            return Unsolved(equation, x);
+                        case RootVerdict.Spurious:
+                            survivors ??= finite.Take(index).ToList();
+                            failedARealCandidate |= IsARealNumber(root);
+                            break;
+                        default:
+                            survivors?.Add(root);
+                            break;
+                    }
                 index++;
             }
             if (survivors is null)
@@ -85,9 +110,229 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b a / 4. And where some pass, they are an answer with roots missing: a degree-twelve
             // polynomial with roots near 1e-12 had eleven numerical candidates fail and was answered
             // with the twelfth alone. Left unsolved, which says only that the roots were not found.
-            if (IsAPolynomialWithARoot(equation, x))
+            if (IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
                 return Unsolved(equation, x);
             return survivors.ToSet();
+        }
+
+        /// <summary>
+        /// Whether <paramref name="root"/>, a number, is shown to be where <paramref name="equation"/>
+        /// has no value over the reals: where a part of its condition over the reals that mentions
+        /// <paramref name="x"/> is shown false there. <paramref name="realDomain"/> keeps those parts.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The check every root passes puts it back into the equation over the complex numbers, and a real
+        /// root can be one there while the equation has no real value at it: <c>sqrt(x) = sqrt(-2 - x)</c>
+        /// is <c>i = i</c> at <c>x = -1</c>, and was answered <c>{ -1 }</c> over the reals, as were
+        /// <c>(x - 4)^(1/4) = (4 x - 4)^(1/4)</c> with <c>{ 0 }</c> and <c>sqrt(x) = i</c> with <c>{ -1 }</c>.
+        /// <see cref="Entity.DomainConditionIn"/> says where each node has a value over the reals, an even
+        /// root a radicand of at least 0 and an odd one below 10 any radicand, as the evaluator takes it.
+        /// The logarithm solver asked this of its own arguments, so <c>ln(x) = ln(-2 - x)</c> was already
+        /// <c>{ }</c>.
+        /// </para>
+        /// <para>
+        /// Decided by intervals, so a root on the boundary, a radicand that is 0 written with radicals, is
+        /// kept. A decimal root is a rounding of the root it stands for, found by Newton's method to as
+        /// little as a few digits, so it is dropped only where the condition is shown false a thousandth of
+        /// <c>1 + |root|</c> to either side of it too: <c>(4x - 5)^(1/4) = 2 (2x - 5x^2)^(1/4)</c> was answered
+        /// with the decimal <c>-0.1301...</c>, where <c>4x - 5</c> is near <c>-5.5</c>. A member of a family is
+        /// not judged, since its other members may be in the domain. Parts without <paramref name="x"/> are
+        /// the equation's constants and not the root's.
+        /// https://github.com/asc-community/AngouriMath/issues/2886
+        /// </para>
+        /// </remarks>
+        private static bool IsShownOffTheRealDomain(Entity equation, Variable x, Entity root, ref List<Entity>? realDomain)
+        {
+            if (root.Vars.Any())
+                return false;
+            Entity[] points;
+            if (IsExact(root))
+                points = new[] { root };
+            else if (root is Real { IsFinite: true } @decimal)
+            {
+                var step = (1 + @decimal.Abs()) / 1000;
+                points = new Entity[] { root, (root - step).Evaled, (root + step).Evaled };
+            }
+            else
+                return false;
+            realDomain ??= Conjuncts(equation.DomainConditionIn(Core.Domain.Real)).Where(part => part.ContainsNode(x)).ToList();
+            var digits = IntervalDigits();
+            foreach (var part in realDomain)
+                if (points.All(point => IsShownFalse(part.Substitute(x, point))))
+                    return true;
+            return false;
+
+            static IEnumerable<Entity> Conjuncts(Entity condition)
+                => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+            // An order is false of a number whose real part is shown on the wrong side, whether or not it is
+            // real, since a number that is not real is in no order: a root that Cardano's formula writes
+            // through sqrt(-765072) encloses with an imaginary part that holds 0 without being 0.
+            bool IsShownFalse(Entity statement)
+                => statement switch
+                {
+                    Andf(var left, var right) => IsShownFalse(left) || IsShownFalse(right),
+                    Orf(var left, var right) => IsShownFalse(left) && IsShownFalse(right),
+                    GreaterOrEqualf(var left, var right) => RealPartOf(left - right) is { } re && re.High.Sign < 0,
+                    Greaterf(var left, var right) => RealPartOf(left - right) is { } re && re.High.Sign <= 0,
+                    LessOrEqualf(var left, var right) => RealPartOf(right - left) is { } re && re.High.Sign < 0,
+                    Lessf(var left, var right) => RealPartOf(right - left) is { } re && re.High.Sign <= 0,
+                    _ => Numerics.PreciseEvaluation.Of(new Iversonf(statement), digits) is { IsReal: true } holds && holds.Re.IsZero,
+                };
+
+            Numerics.PreciseInterval? RealPartOf(Entity value)
+                => Numerics.PreciseEvaluation.Of(value, digits) is { IsFinite: true } enclosure ? enclosure.Re : null;
+        }
+
+        /// <summary>
+        /// <paramref name="roots"/> without the ones shown not to be real where the codomain is
+        /// <see cref="Core.Domain.Real"/>. Asked where an equation is answered to a caller; the
+        /// library's own callers that need every root of a polynomial, a partial fraction
+        /// decomposition or a sign table, solve without it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The polynomial solver answers every complex root, so over the reals <c>x^3 = 2</c> was
+        /// answered with all three cube roots of 2 and <c>x^2 + 1 = 0</c> with <c>{ i, -i }</c>, where
+        /// the exponential solver already answers <c>e^x = -1</c> with <c>{ }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2789
+        /// </para>
+        /// <para>
+        /// Decided by value, and a root is dropped only where an interval enclosing its imaginary
+        /// part leaves zero out. A real root can be written through non-real intermediates: each
+        /// root of <c>x^3 - 3x + 1</c>, three real ones, goes through <c>sqrt(-2187)</c>, and the
+        /// enclosure of its imaginary part holds zero without being zero. Such a root is kept.
+        /// </para>
+        /// <para>
+        /// So is a root whose imaginary part is too small for the digits: <c>sqrt(2) -+ 10^-150 i</c>,
+        /// the roots of <c>x^2 - 2 sqrt(2) x + 2 + 10^-300</c>, hold zero in a hundred digits. Where no count
+        /// of the real roots checks what is kept, an undecided root is enclosed again in more digits, by
+        /// <see cref="IsShownNotRealAsTheDigitsRise"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </para>
+        /// <para>
+        /// Where the equation is a polynomial with rational coefficients, Sturm's count of its
+        /// distinct real roots checks what is left. Where as many roots are shown real, each a
+        /// different number, the undecided ones are not real. Otherwise more roots kept than the
+        /// count means one of the undecided ones is not real: they are enclosed to more digits, and where that does not
+        /// settle it the equation is left unsolved, since answering would either include a root that
+        /// is not real or drop one that is. Fewer than the count means the roots found were not all
+        /// of them, and it is left unsolved too. Over the complex numbers
+        /// <see cref="IsAPolynomialWithARoot"/> catches that, and it cannot over the reals, where a
+        /// polynomial need not have a root.
+        /// </para>
+        /// </remarks>
+        internal static Set InTheCodomain(Set roots, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite)
+                return roots;
+            var digits = IntervalDigits();
+            var kept = new List<Entity>();
+            var real = new List<Numerics.PreciseInterval>();
+            List<Entity>? undecided = null;
+            foreach (var root in finite)
+                switch (Enclosed(root, digits))
+                {
+                    case { } enclosure when enclosure.Im.Mignitude.Sign > 0:
+                        break;
+                    case { } enclosure when enclosure.IsReal:
+                        kept.Add(root);
+                        real.Add(enclosure.Re);
+                        break;
+                    case null when IsShownNotRealOnEachSideOfTheCuts(root, digits):
+                        break;
+                    default:
+                        kept.Add(root);
+                        (undecided ??= new()).Add(root);
+                        break;
+                }
+            var count = DistinctRealRootCount(equation, x);
+            // Without a count to check against, an undecided root, whose interval holds 0 in its imaginary
+            // part or which had none, is enclosed again in as many more digits as its numbers are written
+            // with, where a root with an imaginary part of 1e-150 is told from the axis; a real root still
+            // holds 0 there, and is kept.
+            if (undecided is not null && count is null)
+                foreach (var root in undecided)
+                    if (IsShownNotRealAsTheDigitsRise(root))
+                        kept.Remove(root);
+            if (undecided is not null && count is { } most)
+            {
+                // The real roots shown real, each a different number, are all of them: the rest are not real.
+                if (real.Count == most && AreApart(real))
+                    kept.RemoveAll(undecided.Contains);
+                else if (kept.Count > most)
+                {
+                    foreach (var root in undecided)
+                        if (Enclosed(root, digits + MostMoreDigits) is { } finer && finer.Im.Mignitude.Sign > 0)
+                            kept.Remove(root);
+                    if (kept.Count > most)
+                        return Unsolved(equation, x);
+                }
+            }
+            if (count is { } least && kept.Count < least)
+                return Unsolved(equation, x);
+            return kept.Count == finite.Count ? roots : kept.ToSet();
+
+            static Numerics.PreciseComplexInterval? Enclosed(Entity root, int digits)
+                => root switch
+                {
+                    Integer value => new(Numerics.PreciseInterval.Exactly(EDecimal.FromEInteger(value.EInteger)), Numerics.PreciseInterval.Exactly(EDecimal.Zero)),
+                    _ when root.Vars.Any() => null,
+                    _ => Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure ? enclosure : null,
+                };
+
+            // A root with no interval, where an argument of a logarithm or a power is enclosed across
+            // the negative real axis, is not real where it is shown not real on each side of each: in as
+            // many digits again where the first digits do not show it, since a root of a quartic with an
+            // imaginary part of 1e-40 is not told from the axis in 100.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            static bool IsShownNotRealOnEachSideOfTheCuts(Entity root, int digits)
+                => root is not Integer && !root.Vars.Any()
+                    && (IsShownNotRealIn(root, digits) || IsShownNotRealIn(root, 2 * digits));
+
+            static bool IsShownNotRealIn(Entity root, int digits)
+                => Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
+                    && values.All(value => value.Im.Mignitude.Sign > 0);
+
+            static bool AreApart(List<Numerics.PreciseInterval> values)
+            {
+                for (var i = 0; i < values.Count; i++)
+                    for (var j = i + 1; j < values.Count; j++)
+                        if (values[i].High.CompareTo(values[j].Low) >= 0 && values[j].High.CompareTo(values[i].Low) >= 0)
+                            return false;
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// How many distinct real roots <paramref name="equation"/> has, where it is a polynomial in
+        /// <paramref name="x"/> with rational coefficients; <see langword="null"/> otherwise.
+        /// </summary>
+        private static int? DistinctRealRootCount(Entity equation, Variable x)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(Functions.PartialFractions.Bare(equation), x, out var monomials))
+                return null;
+            var degree = 0;
+            foreach (var power in monomials.Keys)
+            {
+                if (power.Sign < 0 || power.CompareTo(IntegerPolynomial.MaxDegree) > 0)
+                    return null;
+                degree = System.Math.Max(degree, power.ToInt32Checked());
+            }
+            if (degree == 0)
+                return null;
+            var coefficients = new ERational[degree + 1];
+            for (var i = 0; i <= degree; i++)
+                coefficients[i] = ERational.Zero;
+            // .Key/.Value rather than deconstruction, which netstandard2.0 does not have.
+            foreach (var monomial in monomials)
+            {
+                if (monomial.Value.InnerSimplified is not Rational coefficient)
+                    return null;
+                coefficients[monomial.Key.ToInt32Checked()] = coefficient.ERational;
+            }
+            return RationalPolynomial.Create(coefficients).DistinctRealRootCount();
         }
 
         /// <summary><paramref name="equation"/> as a condition on <paramref name="x"/>: the roots were not found.</summary>
@@ -146,6 +391,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Powf(var @base, Integer { EInteger: var power }) when power.Sign > 0 => IsPolynomialArithmetic(@base, x),
                 _ => false,
             };
+
+        /// <summary>
+        /// Whether <paramref name="equation"/> is, over the reals, a polynomial in <paramref name="x"/> with
+        /// real numbers for coefficients and a degree of one or more: <see cref="IsAPolynomialWithARoot"/>
+        /// where the codomain is <see cref="Core.Domain.Real"/>.
+        /// </summary>
+        /// <remarks>
+        /// Asked where a candidate that is a real number fails the equation. Such a polynomial has no root
+        /// a rewrite added, so that candidate is the solver's number for a root it did not find, and the
+        /// roots that pass are not all of them, over the reals as over the complex numbers. A candidate
+        /// that is not real, or has no value over the reals, still fails there and is dropped, since a
+        /// real polynomial need not have a real root. With a decimal coefficient below the zero range, the
+        /// small roots the formulas give come out as 0, a cubic's because its discriminant is taken for
+        /// zero: <c>x^2 + x - 1e-60 = 0</c> and <c>x^3 + x^2 - 1e-60 x - 1e-60 = 0</c> were answered
+        /// <c>{ -1 }</c> over the reals, and left unsolved over the complex numbers.
+        /// https://github.com/asc-community/AngouriMath/issues/2793
+        /// </remarks>
+        private static bool IsARealPolynomial(Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value == Core.Domain.Real
+                && TreeAnalyzer.TryGetPolynomial(Functions.PartialFractions.Bare(equation), x, out var monomials)
+                && monomials.Keys.All(power => power.Sign >= 0)
+                && monomials.Where(monomial => monomial.Key.Sign > 0)
+                    .Any(monomial => monomial.Value.Evaled is Real { IsZero: false })
+                && monomials.Values.All(coefficient => coefficient.Evaled is Real { IsFinite: true });
+
+        /// <summary>Whether <paramref name="root"/> is a number with a real value.</summary>
+        private static bool IsARealNumber(Entity root)
+            => !root.Vars.Any() && root.Evaled is Real { IsFinite: true };
 
         /// <summary>
         /// Answers the condition itself where a root denies the independence the calculus
@@ -264,23 +537,56 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // members, as the principal root alone was before the family was written: a member
             // that fails is evidence against the family, and one that passes proves nothing
             // about the rest, so the family is kept. https://github.com/asc-community/AngouriMath/issues/2319
+            // So is a family the modulus is inverted into, |u| = c being u = c e^(i r) for every real r,
+            // where the equation has x only inside that one modulus: there it is a function of |u|,
+            // which is c wherever u is. Raising sqrt(abs(x)) = -1 gives abs(x) = 1, and e^(i r) was
+            // answered, whose members all have sqrt(abs(x)) = 1. https://github.com/asc-community/AngouriMath/issues/2712
+            // But the inverse of what is inside the modulus can be one branch of many, so the family is
+            // dropped only where no member at a few angles is a root: abs(arctan(x)) = 2 is answered
+            // tan(2 e^(i r)), whose member tan(2) at r = 0 fails, as arctan(tan(2)) = 2 - pi, and whose
+            // member i tanh(2) at r = pi/2 is a root. A member where the root has no value, or its own
+            // condition excludes it, is no evidence either way: abs((x + 1) / (x - 1)) = 1 is answered
+            // -(e^(i r) + 1) / (1 - e^(i r)), the imaginary axis, which at r = 0 is -2 / 0.
             if (root.Vars.Any())
-                return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
-                    ? verdict
-                    : RootVerdict.Kept;
+            {
+                // Over the reals a family with a real step and a member that is not real has no
+                // member that is: sin(x) = 2 was answered arcsin(2) + 2 pi n.
+                // https://github.com/asc-community/AngouriMath/issues/2792
+                if (MathS.Settings.Codomain.Value == Core.Domain.Real && SolutionParameters.IsNeverReal(root))
+                    return RootVerdict.Spurious;
+                if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
+                    return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
+                        ? verdict
+                        : RootVerdict.Kept;
+                RootVerdict? against = null;
+                foreach (var angle in Angles)
+                {
+                    if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
+                        return RootVerdict.Kept;
+                    if (member.Evaled is not Complex { IsFinite: true })
+                        continue;
+                    var verdict = Verdict(equation, x, member);
+                    if (verdict is RootVerdict.Kept)
+                        return RootVerdict.Kept;
+                    against ??= verdict;
+                }
+                return against ?? RootVerdict.Kept;
+            }
             var substituted = equation.Substitute(x, root);
             if (IsUndefinedExactly(substituted))
                 return RootVerdict.Spurious;
-            switch (Weigh(substituted))
-            {
-                case ResidualWeight.Against:
-                    return RootVerdict.Spurious;
-                // https://github.com/asc-community/AngouriMath/issues/2627
-                case ResidualWeight.CannotTell:
-                    return RootVerdict.ShownNotARoot;
-            }
-            if (!IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
-                return RootVerdict.Spurious;
+            var weight = Weigh(substituted);
+            // https://github.com/asc-community/AngouriMath/issues/2627
+            if (weight is ResidualWeight.CannotTell)
+                return RootVerdict.ShownNotARoot;
+            if (weight is ResidualWeight.Against || !IsExact(root) && IsLargeBesideTheTermsAsWritten(equation, x, root, substituted))
+                switch (HasARootWithinItsRounding(equation, x, root, substituted))
+                {
+                    case false:
+                        return RootVerdict.Spurious;
+                    case null:
+                        return RootVerdict.ShownNotARoot;
+                }
             if (substituted.Vars.Any())
                 return RootVerdict.Kept;
             // A fresh tree, since the residual is evaluated below without downcasting, and a tree that
@@ -300,6 +606,126 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
         }
+
+        /// <summary>
+        /// Whether a root whose residual reads as large beside the terms of <paramref name="equation"/> has, read
+        /// with the digits the cancellation inside those terms takes, a root of the equation within its rounding:
+        /// false where the reading at the working digits could not be rounding, or where the digits show no root
+        /// near it, and null where those digits are past <see cref="MostRisenDigits"/>, which cannot tell.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The terms the residual is read beside are those of the sum the equation is, each evaluated whole, and a
+        /// term can be a value that is itself a sum cancelling at the root: in <c>|x^3 - 10 x + 10^-70| = 10^-71</c>,
+        /// <c>x^3</c> and <c>10 x</c> are near 31.6 at the roots near <c>±sqrt(10)</c> and cancel to about
+        /// <c>10^-70</c>, which evaluation takes for zero below about half its digits beside 31.6. The modulus read as
+        /// <c>10^-70</c>, the residual as <c>9 10^-71</c> against terms of <c>10^-71</c>, and the four true roots near
+        /// <c>±3.16</c> were dropped as spurious, which answered the equation with <c>{ }</c>. Rounding is relative to
+        /// the largest value anywhere in the tree, so a residual under half the digits beside that value is no
+        /// evidence; a spurious root leaves a whole quantity, 2 pi i or the difference between -3 and 9, and is
+        /// dropped as before.
+        /// </para>
+        /// <para>
+        /// Where the residual is under that rounding, the equation is read again without downcasting, with digits
+        /// enough that the largest value's rounding is far under the terms, and where the root is a decimal it is
+        /// taken by Newton's method from where it was found. It is a root where the residual there is a hundredth
+        /// of the terms or less, at a point within half the working digits of the root, which is then kept as it was
+        /// found. An exact root is read at its value to those digits, and not moved. A root of <c>|x^3 - 10 x + 10^-150| = 10^-151</c> is <c>10^-152</c> from the other near it, closer
+        /// than a hundred digits tell, and the root found to a hundred digits leaves <c>10^-98</c> at any number of
+        /// digits; the root it rounds is a step away. A decimal that comes of a rewrite and is none stays none: at
+        /// every point near a root of <c>x^3 - 10 x = -10^-71</c>, <c>|x^3 - 10 x| + 10^-71</c> is no less than
+        /// <c>10^-71</c>, which is one of its terms.
+        /// https://github.com/asc-community/AngouriMath/issues/2783
+        /// </para>
+        /// </remarks>
+        private static bool? HasARootWithinItsRounding(Entity equation, Variable x, Entity root, Entity substituted)
+        {
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (substituted.Vars.Any() || context.Precision.IsZero || !context.Precision.CanFitInInt32()
+                || substituted.Evaled is not Complex { IsFinite: true } residual)
+                return false;
+            var precision = context.Precision.ToInt32Unchecked();
+            var share = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(precision / 2)));
+            var largestValue = LargestValueIn(substituted);
+            var unused = false;
+            var terms = LargestTerm(substituted, ref unused);
+            if (terms.IsZero || largestValue.IsZero || residual.Abs().EDecimal.GreaterThan(largestValue.Multiply(share).Multiply(RoundingCushion)))
+                return false;
+            var lost = DecimalOrder(largestValue) - DecimalOrder(terms);
+            if (lost > MostRisenDigits)
+                return null;
+            var digits = precision + (int)System.Math.Max(0, lost) + PolishingMargin;
+            var exact = IsExact(root);
+            // An exact root is read at the digits, but answered with the value it has at the working ones, so one whose
+            // formula cancels past those is no answer: x^4 - 10 x^2 - |x| + 10^-50 has a root near 10^-50 that a formula
+            // writes exactly and evaluates to 1.03e-50. https://github.com/asc-community/AngouriMath/issues/2777
+            var atTheWorkingDigits = exact && root.Evaled is Complex { IsFinite: true } working ? working.RealPart.EDecimal : null;
+            Entity? derivative = null;
+            using var _ = MathS.Settings.DowncastingEnabled.Set(false);
+            using var __ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithUnboundedExponents(context).WithPrecision(digits));
+            // A root written with radicals of complex numbers, as Cardano's formula writes three real roots, evaluates
+            // with an imaginary part the digits leave, which is no part of a real root.
+            if (root.Evaled is not Complex { IsFinite: true } start
+                || start.ImaginaryPart.EDecimal.Abs().CompareTo(start.RealPart.EDecimal.Abs().Multiply(share)) > 0)
+                return false;
+            var radius = start.RealPart.EDecimal.Abs().Multiply(share);
+            if (exact && (atTheWorkingDigits is null || atTheWorkingDigits.Subtract(start.RealPart.EDecimal).Abs().CompareTo(radius) > 0))
+                return false;
+            var at = start.RealPart.EDecimal;
+            for (var step = 0; ; step++)
+            {
+                var afresh = equation.Substitute(x, Real.Create(at));
+                if (afresh.Evaled is not Complex { IsFinite: true } value || !value.ImaginaryPart.EDecimal.IsZero)
+                    return false;
+                var termsHere = LargestTerm(afresh, ref unused);
+                if (value.RealPart.EDecimal.Abs().CompareTo(termsHere.Multiply(RelativeResidualTolerance)) <= 0)
+                    return true;
+                if (exact || step == PolishingSteps)
+                    return false;
+                derivative ??= equation.Differentiate(x);
+                if (derivative.Substitute(x, Real.Create(at)).Evaled is not Complex { IsFinite: true } slope
+                    || !slope.ImaginaryPart.EDecimal.IsZero || slope.RealPart.EDecimal.IsZero)
+                    return false;
+                at = at.Subtract(value.RealPart.EDecimal.Divide(slope.RealPart.EDecimal, MathS.Settings.DecimalPrecisionContext), MathS.Settings.DecimalPrecisionContext);
+                if (at.Subtract(start.RealPart.EDecimal).Abs().CompareTo(radius) > 0)
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// The largest modulus of a number anywhere in <paramref name="expression"/>, a tree with no symbol in it: of
+        /// each node's value, which is what the rounding of the whole is relative to.
+        /// </summary>
+        private static EDecimal LargestValueIn(Entity expression)
+        {
+            var largest = expression.Evaled is Complex { IsFinite: true } value ? value.Abs().EDecimal : EDecimal.Zero;
+            // A number a power is raised to is no value of the tree's: the -71 of 10^-71 is not a term near 71.
+            if (expression is Powf(var @base, Number))
+                return EDecimal.Max(largest, LargestValueIn(@base));
+            var children = expression.DirectChildren;
+            for (var i = 0; i < children.Count; i++)
+                largest = EDecimal.Max(largest, LargestValueIn(children[i]));
+            return largest;
+        }
+
+        /// <summary>The decimal order of <paramref name="value"/>, not zero: e with 10^e &lt;= |value| &lt; 10^(e + 1).</summary>
+        private static long DecimalOrder(EDecimal value)
+        {
+            var order = value.Exponent.Add(value.UnsignedMantissa.GetDigitCountAsEInteger()).Subtract(1);
+            return order.CanFitInInt64() ? order.ToInt64Unchecked() : order.Sign > 0 ? long.MaxValue / 2 : long.MinValue / 2;
+        }
+
+        /// <summary>
+        /// How far above half the working digits beside the largest value in a tree a residual may be and still be
+        /// read as what rounding left of it, by <see cref="HasARootWithinItsRounding"/>.
+        /// </summary>
+        [ConstantField] private static readonly EDecimal RoundingCushion = EDecimal.FromInt32(100);
+
+        /// <summary>The Newton steps <see cref="HasARootWithinItsRounding"/> takes from a decimal root.</summary>
+        private const int PolishingSteps = 6;
+
+        /// <summary>The digits <see cref="HasARootWithinItsRounding"/> reads past those the cancellation takes.</summary>
+        private const int PolishingMargin = 20;
 
         /// <summary>
         /// Whether <paramref name="expression"/> has a decimal in it that was worked out, as
@@ -394,6 +820,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // An integer parsed is held digit for digit, with no exponent; a number worked out is rounded to
             // the working digits, which below one leaves it a part below its point and above them an exponent.
             return part.EDecimal.IsFinite && part.EDecimal.Exponent.IsZero;
+        }
+
+        /// <summary>The angles a family a modulus is inverted into is judged at: it is dropped where no member at them with a value is a root.</summary>
+        [ConstantField] private static readonly Entity[] Angles = { 0, MathS.pi / 2, MathS.pi, -MathS.pi / 2, MathS.pi / 4, 3 * MathS.pi / 4, 1, 2 };
+
+        /// <summary>
+        /// Whether every <paramref name="x"/> in <paramref name="equation"/> is inside a modulus, and
+        /// every modulus with <paramref name="x"/> in it, outermost, is the same one.
+        /// </summary>
+        private static bool HasXOnlyInsideOneModulus(Entity equation, Variable x)
+        {
+            Entity? modulus = null;
+            bool Walk(Entity node)
+            {
+                if (node is Absf && node.ContainsNode(x))
+                {
+                    modulus ??= node;
+                    return modulus == node;
+                }
+                if (node == x)
+                    return false;
+                var children = node.DirectChildren;
+                for (var i = 0; i < children.Count; i++)
+                    if (!Walk(children[i]))
+                        return false;
+                return true;
+            }
+            return Walk(equation) && modulus is not null;
         }
 
         /// <summary>What <see cref="WithoutSpuriousRoots"/> does with a root.</summary>
@@ -583,6 +1037,40 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static bool IsShownNotZeroAsTheDigitsRise(Entity residual)
             => SizeOf(residual) is { HasAWorkedOutDecimal: false } size && IsShownNotZeroAsTheDigitsRise(residual, size.WrittenDigits, size.Reach);
 
+        /// <summary>The most digits a number in <paramref name="expression"/> is written with, by <see cref="SizeOf"/>.</summary>
+        internal static int MostDigitsWritten(Entity expression) => SizeOf(expression).MostDigits;
+
+        /// <summary>
+        /// Whether an interval enclosing <paramref name="value"/>, a number with no symbol in it, leaves out
+        /// zero at some number of digits up to the reach <see cref="SizeOf"/> works out, or up to twice the
+        /// digits of the longest number it is written with, whichever is more; never where a decimal in it
+        /// was worked out, nor where every number in it is written with <see cref="FewWrittenDigits"/> or fewer.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> reaches as far as the sizes of the numbers
+        /// span, which is what a residual made of large or small numbers needs. A quantity a formula
+        /// branches on can instead be small because the numbers it is written with are close, each held
+        /// to many digits near one: the roots <c>a</c> and <c>a +- 10^(-100)</c> make the <c>D0</c> of
+        /// Cardano's formula <c>3 10^(-200)</c>, from coefficients written with two hundred digits that are
+        /// all near one, and a product of two such numbers cancels to twice their digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </remarks>
+        internal static bool IsShownNotZeroToTheDigitsWritten(Entity value)
+        {
+            if (risingDigitsOff > 0 || SizeOf(value) is not { HasAWorkedOutDecimal: false } size || size.MostDigits <= FewWrittenDigits)
+                return false;
+            var start = IntervalDigits();
+            var most = start + System.Math.Min(System.Math.Max(size.Reach, 2 * size.MostDigits), MostRisenDigits);
+            for (var digits = FirstOfTheRise(start + size.WrittenDigits, most); ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(value, digits) is { } enclosure
+                    && (enclosure.Re.Mignitude.Sign > 0 || enclosure.Im.Mignitude.Sign > 0))
+                    return true;
+                if (digits >= most)
+                    return false;
+            }
+        }
+
         /// <summary>
         /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the orders the
         /// numbers <paramref name="residual"/> is written with span and <paramref name="reach"/> the digits past
@@ -594,10 +1082,65 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return false;
             var start = IntervalDigits();
             var most = start + System.Math.Min(reach, MostRisenDigits);
-            for (var digits = start + size; ; digits = System.Math.Min(2 * digits, most))
+            for (var digits = FirstOfTheRise(start + size, most); ; digits = System.Math.Min(2 * digits, most))
             {
                 if (Numerics.PreciseEvaluation.Of(residual, digits) is { } enclosure
                     && (enclosure.Re.Mignitude.Sign > 0 || enclosure.Im.Mignitude.Sign > 0))
+                    return true;
+                if (digits >= most)
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Where digits rising from <paramref name="first"/> to <paramref name="most"/> start: at the most, where the
+        /// first is more than two thirds of it, as a residual enclosed to 4099 digits and then to 4100 cost twice.
+        /// </summary>
+        private static int FirstOfTheRise(int first, int most) => 3 * first > 2 * most ? most : System.Math.Min(first, most);
+
+        /// <summary>
+        /// Whether an interval enclosing <paramref name="root"/>, a number with no symbol in it, leaves 0 out of
+        /// its imaginary part at some number of digits up to a reach set by the numbers it is written with, as
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> encloses a residual; never where a decimal in it
+        /// was worked out.
+        /// </summary>
+        /// <remarks>
+        /// A root that is not real but is within <c>10^-100</c> of the axis encloses with an imaginary part that
+        /// holds 0, as a real root written through non-real intermediates does. Its imaginary part is that
+        /// small only where the numbers it is written with are large, small, or written with many digits:
+        /// <c>sqrt(2) -+ 10^-150 i</c>, the roots of <c>x^2 - 2 sqrt(2) x + 2 + 10^-300</c>, and
+        /// <c>0.7071... -+ 4.1e-121 i</c>, two roots of <c>x^3 - 3/2 x + (2 + 10^-240) / (2 sqrt(2))</c>, whose
+        /// <c>2 + 10^-240</c> has 241 digits. So the digits start past those the numbers take, and double as
+        /// far as twice them, or as the reach <see cref="SizeOf"/> works out where that is further. A real
+        /// root holds 0 at every step, so that is what it costs; with numbers of <see cref="FewWrittenDigits"/>
+        /// digits or fewer nothing is evaluated here, which keeps the real roots of a cubic or a quartic with
+        /// small coefficients, written through non-real intermediates, free of it.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// <para>
+        /// A root with no interval, where an argument of a logarithm or a power is enclosed across the negative
+        /// real axis, is not real where it is shown not real on each side of each: a cluster of roots closer
+        /// than the working digits answered by Ferrari's formula has such roots, and over the reals the four
+        /// roots of a quartic with the roots <c>sqrt(2) -+ 10^-100</c> and <c>1 -+ 10^-100 i</c> were all answered.
+        /// The powers its roots share are worked out once for each number of digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </para>
+        /// </remarks>
+        private static bool IsShownNotRealAsTheDigitsRise(Entity root)
+        {
+            if (root.Vars.Any() || risingDigitsOff > 0 || SizeOf(root) is not { HasAWorkedOutDecimal: false } size)
+                return false;
+            var written = System.Math.Max(size.WrittenDigits, size.MostDigits);
+            if (written <= FewWrittenDigits)
+                return false;
+            var start = IntervalDigits();
+            var most = start + (int)System.Math.Min(System.Math.Max((long)size.Reach, 2L * written), MostRisenDigits);
+            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
+            for (var digits = FirstOfTheRise(start + System.Math.Min(written, MostRisenDigits), most); ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure
+                        ? enclosure.Im.Mignitude.Sign > 0
+                        : Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
+                          && values.All(value => value.Im.Mignitude.Sign > 0))
                     return true;
                 if (digits >= most)
                     return false;
@@ -653,6 +1196,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private const int MostMoreDigits = 1000;
 
         /// <summary>
+        /// The most intervals <see cref="InTheCodomain"/> works a root out to, one for each choice of side at
+        /// the arguments enclosed across the negative real axis: six such arguments, or four where a cube root
+        /// may be the real one.
+        /// </summary>
+        private const int MostSidesOfTheCuts = 64;
+
+        /// <summary>
         /// Whether <paramref name="substituted"/>, with no symbol left in it, has no value because
         /// some function in it is undefined at its arguments: a node whose arguments are all exact
         /// numbers and whose own value is not a finite number. <c>x^i + x</c> at 0 is one, since
@@ -669,10 +1219,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             static bool IsExact(Entity argument)
                 => argument.Evaled is Complex value && value.RealPart is Rational && value.ImaginaryPart is Rational;
-            foreach (var node in substituted.Nodes)
+            // A connective that is decided is decided whatever has no value under it: the condition
+            // (2 pi n) ^ 2 is provided at n = 0, 0 = 0 or -pi/2 < arg(0) <= pi/2, is true, and the
+            // arg(0) in it dropped the family of cos(sqrt(x)) = 1 whole.
+            // https://github.com/asc-community/AngouriMath/issues/2710
+            var pending = new Stack<Entity>();
+            pending.Push(substituted);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (node is Orf or Andf or Impliesf && node.Evaled is Entity.Boolean)
+                    continue;
                 if (node.DirectChildren.Count > 0 && node.DirectChildren.All(IsExact)
                     && node.Evaled is Complex { IsFinite: false })
                     return true;
+                foreach (var child in node.DirectChildren)
+                    pending.Push(child);
+            }
             return false;
         }
 
@@ -1390,6 +1953,43 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 : Solve(u >= 0 & Comparison(w, true, strict, Integer.Zero) & Comparison(u, false, strict, squared), x);
         }
 
+        /// <summary>
+        /// The real members of an equation's roots: a listed root kept where it is a real number, left
+        /// out where an enclosure shows its imaginary part is not zero, and left intersected with the
+        /// reals where neither is decided, as <c>sqrt(a)</c> is. Roots that are not listed are
+        /// intersected with the reals as a whole.
+        /// https://github.com/asc-community/AngouriMath/issues/2733
+        /// </summary>
+        private static Set RealRoots(Set roots)
+        {
+            switch (roots)
+            {
+                case FiniteSet listed:
+                    var real = new List<Entity>();
+                    List<Entity>? undecided = null;
+                    foreach (var root in listed)
+                        if (root.Evaled is Real)
+                            real.Add(root);
+                        else if (!IsShownNotReal(root))
+                            (undecided ??= new()).Add(root);
+                    if (real.Count == listed.Count)
+                        return listed;
+                    Set kept = new FiniteSet(real);
+                    return undecided is null ? kept : MathS.Union(kept, MathS.Intersection(new FiniteSet(undecided), MathS.Sets.R));
+                case Unionf(Set left, Set right):
+                    return MathS.Union(RealRoots(left), RealRoots(right));
+                default:
+                    return roots.IsSetEmpty ? roots : MathS.Intersection(roots, MathS.Sets.R);
+            }
+
+            static bool IsShownNotReal(Entity root)
+                => !root.Vars.Any() && root.Evaled is Complex
+                   && Numerics.PreciseEvaluation.Of(root, RealnessDigits) is { Im: var im } && (im.Low.Sign > 0 || im.High.Sign < 0);
+        }
+
+        /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
+        private const int RealnessDigits = 60;
+
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
         internal static Set? Solve(Entity expr, Variable x)
             => expr switch
@@ -1405,7 +2005,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x),
+                        InTheCodomain(SolutionParameters.WithoutRootsRealNowhere(
+                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
@@ -1438,12 +2039,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Greaterf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x),
+                // An inequality is over the reals, so of the equation's roots only the real ones
+                // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
                 LessOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(AnalyticalEquationSolver.Solve(Minus(left, right), x)), Minus(left, right), x),
+                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x),
                 GreaterOrEqualf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, AnalyticalEquationSolver.Solve(Minus(left, right), x)) : null, Minus(left, right), x),
+                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x),
 
                 Lessf(var left, var right) =>
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x),

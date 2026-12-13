@@ -2416,6 +2416,17 @@ namespace AngouriMath.Functions
         private sealed class ModularElimination
         {
             private const long Prime = LiftingPrime;
+
+            /// <summary>
+            /// A monomial here is one word, a byte to a variable and the first variable in the
+            /// top byte, so that the heap and the table compare and hash it in one instruction.
+            /// That holds the <see cref="MultivariatePolynomial.MaxVariables"/> variables
+            /// <see cref="TrySolveOverPolynomials"/> reads, and is the order
+            /// <see cref="Monomial"/> compares in.
+            /// </summary>
+            private static int PowerOf(ulong monomial, int variable) => (int)((monomial >> ((7 - variable) * 8)) & 0xFF);
+
+            private static ulong MonomialOf(int variable) => 1UL << ((7 - variable) * 8);
             private const int MaxTerms = MultivariatePolynomial.MaxIntermediateTerms;
 
             /// <summary>Past this many monomials held, a product or a remainder is not followed.</summary>
@@ -2458,7 +2469,7 @@ namespace AngouriMath.Functions
                     for (var i = 0; i < count; i++)
                         for (var variable = 0; variable < Degrees.Length; variable++)
                         {
-                            var power = MultivariatePolynomial.PowerOf(Monomials[i], variable);
+                            var power = PowerOf(Monomials[i], variable);
                             if (power > Degrees[variable])
                                 Degrees[variable] = power;
                         }
@@ -2551,7 +2562,7 @@ namespace AngouriMath.Functions
             }
 
             /// <summary>
-            /// The image of what <see cref="MultivariatePolynomial.TryParse"/> reads
+            /// The image of what <see cref="MultivariatePolynomial.TryParse(Entity, IReadOnlyDictionary{Variable, int})"/> reads
             /// <paramref name="expr"/> as, read the same way: <see cref="Outcome.Declines"/> where
             /// that refuses it -- a node that is not a polynomial, a product or a power past
             /// <see cref="MultivariatePolynomial.MaxTerms"/> terms or its degree -- and
@@ -2575,7 +2586,7 @@ namespace AngouriMath.Functions
                     case Variable variable:
                         if (!indices.TryGetValue(variable, out var index))
                             return Outcome.Declines;
-                        image = new Image(new[] { MultivariatePolynomial.MonomialOf(index) }, new long[] { 1 }, 1, variableCount);
+                        image = new Image(new[] { MonomialOf(index) }, new long[] { 1 }, 1, variableCount);
                         return Outcome.Continues;
                     case Sumf or Minusf:
                         return Sum(expr, indices, out image);
@@ -2754,18 +2765,18 @@ namespace AngouriMath.Functions
                         coefficient = residue;
                         return true;
                     case Variable variable when indices.TryGetValue(variable, out var index):
-                        monomial = MultivariatePolynomial.MonomialOf(index);
+                        monomial = MonomialOf(index);
                         return true;
                     case Powf(Variable variable, Integer power) when indices.TryGetValue(variable, out var index)
                         && power.EInteger.Sign >= 0 && power.EInteger.CompareTo(MultivariatePolynomial.MaxDegree) <= 0:
-                        monomial = MultivariatePolynomial.MonomialOf(index) * (ulong)power.EInteger.ToInt32Checked();
+                        monomial = MonomialOf(index) * (ulong)power.EInteger.ToInt32Checked();
                         return true;
                     case Mulf(var multiplier, var multiplicand):
                         if (!TryReadAMonomial(multiplier, indices, out var left, out var leftCoefficient)
                             || !TryReadAMonomial(multiplicand, indices, out var right, out var rightCoefficient))
                             return false;
                         for (var variable = 0; variable < variableCount; variable++)
-                            if (MultivariatePolynomial.PowerOf(left, variable) + MultivariatePolynomial.PowerOf(right, variable) > MultivariatePolynomial.MaxDegree)
+                            if (PowerOf(left, variable) + PowerOf(right, variable) > MultivariatePolynomial.MaxDegree)
                                 return false;
                         monomial = left + right;
                         coefficient = Multiply(leftCoefficient, rightCoefficient);
@@ -2894,7 +2905,7 @@ namespace AngouriMath.Functions
                     if (!TryDivideMonomials(monomial, leadMonomial, out var quotient))
                         return Outcome.Unknown;
                     for (var variable = 0; variable < variableCount; variable++)
-                        if (MultivariatePolynomial.PowerOf(quotient, variable) + divisor.Degrees[variable] > MultivariatePolynomial.MaxDegree)
+                        if (PowerOf(quotient, variable) + divisor.Degrees[variable] > MultivariatePolynomial.MaxDegree)
                             return Outcome.Unknown;
                     var scale = Multiply(value, leadInverse);
                     if (count == MaxTerms)
@@ -2935,7 +2946,7 @@ namespace AngouriMath.Functions
             {
                 quotient = 0;
                 for (var variable = 0; variable < variableCount; variable++)
-                    if (MultivariatePolynomial.PowerOf(dividend, variable) < MultivariatePolynomial.PowerOf(divisor, variable))
+                    if (PowerOf(dividend, variable) < PowerOf(divisor, variable))
                         return false;
                 // No byte borrows from the next, since none is smaller than the divisor's.
                 quotient = dividend - divisor;

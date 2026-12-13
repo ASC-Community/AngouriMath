@@ -41,6 +41,41 @@ namespace AngouriMath.Functions.Algebra
                 : MathS.Ln(arg);
 
         /// <summary>
+        /// Whether, under <see cref="AngouriMath.Core.Domain.Real"/>, <paramref name="factor"/> is off the real line
+        /// at a sampled point where <paramref name="integrand"/> is on it: there the rest of the integrand, which is
+        /// <paramref name="integrand"/> over <paramref name="factor"/>, is not real either.
+        /// </summary>
+        /// <remarks>
+        /// An answer written for the reals is an antiderivative only where its integrand is real: <see cref="AntiderivativeLog"/>'s
+        /// <c>ln(abs(u))</c> has the derivative <c>u'/u</c> for a real <c>u</c> alone. A rule that takes a factor out as
+        /// a constant and integrates the rest asks the rest's answer of every point the integrand is real at, and
+        /// <c>((x^2 - 1)^2)^(1/4)</c> is <c>K sqrt(x^2 - 1)</c> with <c>K = -i</c> on <c>(-1, 1)</c>: the root's
+        /// antiderivative for the reals, <c>ln(abs(2x + 2 sqrt(x^2 - 1)))</c> in it, was taken there, and its derivative
+        /// was not the integrand. A rule asks the rest over the complex numbers where this says so, whose answer is an
+        /// antiderivative wherever the integrand has a value. A point missed by the samples leaves the answer as it was.
+        /// https://github.com/asc-community/AngouriMath/issues/2902
+        /// </remarks>
+        internal static bool AFactorOffTheRealLineWhereTheIntegrandIsOnIt(Entity factor, Entity integrand, Entity.Variable x)
+        {
+            if (MathS.Settings.Codomain.Value is not AngouriMath.Core.Domain.Real || factor.Vars.Any(symbol => symbol != x))
+                return false;
+            foreach (var point in RealLineSamplePoints)
+                if (integrand.Substitute(x, point).Evaled is Entity.Number.Real { IsFinite: true }
+                    && factor.Substitute(x, point).Evaled is Entity.Number.Complex { IsFinite: true } value and not Entity.Number.Real)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The points <see cref="AFactorOffTheRealLineWhereTheIntegrandIsOnIt"/> samples: both sides of 0 and of
+        /// &#177;1, inside and outside of the unit interval, none of them a small whole number or a simple fraction.
+        /// </summary>
+        [ConstantField]
+        private static readonly Entity[] RealLineSamplePoints =
+            new[] { "-731/100", "-317/100", "-143/100", "-83/100", "-61/100", "-13/100", "29/100", "57/100", "83/100", "143/100", "23/10", "317/100", "59/10" }
+                .Select(point => MathS.FromString(point).InnerSimplified).ToArray();
+
+        /// <summary>
         /// The argument through which each rule below reads its integrand's dependence on
         /// <paramref name="x"/>, or <see langword="null"/> for a shape none of them matches.
         /// </summary>

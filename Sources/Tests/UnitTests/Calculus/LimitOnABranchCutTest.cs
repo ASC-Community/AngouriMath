@@ -64,5 +64,48 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("limit(ln(sin(x) - 2), x, 0)", "ln(-2)")]
         public void AlongTheRealLineItIsTheValue(string limit, string value)
             => Assert.Equal(value.ToEntity().Evaled, limit.ToEntity().Simplify().Evaled);
+
+        /// <summary>
+        /// A negative real to a fraction of odd denominator below 10 is its real root, so the logarithm of such a power of
+        /// a negative base is the logarithm of a negative real: ln(x^(1/3)) at -8 is ln(-2) = ln(2) + i pi, and it was
+        /// answered ln(-8)/3 = ln(2) + i pi/3, as though the root were the principal one. Each value is the expression's
+        /// near the destination, by mpmath under the real root.
+        /// https://github.com/asc-community/AngouriMath/issues/2806
+        /// </summary>
+        [Theory]
+        [InlineData("limit(ln(x^(1/3)), x, -8)", "ln(-2)")]
+        [InlineData("limitleft(ln(x^(1/3)), x, -8)", "ln(-2)")]
+        [InlineData("limitright(ln(x^(1/3)), x, -8)", "ln(-2)")]
+        [InlineData("limit(ln(x^(1/3)), x, -1/2)", "ln(-(1/2)^(1/3))")]
+        [InlineData("limit(ln(x^(2/3)), x, -1)", "0")]
+        [InlineData("limit(ln(x^(1/5)), x, -1)", "i pi")]
+        [InlineData("limit(log(2, x^(1/3)), x, -8)", "1 + i pi / ln(2)")]
+        [InlineData("limit(ln((x - 1)^(1/3)), x, 0)", "i pi")]
+        [InlineData("limit(x ln(x^(1/3)), x, -1)", "-i pi")]
+        [InlineData("limit(Im(ln(x^(1/3))), x, -oo)", "pi")]
+        [InlineData("limitleft(Im(ln(x^(1/3))), x, 0)", "pi")]
+        public void Issue2806_TheLogarithmOfARealOddRootIsOfItsValue(string limit, string value)
+        {
+            var answer = limit.ToEntity().Simplify();
+            Assert.False(IsUnevaluated(answer), $"{limit} was not decided");
+            Assert.True((answer - value.ToEntity()).EvalNumerical().Abs() < 1e-12, $"{limit} is {answer}, where it is {value}");
+        }
+
+        /// <summary>
+        /// The imaginary part of a limit that evaluates to a real infinity is not the limit of the imaginary part:
+        /// ln(-1/x)/2 at +oo is -ln(x)/2 + i pi/2, whose value -oo has dropped the i pi/2, and Im of it was 0. So
+        /// Im(ln(sqrt(x))) at 0 from the left, which is pi/2, was 0. Left unevaluated.
+        /// https://github.com/asc-community/AngouriMath/issues/2806
+        /// </summary>
+        [Theory]
+        [InlineData("limit(Im(ln(-1/x)/2), x, +oo)", "pi / 2")]
+        [InlineData("limitleft(Im(ln(sqrt(x))), x, 0)", "pi / 2")]
+        [InlineData("limitleft(Im(ln(x^(1/11))), x, 0)", "pi / 11")]
+        public void Issue2806_ThePartOfAnInfinityIsNotReadOffItsValue(string limit, string value)
+        {
+            var answer = limit.ToEntity().Simplify();
+            Assert.True(IsUnevaluated(answer) || (answer - value.ToEntity()).EvalNumerical().Abs() < 1e-12,
+                $"{limit} is {answer}, where it is {value}");
+        }
     }
 }

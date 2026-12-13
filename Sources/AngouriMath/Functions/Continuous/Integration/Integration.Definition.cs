@@ -31,9 +31,20 @@ namespace AngouriMath
         /// inspects the answer rather than evaluating it saw all three. `Piecewise` already
         /// drops a branch whose guard is decidably false; nothing was asking it to.
         /// https://github.com/asc-community/AngouriMath/issues/772
+        /// <para>
+        /// Under <see cref="AngouriMath.Core.Domain.Real"/> a sum over the roots of a polynomial is written with its real
+        /// roots apart, so that it is real where the integrand is: see
+        /// <see cref="Functions.Algebra.RothsteinTrager.WithTheRealRootsApart"/>.
+        /// </para>
+        /// <para>
+        /// And under it an answer off the real line by a constant where the integrand is real is made real there: see
+        /// <see cref="Functions.Algebra.RealWhereTheIntegrandIsReal"/>.
+        /// </para>
         /// </remarks>
         public Entity Integrate(Variable x) =>
-            Transformation.Integration(x).Apply(this).Output is { } antiderivative
+            Transformation.Integration(x).Apply(this).Output is { } written
+            && Functions.Algebra.RealWhereTheIntegrandIsReal.Of(Functions.Algebra.RothsteinTrager.WithTheRealRootsApart(written, x), this, x)
+                is var antiderivative
             ? antiderivative + (antiderivative.VarsAndConsts.Contains("C") ? Variable.CreateUnique(antiderivative, "C") : "C")
             : new Integralf(this, x, null);
         /// <summary>
@@ -47,6 +58,15 @@ namespace AngouriMath
         /// An integrated expression. It might remain the same or be transformed into nodes with no integrals.
         /// </returns>
         public Entity Integrate(Variable x, Entity from, Entity to) =>
+            // A sign of an argument off the real line whose phase is the same all over the range is that phase there,
+            // and is integrated as the constant it is. Through the rules it was not: sgn(u)^2 is 1 only for a real u, and
+            // sgn(sqrt(x))^2 over [-2, -1] was 1 where it is -1; and at a bound where u is 0, e^x sgn(sqrt(1 - x^2)) over
+            // [-2, -1] was -i/e^2 through sgn(0), where it is i (1/e - 1/e^2).
+            // https://github.com/asc-community/AngouriMath/issues/2791
+            WithItsConstantPhasesTaken(this, x, from, to) is { } constantPhases
+            ? constantPhases.Integrate(x, from, to) is var integral && !integral.Nodes.Any(node => node is Integralf)
+                ? integral
+                : new Integralf(this, x, (from, to))
             // An integrand that can jump -- a piecewise whose conditions mention x, a floor or a
             // ceiling of x -- never goes through an antiderivative between two bounds: the rules
             // integrate it with the case or the step taken for a constant, which is right
@@ -54,14 +74,19 @@ namespace AngouriMath
             // 0 that way, where it is 4/3, and the tent map over [0, 1] as 1, where it is 1/2.
             // It is split at the jumps instead, and where that cannot be done it is left as
             // written. See BreakpointIntegration.
-            Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
+            : Functions.Algebra.BreakpointIntegration.HasABreak(this, x)
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
-            : (Transformation.Integration(x).Apply(this).Output is { } antiderivative
+            : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
+                && !IsConditionedAwayInside(antiderivative, this, x, from, to)
                 ? AcrossTheRange(antiderivative, x, from, to)
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
                 // changes sign. https://github.com/asc-community/AngouriMath/issues/2605
-                ?? Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to)
+                // That reads abs(u) as u or -u, which it is only for a real u: abs(arcsin(x)) over [0, 2] was
+                // 2.1416 - 0.9019i where it is 2.4025. https://github.com/asc-community/AngouriMath/issues/2715
+                ?? (HoldsAModulusOffTheRealLine(this, x, from, to) ? null
+                    : Functions.Algebra.BreakpointIntegration.AcrossTheSignsOfAbs(this, x, from, to))
+                ?? ThroughTheParts(this, x, from, to)
                 // ln(x) R(x) over [0, +oo) with R(1/x)/x^2 = R(x) is its own negative under x -> 1/x, and so 0, where it
                 // converges. https://github.com/asc-community/AngouriMath/issues/2638
                 ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
@@ -95,7 +120,7 @@ namespace AngouriMath
                 var right = expr.Integrate(x, Integer.Zero, to);
                 return left.Nodes.Any(node => node is Integralf) || right.Nodes.Any(node => node is Integralf)
                     ? null
-                    : left + right;
+                    : InOneDirection(left, right) ?? left + right;
             }
             var reflected = mirrored.Integrate(x, (-to).InnerSimplified, Number.Real.PositiveInfinity);
             return reflected.Nodes.Any(node => node is Integralf) ? null : reflected;
@@ -135,8 +160,15 @@ namespace AngouriMath
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
                 (lower, upper) = (null, null);
             var asFound = antiderivative;
+            if ((lower is null || upper is null) && MayHoldAModulusOffTheRealLine(antiderivative, x))
+                return null;
             if (lower is not null && upper is not null)
-                antiderivative = WithRealLogarithms(antiderivative, x, lower < upper ? lower : upper, lower < upper ? upper : lower);
+            {
+                var (bottom, top) = lower < upper ? (lower, upper) : (upper, lower);
+                if (HoldsAModulusOffTheRealLine(antiderivative, x, bottom, top))
+                    return null;
+                antiderivative = WithRealLogarithms(antiderivative, x, bottom, top);
+            }
             // Where an argument off the real line crosses a branch cut, or may, the antiderivative jumps there although the
             // integrand does not. Between bounds that are not numbers any crossing is one that cannot be placed.
             // https://github.com/asc-community/AngouriMath/issues/2460
@@ -147,7 +179,7 @@ namespace AngouriMath
             if (lower is null || upper is null || lower == upper)
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
-                    ? atTheTop - atTheBottom
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? atTheTop - atTheBottom
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             var breaks = AntiderivativeBreaks.Inside(antiderivative, x, lowest, highest);
@@ -164,19 +196,40 @@ namespace AngouriMath
                 acrossTheCuts = -acrossTheCuts;
             // Added only where a cut was crossed, so that an answer with none is written as it was.
             Entity WithTheCuts(Entity value) => crossings.Count > 0 ? value + acrossTheCuts : value;
-            if (breaks is not { Count: > 0 })
-                // An empty list is a range the antiderivative was read to be continuous across; no list, one where a
-                // break could not be listed.
-                return AtTheBound(antiderivative, x, to, from, continuousInside: breaks is not null) is { } atTheTop
-                    && AtTheBound(antiderivative, x, from, to, continuousInside: breaks is not null) is { } atTheBottom
-                    ? WithTheCuts(atTheTop - atTheBottom)
+            // A sign whose argument's zeros are of a kind that is listed, but were not listed in this range -- too many,
+            // or infinitely many -- jumps at them uncounted: e^(-x) abs(sin(x)) over [0, +oo), whose antiderivative holds
+            // sgn(sin(x)), was 0. One whose zeros are of no kind that is listed is left to the antiderivative as before:
+            // sgn(sin(x^2)) x integrates to arctan(tan(x^2/2)) sgn(sin(x^2)), which is continuous.
+            // https://github.com/asc-community/AngouriMath/issues/2714
+            if (breaks is null && antiderivative.Nodes.Any(node => node is Signumf(var argument) && argument.ContainsNode(x)
+                    && AntiderivativeBreaks.ZerosOf(argument, x, Integer.Zero, Integer.One, new List<(Entity At, Number.Real Value)>())))
+                return null;
+            // Nor does a sum over roots, sum(c(r) ln(u - r)), at the breaks of u: sin(x/2)^2/(5/4 + sin(3x/2)), whose
+            // antiderivative has one with u = tan(x/4), integrated to 0 over [0, 8 pi] where it is 16 pi/3.
+            // https://github.com/asc-community/AngouriMath/issues/2868
+            if (breaks is null && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)
+                    && AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) != x))
+                return null;
+            if (breaks is null)
+                // A break could not be listed, and no point is known to have none between it and a bound.
+                return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
+                    && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
+                    : null;
+            if (breaks.Count == 0)
+                // A range the antiderivative was read to be continuous across.
+                return AtTheBound(FromInside(antiderivative, x, upper, lower), x, to, from, continuousInside: true) is { } atTheTop
+                    && AtTheBound(FromInside(antiderivative, x, lower, upper), x, from, to, continuousInside: true) is { } atTheBottom
+                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
                     : null;
             if (lower > upper)
                 breaks.Reverse();
             // Not across a break of an antiderivative in the incomplete gamma function: see AtTheBound.
-            if (HoldsAnIncompleteGammaFunction(antiderivative) || AtTheBound(antiderivative, x, from, to, continuousInside: true) is not { } atTheStart)
+            if (HoldsAnIncompleteGammaFunction(antiderivative)
+                || AtTheBound(FromInside(antiderivative, x, lower, breaks[0].Value), x, from, to, continuousInside: true) is not { } atTheStart)
                 return null;
             var total = WithTheCuts(-atTheStart);
+            var pieces = new List<Entity> { -atTheStart };
             foreach (var (at, _) in breaks)
             {
                 // Approached from the side the range comes from, then left on the other.
@@ -187,13 +240,109 @@ namespace AngouriMath
                 // a^2 - 1 and a pole of tan(x/2) at pi in each, did not finish. Not under its budget: a limit at a break
                 // can take more limits than one at a bound and still be decided, as the antiderivative of
                 // 1/((1 + x^2)^(1/3) (9 + x^2)) at 0 does. https://github.com/asc-community/AngouriMath/issues/2658
-                var before = LimitAtTheBound(antiderivative, x, at, arriving, budgeted: false);
-                var after = LimitAtTheBound(antiderivative, x, at, leaving, budgeted: false);
+                if (WithTheRootSumsBeside(antiderivative, x, at, arriving) is not { } arrivingAt
+                    || WithTheRootSumsBeside(antiderivative, x, at, leaving) is not { } leavingAt)
+                    return null;
+                var before = LimitAtTheBound(arrivingAt, x, at, arriving, budgeted: false);
+                var after = LimitAtTheBound(leavingAt, x, at, leaving, budgeted: false);
                 if (before.Nodes.Any(node => node is Limitf) || after.Nodes.Any(node => node is Limitf))
                     return null;
                 total += before - after;
+                pieces.Add(before);
+                pieces.Add(-after);
             }
-            return AtTheBound(antiderivative, x, to, from, continuousInside: true) is { } atTheEnd ? total + atTheEnd : null;
+            if (AtTheBound(FromInside(antiderivative, x, upper, breaks[breaks.Count - 1].Value), x, to, from, continuousInside: true) is not { } atTheEnd)
+                return null;
+            pieces.Add(atTheEnd);
+            return InOneDirection(pieces.ToArray()) ?? total + atTheEnd;
+        }
+
+        /// <summary>
+        /// <c>NaN</c> where two of <paramref name="pieces"/>, each the limit of an improper integral's part taken on its own,
+        /// are infinities in different directions; <see langword="null"/>, to add them as they are, otherwise.
+        /// </summary>
+        /// <remarks>
+        /// The bounds of an improper integral, and the two sides of a break inside it, go to their limits independently,
+        /// so an infinity at one and an infinity in another direction at the other add to a value whose direction is
+        /// whichever grows faster, which depends on how the bounds go: the integral of <c>x^2 artanh(x + 1)</c> over the
+        /// line was <c>-oo + +ooi</c>, from <c>+ooi</c> at <c>+oo</c> and <c>-oo + +ooi</c> at <c>-oo</c>, where its real
+        /// part over <c>[-R, a R]</c> tends to <c>-oo</c> for <c>a &lt; 1</c> and to <c>+oo</c> for <c>a &gt; 1</c>. That is
+        /// <c>+oo - +oo</c>, which is <c>NaN</c> already, for two directions that are not opposite. A finite part beside
+        /// an infinity does not move its direction.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        internal static Entity? InOneDirection(params Entity[] pieces)
+        {
+            (int Real, int Imaginary)? direction = null;
+            foreach (var piece in pieces)
+            {
+                if (piece.Evaled is not Number.Complex { IsNaN: false } value)
+                    continue;
+                var (real, imaginary) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+                if (real.IsFinite && imaginary.IsFinite)
+                    continue;
+                var here = (real.IsInfinity() ? real.Sign : 0, imaginary.IsInfinity() ? imaginary.Sign : 0);
+                if (direction is { } earlier && earlier != here)
+                    return Real.NaN;
+                direction = here;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> as it nears the finite <paramref name="bound"/> from inside the range, toward
+        /// <paramref name="inside"/>, with no break between the two: each <c>sgn(u)</c> whose value at the bound is not
+        /// the sign of <c>u</c> between them is replaced by that sign, and each <c>arccotan(u)</c> and <c>arg(u)</c> whose
+        /// <c>u</c> is 0 at the bound by its limit from that sign.
+        /// </summary>
+        /// <remarks>
+        /// <c>sgn(u)</c> is 0 where <c>u</c> is, and the integral takes the antiderivative's limit from inside the range,
+        /// where it is the sign of <c>u</c> next to the bound. That sign is constant up to the nearest break, which the
+        /// zeros of <c>u</c> are among, and is read at the midpoint. Taken at the bound, <c>e^x sgn(x)</c> over
+        /// <c>[0, 1/2]</c> was <c>sqrt(e)</c> where it is <c>sqrt(e) - 1</c>, and <c>abs(ln(x))</c> over <c>[1, 2]</c>,
+        /// whose antiderivative is <c>x (abs(ln(x)) - sgn(ln(x)))</c>, was negative.
+        /// https://github.com/asc-community/AngouriMath/issues/2714
+        /// <para>
+        /// The other breaks <see cref="AntiderivativeBreaks.Inside"/> reads at a zero of an argument with a value there
+        /// are <c>arccotan</c>'s, whose range is <c>(-pi/2, pi/2]</c>, so that <c>arccotan(0) = pi/2</c> and the limit from
+        /// below is <c>-pi/2</c>, and <c>arg</c>'s, which is 0 above zero, <c>pi</c> below it and undefined at it; the rest
+        /// are undefined or infinite at their breaks, and <see cref="AtTheBound"/> takes the limit there. Taken at the
+        /// bound, <c>x arccotan(x)</c> over <c>[-1, 0]</c> was <c>(pi + 1)/2</c> where it is <c>1/2</c>, from
+        /// <c>arccotan(0) (x^2 + 1)/2</c> at 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2856
+        /// </para>
+        /// </remarks>
+        private static Entity FromInside(Entity antiderivative, Variable x, Number.Real bound, Number.Real inside)
+        {
+            if (!bound.IsFinite || bound == inside)
+                return antiderivative;
+            var between = inside.IsFinite
+                ? ((bound + inside) / 2).InnerSimplified
+                : (bound + (inside > bound ? Integer.One : Integer.MinusOne)).InnerSimplified;
+            return antiderivative.Replace(node => node switch
+            {
+                Signumf(var argument) when SignBetween(argument) is { } sign
+                    && MathS.Signum(argument.Substitute(x, bound)).Evaled != sign => sign,
+                Arccotanf(var argument) when SignBetween(argument) is { } sign && ZeroAtTheBound(argument) => sign * MathS.pi / 2,
+                Argf(var argument) when SignBetween(argument) is { } sign && ZeroAtTheBound(argument)
+                    => sign == Integer.One ? Integer.Zero : MathS.pi,
+                _ => node
+            });
+
+            // The sign of a real argument between the bound and the nearest break, or null where it is not one.
+            Integer? SignBetween(Entity argument)
+                => argument.ContainsNode(x) && argument.Substitute(x, between).Evaled is Number.Real { IsFinite: true, IsZero: false } there
+                    ? there.IsPositive ? Integer.One : Integer.MinusOne
+                    : null;
+
+            // Exactly 0, where the value can be a rounding residue: sin(x) at pi.
+            bool ZeroAtTheBound(Entity argument)
+                => argument.Substitute(x, bound) is var atTheBound
+                   && atTheBound.Evaled is Number.Complex { IsFinite: true } value
+                   && (value.IsZero
+                       || value.RealPart.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) < 0
+                          && value.ImaginaryPart.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) < 0
+                          && atTheBound.Simplify() is Number.Complex { IsZero: true });
         }
 
         /// <summary>
@@ -213,15 +362,369 @@ namespace AngouriMath
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            return antiderivative.Replace(node =>
+            var taken = new HashSet<Logf>(antiderivative.Nodes.OfType<Logf>().Where(node =>
                 node is Logf(var @base, var argument) and not Logf(_, Absf)
                 && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
                 && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
-                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true })
-                    ? new Logf(@base, new Absf(argument))
-                    : node);
+                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
+                );
+            // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
+            // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
+            // with some of them taken of the modulus they were left undecided.
+            // https://github.com/asc-community/AngouriMath/issues/2715
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative : antiderivative.Replace(node =>
+                node is Logf(var @base, var argument) && taken.Contains(node) ? new Logf(@base, new Absf(argument)) : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> is <c>c node + G</c>, with <c>c</c> a constant and <c>G</c> free of
+        /// <paramref name="node"/>, so that a constant added to <paramref name="node"/> moves it by a constant.
+        /// </summary>
+        /// <remarks>
+        /// Only then is <c>i pi</c> taken off a logarithm a constant taken off the antiderivative. The antiderivative of
+        /// <c>ln(x)</c> is <c>x ln(x) - x</c>, and with <c>ln(abs(x))</c> it is <c>i pi x</c> off over <c>[-2, -1]</c>:
+        /// the integral there, <c>2 ln(2) - 1 + i pi</c>, was <c>2 ln(2) - 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool StandsAlone(Entity antiderivative, Entity node, Variable x)
+        {
+            var standIn = Variable.CreateUnique(antiderivative, "u");
+            var coefficient = antiderivative.Substitute(node, standIn).Differentiate(standIn).InnerSimplified;
+            // A sign is constant between the breaks, where it jumps: 1/x sgn(sin(x)) over [-1, 0] is +oo, through
+            // sgn(sin(x)) ln(x). The derivative's conditions say where it has a value, not what the value is.
+            return !coefficient.ContainsNode(standIn)
+                && !coefficient.Replace(part => part switch { Providedf provided => provided.Expression, Signumf => Integer.One, _ => part })
+                    .ContainsNode(x);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="integrand"/> holds the modulus of an argument off the real line between numeric bounds,
+        /// or the sign of one whose phase changes there.
+        /// </summary>
+        /// <remarks>
+        /// The rules integrate <c>abs(u)</c> as <c>sgn(u) u</c>, which it is only for a real <c>u</c>, so the antiderivative
+        /// can hold a sign of constant phase where the integrand held a modulus: <c>x abs(sqrt(x - 1))</c> over
+        /// <c>[-2, -1]</c> was <c>2.3942</c> where it is <c>-2.3942</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool HoldsAModulusOffTheRealLine(Entity integrand, Variable x, Entity from, Entity to)
+            => from.Evaled is Number.Real { IsNaN: false } lower && to.Evaled is Number.Real { IsNaN: false } upper
+                ? HoldsAModulusOffTheRealLine(integrand, x, lower < upper ? lower : upper, lower < upper ? upper : lower)
+                : MayHoldAModulusOffTheRealLine(integrand, x);
+
+        /// <summary>
+        /// Whether <paramref name="integrand"/> holds a part (<c>Re</c>, <c>Im</c>, <c>arg</c>, <c>conj</c>) of an argument
+        /// in <paramref name="x"/>, and <paramref name="antiderivative"/> a condition on <paramref name="x"/> that is not seen
+        /// to hold at every point inside the range between numeric bounds.
+        /// </summary>
+        /// <remarks>
+        /// The rules read a part as they read it for a real argument, so an antiderivative through one is right only
+        /// where the argument is real, unless it is seen to differentiate back off the real line too; elsewhere it is
+        /// answered on the condition that the argument is real (see <see cref="Functions.Algebra.ModulusOffTheRealLine"/>).
+        /// Between bounds where that condition fails it is no antiderivative: e^x Im(sqrt(x)) over [-1, 1] was -1/e,
+        /// through Im(sqrt(x)) e^x, where it is 0.3789. One that differentiates back is kept, as x^2 (2 Re(ln(x)) - 1)/4
+        /// is for x Re(ln(x)) over [-1, 0]. A condition failing only at a bound is the limit's to settle there.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </remarks>
+        private static bool IsConditionedAwayInside(Entity antiderivative, Entity integrand, Variable x, Entity from, Entity to)
+        {
+            if (!integrand.Nodes.Any(node => node is Ref or Imf or Argf or Conjugatef && node.ContainsNode(x))
+                || from.Evaled is not Number.Real { IsFinite: true } lower || to.Evaled is not Number.Real { IsFinite: true } upper)
+                return false;
+            var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            var conditions = antiderivative.Nodes.OfType<Providedf>().Select(provided => provided.Predicate)
+                .Where(predicate => predicate.ContainsNode(x)).Distinct().ToList();
+            for (var k = 1; k < 8; k++)
+            {
+                var point = (lowest + (highest - lowest) * Number.Rational.Create(k, 8)).InnerSimplified;
+                if (conditions.Any(condition => condition.Substitute(x, point).Evaled is not Entity.Boolean holds || !(bool)holds))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The integral of a sum of terms <c>c r P(g)</c> between real bounds, with <c>c</c> a constant, <c>r</c> real on the
+        /// real line and <c>P</c> one of <c>Re</c>, <c>Im</c> and <c>conj</c>, as <c>c P(integral of r g)</c> term by term,
+        /// and <c>arg(g)</c> as <c>Im(ln(g))</c>; <see langword="null"/> where a term is of no such form, or an integral
+        /// taken is not a finite number.
+        /// </summary>
+        /// <remarks>
+        /// Along a real <c>x</c> each of them commutes with the integral, since it is real-linear: the real part of a sum
+        /// is the sum of the real parts, and a real <c>r</c> passes through. So <c>e^x Im(sqrt(x))</c> over
+        /// <c>[-1, 1]</c>, which the rules cannot integrate as written where <c>sqrt(x)</c> is off the line, is the
+        /// imaginary part of the integral of <c>e^x sqrt(x)</c>, <c>0.3789</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2808
+        /// </remarks>
+        private static Entity? ThroughTheParts(Entity expr, Variable x, Entity from, Entity to)
+        {
+            static bool IsAPart(Entity node) => node is Ref or Imf or Argf or Conjugatef;
+            bool HoldsAPart(Entity node) => node.Nodes.Any(inner => IsAPart(inner) && inner.ContainsNode(x));
+            // Not for an integrand whose constants are already decimals, as evaluating an integral node writes e: the
+            // integrator is slow on 2.71828...^x ln(sqrt(x)) where it answers e^x ln(sqrt(x)) at once, and the exact
+            // integrand is asked for too.
+            if (from.Evaled is not Number.Real { IsFinite: true } lower || to.Evaled is not Number.Real { IsFinite: true } upper
+                || !HoldsAPart(expr) || !expr.HasCompiledForm
+                // Nor for a quotient in x, for which the integrator searches long and often finds nothing: it takes 30 s
+                // to leave ln(sqrt(x) - 1)/(1 + x^2) unintegrated, and arg(sqrt(x) - 1)/(1 + x^2) is integrated
+                // through it.
+                || expr.Nodes.Any(node => node is Divf(_, var divisor) && divisor.ContainsNode(x)
+                    || node is Powf(var @base, Number.Real { IsNegative: true }) && @base.ContainsNode(x))
+                || expr.Nodes.Any(node => node is Number.Complex { RealPart: var re, ImaginaryPart: var im }
+                    && (re is not Number.Rational || im is not Number.Rational)))
+                return null;
+            // The terms, with a product spread over a sum that holds a part: e^x (Re(i x) + 1) is e^x Re(i x) + e^x.
+            const int MostTerms = 64;
+            List<Entity>? Spread(Entity node)
+            {
+                List<Entity>? spread = node switch
+                {
+                    Sumf(var augend, var addend) => Spread(augend) is { } left && Spread(addend) is { } right ? left.Concat(right).ToList() : null,
+                    Minusf(var minuend, var subtrahend) => Spread(minuend) is { } left && Spread(subtrahend) is { } right
+                        ? left.Concat(right.Select(term => (Entity)(-term))).ToList() : null,
+                    Mulf(var multiplier, var multiplicand) when HoldsAPart(node) => Spread(multiplier) is { } left && Spread(multiplicand) is { } right
+                        ? left.SelectMany(a => right.Select(b => (Entity)(a * b))).ToList() : null,
+                    Divf(var dividend, var divisor) when HoldsAPart(dividend) => Spread(dividend)?.Select(term => (Entity)(term / divisor)).ToList(),
+                    _ => new List<Entity> { node }
+                };
+                return spread is { Count: <= MostTerms } ? spread : null;
+            }
+            // The answer is only as right as the antiderivatives of the holomorphic parts it was taken through, and those
+            // are not right everywhere: the integral of sqrt(x^2 - 1)/(1 + x^2) over [-1, 1] is answered 0, where it is
+            // 1.3013i, so Im(sqrt(x^2 - 1))/(1 + x^2) would have been 0 too. So it is given only where it agrees with the
+            // integral by quadrature, which is taken first, as an integrand without one is not integrated at all.
+            if (Spread(expr) is not { } terms || ByQuadrature(expr, x, lower, upper) is not { } quadrature)
+                return null;
+            var (numerically, error) = quadrature;
+            var factors = new List<(Entity Factor, bool Inverted)>();
+            void Factor(Entity node, bool inverted)
+            {
+                switch (node)
+                {
+                    case Mulf(var multiplier, var multiplicand): Factor(multiplier, inverted); Factor(multiplicand, inverted); break;
+                    case Divf(var dividend, var divisor): Factor(dividend, inverted); Factor(divisor, !inverted); break;
+                    default: factors.Add((node, inverted)); break;
+                }
+            }
+            // An integral taken here is the antiderivative's difference between the bounds, and none where it has no
+            // value at one; not the integral through the breaks and cut crossings in the range, nor a limit at a bound:
+            // finding those is what made the integral of ln(sqrt(x) - 1) over [0, 2] take 45 s to be left unevaluated,
+            // and x^2 Im(sqrt(x^2 - 1)) over [0, 1] 13 s, where both were left unevaluated at once. A jump inside the
+            // range is caught by the quadrature the answer is checked against below.
+            Entity? Between(Entity integrand)
+                => Transformation.Integration(x).Apply(integrand).Output is { } antiderivative
+                    && !antiderivative.Nodes.Any(node => node is Integralf)
+                    && antiderivative.Substitute(x, to) - antiderivative.Substitute(x, from) is var difference
+                    && difference.Evaled is Number.Complex { IsFinite: true, IsNaN: false }
+                    ? difference : null;
+            Entity plain = Integer.Zero;
+            Entity throughTheParts = Integer.Zero;
+            foreach (var term in terms)
+            {
+                if (!HoldsAPart(term))
+                {
+                    plain += term;
+                    continue;
+                }
+                factors.Clear();
+                Factor(term, false);
+                Entity constant = Integer.One;
+                Entity real = Integer.One;
+                Entity? conjugated = null;
+                Entity? part = null;
+                foreach (var (factor, inverted) in factors)
+                {
+                    Entity Into(Entity product) => inverted ? product / factor : product * factor;
+                    if (!factor.ContainsNode(x))
+                        constant = Into(constant);
+                    // A product of conjugates is the conjugate of the product.
+                    else if (factor is Conjugatef(var conjugate))
+                        conjugated = inverted ? (conjugated ?? Integer.One) / conjugate : (conjugated ?? Integer.One) * conjugate;
+                    else if (part is null && !inverted && factor is Ref or Imf or Argf)
+                        part = factor;
+                    // Re, Im and arg are real wherever they have a value.
+                    else if (factor is Ref or Imf or Argf || IsRealOnTheRealLine(factor, x))
+                        real = Into(real);
+                    else
+                        return null;
+                }
+                // Beside a conjugate a part is a real factor, and passes into it.
+                if (conjugated is not null && part is not null)
+                    (real, part) = (real * part, null);
+                Entity? integrand = (conjugated, part) switch
+                {
+                    ({ } conjugate, _) => real * conjugate,
+                    (_, Ref(var argument)) => real * argument,
+                    (_, Imf(var argument)) => real * argument,
+                    (_, Argf(var argument)) => real * MathS.Ln(argument),
+                    _ => null
+                };
+                if (integrand is null)
+                    return null;
+                if (Between(integrand) is not { } integral
+                    || integral.Evaled is not Number.Complex { IsFinite: true, IsNaN: false })
+                    return null;
+                throughTheParts += constant * (conjugated is not null ? new Conjugatef(integral)
+                    : part is Ref ? new Ref(integral) : new Imf(integral));
+            }
+            Entity answer;
+            if (plain is Integer { IsZero: true })
+                answer = throughTheParts.InnerSimplified;
+            else if (Between(plain) is { } rest)
+                answer = (rest + throughTheParts).InnerSimplified;
+            else
+                return null;
+            return answer.Evaled is Number.Complex { IsFinite: true, IsNaN: false } value
+                && ((Number.Complex)(value - numerically).Evaled).Abs().EDecimal.ToDouble()
+                    <= System.Math.Max(10 * error, 1e-9 * System.Math.Max(1.0, numerically.Abs().EDecimal.ToDouble()))
+                ? answer : null;
+        }
+
+        /// <summary>
+        /// The integral by quadrature, taken piece by piece between the multiples of 1/2 in the range, where a jump or a
+        /// logarithmic singularity is most often found, and the place it is rounded to, which is its error;
+        /// <see langword="null"/> where a piece has no value.
+        /// </summary>
+        private static (Number.Complex Value, double Error)? ByQuadrature(Entity expr, Variable x, Number.Real lower, Number.Real upper)
+        {
+            var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            var points = new List<Number.Real> { lowest };
+            var first = (lowest.EDecimal.Multiply(2).ToEInteger() + 1).ToInt64Checked();
+            var last = highest.EDecimal.Multiply(2).ToEInteger().ToInt64Checked();
+            if (last - first < 64)
+                for (var k = first; k <= last; k++)
+                    if (Number.Rational.Create(k, 2) is var point && point > lowest && point < highest)
+                        points.Add(point);
+            points.Add(highest);
+            Number.Complex sum = Integer.Zero;
+            var error = 0.0;
+            for (var k = 0; k + 1 < points.Count; k++)
+            {
+                // Less its value at the middle of the piece, which is added back: the quadrature sums its terms to a
+                // place of 1e-14 of their size, which the rounding of that many terms can pass, and then reads the
+                // differences between its estimates as divergence. ln(x) + i over [-2, -1] was NaN that way, and a
+                // constant 4.14159 came to 4.14158999999994.
+                var (start, end) = (points[k], points[k + 1]);
+                var middle = expr.Substitute(x, (start + end) / 2).Evaled is Number.Complex { IsFinite: true, IsNaN: false } atTheMiddle
+                    ? atTheMiddle : Integer.Zero;
+                if (Functions.Algebra.Integration.IntegrateNumerically(expr - middle, x, start, end)
+                    is not { IsFinite: true, IsNaN: false } piece)
+                    return null;
+                sum = (Number.Complex)(sum + piece + middle * (end - start)).Evaled;
+                // Rounded to the place of its error: -0.6137 is known to 1e-4.
+                // A part that is zero is written 0, at no place.
+                var places = new[] { piece.RealPart.EDecimal, piece.ImaginaryPart.EDecimal }
+                    .Where(part => !part.IsZero).Select(part => part.Exponent.ToInt32Checked()).ToList();
+                error += places.Count == 0 ? 1e-15 : System.Math.Pow(10, places.Max());
+            }
+            return (lower < upper ? sum : (Number.Complex)(-sum).Evaled, error);
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> with each <c>sgn(u)</c>, <c>u</c> off the real line in the range, replaced by its value
+        /// where it is seen to be one phase at every sample point at which <c>u</c> is not 0; <see langword="null"/> where
+        /// there is no such sign, or a bound is not a number.
+        /// </summary>
+        private static Entity? WithItsConstantPhasesTaken(Entity expr, Variable x, Entity from, Entity to)
+        {
+            if (from.Evaled is not Number.Real { IsNaN: false } lower || to.Evaled is not Number.Real { IsNaN: false } upper
+                || lower == upper || !expr.Nodes.Any(node => node is Signumf(var signed) && signed.ContainsNode(x)))
+                return null;
+            var samples = SamplePoints(lower < upper ? lower : upper, lower < upper ? upper : lower);
+            var phases = new Dictionary<Entity, Entity>();
+            foreach (var node in expr.Nodes.OfType<Signumf>().Where(node => node.Argument.ContainsNode(x)).Distinct())
+            {
+                Number.Complex? phase = null;
+                var constant = true;
+                foreach (var point in samples)
+                {
+                    var value = node.Argument.Substitute(x, point).Evaled;
+                    if (value is Number.Complex { IsZero: true })
+                        continue;
+                    if (value is not Number.Complex { IsFinite: true, IsNaN: false } complex)
+                    {
+                        constant = false;
+                        break;
+                    }
+                    var sign = (Number.Complex)(complex / complex.Abs()).EvalNumerical();
+                    if (phase is null)
+                        phase = sign;
+                    else if ((sign - phase).Abs() > 1e-12)
+                    {
+                        constant = false;
+                        break;
+                    }
+                }
+                if (constant && phase is { } found && !found.ImaginaryPart.IsZero)
+                    phases[node] = MathS.Signum(node.Argument.Substitute(x, samples[samples.Count - 1])).InnerSimplified.Evaled
+                        is Number.Complex { IsFinite: true } exact && (exact - found).Abs() < 1e-12 ? exact : found;
+            }
+            return phases.Count == 0 ? null : expr.Replace(node => node is Signumf && phases.TryGetValue(node, out var value) ? value : node);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> holds the modulus, the sign or a part of an argument in <paramref name="x"/> alone that
+        /// <see cref="TreeAnalyzer.IsRealValued"/> does not read as real: between bounds that are not numbers any real
+        /// <paramref name="x"/> may be in the range, so one that is off the real line somewhere cannot be ruled out.
+        /// </summary>
+        /// <remarks>
+        /// <c>sgn(ln(x))</c> from <c>a</c> to <c>b</c> was <c>b sgn(ln(b)) - a sgn(ln(a))</c>, which at <c>a = -2</c>,
+        /// <c>b = -1</c> is <c>0.4309 + 0.9530i</c>, where the integral is <c>0.1214 + 0.9907i</c>. An argument with another
+        /// symbol in it is left as it was. https://github.com/asc-community/AngouriMath/issues/2791
+        /// </remarks>
+        private static bool MayHoldAModulusOffTheRealLine(Entity expr, Variable x)
+            => expr.Nodes.Any(node => ModulusOffTheRealLine.ArgumentReadAsReal(node) is { } argument
+                && argument.ContainsNode(x) && argument.Vars.All(variable => variable == x)
+                && !TreeAnalyzer.IsRealValued(argument, x));
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds the modulus of an argument in <paramref name="x"/> seen to be off
+        /// the real line in the range, or the sign of one whose phase is seen to change there.
+        /// </summary>
+        /// <remarks>
+        /// The derivative of <c>abs(u)</c> is <c>sgn(u) u'</c> only where <c>u</c> is real, and that of <c>sgn(u)</c> is
+        /// 0 only where its phase stays put, so elsewhere the antiderivative is not one. <c>abs(ln(x))</c> over
+        /// <c>[-2, -1]</c>, whose antiderivative is <c>(abs(ln(x)) - sgn(ln(x))) x</c>, was <c>2.8618 - 0.9530i</c> where it
+        /// is <c>3.1713</c>, and <c>sgn(ln(x))</c> over <c>[-1, 1]</c> was <c>-1 + i</c> where it is
+        /// <c>-1.2676 + 0.9349i</c>. <c>sgn(sqrt(x - 1))</c> is <c>i</c> all along <c>[-2, -1]</c>, and is a constant there.
+        /// https://github.com/asc-community/AngouriMath/issues/2715
+        /// </remarks>
+        private static bool HoldsAModulusOffTheRealLine(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
+        {
+            var nodes = antiderivative.Nodes
+                .Where(node => node is Absf(var argument) && argument.ContainsNode(x) || node is Signumf(var signed) && signed.ContainsNode(x))
+                .Distinct().ToList();
+            if (nodes.Count == 0)
+                return false;
+            var samples = SamplePoints(lowest, highest);
+            foreach (var node in nodes)
+            {
+                var argument = node is Absf(var modulus) ? modulus : ((Signumf)node).Argument;
+                var values = samples.Select(point => argument.Substitute(x, point).Evaled).ToList();
+                if (!values.Any(value => value is Number.Complex complex and not Number.Real
+                        && complex.ImaginaryPart.EDecimal is { IsFinite: true } imaginary && !imaginary.IsZero))
+                    continue;
+                if (node is Absf)
+                    return true;
+                // A sign is taken at the points where its argument is a finite number other than 0; one where it is 0 is
+                // a single point, which the integral does not see.
+                var signs = new List<Number.Complex>();
+                foreach (var value in values)
+                {
+                    if (value is not Number.Complex { IsFinite: true, IsNaN: false, IsZero: false } complex)
+                    {
+                        if (value is Number.Complex { IsZero: true })
+                            continue;
+                        return true;
+                    }
+                    signs.Add((complex / complex.Abs()).EvalNumerical());
+                }
+                if (signs.Any(sign => (sign - signs[0]).Abs() > 1e-12))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Finite points spread over the range, its finite bounds among them.</summary>
@@ -342,6 +845,34 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds <c>Ei</c>, <c>Ci</c>, <c>Chi</c> or <c>li</c> of an argument that
+        /// is an infinity at the finite <paramref name="bound"/>, or <c>li</c> of one that is 0 there.
+        /// </summary>
+        /// <remarks>
+        /// There the function's value is its limit along the real line, and an argument off it tends to another: the
+        /// antiderivative of <c>li(-x)</c> holds <c>Ei(2 ln(-x))</c>, which is <c>Ei(-oo) = 0</c> at 0 and tends to
+        /// <c>i pi</c> from the right, where <c>2 ln(-x)</c> is <c>-oo + 2 pi i</c>, and the integral over <c>[0, 1]</c> was
+        /// <c>i pi</c> off. So the limit from inside the range is taken.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        private static bool AtABranchPointOfAnIntegralFunction(Entity antiderivative, Variable x, Entity bound)
+        {
+            if (bound.Evaled is not Number.Real { IsFinite: true })
+                return false;
+            return antiderivative.Nodes.Any(node => node switch
+            {
+                Eif(var argument) => IsAnInfinityThere(argument),
+                Cif(var argument) => IsAnInfinityThere(argument),
+                Chif(var argument) => IsAnInfinityThere(argument),
+                Lif(var argument) => IsAnInfinityThere(argument)
+                    || argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsZero: true },
+                _ => false
+            });
+            bool IsAnInfinityThere(Entity argument)
+                => argument.ContainsNode(x) && argument.Substitute(x, bound).Evaled is Number.Complex { IsFinite: false, IsNaN: false };
+        }
+
+        /// <summary>
         /// The antiderivative's value at one bound of a definite integral: its value there, and
         /// where that is undefined, its limit as the bound is approached from inside the range,
         /// which is what an improper integral is.
@@ -370,8 +901,9 @@ namespace AngouriMath
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
-            if (!value.InnerSimplified.IsNaN)
-                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity : value;
+            if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
+                return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity
+                    : AnInfinityInTwoDirections(antiderivative, x, bound, value) ?? value;
             // The bounds' values, so that a bound written as pi or 2 pi is placed as well as 3.
             ApproachFrom? side = (bound.Evaled, otherBound.Evaled) switch
             {
@@ -389,7 +921,9 @@ namespace AngouriMath
             // and evaluating Gamma(3/4) at every step, for over a minute. https://github.com/asc-community/AngouriMath/issues/2075
             if (HoldsAnIncompleteGammaFunction(antiderivative))
                 return null;
-            var limit = LimitAtTheBound(antiderivative, x, bound, inside);
+            if (WithTheRootSumsBeside(antiderivative, x, bound, inside) is not { } nearing)
+                return null;
+            var limit = LimitAtTheBound(nearing, x, bound, inside);
             // A limit that is not decided is no value: the integral is left as written. Undefined would say it does not
             // exist, and the integral of ln(x) erf(x) from 0 to 1 was NaN where it is -0.2613, for want of erf's limit at
             // 0. https://github.com/asc-community/AngouriMath/issues/2081
@@ -436,6 +970,67 @@ namespace AngouriMath
             if (settled.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return null;
             return AtTheBound(settled.InnerSimplified, x, bound, otherBound, continuousInside);
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each sum over the roots of a polynomial <c>p</c>, <c>sum(c(r) ln(u - r))</c>
+        /// with <c>u</c> a function of <paramref name="x"/> other than <paramref name="x"/>, replaced by its limit as
+        /// <paramref name="x"/> nears <paramref name="at"/> from <paramref name="side"/>; or <see langword="null"/> where
+        /// one is not decided.
+        /// </summary>
+        /// <remarks>
+        /// A half-angle substitution writes such a sum with <c>u = tan(x/2)</c>, which the limit took apart and did not
+        /// come back from. With <c>t</c> for <c>u</c>, the sum is continuous at every <c>t</c> that is not a real root, and
+        /// at an infinite <c>t</c> it is <c>sigma ln(abs(t))</c> plus a part with a limit, where <c>sigma = 0</c> (see
+        /// <see cref="GrowthAtPlusInfinity"/>): at <c>+oo</c>, <c>ln(t - r) = ln(t) + ln(1 - r/t)</c>, and the limit is 0.
+        /// At <c>-oo</c>, <c>ln(t - r) = ln(-t) + ln(-1 - r/t)</c>, and <c>-1 - r/t</c> nears <c>-1</c> from below the
+        /// cut where <c>Im r &gt; 0</c> and from above where <c>Im r &lt; 0</c>: the limit is
+        /// <c>sum(-i pi sgn(Im r) c(r))</c>, where <c>p</c> has no real root to make the side undecided.
+        /// https://github.com/asc-community/AngouriMath/issues/2868
+        /// </remarks>
+        private static Entity? WithTheRootSumsBeside(Entity antiderivative, Variable x, Entity at, ApproachFrom side)
+        {
+            foreach (var sum in antiderivative.Nodes.OfType<SumOverSetf>().Where(sum => sum.ContainsNode(x)).Distinct().ToList())
+            {
+                if (Functions.Algebra.AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) is not { } argument)
+                    return null;
+                if (argument == x)
+                    continue;
+                if (Beside(sum, argument) is not { } value)
+                    return null;
+                antiderivative = antiderivative.Replace(node => node == sum ? value : node);
+            }
+            return antiderivative;
+
+            Entity? Beside(SumOverSetf sum, Entity argument)
+            {
+                if (sum.Var is not Variable root)
+                    return null;
+                var limit = LimitAtTheBound(argument, x, at, side);
+                if (limit.Nodes.Any(node => node is Limitf) || limit.Evaled is not Number.Real { IsNaN: false } there)
+                    return null;
+                var t = Variable.CreateUnique(sum, "t");
+                var inT = new SumOverSetf(sum.Expression.Substitute(argument, t), root, sum.Over);
+                if (AntiderivativeBreaks.RootPolynomial(inT, t) is not { } polynomial)
+                    return null;
+                if (there.IsFinite)
+                    // Not at a real root, where the sum has a pole.
+                    return polynomial.Substitute(t, there).Evaled is Number.Complex { IsZero: false, IsFinite: true } beside
+                        && beside.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.Create(1, -30)) > 0
+                        ? inT.Substitute(t, limit)
+                        : null;
+                if (GrowthAtPlusInfinity(inT, t) is not Integer { IsZero: true })
+                    return null;
+                if (there.IsPositive)
+                    return Integer.Zero;
+                var realRoots = new List<(Entity At, Number.Real Value)>();
+                if (!AntiderivativeBreaks.ZerosOf(polynomial, t, Number.Real.NegativeInfinity, Number.Real.PositiveInfinity, realRoots)
+                    || realRoots.Count > 0)
+                    return null;
+                var logarithm = inT.Expression.Nodes.First(node =>
+                    node is Logf(var logBase, Minusf(var variable, var subtracted)) && logBase == MathS.e && variable == t && subtracted == root);
+                return new SumOverSetf(inT.Expression.Substitute(logarithm, -MathS.i * MathS.pi * MathS.Signum(MathS.Im(root))), root, sum.Over);
+            }
         }
 
         /// <summary>
@@ -546,6 +1141,29 @@ namespace AngouriMath
             if (limit.IsNaN || limit.Nodes.Any(node => node is Limitf) || (limit is not Number && HoldsAnInfinity(limit)))
                 return null;
             return limit;
+        }
+
+        /// <summary>
+        /// The antiderivative's limit at an infinite bound where substituting the bound gave infinities in both parts, or
+        /// <see langword="null"/> to keep the substituted value.
+        /// </summary>
+        /// <remarks>
+        /// Substituted, each term is taken to its own infinity and the parts are added one by one, so a real term growing
+        /// like <c>x^2</c> beside an imaginary one growing like <c>x^3</c> is <c>-oo + +ooi</c>, an infinity in the direction
+        /// <c>3 pi / 4</c>, where the value's direction tends to <c>pi / 2</c> and the limit is <c>+ooi</c>: the
+        /// antiderivative of <c>x^2 artanh(1 - x)</c> at <c>+oo</c>, <c>x^3 ln(2/x - 1) / 6 - x^2 / 6 + ...</c>. A finite part
+        /// beside an infinity does not move its direction, so only a value infinite in both parts is asked again. Where
+        /// the limit is not decided, the value is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
+        /// </remarks>
+        private static Entity? AnInfinityInTwoDirections(Entity antiderivative, Variable x, Entity bound, Entity value)
+        {
+            if (bound.Evaled is not Number.Real { EDecimal: var at } || !at.IsInfinity()
+                || value.InnerSimplified is not Number.Complex { RealPart.EDecimal: var real, ImaginaryPart.EDecimal: var imaginary }
+                || !real.IsInfinity() || !imaginary.IsInfinity() || HoldsAnIncompleteGammaFunction(antiderivative))
+                return null;
+            var limit = LimitAtTheBound(antiderivative, x, bound, at.IsPositiveInfinity() ? ApproachFrom.Left : ApproachFrom.Right);
+            return limit.IsNaN || limit.Nodes.Any(node => node is Limitf) ? null : limit;
         }
 
         private static bool HoldsAnInfinity(Entity expr)
@@ -808,7 +1426,11 @@ namespace AngouriMath.Functions.Algebra
                 // inside the other. A fractional inner power only: `((1 + x^2)^(-1))^4` is
                 // spelled so by the rules that read it, and flattened it sent Timofeev's
                 // `x^3 arctan(x)^2/(1 + x^2)^3` from 0.1 s to 8.
+                // Unless the inner power is principal and the product a real root, as for
+                // `(x^(1/6))^2` and `x^(1/3)` at a negative x.
+                // https://github.com/asc-community/AngouriMath/issues/2780
                 .Replace(node => node is Entity.Powf(Entity.Powf(var @base, var inner), Entity.Number.Integer whole) && inner is Entity.Number.Rational && inner is not Entity.Number.Integer && @base.ContainsNode(x)
+                    && Patterns.APowerOfAPowerMultiplies(@base, inner, whole)
                     ? MathS.Pow(@base, (inner * whole).InnerSimplified)
                     : node)
                 // A zeroth power of anything with the variable in it is one but where its base is
@@ -1322,6 +1944,8 @@ namespace AngouriMath.Functions.Algebra
                     ? new Entity.Providedf(underIt, condition)
                     : null;
             if ((IntegralPatterns.TryStandardIntegrals(expr, x)) is { } answer) return answer;
+            // A product of powers of one linear, before anything gathers them (#2780).
+            if ((answer = IndefiniteIntegralSolver.SolveByAProductOfPowersOfOneLinear(expr, x)) is { }) return answer;
             // The flag has to be handed on. Every one of these recurses, and a solver that
             // dropped it re-enabled integration by parts one level below the call that
             // switched it off -- which is a cycle, since by parts calls back into here.
@@ -2477,7 +3101,8 @@ namespace AngouriMath.Functions.Algebra
         /// endpoint, and the five-point rule is exact on each panel for a polynomial of degree nine. It is run on
         /// the panels, twice as many and four times as many: where the differences do not shrink, the integral
         /// diverges at a bound and is NaN, and otherwise the rest of their geometric series is added and is the
-        /// error, and the value is rounded to its place, fifteen digits at most. A singularity inside the
+        /// error, and the value is rounded to its place, fifteen digits at most. Differences no larger than the
+        /// rounding of the evaluations and of the nodes are not the rule's, and are neither NaN nor added. A singularity inside the
         /// segment is not seen, and a symmetric divergent one, as in 1/x over [-1, 1], comes to its principal
         /// value.
         /// https://github.com/asc-community/AngouriMath/issues/1675
@@ -2493,24 +3118,35 @@ namespace AngouriMath.Functions.Algebra
             var start = from.ToNumerics();
             var length = to.ToNumerics() - start;
             panels = System.Math.Max(1, panels);
-            // The integral on so many panels, and the integral of the modulus, which the rounding is measured
-            // against: an integral that comes to zero, x^3 over [-1, 1], is a sum of terms that do not.
-            (System.Numerics.Complex Value, double OfTheModulus) OnPanels(int count)
+            // The integral on so many panels, the integral of the modulus, which the rounding is measured against: an
+            // integral that comes to zero, x^3 over [-1, 1], is a sum of terms that do not; and the variation of the
+            // integrand along the nodes, which a node rounded to the place of the largest bound moves it by.
+            (System.Numerics.Complex Value, double OfTheModulus, double Variation) OnPanels(int count)
             {
-                System.Numerics.Complex sum = 0;
+                double real = 0, realLost = 0, imaginary = 0, imaginaryLost = 0;
                 var ofTheModulus = 0.0;
+                var variation = 0.0;
+                System.Numerics.Complex? previous = null;
                 for (var i = 0; i < count; i++)
                 {
                     var centre = start + length * ((i + 0.5) / count);
-                    for (var k = 0; k < GaussLegendreNodes.Length; k++)
+                    foreach (var k in GaussLegendreNodesInOrder)
                     {
-                        var term = GaussLegendreWeights[k] * function.Substitute(centre + length * (GaussLegendreNodes[k] / (2.0 * count)));
-                        sum += term;
+                        var sample = function.Substitute(centre + length * (GaussLegendreNodes[k] / (2.0 * count)));
+                        var term = GaussLegendreWeights[k] * sample;
+                        Accumulate(ref real, ref realLost, term.Real);
+                        Accumulate(ref imaginary, ref imaginaryLost, term.Imaginary);
                         ofTheModulus += System.Numerics.Complex.Abs(term);
+                        if (previous is { } before)
+                            variation += System.Numerics.Complex.Abs(sample - before);
+                        previous = sample;
                     }
                 }
+                var sum = new System.Numerics.Complex(
+                    !double.IsNaN(real) && !double.IsInfinity(real) ? real + realLost : real,
+                    !double.IsNaN(imaginary) && !double.IsInfinity(imaginary) ? imaginary + imaginaryLost : imaginary);
                 var width = System.Numerics.Complex.Abs(length) / (2.0 * count);
-                return (sum * length / (2.0 * count), ofTheModulus * width);
+                return (sum * length / (2.0 * count), ofTheModulus * width, variation);
             }
             // On the panels, twice as many and four times as many. Never evaluating a bound, the rule gives a
             // divergent integral a finite value: 1/x over [0, 1] came to about 10. Where it converges the
@@ -2519,12 +3155,20 @@ namespace AngouriMath.Functions.Algebra
             // shrink, above the rounding, are NaN; and where they shrink, the rest of the geometric series,
             // d r/(1 - r) for the last difference d, is both the correction and the error: for x^-0.9 the last
             // difference is a fourteenth of the error, and the value without it was 7 where it is 10.
-            var (coarse, _) = OnPanels(panels);
-            var (middle, _) = OnPanels(2 * panels);
-            var (fine, ofTheModulus) = OnPanels(4 * panels);
+            var (coarse, _, _) = OnPanels(panels);
+            var (middle, _, _) = OnPanels(2 * panels);
+            var (fine, ofTheModulus, variation) = OnPanels(4 * panels);
             if (double.IsNaN(fine.Real) || double.IsNaN(fine.Imaginary) || double.IsInfinity(fine.Real) || double.IsInfinity(fine.Imaginary))
                 return fine.ToNumber();
-            var rounding = 1e-14 * System.Math.Max(ofTheModulus, System.Numerics.Complex.Abs(fine));
+            // What the three may differ by where the rule has converged: the rounding of the evaluations, a few units
+            // in the fifteenth digit of the modulus, the sums being compensated; and a node, rounded to the place of the
+            // larger bound, moving the integrand by its slope times that much, which over the segment comes to at most
+            // the variation times it, 7e-12 for sin(50 x) over [1000, 1001]. Differences below it are not the rule's,
+            // and are neither a divergence nor a tail; the value keeps the digits the three agree on.
+            // https://github.com/asc-community/AngouriMath/issues/2822
+            var ofTheSums = 1e-14 * System.Math.Max(ofTheModulus, System.Numerics.Complex.Abs(fine));
+            var largerBound = System.Math.Max(System.Numerics.Complex.Abs(start), System.Numerics.Complex.Abs(start + length));
+            var rounding = ofTheSums + SpacingOfDoublesAtOne * largerBound * variation;
             if (rounding == 0)
                 return Integer.Zero;
             var first = System.Numerics.Complex.Abs(middle - coarse);
@@ -2532,13 +3176,13 @@ namespace AngouriMath.Functions.Algebra
             if (last > rounding && last >= 0.99 * first)
                 return Real.NaN;
             var value = fine;
-            var error = System.Math.Max(last, rounding);
+            var error = System.Math.Max(last, ofTheSums);
             if (last > rounding && first > rounding)
             {
                 var ratio = last / first;
                 var tail = (fine - middle) * (ratio / (1 - ratio));
                 value = fine + tail;
-                error = System.Math.Max(System.Numerics.Complex.Abs(tail), rounding);
+                error = System.Math.Max(System.Numerics.Complex.Abs(tail), ofTheSums);
             }
             // Then rounded to the place of that error, and to no more digits than a double holds: the value
             // was the double's exact binary expansion, fifty digits of which most were not known.
@@ -2556,6 +3200,18 @@ namespace AngouriMath.Functions.Algebra
         }
 
         private const int MostDigitsOfADouble = 15;
+        /// <summary>2^-52, the distance from 1 to the next double.</summary>
+        private const double SpacingOfDoublesAtOne = 2.220446049250313e-16;
+
+        // Neumaier's compensated sum: what each addition rounds away is kept, and added once at the end. Summed as
+        // they came, two thousand terms of a constant were off by 2e-14 of it, above what the panel counts are
+        // compared against. https://github.com/asc-community/AngouriMath/issues/2822
+        private static void Accumulate(ref double sum, ref double lost, double term)
+        {
+            var next = sum + term;
+            lost += System.Math.Abs(sum) >= System.Math.Abs(term) ? sum - next + term : term - next + sum;
+            sum = next;
+        }
 
         // The five-point Gauss–Legendre rule on [-1, 1]: the roots of the fifth Legendre polynomial,
         // 0 and ±sqrt(5 ∓ 2 sqrt(10/7))/3, and their weights.
@@ -2565,5 +3221,8 @@ namespace AngouriMath.Functions.Algebra
         [ConstantField]
         private static readonly double[] GaussLegendreWeights =
             { 0.5688888888888889, 0.4786286704993665, 0.4786286704993665, 0.2369268850561891, 0.2369268850561891 };
+        // The nodes from left to right, for the variation of the integrand between neighbours.
+        [ConstantField]
+        private static readonly int[] GaussLegendreNodesInOrder = { 3, 1, 0, 2, 4 };
     }
 }

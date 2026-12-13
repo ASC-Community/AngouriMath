@@ -125,5 +125,30 @@ namespace AngouriMath.Tests.Algebra
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
             Assert.Equal(expected.ToEntity(), equation.ToEntity().Solve("x"));
         }
+
+        /// <summary>
+        /// A piece on which the equation holds everywhere keeps only where the equation as asked has a
+        /// value: taking the modulus off <c>x/|x| = 1</c> on <c>x &gt;= 0</c> leaves <c>x/x = 1</c>,
+        /// which holds at 0, where <c>x/|x|</c> is 0/0. It was answered <c>[0; +oo)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2939
+        /// </summary>
+        [Theory]
+        [InlineData("x / abs(x) = 1", "(0; +oo)")]
+        [InlineData("abs(x) / x = 1", "(0; +oo)")]
+        [InlineData("abs(x) / x = -1", "(-oo; 0)")]
+        [InlineData("2 * x / abs(x) = 2", "(0; +oo)")]
+        [InlineData("x / abs(x) + 1 = 0", "(-oo; 0)")]
+        [InlineData("abs(x)^3 / x^3 = 1", "(0; +oo)")]
+        [InlineData("abs(x) / abs(x) = 1", "(-oo; 0) \\/ (0; +oo)")]
+        [InlineData("abs(x) + sqrt(x - 5) = x + sqrt(x - 5)", "[5; +oo)")]
+        // Defined everywhere, and answered as before.
+        [InlineData("abs(x) = x", "[0; +oo)")]
+        [InlineData("abs(x) + x = 0", "(-oo; 0]")]
+        [InlineData("abs(x - 1) + abs(x - 2) = 1", "[1; 2]")]
+        public void OverTheRealsAWholePieceKeepsTheEquationsDomain(string equation, string expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Equal(expected.ToEntity().InnerSimplified, equation.ToEntity().Solve("x").InnerSimplified);
+        }
     }
 }

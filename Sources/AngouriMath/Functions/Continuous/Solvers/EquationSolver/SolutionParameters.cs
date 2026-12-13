@@ -7,6 +7,7 @@
 
 using System;
 using AngouriMath.Core.Sets;
+using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Set;
 using static AngouriMath.Entity.Number;
@@ -43,6 +44,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>The parameters minted in this scope, in the order they were.</summary>
         private List<Variable>? minted;
+
+        /// <summary>
+        /// How many of <see cref="minted"/> were there when the equation being solved now was
+        /// begun: the ones after are its own, and no other root of a system mentions them.
+        /// </summary>
+        private int ownFrom;
 
         private SolutionParameters() { }
 
@@ -120,6 +127,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Set Bound<TQuestion>(TQuestion question, Func<TQuestion, Set> solve)
         {
             var scope = Open(out var opened);
+            var outer = scope.ownFrom;
+            scope.ownFrom = scope.minted?.Count ?? 0;
             try
             {
                 var answer = solve(question);
@@ -127,10 +136,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             finally
             {
+                scope.ownFrom = outer;
                 if (opened)
                     scope.Close();
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="parameter"/> is a whole parameter the equation being solved now
+        /// minted, so that its root may be cut to some of its members without another root of a
+        /// system, which shares the parameters before it, losing the rows they were in.
+        /// </summary>
+        internal bool IsOwnWholeParameter(Variable parameter)
+            => IsOwnParameter(parameter) && IsWhole(sets![parameter]);
+
+        /// <summary>Whether <paramref name="parameter"/> is one the equation being solved now minted.</summary>
+        private bool IsOwnParameter(Variable parameter)
+            => minted is not null && minted.IndexOf(parameter) >= ownFrom;
 
         /// <summary>Whether <paramref name="set"/> is the whole numbers or a part of them this class writes.</summary>
         private static bool IsWhole(Set set)
@@ -247,14 +269,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// <paramref name="root"/> at one member of its family: each symbol in it a whole
         /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
-        /// <see langword="null"/> where a symbol is anything else.
+        /// <see langword="null"/> where a symbol is anything else. With
+        /// <paramref name="angle"/>, a real parameter, the angle a modulus is inverted with, is
+        /// put at <paramref name="angle"/>.
         /// </summary>
-        internal static Entity? AtAMember(Entity root)
+        internal static Entity? AtAMember(Entity root, Entity? angle = null)
         {
             if (current is not { } scope)
                 return null;
             foreach (var parameter in root.Vars.Distinct().ToList())
             {
+                if (angle is not null && scope.SetOf(parameter) is { } real && real == MathS.Sets.R)
+                {
+                    root = root.Substitute(parameter, angle);
+                    continue;
+                }
                 if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
                     return null;
                 Entity? value = null;
@@ -272,6 +301,1611 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         [ConstantField] private static readonly Integer[] Nearest = { 0, 1, -1, 2, -2 };
+
+        /// <summary>
+        /// The family <paramref name="root"/> without its members that are among
+        /// <paramref name="poles"/>, as families whose members are all kept; <paramref name="root"/>
+        /// alone where which members are poles is not decided.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The root is <c>a n + b</c> in a whole parameter <c>n</c> the equation being solved
+        /// minted, over the whole numbers. A pole <c>p</c> is a member at <c>n = (p - b)/a</c> where
+        /// that is a whole number. A family of poles <c>c k + d</c> meets it where
+        /// <c>(a/c) n + (b - d)/c</c> is a whole number: with <c>a/c = p/q</c> in lowest terms that is
+        /// one class of <c>n</c> modulo <c>q</c>, or none, and with <c>a/c</c> not rational it is one
+        /// <c>n</c> at most, since two would make <c>a/c</c> a ratio of whole numbers. So
+        /// <c>tan(x) cos(x) = 0</c> loses <c>pi/2 + 2 pi n</c>, every member of which is a pole of the
+        /// tangent, <c>ln(x) sin(x) = 0</c> loses <c>2 pi n</c> at <c>n = 0</c> alone, and so does
+        /// <c>cot(x) sin(pi x) = 0</c> lose <c>n</c>, whose members meet <c>pi k</c> at 0 only.
+        /// </para>
+        /// <para>
+        /// A family of poles can run one way only: <c>gamma(u)</c> has no value at
+        /// <c>u = -k</c> for <c>k &gt;= 0</c>. Where it meets a class of <c>n</c>, the members of the
+        /// class from one of them on are poles, so <c>sin(pi x) gamma(x) = 0</c> keeps the whole numbers
+        /// from 1 on.
+        /// </para>
+        /// <para>
+        /// What is left is written over the classes modulo the least common multiple of the
+        /// <c>q</c>s that are kept, each with a new parameter, over the whole numbers other than the
+        /// single members dropped from it, or over the whole numbers on one side of the first pole.
+        /// </para>
+        /// <para>
+        /// The ratios are read off values to a hundred digits, a <c>q</c> up to
+        /// <see cref="MostPoleClasses"/>, and the one meeting of a ratio that is not rational is
+        /// looked for among <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/>; a member is dropped only
+        /// where <paramref name="isPole"/> says so of it, and a class or a run of one only where it says
+        /// so of two of its members, so a coincidence in the digits keeps a member rather than dropping
+        /// one.
+        /// https://github.com/asc-community/AngouriMath/issues/2852
+        /// </para>
+        /// </remarks>
+        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, bool> isPole)
+        {
+            var unchanged = new[] { root };
+            // A root with a condition is read by its value; a member its condition leaves out is no
+            // member, and not taken for a pole: sin(x)/x = 0 is 2 pi n provided not 2 pi n = 0.
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
+            if (poles.Count == 0
+                || current is not { } scope
+                || root.Vars.Distinct().ToList() is not { Count: 1 } vars
+                || vars[0] is not Variable n
+                || !scope.IsOwnWholeParameter(n)
+                || scope.SetOf(n) != MathS.Sets.Z
+                || Line(value, n) is not var (a, b))
+                return unchanged;
+            var classes = new List<(int Modulus, int Residue)>();
+            // The members n = Residue modulo Modulus from From on, upwards or downwards, are poles.
+            var runs = new List<(int Modulus, int Residue, EInteger From, bool Upwards)>();
+            var points = new List<EInteger>();
+            bool IsPoleAt(EInteger index)
+                => (condition is null || condition.Substitute(n, Integer.Create(index)).Evaled != Entity.Boolean.False)
+                   && isPole(value.Substitute(n, Integer.Create(index)));
+            foreach (var pole in poles)
+            {
+                var poleVars = pole.Vars.Distinct().ToList();
+                if (poleVars.Count == 0)
+                {
+                    if (pole.Evaled is not Complex point)
+                        continue;
+                    if (WholeNear(Divide(Subtract(Parts(point), Parts(b)), Parts(a))) is { } index && IsPoleAt(index))
+                        points.Add(index);
+                    continue;
+                }
+                if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) is not { } over
+                    || WholeRange(over) is not var (low, high)
+                    || Line(pole, k) is not var (c, d))
+                    continue;
+                bool Within(EInteger at) => (low is null || at.CompareTo(low) >= 0) && (high is null || at.CompareTo(high) <= 0);
+                var ratio = Divide(Parts(a), Parts(c));
+                var offset = Divide(Subtract(Parts(b), Parts(d)), Parts(c));
+                if (!IsTiny(ratio.Im))
+                {
+                    // a n - c k = d - b in the real and the imaginary parts, two equations in n and k.
+                    var (ar, ai) = Parts(a);
+                    var (cr, ci) = Parts(c);
+                    var (er, ei) = Subtract(Parts(d), Parts(b));
+                    var determinant = cr.Multiply(ai, Context).Subtract(ar.Multiply(ci, Context), Context);
+                    var atN = cr.Multiply(ei, Context).Subtract(ci.Multiply(er, Context), Context).Divide(determinant, Context);
+                    var atK = ar.Multiply(ei, Context).Subtract(ai.Multiply(er, Context), Context).Divide(determinant, Context);
+                    if (WholeNear((atN, EDecimal.Zero)) is { } index && WholeNear((atK, EDecimal.Zero)) is { } at && Within(at) && IsPoleAt(index))
+                        points.Add(index);
+                    continue;
+                }
+                // The k at n is (a/c) n + offset, which has to be whole, and real.
+                if (!IsTiny(offset.Im))
+                    continue;
+                if (Fraction(ratio.Re) is not var (p, q))
+                {
+                    if (MeetingOnce(ratio.Re, offset.Re, Within, IsPoleAt, out var once) is not true)
+                        return unchanged;
+                    if (once is { } index)
+                        points.Add(index);
+                    continue;
+                }
+                // (p/q) n + offset is whole only where offset q is.
+                if (WholeNear((offset.Re.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is not { } scaled)
+                    continue;
+                // p n = -scaled modulo q, and p is a unit modulo q.
+                var residue = Mod(scaled.Negate().Multiply(EInteger.FromInt32(Inverse(Mod(EInteger.FromInt32(p), q), q))), q);
+                if (low is null && high is null)
+                {
+                    if (!IsPoleAt(EInteger.FromInt32(residue)) || !IsPoleAt(EInteger.FromInt32(residue + q)))
+                        return unchanged;
+                    classes.Add((q, residue));
+                    continue;
+                }
+                if (low is not null && high is not null)
+                    return unchanged;
+                // Along the class, n = residue + q t, k is p t + k0: at least low, or at most high, from
+                // one t on, upwards where that bound and p have the same sense.
+                if (WholeNear((ratio.Re.Multiply(EDecimal.FromInt32(residue), Context).Add(offset.Re, Context), EDecimal.Zero)) is not { } k0)
+                    return unchanged;
+                var upwards = low is not null == p > 0;
+                var span = (low ?? high)!.Subtract(k0);
+                var from = EInteger.FromInt32(residue).Add(EInteger.FromInt32(q).Multiply(upwards ? CeilingOf(span, p) : FloorOf(span, p)));
+                var step = EInteger.FromInt32(upwards ? q : -q);
+                if (!IsPoleAt(from) || !IsPoleAt(from.Add(step)) || IsPoleAt(from.Subtract(step)) && !points.Contains(from.Subtract(step)))
+                    return unchanged;
+                runs.Add((q, residue, from, upwards));
+            }
+            if (classes.Count == 0 && runs.Count == 0 && points.Count == 0)
+                return unchanged;
+            var modulus = 1;
+            foreach (var m in classes.Select(@class => @class.Modulus).Concat(runs.Select(run => run.Modulus)))
+                if ((modulus = modulus / Gcd(modulus, m) * m) > MostPoleClasses)
+                    return unchanged;
+            bool IsKept(int residue) => !classes.Any(@class => residue % @class.Modulus == @class.Residue);
+            // The classes kept modulo the least modulus that tells them apart: n = 0 and 2 modulo 3
+            // rather than 0, 2, 3 and 5 modulo 6, where two families of poles are pi + 2 pi k and 2 pi k.
+            // A run splits its class from the others at its own modulus.
+            var period = runs.Count > 0 ? modulus : Enumerable.Range(1, modulus).First(d => modulus % d == 0
+                && Enumerable.Range(0, modulus).All(residue => IsKept(residue) == IsKept(residue % d)));
+            var step0 = value.Differentiate(n).InnerSimplified;
+            var kept = new List<Entity>();
+            for (var residue = 0; residue < period; residue++)
+            {
+                if (!IsKept(residue))
+                    continue;
+                // n = period m + residue; the runs of poles bound m from above or below.
+                EInteger? lowest = null, highest = null;
+                foreach (var run in runs.Where(run => residue % run.Modulus == run.Residue))
+                {
+                    var at = run.From.Subtract(EInteger.FromInt32(residue));
+                    if (run.Upwards)
+                        highest = Least(highest, CeilingOf(at, period).Subtract(EInteger.One));
+                    else
+                        lowest = Greatest(lowest, FloorOf(at, period).Add(EInteger.One));
+                }
+                var excluded = points
+                    .Where(point => Mod(point, period) == residue)
+                    .Select(point => point.Subtract(EInteger.FromInt32(residue)).Divide(EInteger.FromInt32(period)))
+                    .Distinct()
+                    .ToList();
+                // A point at the end of what a run leaves moves the end.
+                while (lowest is { } low && excluded.Contains(low))
+                    lowest = low.Add(EInteger.One);
+                while (highest is { } high && excluded.Contains(high))
+                    highest = high.Subtract(EInteger.One);
+                excluded.RemoveAll(point => lowest is { } low && point.CompareTo(low) < 0 || highest is { } high && point.CompareTo(high) > 0);
+                if (lowest is { } bottom && highest is { } top && bottom.CompareTo(top) > 0)
+                    continue;
+                if (period == 1 && excluded.Count == 0 && lowest is null && highest is null)
+                    return unchanged;
+                Set over;
+                if (lowest is null && highest is null)
+                    over = excluded.Count == 0 ? MathS.Sets.Z : MathS.SetSubtraction(MathS.Sets.Z, new FiniteSet(excluded.Select(point => (Entity)Integer.Create(point))));
+                else if (excluded.Count == 0)
+                    over = MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(
+                        lowest is { } start ? Integer.Create(start) : Real.NegativeInfinity, lowest is not null,
+                        highest is { } end ? Integer.Create(end) : Real.PositiveInfinity, highest is not null));
+                else
+                    return unchanged;
+                var parameter = Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, over);
+                if (period == 1)
+                {
+                    kept.Add(root.Substitute(n, parameter));
+                    continue;
+                }
+                // a (period m + residue) + b, written as the member at the residue and a step of period a.
+                var member = value.Substitute(n, Integer.Create(residue)).Simplify() + (period * step0).Simplify() * parameter;
+                kept.Add(condition is null ? member : member.Provided(condition.Substitute(n, period * parameter + residue)));
+            }
+            return kept;
+        }
+
+        /// <summary>
+        /// The one whole <c>n</c>, if any, with <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/> at
+        /// which <c>ratio n + offset</c> is a whole number <paramref name="within"/> takes and
+        /// <paramref name="isPoleAt"/> confirms, for a ratio that is not a fraction
+        /// <see cref="Fraction"/> reads; <see langword="false"/> where there are two, which makes the
+        /// ratio a fraction after all, and one that meets the family again further on.
+        /// </summary>
+        private static bool? MeetingOnce(EDecimal ratio, EDecimal offset, Func<EInteger, bool> within, Func<EInteger, bool> isPoleAt, out EInteger? once)
+        {
+            once = null;
+            // Screened in doubles, then read to the hundred digits.
+            var (r, s) = (ratio.ToDouble(), offset.ToDouble());
+            if (double.IsNaN(r) || double.IsInfinity(r) || double.IsNaN(s) || double.IsInfinity(s))
+                return false;
+            for (var i = -MostMeetingSearched; i <= MostMeetingSearched; i++)
+            {
+                var near = r * i + s;
+                if (Math.Abs(near - Math.Round(near)) > 1e-6)
+                    continue;
+                var index = EInteger.FromInt32(i);
+                if (WholeNear((ratio.Multiply(EDecimal.FromInt32(i), Context).Add(offset, Context), EDecimal.Zero)) is not { } at
+                    || !within(at) || !isPoleAt(index))
+                    continue;
+                if (once is not null)
+                    return false;
+                once = index;
+            }
+            return true;
+        }
+
+        /// <summary>The widest <c>|n|</c> <see cref="MeetingOnce"/> looks at.</summary>
+        private const int MostMeetingSearched = 256;
+
+        /// <summary>
+        /// The least and the greatest member of <paramref name="set"/>, the whole numbers or the whole
+        /// numbers in an interval, <see langword="null"/> for an end that is not there; or
+        /// <see langword="null"/> for a set of another kind.
+        /// </summary>
+        private static (EInteger? Low, EInteger? High)? WholeRange(Set set)
+        {
+            if (set == MathS.Sets.Z)
+                return (null, null);
+            if (set is not Intersectionf(var whole, Interval { Left: var left, LeftClosed: var leftClosed, Right: var right, RightClosed: var rightClosed })
+                || whole != MathS.Sets.Z
+                || End(left, leftClosed, EInteger.One) is not var (hasLow, low)
+                || End(right, rightClosed, EInteger.One.Negate()) is not var (hasHigh, high))
+                return null;
+            return (hasLow ? low : null, hasHigh ? high : null);
+        }
+
+        /// <summary>
+        /// An interval's end as the whole number nearest inside it, moved by <paramref name="inwards"/> where it is
+        /// open; no end where it is infinite; <see langword="null"/> where it is not a whole number.
+        /// </summary>
+        private static (bool Is, EInteger At)? End(Entity end, bool closed, EInteger inwards)
+            => end switch
+            {
+                Integer { EInteger: var at } => (true, closed ? at : at.Add(inwards)),
+                Real { IsFinite: false } => (false, EInteger.Zero),
+                _ => null,
+            };
+
+        private static EInteger FloorOf(EInteger numerator, int denominator)
+        {
+            if (denominator < 0)
+                (numerator, denominator) = (numerator.Negate(), -denominator);
+            var divisor = EInteger.FromInt32(denominator);
+            return numerator.Subtract(numerator.Mod(divisor)).Divide(divisor);
+        }
+
+        private static EInteger CeilingOf(EInteger numerator, int denominator) => FloorOf(numerator.Negate(), denominator).Negate();
+
+        private static EInteger Least(EInteger? u, EInteger v) => u is { } value && value.CompareTo(v) < 0 ? value : v;
+
+        private static EInteger Greatest(EInteger? u, EInteger v) => u is { } value && value.CompareTo(v) > 0 ? value : v;
+
+        /// <summary>
+        /// <paramref name="value"/> as <c>a n + b</c> with numbers <c>a</c>, not 0, and <c>b</c>, read
+        /// off its derivative in <paramref name="n"/> and its value at 0, so that a line written
+        /// over a quotient, <c>(pi n - pi) / 3</c>, is read as one; otherwise <see langword="null"/>.
+        /// </summary>
+        private static (Complex Slope, Complex Constant)? Line(Entity value, Variable n)
+        {
+            var slope = value.Differentiate(n).InnerSimplified;
+            return !slope.Vars.Any() && slope.Evaled is Complex { IsZero: false, IsFinite: true } a
+                && value.Substitute(n, Integer.Zero).Evaled is Complex { IsFinite: true } b
+                ? (a, b) : null;
+        }
+
+        /// <summary>The largest modulus <see cref="AwayFromPoles"/> splits a family over.</summary>
+        private const int MostPoleClasses = 24;
+
+        private static EContext Context => MathS.Settings.DecimalPrecisionContext.Value;
+
+        private static (EDecimal Re, EDecimal Im) Parts(Complex value) => (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
+
+        private static (EDecimal Re, EDecimal Im) Subtract((EDecimal Re, EDecimal Im) u, (EDecimal Re, EDecimal Im) v)
+            => (u.Re.Subtract(v.Re, Context), u.Im.Subtract(v.Im, Context));
+
+        private static (EDecimal Re, EDecimal Im) Divide((EDecimal Re, EDecimal Im) u, (EDecimal Re, EDecimal Im) v)
+        {
+            var norm = v.Re.Multiply(v.Re, Context).Add(v.Im.Multiply(v.Im, Context), Context);
+            return (u.Re.Multiply(v.Re, Context).Add(u.Im.Multiply(v.Im, Context), Context).Divide(norm, Context),
+                    u.Im.Multiply(v.Re, Context).Subtract(u.Re.Multiply(v.Im, Context), Context).Divide(norm, Context));
+        }
+
+        /// <summary>Whether a value read to a hundred digits is 0 within its rounding.</summary>
+        private static bool IsTiny(EDecimal value) => value.IsFinite && value.Abs().CompareTo(EDecimal.Create(1, -40)) < 0;
+
+        /// <summary>The whole number <paramref name="value"/> is within its rounding, or <see langword="null"/>.</summary>
+        private static EInteger? WholeNear((EDecimal Re, EDecimal Im) value)
+        {
+            if (!value.Re.IsFinite || !IsTiny(value.Im))
+                return null;
+            var whole = value.Re.RoundToIntegerNoRoundedFlag(EContext.Unlimited.WithRounding(ERounding.HalfEven));
+            return IsTiny(value.Re.Subtract(whole, Context)) ? whole.ToEInteger() : null;
+        }
+
+        /// <summary><paramref name="value"/> as <c>p/q</c> in lowest terms with <c>0 &lt; q &lt;=</c> <see cref="MostPoleClasses"/>, or <see langword="null"/>.</summary>
+        private static (int P, int Q)? Fraction(EDecimal value)
+        {
+            for (var q = 1; q <= MostPoleClasses; q++)
+                if (WholeNear((value.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is { } p)
+                    return p.CanFitInInt32() && p.ToInt32Checked() != 0 ? (p.ToInt32Checked(), q) : null;
+            return null;
+        }
+
+        private static int Mod(EInteger value, int modulus) => value.Mod(EInteger.FromInt32(modulus)).ToInt32Checked();
+
+        private static int Gcd(int u, int v) => v == 0 ? Math.Abs(u) : Gcd(v, u % v);
+
+        /// <summary>The inverse of <paramref name="unit"/> modulo <paramref name="modulus"/>, which it is coprime to.</summary>
+        private static int Inverse(int unit, int modulus)
+        {
+            for (var candidate = 0; candidate < modulus; candidate++)
+                if (unit * candidate % modulus == 1 % modulus)
+                    return candidate;
+            return 0;
+        }
+
+        /// <summary>
+        /// Over the reals, <paramref name="roots"/> of <paramref name="equation"/> in <paramref name="x"/>
+        /// without each root that <see cref="IsRealNowhere"/> shows is not real at any real value of the
+        /// equation's other symbols and of the parameters of this scope.
+        /// </summary>
+        /// <remarks>
+        /// The codomain decided a root with no symbol in it, and a family in one parameter, so
+        /// <c>x^2 + a^2 + 1 = 0</c> was answered <c>{ sqrt(-(a^2 + 1)), -sqrt(-(a^2 + 1)) }</c> and
+        /// <c>e^x = -(a^2 + 1)</c> <c>{ ln(-(a^2 + 1)) }</c>, neither real at any real <c>a</c>. Over
+        /// the reals the symbols of the equation are real, as a system's are; a root real at some
+        /// value of them, such as <c>sqrt(a)</c>, is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        internal static Set WithoutRootsRealNowhere(Set roots, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite || !finite.Any(root => root.Vars.Any()))
+                return roots;
+            var symbols = equation.Vars.Where(symbol => symbol != x).Distinct().ToList();
+            List<Entity>? kept = null;
+            var index = 0;
+            foreach (var root in finite)
+            {
+                var body = root;
+                while (body is Providedf(var expression, _))
+                    body = expression;
+                if (body.Vars.Any() && IsRealNowhere(WithoutWholeTurns(body), symbols))
+                    kept ??= finite.Take(index).ToList();
+                else
+                    kept?.Add(root);
+                index++;
+            }
+            return kept is null ? roots : new FiniteSet(kept);
+        }
+
+        /// <summary>
+        /// Whether no member of the family <paramref name="root"/> is real: each symbol in it is a
+        /// whole parameter minted in the scope open, the root is <c>c + k n</c> in each with
+        /// <c>k</c> real and not 0, and <c>c</c> is shown not real.
+        /// </summary>
+        /// <remarks>
+        /// With <c>k</c> real, every member has the imaginary part of <c>c</c>, so <c>c</c> decides
+        /// the family: <c>sin(x) = 2</c> is <c>arcsin(2) + 2 pi n</c>, and <c>arcsin(2)</c> is not
+        /// real, so over the reals it has no root. Linear is read as the derivative in the
+        /// parameter having no symbol in it, and real and not real are decided on enclosures, so
+        /// a family this cannot decide is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2792
+        /// </remarks>
+        internal static bool IsNeverReal(Entity root)
+        {
+            if (current is not { } scope)
+                return false;
+            // A condition only takes members away.
+            while (root is Providedf(var expression, _))
+                root = expression;
+            var parameters = root.Vars.Distinct().ToList();
+            if (parameters.Count == 0)
+                return false;
+            var @base = root;
+            foreach (var parameter in parameters)
+            {
+                if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
+                    return false;
+                var step = root.Differentiate(parameter).InnerSimplified;
+                if (step.Vars.Any()
+                    || Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true } slope
+                    || !slope.IsReal || slope.Re.Mignitude.Sign <= 0)
+                    return false;
+                // Every real n gives the same imaginary part, so 0 serves whether or not it is in the set.
+                @base = @base.Substitute(parameter, Integer.Zero);
+            }
+            return IsShownNotReal(@base);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="constant"/>, with no symbol in it, is enclosed off the real line
+        /// in each of its <see cref="Branches"/>.
+        /// </summary>
+        private static bool IsShownNotReal(Entity constant)
+            => Branches(constant) is { } branches && branches.All(branch =>
+                Numerics.PreciseEvaluation.Of(WrittenOut(branch), NeverRealDigits) is { IsFinite: true } value
+                && value.Im.Mignitude.Sign > 0);
+
+        /// <summary>Whether <paramref name="constant"/>, with no symbol in it, is enclosed on the real line.</summary>
+        private static bool IsShownReal(Entity constant)
+            => Numerics.PreciseEvaluation.Of(constant, NeverRealDigits) is { IsFinite: true, IsReal: true };
+
+        /// <summary>
+        /// <paramref name="constant"/> as the expressions one of which is its value, each with every
+        /// <c>sqrt(v)</c> whose <c>v</c> is enclosed left of 0 but not off the real line or on it
+        /// written as <c>i sqrt(-v)</c> or <c>-i sqrt(-v)</c>; or <see langword="null"/> where there
+        /// are too many such roots. The enclosure of <c>sqrt(v)</c> itself is undefined there, as
+        /// <c>v</c> may be on either side of the cut, and the principal root is <c>i sqrt(-v)</c>
+        /// where <c>v</c> is on the cut or above it, and <c>-i sqrt(-v)</c> below it.
+        /// <c>cos(2x) + 2 sin(x) = -2</c> has the root
+        /// <c>ln(i/2 + (sqrt(-7) + sqrt(-(4 + 14i / sqrt(-7)))) / 2) / i</c>, whose second root is
+        /// of <c>-(4 + 2 sqrt(7))</c> computed through <c>sqrt(-7)</c>.
+        /// </summary>
+        private static List<Entity>? Branches(Entity constant)
+        {
+            var evaluation = Numerics.PreciseEvaluation.In(NeverRealDigits);
+            var onTheCut = new List<Entity>();
+            foreach (var node in constant.Nodes)
+                if (node is Powf(var v, Rational { ERational: var exponent }) && exponent.Numerator.Equals(1) && exponent.Denominator.Equals(2)
+                    && !onTheCut.Contains(node)
+                    && evaluation.ValueOf(v) is { } value && value.Re.High.Sign < 0 && value.Im.ContainsZero && !value.Im.IsZero)
+                    onTheCut.Add(node);
+            if (onTheCut.Count > MostRootsOnTheCut)
+                return null;
+            var branches = new List<Entity> { constant };
+            foreach (var node in onTheCut)
+            {
+                var root = MathS.Sqrt(-((Powf)node).Base);
+                branches = branches.SelectMany(branch => new[] { +1, -1 }.Select(sign =>
+                    branch.Replace(child => child == node ? sign * MathS.i * root : child))).ToList();
+            }
+            return branches;
+        }
+
+        private const int MostRootsOnTheCut = 3;
+
+        /// <summary>
+        /// Over the reals, <paramref name="root"/>, a family in one parameter, as its real members:
+        /// for a whole parameter, the family with the parameter ranging only where its members are
+        /// real, or none; for one over a part of the reals, <see cref="WhereRealOnAContinuum"/>; and
+        /// <paramref name="root"/> itself where that is every member or it cannot be told.
+        /// </summary>
+        /// <remarks>
+        /// <c>sin(x^2) = 3/2</c> is <c>x^2 = arcsin(3/2) + 2 pi n</c>, answered
+        /// <c>sqrt(arcsin(3/2) + 2 pi n)</c>: a root of a number off the real line, at every
+        /// <c>n</c>. <c>cos(x^2) = -1/2</c> is answered <c>sqrt(-2 pi/3 + 2 pi n)</c> as well, a
+        /// root of a real number that is negative for <c>n &lt; 1</c>, so the family is the members
+        /// with <c>n &gt;= 1</c>. Read through sums, products and quotients by real numbers that
+        /// are not 0, and square roots of a line in <c>n</c>, which <see cref="RealityOf"/> follows;
+        /// anything else is not decided, and the root is kept as it is. The parameter is replaced
+        /// by one minted for its part of the whole numbers, as the inversion of a power
+        /// <c>WhereAPowerCanBe</c> does, and only where the equation being solved minted it, so
+        /// that no other root of a system shares it.
+        /// https://github.com/asc-community/AngouriMath/issues/2811
+        /// </remarks>
+        internal static IReadOnlyList<Entity> WhereReal(Entity root)
+        {
+            if (current is not { } scope)
+                return new[] { root };
+            var body = root;
+            while (body is Providedf(var expression, _))
+                body = expression;
+            // A parameter in the conditions alone: abs(x + i) = 0 is answered -i provided r_1 in RR.
+            if (!body.Vars.Any())
+                return IsShownNotReal(body) ? Array.Empty<Entity>() : new[] { root };
+            if (body.Vars.Distinct().ToList() is not { Count: 1 } vars
+                || vars[0] is not { } n
+                || scope.SetOf(n) is not { } set)
+                return new[] { root };
+            if (!IsWhole(set))
+                return IsOfTheReals(set) ? WhereRealOnAContinuum(root, body, n, set, scope.IsOwnParameter(n)) : new[] { root };
+            switch (RealityOf(body, n))
+            {
+                case { Never: true }:
+                    return Array.Empty<Entity>();
+                case { From: var from, To: var to } when (from is not null || to is not null) && set == MathS.Sets.Z && scope.IsOwnWholeParameter(n):
+                    if (from is { } low && to is { } high && low.CompareTo(high) > 0)
+                        return Array.Empty<Entity>();
+                    var where = MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(
+                        from is { } start ? Integer.Create(start) : Real.NegativeInfinity, from is not null,
+                        to is { } end ? Integer.Create(end) : Real.PositiveInfinity, to is not null));
+                    return new[] { root.Substitute(n, Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, where)) };
+                case null:
+                    // Read as over a continuum, and then at the whole numbers: e^(x + i) = 2 is
+                    // ln(2) + 2 pi i n - i, real at n = 1 / (2 pi) alone.
+                    // https://github.com/asc-community/AngouriMath/issues/2843
+                    return WhereRealOnAContinuum(root, body, n, set, scope.IsOwnWholeParameter(n));
+                default:
+                    return new[] { root };
+            }
+        }
+
+        /// <summary>
+        /// Over the reals, a row of a system's answer as its real members: <see langword="null"/>
+        /// where none is real, the row at the one value of a parameter where an entry is real, and
+        /// <paramref name="row"/> itself where each member is real or that is not decided. False
+        /// where an entry is real on a part of its parameter's range only, which a row cannot say.
+        /// </summary>
+        /// <remarks>
+        /// Decided entry by entry as <see cref="WhereReal"/> decides a root: an entry with no
+        /// symbol in it is enclosed, one in a single parameter of this scope read as a function of
+        /// it, and one in a symbol of the system's own, or in two parameters, is not decided.
+        /// <c>x^2 + y^2 = 0</c>, <c>x^3 + x y^2 = 0</c> has the rows <c>[t_1, i t_1]</c> and
+        /// <c>[t_1, -i t_1]</c>, whose second entries are real at <c>t_1 = 0</c> alone, so each is
+        /// the row <c>[0, 0]</c>.
+        /// An entry not real at any real value of its symbols, <paramref name="symbols"/> and the
+        /// parameters of this scope, as <see cref="IsRealNowhere"/> shows it, leaves the row none.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        internal static bool TryRealMembers(IReadOnlyList<Entity> row, IReadOnlyCollection<Variable> symbols, out IReadOnlyList<Entity>? real)
+        {
+            real = row;
+            // Each value put in takes a parameter out of the row, so there are at most as many as entries.
+            for (var put = 0; put <= row.Count; put++)
+            {
+                Variable? parameter = null;
+                Entity? at = null;
+                foreach (var entry in real)
+                {
+                    var body = entry;
+                    while (body is Providedf(var expression, _))
+                        body = expression;
+                    if (body.Vars.Any() && IsRealNowhere(WithoutWholeTurns(body), symbols))
+                    {
+                        real = null;
+                        return true;
+                    }
+                    if (!body.Vars.Any())
+                    {
+                        if (IsShownNotReal(body))
+                        {
+                            real = null;
+                            return true;
+                        }
+                        continue;
+                    }
+                    if (current is not { } scope || body.Vars.Distinct().ToList() is not { Count: 1 } vars
+                        || scope.SetOf(vars[0]) is not { } set)
+                        continue;
+                    var t = vars[0];
+                    if (IsWhole(set))
+                    {
+                        if (RealityOf(body, t) is { Never: true })
+                        {
+                            real = null;
+                            return true;
+                        }
+                        continue;
+                    }
+                    if (!IsOfTheReals(set))
+                        continue;
+                    switch (OnAContinuum(body, t))
+                    {
+                        case { Never: true }:
+                            real = null;
+                            return true;
+                        case { At: { } point }:
+                            if (IsIn(point, set) is not { } contains)
+                                return false;
+                            if (!contains)
+                            {
+                                real = null;
+                                return true;
+                            }
+                            (parameter, at) = (t, point);
+                            break;
+                        case { From: not null } or { To: not null }:
+                            return false;
+                    }
+                    if (parameter is not null)
+                        break;
+                }
+                if (parameter is null || at is null)
+                    return true;
+                real = real.Select(entry => entry.Substitute(parameter, at).InnerSimplified).ToList();
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is shown not real at every real value of its symbols:
+        /// each of them one of <paramref name="symbols"/>, which are taken to be real, or a
+        /// parameter of this scope ranging over the reals or the whole numbers.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Three readings, each sound alone. A node linear in its symbols, <c>c + k_1 s_1 + ...</c>,
+        /// has the imaginary part <c>Im(c) + Im(k_1) s_1 + ...</c>: with every <c>k</c> real that is
+        /// <c>Im(c)</c>, and with one whole <c>n</c> whose <c>k</c> is not, it is 0 only at
+        /// <c>n = -Im(c) / Im(k)</c>, so that <c>x + y = z</c>, <c>e^z = -1</c> has no real row:
+        /// <c>z = pi i + 2 pi i n</c> would need <c>n = -1/2</c>.
+        /// </para>
+        /// <para>
+        /// A node that is a number times a positive real function, <see cref="PhaseOf"/>, is real
+        /// where that number is: <c>sqrt(u)</c> of a <c>u</c> negative everywhere is <c>i</c> times
+        /// one, and <c>u^(1/4)</c> is <c>e^(i pi / 4)</c> times one. <c>x^2 + y^2 = -1</c> is
+        /// <c>[t_1, &#177;sqrt(-(t_1^2 + 1))]</c>, with no real member.
+        /// </para>
+        /// <para>
+        /// And a sum of such a node and a real one, a product of one and a real number that is
+        /// not 0, and the logarithm of a number times a positive function, where that number is
+        /// not positive: <c>e^x = -(a^2 + 1)</c> is <c>ln(-(a^2 + 1))</c>, whose imaginary part is pi.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static bool IsRealNowhere(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            while (node is Providedf(var expression, _))
+                node = expression;
+            if (!node.Vars.Any())
+                return IsShownNotReal(node);
+            if (!node.Vars.All(symbol => IsARealSymbol(symbol, symbols)))
+                return false;
+            if (IsLinearAndRealNowhere(node) is { } linear)
+                return linear;
+            if (PhaseOf(node, symbols) is { } phase && IsShownNotReal(phase))
+                return true;
+            switch (node)
+            {
+                case Sumf(var left, var right):
+                    return IsRealNowhere(left, symbols) && IsRealEverywhere(right, symbols)
+                        || IsRealEverywhere(left, symbols) && IsRealNowhere(right, symbols);
+                case Minusf(var left, var right):
+                    return IsRealNowhere(left, symbols) && IsRealEverywhere(right, symbols)
+                        || IsRealEverywhere(left, symbols) && IsRealNowhere(right, symbols);
+                case Mulf(var left, var right):
+                    return IsANonzeroRealNumber(left) && IsRealNowhere(right, symbols)
+                        || IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
+                case Divf(var left, var right):
+                    return IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
+                case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
+                    // ln(w p) = ln(p) + ln(w) for a positive p, whose imaginary part is arg(w).
+                    return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of))
+                        || IsNeverPositive(antilogarithm, symbols);
+                // log(b, u) = ln(u) / ln(b), with ln(b) real and not 0 for a positive b other than 1.
+                case Logf(var logBase, var antilogarithm) when IsAPositiveNumberOtherThanOne(logBase):
+                    return IsRealNowhere(MathS.Ln(antilogarithm), symbols);
+                // Each of these is real only at a real argument, arcsin and arccos only at one in [-1, 1]:
+                // sin(x) = a^2 + 2 is answered arcsin(a^2 + 2) + 2 pi n, real at no real a.
+                case Arcsinf(var argument):
+                    return IsRealNowhere(argument, symbols) || IsOutsideTheUnitInterval(argument, symbols);
+                case Arccosf(var argument):
+                    return IsRealNowhere(argument, symbols) || IsOutsideTheUnitInterval(argument, symbols);
+                case Arctanf(var argument):
+                    return IsRealNowhere(argument, symbols);
+                case Arccotanf(var argument):
+                    return IsRealNowhere(argument, symbols);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is shown not a positive real number at any real value of its
+        /// symbols, where its logarithm is not real: a number that is not positive times a positive
+        /// function, a node real nowhere, and <c>v &#177; sqrt(w)</c> with <c>v</c> negative and
+        /// <c>v^2 - w</c> positive everywhere. That last is <c>v</c> and an imaginary number where
+        /// <c>w</c> is negative and has the sign of <c>v</c> where it is not, <c>sqrt(w)</c> being smaller
+        /// than <c>|v|</c>: <c>e^x + e^(-x) = -(a^2 + 3)</c> is answered
+        /// <c>ln((-(a^2 + 3) &#177; sqrt((a^2 + 3)^2 - 4)) / 2)</c>, real at no real <c>a</c>.
+        /// </summary>
+        private static bool IsNeverPositive(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (PhaseOf(node, symbols) is { } phase && IsShownNotReal(MathS.Ln(phase)) || IsRealNowhere(node, symbols))
+                return true;
+            switch (node)
+            {
+                case Divf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNeverPositive(left, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(left):
+                    return IsNeverPositive(right, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNeverPositive(left, symbols);
+                case Sumf(var v, var root) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                case Sumf(var root, var v) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                case Minusf(var v, var root) when SquareRoot(root) is { } of:
+                    return IsBelowARoot(v, of.K, of.W);
+                default:
+                    return false;
+            }
+
+            // |k sqrt(w)| < |v| where w is not negative.
+            bool IsBelowARoot(Entity v, Entity k, Entity w)
+                => IsRealEverywhere(v, symbols) && IsRealEverywhere(w, symbols)
+                    && SignOf(v, symbols) is Sign.Negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive;
+
+            // k sqrt(w), for a real number k.
+            static (Entity K, Entity W)? SquareRoot(Entity node)
+                => node switch
+                {
+                    Powf(var w, Rational { ERational: var exponent }) when exponent.Equals(ERational.FromInt32(1).Divide(2)) => (Integer.One, w),
+                    Mulf(var k, Powf(var w, Rational { ERational: var exponent })) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                    Mulf(Powf(var w, Rational { ERational: var exponent }), var k) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                    _ => null,
+                };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is real at every real value of its symbols and shown above 1
+        /// everywhere or below -1 everywhere, where neither arcsin nor arccos of it is real.
+        /// </summary>
+        private static bool IsOutsideTheUnitInterval(Entity node, IReadOnlyCollection<Variable> symbols)
+            => IsRealEverywhere(node, symbols)
+                && (SignOf(node - 1, symbols) is Sign.Positive || SignOf(node + 1, symbols) is Sign.Negative);
+
+        private static bool IsAPositiveNumber(Entity node)
+            => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                && value.Re.Low.Sign > 0;
+
+        private static bool IsAPositiveNumberOtherThanOne(Entity node)
+            => IsAPositiveNumber(node) && Numerics.PreciseEvaluation.Of(node - 1, NeverRealDigits) is { IsFinite: true } distance
+                && distance.Re.Mignitude.Sign > 0;
+
+        /// <summary>
+        /// <paramref name="node"/> with each whole parameter <c>n</c> of this scope put to 0 in an
+        /// exponent of <c>e</c> that moves by a whole multiple of <c>2 pi i</c> with it, which leaves
+        /// the power as it was: <c>e^(1 + 2 pi i n_1)</c> is <c>e</c> at every whole <c>n_1</c>.
+        /// </summary>
+        private static Entity WithoutWholeTurns(Entity node)
+            => current is not { } scope ? node : node.Replace(child =>
+            {
+                if (child is not Powf(var @base, var exponent) || @base != MathS.e)
+                    return child;
+                var turned = exponent;
+                foreach (var n in exponent.Vars.Distinct().ToList())
+                    if (scope.SetOf(n) is { } set && IsWhole(set)
+                        && (turned.Differentiate(n) / (2 * MathS.pi * MathS.i)).InnerSimplified is Integer)
+                        turned = turned.Substitute(n, Integer.Zero);
+                return ReferenceEquals(turned, exponent) ? child : MathS.Pow(MathS.e, turned.InnerSimplified);
+            });
+
+        /// <summary>
+        /// Whether <paramref name="symbol"/> ranges over the reals or a part of them: one of
+        /// <paramref name="symbols"/>, or a parameter of this scope over the reals or the whole numbers.
+        /// </summary>
+        private static bool IsARealSymbol(Variable symbol, IReadOnlyCollection<Variable> symbols)
+            => symbols.Contains(symbol)
+                || current is { } scope && scope.SetOf(symbol) is { } set && (IsWhole(set) || IsOfTheReals(set));
+
+        private static bool IsANonzeroRealNumber(Entity node)
+            => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                && value.Re.Mignitude.Sign > 0;
+
+        /// <summary>
+        /// For <paramref name="node"/> linear in each of its symbols, with numbers for slopes,
+        /// whether it is real nowhere; <see langword="null"/> where it is not such a line.
+        /// </summary>
+        private static bool? IsLinearAndRealNowhere(Entity node)
+        {
+            // Arithmetic only: the derivative of a step such as sgn or floor is 0 where it has one,
+            // and i + i sgn(t) is not the line i, being 0 at every negative t.
+            if (node.Nodes.Any(child => child.Vars.Any() && child is not (Variable or Sumf or Minusf or Mulf or Divf or Powf(_, Integer))))
+                return null;
+            var constant = node;
+            Entity? wholeSlope = null;
+            foreach (var symbol in node.Vars.Distinct().ToList())
+            {
+                var step = node.Differentiate(symbol).InnerSimplified;
+                if (step.Vars.Any())
+                    return null;
+                constant = constant.Substitute(symbol, Integer.Zero);
+                if (IsShownReal(step))
+                    continue;
+                // A slope off the real line in a real symbol makes the line real at one point of it.
+                if (current?.SetOf(symbol) is not { } set || !IsWhole(set) || wholeSlope is not null)
+                    return false;
+                wholeSlope = step;
+            }
+            constant = constant.InnerSimplified;
+            if (wholeSlope is null)
+                return IsShownNotReal(constant);
+            if (Numerics.PreciseEvaluation.Of(constant, NeverRealDigits) is not { IsFinite: true } c
+                || Numerics.PreciseEvaluation.Of(wholeSlope, NeverRealDigits) is not { IsFinite: true } k
+                || k.Im.Mignitude.Sign <= 0)
+                return false;
+            // The imaginary part is 0 at n = -Im(c) / Im(k) alone, enclosed here by its four corners, each
+            // carried to more digits than the enclosures have; real at no whole n where that is strictly
+            // between two whole numbers, by more than the enclosures are wide.
+            var digits = EContext.ForPrecision(2 * NeverRealDigits);
+            var corners = new[] { c.Im.Low, c.Im.High }.SelectMany(im => new[] { k.Im.Low, k.Im.High }.Select(slope => im.Negate().Divide(slope, digits))).ToList();
+            var (low, high) = (corners.Min()!, corners.Max()!);
+            var below = Floor(low);
+            var margin = EDecimal.FromString("1e-" + (NeverRealDigits / 2));
+            return Floor(high).Equals(below)
+                && low.Subtract(EDecimal.FromEInteger(below)).CompareTo(margin) > 0
+                && EDecimal.FromEInteger(below.Add(1)).Subtract(high).CompareTo(margin) > 0;
+
+            static EInteger Floor(EDecimal value) => value.ToEInteger().Subtract(value.Sign < 0 && !value.IsInteger() ? 1 : 0);
+        }
+
+        /// <summary>
+        /// A number <c>w</c>, with no symbol in it and not 0, such that <paramref name="node"/> is
+        /// <c>w</c> times a positive real function at every real value of its symbols where it has a
+        /// value; or <see langword="null"/> where that is not shown. A root <c>u^(1/q)</c> of a
+        /// <c>u</c> negative everywhere is principal for an even <c>q</c>, <c>e^(i pi / q)</c> times
+        /// a positive function, and real for an odd <c>q</c> up to 9, as the evaluator has it.
+        /// </summary>
+        private static Entity? PhaseOf(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (!node.Vars.Any())
+                return Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true } value
+                    && (value.Re.Mignitude.Sign > 0 || value.Im.Mignitude.Sign > 0) ? node : null;
+            switch (SignOf(node, symbols))
+            {
+                case Sign.Positive:
+                    return Integer.One;
+                case Sign.Negative:
+                    return Integer.MinusOne;
+            }
+            switch (node)
+            {
+                case Providedf(var expression, _):
+                    return PhaseOf(expression, symbols);
+                case Mulf(var left, var right):
+                    return PhaseOf(left, symbols) is { } l && PhaseOf(right, symbols) is { } r ? l * r : null;
+                case Divf(var left, var right):
+                    return PhaseOf(left, symbols) is { } dividend && PhaseOf(right, symbols) is { } divisor ? dividend / divisor : null;
+                case Powf(var @base, Integer { EInteger: var power }) when power.Abs().CompareTo(9) <= 0:
+                    return PhaseOf(@base, symbols) is { } b ? MathS.Pow(b, Integer.Create(power)) : null;
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0:
+                    return SignOf(radicand, symbols) switch
+                    {
+                        Sign.Negative when exponent.Denominator.IsEven => MathS.Pow(MathS.e, MathS.i * MathS.pi / Integer.Create(exponent.Denominator)),
+                        Sign.Negative => Integer.MinusOne,
+                        Sign.Positive => Integer.One,
+                        _ => null,
+                    };
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is real at every real value of its symbols where it has
+        /// a value: built from real numbers and those symbols by arithmetic, whole powers, odd
+        /// roots, square roots of what is not negative, powers of <c>e</c> and moduli.
+        /// </summary>
+        private static bool IsRealEverywhere(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (!node.Vars.Any())
+                return IsShownReal(node);
+            switch (node)
+            {
+                case Variable symbol:
+                    return IsARealSymbol(symbol, symbols);
+                case Providedf(var expression, _):
+                    return IsRealEverywhere(expression, symbols);
+                case Sumf or Minusf or Mulf or Divf:
+                    return IsRealEverywhere(node.DirectChildren[0], symbols) && IsRealEverywhere(node.DirectChildren[1], symbols);
+                case Powf(var @base, Integer):
+                    return IsRealEverywhere(@base, symbols);
+                case Powf(var @base, var exponent) when @base == MathS.e:
+                    return IsRealEverywhere(exponent, symbols);
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0:
+                    return exponent.Denominator.IsEven
+                        ? SignOf(radicand, symbols) is Sign.Positive or Sign.NotNegative
+                        : IsRealEverywhere(radicand, symbols);
+                case Absf:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        internal enum Sign { Positive, NotNegative, Negative, NotPositive }
+
+        /// <summary>
+        /// The sign of <paramref name="value"/> minus <paramref name="end"/>, a number, wherever
+        /// <paramref name="value"/> has one, every symbol taken as complex but the whole
+        /// parameters of the solve being run; or <see langword="null"/> where it is not shown. The
+        /// numbers in the difference are gathered into one first, so that <c>abs(a) + 2</c> is
+        /// shown above <c>pi / 2</c>, <c>2 - pi / 2</c> being positive, and <c>-(abs(a) + 2)</c>,
+        /// expanded, below <c>-pi / 2</c>. A sign is shown for a real difference only, so a value
+        /// with one is real.
+        /// </summary>
+        internal static Sign? SignAgainst(Entity value, Entity end)
+        {
+            var difference = new Minusf(value, end);
+            if (SignWithTheNumbersGathered(difference) is { } sign)
+                return sign;
+            return difference.Complexity <= MostNodesToExpand ? SignWithTheNumbersGathered(difference.Expand()) : null;
+
+            static Sign? SignWithTheNumbersGathered(Entity sum)
+            {
+                Entity? symbolic = null, numeric = null;
+                foreach (var term in Sumf.LinearChildren(sum))
+                    if (term.Vars.Any())
+                        symbolic = symbolic is null ? term : new Sumf(symbolic, term);
+                    else
+                        numeric = numeric is null ? term : new Sumf(numeric, term);
+                return symbolic is null ? null
+                    : SignOf(numeric is null ? symbolic : new Sumf(symbolic, numeric), Array.Empty<Variable>());
+            }
+        }
+
+        /// <summary>
+        /// The sign of <paramref name="node"/> at every real value of its symbols where it has a
+        /// value, or <see langword="null"/> where it is not shown: from the signs of numbers, even
+        /// powers and moduli of real nodes and powers of <c>e</c>, through sums, products and
+        /// quotients. Where that does not decide a polynomial, its expansion is read the same way,
+        /// so that <c>t^2 - 4 (t^2 + 1)</c> is <c>-3 t^2 - 4</c>, negative.
+        /// </summary>
+        private static Sign? SignOf(Entity node, IReadOnlyCollection<Variable> symbols, int squaresCompleted = 0)
+        {
+            if (StructuralSignOf(node, symbols) is { } sign)
+                return sign;
+            if (node.Complexity > MostNodesToExpand || !node.Vars.Any())
+                return null;
+            var expanded = node.Expand().InnerSimplified;
+            if (expanded.Complexity > 4 * MostNodesToExpand)
+                return null;
+            if (expanded != node && StructuralSignOf(expanded, symbols) is { } expandedSign)
+                return expandedSign;
+            // Expanding leaves a^4 - a^4 standing, which gathering by powers cancels.
+            if (Gathered(expanded, 0) is { } gathered && gathered != expanded)
+            {
+                if (StructuralSignOf(gathered, symbols) is { } gatheredSign)
+                    return gatheredSign;
+                expanded = gathered;
+            }
+            return squaresCompleted < MostSquaresCompleted ? CompletedSquareSign(expanded, symbols, squaresCompleted) : null;
+        }
+
+        /// <summary>
+        /// <paramref name="node"/>, a polynomial in its symbols, gathered by the powers of each in
+        /// turn, with each coefficient that comes to 0 left out; <see langword="null"/> where it is not
+        /// a polynomial with whole powers that are not negative.
+        /// </summary>
+        private static Entity? Gathered(Entity node, int depth)
+        {
+            if (node.Vars.FirstOrDefault() is not { } symbol)
+                return node.InnerSimplified;
+            if (depth > MostSquaresCompleted || !TreeAnalyzer.TryGetPolynomial(node, symbol, out var monomials)
+                || monomials.Keys.Any(power => power.Sign < 0 || power.CompareTo(MostGatheredPower) > 0))
+                return null;
+            Entity sum = Integer.Zero;
+            // .Key/.Value rather than deconstruction, which netstandard2.0 does not have.
+            foreach (var monomial in monomials.OrderByDescending(monomial => monomial.Key))
+            {
+                if (Gathered(monomial.Value, depth + 1) is not { } coefficient)
+                    return null;
+                if (coefficient is Integer { IsZero: true })
+                    continue;
+                var term = monomial.Key.IsZero ? coefficient : coefficient * MathS.Pow(symbol, Integer.Create(monomial.Key));
+                sum = sum is Integer { IsZero: true } ? term : sum + term;
+            }
+            return sum.InnerSimplified;
+        }
+
+        private const int MostGatheredPower = 16;
+
+        private const int MostNodesToExpand = 60;
+
+        private const int MostSquaresCompleted = 3;
+
+        /// <summary>
+        /// The sign of <paramref name="node"/>, a quadratic <c>c_2 s^2 + c_1 s + c_0</c> in one of its
+        /// symbols or in a power of one, with a number for <c>c_2</c>, where <c>4 c_2 c_0 - c_1^2</c> is positive at every real
+        /// value of the others: it is <c>c_2 (s + c_1 / (2 c_2))^2 + (4 c_2 c_0 - c_1^2) / (4 c_2)</c>,
+        /// which has the sign of <c>c_2</c>. <c>a^2 + a + 1</c> is positive, <c>4 - 1</c> being 3, and
+        /// <c>a^2 - 2 a b + b^2 + 3</c> is, <c>4 (b^2 + 3) - 4 b^2</c> being 12.
+        /// </summary>
+        private static Sign? CompletedSquareSign(Entity node, IReadOnlyCollection<Variable> symbols, int squaresCompleted)
+        {
+            if (!IsRealEverywhere(node, symbols))
+                return null;
+            foreach (var symbol in node.Vars.Distinct().ToList())
+            {
+                // In s^k where the powers are 0, k and 2k: s^k is real too, so a^2 - 4 (a^4 + 2) is negative.
+                if (!TreeAnalyzer.TryGetPolynomial(node, symbol, out var monomials)
+                    || monomials.Keys.Where(power => !power.IsZero).DefaultIfEmpty(EInteger.Zero).Min() is not { Sign: > 0 } k
+                    || monomials.Keys.Any(power => !power.IsZero && !power.Equals(k) && !power.Equals(k.Multiply(2)))
+                    || !monomials.TryGetValue(k.Multiply(2), out var square)
+                    || square.Vars.Any()
+                    || Numerics.PreciseEvaluation.Of(square, NeverRealDigits) is not { IsFinite: true, IsReal: true } leading
+                    || leading.Re.Mignitude.Sign <= 0)
+                    continue;
+                var linear = monomials.TryGetValue(k, out var c1) ? c1 : Integer.Zero;
+                var constant = monomials.TryGetValue(EInteger.Zero, out var c0) ? c0 : Integer.Zero;
+                if (!IsRealEverywhere(linear, symbols) || !IsRealEverywhere(constant, symbols))
+                    continue;
+                if (SignOf((4 * square * constant - linear * linear).InnerSimplified, symbols, squaresCompleted + 1) is Sign.Positive)
+                    return leading.Re.Low.Sign > 0 ? Sign.Positive : Sign.Negative;
+            }
+            return null;
+        }
+
+        private static Sign? StructuralSignOf(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (!node.Vars.Any())
+                return Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                    ? value.Re.Low.Sign > 0 ? Sign.Positive : value.Re.High.Sign < 0 ? Sign.Negative
+                    : value.Re.Low.Sign >= 0 ? Sign.NotNegative : value.Re.High.Sign <= 0 ? Sign.NotPositive : null
+                    : null;
+            switch (node)
+            {
+                case Providedf(var expression, _):
+                    return StructuralSignOf(expression, symbols);
+                case Sumf(var left, var right):
+                    return SumSign(StructuralSignOf(left, symbols), StructuralSignOf(right, symbols));
+                case Minusf(var left, var right):
+                    return SumSign(StructuralSignOf(left, symbols), Negated(StructuralSignOf(right, symbols)));
+                case Mulf(var left, var right):
+                    return ProductSign(StructuralSignOf(left, symbols), StructuralSignOf(right, symbols));
+                // A divisor is not 0 where the quotient has a value.
+                case Divf(var left, var right):
+                    return ProductSign(StructuralSignOf(left, symbols), StructuralSignOf(right, symbols) switch
+                    {
+                        Sign.NotNegative => Sign.Positive,
+                        Sign.NotPositive => Sign.Negative,
+                        var other => other,
+                    });
+                case Powf(var @base, Integer { EInteger: var power }):
+                    if (power.IsEven)
+                        return !IsRealEverywhere(@base, symbols) ? null : power.Sign < 0 ? Sign.Positive : Sign.NotNegative;
+                    return power.Sign > 0 ? StructuralSignOf(@base, symbols)
+                        : StructuralSignOf(@base, symbols) switch { Sign.NotNegative => Sign.Positive, Sign.NotPositive => Sign.Negative, var other => other };
+                case Powf(var @base, var exponent) when @base == MathS.e:
+                    return IsRealEverywhere(exponent, symbols) ? Sign.Positive : null;
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0:
+                    // An even root of what is not negative is not negative; an odd root keeps the sign, as the evaluator has it.
+                    return (StructuralSignOf(radicand, symbols), exponent.Denominator.IsEven) switch
+                    {
+                        (Sign.Positive, _) => Sign.Positive,
+                        (Sign.NotNegative, _) => Sign.NotNegative,
+                        (var odd, false) when IsRealEverywhere(radicand, symbols) => odd,
+                        _ => null,
+                    };
+                case Absf:
+                    return Sign.NotNegative;
+                default:
+                    return null;
+            }
+
+            static Sign? Negated(Sign? sign) => sign switch
+            {
+                Sign.Positive => Sign.Negative,
+                Sign.NotNegative => Sign.NotPositive,
+                Sign.Negative => Sign.Positive,
+                Sign.NotPositive => Sign.NotNegative,
+                _ => null,
+            };
+
+            static Sign? SumSign(Sign? a, Sign? b) => (a, b) switch
+            {
+                (Sign.Positive, Sign.Positive or Sign.NotNegative) or (Sign.NotNegative, Sign.Positive) => Sign.Positive,
+                (Sign.NotNegative, Sign.NotNegative) => Sign.NotNegative,
+                (Sign.Negative, Sign.Negative or Sign.NotPositive) or (Sign.NotPositive, Sign.Negative) => Sign.Negative,
+                (Sign.NotPositive, Sign.NotPositive) => Sign.NotPositive,
+                _ => null,
+            };
+
+            static Sign? ProductSign(Sign? a, Sign? b)
+            {
+                if (a is not { } x || b is not { } y)
+                    return null;
+                var strict = x is Sign.Positive or Sign.Negative && y is Sign.Positive or Sign.Negative;
+                var positive = (x is Sign.Positive or Sign.NotNegative) == (y is Sign.Positive or Sign.NotNegative);
+                return (strict, positive) switch
+                {
+                    (true, true) => Sign.Positive,
+                    (true, false) => Sign.Negative,
+                    (false, true) => Sign.NotNegative,
+                    (false, false) => Sign.NotPositive,
+                };
+            }
+        }
+
+        /// <summary>Whether <paramref name="set"/> is the reals or an interval of them with numbers for its ends.</summary>
+        private static bool IsOfTheReals(Set set)
+            => set == MathS.Sets.R
+                || set is Interval { Left: var left, Right: var right } && IsARealEnd(left) && IsARealEnd(right);
+
+        private static bool IsARealEnd(Entity end) => end is Real || !end.Vars.Any() && IsShownReal(end);
+
+        /// <summary>
+        /// Over the reals, <paramref name="root"/>, a family in one parameter <paramref name="t"/>
+        /// ranging over <paramref name="set"/>, a part of the reals or of the whole numbers, as its
+        /// real members: none, the members at the one or two <paramref name="t"/> where it is real,
+        /// the family where its <paramref name="t"/> is on a half-line, or <paramref name="root"/>
+        /// itself where that is every member or it cannot be told.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>sgn(x) = i</c> is <c>x = i r</c> for <c>r &gt; 0</c>, none of which is real; the
+        /// right-hand side does not decide it, since <c>sgn(i x) = i</c> is <c>x = r</c>, every one
+        /// of which is. Read by <see cref="OnAContinuum"/>: a line <c>c + k t</c> with <c>k</c> not
+        /// real is real at the one <c>t</c> where its imaginary part is 0, and the family is the
+        /// member there where <paramref name="set"/> has that <c>t</c> and empty where it does not:
+        /// <c>sgn(x + i) = i</c> is <c>i r - i</c>, real at <c>r = 1</c>, the root 0, and
+        /// <c>e^(x + i) = 2</c> is <c>ln(2) + 2 pi i n - i</c>, real at <c>n = 1 / (2 pi)</c>, which
+        /// is not whole. A product of a number off the real line and a real function of
+        /// <c>t</c> is real where that function is 0: <c>sgn(x^3) = 1</c> has the root
+        /// <c>(-1/2 + i sqrt(3)/2) r^(1/3)</c>, which is 0 at <c>r = 0</c> alone. A square root of a
+        /// real line is real on a half-line, and the family is empty where <paramref name="set"/>
+        /// misses it, <c>sgn(x^2) = -1</c> being <c>sqrt(-r)</c>, and provided <c>t</c> is on it
+        /// where <paramref name="set"/> meets it in part.
+        /// </para>
+        /// <para>
+        /// The inverse of a modulus, <c>p + q e^(i t)</c> for every real <c>t</c>, is a circle,
+        /// which meets the real line at <c>Re(p) &#177; sqrt(|q|^2 - Im(p)^2)</c>:
+        /// <c>abs(x + i) = 2</c> is <c>2 e^(i r) - i</c>, and its real members are
+        /// <c>&#177;sqrt(3)</c>.
+        /// </para>
+        /// <para>
+        /// A member is put for the family only where <paramref name="own"/>, so that no other
+        /// root of a system shares <paramref name="t"/>. Whether a member is real, and a root, is
+        /// decided after, as any number's is.
+        /// https://github.com/asc-community/AngouriMath/issues/2843
+        /// </para>
+        /// </remarks>
+        private static IReadOnlyList<Entity> WhereRealOnAContinuum(Entity root, Entity body, Variable t, Set set, bool own)
+        {
+            if (set == MathS.Sets.R && OnACircle(body, t) is { } points)
+                return own ? points.Select(point => WithItsConditions(root, point.Member, t, point.Angle)).ToArray() : new[] { root };
+            switch (OnAContinuum(body, t))
+            {
+                case { Never: true }:
+                    return Array.Empty<Entity>();
+                case { At: { } at }:
+                    if (IsIn(at, set) is not { } contains)
+                        return new[] { root };
+                    if (!contains)
+                        return Array.Empty<Entity>();
+                    if (!own)
+                        return new[] { root };
+                    var member = body.Substitute(t, at);
+                    return new[] { WithItsConditions(root, PartsOf(member) is (var re, var im) && im.InnerSimplified is Integer { IsZero: true } ? re.InnerSimplified : member.InnerSimplified, t, at) };
+                case { From: { } from }:
+                    if (set is Interval { Right: var right, RightClosed: var rightClosed } && Below(right, rightClosed, from))
+                        return Array.Empty<Entity>();
+                    return new[] { set is Interval { Left: var low } && AtLeast(low, from) ? root : root.Provided(new GreaterOrEqualf(t, from)) };
+                case { To: { } to }:
+                    if (set is Interval { Left: var left, LeftClosed: var leftClosed } && Below(to, leftClosed, left))
+                        return Array.Empty<Entity>();
+                    return new[] { set is Interval { Right: var high } && AtLeast(to, high) ? root : root.Provided(new LessOrEqualf(t, to)) };
+                default:
+                    return new[] { root };
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="end"/> is below <paramref name="bound"/>, or at it and left out
+        /// where not <paramref name="closed"/>, or <see langword="false"/> where that is not shown.
+        /// </summary>
+        private static bool Below(Entity end, bool closed, Entity bound)
+        {
+            if (end == Real.NegativeInfinity || bound == Real.PositiveInfinity)
+                return true;
+            if (end == Real.PositiveInfinity || bound == Real.NegativeInfinity)
+                return false;
+            var gap = (bound - end).InnerSimplified;
+            if (gap is Integer { IsZero: true })
+                return !closed;
+            return !gap.Vars.Any() && Numerics.PreciseEvaluation.Of(gap, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                && value.Re.Low.Sign > 0;
+        }
+
+        /// <summary>Whether <paramref name="a"/> is shown to be at least <paramref name="b"/>.</summary>
+        private static bool AtLeast(Entity a, Entity b)
+            => Below(b, true, a) || (a - b).InnerSimplified is Integer { IsZero: true };
+
+        /// <summary>
+        /// Whether the real number <paramref name="at"/> is in <paramref name="set"/>, or
+        /// <see langword="null"/> where that is not decided.
+        /// </summary>
+        private static bool? IsIn(Entity at, Set set)
+        {
+            if (set is Interval { Left: var left, LeftClosed: var leftClosed, Right: var right, RightClosed: var rightClosed })
+            {
+                // Outside where shown below the left end or above the right one, inside where shown above and below them.
+                if (Below(at, leftClosed, left) || Below(right, rightClosed, at))
+                    return false;
+                if (Below(left, true, at) || (at - left).InnerSimplified is Integer { IsZero: true } && leftClosed)
+                    if (Below(at, true, right) || (right - at).InnerSimplified is Integer { IsZero: true } && rightClosed)
+                        return true;
+                return null;
+            }
+            if (set == MathS.Sets.R)
+                return true;
+            return set.TryContains(at, out var contains) ? contains : null;
+        }
+
+        /// <summary><paramref name="root"/> with its body <paramref name="member"/> and its conditions at <paramref name="t"/> = <paramref name="at"/>.</summary>
+        private static Entity WithItsConditions(Entity root, Entity member, Variable t, Entity at)
+            => root is Providedf(var expression, var predicate)
+                ? WithItsConditions(expression, member, t, at).Provided(predicate.Substitute(t, at))
+                : member;
+
+        /// <summary>
+        /// Where a function of a real <c>t</c> is real: at no <c>t</c>, at every <c>t</c>, at
+        /// <see cref="At"/> alone, or from <see cref="From"/> up or to <see cref="To"/> down. A line
+        /// <c>k t + c</c> real at every <c>t</c> carries its <see cref="Slope"/> and
+        /// <see cref="Constant"/>, and a function real at every <c>t</c> whose one 0 is known, that
+        /// <see cref="Zero"/>.
+        /// </summary>
+        private sealed record OnTheReals(bool Never, Entity? At = null, Entity? From = null, Entity? To = null, Entity? Slope = null, Entity? Constant = null, Entity? Zero = null)
+        {
+            [ConstantField] internal static readonly OnTheReals Nowhere = new(true);
+            [ConstantField] internal static readonly OnTheReals Everywhere = new(false);
+            internal OnTheReals WithoutTheLine => this with { Slope = null, Constant = null };
+            internal bool IsEverywhere => !Never && At is null && From is null && To is null;
+        }
+
+        /// <summary>
+        /// Where <paramref name="node"/> is real as a function of a real <paramref name="t"/>, or
+        /// <see langword="null"/> where that is not decided. A line <c>k t + c</c> with <c>k</c> real
+        /// is real everywhere or nowhere as <c>c</c> is; with <c>k</c> not real, at
+        /// <c>t = -Im(c) / Im(k)</c> alone. A sum with, a product with or a quotient by a real number,
+        /// and a real number that is not 0 over it, are real where the other side is; a product with
+        /// a number off the real line where the other side is real and 0. <c>sqrt(u)</c> is real only
+        /// where <c>u</c> is: nowhere, at the one point, or where a real line <c>u</c> is not
+        /// negative; and an odd root <c>u^(1/q)</c>, <c>q</c> from 3 to 9, where <c>u</c> is, these
+        /// roots of a negative number being real here: <c>(-2)^(1/3)</c> is <c>-1.2599</c>, and
+        /// <c>(-2)^(1/11)</c> is <c>1.0219 + 0.3001i</c>.
+        /// </summary>
+        private static OnTheReals? OnAContinuum(Entity node, Variable t)
+        {
+            if (!node.ContainsNode(t))
+                return IsShownNotReal(node) ? OnTheReals.Nowhere : IsShownReal(node) ? OnTheReals.Everywhere : null;
+            var step = node.Differentiate(t).InnerSimplified;
+            if (!step.Vars.Any())
+            {
+                if (Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true } slope)
+                    return null;
+                var constant = node.Substitute(t, Integer.Zero).InnerSimplified;
+                if (slope.IsReal)
+                    return slope.Re.Mignitude.Sign <= 0 ? null
+                        : IsShownNotReal(constant) ? OnTheReals.Nowhere
+                        : IsShownReal(constant) ? OnTheReals.Everywhere with { Slope = step, Constant = constant, Zero = (-constant / step).InnerSimplified }
+                        : null;
+                if (slope.Im.Mignitude.Sign <= 0)
+                    return null;
+                // Where the parts are not written out, the line is read by its shape below.
+                if (PartsOf(constant) is (var _, var constantIm) && PartsOf(step) is (var _, var stepIm)
+                    && (-constantIm / stepIm).InnerSimplified is var at && !at.Vars.Any() && IsShownReal(at))
+                    return new OnTheReals(false, At: at);
+            }
+            switch (node)
+            {
+                case Providedf(var expression, _):
+                    return OnAContinuum(expression, t);
+                case Sumf(var left, var right):
+                    return BesideANumber(left, right, t) is { } sum ? sum with { Zero = null } : null;
+                case Minusf(var left, var right):
+                    return BesideANumber(left, right, t) is { } difference ? difference with { Zero = null } : null;
+                case Mulf(var left, var right):
+                    return BesideANumber(left, right, t, nonzero: true) ?? OffTheRealLine(left, right, t);
+                case Divf(var left, var right) when !right.ContainsNode(t):
+                    return BesideANumber(left, right, t, nonzero: true) ?? OffTheRealLine(left, 1 / right, t);
+                case Divf(var left, var right):
+                    return BesideANumber(left, right, t, nonzero: true) is { } quotient ? quotient with { Zero = null } : null;
+                case Powf(var radicand, Rational { ERational: var exponent }) when exponent.Numerator.Equals(1) && exponent.Denominator.Equals(2):
+                    switch (OnAContinuum(radicand, t))
+                    {
+                        case { Never: true } nowhere:
+                            return nowhere;
+                        case { At: { } at }:
+                            return new OnTheReals(false, At: at);
+                        case { From: null, To: null, Slope: { } k, Constant: { } c }:
+                            // k t + c >= 0 from -c / k up, for a positive k, and down to it for a negative one.
+                            var zero = (-c / k).InnerSimplified;
+                            return Numerics.PreciseEvaluation.Of(k, NeverRealDigits) is { Re.Low.Sign: > 0 }
+                                ? new OnTheReals(false, From: zero) : new OnTheReals(false, To: zero);
+                        default:
+                            return null;
+                    }
+                case Powf(var radicand, Rational { ERational: var exponent }) when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(9) <= 0 && !exponent.Denominator.IsEven:
+                    return OnAContinuum(radicand, t) is { } inside && (inside.Never || inside.At is not null || inside.IsEverywhere) ? inside.WithoutTheLine : null;
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Where the product of <paramref name="left"/> and <paramref name="right"/>, one of them a
+        /// number shown off the real line, is real: where the other is real and 0, which is known
+        /// for a line and passed through products with real numbers and odd roots; or, the other
+        /// being a root <c>u^(1/q)</c>, at most where <c>number^q u</c> is.
+        /// </summary>
+        private static OnTheReals? OffTheRealLine(Entity left, Entity right, Variable t)
+        {
+            var (number, other) = left.ContainsNode(t) ? (right, left) : (left, right);
+            if (number.ContainsNode(t) || !IsShownNotReal(number))
+                return null;
+            if (OnAContinuum(other, t) is { IsEverywhere: true, Zero: { } zero })
+                return new OnTheReals(false, At: zero);
+            // A real product's q-th power is real, and the q-th power of number u^(1/q) is number^q u:
+            // where that is real nowhere, or at one t, so is the product, the one member then to be checked.
+            // sgn(x^3) = i has the root (-1/2 + i sqrt(3)/2) (i r)^(1/3), whose cube is i r.
+            if (other is Powf(var radicand, Rational { ERational: var exponent }) && exponent.Numerator.Equals(1)
+                && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0)
+                return OnAContinuum((MathS.Pow(number, Integer.Create(exponent.Denominator)) * radicand).InnerSimplified, t) switch
+                {
+                    { Never: true } nowhere => nowhere,
+                    { At: { } at } => new OnTheReals(false, At: at),
+                    _ => null,
+                };
+            return null;
+        }
+
+        /// <summary>
+        /// Where <paramref name="left"/> and <paramref name="right"/>, one of them a real number with no
+        /// <paramref name="t"/> in it, and with <paramref name="nonzero"/> not 0, combined by an
+        /// arithmetic operation are real: where the other is.
+        /// </summary>
+        private static OnTheReals? BesideANumber(Entity left, Entity right, Variable t, bool nonzero = false)
+        {
+            var (number, other) = left.ContainsNode(t) ? (right, left) : (left, right);
+            if (number.ContainsNode(t)
+                || Numerics.PreciseEvaluation.Of(number, NeverRealDigits) is not { IsFinite: true, IsReal: true } value
+                || nonzero && value.Re.Mignitude.Sign <= 0)
+                return null;
+            return OnAContinuum(other, t)?.WithoutTheLine;
+        }
+
+        /// <summary>
+        /// The real members of <paramref name="body"/>, a circle <c>p + q e^(i t)</c> with
+        /// <c>q</c> not 0, at <c>Re(p) &#177; sqrt(|q|^2 - Im(p)^2)</c>, each with the angle
+        /// <c>t = arg((member - p) / q)</c> it is at; or <see langword="null"/> where
+        /// <paramref name="body"/> is not one or that is not decided.
+        /// </summary>
+        private static List<(Entity Member, Entity Angle)>? OnACircle(Entity body, Variable t)
+        {
+            var turn = MathS.e.Pow(MathS.i * t);
+            if (!body.Nodes.Contains(turn))
+                return null;
+            var w = Variable.CreateUnique(body, "w");
+            var line = body.Replace(node => node == turn ? w : node);
+            if (line.ContainsNode(t))
+                return null;
+            var q = line.Differentiate(w).InnerSimplified;
+            if (q.Vars.Any() || PartsOf(q) is not (var qRe, var qIm) || PartsOf(line.Substitute(w, Integer.Zero)) is not (var pRe, var pIm))
+                return null;
+            if (q is Integer { IsZero: true })
+                return null;
+            var p = line.Substitute(w, Integer.Zero).InnerSimplified;
+            var radicand = (qRe.Pow(2) + qIm.Pow(2) - pIm.Pow(2)).InnerSimplified;
+            List<Entity> members;
+            if (radicand is Integer { IsZero: true })
+                members = new() { pRe.InnerSimplified };
+            else
+                switch (Numerics.PreciseEvaluation.Of(radicand, NeverRealDigits))
+                {
+                    case { IsFinite: true, IsReal: true, Re.High.Sign: < 0 }:
+                        members = new();
+                        break;
+                    case { IsFinite: true, IsReal: true, Re.Low.Sign: > 0 }:
+                        members = new() { (pRe - MathS.Sqrt(radicand)).InnerSimplified, (pRe + MathS.Sqrt(radicand)).InnerSimplified };
+                        break;
+                    default:
+                        return null;
+                }
+            return members.Select(member => (member, MathS.Arg((member - p) / q))).ToList();
+        }
+
+        /// <summary>
+        /// The real and imaginary parts of <paramref name="constant"/>, with no symbol in it, written
+        /// exactly through sums, differences, products, quotients, square roots, whole powers up to
+        /// the ninth, powers of <c>e</c> and natural logarithms, <c>ln(z) = ln|z| + i arg(z)</c>, of
+        /// complex numbers and of real constants; or <see langword="null"/> where it is
+        /// written otherwise or a sign it needs is not decided; <see cref="PartsOf"/> after
+        /// <see cref="WrittenOut"/>, so that <c>arccos(2)</c> is <c>i ln(2 + sqrt(3))</c>. The square root is principal:
+        /// <c>sqrt(a + b i) = sqrt((|z| + a)/2) + sgn(b) i sqrt((|z| - a)/2)</c>.
+        /// </summary>
+        private static (Entity Re, Entity Im)? PartsOf(Entity constant) => Parts(WrittenOut(constant));
+
+        private static (Entity Re, Entity Im)? Parts(Entity constant)
+        {
+            if (constant.Vars.Any())
+                return null;
+            if (constant is Complex number)
+                return (number.RealPart, number.ImaginaryPart);
+            if (!constant.Nodes.Any(node => node is Complex { ImaginaryPart.IsZero: false }) && IsShownReal(constant))
+                return (constant, Integer.Zero);
+            if (constant is Sumf or Minusf or Mulf or Divf)
+            {
+                if (Parts(constant.DirectChildren[0]) is not (var ar, var ai) || Parts(constant.DirectChildren[1]) is not (var br, var bi))
+                    return null;
+                switch (constant)
+                {
+                    case Sumf:
+                        return (ar + br, ai + bi);
+                    case Minusf:
+                        return (ar - br, ai - bi);
+                    case Mulf:
+                        return (ar * br - ai * bi, ar * bi + ai * br);
+                    default:
+                        var size = br.Pow(2) + bi.Pow(2);
+                        return ((ar * br + ai * bi) / size, (ai * br - ar * bi) / size);
+                }
+            }
+            if (constant is Powf(var factor, Integer { EInteger: var power }) && power.Sign > 0 && power.CompareTo(9) <= 0
+                && Parts(factor) is (var fr, var fi))
+            {
+                (Entity re, Entity im) product = (Integer.One, Integer.Zero);
+                for (var k = 0; k < power.ToInt32Checked(); k++)
+                    product = (product.re * fr - product.im * fi, product.re * fi + product.im * fr);
+                return product;
+            }
+            if (constant is Logf(var logBase, var antilogarithm) && logBase == MathS.e && Parts(antilogarithm) is (var lr, var li))
+                return (MathS.Ln(MathS.Sqrt(lr.Pow(2) + li.Pow(2))), MathS.Arg(antilogarithm));
+            if (constant is Powf(var @base, var exponent) && @base == MathS.e)
+                return Parts(exponent) is (var er, var ei) ? (MathS.Pow(MathS.e, er) * MathS.Cos(ei), MathS.Pow(MathS.e, er) * MathS.Sin(ei)) : null;
+            if (constant is Powf(var radicand, Rational { ERational: var half }) && half.Numerator.Equals(1) && half.Denominator.Equals(2)
+                && Parts(radicand) is (var a, var b)
+                && Numerics.PreciseEvaluation.Of(b, NeverRealDigits) is { IsFinite: true, IsReal: true } sign && sign.Re.Mignitude.Sign > 0)
+            {
+                var modulus = MathS.Sqrt(a.Pow(2) + b.Pow(2));
+                var im = MathS.Sqrt((modulus - a) / 2);
+                return (MathS.Sqrt((modulus + a) / 2), sign.Re.Low.Sign > 0 ? im : -im);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Where a function of a real <c>n</c> is real: at no <c>n</c>, or at each from
+        /// <see cref="From"/> to <see cref="To"/>, a missing end being none. A line <c>k n + c</c>
+        /// real at every <c>n</c> carries its <see cref="Slope"/> and <see cref="Constant"/>.
+        /// </summary>
+        private sealed record Reality(bool Never, EInteger? From = null, EInteger? To = null, Entity? Slope = null, Entity? Constant = null)
+        {
+            [ConstantField] internal static readonly Reality Nowhere = new(true);
+            [ConstantField] internal static readonly Reality Everywhere = new(false);
+            internal Reality WithoutTheLine => Slope is null ? this : new(Never, From, To);
+        }
+
+        /// <summary>
+        /// Where <paramref name="node"/> is real as a function of a real <paramref name="n"/>, or
+        /// <see langword="null"/> where that is not decided. A number off the real line is real
+        /// nowhere; a sum with, a product with or a quotient by a real number, and a real number
+        /// that is not 0 over it, are real where the other side is; <c>sqrt(u)</c> is real nowhere
+        /// where <c>u</c> is, and where a line <c>u</c> real everywhere is not negative.
+        /// </summary>
+        private static Reality? RealityOf(Entity node, Variable n)
+        {
+            if (!node.ContainsNode(n))
+                return IsShownNotReal(node) ? Reality.Nowhere : IsShownReal(node) ? Reality.Everywhere : null;
+            var step = node.Differentiate(n).InnerSimplified;
+            if (!step.Vars.Any())
+            {
+                if (Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true, IsReal: true } slope || slope.Re.Mignitude.Sign <= 0)
+                    return null;
+                var constant = node.Substitute(n, Integer.Zero);
+                return IsShownNotReal(constant) ? Reality.Nowhere
+                    : IsShownReal(constant) ? Reality.Everywhere with { Slope = step, Constant = constant }
+                    : null;
+            }
+            switch (node)
+            {
+                case Providedf(var expression, _):
+                    return RealityOf(expression, n);
+                case Sumf(var left, var right):
+                    return AlongsideANumber(left, right, n);
+                case Minusf(var left, var right):
+                    return AlongsideANumber(left, right, n);
+                case Mulf(var left, var right):
+                    return AlongsideANumber(left, right, n, nonzero: true);
+                case Divf(var left, var right):
+                    return AlongsideANumber(left, right, n, nonzero: true);
+                case Powf(var radicand, Rational { ERational: var exponent }) when exponent.Numerator.Equals(1) && exponent.Denominator.Equals(2):
+                    switch (RealityOf(radicand, n))
+                    {
+                        case { Never: true }:
+                            return Reality.Nowhere;
+                        case { From: null, To: null, Slope: { } k, Constant: { } c }:
+                            // k n + c >= 0 from -c / k up, for a positive k, and down to it for a negative one.
+                            var rising = Numerics.PreciseEvaluation.Of(k, NeverRealDigits) is { Re.Low.Sign: > 0 };
+                            EInteger bound;
+                            if ((-c / k).InnerSimplified is Integer exactly)
+                                bound = exactly.EInteger;
+                            else if (Numerics.PreciseEvaluation.Of(-c / k, NeverRealDigits) is { IsFinite: true, IsReal: true } zero
+                                && Floor(zero.Re.Low) is var below && below.Equals(Floor(zero.Re.High)))
+                                bound = rising ? below.Add(1) : below;
+                            else
+                                return null;
+                            return rising ? new Reality(false, From: bound) : new Reality(false, To: bound);
+                        default:
+                            return null;
+                    }
+                default:
+                    return null;
+            }
+
+            static EInteger Floor(EDecimal value) => value.ToEInteger().Subtract(value.Sign < 0 && !value.IsInteger() ? 1 : 0);
+        }
+
+        /// <summary>
+        /// Where <paramref name="left"/> and <paramref name="right"/>, one of them a real number with no
+        /// <paramref name="n"/> in it, and with <paramref name="nonzero"/> not 0, combined by an
+        /// arithmetic operation are real: where the other is.
+        /// </summary>
+        private static Reality? AlongsideANumber(Entity left, Entity right, Variable n, bool nonzero = false)
+        {
+            var (number, other) = left.ContainsNode(n) ? (right, left) : (left, right);
+            if (number.ContainsNode(n)
+                || Numerics.PreciseEvaluation.Of(number, NeverRealDigits) is not { IsFinite: true, IsReal: true } value
+                || nonzero && value.Re.Mignitude.Sign <= 0)
+                return null;
+            return RealityOf(other, n)?.WithoutTheLine;
+        }
+
+        private const int NeverRealDigits = 40;
+
+        /// <summary>
+        /// <paramref name="expression"/> with each <c>arcsin(v)</c> and <c>arccos(v)</c> of a
+        /// <c>v</c> shown outside <c>[-1; 1]</c> written as the complex number it evaluates to,
+        /// which the enclosures do not reach; <c>arcsec(v)</c>, <c>arccosec(v)</c> as
+        /// <c>arccos(1/v)</c>, <c>arcsin(1/v)</c>; and the arctangents as <see cref="Arctangent"/>. With <c>a = ln(|v| + sqrt(v^2 - 1))</c>,
+        /// <c>arcosh(|v|)</c>, the library's values are <c>arcsin(v) = pi/2 - i a</c> for
+        /// <c>v &gt; 1</c> and <c>-pi/2 - i a</c> for <c>v &lt; -1</c>, <c>arccos(v) = i a</c> for
+        /// <c>v &gt; 1</c> and <c>pi + i a</c> for <c>v &lt; -1</c>, measured: <c>arcsin(2)</c> is
+        /// <c>1.5708 - 1.3170i</c>, <c>arcsin(-2)</c> <c>-1.5708 - 1.3170i</c>, <c>arccos(3)</c>
+        /// <c>1.7627i</c> and <c>arccos(-3)</c> <c>3.1416 + 1.7627i</c>. Off the real line, where
+        /// no convention is needed, <c>arcsin(v) = -i ln(i v + sqrt(1 - v^2))</c> and
+        /// <c>arccos(v) = pi/2 - arcsin(v)</c>, whose logarithm and root are never on their cuts
+        /// there; the library's values agree at <c>sqrt(-5)</c>, <c>2 + i</c>, <c>-2 - 3i</c>,
+        /// <c>1/2 - i</c>, <c>-3 + i/10</c> and <c>i/10</c>.
+        /// </summary>
+        private static Entity WrittenOut(Entity expression)
+            => expression.Replace(static node => node switch
+            {
+                Arcsinf(var v) => Rewritten(v, sine: true) ?? node,
+                Arccosf(var v) => Rewritten(v, sine: false) ?? node,
+                Arccosecantf(var v) => Rewritten(1 / v, sine: true) ?? node,
+                Arcsecantf(var v) => Rewritten(1 / v, sine: false) ?? node,
+                Arctanf(var v) => Arctangent(v) ?? node,
+                Arccotanf(var v) => Arctangent(1 / v) ?? node,
+                _ => node,
+            });
+
+        /// <summary>
+        /// <c>arctan(v)</c> for a <c>v</c> shown not real, as logarithms. Where the real part of
+        /// <c>v</c> is shown not 0, <c>(i/2) (ln(1 - i v) - ln(1 + i v))</c>, neither logarithm on
+        /// its cut. On the imaginary axis, <c>v = i t</c>, it is <c>(i/2) ln((1 + t) / (1 - t))</c>
+        /// for <c>|t| &lt; 1</c>, and on the cut, <c>|t| &gt; 1</c>, the library's value is
+        /// <c>sgn(t) pi/2 + (i/2) ln((t + 1) / (t - 1))</c>, measured: <c>arctan(2i)</c> is
+        /// <c>1.5708 + 0.5493i</c> and <c>arctan(-2i)</c> <c>-1.5708 - 0.5493i</c>.
+        /// <c>arccotan(v)</c> is <c>arctan(1/v)</c>.
+        /// </summary>
+        private static Entity? Arctangent(Entity v)
+        {
+            if (v.Vars.Any() || Numerics.PreciseEvaluation.Of(v, NeverRealDigits) is not { IsFinite: true } value
+                || value.Im.Mignitude.Sign <= 0)
+                return null;
+            if (value.Re.Mignitude.Sign > 0)
+                return MathS.i / 2 * (MathS.Ln(1 - MathS.i * v) - MathS.Ln(1 + MathS.i * v));
+            if (!value.Re.IsZero)
+                return null;
+            var t = v / MathS.i;
+            if (value.Im.Magnitude.CompareTo(EDecimal.One) < 0)
+                return MathS.i / 2 * MathS.Ln((1 + t) / (1 - t));
+            if (value.Im.Mignitude.CompareTo(EDecimal.One) > 0)
+                return (value.Im.Low.Sign > 0 ? MathS.pi / 2 : -MathS.pi / 2) + MathS.i / 2 * MathS.Ln((t + 1) / (t - 1));
+            return null;
+        }
+
+        private static Entity? Rewritten(Entity v, bool sine)
+        {
+            if (v.Vars.Any() || Numerics.PreciseEvaluation.Of(v, NeverRealDigits) is not { IsFinite: true } value)
+                return null;
+            if (value.Im.Mignitude.Sign > 0)
+            {
+                var arcsin = -MathS.i * MathS.Ln(MathS.i * v + MathS.Sqrt(1 - MathS.Pow(v, 2)));
+                return sine ? arcsin : MathS.pi / 2 - arcsin;
+            }
+            if (!value.IsReal)
+                return null;
+            int sign;
+            if (value.Re.Low.CompareTo(EDecimal.One) > 0)
+                sign = 1;
+            else if (value.Re.High.CompareTo(EDecimal.FromInt32(-1)) < 0)
+                sign = -1;
+            else
+                return null;
+            var a = MathS.Ln(sign * v + MathS.Sqrt(MathS.Pow(v, 2) - 1));
+            return sine ? sign * MathS.pi / 2 - MathS.i * a
+                : sign > 0 ? MathS.i * a : MathS.pi + MathS.i * a;
+        }
+
+        /// <summary>Whether a parameter of <paramref name="root"/> is real, an angle a modulus is inverted with.</summary>
+        internal static bool HasAnAngle(Entity root) =>
+            current is { } scope && root.Vars.Any(parameter => scope.SetOf(parameter) is { } set && set == MathS.Sets.R);
 
         /// <summary>
         /// Each root in <paramref name="roots"/>, with an index of an indexed union in it minted as

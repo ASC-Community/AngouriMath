@@ -460,7 +460,7 @@ namespace AngouriMath.Functions
                 {
                     if (!rest.IsConstant)
                         return false;
-                    coefficients[at] = coefficients[at].Add(rest.CoefficientOf(0));
+                    coefficients[at] = coefficients[at].Add(rest.ConstantCoefficient);
                     return true;
                 }
                 foreach (var pair in rest.CoefficientsIn(order[depth]))

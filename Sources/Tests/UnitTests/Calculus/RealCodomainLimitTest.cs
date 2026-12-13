@@ -186,8 +186,7 @@ namespace AngouriMath.Tests.Calculus
 
         /// <summary>
         /// The promotion is opt-in with everything else. Over the complex plane these answer
-        /// exactly as they always have, which is what keeps <c>LimitTest.TestNoLimit</c>
-        /// meaning what it meant.
+        /// exactly as they always have.
         /// </summary>
         [Theory]
         [InlineData("sqrt(x)", "0")]
@@ -196,13 +195,14 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(expected.ToEntity().Evaled,
                 expr.ToEntity().Limit("x", 0).Simplify().Evaled);
 
-        // The two the real reading withdraws are, by default, still the definite NaN they
-        // always were -- which is what keeps LimitTest.TestNoLimit meaning what it meant.
+        // The two the real reading withdraws are, by default, left unevaluated: their sides agree, the
+        // left through values that are not real, and over the complex numbers that is not the two-sided
+        // limit. They were NaN, which says the limit does not exist. https://github.com/asc-community/AngouriMath/issues/2804
         [Theory]
         [InlineData("x ^ x")]
         [InlineData("x * ln(x)")]
-        public void TheDefaultReadingStillCallsTheseNonExistent(string expr) =>
-            Assert.Equal(MathS.NaN.Evaled, expr.ToEntity().Limit("x", 0).Simplify().Evaled);
+        public void TheDefaultReadingLeavesTheseUndecided(string expr) =>
+            Assert.IsType<Entity.Limitf>(expr.ToEntity().Limit("x", 0));
 
     }
 }

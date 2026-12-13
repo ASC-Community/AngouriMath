@@ -38,13 +38,12 @@ namespace AngouriMath.Tests.Calculus
                 Assert.Equal(MathS.FromString(expected), MathS.FromString(input).Limit("x", destination, side));
         }
 
-        // Where the two sides differ, or one of them is not a limit of real values, there is still no two-sided limit.
+        // Where the two sides differ there is still no two-sided limit.
         [Theory]
         [InlineData("x/abs(x)")]
         [InlineData("sqrt(x^2)/x")]
         [InlineData("abs(x)^(1/2)/x")]
         [InlineData("arcsin(x + 1)/x")]
-        [InlineData("x^x")]
         public void HasNoTwoSidedLimit(string input)
             => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", 0));
     }

@@ -175,6 +175,12 @@ namespace AngouriMath.Functions.Algebra
         private static SeriesExponent Min(SeriesExponent a, SeriesExponent b) => a.CompareTo(b) <= 0 ? a : b;
 
         /// <summary>
+        /// Whether the term at <c>w^0</c> is known: a series truncated at or below <c>w^0</c> says nothing about it, and
+        /// taking a missing constant for 0 there reads a series that cancelled down to its order as one that vanishes.
+        /// </summary>
+        private bool KnowsItsConstant => Order.CompareTo(SeriesExponent.Zero) > 0;
+
+        /// <summary>
         /// The series divided by its own leading term, which leaves a series starting at 1.
         /// </summary>
         private AsymptoticSeries? Normalised(out Entity coefficient, out SeriesExponent power)
@@ -222,18 +228,45 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 0; i < MaxExpansionTerms; i++)
+            var taken = 0;
+            for (; taken < MaxExpansionTerms; taken++)
             {
                 term = term.Multiply(rest.Negate());
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term);
             }
-            return sum.WithOrder(requested).Multiply(Monomial((1 / coefficient).InnerSimplified, power.Negate()));
+            return sum.WithOrder(KnownTo(requested, rest, taken == MaxExpansionTerms ? taken + 1 : null)).Multiply(Monomial((1 / coefficient).InnerSimplified, power.Negate()));
         }
+
+        /// <summary>How many times over a part may be expanded again to reach the order asked of it.</summary>
+        private const int MaxOrderRaises = 3;
 
         /// <summary>How many terms of a geometric, exponential or logarithmic series to take.</summary>
         private const int MaxExpansionTerms = 24;
+
+        /// <summary>
+        /// How far a series in powers of <paramref name="rest"/> is known: as far as was asked and as far as the rest
+        /// is known, and where the terms ran out before the order asked for, <paramref name="firstOmitted"/> being the
+        /// first power of the rest left out, no further than where that power can start, which is that many times the
+        /// rest's leading exponent.
+        /// </summary>
+        /// <remarks>
+        /// The terms stop at <see cref="MaxExpansionTerms"/> whether or not they have reached the order asked
+        /// for, and the order claimed was the one asked for regardless, so the terms that were never added were
+        /// read as known to be 0. sqrt(1 + w) to w^32 was known only to w^23, and the w^24 to w^31 its powers
+        /// were short by did not cancel against the same series written another way: the coefficient
+        /// (sqrt(x) + sqrt(x + 1)) / (sqrt(x) (1 + sqrt(1 + 1/x))) - 1, which is 0, was read as positive from
+        /// a w^25 term of 2^-50, and the difference quotient of arsinh at sqrt(x) with the step e^(-x), which
+        /// tends to 0, had the limit +oo. https://github.com/asc-community/AngouriMath/issues/2850
+        /// </remarks>
+        private static SeriesExponent KnownTo(SeriesExponent requested, AsymptoticSeries rest, int? firstOmitted)
+        {
+            var known = Min(requested, rest.Order);
+            return firstOmitted is { } omitted && rest.LeadingTerm() is var (_, least)
+                ? Min(known, least.Scale(ERational.FromInt32(omitted)))
+                : known;
+        }
 
         /// <summary>
         /// The exponential of the series. The argument must not run off to infinity -- a
@@ -243,6 +276,8 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         internal AsymptoticSeries? Exponentiate(SeriesExponent requested)
         {
+            if (!KnowsItsConstant)
+                return null;
             var constant = Terms.TryGetValue(SeriesExponent.Zero, out var atZero) ? atZero : Integer.Zero;
             var rest = WithoutConstant();
             if (rest.LeadingTerm() is var (_, least) && least.CompareTo(SeriesExponent.Zero) <= 0)
@@ -252,14 +287,15 @@ namespace AngouriMath.Functions.Algebra
             var scale = MathS.Pow(MathS.e, constant).InnerSimplified;
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest).Multiply(Constant(Rational.Create(1, i)));
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term);
             }
-            return sum.WithOrder(requested).Multiply(Constant(scale));
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null)).Multiply(Constant(scale));
         }
 
         /// <summary>
@@ -282,6 +318,8 @@ namespace AngouriMath.Functions.Algebra
         /// </param>
         internal AsymptoticSeries? Through(Func<Entity, Entity> function, SeriesExponent requested, Func<int, Entity>? derivativeAtZero = null)
         {
+            if (!KnowsItsConstant)
+                return null;
             var constant = Terms.TryGetValue(SeriesExponent.Zero, out var atZero) ? atZero : Integer.Zero;
             var rest = WithoutConstant();
             if (rest.LeadingTerm() is var (_, least) && least.CompareTo(SeriesExponent.Zero) <= 0)
@@ -292,7 +330,8 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var sum = Constant(value);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest).Multiply(Constant(Rational.Create(1, i)));
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
@@ -302,7 +341,7 @@ namespace AngouriMath.Functions.Algebra
                     return null;
                 sum = sum.Add(term.Multiply(Constant(coefficient)));
             }
-            return sum.WithOrder(rest.Order.CompareTo(requested) < 0 ? rest.Order : requested);
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
 
             // A derivative written as a quotient whose divisor vanishes at the constant would read as no number there,
             // and a coefficient that is no number is no series; where the constant still holds x it is left to the
@@ -332,14 +371,15 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(head);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 term = term.Multiply(rest);
                 if (term.LeadingTerm() is not var (_, at) || at.CompareTo(requested) >= 0)
                     break;
                 sum = sum.Add(term.Multiply(Constant(Rational.Create(i % 2 == 1 ? 1 : -1, i))));
             }
-            return sum.WithOrder(requested);
+            return sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
         }
 
         /// <summary>
@@ -363,8 +403,7 @@ namespace AngouriMath.Functions.Algebra
                 case Mulf(var left, var right):
                     return Both(left, right, (a, b) => a.Multiply(b));
                 case Divf(var left, var right):
-                    return Expand(right, w, logarithmOfW, order) is { } divisor
-                        && divisor.Invert(order) is { } inverted
+                    return Raised(right, (divisor, inner) => divisor.Invert(inner)) is { } inverted
                         && Expand(left, w, logarithmOfW, inverted.Order) is { } dividend
                             ? dividend.Multiply(inverted)
                             : null;
@@ -376,7 +415,7 @@ namespace AngouriMath.Functions.Algebra
                                                     && SeriesExponent.Of(power) is { } exponent:
                     return Monomial(1, exponent);
                 case Powf(var @base, var power) when @base == MathS.e:
-                    return Expand(power, w, logarithmOfW, order)?.Exponentiate(order);
+                    return Raised(power, (series, _) => series.Exponentiate(order));
                 case Powf(var @base, var power) when !power.ContainsNode(w):
                     return RaiseToConstant(@base, power, w, logarithmOfW, order);
                 case Powf(var @base, var power):
@@ -384,42 +423,73 @@ namespace AngouriMath.Functions.Algebra
                     // between them can expand.
                     return Expand(MathS.Pow(MathS.e, power * MathS.Ln(@base)), w, logarithmOfW, order);
                 case Logf(var @base, var antilog) when !@base.ContainsNode(w):
-                    return Expand(antilog, w, logarithmOfW, order)?.Logarithm(logarithmOfW, order) is { } logarithm
+                    return Raised(antilog, (antilogarithm, _) => antilogarithm.Logarithm(logarithmOfW, order)) is { } logarithm
                         ? logarithm.Multiply(Constant((1 / MathS.Ln(@base)).InnerSimplified))
                         : null;
                 // Only reached for a function Gruntz.Mrv has found analytic where its argument ends up.
                 // https://github.com/asc-community/AngouriMath/issues/2690
                 case Sinf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Sin, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Sin, order));
                 case Cosf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cos, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Cos, order));
                 case Tanf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Tan, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Tan, order));
                 case Cotanf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cotan, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Cotan, order));
                 case Secantf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Sec, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Sec, order));
                 case Cosecantf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Cosec, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Cosec, order));
                 case Arctanf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Arctan, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Arctan, order));
                 case Erff(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erf, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Erf, order));
                 case Erfcf(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfc, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Erfc, order));
                 case Erfif(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Erfi, order);
+                    return Raised(argument, (series, _) => series.Through(MathS.Erfi, order));
                 // Si(t) = sum (-1)^j t^(2j+1) / ((2j+1) (2j+1)!) and Shi(t) the same without the signs, so the k-th
                 // derivative at 0 is 0 for an even k and (-1)^j / k, or 1 / k, for k = 2j + 1.
                 // https://github.com/asc-community/AngouriMath/issues/2694
                 case Sif(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Si, order,
-                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(k % 4 == 1 ? 1 : -1, k));
+                    return Raised(argument, (series, _) => series.Through(MathS.Si, order,
+                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(k % 4 == 1 ? 1 : -1, k)));
                 case Shif(var argument):
-                    return Expand(argument, w, logarithmOfW, order)?.Through(MathS.Shi, order,
-                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(1, k));
+                    return Raised(argument, (series, _) => series.Through(MathS.Shi, order,
+                        k => k % 2 == 0 ? Integer.Zero : Rational.Create(1, k)));
                 default:
                     return null;
+            }
+
+            // An operation on a part's series, the part carried further where the result falls short of the order asked
+            // of it. A product with a negative power of w cuts the order of a series short, and so do dividing by a
+            // series and taking its logarithm, which take its leading term out: w^(-2) ln(1 + w) - w^(-1) asked to w^2
+            // comes back known only to w^0, its w^(-1) terms cancelled, and its exponential needs the constant, -1/2,
+            // which is there once the logarithm is carried to w^3. Read as 0, it made (1 + 1/x)^(x^2) / e^x at +oo 1,
+            // where it is e^(-1/2). A result that is still short is kept: it is right as far as it goes, and the caller
+            // raises the order where it needs a term past it.
+            // https://github.com/asc-community/AngouriMath/issues/2706
+            AsymptoticSeries? Raised(Entity part, Func<AsymptoticSeries, SeriesExponent, AsymptoticSeries?> operation)
+            {
+                var inner = order;
+                AsymptoticSeries? best = null;
+                for (var attempt = 0; attempt <= MaxOrderRaises; attempt++)
+                {
+                    if (Expand(part, w, logarithmOfW, inner) is not { } expanded)
+                        return best;
+                    if (operation(expanded, inner) is { } result)
+                    {
+                        best = result;
+                        if (result.Order.CompareTo(order) >= 0)
+                            return result;
+                        inner = inner.Add(order.Subtract(result.Order));
+                    }
+                    else
+                        // Nothing to read at this order -- a constant that is not known, or a leading term that
+                        // cancelled -- so the part is carried twice as far.
+                        inner = inner.Add(order);
+                }
+                return best;
             }
 
             AsymptoticSeries? Both(Entity left, Entity right, Func<AsymptoticSeries, AsymptoticSeries, AsymptoticSeries> combine)
@@ -453,7 +523,8 @@ namespace AngouriMath.Functions.Algebra
             var rest = unit.WithoutConstant();
             var sum = Constant(1);
             var term = Constant(1);
-            for (var i = 1; i < MaxExpansionTerms; i++)
+            var i = 1;
+            for (; i < MaxExpansionTerms; i++)
             {
                 // The binomial coefficient built up one factor at a time, so that it works
                 // for a fractional exponent as much as a whole one.
@@ -463,7 +534,7 @@ namespace AngouriMath.Functions.Algebra
                     break;
                 sum = sum.Add(term);
             }
-            sum = sum.WithOrder(requested);
+            sum = sum.WithOrder(KnownTo(requested, rest, i == MaxExpansionTerms ? i : null));
             var scaled = MathS.Pow(coefficient, power).InnerSimplified;
             return sum.Multiply(Monomial(scaled, leading.Scale(wanted)));
         }

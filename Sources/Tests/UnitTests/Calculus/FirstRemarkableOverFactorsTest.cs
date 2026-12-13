@@ -134,11 +134,11 @@ namespace AngouriMath.Tests.Calculus
         /// <summary>
         /// What this costs, pinned rather than left to be discovered.
         /// <para/>
-        /// <c>lim x->0 sin(x) * ln(x) * 2</c> answered 0 before and is NaN now. The rewrite is
+        /// <c>lim x->0 sin(x) * ln(x) * 2</c> answered 0 before and is unevaluated now. The rewrite is
         /// sound -- <c>sin(x) * ln(x)</c> and <c>x * ln(x)</c> have the same limit -- and what
-        /// it exposes is that the library answers <c>lim x->0 x * ln(x)</c> with NaN by
-        /// design: <c>ln(x)</c> is not real to the left of 0, which is the same judgement that
-        /// pins <c>lim x->0 x^x</c> as non-existent in <c>LimitTest.TestNoLimit</c>. The
+        /// it exposes is that the library does not answer <c>lim x->0 x * ln(x)</c> two-sided:
+        /// <c>ln(x)</c> is not real to the left of 0, and agreeing sides there are not the
+        /// two-sided limit over the complex numbers, the same judgement as for <c>x^x</c>. The
         /// constant factor was accidentally shielding these from a rewrite the library already
         /// applies to the constant-free spelling, so master answered <c>sin(x) * ln(x)</c>
         /// with NaN and <c>sin(x) * ln(x) * 2</c> with 0 -- two spellings of one limit
@@ -157,8 +157,9 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x * ln(x)")]
         public void AVanishingFactorAgainstALogarithmAgreesWithItsOwnSpellings(string expression)
         {
-            var limit = expression.ToEntity().Limit("x", 0);
-            Assert.Equal(MathS.NaN, limit.Evaled);
+            // Left unevaluated now, where it was NaN: each side is 0 and over the complex numbers agreeing real sides
+            // are not the two-sided limit. https://github.com/asc-community/AngouriMath/issues/2804
+            Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", 0));
         }
     }
 }

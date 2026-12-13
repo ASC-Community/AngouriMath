@@ -338,7 +338,7 @@ namespace AngouriMath.Functions
                 return new List<(Entity, Real)>();
             // The equation solver answers a polynomial it cannot list with a set that is not
             // listed, rather than throwing.
-            if (polynomial.SolveEquation(x) is not FiniteSet listed)
+            if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(polynomial, x) is not FiniteSet listed)
                 return null;
             var real = new List<(Entity, Real)>();
             foreach (var root in listed)

@@ -81,6 +81,12 @@ namespace AngouriMath.Functions.Algebra
         {
             if (depth > 0)
                 return null;                       // already inside; the caller is the entry
+            // Asked with each e^(k ln(u)) as u^k first, and as written where that is not answered: see AsThePowerItIs.
+            return AsPowers(expr, x) is var powers && !ReferenceEquals(powers, expr) ? AsWritten(powers, x) ?? AsWritten(expr, x) : AsWritten(expr, x);
+        }
+
+        private static Entity? AsWritten(Entity expr, Variable x)
+        {
             // The algorithm is for real functions, and its series takes the logarithm of a
             // negative leading coefficient as the principal one, which is the limit from above
             // the cut. ln(x^x) at -1 from the right is ln((1/x - 1)^(1/x - 1)) here, whose
@@ -88,7 +94,21 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2266
             if (expr.Nodes.Any(node => LimitFunctional.TakesItsValueOnACut(node, x, Real.PositiveInfinity)))
                 return null;
+            // Nor 0 to a power that moves, which AsExponentials would write as e to a multiple of ln(0), -oo: it is 0 or
+            // has no value near +oo by the exponent's sign, which Powf's own limit reads, and 0^(-1/x) was read as
+            // e^(+oo / x) and answered 1, where it has no value for any x > 0.
+            // https://github.com/asc-community/AngouriMath/issues/2859
+            if (expr.Nodes.Any(node => node is Powf(var @base, var power)
+                    && !@base.ContainsNode(x) && power.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }))
+                return null;
             expr = AsExponentials(expr, x);
+            // A logarithm of an exponential whose exponent leaves the strip, as its real part and a bounded phase of its own.
+            // https://github.com/asc-community/AngouriMath/issues/2895
+            if (expr.Vars.Any(static v => v.Name.StartsWith(PhasePrefix)))
+                return null;
+            var phases = new Dictionary<Entity, Variable>();
+            expr = expr.Replace(node => Unwrapped(node, x, () =>
+                phases.TryGetValue(node, out var known) ? known : phases[node] = MathS.Var(PhasePrefix + "_" + phases.Count)));
             // An analytic function is read through its Taylor series at the real point its argument tends to, and only
             // where that argument is real on the way. Asked of the argument rather than of the whole expression:
             // sin(x)^(x - 2) at 0 from the left is (-1/x)^... at +oo, not real, and the sine in it is of a real
@@ -97,7 +117,150 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (expr.Nodes.Any(node => ArrivesOnTheCutOffTheRealLine(node, x)))
                 return null;
-            return LimitInf(expr, x, directed: true);
+            if (expr.Nodes.Any(node => WrapsAnExponentOffTheRealLine(node, x)))
+                return null;
+            return LimitInf(expr, x, directed: true) is { } limit && !limit.Vars.Any(phases.ContainsValue) ? limit : null;
+        }
+
+        private const string PhasePrefix = "wrappedphaseofanexponent";
+
+        /// <summary>
+        /// A logarithm of an exponential e^(k ln(u)), with k and u real and u eventually negative, whose exponent leaves
+        /// the strip, as k ln(-u) + i theta, theta a fresh constant from <paramref name="phase"/>; a power of one to a
+        /// constant exponent as the exponential of that times the exponent; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// The principal logarithm of e^s is Re s + i theta, theta = Im s wrapped into (-pi, pi]; with s = k ln(u), u
+        /// negative and k real, Re s is k ln(-u) and Im s is pi k. The series would read it as s, whose imaginary part
+        /// grows with k: x - (x^x)^(1/x) at -oo, which is (-x)^(-x) under a logarithm at +oo, was 0, where it is about
+        /// 2 x (-2000001.4 - 2.2i at x = -1000000.7, by mpmath). theta is bounded and moves with x, and is carried as a
+        /// constant of its own, one for each logarithm, since two wrap differently: a limit that comes out without it is decided by the real part
+        /// whatever the phase does, as (x^x)^(2/3) at -oo is 0 by its modulus, and (x^x)^(2/x) there +oo, its phase
+        /// 2 theta / x tending to 0. A limit that keeps it depends on the phase, and is not answered.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </remarks>
+        private static Entity Unwrapped(Entity node, Variable x, Func<Variable> phase)
+        {
+            var (exponential, power) = node switch
+            {
+                Logf(var @base, var antilog) when @base == MathS.e => (antilog, (Entity?)null),
+                Powf(var @base, var p) when @base != MathS.e && !p.ContainsNode(x) && p.Evaled is Real { IsFinite: true } and not Integer
+                    => (@base, p),
+                _ => ((Entity?)null, (Entity?)null)
+            };
+            if (exponential is null || !IsExponential(exponential, out var exponent) || !exponent.ContainsNode(x))
+                return node;
+            // Inside the strip the principal logarithm of e^s is s, and the series' reading is exact.
+            if (StaysInsideTheStrip(exponent, x))
+                return power is null ? exponent : MathS.Pow(MathS.e, power * exponent);
+            if (Parts(exponent, x) is var (real, _))
+            {
+                var logarithm = real + MathS.i * phase();
+                return power is null ? logarithm : MathS.Pow(MathS.e, power * logarithm);
+            }
+            // (e^s)^c is e^(c s) times a factor of modulus 1, whatever s is: the modulus is e^(c Re s) either way.
+            return power is null ? node : MathS.Pow(MathS.e, power * exponent + MathS.i * phase());
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is a logarithm, or a power to a constant exponent that is not whole, of something
+        /// holding an exponential whose exponent is not real on the way and does not settle at a value with an imaginary
+        /// part in (-pi, pi).
+        /// </summary>
+        /// <remarks>
+        /// The series reads ln(e^s) as s and (e^s)^c as e^(c s), which are the principal values only while the imaginary
+        /// part of s is in (-pi, pi]; past it the principal logarithm wraps it back, by a multiple of 2 pi i that moves with
+        /// x. x^x at -oo is (-x)^(-x) at +oo, e^(-x ln(-x)), whose exponent has the imaginary part -pi x: read as the
+        /// exponent, ln(x^x) / x was ln(x), which is ln|x| + i pi, where it is ln|x| and a vanishing imaginary part, and
+        /// x - (x^x)^(1/x) at -oo was 0, where it is about 2 x (-2000001.4 - 2.2i at x = -1000000.7, by mpmath). Where
+        /// only the size of the answer showed it came out right, and (x^x)^(1/x) at -oo, which is |x|, was +oo; that is
+        /// undecided with the rest. An exponent that settles inside the strip is read as before: x^x at 0 from the left is
+        /// (-1/x)^(-1/x) at +oo, whose exponent tends to 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </remarks>
+        private static bool WrapsAnExponentOffTheRealLine(Entity node, Variable x)
+        {
+            var argument = node switch
+            {
+                Logf(_, var antilog) => antilog,
+                Powf(var @base, var power) when @base != MathS.e && !power.ContainsNode(x) && power.Evaled is not Integer => @base,
+                _ => null
+            };
+            return argument is not null && argument.ContainsNode(x) && argument.Nodes.Any(inner =>
+                IsExponential(inner, out var exponent) && exponent.ContainsNode(x)
+                && (!IsRealOnTheWay(exponent, x) || exponent.Nodes.Any(static n => n is Complex and not Real))
+                && !StaysInsideTheStrip(exponent, x));
+        }
+
+        /// <summary>
+        /// Whether the imaginary part of <paramref name="exponent"/> is eventually in (-pi, pi], where the principal
+        /// logarithm of its exponential is the exponent itself.
+        /// </summary>
+        /// <remarks>
+        /// Read from <see cref="Parts"/> where the exponent is built of real functions and logarithms of real ones:
+        /// ((x - 1)^(-x))^(-x) at 1 from the left has the imaginary part -pi x, tending to -pi from inside, and is 0
+        /// (-1.0E-8 + 6.3E-16i at x = 1 - 1e-8, by mpmath); ln(-1/x) ln(-x) is real, (ln|x| ... + i pi)(... + i pi) with
+        /// the imaginary parts cancelling. Otherwise the exponent has to settle at a value inside.
+        /// </remarks>
+        private static bool StaysInsideTheStrip(Entity exponent, Variable x)
+        {
+            if (Parts(exponent, x) is var (_, imaginary))
+            {
+                if (imaginary is Integer { IsZero: true })
+                    return true;
+                var im = imaginary.InnerSimplified;
+                if (im.Evaled is Real { IsFinite: true } constant)
+                    return constant.EDecimal.Abs().CompareTo(MathS.DecimalConst.pi) < 0 || constant == MathS.pi.Evaled;
+                return Sign(MathS.pi - im, x) is 1 && Sign(MathS.pi + im, x) is 1;
+            }
+            return LimitInf(exponent, x) is { } limit && Bare(limit).Evaled is Complex { IsFinite: true, IsNaN: false } value
+                   && value.ImaginaryPart.EDecimal.Abs().CompareTo(MathS.DecimalConst.pi) < 0;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is an exponential whose exponent moves and is not known to have a constant
+        /// imaginary part on the way to <c>+oo</c>, so that its direction may turn without settling.
+        /// </summary>
+        internal static bool HasAnExponentThatMayTurn(Entity node, Variable x)
+            => IsExponential(node, out var exponent) && exponent.ContainsNode(x)
+               && (Parts(exponent, x) is not var (_, imaginary)
+                   || imaginary is not Integer { IsZero: true } && imaginary.InnerSimplified.Evaled is not Real { IsFinite: true });
+
+        /// <summary>
+        /// The real and imaginary parts of <paramref name="e"/> on the way to <c>+oo</c>, where it is built by sums,
+        /// products and real quotients of real functions and natural logarithms of real functions of a settled sign, or
+        /// <see langword="null"/>. A logarithm of a negative w is ln(-w) + i pi.
+        /// </summary>
+        private static (Entity Real, Entity Imaginary)? Parts(Entity e, Variable x)
+        {
+            Entity zero = Integer.Zero;
+            if (!e.Nodes.Any(static n => n is Complex and not Real) && IsRealOnTheWay(e, x))
+                return (e, zero);
+            switch (e)
+            {
+                case Complex { IsFinite: true } constant:
+                    return (constant.RealPart, constant.ImaginaryPart);
+                case Logf(var @base, var w) when @base == MathS.e && !w.Nodes.Any(static n => n is Complex and not Real) && IsRealOnTheWay(w, x):
+                    return Sign(w, x) switch
+                    {
+                        1 => (e, zero),
+                        -1 => (MathS.Ln(-w), MathS.pi),
+                        _ => null
+                    };
+                case Sumf(var a, var b) when Parts(a, x) is var (ar, ai) && Parts(b, x) is var (br, bi):
+                    return (ar + br, Add(ai, bi));
+                case Minusf(var a, var b) when Parts(a, x) is var (ar, ai) && Parts(b, x) is var (br, bi):
+                    return (ar - br, Add(ai, Times(Integer.MinusOne, bi)));
+                case Mulf(var a, var b) when Parts(a, x) is var (ar, ai) && Parts(b, x) is var (br, bi):
+                    return (Add(Times(ar, br), Times(Integer.MinusOne, Times(ai, bi))), Add(Times(ar, bi), Times(ai, br)));
+                case Divf(var a, var b) when Parts(a, x) is var (ar, ai) && Parts(b, x) is (var br, Integer { IsZero: true }):
+                    return (ar / br, ai is Integer { IsZero: true } ? zero : ai / br);
+                default:
+                    return null;
+            }
+
+            static Entity Add(Entity a, Entity b) => a is Integer { IsZero: true } ? b : b is Integer { IsZero: true } ? a : a + b;
+            static Entity Times(Entity a, Entity b) => a is Integer { IsZero: true } || b is Integer { IsZero: true } ? Integer.Zero : a * b;
         }
 
         /// <summary>
@@ -178,8 +341,15 @@ namespace AngouriMath.Functions.Algebra
             {
                 MultithreadingFunctional.ExitIfCancelled();
                 Trace($"limitinf({e.Stringize()})", "...");
-                if (MrvLeadTerm(e, x) is not var (coefficient, power, inARealW))
-                { Trace($"limitinf({e.Stringize()}) leadterm", null); return null; }
+                if (MrvLeadTerm(e, x, out var vanishes) is not var (coefficient, power, inARealW))
+                {
+                    Trace($"limitinf({e.Stringize()}) leadterm", vanishes ? "0 to a positive order" : null);
+                    // Every term known cancelled, to an order above w^0: what is left is O(w^p) for some p > 0, with
+                    // coefficients of slower classes than w, which tends to 0. (tanh(x + 1/x) - tanh(x)) * x at +oo,
+                    // which is 0, leads with e^(2/x) / e^(2/x) - 1, which is 0 and cancels to every order the series
+                    // is known to. https://github.com/asc-community/AngouriMath/issues/2850
+                    return vanishes ? Integer.Zero : null;
+                }
                 Trace($"  leadterm({e.Stringize()})", $"({coefficient.Stringize()}, {power})");
                 if (power.Sign is not { } sign)
                     return null;
@@ -323,6 +493,30 @@ namespace AngouriMath.Functions.Algebra
             && power.ContainsNode(x)
                 ? Exponential((power * MathS.Ln(@base)).InnerSimplified)
                 : node);
+
+        /// <summary>
+        /// An exponential of a moving multiple of a logarithm, e^(k ln u), as the power it is, u^k; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// They are the same value for any k, and a moving k is never the constant fraction under which u^k would take a
+        /// real root, which is why the simplifier no longer makes this rewrite and why a limit can. The power is asked first,
+        /// as it was when the simplifier wrote the exponential as the power, and the exponential where that is not answered,
+        /// since the two are read by different rules. Asked as the exponential first, x - e^(x ln(x + 1)) at -1 from the
+        /// left was -oo, its exponential's limit taken as e to the limit of the exponent, where it is +oo
+        /// (1.0000002E+8 - 3.14i at x = -1 - 1e-8, by mpmath); e^(x ln(x)) x at 0 is 0 from each side, and was undecided.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </remarks>
+        internal static Entity AsThePowerItIs(Entity e, Variable x)
+            => IsExponential(e, out var exponent) && exponent switch
+            {
+                Mulf(var k, Logf(var @base, var u)) when @base == MathS.e && k.ContainsNode(x) => MathS.Pow(u, k),
+                Mulf(Logf(var @base, var u), var k) when @base == MathS.e && k.ContainsNode(x) => MathS.Pow(u, k),
+                _ => null
+            } is { } power ? power : e;
+
+        /// <summary>Every exponential in <paramref name="e"/> that <see cref="AsThePowerItIs"/> writes as a power, so written.</summary>
+        internal static Entity AsPowers(Entity e, Variable x)
+            => e.Nodes.Any(node => !ReferenceEquals(AsThePowerItIs(node, x), node)) ? e.Replace(node => AsThePowerItIs(node, x)) : e;
 
         /// <summary>
         /// The expression without the domain conditions simplification leaves behind. A limit
@@ -514,7 +708,18 @@ namespace AngouriMath.Functions.Algebra
         /// coefficient's. https://github.com/asc-community/AngouriMath/issues/2697
         /// </remarks>
         private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x)
+            => MrvLeadTerm(e, x, out _);
+
+        /// <inheritdoc cref="MrvLeadTerm(Entity, Variable)"/>
+        /// <param name="e">The expression.</param>
+        /// <param name="x">The variable, tending to +oo.</param>
+        /// <param name="vanishes">
+        /// Where there is no leading term: whether every term of the series was known to cancel to an order above
+        /// <c>w^0</c>, in a real <c>w</c>, so that the expression is <c>O(w^p)</c> for some <c>p &gt; 0</c>.
+        /// </param>
+        private static (Entity Coefficient, SeriesExponent Power, bool InARealW)? MrvLeadTerm(Entity e, Variable x, out bool vanishes)
         {
+            vanishes = false;
             if (!e.ContainsNode(x))
                 return (e, SeriesExponent.Zero, true);
             if (Mrv(e, x) is not { } omega)
@@ -559,11 +764,16 @@ namespace AngouriMath.Functions.Algebra
                 // whose terms did not merge, so no leading term read from it can be trusted.
                 // https://github.com/asc-community/AngouriMath/issues/2597
                 if (undecided)
-                { Trace($"  series(order {order})", "undecided exponents"); return null; }
+                { Trace($"  series(order {order})", "undecided exponents"); vanishes = false; return null; }
                 if (series is null)
-                { Trace($"  series(order {order})", null); return null; }
+                { Trace($"  series(order {order})", null); vanishes = false; return null; }
                 if (series.LeadingTerm() is not var (coefficient, power))
+                {
+                    vanishes = series.Order.Sign is > 0
+                        && !logarithmOfW.Nodes.Any(static node => node is Complex and not Real) && IsRealOnTheWay(logarithmOfW, x);
                     continue;                       // everything cancelled; look further out
+                }
+                vanishes = false;
                 // The coefficient has to be free of w and slower than it, or the split into
                 // coefficient and power is not the one the algorithm's conclusion rests on.
                 return coefficient.ContainsNode(w) ? null

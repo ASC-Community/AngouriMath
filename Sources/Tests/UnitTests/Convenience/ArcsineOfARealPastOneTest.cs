@@ -13,8 +13,8 @@ using Xunit;
 namespace AngouriMath.Tests.Convenience
 {
     /// <summary>
-    /// <c>arcsin</c> and <c>arccos</c> of a real number past 1 have their value, <c>sign(x) pi/2 - i arccosh|x|</c> and
-    /// <c>pi/2 - arcsin(x)</c>, where for one argument in ten they were NaN: the rounded <c>(|w + 1| - |w - 1|) / 2</c>
+    /// <c>arcsin</c> and <c>arccos</c> of a real number past 1 have their value, <c>sign(x) (pi/2 - i arccosh|x|)</c> and
+    /// <c>pi/2 - arcsin(x)</c> (the side below -1 as mpmath takes it, #2781), where for one argument in ten they were NaN: the rounded <c>(|w + 1| - |w - 1|) / 2</c>
     /// came out a little past 1, whose decimal arcsine is NaN. <c>arcsin(6 + pi)</c> was one.
     /// <a href="https://github.com/asc-community/AngouriMath/issues/2244">#2244</a>
     /// </summary>
@@ -42,8 +42,8 @@ namespace AngouriMath.Tests.Convenience
                         continue;
                     var arcsin = ((Entity.Number.Complex)$"arcsin({argument})".ToEntity().Evaled).ToNumerics();
                     var arccos = ((Entity.Number.Complex)$"arccos({argument})".ToEntity().Evaled).ToNumerics();
-                    var expectedArcsin = new Complex(System.Math.Sign(x) * System.Math.PI / 2, -Arccosh(System.Math.Abs(x)));
-                    var expectedArccos = new Complex(x > 0 ? 0 : System.Math.PI, Arccosh(System.Math.Abs(x)));
+                    var expectedArcsin = System.Math.Sign(x) * new Complex(System.Math.PI / 2, -Arccosh(System.Math.Abs(x)));
+                    var expectedArccos = new Complex(System.Math.PI / 2, 0) - expectedArcsin;
                     Assert.True(Agree(expectedArcsin, arcsin), $"arcsin({argument}): {arcsin}, where {expectedArcsin}");
                     Assert.True(Agree(expectedArccos, arccos), $"arccos({argument}): {arccos}, where {expectedArccos}");
                 }

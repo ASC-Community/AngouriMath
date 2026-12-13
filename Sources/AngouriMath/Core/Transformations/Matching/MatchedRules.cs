@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -233,11 +233,14 @@ namespace AngouriMath.Core.Transformations.Matching
         /// <para>
         /// The third set expressed here, and the one that exercises the last piece of the
         /// design: a <b>condition about the match as a whole</b> rather than about one hole.
-        /// <c>(a^b)^c = a^(b*c)</c> is true for a positive base and a real inner exponent, and for
+        /// <c>(a^b)^c = a^(b*c)</c> is true for a positive base whatever the exponents, and for
         /// any base when the outer exponent is whole — and false outside those two, which is
         /// <a href="https://github.com/asc-community/AngouriMath/issues/752">#752</a>: applied
         /// unconditionally it turned <c>sqrt(x^2)</c> into <c>x</c>, which at -0.63 is -0.63
-        /// where the expression is 0.63.
+        /// where the expression is 0.63. A whole outer exponent over a symbolic inner one is the
+        /// one power only over a base that is never a negative real, since the inner one can be
+        /// 1/6 where twice it is a real root
+        /// (<a href="https://github.com/asc-community/AngouriMath/issues/2895">#2895</a>).
         /// </para>
         /// <para>
         /// It is also the first rule here whose <see cref="Soundness"/> carries information
@@ -260,8 +263,9 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Any("a"),
                     MatchPattern.Node<Mulf>(MatchPattern.Any("b"), MatchPattern.Any("c"))),
                 Soundness.SoundUnderAssumptions,
-                // Two bindings at once, which no predicate on a single hole can express.
-                when: bound => Functions.Patterns.MayMultiplyExponents(bound["a"], bound["b"], bound["c"])));
+                // Three bindings at once, which no predicate on a single hole can express.
+                // https://github.com/asc-community/AngouriMath/issues/2736
+                when: bound => Functions.Patterns.APowerOfAPowerMultiplies(bound["a"], bound["b"], bound["c"])));
 
         /// <summary>
         /// <c>k*p + k*q = k*(p + q)</c>, written once, where the <c>switch</c> writes it four
@@ -1696,7 +1700,7 @@ namespace AngouriMath.Core.Transformations.Matching
             new MatchedRule(
                 "a-term-subtracted-from-itself-vanishes",
                 MatchPattern.Node<Minusf>(MatchPattern.Any("k"), MatchPattern.Any("k")),
-                bound => Integer.Create(0).Provided(bound["k"].DomainCondition),
+                bound => Functions.ProductsOfMatrices.MinusItself(bound["k"]),
                 Soundness.Sound,
                 description: "k - k = 0",
                 // Declared, because the replacement is code and nothing counts it: three nodes become one.
@@ -2972,6 +2976,11 @@ namespace AngouriMath.Core.Transformations.Matching
                         MatchPattern.Node<Logf>(MatchPattern.Any("c"), MatchPattern.Any("a")))),
                 bound => new Powf(bound["c"], bound["n"]),
                 Soundness.SoundUnderAssumptions,
+                // c ^ n is principal there unless a negative c takes the real root, and so is the
+                // left side unless a negative a does, as it can under a symbolic n.
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                // https://github.com/asc-community/AngouriMath/issues/2895
+                when: bound => Functions.Patterns.APowerOverALogarithmIsAPower(bound["a"], bound["n"], bound["c"]),
                 description: "a ^ (n / log(c, a)) = c ^ n",
                 // The base is matched twice -- once as the base and once inside the logarithm -- and
                 // written not at all, and the quotient and the logarithm go with it: the delta is
@@ -2999,6 +3008,10 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Powf>(MatchPattern.Any("a"), MatchPattern.Any("m"))),
                 bound => new Powf(bound["a"], bound["n"] + bound["m"]),
                 Soundness.SoundUnderAssumptions,
+                // Where both sides read a negative base alike: a real odd root beside a principal
+                // power is not one power. See PowersOfOneBaseCombine.
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                when: bound => Functions.Patterns.PowersOfOneBaseCombine(bound["a"], bound["n"], bound["m"], subtract: false),
                 description: "a ^ n * a ^ m = a ^ (n + m)",
                 // The base is matched twice and written once, so the replacement is shorter by
                 // a whole copy of it and by one operator besides: the delta is -(1 + |a|), which
@@ -3013,15 +3026,20 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Powf>(MatchPattern.Any("a"), MatchPattern.Any("m"))),
                 bound => new Powf(bound["a"], bound["n"] - bound["m"]),
                 Soundness.SoundUnderAssumptions,
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                when: bound => Functions.Patterns.PowersOfOneBaseCombine(bound["a"], bound["n"], bound["m"], subtract: true),
                 description: "a ^ n / a ^ m = a ^ (n - m)",
                 // The base is matched twice and written once, so the delta is -(1 + |a|) --
                 // -2 for a base of one node and more for a larger one.
                 growth: RewriteRuleGrowth.Collects),
 
-            // True for a positive base and a real inner exponent, and for any base when the outer
-            // exponent is whole. Outside those two it moves the branch, which is what #752
-            // measured: sqrt(x^2) came back as x, and at -0.63 that is the negation.
-            // https://github.com/asc-community/AngouriMath/issues/752
+            // True for a positive base whatever the exponents, and for any base when the outer
+            // exponent is whole and the inner one numeric. Outside those two it moves the branch,
+            // which is what #752 measured: sqrt(x^2) came back as x, and at -0.63 that is the
+            // negation. https://github.com/asc-community/AngouriMath/issues/752
+            // A symbolic inner exponent can be 1/6 where twice it is a real root, so a whole outer
+            // one other than 1 and -1 needs a base that is never a negative real.
+            // https://github.com/asc-community/AngouriMath/issues/2895
             new MatchedRule(
                 "a-power-of-a-power-multiplies-the-exponents",
                 MatchPattern.Node<Powf>(
@@ -3029,7 +3047,10 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Any("m")),
                 bound => new Powf(bound["a"], bound["n"] * bound["m"]),
                 Soundness.SoundUnderAssumptions,
-                when: bound => Functions.Patterns.MayMultiplyExponents(bound["a"], bound["n"], bound["m"]),
+                // And a positive base is not enough off the real line: the principal m-th power
+                // of e^(n ln a) is e^(m n ln a) only while Im(n ln a) stays in (-pi, pi]. See
+                // APowerOfAPowerMultiplies. https://github.com/asc-community/AngouriMath/issues/2736
+                when: bound => Functions.Patterns.APowerOfAPowerMultiplies(bound["a"], bound["n"], bound["m"]),
                 description: "(a ^ n) ^ m = a ^ (n * m)",
                 // Two binary operators and three holes on each side, every hole used once: the
                 // nesting moves from the base to the exponent and nothing is added or dropped.
@@ -3226,6 +3247,11 @@ namespace AngouriMath.Core.Transformations.Matching
                         MatchPattern.Node<Logf>(MatchPattern.Any<Number>("c"), MatchPattern.Any("a")))),
                 bound => new Powf(bound["a"], bound["k"]),
                 Soundness.SoundUnderAssumptions,
+                // Unless a negative b takes the real root there, which e^(k ln b) does not:
+                // e^(1/3 ln(-8)) is 1 + 1.732i and (-8)^(1/3) is -2. A symbolic k can be that 1/3.
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                // https://github.com/asc-community/AngouriMath/issues/2895
+                when: bound => Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "a ^ (k * log(a, b)) = b ^ k",
                 // The base, matched twice, and the product and the logarithm go; the power is
                 // rebuilt over the two holes: -(2|c| + 2).
@@ -3243,6 +3269,8 @@ namespace AngouriMath.Core.Transformations.Matching
                 // answer forgets which constant the base was.
                 MatchPattern.Node<Powf>(MatchPattern.Any("a"), MatchPattern.Any("k")),
                 Soundness.SoundUnderAssumptions,
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                when: bound => Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "e ^ (k * ln(b)) = b ^ k"),
 
             new MatchedRule(
@@ -3254,11 +3282,26 @@ namespace AngouriMath.Core.Transformations.Matching
                         MatchPattern.Node<Logf>(MatchPattern.Any("c"), MatchPattern.Any("a")))),
                 bound => new Powf(bound["a"], bound["k"]).Provided(!bound["c"].EqualTo(0) & !bound["c"].EqualTo(1)),
                 Soundness.SoundUnderAssumptions,
-                when: bound => bound["c"] is not Number and not Constant,
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                when: bound => bound["c"] is not Number and not Constant
+                               && Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "a ^ (k * log(a, b)) = b ^ k provided not a = 0 and not a = 1",
                 // The condition writes the base twice more, beside six new nodes: more than the
                 // product and the logarithm that go.
                 growth: RewriteRuleGrowth.Expands),
+
+            // The same three, with the logarithm a factor further down the product, as the sort
+            // leaves it: e ^ (-ln(y) * y) is e ^ ((-1 * ln(y)) * y).
+            // https://github.com/asc-community/AngouriMath/issues/2725
+            new MatchedRule(
+                "a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm",
+                MatchPattern.Node<Powf>(MatchPattern.Any("c"), MatchPattern.Any<Mulf>("p")),
+                bound => Functions.Patterns.PowerOfALogarithmAmongFactors(bound["c"], (Mulf)bound["p"])!,
+                Soundness.SoundUnderAssumptions,
+                when: bound => Functions.Patterns.PowerOfALogarithmAmongFactors(bound["c"], (Mulf)bound["p"]) is not null,
+                // Left Unknown: the helper rebuilds the multiplier from however many factors the
+                // product has, and a symbolic base adds a condition.
+                description: "a ^ ((m * log(a, b)) * n) = b ^ (m * n)"),
 
             // Four `switch` arms: the power on either side of a product, and the shared base in
             // either position inside it. A commutative pattern says both halves at once.
@@ -3338,7 +3381,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 // As above, and the two powers of a combine only where both read a negative a the
                 // same way: an odd root beside a principal one does not.
                 when: bound => Functions.Patterns.AReciprocalPowerSplits((Number)bound["c"], (Number)bound["d"])
-                               && (bound["d"] is Integer || Functions.Patterns.IsWholeOrAnOddRoot((Number)bound["e"])),
+                               && Functions.Patterns.PowersOfOneBaseCombine(bound["a"], bound["e"], bound["d"], subtract: true),
                 description: "(c / a) ^ d * a ^ e = c ^ d * a ^ (e - d), for numeric c, d and e, d whole or an odd root over a positive c",
                 // The three numbers are leaves and e - d folds to one; the base is matched twice
                 // and written once, and the quotient goes: the delta is -1 - |a|, at most -2.
@@ -3391,6 +3434,8 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Powf>(MatchPattern.Any("b"), MatchPattern.Any("n"))),
                 bound => bound["a"] / new Powf(bound["b"], bound["n"] + bound["m"]),
                 Soundness.SoundUnderAssumptions,
+                // https://github.com/asc-community/AngouriMath/issues/2735
+                when: bound => Functions.Patterns.PowersOfOneBaseCombine(bound["b"], bound["n"], bound["m"], subtract: false),
                 description: "a / b ^ n / b ^ m = a / b ^ (n + m)",
                 // The base is matched twice and written once, and one quotient and one power go:
                 // the delta is -(2 + |b|), at most -3.
@@ -3806,7 +3851,7 @@ namespace AngouriMath.Core.Transformations.Matching
             new MatchedRule(
                 "a-term-subtracted-from-itself-vanishes",
                 MatchPattern.Node<Minusf>(MatchPattern.Any("a"), MatchPattern.Any("a")),
-                bound => Integer.Zero.Provided(bound["a"].DomainCondition),
+                bound => Functions.ProductsOfMatrices.MinusItself(bound["a"]),
                 Soundness.Sound,
                 description: "k - k = 0",
                 // Everything the pattern matched goes and one node arrives, and the operand was
@@ -3925,6 +3970,18 @@ namespace AngouriMath.Core.Transformations.Matching
                 // Left Unknown: the condition attached carries a copy of c, so the delta is
                 // 2 - |c| -- larger at a leaf, smaller from three nodes up.
                 description: "(num * c) / (c * den) = num / den, provided c is not zero"),
+            new MatchedRule(
+                "a-factor-cancels-out-of-a-product-it-divides",
+                MatchPattern.Node<Divf>(MatchPattern.Any("c"), MatchPattern.Commutative<Mulf>(MatchPattern.Any("c"), MatchPattern.Any("den"))),
+                // The same two assumptions as (keep * c) / c. Without it the cancellation depended
+                // on the order of the divisor's factors.
+                // https://github.com/asc-community/AngouriMath/issues/2725
+                bound => (1 / bound["den"]).Provided(
+                    !bound["c"].EqualTo(Integer.Zero) & bound["c"].DomainCondition),
+                Soundness.SoundUnderAssumptions,
+                // Left Unknown: the condition attached carries a copy of c and c's own domain
+                // condition, whose size nothing here bounds.
+                description: "c / (c * den) = 1 / den, provided c is not zero and is defined"),
             new MatchedRule(
                 "a-difference-over-its-own-reverse-is-minus-one",
                 MatchPattern.Node<Divf>(MatchPattern.Node<Minusf>(MatchPattern.Any("a"), MatchPattern.Any("b")), MatchPattern.Node<Minusf>(MatchPattern.Any("b"), MatchPattern.Any("a"))),

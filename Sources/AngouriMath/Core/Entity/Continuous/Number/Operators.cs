@@ -849,6 +849,16 @@ namespace AngouriMath
                     && FindGoodRoot(@base, r.ERational.Denominator) is { } goodRoot)
                     return Pow(goodRoot, r.ERational.Numerator);
 
+                // An odd number of halves of a base off the real line is its square root to that whole power, the root
+                // taken from the sums Sqrt takes it from, which cancel nothing. Through the polar form the root of
+                // -1 - 10^(-52) i was cos(-pi/2 + 5 * 10^(-53)) - i, a cosine near its zero known to half the digits and
+                // dropped as a residual, where it is 5 * 10^(-53) - i; and arsech(10^52 i), a logarithm of a sum with
+                // that root in it, lost its real part 10^(-52). https://github.com/asc-community/AngouriMath/issues/2814
+                if (@base is not Real && @base.IsFinite && power is Real { EDecimal: { IsFinite: true } halfPowers }
+                    && halfPowers.Multiply(2) is { } doubledPower && doubledPower.IsInteger() && !doubledPower.ToEInteger().IsEven
+                    && doubledPower.Abs().CompareTo(EDecimal.FromInt32(1 << 20)) <= 0)
+                    return Pow(Sqrt(@base), Integer.Create(doubledPower.ToEInteger()));
+
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (@base is Real { EDecimal: { IsNegative: false } realBase } && power is Real { EDecimal: var realPower })
                     return PowerOfReals(realBase, realPower, context);
@@ -1107,6 +1117,9 @@ namespace AngouriMath
                 var (pastRe, pastIm) = (PastTheReach(re), PastTheReach(im));
                 if (!pastRe && !pastIm)
                     return z;
+                // A part taken as the infinity it is near is a value past the decimals' range.
+                // https://github.com/asc-community/AngouriMath/issues/2851
+                Real.ValuesPastTheRange |= Real.PastTheRange;
                 return Complex.Create(pastRe ? (re.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : re,
                                       pastIm ? (im.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : im);
                 static bool PastTheReach(EDecimal part) => part.IsFinite && part.CompareToTotalMagnitude(specialFunctionsReach) > 0;
@@ -1473,7 +1486,7 @@ namespace AngouriMath
                 }
                 var v = alphaPastOne.Add(alphaPastOne.Multiply(alpha.Increment(), context).SqrtByIntegerRoot(context), context)
                     .Increment().NaturalLogarithm(context);
-                return (re, (y.IsNegative || y.IsZero) ? v.Negate() : v);
+                return (re, BelowTheCut(x, y) ? v.Negate() : v);
             }
 
             /// <summary>
@@ -1495,7 +1508,12 @@ namespace AngouriMath
                 // https://github.com/asc-community/AngouriMath/issues/2668
                 if (InternalAMExtensions.PastTheExponents(x, context) is { } past)
                     return past.IsZero ? -Exp(v) : Exp(v + d);
-                var extra = 10 + DigitsBelowOne(x, y);
+                // A d too small for the digits taken below is summed as its series instead: e^d - 1 worked out as e^d and
+                // less 1 keeps d only with as many digits below 1 as d has, which are capped at a thousand, so
+                // sinh(10^(-50000)) and tanh(10^(-50000)) were 0, and coth and csch there NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2873
+                var series = PastTheDigitsTaken(x, y, context);
+                var extra = series ? 10 : 10 + DigitsBelowOne(x, y);
                 var work = Working(context, extra);
                 // A factor of either power that is a residual of its argument is 0, as Exp reads it: with the downcasting
                 // off, e^(2000 + pi i)'s sine was pi's residual times e^2000, and sinh(1000 + pi/2 i), which is i cosh(1000),
@@ -1509,9 +1527,18 @@ namespace AngouriMath
                     // An exact d as it is: written out as decimals, 2 * 10^100 i was past the working digits, whose
                     // exponential has no value, and sinh(10^100 i) was NaN where it is i sin(10^100).
                     // https://github.com/asc-community/AngouriMath/issues/2685
-                    power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
                     lower = Exp(v, readsResiduals);
-                    product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    if (series)
+                    {
+                        // power is e^d - 1 here, not e^d.
+                        power = ExpMinusOneOfTiny(x, y, work);
+                        product = lower * power;
+                    }
+                    else
+                    {
+                        power = Exp(d.IsExact ? d : Complex.Create(x, y), readsResiduals);
+                        product = lower * Complex.CreateAtScales(power.RealPart.EDecimal.Subtract(EDecimal.One, work), power.ImaginaryPart.EDecimal, EDecimal.Zero, EDecimal.Zero);
+                    }
                 }
                 // Each sum rounded: taken exactly, 1 added to e^(10^7) was an integer of four million digits, and
                 // tanh(10^7) did not return. https://github.com/asc-community/AngouriMath/issues/2563
@@ -1521,12 +1548,48 @@ namespace AngouriMath
                 // quotient takes it once from each side, had half its imaginary part.
                 // https://github.com/asc-community/AngouriMath/issues/2701
                 var (lowerRe, lowerIm) = (lower.RealPart.EDecimal.Abs(), lower.ImaginaryPart.EDecimal.Abs());
-                var cancelled = power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
+                // The series cancels nothing, so each of its parts is the size it is a sum of.
+                var cancelled = series ? power.RealPart.EDecimal.Abs() : power.RealPart.EDecimal.Abs().Add(EDecimal.One, work);
                 var powerIm = power.ImaginaryPart.EDecimal.Abs();
                 EDecimal Scale(EDecimal withTheOne, EDecimal withTheSine)
                     => withTheOne.Multiply(cancelled, work).Add(withTheSine.Multiply(powerIm, work), work).ScaleByPowerOfTen(-extra);
                 return Complex.CreateAtScales(product.RealPart.EDecimal.RoundToPrecision(context), product.ImaginaryPart.EDecimal.RoundToPrecision(context),
                     Scale(lowerRe, lowerIm), Scale(lowerIm, lowerRe));
+            }
+
+            /// <summary>
+            /// Whether both parts of <c>d = x + i y</c> are below <c>10^(-k)</c>, with <c>k</c> the working digits and ten
+            /// more, or a thousand where that is less: past those digits <see cref="DigitsBelowOne"/> stops taking more.
+            /// </summary>
+            private static bool PastTheDigitsTaken(EDecimal x, EDecimal y, EContext context)
+            {
+                var digits = Math.Min(context.Precision.ToInt32Checked() + 10, 1000);
+                var bound = EDecimal.Create(EInteger.One, EInteger.FromInt32(-digits));
+                return x.IsFinite && y.IsFinite && x.Abs().CompareTo(bound) < 0 && y.Abs().CompareTo(bound) < 0;
+            }
+
+            /// <summary>
+            /// <c>e^d - 1</c> for a nonzero <c>d = x + i y</c> that <see cref="PastTheDigitsTaken"/> admits, as the series
+            /// <c>d + d^2/2 + d^3/6 + ...</c>, summed a part at a time until a term is below each part's last digit. Each
+            /// term is the one before times <c>d/n</c>, under <c>10^(-110)</c> at the default hundred digits, so that is
+            /// the second or the third.
+            /// </summary>
+            private static Complex ExpMinusOneOfTiny(EDecimal x, EDecimal y, EContext work)
+            {
+                var (re, im, termRe, termIm) = (x, y, x, y);
+                var digits = work.Precision.ToInt32Checked() + 1;
+                for (var n = 2; n < 10000; n++)
+                {
+                    (termRe, termIm) = (termRe.Multiply(x, work).Subtract(termIm.Multiply(y, work), work).Divide(n, work),
+                                        termRe.Multiply(y, work).Add(termIm.Multiply(x, work), work).Divide(n, work));
+                    re = re.Add(termRe, work);
+                    im = im.Add(termIm, work);
+                    if (BelowTheLastDigit(termRe, re) && BelowTheLastDigit(termIm, im))
+                        break;
+                }
+                return Complex.Create(re, im);
+                bool BelowTheLastDigit(EDecimal term, EDecimal sum)
+                    => term.IsZero || term.Abs().CompareTo(sum.Abs().ScaleByPowerOfTen(-digits)) < 0;
             }
 
             /// <summary>
@@ -1542,6 +1605,20 @@ namespace AngouriMath
                         below = Math.Max(below, -(part.Exponent + part.UnsignedMantissa.GetDigitCountAsEInteger()).ToInt32Checked());
                 return Math.Min(below, 1000);
             }
+
+            /// <summary>
+            /// Whether <c>arcsin</c> and <c>arccos</c> at <c>x + i y</c> take the value from below the real line: off it,
+            /// where <c>y</c> is negative, and on it, on the cut past 1. On the cut below -1 the value is the one from
+            /// above. That is counter-clockwise continuity, as SymPy, mpmath and Mathematica take it, and what
+            /// <c>-i ln(i z + sqrt(1 - z^2))</c> gives with the principal logarithm and root: <c>arcsin(-5/2)</c> is
+            /// <c>-pi/2 + 1.5668i</c> and <c>arcsin(5/2)</c> is <c>pi/2 - 1.5668i</c>, and <c>arcsin</c> is odd on its cut.
+            /// Both halves used to be read from below, so <c>arcsin(-5/2)</c> was <c>-pi/2 - 1.5668i</c>, and the
+            /// derivative <c>1 / sqrt(1 - x^2)</c>, the series and the integrator's antiderivatives, which all read the
+            /// arcsine this way, disagreed with its value on <c>(-oo, -1)</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2781
+            /// </summary>
+            private static bool BelowTheCut(EDecimal x, EDecimal y)
+                => y.IsZero ? !x.IsNegative : y.IsNegative;
 
             /// <summary>
             /// <c>arcsin</c> or <c>arccos</c> of a non-real number from <see cref="ArcSinCosInner"/>, taken with the digits
@@ -1564,7 +1641,7 @@ namespace AngouriMath
                     var turn = !y.IsFinite ? (!x.IsFinite ? consts.QuarterPi : EDecimal.Zero) : consts.HalfPi;
                     var real = cosine ? (x.IsNegative ? consts.Pi.Subtract(consts.HalfPi.Subtract(turn, context), context) : consts.HalfPi.Subtract(turn, context))
                         : (x.IsNegative ? turn.Negate() : turn);
-                    var infinity = (y.IsNegative || y.IsZero) != cosine ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
+                    var infinity = BelowTheCut(x, y) != cosine ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity;
                     return Complex.Create(real, infinity);
                 }
                 var work = Working(context, 10 + 2 * DigitsBelowOne(x, y));
@@ -1607,7 +1684,7 @@ namespace AngouriMath
                 if (x.IsZero && y.Abs().CompareTo(EDecimal.One) == 0)
                     return i / two * (Ln(one - i * num) - Ln(one + i * num));
                 // i/2 (ln(1 - i z) - ln(1 + i z)), the two logarithms taken with the digits they agree to and ten more,
-                // and each part a residual only against the parts it is the difference of less those digits:
+                // and the real part a residual only against the arguments it is the difference of less those digits:
                 // arctan(1 + 10^(-60) i) has the imaginary part 5e-61, and arctan(10^(-60) (1 + i)) kept 40 of its digits
                 // and no imaginary part. https://github.com/asc-community/AngouriMath/issues/1944
                 EContext ctx = context;
@@ -1619,12 +1696,45 @@ namespace AngouriMath
                 var (a, b) = ((Re: minus.RealPart.EDecimal, Im: minus.ImaginaryPart.EDecimal), (Re: plus.RealPart.EDecimal, Im: plus.ImaginaryPart.EDecimal));
                 // i/2 (a - b) = (b.Im - a.Im)/2 + i (a.Re - b.Re)/2
                 var re = b.Im.Subtract(a.Im, work).Divide(2, work);
-                var im = a.Re.Subtract(b.Re, work).Divide(2, work);
                 var beyond = ctx.Precision.ToInt32Checked() - work.Precision.ToInt32Checked();
                 var reScale = a.Im.Abs().Add(b.Im.Abs(), work).Divide(2, work).ScaleByPowerOfTen(beyond);
+                // The imaginary part is (ln |1 - i z| - ln |1 + i z|)/2, which far out is a difference of two logarithms of
+                // about ln |z| that leaves 1/|z|: arctan(3 * 10^64 i) has the imaginary part 3.3e-65, which against
+                // ln(3 * 10^64) was a residual and was dropped. Taken as ln(1 + t)/4 with the exact
+                // t = 4y / (x^2 + (1 - y)^2), it cancels nothing, and is 0 only where y is.
+                // https://github.com/asc-community/AngouriMath/issues/2814
+                if (x.IsFinite && y.IsFinite)
+                    return Complex.CreateAtScales(re.RoundToPrecision(ctx), ArctanImaginaryPart(x, y, work).RoundToPrecision(ctx), reScale, EDecimal.Zero);
+                var im = a.Re.Subtract(b.Re, work).Divide(2, work);
                 var imScale = a.Re.Abs().Add(b.Re.Abs(), work).Divide(2, work).ScaleByPowerOfTen(beyond);
                 return Complex.CreateAtScales(re.RoundToPrecision(ctx), im.RoundToPrecision(ctx), reScale, imScale);
             }
+
+            /// <summary>
+            /// <c>Im arctan(x + i y) = ln((x^2 + (1 + y)^2) / (x^2 + (1 - y)^2)) / 4</c>, from the two sums of squares, which
+            /// are exact, and near 1 from <c>ln(1 + t)</c> with <c>t = 4y / (x^2 + (1 - y)^2)</c>, at the digits <c>t</c>
+            /// is below 1 more, so that a quotient within <c>10^(-k)</c> of 1 keeps its <c>k</c> digits.
+            /// </summary>
+            private static EDecimal ArctanImaginaryPart(EDecimal x, EDecimal y, EContext work)
+            {
+                if (y.IsZero)
+                    return EDecimal.Zero;
+                var squareOfX = x.Multiply(x);
+                var oneLess = EDecimal.One.Subtract(y);
+                var below = squareOfX.Add(oneLess.Multiply(oneLess));
+                var t = y.Multiply(4).Divide(below, work);
+                if (t.Abs().CompareTo(aHalf) >= 0)
+                {
+                    var onePlus = EDecimal.One.Add(y);
+                    return squareOfX.Add(onePlus.Multiply(onePlus)).Divide(below, work).NaturalLogarithm(work).Divide(4, work);
+                }
+                var digitsBelowOne = -(t.Exponent.ToInt64Unchecked() + t.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
+                // Past the working digits ln(1 + t) is t, the next term t^2/2 being below them.
+                if (digitsBelowOne >= work.Precision.ToInt32Checked())
+                    return t.Divide(4, work);
+                return EDecimal.One.Add(t).NaturalLogarithm(Working(work, (int)digitsBelowOne + 2)).Divide(4, work);
+            }
+            [ConstantField] private static readonly EDecimal aHalf = EDecimal.FromString("0.5");
 
             /// <summary>Calculates the exact value of arccotangent of num</summary>
             public static Complex Arccotan(Complex num) => num == 0 ? MathS.DecimalConst.pi / 2 : Arctan(1 / num);
@@ -1655,13 +1765,17 @@ namespace AngouriMath
             /// 
             public static Complex Factorial(Complex x)
             {
-                if (x is not Integer { EInteger.Sign: >= 0 })
+                if (!IsAnExactFactorialArgument(x))
                     x = WithinTheSpecialFunctionsReach(x);
                 var mathContext = MathS.Settings.DecimalPrecisionContext.Value;
                 switch (x)
                 {
-                    case Integer { EInteger: var value } when value.Sign >= 0:
+                    case Integer { EInteger: var value } when IsAnExactFactorialArgument(x):
                         return value.Factorial();
+                    // Its distance from the pole taken exactly, which its decimal loses: (-1 + 10^-101)! was NaN.
+                    // https://github.com/asc-community/AngouriMath/issues/2874
+                    case Rational { ERational: var value } and not Integer when value.IsNegative:
+                        return Real.CreateAtScale(InternalAMExtensions.FactorialOfANegativeFraction(value, mathContext), EDecimal.Zero);
                     // The gamma function has no zero, so its value is never a residual of a cancellation: (-61.5)!,
                     // about -4.8e-83, was 0. https://github.com/asc-community/AngouriMath/issues/1944
                     case Real { EDecimal: var value }:
@@ -1686,7 +1800,7 @@ namespace AngouriMath
                 using (MathS.Settings.DecimalPrecisionContext.Set(working))
                     result = x.RealPart.EDecimal.IsNegative
                         ? Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x
-                            / (Sin(Real.Create(InternalAMExtensions.ConstantCache.Lookup(working).Pi) * x) * SpougeFactorial(-x, precision))
+                            / (SinOfPiTimes(x, InternalAMExtensions.ConstantCache.Lookup(working).Pi) * SpougeFactorial(-x, precision))
                         : SpougeFactorial(x, precision);
 
                 // Made outside the scope, under the caller's downcasting, and at scale 0, since the gamma function has
@@ -1696,6 +1810,39 @@ namespace AngouriMath
                 return Complex.CreateAtScales(result.RealPart.EDecimal.RoundToPrecision(mathContext),
                                         result.ImaginaryPart.EDecimal.RoundToPrecision(mathContext), EDecimal.Zero, EDecimal.Zero);
             }
+
+            /// <summary>
+            /// A whole <paramref name="x"/> from 0 to the int32 range, whose factorial is built exactly. Past it the exact
+            /// factorial throws, and <c>gamma(10^10)</c> threw <c>InvalidNumberException</c>, where it is past the decimals'
+            /// range and <c>+oo</c>: such an <paramref name="x"/> is taken as the decimal it is, as any other real.
+            /// https://github.com/asc-community/AngouriMath/issues/2878
+            /// </summary>
+            private static bool IsAnExactFactorialArgument(Complex x)
+                => x is Integer { EInteger: var n } && n.Sign >= 0 && n.CanFitInInt32();
+
+            /// <summary>
+            /// <c>sin(pi x)</c> as <c>(-1)^m sin(pi (x - m))</c>, with <c>m</c> the whole number nearest <c>Re x</c> taken out
+            /// exactly, in the context in force. As <c>sin(pi x)</c> its real part was the sine of <c>pi m</c>'s rounding, about
+            /// <c>10^-200</c> in the working digits, where near a pole on <c>Re x = m</c> it is 0 and the imaginary part
+            /// <c>sinh(pi Im x)</c>: <c>gamma(10^-150 i)</c> had a real part of <c>-1.1e100</c>, where it is <c>-0.577</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            private static Complex SinOfPiTimes(Complex x, EDecimal pi)
+            {
+                var (fraction, odd) = AWholeNumberApart(x.RealPart, MathS.Settings.DecimalPrecisionContext);
+                var sin = Sin(Real.Create(pi) * Complex.Create(fraction, x.ImaginaryPart.EDecimal));
+                return odd ? -sin : sin;
+            }
+
+            /// <summary>
+            /// <paramref name="x"/> less its nearest whole number, written out to <paramref name="context"/>'s digits, and
+            /// whether that number is odd; exactly first for a rational, whose decimal near a whole number can be it.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(Real x, EContext context)
+                => x is Rational { ERational: var q }
+                    ? InternalAMExtensions.AWholeNumberApart(q, context)
+                    : InternalAMExtensions.AWholeNumberApart(x.EDecimal);
 
             /// <summary>
             /// <c>x!</c> by Spouge's approximation, for <c>Re x &gt;= 0</c>, in the working context

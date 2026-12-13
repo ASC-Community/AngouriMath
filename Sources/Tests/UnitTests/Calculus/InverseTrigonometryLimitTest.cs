@@ -49,9 +49,9 @@ namespace AngouriMath.Tests.Calculus
 
         [Theory]
         [InlineData("arcsin(x)", "+oo", "pi / 2 - i * (+oo)")]
-        [InlineData("arcsin(x)", "-oo", "-pi / 2 - i * (+oo)")]
+        [InlineData("arcsin(x)", "-oo", "-pi / 2 + i * (+oo)")]
         [InlineData("arccos(x)", "+oo", "i * (+oo)")]
-        [InlineData("arccos(x)", "-oo", "pi + i * (+oo)")]
+        [InlineData("arccos(x)", "-oo", "pi - i * (+oo)")]
         [InlineData("arcsec(x)", "+oo", "pi / 2")]
         [InlineData("arcsec(x)", "-oo", "pi / 2")]
         [InlineData("arccsc(x)", "+oo", "0")]
@@ -81,7 +81,7 @@ namespace AngouriMath.Tests.Calculus
         /// The limit has to be the limit of the function this library computes, whichever side of
         /// the cut that is. arcsin(10^6) is a right angle with a large negative imaginary part
         /// here, so the limit is a right angle with an infinite negative imaginary part, and the
-        /// two must at least agree in sign.
+        /// two must at least agree in sign; arcsin(-10^6) has a large positive one.
         /// </summary>
         [Theory]
         [InlineData("arcsin(x)", "1000000", "+oo")]

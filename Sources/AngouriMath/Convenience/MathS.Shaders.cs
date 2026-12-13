@@ -38,7 +38,8 @@ namespace AngouriMath
         /// defined in a shader, even where the exponent is a variable that happens to be whole.
         /// </para>
         /// <para>
-        /// A node with no faithful form — a complex constant, a set, a piecewise with inputs it
+        /// A node with no faithful form — a complex constant, a number a <c>float</c> cannot hold,
+        /// a set, a piecewise with inputs it
         /// gives no value to, a function with no intrinsic and no straight-line form — is declined
         /// with the node named, never printed approximately; and what <c>Compile</c> refuses, a
         /// binder or a statement where a number is expected, is declined with <c>Compile</c>'s
@@ -66,7 +67,9 @@ namespace AngouriMath
             /// <c>out</c> parameter, a swizzle such as <c>n.x</c> — and the expression it gets.</param>
             /// <param name="names">
             /// What each variable is called in the shader, such as <c>p.x</c> for <c>x</c>. A
-            /// variable not listed keeps its own name, which has to be an identifier.
+            /// variable not listed keeps its own name, which has to be an identifier. A name the
+            /// language reserves, or that the code calls a function by, is declined, as
+            /// <c>Docs/Usage/Shaders.md</c> sets out.
             /// </param>
             /// <returns>The source, or which subexpression could not be printed faithfully and why.</returns>
             /// <example>

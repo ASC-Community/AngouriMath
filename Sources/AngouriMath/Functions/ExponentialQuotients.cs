@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System;
 using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -38,11 +39,13 @@ namespace AngouriMath.Functions
 
         /// <summary>
         /// Every such quotient in <paramref name="expression"/> rewritten, for the compilers: a double
-        /// cannot tell an overflow from an infinity, so the rewrite is made wherever the shape is.
+        /// cannot tell an overflow from an infinity, so the rewrite is made wherever the shape is, except
+        /// at a node <paramref name="leftAsWritten"/> holds for, which the compiler takes as a whole.
         /// </summary>
-        internal static Entity Rewritten(Entity expression)
+        internal static Entity Rewritten(Entity expression, Func<Entity, bool>? leftAsWritten = null)
             => expression.Nodes.Any(node => node is Divf(Sumf or Minusf, Sumf or Minusf))
-                ? expression.Replace(node => node is Divf(var dividend, var divisor) && Rescaled(dividend, divisor) is { } rescaled ? rescaled : node)
+                ? expression.Replace(node => node is Divf(var dividend, var divisor) && leftAsWritten?.Invoke(node) is not true
+                    && Rescaled(dividend, divisor) is { } rescaled ? rescaled : node)
                 : expression;
 
         /// <summary>The power and the constant of <c>b^v + c</c>, <c>c + b^v</c> or <c>b^v - c</c>, with <c>b</c> and <c>c</c> constants.</summary>

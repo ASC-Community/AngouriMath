@@ -417,8 +417,38 @@ namespace AngouriMath.Functions.Algebra
             var sum = new Summationf(overUnitInterval, n, Integer.Create(firstWhole), lastInterval).InnerSimplified;
             if (sum is Summationf)
                 return null;
-            return (total + sum).InnerSimplified;
+            var answer = (total + sum).InnerSimplified;
+            // The integral over a unit interval, found for every n at once, can be 0 times an infinity at one n where the
+            // piece's own integral is a number: n (ln(n + 1) - ln(n)) at n = 0, where floor(x)/x is 0. Summed, the integral
+            // of floor(x)/x over [0, 1] was NaN where it is 0, and that of floor(x) Si(1/x) over [-pi, pi] NaN where it is
+            // 5.7973. Over finitely many unit intervals, each is then integrated with its step put in first, and where one is
+            // not found the integral is left as written, since the NaN does not say it diverges.
+            // https://github.com/asc-community/AngouriMath/issues/2716
+            if (answer.IsNaN && upper is not null && Floor(upper).Subtract(firstWhole).CompareTo(EInteger.FromInt32(MostUnitIntervals)) <= 0)
+            {
+                Entity byPieces = total;
+                var pieces = new List<Entity> { total };
+                for (var k = firstWhole; k.CompareTo(Floor(upper)) < 0; k = k.Add(EInteger.One))
+                {
+                    // Simplified first, so that 0/x on [0, 1] is 0 before it is integrated.
+                    var known = expr
+                        .Substitute(new Floorf(x), Integer.Create(k))
+                        .Substitute(new Ceilf(x), Integer.Create(k.Add(EInteger.One)))
+                        .InnerSimplified;
+                    var onePiece = known.Integrate(x, Integer.Create(k), Integer.Create(k.Add(EInteger.One)));
+                    if (onePiece.Nodes.Any(node => node is Integralf))
+                        return null;
+                    byPieces += onePiece;
+                    pieces.Add(onePiece);
+                }
+                // Each piece a limit of its own, so two infinities in different directions have no sum.
+                return Entity.InOneDirection(pieces.ToArray()) ?? byPieces.InnerSimplified;
+            }
+            return answer;
         }
+
+        /// <summary>The most unit intervals integrated one at a time where their sum is undefined.</summary>
+        private const int MostUnitIntervals = 64;
 
         /// <summary>
         /// The integral from <paramref name="from"/> to <paramref name="to"/> on a piece where

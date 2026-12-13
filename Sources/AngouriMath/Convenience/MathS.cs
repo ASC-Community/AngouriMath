@@ -343,7 +343,7 @@ namespace AngouriMath
         /// { 1, -1 }
         /// union({ (ln(sqrt(i)) / i + 2 * pi * n) / a, (ln(-sqrt(i)) / i + 2 * pi * n) / a }, n in ZZ)
         /// </example>
-        public static Set SolveEquation(Entity equation, Variable var) => EquationSolver.SolveBound(equation, var);
+        public static Set SolveEquation(Entity equation, Variable var) => EquationSolver.SolveInTheCodomain(equation, var);
 
         /// <summary>
         /// Solves a system of equations written as one statement, a conjunction of equations,

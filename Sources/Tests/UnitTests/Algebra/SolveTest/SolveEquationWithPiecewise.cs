@@ -57,7 +57,9 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("1 / x = 2", "{ 1/2 }")] // Division with implicit condition x ≠ 0
         //[InlineData("a / x = 2", "{ a / 2 provided not a = 0 }", Skip = "TODO")] // Division with implicit condition x ≠ 0
         //[InlineData("x + x / x = y", "{ -(1 + -y) provided not -(1 + -y) = 0}", Skip = "TODO")] // Partial function
-        [InlineData("x ^ (a provided x > 0) = 8", "{ 8 ^ (1 / a) provided 8 ^ (1 / a) > 0 }")] // Power with possible domain restrictions
+        // `x ^ (a provided x > 0) = 8` answered `{ 8 ^ (1 / a) provided 8 ^ (1 / a) > 0 }` here, which
+        // misses x = e at a = ln(8) + 2 pi i; it is SymbolicPowerInversionTest's now.
+        // https://github.com/asc-community/AngouriMath/issues/2938
         [InlineData("(x ^ 2 provided x > 0) = 4", "{ 2 }")] // Quadratic with provided condition
         // ln(x) = 2 ln(b) has a root only where 2 ln(b) is in ln's strip: log(-1, 1) is 0, not 2.
         // https://github.com/asc-community/AngouriMath/issues/2713

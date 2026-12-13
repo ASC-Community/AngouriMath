@@ -16,10 +16,9 @@ using static AngouriMath.Entity.Number;
 namespace AngouriMath.Tests.Algebra.SolveTest
 {
     /// <summary>
-    /// <c>ln</c> takes its imaginary part in <c>(-pi, pi]</c> and <c>arctan</c> its real part in
-    /// <c>(-pi/2, pi/2)</c>, so inverting either yields a preimage only for a value in that range;
-    /// and <c>(e ^ a) ^ c</c> is <c>e ^ (a c)</c> only where <c>a</c> stays in <c>ln</c>'s strip.
-    /// https://github.com/asc-community/AngouriMath/issues/2713
+    /// <c>ln</c> takes its imaginary part in <c>(-pi, pi]</c>, so inverting it yields a preimage
+    /// only for a value in that strip; and <c>(e ^ a) ^ c</c> is <c>e ^ (a c)</c> only where
+    /// <c>a</c> stays in it. https://github.com/asc-community/AngouriMath/issues/2713
     /// </summary>
     [Trait("Area", "Algebra")]
     public sealed class APrincipalRangeOffTheRealLineTest

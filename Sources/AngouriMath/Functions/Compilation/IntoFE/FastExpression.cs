@@ -70,6 +70,8 @@ namespace AngouriMath.Core
             CALL_PRIME_PI,
             // Membership in the set of numbers its reference names, a NumberStatements.NumberSet.
             CALL_MEMBER,
+            // A hyperbolic function or an inverse one, the Core.Compilation.HyperbolicFunction its reference names.
+            CALL_HYPERBOLIC,
 
             // 2-arg functions
             CALL_SUM = 100,
@@ -258,11 +260,16 @@ namespace AngouriMath.Core
                     case InstructionType.CALL_COS:
                         stack.Push(System.Numerics.Complex.Cos(stack.Pop()));
                         break;
+                    // Far off the real line 1 / cos z divided by an overflow and was NaN.
+                    // https://github.com/asc-community/AngouriMath/issues/2826
                     case InstructionType.CALL_SECANT:
-                        stack.Push(1 / System.Numerics.Complex.Cos(stack.Pop()));
+                        stack.Push(Core.Compilation.CompiledHyperbolic.Secant(stack.Pop()));
                         break;
                     case InstructionType.CALL_COSECANT:
-                        stack.Push(1 / System.Numerics.Complex.Sin(stack.Pop()));
+                        stack.Push(Core.Compilation.CompiledHyperbolic.Cosecant(stack.Pop()));
+                        break;
+                    case InstructionType.CALL_HYPERBOLIC:
+                        stack.Push(Core.Compilation.CompiledHyperbolic.Complex(stack.Pop(), (Core.Compilation.HyperbolicFunction)instruction.Reference));
                         break;
                     case InstructionType.CALL_TAN:
                         stack.Push(System.Numerics.Complex.Tan(stack.Pop()));

@@ -123,6 +123,7 @@ namespace AngouriMath.Tests.Core.Transformations
             Assert.Equal(
                 new[]
                 {
+                    "a-base-raised-to-a-product-holding-a-logarithm-of-itself-is-a-power-of-the-antilogarithm: ReplacementIsCode",
                     "a-binomial-coefficient-whose-lower-index-is-the-complement-is-the-symmetric-one: ReplacementIsCode",
                     "a-chain-of-greaters-implies-its-own-ends: ReplacementIsCode",
                     "a-chain-of-lesss-implies-its-own-ends: ReplacementIsCode",
@@ -158,6 +159,7 @@ namespace AngouriMath.Tests.Core.Transformations
                     "a-doubled-sine-times-a-cosecant-is-twice-the-cosine: ReplacementIsCode",
                     "a-equals-with-a-number-on-the-left-turns-round: ReplacementIsCode",
                     "a-equals-with-zero-on-the-left-turns-round: ReplacementIsCode",
+                    "a-factor-cancels-out-of-a-product-it-divides: ReplacementIsCode",
                     "a-factor-repeated-across-a-product-squares: ReplacementIsCode",
                     "a-factor-shared-by-a-product-and-a-quotient-added-comes-out: ReplacementIsCode",
                     "a-factor-shared-by-a-quotient-and-a-product-added-comes-out: ReplacementIsCode",
@@ -670,9 +672,13 @@ namespace AngouriMath.Tests.Core.Transformations
             Assert.NotNull(backwards);
             Assert.Equal(powerOfPower.Soundness, backwards!.Soundness);
 
-            // (a^b)^c = a^(b*c) needs a whole c or a positive real a. Read backwards the same
-            // condition decides, so a^(b*c) is only rewritten to (a^b)^c where it is true.
-            Assert.Equal("(x ^ y) ^ 2".ToEntity(), backwards.TryApply("x ^ (y * 2)".ToEntity()));
+            // (a^b)^c = a^(b*c) needs a whole c or a positive real a, and for a symbolic b and a
+            // whole c other than 1 or -1 a base that is never a negative real: (x^y)^2 is not
+            // x^(2 y) at x = -1, y = 1/6 (https://github.com/asc-community/AngouriMath/issues/2895).
+            // Read backwards the same condition decides, so a^(b*c) is only rewritten to (a^b)^c
+            // where it is true.
+            Assert.Equal("(2 ^ y) ^ 2".ToEntity(), backwards.TryApply("2 ^ (y * 2)".ToEntity()));
+            Assert.Null(backwards.TryApply("x ^ (y * 2)".ToEntity()));
             Assert.Null(backwards.TryApply("x ^ (y * z)".ToEntity()));
         }
     }

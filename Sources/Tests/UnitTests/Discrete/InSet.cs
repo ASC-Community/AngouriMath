@@ -11,6 +11,9 @@ using AngouriMath;
 
 namespace AngouriMath.Tests.Discrete
 {
+    // An end of an interval is in it only where the interval is not empty: a in [1; a] holds
+    // for a >= 1 alone, and a in [a; b] for a <= b, so neither is decided.
+    // https://github.com/asc-community/AngouriMath/issues/2756
     [Trait("Area", "Discrete")]
     public sealed class InSet
     {
@@ -21,10 +24,10 @@ namespace AngouriMath.Tests.Discrete
         [InlineData(@"1 in { 2, 3 }", false)]
         [InlineData(@"1 in { 2, 3 } \/ { 3, 5 }", false)]
         [InlineData(@"5 in { 2, 3 } \/ { 3, 5 }", true)]
-        [InlineData(@"a in { 2, 3 } \/ { 3, 5 } \/ [1; a]", true)]
-        [InlineData(@"a in [1; a] \/ { 2, 3 } \/ { 3, 5 } ", true)]
-        [InlineData(@"a in [0; 1] \/ [a; b] \/ [2; 3] ", true)]
-        [InlineData(@"b in [0; 1] \/ [a; b] \/ [2; 3] ", true)]
+        [InlineData(@"a in { 2, 3 } \/ { 3, 5 } \/ [1; a]", null)]
+        [InlineData(@"a in [1; a] \/ { 2, 3 } \/ { 3, 5 } ", null)]
+        [InlineData(@"a in [0; 1] \/ [a; b] \/ [2; 3] ", null)]
+        [InlineData(@"b in [0; 1] \/ [a; b] \/ [2; 3] ", null)]
         [InlineData(@"1 in [0; 1] \/ [a; b] \/ [2; 3] ", true)]
         [InlineData(@"1.5 in [0; 1] \/ [a; b] \/ [2; 3] ", null)]
         [InlineData(@"3 in [0; 1] \/ [a; b] \/ [2; 3] ", true)]

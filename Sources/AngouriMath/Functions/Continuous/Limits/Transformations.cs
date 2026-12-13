@@ -851,6 +851,17 @@ namespace AngouriMath.Functions.Algebra
             => expr.Nodes.Any(node => node is Limitf);
 
         /// <summary>
+        /// Whether <paramref name="part"/>, whose limit <paramref name="limit"/> is undecided, still grows without bound
+        /// in modulus, as a term tending to infinity off the axes does: (3 + 4i) x at <c>+oo</c> has no infinity the
+        /// library writes, and is still the numerator of an oo/oo form in (3 + 4i) x / abs((3 + 4i) x), whose limit is
+        /// 3/5 + 4/5 i. Asked only beside a part that diverges decidedly.
+        /// https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        private static bool GrowsWithoutADirectionOnTheAxes(Entity part, Entity limit, Variable x, Entity dest, ApproachFrom side)
+            => HoldsAnUndecidedLimit(limit)
+               && DivergesDecidedly(EvalAssumingContinuous(MathS.Abs(part).Limit(x, dest, side)));
+
+        /// <summary>
         /// Whether what the machinery handed back is an indeterminate form rather than a value:
         /// <c>0 / abs(0)</c>, <c>(+oo * 0)^2</c> -- a shape assembled out of the parts' limits
         /// that evaluates to NaN without any part of it being NaN. NaN is the claim that there
@@ -885,10 +896,9 @@ namespace AngouriMath.Functions.Algebra
         /// where it is not. Nearly all of them are already declined without any of this,
         /// because they evaluate to NaN and every caller treats NaN as "no limit":
         /// <c>0 * oo</c>, <c>oo - oo</c>, <c>oo / oo</c> and -- the one that matters here --
-        /// <c>0^0</c>. That last is why <c>lim x-&gt;0 x^x</c> is NaN, which this library means
-        /// deliberately and pins in <c>LimitTest.TestNoLimit</c>, so <c>0^0</c> is **not**
-        /// listed here: declining it would turn a considered "does not exist" into "not
-        /// settled".
+        /// <c>0^0</c>. That last is **not** listed here: its NaN is what sends a two-sided
+        /// limit on to ask each side whole, which is how <c>lim x-&gt;0 x^x</c> is left
+        /// undecided, 1 from each side, rather than NaN.
         /// <para/>
         /// The gap is the two forms whose arithmetic gives 1 rather than NaN. <c>oo^0</c> and
         /// <c>1^oo</c> are each the shape of limits with different values -- <c>(1 + 1/x)^x</c>
@@ -964,12 +974,37 @@ namespace AngouriMath.Functions.Algebra
                 // the approach reaches, and its value there is the limit from one side only:
                 // arctan(log(2, x)) at -1+ has its argument arriving at i pi / ln(2) from the left
                 // half-plane, and tends to -pi/2 + 0.224i, where the value there is pi/2 + 0.224i.
+                // The other inverse trigonometric functions' cuts, which an argument real on the approach arrives along
+                // and takes the value on. https://github.com/asc-community/AngouriMath/issues/2709
+                Arcsinf or Arccosf or Arcsecantf or Arccosecantf or Arccotanf
+                    => node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+                       && argument.Substitute(x, dest).Evaled is Complex { IsNaN: false } at
+                       && OnTheInverseTrigonometricCut(node, at) && !IsRealOnTheApproach(argument, x, dest)
+                       && !IsRealWithoutComplexConstants(argument, x, dest, ApproachFrom.BothSides)
+                       && TakesTheValuesSide(node, argument, at, x, dest, ApproachFrom.BothSides) is not true,
                 Arctanf(var argument) => argument.ContainsNode(x)
                     && argument.Substitute(x, dest).Evaled is Complex { RealPart.IsZero: true, ImaginaryPart: var imaginary }
                     && imaginary.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0,
+                // Ei, Ci, Chi and li have the logarithm's cut along the negative numbers and its end, -oo. Ei takes neither
+                // side's value there: Ei(-1 + i x) at 0 from the right tends to Ei(-1) + i pi, and twice it was 2 Ei(-1); and
+                // Ei(u) tends to i pi sgn(Im u) as u tends to -oo off the real line, where Ei(-oo) is 0, so Ei(ln(x))^2 at 0
+                // from the left, which tends to -pi^2, was 0. The other three take the value from above, Ci(-1) = Ci(1) + i pi
+                // as the logarithm does, and are read off it only for an argument arriving from above: 2 Ci(ln(x)) at 0 from
+                // the left is 2 pi i. https://github.com/asc-community/AngouriMath/issues/2805
+                Eif => OnTheCutOrAtItsEnd(node.DirectChildren[0]),
+                Cif or Chif => OnTheCutOrAtItsEnd(node.DirectChildren[0]) && !FromAbove(node.DirectChildren[0]),
+                // And li(u) = Ei(ln u) is not continuous at 0 either: its value there, 0, is the limit along the positive
+                // numbers only, and from anywhere else the limit is i pi sgn(arg u). li(x)^2 at 0 from the left tends to
+                // -pi^2, and was 0. https://github.com/asc-community/AngouriMath/issues/2805
+                Lif(var argument) => OnTheCutOrAtItsEnd(argument) && !FromAbove(argument)
+                    || argument.ContainsNode(x) && argument.Substitute(x, dest).Evaled is Complex { IsZero: true }
+                       && SignOnEachSide(argument, x, dest, ApproachFrom.BothSides) is not 1,
                 _ => false
             };
             bool OnTheCut(Entity argument) => ArrivesOnTheCutOffTheRealLine(argument, argument.Substitute(x, dest), x, dest);
+            bool OnTheCutOrAtItsEnd(Entity argument)
+                => ArrivesOnTheCutOffTheRealLine(argument, argument.Substitute(x, dest), x, dest, orAtItsEnd: true);
+            bool FromAbove(Entity argument) => Entity.ImaginarySignBeside(argument, x, dest, ApproachFrom.BothSides) is 1;
         }
 
         /// <summary>
@@ -980,7 +1015,7 @@ namespace AngouriMath.Functions.Algebra
         /// <see cref="TreeAnalyzer.IsRealValued"/>'s, and unlisted is not real, which costs
         /// coverage and never correctness.
         /// </summary>
-        private static bool IsRealOnTheApproach(Entity expr, Variable x, Entity dest)
+        internal static bool IsRealOnTheApproach(Entity expr, Variable x, Entity dest)
         {
             if (dest.Evaled is not Real)
                 return false;
@@ -994,9 +1029,15 @@ namespace AngouriMath.Functions.Algebra
                 Mulf(var multiplier, var multiplicand) => Along(multiplier) && Along(multiplicand),
                 Divf(var dividend, var divisor) => Along(dividend) && Along(divisor),
                 Powf(var @base, Integer) => Along(@base),
+                // A power to a fraction of odd denominator below 10 is the real root of a negative base, as it evaluates:
+                // (-8)^(1/3) = -2.
+                Powf(var @base, var exponent) when Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent) is not null => Along(@base),
                 Powf(var @base, var exponent) => Along(@base) && Along(exponent) && PositiveThere(@base),
                 Logf(var @base, var antilogarithm) => Along(@base) && Along(antilogarithm)
                                                       && PositiveThere(@base) && PositiveThere(antilogarithm),
+                // The gamma function is real on the real line between its poles, so a factorial is wherever its
+                // argument is. https://github.com/asc-community/AngouriMath/issues/2709
+                Factorialf(var argument) => Along(argument),
                 _ => TreeAnalyzer.IsRealValued(expr, x)
             };
             bool Along(Entity part) => IsRealOnTheApproach(part, x, dest);
@@ -1037,13 +1078,14 @@ namespace AngouriMath.Functions.Algebra
         /// is not one this has a reading for.
         /// </summary>
         /// <remarks>
-        /// Neither arcsine nor arccosine is real past 1, and this library reads both on the side
-        /// of the cut below the real axis: arcsin(t) is pi/2 - i*arcosh(t) for real t greater
-        /// than 1 and -pi/2 - i*arcosh(t) for t less than -1, with arccos being pi/2 - arcsin
-        /// throughout. arcosh grows without bound, so what is left in the limit is that real part
-        /// with an infinite imaginary one -- https://github.com/asc-community/AngouriMath/issues/333.
+        /// Neither arcsine nor arccosine is real past 1, and this library reads both
+        /// counter-clockwise continuous, as SymPy and mpmath do: from below past 1 and from above
+        /// below -1. arcsin(t) is pi/2 - i*arcosh(t) for real t greater than 1 and
+        /// -pi/2 + i*arcosh(-t) for t less than -1, with arccos being pi/2 - arcsin throughout.
+        /// arcosh grows without bound, so what is left in the limit is that real part with an
+        /// infinite imaginary one -- https://github.com/asc-community/AngouriMath/issues/333,
+        /// https://github.com/asc-community/AngouriMath/issues/2781.
         /// <para/>
-        /// C99 and Python take the other side of both cuts and so answer the conjugates.
         /// CompiledArcsinBranchTest pins the side this library takes, and a limit that disagreed
         /// with the function it is a limit of would be worse than either convention.
         /// <para/>
@@ -1059,8 +1101,8 @@ namespace AngouriMath.Functions.Algebra
             var downwards = MathS.i * Real.PositiveInfinity;
             return function switch
             {
-                Arcsinf => (diverging.IsNegative ? -MathS.pi / 2 : MathS.pi / 2) - downwards,
-                Arccosf => (diverging.IsNegative ? MathS.pi : 0) + downwards,
+                Arcsinf => diverging.IsNegative ? -MathS.pi / 2 + downwards : MathS.pi / 2 - downwards,
+                Arccosf => diverging.IsNegative ? MathS.pi - downwards : downwards,
                 Arcsecantf => MathS.pi / 2,
                 // The arctangent tends to a right angle with the argument's sign. The arccotangent
                 // here is arctan(1/t), with range (-pi/2, pi/2] -- arccot(1000) = 0.000999...,
@@ -1070,6 +1112,392 @@ namespace AngouriMath.Functions.Algebra
                 Arctanf => diverging.IsNegative ? -MathS.pi / 2 : MathS.pi / 2,
                 Arccotanf or Arccosecantf => Integer.Zero,
                 _ => null
+            };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="at"/>, an argument's limit, lies on the cut of the inverse trigonometric
+        /// <paramref name="function"/>: past 1 or -1 on the real line, or at its end, an infinity, for the arcsine and the
+        /// arccosine; between -1 and 1, but for 0, for the arcsecant and the arccosecant, which are those two of the
+        /// reciprocal; and on the imaginary axis between -i and i, but for 0, for the arccotangent, the arctangent of the
+        /// reciprocal.
+        /// </summary>
+        private static bool OnTheInverseTrigonometricCut(Entity function, Complex at)
+            => function switch
+            {
+                // Not an infinity beside an imaginary part that is not 0, which is off the cut and evaluates to the side
+                // it is on: arcsin(+oo + i pi) is pi/2 + ooi, and arcsin(+oo - i pi) is pi/2 - ooi.
+                Arcsinf or Arccosf => at is Real real && (real > 1 || real < -1)
+                                      || !at.RealPart.IsFinite && !at.RealPart.IsNaN && at.ImaginaryPart.IsZero,
+                Arcsecantf or Arccosecantf => at is Real { IsFinite: true, IsZero: false } real && real < 1 && real > -1,
+                Arccotanf => at is not Real && at.IsFinite && at.RealPart.IsZero
+                             && at.ImaginaryPart < 1 && at.ImaginaryPart > -1,
+                _ => false
+            };
+
+        /// <summary>
+        /// The limit of an inverse trigonometric function whose argument arrives on its cut off the real line, read from
+        /// the side the argument arrives from. <c>OnTheCut</c> is false where the argument does not do that, and the limit
+        /// is <see langword="null"/> where the side cannot be read.
+        /// </summary>
+        /// <remarks>
+        /// The function is continuous on its cut from one side only, and its value there is the limit from that side.
+        /// This library takes the arcsine and the arccosine counter-clockwise continuous, as mpmath and SymPy do: past 1
+        /// from below and below -1 from above -- arcsin(2) = pi/2 - 1.317i and arcsin(-2) = -pi/2 + 1.317i, arccos(2) =
+        /// 1.317i and arccos(-2) = pi - 1.317i -- and so the arcsecant and the arccosecant, whose reciprocal arguments
+        /// cross the real line the other way, from above between 0 and 1 and from below between -1 and 0: arcsec(1/2) =
+        /// 1.317i, arcsec(-1/2) = pi - 1.317i, arccsc(1/2) = pi/2 - 1.317i, arccsc(-1/2) = -pi/2 + 1.317i. The arccotangent of
+        /// i/2 is -pi/2 - 0.549i, the limit from the left, and of -i/2 is pi/2 + 0.549i, the limit from the right. From
+        /// the other side the value is the one across the jump, which is the complex conjugate for the first four and the
+        /// value less or plus pi for the arccotangent: arcsin(2 + i/x) at +oo tends to pi/2 + 1.317i, where reading off the
+        /// value at 2 answered pi/2 - 1.317i. Each value was checked against mpmath at 10^-30 off the cut.
+        /// <para/>
+        /// The side is the sign of the argument's imaginary part, or for the arccotangent of its real part, near the
+        /// destination, read where the argument is a sum, product or quotient by a real part of parts real on the approach
+        /// and constants; anything else is declined, as the logarithm declines an argument arriving on its cut off the real
+        /// line. An argument real on the approach arrives along the cut and takes the value there, and is not read here.
+        /// https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static (bool OnTheCut, Entity? Limit) InverseTrigonometryOnTheCut(Entity function, Entity argument, Entity? argumentLimit,
+            Variable x, Entity dest, ApproachFrom side)
+        {
+            if (function is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf or Arccotanf)
+                || !argument.ContainsNode(x) || argumentLimit is null || argumentLimit.ContainsNode(x)
+                || argumentLimit.Evaled is not Complex { IsNaN: false } at
+                || !OnTheInverseTrigonometricCut(function, at)
+                || IsRealOnTheApproach(argument, x, dest) || IsRealWithoutComplexConstants(argument, x, dest, side))
+                return (false, null);
+            if (TakesTheValuesSide(function, argument, at, x, dest, side) is not { } fromItsSide)
+                return (true, null);
+            // At the cut's end, an infinity, the imaginary part grows without bound with the sign of the side: from its
+            // value's side, below at +oo and above at -oo for the arcsine, arcsin(+oo) = pi/2 - ooi and arcsin(-oo) =
+            // -pi/2 + ooi, and the other way round for the arccosine, pi/2 less it.
+            if (!at.IsFinite)
+            {
+                if (function is not (Arcsinf or Arccosf))
+                    return (true, null);
+                var negative = at.RealPart.IsNegative;
+                var downwards = (function is Arcsinf) != negative;
+                if (!fromItsSide)
+                    downwards = !downwards;
+                var imaginaryInfinity = MathS.i * Real.PositiveInfinity;
+                Entity realPart = function is Arcsinf ? (negative ? -MathS.pi / 2 : MathS.pi / 2) : (negative ? MathS.pi : Integer.Zero);
+                return (true, downwards ? realPart - imaginaryInfinity : realPart + imaginaryInfinity);
+            }
+            Entity value = function switch
+            {
+                Arcsinf => MathS.Arcsin(argumentLimit),
+                Arccosf => MathS.Arccos(argumentLimit),
+                Arcsecantf => MathS.Arcsec(argumentLimit),
+                Arccosecantf => MathS.Arccosec(argumentLimit),
+                _ => MathS.Arccotan(argumentLimit)
+            };
+            if (fromItsSide)
+                return (true, value);
+            var positive = at is Real real ? real.IsPositive : !at.ImaginaryPart.IsNegative;
+            return (true, function switch
+            {
+                Arcsinf or Arccosecantf => (positive ? MathS.pi : -MathS.pi) - value,
+                Arccosf or Arcsecantf => positive ? -value : 2 * MathS.pi - value,
+                _ => positive ? value + MathS.pi : value - MathS.pi
+            });
+        }
+
+        // Real near the destination by the readings of IsRealOnEachSide, which count a complex constant as real since it is
+        // the same on each side; an argument holding one is not real for that.
+        private static bool IsRealWithoutComplexConstants(Entity argument, Variable x, Entity dest, ApproachFrom side)
+            => !argument.Nodes.Any(static node => node is Complex and not Real) && IsRealOnEachSide(argument, x, dest, side);
+
+        /// <summary>
+        /// Whether an argument arriving at <paramref name="at"/> on the cut of <paramref name="function"/> off the real line
+        /// comes from the side the function takes its value there from, by the sign of its imaginary part, or for the
+        /// arccotangent of its real part, near the destination; <see langword="null"/> where that sign cannot be read.
+        /// </summary>
+        private static bool? TakesTheValuesSide(Entity function, Entity argument, Complex at, Variable x, Entity dest, ApproachFrom side)
+        {
+            // A reading that is 0 all the way in is an argument along the cut, which takes the value there.
+            if ((function is Arccotanf ? RealPartsSignNear(argument, x, dest, side) : ImaginaryPartsSignNear(argument, x, dest, side))
+                is not { } sign)
+                return null;
+            // The arcsine and the arccosine take their value from below past 1 and from above below -1, and the arcsecant
+            // and the arccosecant, of the reciprocal, from above between 0 and 1 and from below between -1 and 0.
+            return sign == 0 || function switch
+            {
+                Arcsinf or Arccosf => at.RealPart.IsNegative ? sign > 0 : sign < 0,
+                Arcsecantf or Arccosecantf => at.RealPart.IsNegative ? sign < 0 : sign > 0,
+                _ => sign == (at.ImaginaryPart.IsNegative ? 1 : -1)
+            };
+        }
+
+        // The sign of the real part of an argument near the destination, or null.
+        private static int? RealPartsSignNear(Entity argument, Variable x, Entity dest, ApproachFrom side)
+            => RealAndImaginaryParts(argument, x, dest, side) is var (realPart, _) ? SignOf(realPart, x, dest, side) : null;
+
+        /// <summary>
+        /// The sign of the imaginary part of <paramref name="argument"/> near the destination, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// The sine maps the half-strip of real part between -pi/2 and pi/2 and positive imaginary part onto the upper
+        /// half-plane, so an arcsine of an argument off the real line is on the argument's side of it, and an arccosine,
+        /// pi/2 less the arcsine, on the other side. Along its own cut on the real line this library reads an arcsine from
+        /// below past 1 and from above below -1, and an arccosine the other way, which is the sign of -arcosh(t) past 1
+        /// and of arcosh(-t) below -1 for the arcsine, read here without asking for it: arcsin(arcsin(x^2)) at 1 from the
+        /// right took a second to read that -arcosh(x^2) is negative. Anything else is read off its imaginary part, by <see cref="RealAndImaginaryParts"/>.
+        /// </remarks>
+        private static int? ImaginaryPartsSignNear(Entity argument, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (argument is Arcsinf or Arccosf && argument.DirectChildren[0] is var inner && inner.ContainsNode(x))
+            {
+                if (PastTheCutsEnd(argument, x, dest, side) is { } past)
+                    return argument is Arcsinf ? -past : past;
+                if (!IsRealOnTheApproach(inner, x, dest) && !IsRealWithoutComplexConstants(inner, x, dest, side)
+                    && ImaginaryPartsSignNear(inner, x, dest, side) is { } innerSign && innerSign != 0)
+                    return argument is Arcsinf ? innerSign : -innerSign;
+            }
+            return RealAndImaginaryParts(argument, x, dest, side) is var (_, imaginaryPart) ? SignOf(imaginaryPart, x, dest, side) : null;
+        }
+
+        private static int? SignOf(Entity part, Variable x, Entity dest, ApproachFrom side)
+            => part.ContainsNode(x)
+                ? SignOnEachSide(part, x, dest, side)
+                : part.Evaled is Real { IsNaN: false } constant ? (constant.IsZero ? 0 : constant.IsNegative ? -1 : 1) : null;
+
+        /// <summary>
+        /// 1 where <paramref name="node"/> is an arcsine or an arccosine of an argument real near the destination and past
+        /// 1 there, -1 where past -1, and <see langword="null"/> otherwise.
+        /// </summary>
+        private static int? PastTheCutsEnd(Entity node, Variable x, Entity dest, ApproachFrom side)
+            => node is Arcsinf or Arccosf && node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+               && IsRealWithoutComplexConstants(argument, x, dest, side)
+               ? SignOnEachSide(argument - 1, x, dest, side) is 1 ? 1 : SignOnEachSide(argument + 1, x, dest, side) is -1 ? -1 : null
+               : null;
+
+        /// <summary>
+        /// <paramref name="expr"/> as a real part and an imaginary part, each real as <paramref name="x"/> runs along the
+        /// real line to <paramref name="dest"/>, read through sums, differences, products, and quotients by a real
+        /// divisor, of parts real on the approach and of numbers; <see langword="null"/> for anything else.
+        /// </summary>
+        private static (Entity Real, Entity Imaginary)? RealAndImaginaryParts(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Complex { IsFinite: true, IsNaN: false } number ? (number.RealPart, number.ImaginaryPart) : null;
+            if (IsRealOnTheApproach(expr, x, dest) || IsRealWithoutComplexConstants(expr, x, dest, side))
+                return (expr, Integer.Zero);
+            switch (expr)
+            {
+                // An arcsine or an arccosine of an argument real near the destination, past 1 or -1 there, is the value on
+                // the cut, taken from below past 1 and from above below -1: arcsin(t) = pi/2 - i arcosh(t) for t > 1 and
+                // -pi/2 + i arcosh(-t) for t < -1, and arccos(t) = i arcosh(t) and pi - i arcosh(-t).
+                case Arcsinf or Arccosf when PastTheCutsEnd(expr, x, dest, side) is { } past:
+                {
+                    var argument = expr.DirectChildren[0];
+                    var arcosh = MathS.Hyperbolic.Arcosh(past > 0 ? argument : (-argument).InnerSimplified);
+                    return expr is Arcsinf
+                        ? (past > 0 ? (MathS.pi / 2, -arcosh) : (-MathS.pi / 2, arcosh))
+                        : (past > 0 ? (Integer.Zero, arcosh) : (MathS.pi, -arcosh));
+                }
+                case Sumf(var augend, var addend)
+                    when RealAndImaginaryParts(augend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(addend, x, dest, side) is var (br, bi):
+                    return ((ar + br).InnerSimplified, (ai + bi).InnerSimplified);
+                case Minusf(var minuend, var subtrahend)
+                    when RealAndImaginaryParts(minuend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(subtrahend, x, dest, side) is var (br, bi):
+                    return ((ar - br).InnerSimplified, (ai - bi).InnerSimplified);
+                case Mulf(var multiplier, var multiplicand)
+                    when RealAndImaginaryParts(multiplier, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(multiplicand, x, dest, side) is var (br, bi):
+                    return ((Times(ar, br) - Times(ai, bi)).InnerSimplified, (Times(ar, bi) + Times(ai, br)).InnerSimplified);
+                case Divf(var dividend, var divisor)
+                    when IsRealOnTheApproach(divisor, x, dest) && RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai):
+                    return (Over(ar, divisor).InnerSimplified, Over(ai, divisor).InnerSimplified);
+                // By a divisor off the real line, as the product with its conjugate over its squared modulus, which is real:
+                // (a + b i) / (c + d i) is ((a c + b d) + (b c - a d) i) / (c^2 + d^2).
+                // https://github.com/asc-community/AngouriMath/issues/2841
+                case Divf(var dividend, var divisor)
+                    when RealAndImaginaryParts(dividend, x, dest, side) is var (ar, ai) && RealAndImaginaryParts(divisor, x, dest, side) is var (br, bi):
+                {
+                    var squaredModulus = (Times(br, br) + Times(bi, bi)).InnerSimplified;
+                    return (Over((Times(ar, br) + Times(ai, bi)).InnerSimplified, squaredModulus).InnerSimplified,
+                            Over((Times(ai, br) - Times(ar, bi)).InnerSimplified, squaredModulus).InnerSimplified);
+                }
+                // A small whole power, as the product it is.
+                case Powf(var @base, Integer { EInteger: var power }) when power.CompareTo(2) >= 0 && power.CompareTo(4) <= 0
+                    && RealAndImaginaryParts(@base, x, dest, side) is var (br, bi):
+                {
+                    var (pr, pi) = (br, bi);
+                    for (var k = power.ToInt32Checked(); k > 1; k--)
+                        (pr, pi) = ((Times(pr, br) - Times(pi, bi)).InnerSimplified, (Times(pr, bi) + Times(pi, br)).InnerSimplified);
+                    return (pr, pi);
+                }
+                // A square root of an argument real and negative near the destination is i times the root of its negation:
+                // sqrt(-x) at +oo.
+                case Powf(var radicand, Rational half)
+                    when half.ERational.Equals(PeterO.Numbers.ERational.Create(PeterO.Numbers.EInteger.One, PeterO.Numbers.EInteger.FromInt32(2)))
+                         && IsRealOnEachSide(radicand, x, dest, side) && SignOnEachSide(radicand, x, dest, side) is -1:
+                    return (Integer.Zero, MathS.Sqrt((-radicand).InnerSimplified));
+                // A logarithm of an argument real and negative near the destination is the logarithm of its modulus plus
+                // i pi, over the logarithm of the base: ln(1 + x) at -oo, ln(ln(x)) at 0 from the right.
+                case Logf(var @base, var antilogarithm)
+                    when !@base.ContainsNode(x) && @base.Evaled is Real { IsPositive: true, IsFinite: true, IsNaN: false } baseValue
+                         && baseValue != Integer.One
+                         && IsRealOnEachSide(antilogarithm, x, dest, side) && SignOnEachSide(antilogarithm, x, dest, side) is { } sign
+                         && sign != 0:
+                    return sign > 0 ? (expr, Integer.Zero)
+                        : (MathS.Log(@base, (-antilogarithm).InnerSimplified), (MathS.pi / MathS.Ln(@base)).InnerSimplified);
+                default:
+                    return null;
+            }
+            // A part that is 0 stays 0, where 0 / x is not simplified to it, x possibly being 0.
+            static Entity Times(Entity a, Entity b) => a is Integer { IsZero: true } || b is Integer { IsZero: true } ? Integer.Zero : a * b;
+            static Entity Over(Entity a, Entity b) => a is Integer { IsZero: true } ? Integer.Zero : a / b;
+        }
+
+        /// <summary>
+        /// The limit of <paramref name="expr"/>, holding an arcsine or an arccosine on its cut, as the limits of its real
+        /// part and of its imaginary part, where <see cref="RealAndImaginaryParts"/> reads them and at most one of them is
+        /// infinite; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Each part is real on the approach, so its limit compares the rates of what it holds, which the two directed
+        /// infinities of the whole do not: sqrt(-x) + arccos(-x) at +oo is i sqrt(x) + pi - i arcosh(x), whose terms
+        /// tend to +ooi and pi - ooi, and whose imaginary part, sqrt(x) - arcosh(x), tends to +oo, so the limit is
+        /// pi + ooi. Where both parts are infinite the direction is a further comparison of rates, and nothing is
+        /// answered. https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static Entity? ByRealAndImaginaryParts(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!expr.Nodes.Any(static node => node is Arcsinf or Arccosf)
+                || RealAndImaginaryParts(expr, x, dest, side) is not var (realPart, imaginaryPart)
+                || !imaginaryPart.ContainsNode(x)
+                || ComputeLimit(realPart, x, dest, side) is not { } realLimit
+                || realLimit.Evaled is not Real { IsNaN: false } realValue
+                || ComputeLimit(imaginaryPart, x, dest, side) is not { } imaginaryLimit
+                || imaginaryLimit.Evaled is not Real { IsNaN: false } imaginaryValue
+                || !realValue.IsFinite && !imaginaryValue.IsFinite)
+                return null;
+            if (!imaginaryValue.IsFinite)
+                return realLimit + MathS.i * (imaginaryValue.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity);
+            return imaginaryValue.IsZero ? realLimit : realLimit + MathS.i * imaginaryLimit;
+        }
+
+        /// <summary>
+        /// The limit of <c>arg(u)</c>, <c>re(u)</c> or <c>im(u)</c>, for <paramref name="node"/> one of those, read off the
+        /// real and the imaginary part of <paramref name="argument"/> on the approach; <see langword="null"/> where the parts
+        /// are not read or do not settle it.
+        /// </summary>
+        /// <remarks>
+        /// Where both parts grow, the limit of <c>u</c> is two infinities that say nothing of its direction: <c>-x - i x^2</c>
+        /// at <c>+oo</c> tends to <c>-oo - ooi</c>, whose argument has no value, and <c>arg(-x - i x^2)</c> was NaN where it
+        /// tends to <c>-pi/2</c>. The direction is the ratio of the parts, <c>-x^2 / -x = x</c>, tending to <c>+oo</c>, with
+        /// the signs the parts keep: the imaginary part is negative, so the argument tends to <c>-pi/2</c>. Each part is
+        /// real on the approach, so the limits taken here are of real expressions.
+        /// https://github.com/asc-community/AngouriMath/issues/2841
+        /// </remarks>
+        internal static Entity? LimitOfAPart(Entity node, Entity argument, Variable x, Entity dest, ApproachFrom side)
+        {
+            // A side at a time, where a finite point is asked two-sidedly: the signs read below are a side's.
+            if (side is ApproachFrom.BothSides && dest.IsFinite)
+                return LimitOfAPart(node, argument, x, dest, ApproachFrom.Left) is { } left
+                       && LimitOfAPart(node, argument, x, dest, ApproachFrom.Right) is { } right
+                       && (left - right).Evaled is Complex { IsZero: true }
+                    ? left : null;
+            if (RealAndImaginaryParts(argument, x, dest, side) is not var (realPart, imaginaryPart))
+                return null;
+            return node switch
+            {
+                Entity.Ref => RealLimit(realPart),
+                Entity.Imf => RealLimit(imaginaryPart),
+                _ => ArgumentFromTheParts(realPart, imaginaryPart, x, dest, side)
+            };
+
+            Entity? RealLimit(Entity part)
+                => ComputeLimit(part, x, dest, side) is { } limit && limit.Evaled is Real { IsNaN: false } ? limit : null;
+        }
+
+        /// <summary>
+        /// The limit of the argument of <c>a + b i</c>, for <paramref name="realPart"/> <c>a</c> and
+        /// <paramref name="imaginaryPart"/> <c>b</c> real on the approach, or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// Off the origin and the cut the argument is continuous, so it is the argument of the limit. Otherwise it is
+        /// the direction: <c>arg(a + b i)</c> is <c>arctan(b/a)</c> where <c>a &gt; 0</c>, and that turned by <c>pi</c>
+        /// towards the side <c>b</c> is on where <c>a &lt; 0</c>, so it is read off the limit of <c>b/a</c> and the signs
+        /// <c>a</c> and <c>b</c> keep. On the cut, <c>(-pi, pi]</c> takes <c>pi</c> from above and along it, and
+        /// <c>-pi</c> is the limit from below.
+        /// </remarks>
+        private static Entity? ArgumentFromTheParts(Entity realPart, Entity imaginaryPart, Variable x, Entity dest, ApproachFrom side)
+        {
+            var realIsZero = realPart is Integer { IsZero: true };
+            var imaginaryIsZero = imaginaryPart is Integer { IsZero: true };
+            if (realIsZero && imaginaryIsZero)
+                return null;
+            if (imaginaryIsZero)
+                return Sign(realPart) switch { 1 => Integer.Zero, -1 => MathS.pi, _ => null };
+            if (realIsZero)
+                return Sign(imaginaryPart) switch { 1 => MathS.pi / 2, -1 => -MathS.pi / 2, _ => null };
+            if (ComputeLimit(realPart, x, dest, side) is not { } realLimit || realLimit.Evaled is not Real { IsNaN: false } a
+                || ComputeLimit(imaginaryPart, x, dest, side) is not { } imaginaryLimit || imaginaryLimit.Evaled is not Real { IsNaN: false } b)
+                return null;
+            if (a.IsFinite && b.IsFinite && !(a.IsZero && b.IsZero))
+                return !b.IsZero || a.IsPositive
+                    ? new Argf(realLimit + MathS.i * imaginaryLimit).InnerSimplified
+                    : OnTheCut();
+            if (Sign(realPart) is not { } realSign || realSign == 0)
+                return null;
+            if (ComputeLimit(imaginaryPart / realPart, x, dest, side) is not { } ratioLimit
+                || ratioLimit.Evaled is not Real { IsNaN: false } ratio)
+                return null;
+            if (!ratio.IsFinite)
+                return ratio.IsPositive == realSign > 0 ? MathS.pi / 2 : -MathS.pi / 2;
+            var angle = MathS.Arctan(ratioLimit);
+            if (realSign > 0)
+                return angle.InnerSimplified;
+            if (!ratio.IsZero)
+                return (ratio.IsPositive ? angle - MathS.pi : angle + MathS.pi).InnerSimplified;
+            return OnTheCut();
+
+            Entity? OnTheCut() => Sign(imaginaryPart) switch { 1 or 0 => MathS.pi, -1 => -MathS.pi, _ => null };
+            int? Sign(Entity part) => SignOf(part, x, dest, side);
+        }
+
+        /// <summary>
+        /// An arcsine or arccosine of an argument real on the approach and below -1 near the destination, or an
+        /// arcsecant or arccosecant of one between -1 and 0, written through the function of the negated argument, which
+        /// lies on the positive half of the cut; anything else as it is.
+        /// </summary>
+        /// <remarks>
+        /// Read counter-clockwise continuous on its cut (see <see cref="InverseTrigonometryOnTheCut"/>), the arcsine is
+        /// odd everywhere: arcsin(-t) = -arcsin(t), so arccos(-t) = pi - arccos(t), arcsec(-t) = pi - arcsec(t) and
+        /// arccsc(-t) = -arccsc(t). Written through the positive half, a term below -1 cancels against the same function
+        /// past 1 where both diverge: arccos(x) + arccos(-x) at +oo is i arcosh(x) + pi - i arcosh(x), which is pi, and
+        /// was left unevaluated, since each tends to an infinity of its own direction, +ooi and pi - ooi.
+        /// https://github.com/asc-community/AngouriMath/issues/2709
+        /// </remarks>
+        internal static Entity OnThePositiveHalfOfTheCut(Entity node, Variable x, Entity dest, ApproachFrom side)
+        {
+            var (argument, belowMinusOne) = node switch
+            {
+                Arcsinf(var a) => (a, true),
+                Arccosf(var a) => (a, true),
+                Arcsecantf(var a) => (a, false),
+                Arccosecantf(var a) => (a, false),
+                _ => (null, false)
+            };
+            if (argument is null || !argument.ContainsNode(x) || !IsRealOnTheApproach(argument, x, dest)
+                || EvalAssumingContinuous(ComputeLimit(argument, x, dest, side) ?? MathS.NaN) is not Real { IsNaN: false } limit)
+                return node;
+            var onTheNegativeHalf = belowMinusOne
+                ? limit < -1 || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is -1
+                : limit > -1 && limit < 0
+                  || limit == -1 && SignOnEachSide(argument + 1, x, dest, side) is 1
+                  || limit.IsZero && SignOnEachSide(argument, x, dest, side) is -1;
+            if (!onTheNegativeHalf)
+                return node;
+            var negated = (-argument).InnerSimplified;
+            return node switch
+            {
+                Arcsinf => -MathS.Arcsin(negated),
+                Arccosf => MathS.pi - MathS.Arccos(negated),
+                Arcsecantf => MathS.pi - MathS.Arcsec(negated),
+                _ => -MathS.Arccosec(negated)
             };
         }
 
@@ -1224,6 +1652,37 @@ namespace AngouriMath.Functions.Algebra
                 () => expr.Substitute(x, Real.Create(PeterO.Numbers.EDecimal.FromString("1E6"))).Evaled);
 
         /// <summary>
+        /// <paramref name="expr"/> at <paramref name="point"/> put in as a decimal, with the downcasting off, where that is
+        /// a number that is not NaN, and <see langword="null"/> otherwise; its parts may be infinite. A witness read this
+        /// way is bounded in its cost: an exact point puts an exact integer into a factorial or a power, and gamma(x^x)
+        /// at 100 asked for the factorial of 100^100 - 1, which threw, and at 1000 for that of 1000^1000 - 1. In decimals
+        /// each is past the reach of the special functions and +oo, and ln(-gamma(x^x)) there is +oo + pi i, whose
+        /// imaginary part is still read. A value whose imaginary part is a zero, as an odd root of a negative number's is
+        /// in decimals, is the real number it is. https://github.com/asc-community/AngouriMath/issues/2716
+        /// </summary>
+        /// <remarks>
+        /// An exact integer can still arise, and the evaluation refuses one it cannot hold: gamma(floor(x)) at 10^10 asks
+        /// for the factorial of an integer past an int32, which throws, and arctan(gamma(floor(x))) at +oo threw out of
+        /// the limit, where it is pi/2. A point the evaluation refuses is one that cannot be read, as a NaN is.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        internal static Complex? ValueAtADecimal(Entity expr, Variable x, Real point)
+        {
+            Entity evaluated;
+            try
+            {
+                evaluated = MathS.Settings.DowncastingEnabled.As(false, () => expr.Substitute(x, Real.Create(point.EDecimal)).Evaled);
+            }
+            catch (AngouriMath.Core.Exceptions.InvalidNumberException)
+            {
+                return null;
+            }
+            return evaluated is Complex { IsNaN: false } value
+                ? value.ImaginaryPart.EDecimal.IsZero ? value.RealPart : value
+                : null;
+        }
+
+        /// <summary>
         /// The sign <paramref name="expr"/> keeps near the destination on each side approached, where it
         /// is real there and the sides agree, or <see langword="null"/>.
         /// </summary>
@@ -1253,9 +1712,10 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// The points beside <paramref name="dest"/> on each side approached at which <see cref="TurnsBeside"/> and
         /// <see cref="HasAMovingPowerOfANegativeBaseBeside"/> read an expression, in pairs: 10^-6 and 10^-9 away from a
-        /// finite one, 10^2 and 10^3 out towards an infinity. Witnesses, not proofs either way.
+        /// finite one, 10^2 and 10^3 out towards an infinity. Witnesses, not proofs either way, and read in decimals by
+        /// <see cref="ValueAtADecimal"/>, so that reading one is bounded.
         /// </summary>
-        private static IEnumerable<(Entity Nearer, Entity Further)> PointsBeside(Entity dest, ApproachFrom side)
+        private static IEnumerable<(Real Nearer, Real Further)> PointsBeside(Entity dest, ApproachFrom side)
         {
             if (dest.Evaled is not Real { IsNaN: false } at)
                 yield break;
@@ -1263,14 +1723,14 @@ namespace AngouriMath.Functions.Algebra
             {
                 var sign = oneSide is ApproachFrom.Left ? -1 : 1;
                 if (at.IsFinite)
-                    yield return (at + Rational.Create(sign, 1_000_000_000), at + Rational.Create(sign, 1_000_000));
+                    yield return ((Real)(at + Rational.Create(sign, 1_000_000_000)), (Real)(at + Rational.Create(sign, 1_000_000)));
                 else
                     yield return (at.IsNegative ? -1000 : 1000, at.IsNegative ? -100 : 100);
             }
         }
 
         /// <summary><paramref name="expr"/> with every symbol but <paramref name="x"/> read as one generic positive number.</summary>
-        private static Entity WithGenericSymbols(Entity expr, Variable x)
+        internal static Entity WithGenericSymbols(Entity expr, Variable x)
         {
             var generic = Rational.Create(3719, 10000);
             foreach (var other in expr.Vars.Where(v => v != x).Distinct().ToList())
@@ -1289,13 +1749,72 @@ namespace AngouriMath.Functions.Algebra
             if (!expr.ContainsNode(x))
                 return false;
             foreach (var (nearer, further) in PointsBeside(dest, side))
-                if (expr.Substitute(x, nearer).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } here
-                    && expr.Substitute(x, further).Evaled is Complex { IsFinite: true, IsNaN: false, IsZero: false } there
+                if (ValueAtADecimal(expr, x, nearer) is { IsFinite: true, IsZero: false } here
+                    && ValueAtADecimal(expr, x, further) is { IsFinite: true, IsZero: false } there
                     && (here / there).Evaled is Complex { IsFinite: true } ratio
                     && ratio.ImaginaryPart.EDecimal.Abs().CompareTo(ratio.RealPart.EDecimal.Abs().Add(ratio.ImaginaryPart.EDecimal.Abs())
                         .Multiply(PeterO.Numbers.EDecimal.FromString("1E-15"))) > 0)
                     return true;
             return false;
+        }
+
+        /// <summary>
+        /// Whether the values of <paramref name="expr"/>, as <paramref name="x"/> tends to <c>+oo</c>, point away from the
+        /// axis of <paramref name="infinity"/>, one of <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c> with a finite
+        /// other part, in one direction. Read at 10^10, 10^20 and 10^30: the angle between the value and the axis is not 0,
+        /// and is the same at the three points to a part in a thousand, and the part of the value across the axis grows.
+        /// Witnesses, not a proof either way; a value that cannot be read there says nothing.
+        /// </summary>
+        /// <remarks>
+        /// An infinity reached by evaluating at the destination drops the bounded part that decides its direction under a
+        /// function. arctan(u) tends to pi/4 - ooi as u tends to -i from below the real axis, and evaluates to -ooi there,
+        /// so sin(arctan(-i + x^2)) at 0 was read as sin(-ooi), which is -ooi, where it grows along e^(-i pi/4):
+        /// 5.0E+4 - 5.0E+4i at x = 1e-5, by mpmath. A direction off the axes is one the library does not write, and the
+        /// limit is left unevaluated (https://github.com/asc-community/AngouriMath/issues/2697).
+        /// <para/>
+        /// The angle is asked to stay put, not to shrink by some amount, because a phase settles on the axis at the rate of
+        /// a logarithm: ln(ln(x)) / x at 0 from the right is +oo, and its angle, pi / ln(ln(1/x)), is 0.73 at 10^-15 and 0.64
+        /// at 10^-30, while that of sin(arctan(-i + x^2)) is pi/4 to within x^2. A phase that moves keeps the infinity,
+        /// whichever way it moves; one that turns is read by <see cref="TurnsBeside"/>. A part across the axis that stays bounded keeps it
+        /// too: arcsin(ln(ln(x))) at 0 from the right is pi/2 + ooi. The points are past an int32, so that an exact
+        /// factorial at one, as gamma(floor(x)) asks for, is refused rather than computed (10^8! did not finish), and within
+        /// the 100 digits a perturbation of x^3 needs at 10^30. https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        internal static bool PointsOffTheAxisOf(Entity expr, Variable x, Complex infinity)
+        {
+            Complex direction;
+            if (infinity.IsNaN) return false;
+            else if (!infinity.RealPart.IsFinite && infinity.ImaginaryPart.IsFinite) direction = infinity.RealPart.IsNegative ? -1 : 1;
+            else if (!infinity.ImaginaryPart.IsFinite && infinity.RealPart.IsFinite) direction = infinity.ImaginaryPart.IsNegative ? -MathS.i : MathS.i;
+            else return false;
+            expr = WithGenericSymbols(expr, x);
+            if (!expr.ContainsNode(x)
+                || AlongAndAcross("1E10") is not var (alongFar, acrossFar)
+                || AlongAndAcross("1E20") is not var (alongMiddle, acrossMiddle)
+                || AlongAndAcross("1E30") is not var (alongNear, acrossNear))
+                return false;
+            var far = Angle(alongFar, acrossFar);
+            var middle = Angle(alongMiddle, acrossMiddle);
+            var near = Angle(alongNear, acrossNear);
+            return near > 1e-6
+                && Math.Abs(middle - far) <= 1e-3 * far && Math.Abs(near - middle) <= 1e-3 * middle
+                && acrossNear.CompareTo(EDecimal.One) > 0
+                && acrossNear.CompareTo(acrossFar.Multiply(EDecimal.FromString("1.5"))) > 0;
+
+            // The value's parts along the axis and across it, the latter as a modulus.
+            (EDecimal Along, EDecimal Across)? AlongAndAcross(string point)
+                => ValueAtADecimal(expr, x, Real.Create(EDecimal.FromString(point))) is { IsFinite: true, IsZero: false } value
+                   && (value / direction).Evaled is Complex { IsFinite: true } turned
+                    ? (turned.RealPart.EDecimal, turned.ImaginaryPart.EDecimal.Abs())
+                    : null;
+
+            // Scaled to the larger part, so that a value past the range of a double still has an angle.
+            static double Angle(EDecimal along, EDecimal across)
+            {
+                var scale = along.Abs().CompareTo(across) > 0 ? along.Abs() : across;
+                var context = EContext.Binary64;
+                return Math.Atan2(across.Divide(scale, context).ToDouble(), along.Divide(scale, context).ToDouble());
+            }
         }
 
         /// <summary>
@@ -1308,8 +1827,8 @@ namespace AngouriMath.Functions.Algebra
             foreach (var node in expr.Nodes)
                 if (node is Powf(var @base, var exponent) && exponent.ContainsNode(x) && @base.ContainsNode(x))
                     foreach (var (nearer, further) in PointsBeside(dest, side))
-                        if (@base.Substitute(x, nearer).Evaled is Real { IsNegative: true }
-                            || @base.Substitute(x, further).Evaled is Real { IsNegative: true })
+                        if (ValueAtADecimal(@base, x, nearer) is Real { IsFinite: true, IsNegative: true }
+                            || ValueAtADecimal(@base, x, further) is Real { IsFinite: true, IsNegative: true })
                             return true;
             return false;
         }
@@ -1346,14 +1865,53 @@ namespace AngouriMath.Functions.Algebra
             // over, and sgn(sinh(e^x)) at -oo asked it. The factors are read at the infinity.
             if (dest.Evaled is Real { IsFinite: false, IsNaN: false } infinity)
                 return SignFromVanishingOrder(expr.Substitute(x, infinity.IsNegative ? -1 / x : 1 / x), x, Integer.Zero, ApproachFrom.Right)
-                    ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side);
+                    ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side)
+                    ?? SignOfAQuotientLessAConstant(expr, x, dest, side) ?? SignOfASumWithARoot(expr, x, dest, side);
             // A power is read by its base before its slope: a positive base to a real power is positive, and the base is
             // the smaller question. sgn((x * x)^arctan(1/2)) at 0 from the left asked for the slope of the power, which
             // l'Hopital's rule took 6.6 s over, for the sign x * x has as a product.
             return SignFromVanishingOrder(expr, x, dest, side)
                 ?? (expr is Powf ? SignOfTheFactors(expr, x, dest, side) : null) ?? SignOfAQuotientLessAConstant(expr, x, dest, side)
                 ?? SignFromTheSlope(expr, x, dest, side)
-                ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side);
+                ?? SignOfTheFactors(expr, x, dest, side) ?? SignThroughAChangeOfVariable(expr, x, dest, side)
+                ?? SignOfASumWithARoot(expr, x, dest, side);
+        }
+
+        // A sum of two terms of opposite signs, one of them holding a square root, has the sign of the larger, and which
+        // is larger is the sign of the difference of their squares, which has the root squared away: x - sqrt(x^2 + 1)
+        // at +oo is negative, as x^2 - (x^2 + 1) is, so x / sqrt(x^2 + 1) arrives at 1 from below, and its floor there is
+        // 0. Nothing above read it, and floor(x / sqrt(x^2 + 1))^(1/x) was read as 0^0, and was 1 where it is 0. Asked
+        // once, not of the difference of squares it asks about. https://github.com/asc-community/AngouriMath/issues/2849
+        [ThreadStatic] private static bool readingASumWithARoot;
+        private static int? SignOfASumWithARoot(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (readingASumWithARoot)
+                return null;
+            var (left, right) = expr switch
+            {
+                Sumf(var a, var b) => (a, b),
+                Minusf(var a, var b) => (a, -b),
+                _ => (null!, null!)
+            };
+            if (left is null || !left.ContainsNode(x) || !right.ContainsNode(x)
+                || !expr.Nodes.Any(static node => node is Powf(_, Rational { Denominator: var denominator }) && denominator == 2))
+                return null;
+            readingASumWithARoot = true;
+            try
+            {
+                if (SignNear(left, x, dest, side) is not { } leftSign || SignNear(right, x, dest, side) is not { } rightSign
+                    || leftSign == 0 || rightSign == 0)
+                    return null;
+                if (leftSign == rightSign)
+                    return leftSign;
+                return SignNear(MathS.Pow(left, 2) - MathS.Pow(right, 2), x, dest, side) switch
+                {
+                    1 => leftSign,
+                    -1 => rightSign,
+                    _ => null
+                };
+            }
+            finally { readingASumWithARoot = false; }
         }
 
         // A quotient less a constant, a / b - c, is the one quotient (a - c b) / b, and has the sign of a - c b times that
@@ -1361,14 +1919,32 @@ namespace AngouriMath.Functions.Algebra
         // floor of ln(tan(x)) / ln(x / 2), which tends to 1, and asks the sign of that less 1: a - b tends to ln(2) and
         // b to -oo, so it is negative, and the floor is 0. Read through the slope, l'Hopital's rule spent 20 s and
         // declined, and the limit was left unevaluated.
+        //
+        // Near an infinity as well, after the readers there, and with the constant in more than one term: x / (x + 1) - 1
+        // at +oo is (x - (x + 1)) / (x + 1), negative, so floor(x / (x + 1)) there is 0, and round((x + 1) / (2 x)) asks
+        // the sign of (x + 1) / (2 x) + 1/2 - 1. Through 1/x the first is a derivative with 1/x in it, which has no value
+        // at 0, and both limits were left unevaluated. https://github.com/asc-community/AngouriMath/issues/2849
         private static int? SignOfAQuotientLessAConstant(Entity expr, Variable x, Entity dest, ApproachFrom side)
-            => expr switch
-            {
-                Minusf(Divf(var dividend, var divisor), var constant) when !constant.ContainsNode(x)
-                    => SignNear(dividend - constant * divisor, x, dest, side) is { } top && SignNear(divisor, x, dest, side) is { } bottom
-                        ? top * bottom : null,
-                _ => null
-            };
+        {
+            return expr is not Divf && QuotientLessAConstant(expr) is (Divf(var dividend, var divisor), var constant)
+                   && SignNear(dividend - constant.InnerSimplified * divisor, x, dest, side) is { } top
+                   && SignNear(divisor, x, dest, side) is { } bottom
+                ? top * bottom : null;
+
+            // expr as q - c for a quotient q and a constant c, where its terms are a quotient and constants.
+            (Divf Quotient, Entity Constant)? QuotientLessAConstant(Entity part)
+                => part switch
+                {
+                    Divf quotient when quotient.ContainsNode(x) => (quotient, Integer.Zero),
+                    Minusf(var rest, var constant) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less + constant) : null,
+                    Sumf(var rest, var constant) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less - constant) : null,
+                    Sumf(var constant, var rest) when !constant.ContainsNode(x)
+                        => QuotientLessAConstant(rest) is var (quotient, less) ? (quotient, less - constant) : null,
+                    _ => null
+                };
+        }
 
         // Where the variable is only ever inside one part u, the expression is h(u), and near the destination it has the
         // sign h(t) has as t tends to the limit of u, from the side u arrives from. sinh(e^x) at -oo is (e^t - e^-t) / 2
@@ -1513,6 +2089,129 @@ namespace AngouriMath.Functions.Algebra
                 default:
                     return null;
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> fails throughout some way out to <c>+oo</c>, where a condition that
+        /// simplification leaves behind is no longer the expression's.
+        /// https://github.com/asc-community/AngouriMath/issues/2859
+        /// </summary>
+        internal static bool FailsOnTheWayToInfinity(Entity condition, Variable x)
+            => HoldsOnTheWayToInfinity(condition, x) is false;
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> holds throughout some way out to <c>+oo</c>, fails throughout one, or
+        /// is not settled (<see langword="null"/>), reading its real and imaginary parts as
+        /// <see cref="HoldsNearReadingParts"/> does.
+        /// </summary>
+        internal static bool? HoldsOnTheWayToInfinity(Entity condition, Variable x)
+            => HoldsNearReadingParts(condition, x, Real.PositiveInfinity, ApproachFrom.Left);
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> asks for the real or imaginary part of something that moves, as the
+        /// condition <c>0 ^ g</c> is simplified under, <c>Re(g) &gt; 0</c>, does. Where such a condition is not settled
+        /// near the point, the simplified form is not known to be the expression there, and the limit is declined
+        /// rather than taken of that form: <c>0 ^ (sqrt(x) i + sin(x))</c> at +oo was 0, and has no value wherever
+        /// sin(x) &lt; 0. A condition that only excludes points, as <c>x / x</c>'s does, is not one of these.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </summary>
+        internal static bool AsksForAComplexPart(Entity condition, Variable x)
+            => condition.Nodes.Any(node => node is Ref or Imf && node.ContainsNode(x));
+
+        /// <summary>
+        /// <see cref="HoldsNear"/>, with each real or imaginary part of something that moves written out first as a real
+        /// expression near the destination, where <see cref="PartsNear"/> can; where it cannot, or that does not settle
+        /// the predicate, the predicate as written, unless <paramref name="orAsWritten"/> is false.
+        /// </summary>
+        /// <remarks>
+        /// The sign of <c>Re(g)</c> is not one <see cref="SignNear"/> reads, and where it is 0 throughout, as it is
+        /// for <c>sqrt(x)</c> at -oo or <c>i x</c> at +oo, no sign is there to read: <c>0 ^ sqrt(x)</c>, which is 0
+        /// provided <c>Re(sqrt(x)) &gt; 0</c>, had its condition dropped as undecided and its limit at -oo answered 0,
+        /// where it has no value for any x &lt; 0. Written out, the part is 0 and the condition is false.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </remarks>
+        internal static bool? HoldsNearReadingParts(Entity predicate, Variable x, Entity dest, ApproachFrom side, bool orAsWritten = true)
+        {
+            // The parts first: they are a sign each, where SignNear of Re(g) asks limits of it, which took seconds on
+            // 0^(-sqrt(-x)) at 0 and settled nothing.
+            if (!AsksForAComplexPart(predicate, x))
+                return HoldsNear(predicate, x, dest, side);
+            var unread = false;
+            var read = predicate.Replace(node => node switch
+            {
+                Ref(var z) when z.ContainsNode(x) => PartsNear(z, x, dest, side) is var (re, _) ? Unconditional(re) : Unread(node),
+                Imf(var z) when z.ContainsNode(x) => PartsNear(z, x, dest, side) is var (_, im) ? Unconditional(im) : Unread(node),
+                _ => node
+            });
+            return (unread ? null : HoldsNear(read.InnerSimplified, x, dest, side))
+                   ?? (orAsWritten ? HoldsNear(predicate, x, dest, side) : null);
+            Entity Unread(Entity node) { unread = true; return node; }
+            // The parts of a quotient are quotients by its divisor's squared modulus, and 0 over it, or 0 times a
+            // logarithm, comes back as 0 provided the divisor or the logarithm's argument is not 0, which only excludes
+            // points and is no question about the parts.
+            static Entity Unconditional(Entity part)
+                => part.InnerSimplified.Replace(static node => node is Providedf(var inner, _) ? inner : node).InnerSimplified;
+        }
+
+        /// <summary>
+        /// The real and imaginary parts of <paramref name="z"/> near the destination on one side, each written as an
+        /// expression real there, or <see langword="null"/> where they are not read.
+        /// </summary>
+        /// <remarks>
+        /// Structural, on the principal branches the evaluator takes: an expression real near the point is its own real
+        /// part; a constant has the parts of its value; sums, products and quotients combine their parts'; the square
+        /// root of a real expression negative near the point is <c>i sqrt(-h)</c>, the logarithm of one is
+        /// <c>ln(-h) + i pi</c>, and the arccosine of one greater than 1 is <c>i ln(h + sqrt(h^2 - 1))</c>, as
+        /// <c>arccos(2)</c> evaluates to <c>1.3170 i</c>; and a positive base to a power is read through
+        /// <c>e ^ (g ln(b))</c>. Unlisted is not read, which leaves a condition undecided and never decides it wrongly.
+        /// https://github.com/asc-community/AngouriMath/issues/2870
+        /// </remarks>
+        private static (Entity Re, Entity Im)? PartsNear(Entity z, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!z.ContainsNode(x))
+                return z.Evaled is Complex { IsNaN: false, IsFinite: true } value ? (value.RealPart, value.ImaginaryPart) : null;
+            if (Entity.IsRealNear(z, x, dest, side))
+                return (z, Integer.Zero);
+            switch (z)
+            {
+                case Sumf(var augend, var addend)
+                    when Parts(augend) is var (ar, ai) && Parts(addend) is var (br, bi):
+                    return (ar + br, ai + bi);
+                case Minusf(var minuend, var subtrahend)
+                    when Parts(minuend) is var (ar, ai) && Parts(subtrahend) is var (br, bi):
+                    return (ar - br, ai - bi);
+                case Mulf(var multiplier, var multiplicand)
+                    when Parts(multiplier) is var (ar, ai) && Parts(multiplicand) is var (br, bi):
+                    return (ar * br - ai * bi, ar * bi + ai * br);
+                case Divf(var dividend, var divisor)
+                    when Parts(dividend) is var (ar, ai) && Parts(divisor) is var (br, bi):
+                    {
+                        var modulusSquared = br.Pow(2) + bi.Pow(2);
+                        return ((ar * br + ai * bi) / modulusSquared, (ai * br - ar * bi) / modulusSquared);
+                    }
+                case Powf(var radicand, Rational half) when half == Rational.Create(1, 2) && NegativeNear(radicand):
+                    return (Integer.Zero, MathS.Sqrt(-radicand));
+                case Powf(var radicand, Rational minusHalf) when minusHalf == Rational.Create(-1, 2) && NegativeNear(radicand):
+                    return (Integer.Zero, -1 / MathS.Sqrt(-radicand));
+                case Powf(var @base, var exponent)
+                    when PositiveNear(@base) && Parts(exponent) is var (er, ei):
+                    {
+                        var lnBase = MathS.Ln(@base);
+                        var modulus = MathS.Pow(@base, er);
+                        return (modulus * MathS.Cos(ei * lnBase), modulus * MathS.Sin(ei * lnBase));
+                    }
+                case Logf(var @base, var antilogarithm) when @base == MathS.e && NegativeNear(antilogarithm):
+                    return (MathS.Ln(-antilogarithm), MathS.pi);
+                case Arccosf(var argument) when Entity.IsRealNear(argument, x, dest, side) && SignNear(argument - 1, x, dest, side) is 1:
+                    return (Integer.Zero, MathS.Ln(argument + MathS.Sqrt(argument.Pow(2) - 1)));
+                default:
+                    return null;
+            }
+            (Entity Re, Entity Im)? Parts(Entity part) => PartsNear(part, x, dest, side);
+            bool NegativeNear(Entity part) => Entity.IsRealNear(part, x, dest, side) && SignNear(part, x, dest, side) is -1;
+            bool PositiveNear(Entity part)
+                => !part.ContainsNode(x) ? part.Evaled is Real { IsPositive: true }
+                   : Entity.IsRealNear(part, x, dest, side) && SignNear(part, x, dest, side) is 1;
         }
 
         /// <summary>
@@ -2262,7 +2961,9 @@ namespace AngouriMath.Functions.Algebra
                         && QuotientOfDeterminateLimits(numExact, numLimit, denExact, denLimit) is { } determinate)
                         return determinate;
                     if (numLimit == 0 && denLimit == 0 ||
-                            DivergesDecidedly(numLimit) && DivergesDecidedly(denLimit))
+                            DivergesDecidedly(numLimit) && DivergesDecidedly(denLimit)
+                            || DivergesDecidedly(denLimit) && GrowsWithoutADirectionOnTheAxes(num, numLimit, x, dest, side)
+                            || DivergesDecidedly(numLimit) && GrowsWithoutADirectionOnTheAxes(den, denLimit, x, dest, side))
                         if (num is not Number && den is not Number)
                             if (num.ContainsNode(x) && den.ContainsNode(x)
                                 && !HasAStepThatJumpsNear(expr, x, dest, side))
@@ -2293,10 +2994,10 @@ namespace AngouriMath.Functions.Algebra
                                 if (HasAMovingPowerOfANegativeBaseBeside(numRest, x, dest, side)
                                     || HasAMovingPowerOfANegativeBaseBeside(denRest, x, dest, side))
                                     return null;
-                                if (TurnsBeside(denRest.Differentiate(x), x, dest, side))
+                                if (TurnsBeside(denRest.DerivativeBesideThePoint(x), x, dest, side))
                                 {
                                     var (upsideDownAbove, upsideDownBelow) = ((1 / denRest).InnerSimplified, (1 / numRest).InnerSimplified);
-                                    if (TurnsBeside(upsideDownBelow.Differentiate(x), x, dest, side))
+                                    if (TurnsBeside(upsideDownBelow.DerivativeBesideThePoint(x), x, dest, side))
                                         return null;
                                     (numRest, denRest) = (upsideDownAbove, upsideDownBelow);
                                 }
@@ -2305,7 +3006,7 @@ namespace AngouriMath.Functions.Algebra
                                 // produce it: d/dx ln(x)^2 is 2 * ln(x) * (1 / x), a product
                                 // with a quotient inside rather than the quotient
                                 // 2 * ln(x) / x, and only the second has a limit here.
-                                var applied = (numRest.Differentiate(x) / denRest.Differentiate(x)).Simplify();
+                                var applied = (numRest.DerivativeBesideThePoint(x) / denRest.DerivativeBesideThePoint(x)).Simplify();
                                 // The domain condition simplification leaves behind is what the
                                 // derivative of a logarithm or a root carries, and a Providedf is
                                 // not a continuous node, so the quotient would be turned away
@@ -2443,8 +3144,15 @@ namespace AngouriMath.Functions.Algebra
         {
             var toInfinity = Real.PositiveInfinity;
             var simplified = expr.Simplify();
-            if (simplified is Providedf(var body, _))
+            if (simplified is Providedf(var body, var condition))
+            {
+                // Not a form of the expression where the condition fails on the way out, as in
+                // SimplifyAndComputeLimitToInfinityCore. https://github.com/asc-community/AngouriMath/issues/2859
+                // Nor where a condition about a complex part is not settled. https://github.com/asc-community/AngouriMath/issues/2870
+                if (HoldsOnTheWayToInfinity(condition, x) is var holds && (holds is false || holds is null && AsksForAComplexPart(condition, x)))
+                    return null;
                 simplified = body;
+            }
 
             rewriteDepth++;
             try
@@ -2487,7 +3195,13 @@ namespace AngouriMath.Functions.Algebra
                     substitutingFactorial = true;
                     try
                     {
-                        if (Settled(ComputeLimit(logarithm, x, toInfinity)) is { } exponent)
+                        // e to an infinite limit of the logarithm is a direction only where the logarithm's
+                        // imaginary part, the argument, settles, which it does where it is real: ln((x + i - 1)!) is
+                        // +oo, and gamma(x + i) was +oo where its argument keeps turning as ln(x).
+                        // https://github.com/asc-community/AngouriMath/issues/2708
+                        if (Settled(ComputeLimit(logarithm, x, toInfinity)) is { } exponent
+                            && (exponent.Evaled is not Complex { IsFinite: false }
+                                || Entity.IsRealNear(logarithm, x, toInfinity, ApproachFrom.Left)))
                             return MathS.e.Pow(exponent).InnerSimplified;
                     }
                     finally { substitutingFactorial = false; }

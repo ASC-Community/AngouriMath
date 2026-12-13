@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
 using static AngouriMath.Entity.Set;
@@ -57,8 +58,56 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     a = a.InnerSimplified;
                     b = b.InnerSimplified;
                     c = c.InnerSimplified;
-                    var roots = PolynomialSolver.SolveQuadratic(a, b, c);
+                    var roots = PolynomialSolver.SolveQuadratic(a, b, c, nearRootsExactly: false);
                     var discriminant = (MathS.Sqr(b) - 4 * a * c).InnerSimplified;
+                    var ascending = false;
+                    // A discriminant whose terms cancel past the working digits is read again, expanded, and
+                    // its sign is taken where an enclosure agrees with it; where the enclosure shows a sign
+                    // that no form of it is read with, the inequality is not answered. Where it evaluated to 0
+                    // and no enclosure is read, the expanded form is taken as before (#2893).
+                    // Simplifying can flush it to 0 itself, so it is read as written there.
+                    var asWritten = discriminant == Integer.Zero ? MathS.Sqr(b) - 4 * a * c : discriminant;
+                    var cancels = a.Evaled is Real { IsZero: false } && CancelsPastTheWorkingDigits(asWritten, MathS.Sqr(b), 4 * a * c);
+                    var exactly = cancels ? PolynomialSolver.NonzeroPastTheCancellation(asWritten) : null;
+                    if (cancels && PolynomialSolver.SignPastTheWorkingDigits(asWritten) is { } sign)
+                    {
+                        if (exactly?.Evaled is not Real { EDecimal: var exactValue } || exactValue.Sign != sign)
+                            return null;
+                    }
+                    else if (cancels && asWritten.Evaled is not Complex { IsZero: true })
+                        exactly = null;
+                    if (exactly is not null && a.Evaled is Real leading)
+                    {
+                        // The roots were written with sqrt of the discriminant as it was, which
+                        // evaluates to 0 just as it does, so both evaluated to their midpoint.
+                        // Written with the exact one, their difference can still cancel past
+                        // what evaluation keeps, so the abs that orders them in AscendingEndpoints
+                        // read 10^(-60) as 0 and swapped them -- but the sign of a orders them:
+                        // -sqrt(D)/(2a) is the lower for a positive a. Where they evaluate alike,
+                        // an interval between them is kept, since Interval.OneNumber tells them
+                        // apart past the working digits (#2885).
+                        if (exactly.Evaled is Real { IsNegative: true })
+                            discriminant = exactly;
+                        else
+                        {
+                            var (lower, upper) = leading.IsNegative
+                                ? (-b + MathS.Sqrt(exactly), -b - MathS.Sqrt(exactly))
+                                : (-b - MathS.Sqrt(exactly), -b + MathS.Sqrt(exactly));
+                            // Simplified, the two can come out as one: of (x - pi)(x - pi - pi 10^(-150)) both
+                            // were their midpoint. Then they are taken as written, and where even those are not
+                            // shown apart, the inequality is not answered.
+                            var (low, high) = ((lower / (2 * a)).Simplify(), (upper / (2 * a)).Simplify());
+                            if (!PolynomialSolver.ShownApartPastTheWorkingDigits(low, high))
+                            {
+                                (low, high) = ((lower / (2 * a)).InnerSimplified, (upper / (2 * a)).InnerSimplified);
+                                if (!PolynomialSolver.ShownApartPastTheWorkingDigits(low, high))
+                                    return null;
+                            }
+                            discriminant = exactly;
+                            roots = new[] { low, high };
+                            ascending = true;
+                        }
+                    }
                     // Read off the discriminant and not off the roots. Whether a root comes back
                     // as something `is Complex` depends on how far the radical simplified:
                     // sqrt(-4) is the literal 2i and sqrt(-12) is a product that is not one, so
@@ -83,8 +132,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     if (discriminant.Evaled is Real { IsNegative: true }
                         || roots.Any(root => root is Complex and not Real))
                         return NeverZero();
-                    roots = TreeAnalyzer.SortRealsAndNonReals(roots);
-                    var (root1, root2, endpointCondition) = AscendingEndpoints(roots.First(), roots.Last());
+                    if (!ascending)
+                        roots = InExactOrder(TreeAnalyzer.SortRealsAndNonReals(roots).ToList());
+                    var (root1, root2, endpointCondition) = ascending
+                        ? (roots.First(), roots.Last(), null)
+                        : AscendingEndpoints(roots.First(), roots.Last());
                     // A parabola is above zero between its roots when it opens downwards and
                     // outside them when it opens upwards, and which of those it does is the
                     // sign of the leading coefficient. That test read `a is Real { IsNegative:
@@ -193,6 +245,42 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static Set Assuming(Entity? condition, Set answer, Variable x)
             => condition is null ? answer : answer.Filter(condition, x);
+
+        /// <summary>
+        /// Whether a discriminant <c>b^2 - 4ac</c> that is not a number as written evaluates to 0, or to under
+        /// <c>10^(-45)</c> of its terms, where what is left of them is the rounding's and its sign is not read:
+        /// that of <c>(x - sqrt(2))(x - sqrt(2) - sqrt(2) 10^(-60))</c> evaluated below 0.
+        /// The digits are downcasting's, which v3 removes, and the check with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static bool CancelsPastTheWorkingDigits(Entity discriminant, Entity squared, Entity product)
+        {
+            if (discriminant is Number || discriminant.Evaled is not Real { EDecimal: var value })
+                return false;
+            if (value.IsZero)
+                return true;
+            if (squared.Evaled is not Complex { IsFinite: true } first || product.Evaled is not Complex { IsFinite: true } second)
+                return false;
+            var size = first.RealPart.EDecimal.Abs().Add(first.ImaginaryPart.EDecimal.Abs())
+                .Add(second.RealPart.EDecimal.Abs()).Add(second.ImaginaryPart.EDecimal.Abs());
+            return value.Abs().CompareTo(size.Multiply(CancellationShare)) < 0;
+        }
+
+        [AngouriMath.Core.ConstantField] private static readonly EDecimal CancellationShare = EDecimal.FromString("1E-45");
+
+        /// <summary>
+        /// <paramref name="roots"/>, two rationals among them swapped where the sort put them the wrong way
+        /// round. The sort compares their values to the working digits, which are alike for <c>2</c> and
+        /// <c>2 + 10^(-100)</c>, and kept them in the order the formula wrote them, which descends where the
+        /// leading coefficient is negative: <c>-(x - 2)(x - 2 - 10^(-100)) &gt; 0</c> was the empty interval from
+        /// <c>2 + 10^(-100)</c> to <c>2</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// </summary>
+        private static IEnumerable<Entity> InExactOrder(List<Entity> roots)
+            => roots is [Rational first, Rational second] && first.ERational.CompareTo(second.ERational) > 0
+                ? new Entity[] { second, first }
+                : roots;
 
         /// <summary>
         /// The two roots as (smaller, larger).

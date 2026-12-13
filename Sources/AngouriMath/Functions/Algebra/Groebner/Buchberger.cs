@@ -181,14 +181,7 @@ namespace AngouriMath.Functions.Algebra.Groebner
         /// Buchberger's first criterion: leading monomials sharing no variable give an
         /// S-polynomial that always reduces to zero, so it need not be built.
         /// </summary>
-        static bool Coprime(ulong left, ulong right)
-        {
-            for (var variable = 0; variable < MultivariatePolynomial.MaxVariables; variable++)
-                if (MultivariatePolynomial.PowerOfMonomial(left, variable) > 0
-                    && MultivariatePolynomial.PowerOfMonomial(right, variable) > 0)
-                    return false;
-            return true;
-        }
+        static bool Coprime(Monomial left, Monomial right) => Monomial.Coprime(left, right);
 
         /// <summary>
         /// The chain criterion: a third basis element whose leading monomial divides this
@@ -197,7 +190,7 @@ namespace AngouriMath.Functions.Algebra.Groebner
         /// </summary>
         static bool IsRedundantByChain(
             List<MultivariatePolynomial> basis, List<(int Left, int Right)> pairs,
-            MonomialOrder order, int left, int right, ulong lcm)
+            MonomialOrder order, int left, int right, Monomial lcm)
         {
             for (var k = 0; k < basis.Count; k++)
             {
@@ -214,7 +207,7 @@ namespace AngouriMath.Functions.Algebra.Groebner
         }
 
         static MultivariatePolynomial? SPolynomial(
-            MultivariatePolynomial first, MultivariatePolynomial second, MonomialOrder order, ulong lcm)
+            MultivariatePolynomial first, MultivariatePolynomial second, MonomialOrder order, Monomial lcm)
         {
             var firstLeading = first.LeadingMonomial(order);
             var secondLeading = second.LeadingMonomial(order);

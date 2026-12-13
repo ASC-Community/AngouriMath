@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -427,6 +427,76 @@ namespace AngouriMath.Functions.Algebra
             return MathS.Sum(summand, r, new Set.ConditionalSet(r, poles.ToEntity(r).Equalizes(Integer.Zero)));
         }
 
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each sum over the roots of a polynomial with rational coefficients,
+        /// <c>sum(c(r) ln(x - r), r in { r : E(r) = 0 })</c>, written apart under
+        /// <see cref="AngouriMath.Core.Domain.Real"/>: <c>ln(abs(x - r))</c> over the real roots, and <c>ln(x - r)</c>
+        /// over the rest, as <c>sum(c(r) ln(abs(x - r)), r in { r in RR : E(r) = 0 }) + sum(c(r) ln(x - r), r in
+        /// { r in CC \ RR : E(r) = 0 })</c>. Unchanged under any other codomain, and where the shape is not that.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>c(r) ln(x - r)</c> is <c>c(r) ln|x - r| + i pi c(r)</c> left of a real root, where <c>c(r)</c>, a rational
+        /// function of <c>r</c> with rational coefficients, is real: the sum was off the real line by that constant
+        /// where its integrand is real, as a rational root's logarithm, written with the modulus, is not. A conjugate
+        /// pair of roots has conjugate coefficients, and its two terms add up to twice the real part of one: real, and
+        /// continuous, since <c>x - r</c> does not reach the cut. So the terms over the real roots take the modulus,
+        /// and those over the others are left as they are.
+        /// </para>
+        /// <para>
+        /// Which roots are real is counted exactly, by Sturm's theorem on each square-free part: none, and the sum is
+        /// real already; all of them, and it is one sum with the modulus. A root is put in a set by a membership
+        /// decided as the sum is evaluated, where the roots it finds are snapped onto the real line by the separation
+        /// <see cref="Algebra.NumericalSolving.DurandKerner"/> checks, and a membership it cannot decide leaves the sum
+        /// as written rather than counting a root in neither.
+        /// </para>
+        /// <para>
+        /// Written at the answer and not in the rule, since the definite integral reads the sum as the rule writes it:
+        /// its breaks at the real roots, and its growth at an infinite bound.
+        /// https://github.com/asc-community/AngouriMath/issues/2902
+        /// </para>
+        /// </remarks>
+        internal static Entity WithTheRealRootsApart(Entity antiderivative, Variable x)
+            => MathS.Settings.Codomain.Value is not AngouriMath.Core.Domain.Real || !antiderivative.Nodes.Any(node => node is SumOverSetf)
+                ? antiderivative
+                : antiderivative.Replace(node => node is SumOverSetf sum && RealRootsApart(sum, x) is { } apart ? apart : node);
+
+        private static Entity? RealRootsApart(SumOverSetf sum, Variable x)
+        {
+            if (sum.Var is not Variable r || sum.Over is not Set.ConditionalSet { Var: Variable bound, Predicate: Equalsf(var left, var right) } over
+                || bound != r || left.ContainsNode(x) || right.ContainsNode(x))
+                return null;
+            // Exactly one logarithm, ln(x - r), and a coefficient of r alone in front of it.
+            var logarithm = MathS.Ln(x - r);
+            if (!sum.Expression.Nodes.Contains(logarithm)
+                || sum.Expression.Nodes.Any(node => node is Logf && node != logarithm && node.ContainsNode(r)))
+                return null;
+            var standIn = Variable.CreateUnique(sum.Expression + x, "l_root");
+            var linear = sum.Expression.Substitute(logarithm, standIn);
+            var coefficient = linear.Differentiate(standIn).InnerSimplified;
+            if (coefficient.Vars.Any(symbol => symbol != r) || coefficient.Nodes.Any(node => node is Number.Complex and not Number.Real)
+                // Simplified with a condition that 3 r^2 + 1 is not 0, which holds at every root of a square-free p.
+                || Functions.PartialFractions.Bare(linear.Substitute(standIn, Integer.Zero)) != Integer.Zero)
+                return null;
+            if (SumOverSet.SquareFreeParts(left - right, r) is not { } parts)
+                return null;
+            var (roots, realRoots) = (0, 0);
+            foreach (var part in parts)
+            {
+                if (RationalPolynomial.FromInteger(part.Factor).DistinctRealRootCount() is not { } real)
+                    return null;
+                roots += part.Factor.Degree;
+                realRoots += real;
+            }
+            if (realRoots == 0)
+                return null;
+            var withTheModulus = sum.Expression.Substitute(logarithm, MathS.Ln(MathS.Abs(x - r)));
+            if (realRoots == roots)
+                return new SumOverSetf(withTheModulus, r, over);
+            return new SumOverSetf(withTheModulus, r, new Set.ConditionalSet(r.In(MathS.Sets.R), over.Predicate))
+                 + new SumOverSetf(sum.Expression, r, new Set.ConditionalSet(r.In(new Set.SetMinusf(MathS.Sets.C, MathS.Sets.R)), over.Predicate));
+        }
+
         /// <summary><c>c ln(gcd(D, A - c D'))</c> for a rational residue <paramref name="c"/>.</summary>
         private static Entity? RationalResidue(
             ERational c, int degree, RationalPolynomial above, RationalPolynomial below, RationalPolynomial derivative, Variable x)
@@ -435,7 +505,10 @@ namespace AngouriMath.Functions.Algebra
             var s = ResidueGcd(field, new Element(c, ERational.Zero), degree, above, below, derivative);
             if (s is null)
                 return null;
-            return Rational.Create(c) * MathS.Ln(s.ToEntity(x, e => Rational.Create(e.Re)));
+            // A polynomial with rational coefficients, real on the real line, so that over the reals its logarithm takes
+            // the modulus, as the table's logarithms do: sgn(x - 1) ln(x - 1) for 1/sqrt((x - 1)^2) was not real below 1.
+            // https://github.com/asc-community/AngouriMath/issues/2902
+            return Rational.Create(c) * IntegralPatterns.AntiderivativeLog(s.ToEntity(x, e => Rational.Create(e.Re)));
         }
 
         /// <summary>
@@ -465,8 +538,9 @@ namespace AngouriMath.Functions.Algebra
                 var aEntity = Rational.Create(a);
                 var pEntity = p.ToEntity(x);
                 var qEntity = q.ToEntity(x);
-                return (aEntity + root) * MathS.Ln(pEntity + root * qEntity)
-                     + (aEntity - root) * MathS.Ln(pEntity - root * qEntity);
+                // Real on the real line, as a rational residue's logarithm is.
+                return (aEntity + root) * IntegralPatterns.AntiderivativeLog(pEntity + root * qEntity)
+                     + (aEntity - root) * IntegralPatterns.AntiderivativeLog(pEntity - root * qEntity);
             }
 
             // w = i b: a ln(P^2 + b^2 Q^2) + b LogToAtan(P, b Q), the arctangent computed over

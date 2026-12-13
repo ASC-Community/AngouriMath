@@ -12,9 +12,11 @@ using AngouriMath.Core;
 using AngouriMath.Extensions;
 using AngouriMath.Functions.Compilation.IntoSource;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
+using PeterO.Numbers;
 using Microsoft.CodeAnalysis.Scripting;
 using Xunit;
 using static AngouriMath.Entity;
+using static AngouriMath.Entity.Number;
 
 namespace AngouriMath.Tests.Convenience
 {
@@ -44,7 +46,8 @@ namespace AngouriMath.Tests.Convenience
             static double ceil(double x) => Math.Ceiling(x);
             static double max(double a, double b) => Math.Max(a, b);
             static double min(double a, double b) => Math.Min(a, b);
-            static double pow(double a, double b) => Math.Pow(a, b);
+            // Undefined at a negative base in HLSL and GLSL, where Math.Pow gives (-2)^(-2.0) a value.
+            static double pow(double a, double b) => a < 0 ? double.NaN : Math.Pow(a, b);
             static void sincos(double a, out double s, out double c) { s = Math.Sin(a); c = Math.Cos(a); }
             """;
 
@@ -53,7 +56,12 @@ namespace AngouriMath.Tests.Convenience
             var source = ShaderSource.Emit(SourceDialect.CSharpCheck,
                 new[] { new KeyValuePair<string, Entity>("r", expr) }, null);
             Assert.True(source.Succeeded, source.ToString());
-            var code = $"{Helpers}\nFunc<double, double, double> F = (x, y) => {{ double r;\n{source.Code} return r; }};\nF";
+            return Run(source.Code!);
+        }
+
+        private static Func<double, double, double> Run(string printed)
+        {
+            var code = $"{Helpers}\nFunc<double, double, double> F = (x, y) => {{ double r;\n{printed} return r; }};\nF";
             return CSharpScript.EvaluateAsync<Func<double, double, double>>(code, ScriptOptions.Default.WithImports("System"))
                 .GetAwaiter().GetResult();
         }
@@ -102,6 +110,11 @@ namespace AngouriMath.Tests.Convenience
             // Derivatives and the like are evaluated before printing, as a caller would.
             if (expr is CalculusOperator)
                 expr = expr.Simplify();
+            ComputesWhatCompileComputes(expr, input);
+        }
+
+        private static void ComputesWhatCompileComputes(Entity expr, string input)
+        {
             var printed = Printed(expr);
             var compiled = expr.Compile<double, double, double>("x", "y");
             var rng = new Random(7);
@@ -266,6 +279,145 @@ namespace AngouriMath.Tests.Convenience
                 Assert.Equal(at, source.At!.ToString());
                 Assert.Equal(refusal.Message, source.Reason);
             }
+        }
+    
+        // Built as nodes: the parser and Evaled would fold them.
+        public static TheoryData<Entity> NumbersAFloatCannotHold => new()
+        {
+            Integer.Create(EInteger.FromInt32(10).Pow(400)),
+            Integer.Create(EInteger.FromInt32(10).Pow(40).Negate()),
+            // Half an ulp past the largest float, which rounds to an infinity.
+            Integer.Create(EInteger.FromString("340282356779733661637539395458142568448")),
+            Rational.Create(EInteger.One, EInteger.FromInt32(10).Pow(50)),
+            Real.CreateWithoutDowncasting(EDecimal.FromString("1E+40")),
+            Real.CreateWithoutDowncasting(EDecimal.FromString("-1E-40")),
+            Real.CreateWithoutDowncasting(EDecimal.FromString("1E-400")),
+        };
+
+        [Theory]
+        [MemberData(nameof(NumbersAFloatCannotHold))]
+        public void Issue2723_ANumberAFloatCannotHoldIsDeclined(Entity number)
+        {
+            foreach (var source in new[] { MathS.Shaders.Hlsl([new("r", "x" * number)]), MathS.Shaders.Glsl([new("r", "x" * number)]) })
+            {
+                Assert.False(source.Succeeded, source.ToString());
+                Assert.Equal(number, source.At);
+            }
+        }
+
+        // The edges a float holds: the largest float, a number just under the half ulp past it, the smallest
+        // normal float, and the number half a subnormal ulp below it, which rounds up to it.
+        public static TheoryData<Entity> NumbersAtTheEdgeOfAFloat => new()
+        {
+            Integer.Create(EInteger.FromString("340282346638528859811704183484516925440")),
+            Integer.Create(EInteger.FromString("340282356779733661637539395458142568447")),
+            Rational.Create(EInteger.One, EInteger.FromInt32(2).Pow(126)),
+            Rational.Create(EInteger.FromInt32(2).Pow(24).Subtract(EInteger.One), EInteger.FromInt32(2).Pow(150)),
+            Real.CreateWithoutDowncasting(EDecimal.FromString("-0.0")),
+        };
+
+        [Theory]
+        [MemberData(nameof(NumbersAtTheEdgeOfAFloat))]
+        public void Issue2723_ANumberAFloatHoldsIsItsValue(Entity number)
+        {
+            Assert.True(MathS.Shaders.Glsl([new("r", "x" * number)]).Succeeded);
+            Assert.True(MathS.Shaders.Hlsl([new("r", "x" * number)]).Succeeded);
+            var value = ((Real)number).EDecimal.ToDouble();
+            Assert.Equal(value, Printed("x" * number)(1, 0));
+            // The shader's literal is the number rounded once to a float, whether a compiler reads it
+            // straight into a float or through a double.
+            var single = number is Rational { ERational: var r } ? r.ToSingle() : ((Real)number).EDecimal.ToSingle();
+            var code = MathS.Shaders.Glsl([new("r", "x" * number)]).Code!;
+            var literal = code.Substring("r = (x * ".Length, code.Length - "r = (x * ".Length - ");\n".Length);
+            Assert.Equal(single, float.Parse(literal, System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Equal(single, (float)double.Parse(literal, System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        public static TheoryData<string, Entity> NegativesNegated()
+        {
+            var data = new TheoryData<string, Entity>();
+            var gs = new Entity[] { Integer.Create(-3), Real.CreateWithoutDowncasting(EDecimal.FromString("-9.81")), Rational.Create(EInteger.FromInt32(-1), EInteger.FromInt32(3)) };
+            foreach (var shape in new[] { "-g", "-g x", "x / (-g)", "x^(-g)", "(-g)^x", "sin(-g x)", "abs(-g) x", "max(-g, x)", "x mod (-g)",
+                "piecewise(x provided x > -g, -g provided true)", "-(-g) + y", "x^(-g * -g)", "x^(g * 2) + y" })
+                foreach (var g in gs)
+                    data.Add($"{shape} at g = {g}", ((Entity)shape).Substitute("g", g));
+            foreach (var shape in new[] { "x^(-g)", "x^(-g * -g)", "x^(g * 2) + y", "x^(-g - 3) + y" })
+                data.Add($"{shape} at g = 2", ((Entity)shape).Substitute("g", Integer.Create(2)));
+            return data;
+        }
+
+        // Substituted after parsing, as keeping the symbols and substituting the numbers at the end leaves them.
+        [Theory]
+        [MemberData(nameof(NegativesNegated))]
+        public void Issue2724_TheNegativeOfANegativeNumberComputesItsValue(string label, Entity expr)
+        {
+            foreach (var source in new[] { MathS.Shaders.Hlsl([new("r", expr)]), MathS.Shaders.Glsl([new("r", expr)]) })
+                Assert.DoesNotContain("--", source.Code);
+            // At a negative x, x^(-g) at g = 2 is x^(-2), which pow(x, -2.0) in a shader has no value for.
+            ComputesWhatCompileComputes(expr, label);
+        }
+
+        [Fact]
+        public void Issue2724_AnExponentThatIsANumberOnceEvaluatedIsMultipliedOut()
+        {
+            Entity expr = new Powf("x", new Powf(Integer.Create(2), Integer.Create(2)));
+            Assert.Equal(MathS.Shaders.Glsl([new("r", "x^4")]).Code, MathS.Shaders.Glsl([new("r", expr)]).Code);
+        }
+
+        // Past 2^31 the exponent was printed as pow(x, n), which has no value at a negative base.
+        [Theory]
+        [InlineData("2147483648", 1.0)]
+        [InlineData("2147483649", -1.0)]
+        [InlineData("-2147483649", -1.0)]
+        public void Issue2724_AWholePowerPast2To31KeepsItsSign(string exponent, double atMinusOne)
+            => Assert.Equal(atMinusOne, Printed(new Powf("x", Integer.Create(EInteger.FromString(exponent))))(-1, 0));
+
+        // Each language's own: output is reserved only in GLSL, line only in HLSL, and log is a function
+        // the code calls in both.
+        [Theory]
+        [InlineData("output", true, false)]
+        [InlineData("line", false, true)]
+        [InlineData("log", true, true)]
+        [InlineData("max", true, true)]
+        [InlineData("matrix", false, true)]
+        [InlineData("half", true, true)]
+        [InlineData("point", false, true)]
+        [InlineData("precision", true, false)]
+        [InlineData("sample", true, true)]
+        [InlineData("gl_x", true, false)]
+        public void Issue2726_AVariableNamedByAReservedWordIsDeclined(string name, bool glsl, bool hlsl)
+        {
+            var v = MathS.Var(name);
+            var expr = MathS.Ln(v * v + 1) + "y";
+            foreach (var (declined, source) in new[] { (glsl, MathS.Shaders.Glsl([new("r", expr)])), (hlsl, MathS.Shaders.Hlsl([new("r", expr)])) })
+            {
+                Assert.Equal(!declined, source.Succeeded);
+                if (declined)
+                {
+                    Assert.Equal(v, source.At);
+                    Assert.Contains("names", source.Reason);
+                }
+                else
+                    Assert.Equal($"r = (log((({name} * {name}) + 1.0)) + y);\n", source.Code);
+            }
+            // Mapped through the names, it prints.
+            var mapped = new Dictionary<Variable, string> { [v] = "u_" + name };
+            Assert.True(MathS.Shaders.Glsl([new("r", expr)], mapped).Succeeded);
+            Assert.True(MathS.Shaders.Hlsl([new("r", expr)], mapped).Succeeded);
+        }
+
+        [Theory]
+        [InlineData("output", true, false)]
+        [InlineData("line", false, true)]
+        [InlineData("log", true, true)]
+        [InlineData("p.sample", true, true)]
+        public void Issue2726_AReservedNameGivenInTheNamesIsDeclined(string given, bool glsl, bool hlsl)
+        {
+            var names = new Dictionary<Variable, string> { ["x"] = given };
+            Assert.Equal(!glsl, MathS.Shaders.Glsl([new("r", "x + 1")], names).Succeeded);
+            Assert.Equal(!hlsl, MathS.Shaders.Hlsl([new("r", "x + 1")], names).Succeeded);
+            if (glsl)
+                Assert.Equal("x", MathS.Shaders.Glsl([new("r", "x + 1")], names).At!.ToString());
         }
     }
 }

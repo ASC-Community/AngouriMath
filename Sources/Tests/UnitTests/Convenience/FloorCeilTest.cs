@@ -82,6 +82,383 @@ namespace AngouriMath.Tests.Convenience
             Assert.Equal(Entity.Number.Integer.Create(0), provided.Expression);
         }
 
+        /// <summary>
+        /// The floor, the ceil and the round of a complex number are taken on each part, so
+        /// floor(x + i) is floor(x) + i, and jumps at every integer x: there is no derivative
+        /// there, though x + i is never an integer. Where a part does not move, it never
+        /// crosses a jump.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(x + i)", "1", "NaN")]
+        [InlineData("floor(x + i)", "-2", "NaN")]
+        [InlineData("floor(x + i)", "1/2", "0")]
+        [InlineData("ceil(i * x)", "1", "NaN")]
+        [InlineData("ceil(i * x)", "1/3", "0")]
+        [InlineData("round(x + i)", "1/2", "NaN")]
+        [InlineData("round(x + i)", "1", "0")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2/3", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "2", "NaN")]
+        [InlineData("floor((1/2 + 3/2 * i) * x)", "1/2", "0")]
+        [InlineData("floor(x / (1 + i))", "2", "NaN")]
+        [InlineData("floor(x / (1 + i))", "1", "0")]
+        [InlineData("floor(x^2 + 1/2 * i)", "sqrt(2)", "NaN")]
+        [InlineData("floor(x + i) + floor(-(x + i))", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1", "NaN")]
+        [InlineData("x * floor(i * x + 1/2)", "1/2", "0")]
+        public void ADerivativeOffTheRealLineHasNoneWhereEitherPartJumps(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        /// <summary>
+        /// A part constant on an interval crosses no jump there, even where it sits on one:
+        /// arccos(x) is real on (-1, 1), x^x on x &gt; 0, and sqrt(x) + 1 is 1 plus an
+        /// imaginary number where x &lt; 0, so each part that moves is the only one asked.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(arccos(x) + 2 * e)", "2/5", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-7/10", "0")]
+        [InlineData("floor(arccos(x) + 2 * e)", "-1", "NaN")]
+        [InlineData("floor(x * arccos(x))", "2", "0")]
+        [InlineData("floor(x ^ x)", "2/5", "0")]
+        [InlineData("floor(x ^ x)", "13/10", "0")]
+        [InlineData("floor(x ^ x)", "2", "NaN")]
+        [InlineData("floor(sqrt(x) + 1)", "-2", "0")]
+        [InlineData("floor(sqrt(x) + 1)", "-4", "NaN")]
+        [InlineData("floor(cos(3/2) * sqrt(x))", "-3", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2/5", "0")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "2", "NaN")]
+        [InlineData("arcsin(floor(ln(x)))", "2/5", "0")]
+        [InlineData("arcsin(floor(ln(x)))", "-1", "NaN")]
+        public void APartConstantOnAnIntervalDoesNotJumpThere(string input, string at, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled,
+                input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        /// <summary>
+        /// Floors of one argument shifted by a whole number jump together, so
+        /// floor(u + 1) - floor(u) is 1 and has a derivative where each floor jumps; and a
+        /// floor whose part sits on a whole number it does not go below on either side does not
+        /// jump there: x arccos(x) is -pi at -1, with an imaginary part 0 on the right and
+        /// positive on the left. The expected values are mpmath's one-sided difference quotients,
+        /// which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>
+        /// </summary>
+        [Theory]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "1", 1.0, 0.0)]
+        [InlineData("(floor(i * x + 1) - floor(i * x)) + (x + 2)", "-2", 1.0, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "2", -0.5, 0.0)]
+        [InlineData("(floor((x + i) + 1) - floor(x + i)) - ln(x)", "-3", 1.0 / 3, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-1", 1.0, 0.0)]
+        [InlineData("floor(sqrt(x) + 1) - floor(sqrt(x)) - (-x - 1)", "-4", 1.0, 0.0)]
+        [InlineData("exp(x ^ 2 - 1) * exp(floor((x + i) + 1) - floor(x + i))", "1", 5.43656365691809, 0.0)]
+        [InlineData("(sin(2 * cos(x)) / sin(cos(x))) / (floor(i * x + 1) - floor(i * x))", "1", 0.865696557915117, 0.0)]
+        [InlineData("ceil(x + i + 2) - ceil(x + i) + x", "1", 1.0, 0.0)]
+        [InlineData("floor(x * arccos(x)) / arctan(x ^ 5) * cosh(x ^ 3)", "-1", 7.05972942680103, 0.0)]
+        [InlineData("floor(arccos(x) + 2 * e)", "1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "-1", 0.0, 0.0)]
+        [InlineData("ceil(arccos(x))", "1", double.NaN, 0.0)]
+        [InlineData("floor(i * x + 1) + floor(i * x)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x + 1/2) - floor(x)", "1", double.NaN, 0.0)]
+        [InlineData("round(x + 1) - round(x)", "1/2", double.NaN, 0.0)]
+        public void Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(string input, string at, double re, double im)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(re))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            var number = (System.Numerics.Complex)value;
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-5 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-5 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        /// <summary>
+        /// An argument that is real where its steps hold it on one side of a bound, without being
+        /// read as real: <c>sqrt(x floor(x))</c> is real where <c>x floor(x) &gt; 0</c>, and the
+        /// cube root of a real is real everywhere. Its imaginary part is 0 there, a whole number it
+        /// never leaves, and the derivative was NaN at every such point. The expected values are
+        /// mpmath's; the jumps, at 1 and 2, keep no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2799">#2799</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ceil(sqrt(x * floor(x))) * x + x", "8/5", 3.0)]
+        [InlineData("ceil(sqrt(x * floor(x))) * x + x", "-27/10", 4.0)]
+        [InlineData("floor((x * floor(x) + x)^(1/3)) + x^2", "3/2", 3.0)]
+        [InlineData("exp(floor(arccos(1 - x * floor(x)))) * x", "-11/20", 2.71828182845905)]
+        [InlineData("ceil(arccos(1 - (x + 1) * floor(x / 2))) + cos(x)", "-13/10", 0.963558185417193)]
+        [InlineData("sin(ceil((x^2 * floor(x))^(1/3))) + x", "-27/10", 1.0)]
+        [InlineData("sin(ceil((x^2 * floor(x))^(1/3))) + x", "-11/20", 1.0)]
+        [InlineData("ceil(sqrt(x * floor(x)))", "1", double.NaN)]
+        [InlineData("ceil(sqrt(x * floor(x)))", "2", double.NaN)]
+        public void Issue2799_AnArgumentRealBetweenItsStepsHasADerivativeThere(string input, string at, double expected)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(expected))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            var number = (System.Numerics.Complex)value;
+            Assert.True(System.Math.Abs(number.Real - expected) < 1e-9 * (1 + System.Math.Abs(expected)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary) < 1e-9, $"{number}");
+        }
+
+        /// <summary>
+        /// A step whose argument jumps without landing on one of the step's own jumps:
+        /// <c>floor(x) + x/2</c> is 1/2 just below 1 and 3/2 at 1, so <c>floor(floor(x) + x/2)</c>
+        /// goes from 0 to 1 there, and the derivative was 0 because 3/2 is not whole. The same for
+        /// a sign, for a logarithm crossing its cut, and for arccot, whose range (-pi/2, pi/2] makes
+        /// it jump at 0. A step constant on a piece is continuous there: sgn(x floor(x)) is 0 on
+        /// (0, 1). Where the argument jumps and the step does not, it is constant around the point:
+        /// floor(floor(x) / 3) is 0 on both sides of 1. The expected values are mpmath's.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2812">#2812</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(floor(x) + x / 2)", "1", double.NaN, 0.0)]
+        [InlineData("round(x * floor(x))", "2", double.NaN, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x))", "3", double.NaN, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "1", double.NaN, 0.0)]
+        [InlineData("floor(x / 3 + sgn(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "0", double.NaN, 0.0)]
+        [InlineData("x ^ 2 + floor(floor(x) + x / 2)", "3/2", 3.0, 0.0)]
+        [InlineData("ceil(exp(x) + floor(x)) * x", "1/2", 2.0, 0.0)]
+        [InlineData("sgn(floor(x) + x / 2 - 1)", "3/2", 0.0, 0.0)]
+        [InlineData("floor(ln(-2 + i * x))", "1/2", 0.0, 0.0)]
+        [InlineData("floor(arccotan(x))", "0", double.NaN, 0.0)]
+        [InlineData("floor(arccotan(x))", "1/2", 0.0, 0.0)]
+        [InlineData("sgn(sgn(x * floor(x)) - x) + x", "8/13", 1.0, 0.0)]
+        [InlineData("floor(floor(x) / 3)", "1", 0.0, 0.0)]
+        [InlineData("sgn(floor(x))", "3", 0.0, 0.0)]
+        [InlineData("sgn(abs(round(x * floor(x))))", "23", 0.0, 0.0)]
+        public void Issue2812_AStepHasNoDerivativeWhereItsArgumentJumps(string input, string at, double re, double im)
+        {
+            // No derivative is NaN, or left unevaluated where a one-sided limit is not found.
+            if (double.IsNaN(re))
+                Assert.False(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled is Entity.Number { IsNaN: false });
+            else
+                Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
+        }
+
+        // An argument not known to be continuous anywhere is asked only its one-sided limits, and
+        // where they are not found the derivative is left unevaluated: iverson(x > 0) jumps at 0.
+        [Fact]
+        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclinedWhereItsLimitsAreNotFound()
+            => Assert.False("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x").Substitute("x", 0).Evaled is Entity.Number);
+
+        // e ^ ln(t) is t and sqrt(t) ^ 2 is t on either side of the logarithm's cut, so neither
+        // argument jumps and no one-sided limit is asked: at i/2, i x is -1/2 and moving x along
+        // the real line moves the imaginary part of i x across 0, where floor jumps.
+        [Theory]
+        [InlineData("floor(exp(ln(i * x)))", "i/2")]
+        [InlineData("floor(sqrt(x + i) ^ 2)", "1 - i")]
+        public void Issue2812_AnArgumentThatOnlyPassesThroughACutDoesNotJump(string input, string jump)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            Assert.DoesNotContain(derivative.Nodes, node => node is Entity.Limitf);
+            Assert.True(derivative.Substitute("x", jump.ToEntity()).Evaled is Entity.Number { IsNaN: true });
+        }
+
+        /// <summary>
+        /// A function with a branch cut whose argument crosses the cut jumps there, and the
+        /// derivative at that point was one side's: <c>exp(arctan(ln(x)))</c> at -1, where
+        /// <c>ln(x) = i pi</c> crosses arctan's cut, was <c>0.5131 + 0.1756 i</c>, and
+        /// <c>arcsin(ln(x)^2)</c> at -1, where <c>ln(x)^2</c> crosses the reals below -1, was
+        /// <c>-0.6399</c>. So was arccot at 0, where its range (-pi/2, pi/2] makes it jump. Where the
+        /// argument moves along the cut, or touches it from the side the function takes its value
+        /// from, or the expression heals the jump, the derivative is kept: <c>ln(i x^2 - 2)</c>
+        /// touches the negative reals from above at 0, the side <c>ln(-2) = ln(2) + i pi</c> is
+        /// taken from, and <c>cos(sqrt(i x - 2))</c> is even in the root. Where it touches from
+        /// the other side, the derivative is the other branch's: <c>ln(-i x^2 - 2)^2</c> is
+        /// <c>(ln(-i x^2 - 2) - 2 pi i)^2</c> beside 0, and jumps at 0; <c>exp(ln(-i x^2 - 2))</c>
+        /// does not. The expected values are mpmath's one-sided difference quotients, which agree;
+        /// NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("exp(arctan(ln(x)))", "-1", double.NaN, 0.0)]
+        [InlineData("arcsin(ln(x) ^ 2)", "-1", double.NaN, 0.0)]
+        [InlineData("arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-i * x ^ 2 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("arctan(x + 2 * i)", "0", double.NaN, 0.0)]
+        [InlineData("x * sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-i * x ^ 2 - 2) ^ 2", "0", double.NaN, 0.0)]
+        [InlineData("ln(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x ^ 2)", "0", 0.0, 0.0)]
+        [InlineData("arctan(x ^ 2 + 2 * i)", "0", 0.0, 0.0)]
+        [InlineData("arcsin(x ^ 2 + 2)", "1", 0.0, -0.707106781186548)]
+        [InlineData("arctan(i * x)", "2", 0.0, -1.0 / 3)]
+        [InlineData("arctan(ln(x))", "-3", 0.0240137744552882, 0.0216324371571158)]
+        [InlineData("cos(sqrt(i * x - 2))", "0", 0.0, -0.684149436004295)]
+        [InlineData("exp(ln(-i * x ^ 2 - 2))", "0", 0.0, 0.0)]
+        public void Issue2819_AFunctionHasNoDerivativeWhereItsArgumentCrossesItsCut(string input, string at, double re, double im)
+        {
+            var value = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            if (double.IsNaN(re))
+            {
+                Assert.True(value is Entity.Number { IsNaN: true }, $"expected no derivative, got {value}");
+                return;
+            }
+            var number = (System.Numerics.Complex)Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-9 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-9 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        // The symbolic derivative is a function, and is as it was: right wherever the expression
+        // is one branch around the point, and asked at a point only through the node above.
+        [Fact]
+        public void Issue2819_TheSymbolicDerivativeIsUnchanged()
+            => Assert.DoesNotContain("arctan(ln(x))".ToEntity().Differentiate("x").Nodes,
+                node => node is Entity.Piecewise or Entity.Derivativef);
+
+        private static void AssertTheDerivative(Entity value, double re, double im)
+        {
+            if (double.IsNaN(re))
+            {
+                Assert.True(value is Entity.Number { IsNaN: true }, $"expected no derivative, got {value}");
+                return;
+            }
+            var number = (System.Numerics.Complex)Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-9 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-9 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        /// <summary>
+        /// li and LambertW have cuts as the other functions do: li(t) = Ei(ln t) takes ln's from
+        /// above, <c>li(-2) = 0.0355 + 3.7352 i</c> and <c>0.0355 - 3.7352 i</c> just below, and is
+        /// real on (0, 1), taking neither side; the principal branch of LambertW has its cut on
+        /// (-oo, -1/e), <c>W(-1) = -0.3181 + 1.3372 i</c> and <c>-0.3181 - 1.3372 i</c> just below, and
+        /// below its cut each branch is the next one down. Where the argument crosses, the derivative
+        /// was the side's whose value the function takes: <c>li(i x - 2)</c> at 0 was
+        /// <c>0.3035 + 0.0670 i</c>. The expected values are mpmath's one-sided difference
+        /// quotients, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("li(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(-1, i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(1, i * x - 1/10)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(-i * x ^ 2 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("li(x - 2)", "0", 0.0669703705754215, -0.303533838279437)]
+        [InlineData("lambertw(x - 2)", "0", -0.359600955376457, -0.200358771469352)]
+        [InlineData("floor(li(x))", "3", 0.0, 0.0)]
+        [InlineData("floor(lambertw(-1, x))", "-1/10", 0.0, 0.0)]
+        public void Issue2819_LiAndLambertWHaveCuts(string input, string at, double re, double im)
+            => AssertTheDerivative(MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        // li on (0, 1) takes neither side's value, as Ei on the negative reals does, and where its
+        // argument crosses there the derivative is left unevaluated: it was -1.4427 i.
+        [Fact]
+        public void Issue2819_LiAcrossZeroToOneIsNotAnswered()
+            => Assert.False(MathS.Derivative("li(i * x + 1/2)".ToEntity(), "x").Substitute("x", 0).Evaled is Entity.Number);
+
+        /// <summary>
+        /// A name besides the variable in an argument on a cut decides whether it crosses:
+        /// <c>ln(a x + i)</c> at 1 is <c>ln(-1)</c> for <c>a = -1 - i</c>, where it crosses, and the
+        /// rules' <c>a / (a + i)</c> was the left side's derivative there. Left unevaluated, the
+        /// derivative is decided once <c>a</c> is put in. Where the name does not decide it, as outside
+        /// the argument, it is read as before: <c>a + ln(i x - 2)</c> jumps by <c>2 pi i</c> at 0 whatever
+        /// <c>a</c> is, and was <c>-i/2</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ln(a * x + i)", "1", "-1 - i", double.NaN, 0.0)]
+        [InlineData("ln(a * x + i)", "1", "2", 0.8, -0.4)]
+        [InlineData("sqrt(a * x ^ 2 - 2)", "0", "-i", double.NaN, 0.0)]
+        [InlineData("sqrt(a * x ^ 2 - 2)", "0", "i", 0.0, 0.0)]
+        public void Issue2819_ANameThatDecidesTheCrossingLeavesItUnevaluated(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.Contains(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        [Fact]
+        public void Issue2819_ANameOutsideTheArgumentDecidesNothing()
+            => AssertTheDerivative(MathS.Derivative("a + ln(i * x - 2)".ToEntity(), "x").Substitute("x", 0).Evaled, double.NaN, 0.0);
+
+        /// <summary>
+        /// Where the argument is on the cut only for values of the name that keep it moving along
+        /// the cut, the rules' derivative holds whatever the name is, and is kept: <c>a x</c> at -1
+        /// is a real multiple of its value there, and <c>a x - 2</c> at 1 is on the negative reals only
+        /// for a real <c>a</c>. Under a <c>provided</c>, what it says is known.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ln(a * x)", "-1", "2", -1.0, 0.0)]
+        [InlineData("arccotan(a * x)", "-1", "1/2", -0.4, 0.0)]
+        [InlineData("ln(a * x - 2)", "1", "1", -1.0, 0.0)]
+        [InlineData("ln(a * x ^ 2 - 2) provided a > 0", "0", "3", 0.0, 0.0)]
+        public void Issue2819_ANameThatKeepsItAlongTheCutKeepsTheDerivative(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.DoesNotContain(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        /// <summary>
+        /// The same for an argument that is a function of something the name keeps on a line
+        /// through 0, where the function is on the cut only where that is on the line:
+        /// <c>arcosh(a x)</c> is <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = a x</c>, whose
+        /// logarithm is on its cut only where <c>u = (v^2 + 1) / (2 v)</c> for a real <c>v</c>, and
+        /// <c>a x</c> at -1 is real only for a real <c>a</c>, which keeps it real. And for functions
+        /// that take their branches together and an expression the same on every branch:
+        /// <c>exp(arcosh(a x - 2))</c> at 0, whose roots are on their cuts whatever <c>a</c> is and
+        /// cross them for <c>a</c> not real. The rules' derivative is kept, and was unevaluated before
+        /// this; at <c>a = 2</c> each argument moves along its cut. The expected values are mpmath's
+        /// one-sided difference quotients, which agree.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arsinh(a * x)", "-1", "2", 0.894427190999916, 0.0)]
+        [InlineData("arsinh(a * x)", "-1", "1 + i", 0.920442065259926, 0.217286896751640)]
+        [InlineData("arcosh(a * x)", "-1", "2", -1.15470053837925, 0.0)]
+        [InlineData("arcosh(a * x)", "-1", "i", -0.707106781186548, 0.0)]
+        [InlineData("artanh(a * x)", "-1", "2", -0.666666666666667, 0.0)]
+        [InlineData("exp(artanh(a * x))", "-1", "2", 0.0, -0.384900179459751)]
+        [InlineData("exp(arcosh(a * x))", "-1", "2", 4.30940107675850, 0.0)]
+        [InlineData("exp(arcosh(a * x - 2))", "0", "i", 0.0, 2.15470053837925)]
+        [InlineData("exp(arcosh(a * x - 2))", "0", "2", 4.30940107675850, 0.0)]
+        [InlineData("exp(arcosh(a * x ^ 2 - 2))", "0", "1 + i", 0.0, 0.0)]
+        [InlineData("exp(arcosh(a * x - 2 - a))", "1", "1 + i", 2.15470053837925, 2.15470053837925)]
+        public void Issue2819_ANameThatKeepsAFunctionOfItAlongTheCutKeepsTheDerivative(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.DoesNotContain(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        /// <summary>
+        /// A point off the real line is read along the real line through it: <c>x^2 - 4</c> is real
+        /// for real <c>x</c>, but at <c>i</c> it is -5 and moves across the negative reals, and
+        /// <c>sqrt(x^2 - 4)</c> was <c>0.4472</c> there. More than one function on its cut is read on
+        /// each side: <c>arcosh(i x - 2)</c> is <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c>, all three on
+        /// their cuts at 0, the roots changing sign together, and the logarithm jumping by
+        /// <c>2 pi i</c>, which the exponential heals.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x ^ 2 - 4)", "i", double.NaN, 0.0)]
+        [InlineData("sqrt(x ^ 2 + 4)", "i", 0.0, 0.577350269189626)]
+        [InlineData("arcosh(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("exp(arcosh(i * x - 2))", "0", 0.0, 2.15470053837925)]
+        public void Issue2819_APointOffTheRealLineAndSeveralCuts(string input, string at, double re, double im)
+            => AssertTheDerivative(MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        // Printed as before where the argument is real.
+        [Theory]
+        [InlineData("floor(x)", "0 provided not x in ZZ")]
+        [InlineData("round(x)", "0 provided not x - 1/2 in ZZ")]
+        [InlineData("floor(x + i)", "0 provided not x in ZZ")]
+        public void TheConditionIsOnTheMovingParts(string input, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), input.ToEntity().Differentiate("x").Simplify());
+
         [Theory]
         [InlineData("floor(x)", @"\left\lfloor{x}\right\rfloor")]
         [InlineData("ceil(x)", @"\left\lceil{x}\right\rceil")]

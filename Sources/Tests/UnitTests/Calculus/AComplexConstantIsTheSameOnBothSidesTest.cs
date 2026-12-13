@@ -28,13 +28,12 @@ namespace AngouriMath.Tests.Calculus
             => Assert.Equal(MathS.FromString(expected).Simplify(),
                 MathS.FromString(input).Limit("x", destination).Simplify());
 
-        // Where a part that depends on x is not real on one side, or the sides differ, there is still no limit.
+        // Where the sides differ there is still no limit. (x^x and x ln(x) at 0, whose left sides are not real and agree
+        // with the right, are left unevaluated: https://github.com/asc-community/AngouriMath/issues/2804.)
         [Theory]
         [InlineData("i * sgn(x)", "0")]
         [InlineData("(2 + i) / x", "0")]
-        [InlineData("x ^ x", "0")]
         [InlineData("x ^ i", "0")]
-        [InlineData("x * ln(x)", "0")]
         [InlineData("ln(-2) / ln(x)", "1")]
         public void IsStillNaNWhereTheSidesDiffer(string input, string destination)
             => Assert.Equal(MathS.NaN, MathS.FromString(input).Limit("x", destination));

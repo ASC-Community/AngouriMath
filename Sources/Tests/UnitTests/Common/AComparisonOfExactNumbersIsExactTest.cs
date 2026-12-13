@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -39,12 +39,14 @@ namespace AngouriMath.Tests.Common
         [InlineData("exp(-1000.5) > exp(-3002.5)", true)]
         [InlineData("exp(6000) >= exp(6100)", false)]
         [InlineData("exp(-2000) = exp(-2000.5)", false)]
+        // exp(-300002.5) is flushed to 0, and is read beside the other side, 2.2e-43430, as the numbers below it.
+        // https://github.com/asc-community/AngouriMath/issues/2851
+        [InlineData("exp(-100000.5) > exp(-300002.5)", true)]
         public void TheComparisonIsDecided(string comparison, bool expected)
             => Assert.Equal(Boolean.Create(expected), comparison.ToEntity().Evaled);
 
         /// <summary>Where the decimals cannot tell the sides apart, or made a side 0 or infinite, nothing is answered.</summary>
         [Theory]
-        [InlineData("exp(-100000.5) > exp(-300002.5)")]
         [InlineData("exp(600000) >= exp(610000)")]
         [InlineData("exp(-240000) = exp(-240000.5)")]
         [InlineData("sqrt(2) < sqrt(2) + 10^(-150)")]

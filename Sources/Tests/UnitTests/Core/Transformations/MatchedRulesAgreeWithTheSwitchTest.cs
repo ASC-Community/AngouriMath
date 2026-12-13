@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -696,9 +696,10 @@ namespace AngouriMath.Tests.Core.Transformations
         [Theory]
         [InlineData("(x ^ 2) ^ 3", true)]      // whole outer exponent, any base
         [InlineData("(x ^ 2) ^ (-1)", true)]   // still whole
-        [InlineData("(2 ^ (1/3)) ^ x", true)]  // a positive base to a real power
-        // A positive base alone is not enough: at x = 2.1 - 1.7i, sqrt(2 ^ x) is not 2 ^ (x/2).
-        // https://github.com/asc-community/AngouriMath/issues/2713
+        [InlineData("(2 ^ (1/3)) ^ (1/2)", true)] // base is a positive real, inner exponent real
+        // A positive base is not enough when the inner exponent may leave the real line: at
+        // x = 10i, (2 ^ x) ^ (1/2) is the negation of 2 ^ (x / 2).
+        // https://github.com/asc-community/AngouriMath/issues/2736
         [InlineData("(2 ^ x) ^ (1/2)", false)]
         [InlineData("(x ^ 2) ^ (1/2)", false)] // neither, and this one is #752
         [InlineData("(x ^ 2) ^ (3/2)", false)]

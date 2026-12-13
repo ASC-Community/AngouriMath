@@ -565,7 +565,7 @@ namespace AngouriMath.Functions
                     continue;
                 if (!pair.Value.IsConstant)
                     return null;   // a variable other than the two this works in
-                coefficients[pair.Key] = pair.Value.CoefficientOf(0);
+                coefficients[pair.Key] = pair.Value.ConstantCoefficient;
             }
             return RationalPolynomial.Create(coefficients);
         }

@@ -25,7 +25,61 @@ namespace AngouriMath
                 /// <summary>
                 /// Constructor does not downcast automatically. Use <see cref="Create(EDecimal)"/> for automatic downcasting.
                 /// </summary>
-                private protected Real(EDecimal @decimal) : base(null, null) => storedDecimal = @decimal;
+                private protected Real(EDecimal @decimal) : base(null, null)
+                {
+                    storedDecimal = @decimal;
+                    NoteAFlush(@decimal);
+                }
+
+                /// <summary>
+                /// Whether a value made on this thread was flushed to zero by the decimals' exponent range, or saturated
+                /// onto an infinity where <see cref="InternalAMExtensions.PastTheExponents"/> decided so: the flags
+                /// <see cref="PastTheRange"/>, and <see cref="FlushedPositive"/> and <see cref="FlushedNegative"/> for the
+                /// sign a flushed zero kept, and <see cref="SizeRecorded"/> where the size of the value is known, in
+                /// <see cref="SizePastTheRange"/>. Read by <see cref="Entity.Evaled"/>, which marks the zero or the
+                /// infinity, so that a function around it does not read it as the value: <c>arccotan(-exp(-3*10^5))</c>
+                /// was <c>pi/2</c> where it is <c>-pi/2</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2851
+                /// To be removed with the decimals' range for v3:
+                /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                /// </summary>
+                [System.ThreadStatic] internal static int ValuesPastTheRange;
+                internal const int PastTheRange = 1, FlushedPositive = 2, FlushedNegative = 4, SizeRecorded = 8;
+
+                /// <summary>
+                /// The decimal logarithm of the size of a value past the range, where one was recorded by
+                /// <see cref="NoteASize"/>; NaN where two were, and which is the node's is not known.
+                /// https://github.com/asc-community/AngouriMath/issues/2851
+                /// </summary>
+                [System.ThreadStatic] internal static double SizePastTheRange;
+
+                /// <summary>A value past the range whose size is known, ten to the <paramref name="log10Size"/>.</summary>
+                internal static void NoteASize(double log10Size)
+                {
+                    SizePastTheRange = (ValuesPastTheRange & SizeRecorded) != 0 ? double.NaN : log10Size;
+                    ValuesPastTheRange |= PastTheRange | SizeRecorded;
+                }
+
+                /// <summary>
+                /// Whether <paramref name="value"/> is a zero that an operation rounded below the least exponent of the
+                /// precision context: PeterO writes such a zero at the least exponent its subnormals reach, which no
+                /// exact zero and no cancellation has, and keeps its sign.
+                /// https://github.com/asc-community/AngouriMath/issues/2851
+                /// </summary>
+                internal static bool IsAFlushedZero(EDecimal value)
+                {
+                    if (!value.IsZero)
+                        return false;
+                    var context = MathS.Settings.DecimalPrecisionContext.Value;
+                    return context.HasExponentRange && !context.Precision.IsZero
+                        && value.Exponent.CompareTo(context.EMin.Subtract(context.Precision).Add(EInteger.One)) <= 0;
+                }
+
+                private static void NoteAFlush(EDecimal value)
+                {
+                    if (value.IsZero && IsAFlushedZero(value))
+                        ValuesPastTheRange |= PastTheRange | (value.IsNegative ? FlushedNegative : FlushedPositive);
+                }
 
                 /// <summary>A rational holds no decimal of its own; it writes one out when asked.</summary>
                 private protected Real() : base(null, null) { }
@@ -121,6 +175,7 @@ namespace AngouriMath
                 // the call, it was 580 more bytes on each evaluation of a cubic at a hundred digits.
                 private static Real Create(EDecimal value, bool fromMachineNumber, EDecimal cancelledScale)
                 {
+                    NoteAFlush(value);
                     if (!MathS.Settings.DowncastingEnabled)
                         return new Real(value);
 
@@ -210,6 +265,17 @@ namespace AngouriMath
                         // the tolerance derived from the precision does not take it for a residual of
                         // 0: 1.0E-51 was 0. A zero range set explicitly is honoured as it is set.
                         var value = EDecimal.FromString(s);
+                        // A whole number written out in digits is that integer, however many digits it has: they are
+                        // all exact, as a machine number's are. Asked whether the working digits reach the tolerance,
+                        // as a computed value is, 10^60 written out was a decimal, -1/10^60 was not the rational it is,
+                        // and over the reals x^3 + x^2 - x/10^60 - 1/10^60 = 0 was answered { -1 }. Only without an
+                        // exponent above the point, so the integer has no more digits than the literal.
+                        // https://github.com/asc-community/AngouriMath/issues/2793
+                        if (MathS.Settings.DowncastingEnabled && value.IsFinite && value.Exponent.Sign <= 0 && value.IsInteger())
+                        {
+                            dst = Integer.Create(value.ToEInteger());
+                            return true;
+                        }
                         dst = MathS.Settings.PrecisionErrorZeroRange.IsOverriden ? Create(value) : CreateAtScale(value, EDecimal.Zero);
                         return true;
                     }

@@ -182,6 +182,55 @@ namespace AngouriMath.Functions
             return true;
         }
 
+        /// <summary>The derivative.</summary>
+        internal RationalPolynomial Derivative()
+        {
+            if (Degree < 1)
+                return Zero;
+            var derived = new ERational[Degree];
+            for (var power = 1; power <= Degree; power++)
+                derived[power - 1] = coefficients[power].Multiply(ERational.FromInt32(power));
+            return Create(derived);
+        }
+
+        /// <summary>
+        /// How many distinct real roots this has, or <see langword="null"/> for the zero polynomial.
+        /// </summary>
+        /// <remarks>
+        /// Sturm's theorem: in the sequence <c>p, p', -rem(p, p'), ...</c>, ending at the last
+        /// non-zero remainder, the signs change once more at <c>-oo</c> than at <c>+oo</c> for each
+        /// distinct real root. A repeated root does not change that, since every member of the
+        /// sequence is then a multiple of <c>gcd(p, p')</c>, and dividing it out changes no sign
+        /// away from a root. Exact, so <c>x^2 - 2x + 1 + 10^-300</c> has none.
+        /// </remarks>
+        internal int? DistinctRealRootCount()
+        {
+            if (IsZero)
+                return null;
+            var previous = this;
+            var current = Derivative();
+            var (atMinusInfinity, atPlusInfinity) = (0, 0);
+            var lastAtMinus = SignAtMinusInfinity(previous);
+            var lastAtPlus = previous.Leading.Sign;
+            while (!current.IsZero)
+            {
+                var atMinus = SignAtMinusInfinity(current);
+                var atPlus = current.Leading.Sign;
+                if (atMinus != lastAtMinus)
+                    atMinusInfinity++;
+                if (atPlus != lastAtPlus)
+                    atPlusInfinity++;
+                (lastAtMinus, lastAtPlus) = (atMinus, atPlus);
+                if (!previous.TryDivide(current, out _, out var remainder))
+                    return null;
+                (previous, current) = (current, remainder.ScaleBy(ERational.FromInt32(-1)));
+            }
+            return atMinusInfinity - atPlusInfinity;
+
+            static int SignAtMinusInfinity(RationalPolynomial polynomial)
+                => polynomial.Degree % 2 == 0 ? polynomial.Leading.Sign : -polynomial.Leading.Sign;
+        }
+
         /// <summary>
         /// <paramref name="left"/> and <paramref name="right"/> being coprime, the pair with
         /// <c>u*left + v*right = 1</c>. <see langword="false"/> where they share a factor of

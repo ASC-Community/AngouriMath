@@ -201,7 +201,7 @@ namespace AngouriMath
 
             /// <summary>Whether a constant polynomial is 1, so that it need not be printed.</summary>
             private static bool SameAsOne(MultivariatePolynomial poly)
-                => poly.IsConstant && poly.CoefficientOf(0).CompareTo(ERational.One) == 0;
+                => poly.IsConstant && poly.ConstantCoefficient.CompareTo(ERational.One) == 0;
 
             /// <summary>
             /// The factorisation of a polynomial in more than one variable, as an expression.

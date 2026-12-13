@@ -159,6 +159,23 @@ A variable keeps its own name unless `names` maps it to another, so `x` can be r
 joined by `.`; a name that is not one, such as `θ` for `theta`, is declined. The locals the printer declares are `am0`, `am1`, ..., and a variable mapped
 to one of those names is declined as well. The output names are written as given.
 
+A name the language being printed reserves is declined as well, whether it is the variable's own
+or given in `names`: a keyword or reserved word, such as `output` or `sample` in GLSL and `line`,
+`point` or `matrix` in HLSL, a vector or matrix type, a name beginning `gl_` or `GL_` in GLSL, one
+holding two underscores in a row, and the name of a function the printed code calls, such as
+`log` or `max`, which a variable of that name would hide. Each language has its own list, so a name
+reserved only in HLSL prints in GLSL. Map the variable to another name through `names`.
+
+```cs
+Console.WriteLine(MathS.Shaders.Glsl([new("r", MathS.Var("output") + 1)]));
+```
+
+Output:
+
+```
+Declined at output: output is reserved in GLSL; map output to another name through the names
+```
+
 ```cs
 using System.Collections.Generic;
 
@@ -212,10 +229,14 @@ r = (1.0 / x);
 it is `pow(abs(x), n)`, with the sign put back for an odd `n`, because `pow` of a negative base
 is undefined in HLSL and GLSL while `x^5` is defined for every real `x`. A rational power with an
 odd denominator below ten is the real root of a negative base, as `Compile` takes it: `x^(1/3)` is
-printed `(float(sign(x)) * pow(abs(x), 0.3333333333333333))`, which is `-2` at `x = -8`. `x^(1/2)`
+printed `(float(sign(x)) * pow(abs(x), 0.33333334))`, which is `-2` at `x = -8`. `x^(1/2)`
 and `x^(-1/2)` are `sqrt` and `rsqrt` (`inversesqrt` in GLSL), and `e^x` is `exp(x)`. A power to
 a variable exponent is `pow`, and so has no value at a negative base in a shader even where the
-exponent happens to be whole.
+exponent happens to be whole. An exponent with no variable in it is taken at its value, so
+`x^(2^2)` is printed as `x^4` is.
+
+**A number is written as the `float` that holds it**, rounded once from its exact value, so
+`1/3` is `0.33333334`. One a `float` cannot hold is declined; see below.
 
 **`mod` is floored**, as the library's `mod` is: the remainder takes the sign of the divisor,
 `x - y * floor(x / y)`. HLSL's `fmod` and C's `%` truncate.
@@ -232,6 +253,11 @@ or a finite set is the comparisons it stands for; and `(b^v + c1) / (b^v + c2)`,
 **What is declined**, with the node named, rather than printed approximately:
 
 - a number that is not real, such as `i`, and a constant other than `pi` and `e`;
+- a variable whose name the language reserves, or names a function the code calls; see
+  *Naming the variables*;
+- a number a `float` cannot hold: past `3.4028235E+38`, which a `float` rounds to an infinity,
+  or other than 0 and below `1.1754944E-38`, the smallest normal `float`, which it rounds to
+  zero or to a subnormal a GPU may flush to zero;
 - `provided`, since a shader cannot say there is no value, and a piecewise whose last case is
   not `true`, for the same reason;
 - `round`, which takes a tie to the even neighbour where HLSL's and GLSL's `round` leave ties to

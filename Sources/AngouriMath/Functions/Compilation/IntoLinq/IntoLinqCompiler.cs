@@ -39,7 +39,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             if (expr.Nodes.Any(node => node is Entity.Matrix))
                 expr = TensorCompilation.SimplifiedAroundMatrixArguments(expr, IsMatrixArgument);
             expr = CompiledMembership.Rewritten(expr);
-            expr = Functions.ExponentialQuotients.Rewritten(expr);
+            expr = Functions.ExponentialQuotients.Rewritten(expr, node => CompiledHyperbolic.Recognised(node) is not null);
             Binders.Check(expr);
             StatementPositions.Check(expr);
             // Two matrices whose shapes are written into the expression and do not fit are refused here, rather than by
@@ -160,7 +160,10 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         private static bool Holds(Type type, Number number)
             => number switch
             {
-                Number.Integer => true,
+                // An integer beyond the range of int or long is not held by it: converting it there wrapped it, as
+                // 2^32 over int was 0. https://github.com/asc-community/AngouriMath/issues/2720
+                Number.Integer { EInteger: var integer } => type == typeof(int) ? integer.CanFitInInt32()
+                    : type == typeof(long) ? integer.CanFitInInt64() : true,
                 Number.Real => type == typeof(double) || type == typeof(float) || type == typeof(System.Numerics.Complex),
                 _ => type == typeof(System.Numerics.Complex),
             };
@@ -193,7 +196,14 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             if (cachedSubexpressions.TryGetValue(expr, out var readyVar))
                 return readyVar;
 
-            Expression subTree = expr switch
+            // A hyperbolic function, or an inverse one, spelled as the parser spells it, is compiled as the
+            // function where its argument is a number. https://github.com/asc-community/AngouriMath/issues/2826
+            Expression? hyperbolic = CompiledHyperbolic.Recognised(expr) is { } recognised
+                ? protocol.ConvertHyperbolic(
+                    BuildTree(recognised.Argument, cachedSubexpressions, variableAssignments, newLocalVars, protocol, constantType),
+                    recognised.Function, constantType)
+                : null;
+            Expression subTree = hyperbolic ?? expr switch
             {
                 Variable { IsConstant: true } c
                     => BuildTree(c.Evaled, cachedSubexpressions, variableAssignments, newLocalVars, protocol, constantType),
@@ -248,6 +258,14 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
                 var other => protocol.ConvertOtherNode(other.DirectChildren.Select(c => BuildTree(c, cachedSubexpressions, variableAssignments, newLocalVars, protocol, constantType)), expr)
             };
+
+            // An integer beyond long stays a constant, so that where it meets a double it is converted once, as it is
+            // compiled, rather than on every call; and so does a number beside matrix arguments, so that a matrix of
+            // whole numbers can tell it from an argument (TensorCompilation.WidenedBeside).
+            // https://github.com/asc-community/AngouriMath/issues/2720
+            if (subTree is ConstantExpression { Value: System.Numerics.BigInteger }
+                || constantType is not null && expr is Number && subTree is ConstantExpression)
+                return subTree;
 
             var newVar = Expression.Variable(subTree.Type);
             variableAssignments.Add(Expression.Assign(newVar, subTree));

@@ -70,6 +70,49 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(9, closed.Substitute("N", 2).Substitute("x", 2).Simplify());
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2927: the closed form is a power
+        // that is 0^0 where its base is zero and N = 0, and 0^0 has no value here, while the
+        // sum there is its one term. Values by exact summation in sympy.
+        [Theory]
+        [InlineData("sum(binomial(n, k) * x ^ k, k, 0, n)", "n=0,x=-1", "1")]
+        [InlineData("sum(binomial(n, k) * x ^ k, k, 0, n)", "n=0,x=3", "1")]
+        [InlineData("sum(binomial(n, k) * x ^ k, k, 0, n)", "n=1,x=-1", "0")]
+        [InlineData("sum(binomial(n, k) * x ^ k, k, 0, n)", "n=3,x=2", "27")]
+        [InlineData("sum(binomial(n, k) * x ^ k, k, 0, n)", "n=-1,x=-1", "0")]
+        [InlineData("sum(binomial(n, k) * x ^ k * y ^ (n - k), k, 0, n)", "n=0,x=-2,y=2", "1")]
+        [InlineData("sum(binomial(n, k) * cos(k * t), k, 0, n)", "n=0,t=pi", "1")]
+        [InlineData("sum(binomial(n, k) * sin(k * t), k, 0, n)", "n=0,t=pi", "0")]
+        [InlineData("sum(5 * binomial(n, k) * x ^ k, k, 0, n)", "n=0,x=-1", "5")]
+        [InlineData("sum(x ^ k / (k! * (n - k)!), k, 0, n)", "n=0,x=-1", "1")]
+        [InlineData("sum(k * binomial(n, k) * x ^ k, k, 0, n)", "n=0,x=-1", "0")]
+        [InlineData("sum(k * binomial(n, k) * x ^ k, k, 0, n)", "n=1,x=-1", "-1")]
+        [InlineData("sum(k * binomial(n, k) * x ^ k, k, 0, n)", "n=2,x=-1", "0")]
+        [InlineData("sum(k * binomial(n, k) * x ^ k, k, 0, n)", "n=3,x=2", "54")]
+        [InlineData("sum(k^2 * binomial(n, k) * x ^ k, k, 0, n)", "n=1,x=-1", "-1")]
+        [InlineData("sum(k^2 * binomial(n, k) * x ^ k, k, 0, n)", "n=2,x=-1", "2")]
+        [InlineData("sum(k^2 * binomial(n, k) * x ^ k, k, 0, n)", "n=3,x=-1", "0")]
+        [InlineData("sum((n - k) * k * binomial(n, k) * x ^ k, k, 0, n)", "n=2,x=-1", "-2")]
+        [InlineData("sum(k * binomial(n, k) * x ^ k * y ^ (n - k), k, 0, n)", "n=1,x=-3,y=3", "-3")]
+        public void Issue2927_TheClosedFormHasTheSumsValueWhereItsBaseIsZero(string sum, string at, string value)
+        {
+            var closed = sum.ToEntity().Simplify();
+            Assert.IsNotType<Summationf>(closed);
+            foreach (var assignment in at.Split(','))
+            {
+                var parts = assignment.Split('=');
+                closed = closed.Substitute(parts[0], parts[1].ToEntity());
+            }
+            Assert.Equal(value.ToEntity().Evaled, closed.Evaled);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2927: a base that is never zero
+        // keeps the closed form as it was, with no value at N = 0 written out.
+        [Theory]
+        [InlineData("sum(binomial(n, k) * 3^k, k, 0, n)", "piecewise(4 ^ n provided n >= 0, 0)")]
+        [InlineData("sum(k * binomial(n, k), k, 0, n)", "piecewise(n * 2 ^ (n - 1) provided n >= 0, 0)")]
+        public void Issue2927_ABaseThatIsNotZeroIsNotSplit(string sum, string expected)
+            => Assert.Equal(expected.ToEntity().InnerSimplified, sum.ToEntity().Simplify());
+
         // A concrete bound past the expansion's hundred terms is answered by the closed form.
         [Fact]
         public void AConcreteLongRangeIsClosed()

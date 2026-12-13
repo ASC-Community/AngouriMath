@@ -300,7 +300,7 @@ namespace AngouriMath.Functions
                 || slice.DivideExact(product, MultivariatePolynomial.MaxIntermediateTerms) is not { IsConstant: true } constant
                 || constant.IsZero)
                 return null;
-            factors[0] = factors[0].ScaleBy(constant.CoefficientOf(0));
+            factors[0] = factors[0].ScaleBy(constant.ConstantCoefficient);
 
             if (UnivariateDiophantine.Create(factors, main, first) is not { } solver)
                 return null;
@@ -593,7 +593,7 @@ namespace AngouriMath.Functions
         {
             if (depth == others.Count)
                 return poly.IsZero ? ERational.Zero
-                    : poly.IsConstant ? poly.CoefficientOf(0) : (ERational?)null;
+                    : poly.IsConstant ? poly.ConstantCoefficient : (ERational?)null;
             var total = ERational.Zero;
             var at = EInteger.FromInt32(point[depth]);
             foreach (var pair in poly.CoefficientsIn(others[depth]))
@@ -617,7 +617,7 @@ namespace AngouriMath.Functions
                     continue;
                 if (!pair.Value.IsConstant)
                     return null;
-                coefficients[pair.Key] = pair.Value.CoefficientOf(0);
+                coefficients[pair.Key] = pair.Value.ConstantCoefficient;
             }
             return RationalPolynomial.Create(coefficients);
         }

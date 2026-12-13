@@ -33,10 +33,11 @@ namespace AngouriMath
             // Multiplication is associative, so a product or a quotient on the right may stay
             // unbracketed -- but `mod` shares this precedence level and is not associative, so a
             // `mod` on the right must be bracketed or it is re-read as the outer operator:
-            // `2 * (3 mod 2)` is 2 and `(2 * 3) mod 2` is 0.
+            // `2 * (3 mod 2)` is 2 and `(2 * 3) mod 2` is 0. So must a product or a quotient that
+            // opens with one: `2 * ((3 mod 2) * 4)` is 8, and `2 * 3 mod 2 * 4` is 0. #2758
             private protected override string StringizeNode()
             {
-                var multiplicand = Multiplicand.Stringize(Multiplicand.Priority < Priority || Multiplicand is Modf);
+                var multiplicand = Multiplicand.Stringize(Multiplicand.Priority < Priority || Multiplicand.Priority == Priority && Multiplicand.OpensWithANonAssociativeOperator());
                 if (Multiplier is not Integer(-1) || MathS.Diagnostic.OutputExplicit)
                     return Multiplier.Stringize(Multiplier.Priority < Priority) + " * " + multiplicand;
                 // A negation of something printed with a sign of its own is bracketed: -(-2/3), not --2/3, which is

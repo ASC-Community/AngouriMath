@@ -561,6 +561,12 @@ namespace AngouriMath.Tests.Convenience
             => Test($@"{As} \setminus \left({Bs} \cup {Cs}\right)", A.SetSubtract(B.Unite(C)));
         [Fact] public void UnionOfSetMinusOnTheRight()
             => Test($@"{As} \cup \left({Bs} \setminus {Cs}\right)", A.Unite(B.SetSubtract(C)));
+        // https://github.com/asc-community/AngouriMath/issues/2758: a union on the right that
+        // opens with a \setminus re-associates the \setminus, not only the union.
+        [Fact] public void UnionOfAUnionOpeningWithSetMinusOnTheRight()
+            => Test($@"{As} \cup \left({Bs} \setminus {Cs} \cup {As}\right)", A.Unite(B.SetSubtract(C).Unite(A)));
+        [Fact] public void UnionOfAUnionOpeningWithUnionOnTheRightStaysFlat()
+            => Test($@"{As} \cup {Bs} \cup {Cs} \cup \left({As} \setminus {Bs}\right)", A.Unite(B.Unite(C).Unite(A.SetSubtract(B))));
         [Fact] public void UnionOfUnionOnTheRightStaysFlat()
             => Test($@"{As} \cup {Bs} \cup {Cs}", A.Unite(B.Unite(C)));
         [Fact] public void IntersectionOfIntersectionOnTheRightStaysFlat()

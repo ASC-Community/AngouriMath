@@ -118,7 +118,13 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 <# foreach (var name in new[]{ ("Cot", "Tan"), ("Sec", "Cos"), ("Csc", "Sin") }) { #>
 
         public static System.Numerics.Complex <#= name.Item1 #>(System.Numerics.Complex a)
+<# if (name.Item1 == "Sec") { #>
+            => AngouriMath.Core.Compilation.CompiledHyperbolic.Secant(a);
+<# } else if (name.Item1 == "Csc") { #>
+            => AngouriMath.Core.Compilation.CompiledHyperbolic.Cosecant(a);
+<# } else { #>
             => 1 / System.Numerics.Complex.<#= name.Item2 #>(a);
+<# } #>
         public static double <#= name.Item1 #>(double a)
             => 1 / Math.<#= name.Item2 #>(a);
         public static float <#= name.Item1 #>(float a)

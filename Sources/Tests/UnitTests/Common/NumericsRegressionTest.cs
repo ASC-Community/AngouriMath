@@ -305,7 +305,9 @@ namespace AngouriMath.Tests.Common
             "Determinant" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Determinant!),
             "Rank" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Rank),
             "Inverse" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => (object?)((Entity.Matrix)e).Inverse ?? "none"),
-            "Interval ends" => (MathS.FromString("[1/3 - 0.33333333333333333333; 1]", useCache: false), e => ((Entity.Set)e).Contains(0)),
+            // An end the zero range reads as 0, against a member 10^-15 from it: an element at the end
+            // itself is decided exactly, whatever the decimals say (https://github.com/asc-community/AngouriMath/issues/2732).
+            "Interval ends" => (MathS.FromString("[1/3 - 0.333333333333; 1]", useCache: false), e => ((Entity.Set)e).Contains(MathS.FromString("1/10^15"))),
             _ => throw new System.ArgumentException(cache),
         };
 
@@ -601,17 +603,18 @@ namespace AngouriMath.Tests.Common
         // a real part of -2.2 that is 0, and Ci(10^50) was 0. And arcsin's real part was a difference of two moduli of
         // the argument's size, with no digits left past 10^110: arcsin(10^200) was 0. Each part is held to a relative
         // 1e-10 of mpmath's at 2000 digits, and a part that is 0 to 0; arcsin of a real past 1 is taken from below the
-        // axis, as the library takes it. https://github.com/asc-community/AngouriMath/issues/2675
+        // axis and of one below -1 from above, as mpmath takes them. https://github.com/asc-community/AngouriMath/issues/2675,
+        // https://github.com/asc-community/AngouriMath/issues/2781
         [Theory]
         [InlineData("arcsin(10^100)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
         [InlineData("arcsin(10^200)", "1.57079632679489661923132169164", "-461.210165779369082113015523058")]
         [InlineData("arcsin(10^500)", "1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
         [InlineData("arcsin(10^999)", "1.57079632679489661923132169164", "-2300.97565508161158364339069535")]
-        [InlineData("arcsin(-10^500)", "-1.57079632679489661923132169164", "-1151.98569367758278731841295946")]
+        [InlineData("arcsin(-10^500)", "-1.57079632679489661923132169164", "1151.98569367758278731841295946")]
         [InlineData("arcsin(10^100 * i)", "0", "230.95165647996451371121637759")]
         [InlineData("arccos(10^500)", "0", "1151.98569367758278731841295946")]
         [InlineData("arccos(10^100 * i)", "1.57079632679489661923132169164", "-230.95165647996451371121637759")]
-        [InlineData("arccos(-10^200)", "3.14159265358979323846264338328", "461.210165779369082113015523058")]
+        [InlineData("arccos(-10^200)", "3.14159265358979323846264338328", "-461.210165779369082113015523058")]
         [InlineData("arcsin(10^1500)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
         [InlineData("arccos(10^1500 * i)", "1.57079632679489661923132169164", "-3454.57078667162847133640441415")]
         [InlineData("tanh(10^60 * i)", "0", "-1.4903359261613561946874765172")]
@@ -639,12 +642,13 @@ namespace AngouriMath.Tests.Common
         }
 
         // An infinite part leaves arcsin's imaginary part infinite and its real part the limit along the direction the
-        // argument goes off in: arcsin(-oo) was pi/2 - oo i, where arcsin(-x) for a real x past 1 is -pi/2 - i arcosh x.
-        // https://github.com/asc-community/AngouriMath/issues/2675
+        // argument goes off in: arcsin(-oo) was pi/2 - oo i, where arcsin(-x) for a real x past 1 is -pi/2 + i arcosh x.
+        // https://github.com/asc-community/AngouriMath/issues/2675, and the side below -1 from
+        // https://github.com/asc-community/AngouriMath/issues/2781
         [Theory]
-        [InlineData("arcsin(-oo)", "-pi/2", "-oo")]
+        [InlineData("arcsin(-oo)", "-pi/2", "+oo")]
         [InlineData("arcsin(+oo)", "pi/2", "-oo")]
-        [InlineData("arccos(-oo)", "pi", "+oo")]
+        [InlineData("arccos(-oo)", "pi", "-oo")]
         [InlineData("arcsin(+oo * i)", "0", "+oo")]
         public void Issue2675_AnArcsineOfAnInfinityGoesOffAlongItsDirection(string expression, string real, string imaginary)
         {
@@ -704,6 +708,43 @@ namespace AngouriMath.Tests.Common
                 Assert.True(part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-10"))) <= 0,
                     $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
             }
+        }
+
+        // A logarithm near 1 is taken again with more digits only where its two numbers are the values of its two
+        // arguments, and that was asked by evaluating the arguments again and comparing the references. The base of
+        // every ln is the one variable e, and its value is cached for two settings at a time: a thread evaluating a
+        // logarithm under other settings put another value there, the reference compared unequal, and the 1e-50 real
+        // part of arsech(10^50 i) was lost. Under the parallel suite the row failed now and then; here other threads
+        // evaluate logarithms under other precisions while this one evaluates the row, a hundred times.
+        // https://github.com/asc-community/AngouriMath/issues/2765
+        [Fact]
+        public void Issue2765_ALogarithmNearOneKeepsItsDigitsWhileOtherThreadsEvaluateUnderOtherSettings()
+        {
+            using var stop = new System.Threading.CancellationTokenSource();
+            var others = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(System.Linq.Enumerable.Range(0, 3), worker =>
+                (System.Threading.Tasks.Task)System.Threading.Tasks.Task.Run(() =>
+                {
+                    var digits = 30 + 7 * worker;
+                    while (!stop.IsCancellationRequested)
+                    {
+                        using var scope = MathS.Settings.DecimalPrecisionContext.Set(new EContext(digits, ERounding.HalfUp, -100000, 100000, false));
+                        _ = MathS.Ln(3 + worker).Evaled;
+                        digits = digits == 30 + 7 * worker ? digits + 1 : digits - 1;
+                    }
+                })));
+            var lost = new System.Collections.Generic.List<string>();
+            var check = System.Threading.Tasks.Task.Run(() =>
+            {
+                for (var i = 0; i < 100; i++)
+                    if ("arsech(10^50 * i)".ToEntity().Evaled is not Entity.Number.Complex value
+                        || value.RealPart.EDecimal.Subtract(EDecimal.FromString("1E-50")).Abs().CompareTo(EDecimal.FromString("1E-60")) > 0)
+                        lost.Add($"{"arsech(10^50 * i)".ToEntity().Evaled}");
+            });
+            var finished = check.Wait(System.TimeSpan.FromMinutes(2));
+            stop.Cancel();
+            System.Threading.Tasks.Task.WaitAll(others, System.TimeSpan.FromMinutes(1));
+            Assert.True(finished, "the evaluations did not finish in two minutes");
+            Assert.True(lost.Count == 0, $"{lost.Count} of 100 lost the real part, as in {(lost.Count > 0 ? lost[0] : "")}");
         }
 
         // But a decimal the solver wrote, a + b i to the working digits with |a + b i| = 1, carries no digits past them,
@@ -1032,6 +1073,202 @@ namespace AngouriMath.Tests.Common
         [InlineData("coth(pi * i)")]
         public void Issue2701_APoleOfTanhOffTheRealLineHasNoValue(string expression)
             => Assert.Equal(MathS.NaN, expression.ToEntity().Evaled);
+
+        // A part far below the rest of the value, past the sizes where #2677 kept it. arctan's imaginary part was a
+        // difference of two logarithms of about ln |z|, which past 10^64 read 1/|z| as their residual; a square root off the
+        // real line went through the polar form, whose cosine near its zero is known to half the digits, so the root of
+        // -1 - 10^(-52) i was -i, and arsech(10^52 i), a logarithm of a sum with that root in it, lost its real part.
+        // Each part is held to a relative 1e-40 of mpmath's at 400 digits. https://github.com/asc-community/AngouriMath/issues/2814
+        [Theory]
+        [InlineData("arctan(3 * 10^64 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "3.3333333333333333333333333333333333333333333333333e-65")]
+        [InlineData("arctan(-3 * 10^64 * i)", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "-3.3333333333333333333333333333333333333333333333333e-65")]
+        [InlineData("arctan(10^100 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "1.0e-100")]
+        [InlineData("arctan(10^80 * (1 + i))", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "5.0e-81")]
+        [InlineData("arccot(10^64 * i)", "0", "-1.0e-64")]
+        [InlineData("arsech(10^52 * i)", "1.0e-52", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(-3 * 10^52 * i)", "3.3333333333333333333333333333333333333333333333333e-53", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(10^112 * (1 + i))", "5.0e-113", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arsech(10^25 * i)", "1.0e-25", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arcosh(10^(-51) * i)", "1.0e-51", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        [InlineData("arcosh(-3 * 10^(-13) * (1 - i))", "3.00000000000000000000000008999999999999999999999999271e-13", "1.57079632679519661923132169163975144208958469968755291048747")]
+        [InlineData("sqrt(-1 - 10^(-52) * i)", "5.0e-53", "-1")]
+        [InlineData("(-1 + 10^(-50) * i)^(-1/2)", "5.0e-51", "-1")]
+        [InlineData("(-1 - 10^(-52) * i)^(3/2)", "-1.5e-52", "1")]
+        // Controls: an exact root, and the parts where they were right.
+        [InlineData("sqrt(3 + 4i)", "2", "1")]
+        [InlineData("arctan(3 * 10^60 * i)", "1.5707963267948966192313216916397514420985846996875529104874722961539082031431", "3.3333333333333333333333333333333333333333333333333e-61")]
+        [InlineData("arsech(10^48 * i)", "1.0e-48", "-1.5707963267948966192313216916397514420985846996875529104874722961539082031431")]
+        public void Issue2814_APartFarBelowTheRestOfAnInverseFunctionIsKept(string expression, string trueReal, string trueImaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (value.RealPart.EDecimal, trueReal), (value.ImaginaryPart.EDecimal, trueImaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(expected.IsZero ? part.IsZero
+                    : part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-40"))) <= 0,
+                    $"{expression} is {value}, where it is {trueReal} + {trueImaginary}i");
+            }
+        }
+
+        // Far left of the real axis and off it, the reflection formula divides by sin(pi x) (-x)!, whose modulus is past
+        // 10^(2^31) once -x is past about 10^8, under the working context, which bounds no exponent; so is it far up the
+        // imaginary axis, from about 10^10 i, where sin(pi x) grows as e^(pi |Im x|). The modulus's square
+        // root read the exponent as an int32 and threw an OverflowException where the value is about 10^(-2 10^21), which
+        // is 0 in the caller's range, as gamma(-10^6 + 3/10 + i/5) and gamma(-10^20 + 3/10) already were. A beta function
+        // and a binomial coefficient built on those factorials threw too, where their values are in range: they are
+        // mpmath's, at 200 digits.
+        // https://github.com/asc-community/AngouriMath/issues/2878
+        [Theory]
+        [InlineData("gamma(-10^20 + 3/10 + i/5)", "0", "0")]
+        [InlineData("(-10^20 + 3/10 + i/5)!", "0", "0")]
+        [InlineData("gamma(-10^60 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-2 * 10^8 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-10^20 - 10^20 * i)", "0", "0")]
+        [InlineData("gamma(3/10 + 10^20 * i)", "0", "0")]
+        [InlineData("beta(-10^20 + 3/10 + i/5, 1/2)",
+            "7.63413185796314861347952888703036711601086196357689860744343696485102588488694731130544878434087183737706e-11",
+            "-1.29594975408007449592346284765097505762864494356848390561247066786398613587217874407681999242487769800379e-10")]
+        [InlineData("beta(-10^9 + 3/10 + i/5, 2 + i)",
+            "6.26719460643098546539639052698169709523346001751774011997935269068823847835718753561278159846798331823043e-18",
+            "-1.38776681328995161912978601322342199590217906457911213886215783523968336574097637832408565340216481323805e-17")]
+        [InlineData("binomial(10^20 + i, 3/10)",
+            "1114242.50854730184659194005151827817709054509129058021173291906133740251850164522551037925832059454300556",
+            "3.34272752564190553976412060821508786188233410665764057209712006867364304014904706237442479125989853611974e-15")]
+        // Controls: in range, and on the real line, where nothing changed.
+        [InlineData("gamma(-10^6 + 3/10 + i/5)", "0", "0")]
+        [InlineData("gamma(-10^20 + 3/10)", "0", "0")]
+        [InlineData("gamma(-150 + i/5)",
+            "6.91419102576125023004932082721341137486638333993646914467188241146693373338649713407205149306588992405007e-263",
+            "-4.41232626129529395661578499426951847568215870430241795639429087953312268271011794505092355240254470031216e-263")]
+        public void Issue2878_FarLeftOffTheRealLineTheFactorialIsNotPastAnInt32Exponent(string expression, string real, string imaginary)
+        {
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            foreach (var (part, truth) in new[] { (number.RealPart.EDecimal, real), (number.ImaginaryPart.EDecimal, imaginary) })
+            {
+                var expected = EDecimal.FromString(truth);
+                Assert.True(expected.IsZero ? part.IsZero
+                    : part.IsFinite && part.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-60"))) <= 0,
+                    $"{expression} is {number}, where it is {real} + {imaginary}i");
+            }
+        }
+
+        // A whole number past the int32 range had its factorial built exactly, which threw InvalidNumberException. Its
+        // value is past the decimals' range, about 10^(9.6 10^10) at gamma(10^10) by mpmath's loggamma, so it is +oo, as
+        // gamma(10^10 + 1/3) already was; and its reciprocal is 0.
+        // https://github.com/asc-community/AngouriMath/issues/2878
+        [Theory]
+        [InlineData("gamma(10^10)", "Infinity")]
+        [InlineData("(2^31)!", "Infinity")]
+        [InlineData("(10^20)!", "Infinity")]
+        [InlineData("gamma(10^1000)", "Infinity")]
+        [InlineData("gamma(10^2000)", "Infinity")]
+        [InlineData("1/gamma(10^20)", "0")]
+        // Controls: an exact factorial within the int32 range, and a fraction past it, which nothing changed.
+        [InlineData("gamma(30)", "8841761993739701954543616000000")]
+        [InlineData("gamma(10^10 + 1/3)", "Infinity")]
+        public void Issue2878_AWholeNumberPastTheInt32RangeHasAFactorialPastTheRange(string expression, string value)
+        {
+            var entity = expression.ToEntity();
+            var expected = EDecimal.FromString(value);
+            foreach (var result in new[] { entity.Evaled, entity.EvalNumerical() })
+            {
+                var number = Assert.IsAssignableFrom<Entity.Number.Real>(result);
+                Assert.True(number.EDecimal.CompareTo(expected) == 0, $"{expression} is {number}, where it is {value}");
+            }
+        }
+
+        // A negative whole number is a pole of the factorial, however large. The test for one sat inside the int32 range,
+        // and below it the reflection formula divided by sin(pi x), a residual, and the quotient rounded to 0.
+        // https://github.com/asc-community/AngouriMath/issues/2824
+        [Theory]
+        [InlineData("gamma(-2147483648)")]
+        [InlineData("gamma(-2147483647)")]
+        [InlineData("gamma(-10^10)")]
+        [InlineData("(-10^15)!")]
+        [InlineData("(-2^63)!")]
+        [InlineData("gamma(-10^30)")]
+        [InlineData("gamma(-10^30 + 0.0)")]
+        public void Issue2824_ANegativeWholeNumberPastTheInt32RangeIsAPole(string expression)
+        {
+            var entity = expression.ToEntity();
+            Assert.Equal(MathS.NaN, entity.Evaled);
+            Assert.Equal(MathS.NaN, entity.EvalNumerical());
+            Assert.Equal(MathS.NaN, entity.Simplify());
+        }
+
+        // Controls: off the poles, and right of zero, the values are mpmath's at 60 digits.
+        [Theory]
+        [InlineData("gamma(1/2 - 20000)", "2.44222475310054303924150004082424076215647478001604e-77335")]
+        [InlineData("gamma(-1000.5)", "-2.46798686733393436083164952123599637121100022305866e-2569")]
+        [InlineData("gamma(1001)", "4.02387260077093773543702433923003985719374864210715e+2567")]
+        public void Issue2824_OffThePolesTheValuesAreKept(string expression, string truth)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(expression.ToEntity().EvalNumerical()).EDecimal;
+            var expected = EDecimal.FromString(truth);
+            Assert.True(value.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-45"))) <= 0,
+                $"{expression} is {value}, where it is {truth}");
+        }
+
+        // Near a pole of the gamma function the reflection formula's sin(pi x) was the sine of pi x to the working digits,
+        // whose real part near x = -1 is the rounding of pi, about 10^-200, as large as the sine: gamma(10^-150 i) had a
+        // real part of -1.13e100 and gamma(10^-300 i) was -8.8e199 - 7.8e99 i. Polygamma took its whole part off toward 0,
+        // so near -1 it kept the digits of the distance above the working precision, and an exact rational near a pole was
+        // written out to the digits first, which made it the pole: gamma(-10^-150) was NaN. The true values are mpmath's,
+        // from the Laurent series at each pole so that each part is right on its own.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("gamma(10^(-150) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+150")]
+        [InlineData("gamma(10^(-300) * i)", "-0.577215664901532860606512090082402431042159335939923598805767234884867726777664670936947063291746749514631", "-1e+300")]
+        [InlineData("gamma(-3 + 3/5 * 10^(-300) + 4/5 * 10^(-300) * i)", "-1e+299", "1.33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333e+299")]
+        [InlineData("gamma(-10^(-150))", "-1e+150", "0")]
+        [InlineData("gamma(-1 + 10^(-300))", "-1e+300", "0")]
+        [InlineData("digamma(-1 + 10^(-99))", "-9.99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999577216e+98", "0")]
+        [InlineData("polygamma(1, -1 + 10^(-99))", "1e+198", "0")]
+        [InlineData("polygamma(2, -1 - 4/5 * 10^(-99) + 3/5 * 10^(-99) * i)", "-7.04e+296", "1.872e+297")]
+        [InlineData("digamma(-3 + 10^(-150))", "-1e+150", "0")]
+        [InlineData("beta(10^(-150), 1/2)", "1e+150", "0")]
+        public void Issue2874_NearAPoleOfTheGammaFunctionEachPartIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // Taking the whole number apart asked an infinite real part for its integer, which threw: the limit of gamma(-ln x)
+        // at -oo, which evaluates the factorial at -oo - (1 + pi) i, crashed. It is left unevaluated, as it was before.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Fact]
+        public void Issue2874_AnInfiniteRealPartIsNotTakenApart()
+            => Assert.IsType<Entity.Limitf>("gamma(-ln(x))".ToEntity().Limit("x", "-oo".ToEntity(), AngouriMath.Core.ApproachFrom.BothSides));
+
+        // Far left of 0 the factorial's terms are past an int32's exponent, and the modulus of the divisor threw an
+        // OverflowException; the value, about 10^(-9.6e10), is below the exponents and 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("(-10^10 + i)!")]
+        [InlineData("gamma(-10^20 + 3/10 + i/5)")]
+        [InlineData("gamma(-10^60 + 1/2 + i)")]
+        public void Issue2874_FarLeftOfZeroTheFactorialIsBelowTheExponents(string expression)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{expression} is {value}");
+        }
+
+        // Far from 0 beta asked the gamma function at an argument written out to the digits, which lost the smaller term:
+        // beta(10^300, 1/2) was sqrt(pi), where it is 1.77e-150, and beta(10^50, 10^-80) was 10^80 - 0.577, where it is
+        // 10^80 - 115.7. Such a beta is left unevaluated; one whose value is below the exponents is still 0.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("beta(10^300, 1/2)")]
+        [InlineData("beta(10^50, 10^(-80))")]
+        [InlineData("beta(-10^100 - i * pi, 1/2)")]
+        // About 3e1387460269, past the range; dividing it out to the working places did not finish.
+        [InlineData("beta(-650000 - 430000000000000000000000 * i, -86000000 + 2309/10 * i)")]
+        public void Issue2874_ABetaThatLosesATermIsLeftUnevaluated(string expression)
+            => Assert.IsType<Entity.Betaf>(expression.ToEntity().Evaled);
+
+        [Fact]
+        public void Issue2874_ABetaBelowTheExponentsIsStillZero()
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>("beta(10^300, 10^300)".ToEntity().Evaled);
+            Assert.True(value.RealPart.EDecimal.IsZero && value.ImaginaryPart.EDecimal.IsZero, $"{value}");
+        }
 
         private static void AssertTheParts(string expression, string real, string imaginary)
         {

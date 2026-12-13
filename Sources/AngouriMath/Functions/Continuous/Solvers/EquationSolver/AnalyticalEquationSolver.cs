@@ -39,7 +39,7 @@ namespace AngouriMath
         /// <returns>
         /// Returns <see cref="Set"/>
         /// </returns>
-        public Set SolveEquation(Variable x) => EquationSolver.SolveBound(this, x);
+        public Set SolveEquation(Variable x) => EquationSolver.SolveInTheCodomain(this, x);
     }
 }
 
@@ -165,6 +165,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return new ConditionalSet(x, residual.Equalizes(0));
             }
 
+            // tan(arcsin(x)) = i has no root, since tan(w) = i for no w; the spellings tried for it
+            // went on to Newton's method and answered points far out where it nearly holds.
+            // https://github.com/asc-community/AngouriMath/issues/2763
+            if (!compensateSolving && OmittedValueSolver.Solve(expr, x) is { } neverTaken)
+                return neverTaken;
+
             // Over the reals an equation in moduli of linear functions is solved by cases, between
             // the kinks: |x - 2| = |x - 3| is x = 5/2, Sullivan and Mackey's Prob 1.5.16.
             // https://github.com/asc-community/AngouriMath/issues/1573
@@ -228,6 +234,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // Applies an attempt to downcast roots
             static Entity TryDowncast(Entity equation, Variable x, Entity root)
             {
+                // A rational is its value, and the guess, read from its decimals, can be another rational: the
+                // root 2 + 10^(-120) of x^2 - (4 + 10^(-120)) x + 2 (2 + 10^(-120)) was 2, which the equation
+                // also has, and the answer was { 2 }. https://github.com/asc-community/AngouriMath/issues/2885
+                // So is a complex number with rational parts: 1/3 + 10^(-150) i was rounded to 1/3.
+                // https://github.com/asc-community/AngouriMath/issues/2913
+                if (root is Complex { RealPart: Rational, ImaginaryPart: Rational })
+                    return root;
                 if (root.Evaled is not Complex preciseValue)
                     return root;
                 Complex downcasted;
@@ -256,7 +269,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // The root the guess is not, simplified under the solver's own settings rather than
                 // the loose tolerance the guess is made with, which would round it.
                 // https://github.com/asc-community/AngouriMath/issues/2479
+                // Nor is the guess taken where the root is shown to be another number. The equation holds at
+                // the guess to the working digits where it is the equation's other root, or nearer a root than
+                // those digits: of x^2 - (7 + pi 10^(-60)) x + 5 (2 + pi 10^(-60)) = 0 the root
+                // 2 + pi 10^(-60) was rounded to 2, which is no root; of (x - 2)^2 + (pi 10^(-30))^2 = 0 the roots
+                // 2 -+ i pi 10^(-30) were both 2, and its <= 0 was { 2 }. The root is enclosed past the working
+                // digits. So is a rational root beside it, which a root nearer it than the working digits
+                // rounds to: the roots 1/3 and 1/3 +- 10^(-60) of a cubic were each answered 1/3.
+                // https://github.com/asc-community/AngouriMath/issues/2885
+                // https://github.com/asc-community/AngouriMath/issues/2913
                 return genuine && downcasted.RealPart is Rational && downcasted.ImaginaryPart is Rational
+                       && !PolynomialSolver.ShownApartPastTheWorkingDigits(root, downcasted)
                        ? downcasted : root.InnerSimplified;
             }
 
@@ -318,12 +341,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // method, which answered three near-copies of 3 beside it and left out -2. Only
                 // where the numerator's roots are finitely many numbers, each of which can be put
                 // into the denominator; anything else is left to the routes below.
+                //
+                // And where they are families, each family is met with the quotient's poles as a
+                // product's are, below. Left to the routes below, a quotient of sines and cosines
+                // whose slopes have a ratio that is not rational, sin(2x/pi) / sec(2x + 1/2), is no
+                // polynomial in one e^(i u x), and its numerator's family pi^2 n / 2 was reached
+                // only by way of conditions or Newton's method.
+                // https://github.com/asc-community/AngouriMath/issues/2882
                 case Divf(var numerator, var denominator)
                     when numerator.ContainsNode(x) && denominator.ContainsNode(x)
                          && Solve(numerator, x, compensateSolving) is FiniteSet zeros
-                         && zeros.All(root => !root.Vars.Any()):
-                    return zeros.Where(root => denominator.Substitute(x, root).Evaled is not Complex value
-                        || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value))).ToSet();
+                         && zeros.All(root => !root.Vars.Any() || IsAFamilyOfThisSolve(root)):
+                {
+                    var quotient = expr;
+                    bool IsAZeroOfTheQuotient(Entity root)
+                        => denominator.Substitute(x, root).Evaled is not Complex value
+                           || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value));
+                    List<Entity>? poles = null;
+                    var kept = new List<Entity>();
+                    foreach (var root in zeros)
+                        if (!root.Vars.Any())
+                        {
+                            if (IsAZeroOfTheQuotient(root))
+                                kept.Add(root);
+                        }
+                        else
+                            kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
+                                member => !IsAZeroOfTheQuotient(member)));
+                    return kept.ToSet();
+                }
                 // A product is zero exactly where one of its factors is. Without this the
                 // factors are expanded back into a polynomial and the equation is answered
                 // by the general formula for whatever degree that turns out to be, so
@@ -354,13 +400,38 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var fromFactors = factors.Select(factor => Solve(factor, x, compensateSolving)).Unite();
                     // Collapsed first: uniting sets builds a Unionf, and the roots cannot be
                     // looked at one at a time until it is a finite set again.
-                    return fromFactors.InnerSimplified is FiniteSet found
-                        ? found.Where(ProductIsDefinedAt).ToSet()
-                        : fromFactors;
+                    if (fromFactors.InnerSimplified is not FiniteSet found)
+                        return fromFactors;
+                    // A family is checked member by member against the poles, which are where
+                    // the product's domain condition fails: tan(x) cos(x) = 0 is pi n, not also
+                    // pi/2 + 2 pi n, where the tangent has no value, and ln(x) sin(x) = 0 has no
+                    // root at 0. https://github.com/asc-community/AngouriMath/issues/2852
+                    List<Entity>? poles = null;
+                    var kept = new List<Entity>();
+                    foreach (var root in found)
+                        if (!root.Vars.Any())
+                        {
+                            if (ProductIsDefinedAt(root))
+                                kept.Add(root);
+                        }
+                        else
+                            kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
+                                member => !ProductIsDefinedAt(member)));
+                    return kept.ToSet();
                 }
                 default:
                     break;
             }
+
+            // An equation in trigonometric functions of a x + b with real slopes, two of them with a
+            // ratio that is not rational, is no polynomial in one e^(i u x), and a root of it is one of
+            // infinitely many with no common period; what a product or a quotient of such factors has
+            // is answered factor by factor above. The routes below found finitely many of them, by
+            // Newton's method, and asked the same of every spelling of the equation on the way:
+            // sin(x/2) + sin(x/pi) = 0 was answered as the five roots near 0.
+            // https://github.com/asc-community/AngouriMath/issues/2882
+            if (TrigonometricSolver.HasIncommensurateSlopes(expr, x))
+                return Unsolved(expr, x);
 
             // The same equation written out as a sum. Where a rational root can be divided
             // out, what is left is a polynomial of lower degree, and the factors are then
@@ -384,8 +455,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && factored is Mulf)
                 return Solve(factored, x, compensateSolving);
 
-            if (PolynomialSolver.SolveAsPolynomial(expr, x, out var isIdentity) is { } poly)
-                return poly.Select(e => TryDowncast(expr, x, e.InnerSimplified)).ToSet();
+            if (PolynomialSolver.SolveAsPolynomial(expr, x, out var isIdentity, out var monomials) is { } poly)
+            {
+                var formulas = poly.ToList();
+                if (monomials is null || RootsWhoseValuesMiss(expr, x, monomials, formulas, out _) is not { } missed)
+                    return formulas.Select(e => TryDowncast(expr, x, e.InnerSimplified)).ToSet();
+                if (WithTheMissedRootByTheProduct(expr, x, monomials, formulas, missed) is { } exact)
+                    return exact.Select(e => TryDowncast(expr, x, e)).ToSet();
+                return RootsInPlaceOfFormulasThatMiss(expr, x) is { } numericRoots
+                    ? numericRoots.Select(ent => TryDowncast(expr, x, ent)).ToSet()
+                    : Unsolved(expr, x);
+            }
             if (isIdentity)
                 return MathS.Sets.C;
 
@@ -397,6 +477,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (LambertWSolver.Solve(expr, x) is FiniteSet lambert)
                 return (Set)lambert.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
 
+            // A polynomial whose coefficients are constants, and whose roots the Durand-Kerner iteration
+            // has already found would not come apart, is not solved by any spelling of it either: the
+            // routes above have declined, and the spellings below only reach it again. Asking each of
+            // them took sin(3x) + cos(x/2 + pi/4) = 0, whose polynomial in t = e^(i x/2) has a double
+            // root, past 20 seconds. https://github.com/asc-community/AngouriMath/issues/2888
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1
+                && Algebra.NumericalSolving.DurandKerner.IsKnownToCluster(expr, x, MathS.Settings.DecimalPrecisionContext.Value))
+                return Unsolved(expr, x);
+
             // If the replacement isn't one-variable one,
             // then solving over replacements is already useless,
             // so we skip this part and go to other solvers
@@ -405,7 +494,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var newVar = Variable.CreateTemp(expr.Vars);
                 // Here we find all possible replacements and find one that has at least one solution
                 Set? unsettled = null;
-                var noRealReplacement = false;
+                var noReplacementRoot = false;
                 foreach (var alt in SpellingsToSolveOver(expr))
                 {
                     MultithreadingFunctional.ExitIfCancelled();
@@ -423,6 +512,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // in x are read over the reals when they are solved for below.
                     // https://github.com/asc-community/AngouriMath/issues/2425
                     // Where it is, a replacement with no real root is an x with none: e^(x^2) = -1.
+                    // And over the complex numbers alike, since a root x gives its subtree as a
+                    // root of the replacement: cos(arcsin(t)) = -1/2 has none, so neither has
+                    // cos(arcsin(2x - 1)) = -1/2, which was left unsolved for it.
+                    // https://github.com/asc-community/AngouriMath/issues/2711
                     Entity solutionsSet;
                     var readOverTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
                     var realReplacement = readOverTheReals && TreeAnalyzer.IsRealValued(minimumSubtree, x);
@@ -431,8 +524,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
-                    if (realReplacement && solutionsSet is FiniteSet { IsSetEmpty: true })
-                        noRealReplacement = true;
+                    if (solutionsSet is FiniteSet { IsSetEmpty: true })
+                        noReplacementRoot = true;
                     if (solutionsSet is FiniteSet { IsSetEmpty: false } enums)
                     {
                         var solutions = enums.Select(solution => Solve(minimumSubtree - solution, x, compensateSolving: true)).Unite().InnerSimplified;
@@ -449,7 +542,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 if (unsettled is { } condition)
                     return condition;
-                if (noRealReplacement)
+                if (noReplacementRoot)
                     return Set.Empty;
                 // // //
             }
@@ -476,8 +569,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return (Set)elsPythagorean.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
 
             // if no replacement worked, try trigonometric solver
-            if (TrigonometricSolver.TrySolveLinear(expr, x, out var trig) && trig is FiniteSet elsTrig)
+            if (TrigonometricSolver.TrySolveLinear(expr, x, out var trig, out var unsolvedPolynomial) && trig is FiniteSet elsTrig)
                 return (Set)elsTrig.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
+            if (unsolvedPolynomial)
+                return Unsolved(expr, x);
             // // //
 
             MultithreadingFunctional.ExitIfCancelled();
@@ -518,11 +613,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // only where Newton's method would have been: turning that off asks for analytical answers.
             // So does one whose coefficients are real constants, sqrt(2) or pi among them, which
             // Newton's method left the same way: x^5 + 37x^4 - 4x^2 - 2 sqrt(2) x + 4 = 0 has a root
-            // near -18.5, and was answered with four roots of its five.
+            // near -18.5, and was answered with four roots of its five. And so does one whose
+            // coefficients are complex constants, e^i among them, or with negative powers of x, which
+            // is what an equation in sines and cosines is in t = e^(i u x): cos(3x/2 + 1) - cos(x/3) = 1/2
+            // is of degree 18 in t = e^(i x/6), and Newton's method answered 8 of its 18 roots.
+            // https://github.com/asc-community/AngouriMath/issues/2888
+            var clustered = false;
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1
                 && (SumOverSet.NumericRoots(expr, x)
-                    ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value)
-                    ?? RootsOfAPolynomialWithNonRealCoefficients(expr, x)) is { Count: > 0 } numeric)
+                    ?? RootsOfAPolynomialWithNonRealCoefficients(expr, x)
+                    ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value, out clustered)) is { Count: > 0 } numeric)
                 return numeric.Select(ent => TryDowncast(expr, x, ent)).ToSet();
 
             // An identity is satisfied by every x, and not by the points a numerical search
@@ -551,6 +651,24 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real && ModulusSolver.IsInsideAndOutsideAFunctionThatIsNotHolomorphic(expr, x))
                 return Unsolved(expr, x);
 
+            // Over the reals, a polynomial in x and in moduli of polynomials is solved by cases, above, each piece a
+            // polynomial; where that declined, a root of a piece was not decided, and Newton's method can miss what the
+            // cases could not decide. Its answer is kept only where every number in it is real and a root: for
+            // x^4 - 10 x^2 - |x| + 10^-70 = 0 it came back with 0 beside the roots near 3.21, which is none, in place of
+            // the two near 10^-70, and |x| + x^2 = 10^-120 with six numbers off the real line. Those are left unsolved;
+            // |x - 1| + x^2 = 1 + 10^-40, whose roots it finds, is still answered.
+            // https://github.com/asc-community/AngouriMath/issues/2777
+            var solvedByCases = MathS.Settings.Codomain.Value == Core.Domain.Real && ModulusSolver.IsAPolynomialInModuliOfPolynomials(expr, x);
+
+            // A quotient of polynomials is zero where its numerator is and none of its denominators
+            // is, and that is decided exactly; Newton's method below crawls to a repeated root and
+            // stops short of it, which no check can then tell from a root beside a pole.
+            // https://github.com/asc-community/AngouriMath/issues/2853
+            if (expr.Vars.Count == 1 && RootsOfAQuotientOfPolynomials(expr, x) is { } ofTheQuotient)
+                return ofTheQuotient is FiniteSet quotientRoots
+                    ? quotientRoots.Select(root => TryDowncast(expr, x, root)).ToSet()
+                    : ofTheQuotient;
+
             // A numerical search that comes back with nothing has not shown there is
             // nothing to find: Newton's method is started from finitely many points inside
             // a bounded region, so an empty result is a fact about the search rather than
@@ -558,13 +676,375 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // And one the compiler has no form for -- `floor(x)`, or the derivative `max(x, 1)`
             // has -- is not the search's to run, and is left unsolved rather than thrown out of
             // `Solve`. https://github.com/asc-community/AngouriMath/issues/1603
+            // And a polynomial whose coefficients are constants has as many roots as its degree, so
+            // where the search found fewer it has missed some, or met a repeated root it cannot tell
+            // from a cluster, and where it found more it has answered near-copies of one, and the
+            // answer is left unsolved: the Durand-Kerner iteration above declined to settle them,
+            // x^5 - 2 sqrt(2) x^4 + 2 x^3 + pi x^2 - 2 sqrt(2) pi x + 2 pi = 0, which is
+            // (x - sqrt(2))^2 (x^3 + pi), came back with a dozen numbers near sqrt(2), and
+            // 3 sin(17x/9 + 3) + 2 sin(-11x/9 + pi/3) = 0, of degree 34 in t = e^(i x/9), came back
+            // with 16 roots of its 34 while the iteration stopped at degree 32. Where the iteration
+            // declined because two of its approximations would not come apart, the search cannot do
+            // better, and is not asked: sin(3x) + cos(x/2 + pi/4) = 0 has a double root in
+            // t = e^(i x/2), and asking it of each spelling of the polynomial took over 20 seconds.
+            // https://github.com/asc-community/AngouriMath/issues/2888
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && clustered)
+                return Unsolved(expr, x);
+            // An equation in trigonometric functions of a x + b with real slopes that has a root has
+            // infinitely many, and the search answers only the finitely many it finds. Those with no
+            // common period are left unsolved above; this is the same for any that reach here.
+            // https://github.com/asc-community/AngouriMath/issues/2882
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && TrigonometricSolver.IsPeriodicInRealLinearArguments(expr, x))
+                return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
                 return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
                        && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
+                       && (!solvedByCases || AreRealRootsEach(found, expr, x))
+                       && !(DistinctRootsAtMost(expr, x) is { } most && found.Count != most)
                     ? found : Unsolved(expr, x);
 
             return Unsolved(expr, x);
         }
+
+        /// <summary>
+        /// How many roots <paramref name="expr"/> has, counted with their multiplicities but for 0,
+        /// which is counted once or not at all where it is excluded, where it is a polynomial in
+        /// <paramref name="x"/>, with negative powers or without, whose coefficients are constants;
+        /// <see langword="null"/> otherwise.
+        /// </summary>
+        internal static int? DistinctRootsAtMost(Entity expr, Variable x)
+        {
+            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(expr, x, out var monomials, out var zeroExcluded))
+                return null;
+            EInteger? lowest = null, highest = null;
+            foreach (var monomial in monomials)
+            {
+                var (power, coefficient) = (monomial.Key, monomial.Value);
+                if (coefficient.Vars.Count > 0 || coefficient.EvalNumerical() is not Complex { IsFinite: true } value)
+                    return null;
+                if (value.IsZero)
+                    continue;
+                lowest = lowest is null || power.CompareTo(lowest) < 0 ? power : lowest;
+                highest = highest is null || power.CompareTo(highest) > 0 ? power : highest;
+            }
+            if (lowest is null || highest is null)
+                return null;
+            var count = highest.Subtract(lowest).Add(lowest.Sign > 0 && !zeroExcluded ? 1 : 0);
+            return count.CanFitInInt32() ? count.ToInt32Checked() : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="root"/> is a family whose every parameter is a whole number this
+        /// solve minted, so that <see cref="SolutionParameters.AwayFromPoles"/> can meet it with poles.
+        /// </summary>
+        private static bool IsAFamilyOfThisSolve(Entity root)
+            => SolutionParameters.Current is { } scope
+               && root.Vars.All(parameter => scope.IsOwnWholeParameter(parameter) && scope.SetOf(parameter) == MathS.Sets.Z);
+
+        /// <summary>
+        /// The points and the families where <paramref name="expr"/> has no value, as far as its
+        /// domain condition says it with <c>not u = v</c>, or with <c>u in ZZ implies u &gt;= 0</c>,
+        /// the factorial's: the roots of each such <c>u = v</c>, and of <c>u = -1 - k</c> for whole
+        /// <c>k &gt;= 0</c>, that are listed. A condition of another shape, or a root set that is not
+        /// listed, gives none, so a member is kept that may be a pole rather than dropped.
+        /// <c>tan(x) cos(x)</c> is defined where <c>not cos(x) = 0</c>, whose roots are
+        /// <c>pi/2 + 2 pi n</c> and <c>-pi/2 + 2 pi n</c>, and <c>gamma(x)</c>, which is
+        /// <c>(x - 1)!</c>, where <c>x - 1 in ZZ implies x - 1 &gt;= 0</c>: everywhere but <c>-k</c> for whole <c>k &gt;= 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2852
+        /// </summary>
+        internal static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving = false)
+        {
+            var poles = new List<Entity>();
+            var pending = new Stack<Entity>();
+            pending.Push(expr.DomainCondition);
+            while (pending.Count > 0)
+                switch (pending.Pop())
+                {
+                    case Andf(var left, var right):
+                        pending.Push(left);
+                        pending.Push(right);
+                        break;
+                    case Notf(Equalsf(var left, var right)) when left.ContainsNode(x) || right.ContainsNode(x):
+                        if (Solve(left - right, x, compensateSolving).InnerSimplified is FiniteSet zeros)
+                            poles.AddRange(zeros);
+                        break;
+                    case Impliesf(Inf(var argument, var integers), GreaterOrEqualf(var bounded, Integer { IsZero: true }))
+                        when integers == MathS.Sets.Z && bounded == argument && argument.ContainsNode(x):
+                        var k = SolutionParameters.Mint(expr, "k", MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(Integer.Zero, true, Real.PositiveInfinity, false)));
+                        if (Solve(argument + 1 + k, x, compensateSolving).InnerSimplified is FiniteSet negatives)
+                            poles.AddRange(negatives);
+                        break;
+                }
+            return poles;
+        }
+
+        /// <summary>
+        /// Whether every member of <paramref name="found"/> is a real number that the check every solve's roots pass
+        /// keeps as a root of <paramref name="expr"/>, and a rational one is a root exactly.
+        /// </summary>
+        private static bool AreRealRootsEach(FiniteSet found, Entity expr, Variable x)
+        {
+            foreach (var root in found)
+            {
+                if (root.Evaled is not Complex { IsFinite: true } value || !(value is Real || value.ImaginaryPart.EDecimal.IsZero))
+                    return false;
+                // A rational is a root exactly or not at all, and the equation at it is a rational: |x - 1| + x^2 = 1 + 10^-98
+                // was answered { 0, 1 }, each leaving 10^-98, which the check below reads beside terms of 1 as rounding.
+                if (root is Rational rational && expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
+                    return false;
+            }
+            return StatementSolver.WithoutSpuriousRoots(found, expr, x) is FiniteSet kept && kept.Count == found.Count;
+        }
+
+        /// <summary>
+        /// The positions of those of <paramref name="formulas"/>, the roots the formula for the degree
+        /// writes for <paramref name="expr"/>, whose values miss: one far smaller than the largest that is a
+        /// rational at which the polynomial is exactly not zero, or a number at which it is not zero beside
+        /// its own terms there; <see langword="null"/> where none is shown to. <paramref name="monomials"/>
+        /// are the polynomial's coefficients by power. <paramref name="read"/> is whether every value and
+        /// coefficient was read, so that none is shown to miss because each was checked. Where
+        /// <paramref name="only"/> is given, that root alone is checked, whatever its size.
+        /// </summary>
+        /// <remarks>
+        /// A root much smaller than the others is what is left of terms near the large ones cancelling,
+        /// and evaluation takes a difference under about half of its digits beside its terms for zero.
+        /// x^4 - 10 x^2 + x + 10^-70 has a root near -10^-70, which the quartic formula writes as two
+        /// square roots near 3.16 subtracted, and it simplified to 0, which failed the equation and was
+        /// dropped as a spurious root: over the reals the answer lacked a root, and a modulus whose piece
+        /// it is declined, which left x^4 - 10 x^2 - |x| + 10^-70 = 0 to Newton's method, which missed
+        /// both roots near 10^-70. Near the edge of that rounding the difference is only partly lost:
+        /// Cardano's root near 10^-50 of x^3 - 10 x^2 + x - 10^-50 evaluated to 4.9e-51. The polynomial is
+        /// summed here term by term at the value, with no exponent floor, so the terms the value is a root
+        /// beside are those at it, 10^-50 and not 10. Only a root a quarter of the digits or more below the
+        /// largest is summed: one of the size of the others is not what a cancellation leaves, and summing
+        /// every root was a tenth more allocation on solving x^2 + x + 1. The rounding is the decimals', a
+        /// temporary reading before v3.
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        private static List<int>? RootsWhoseValuesMiss(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials, List<Entity> formulas,
+            out bool read, int? only = null)
+        {
+            read = false;
+            List<int>? missed = null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            var work = InternalAMExtensions.WithUnboundedExponents(context);
+            var values = new Complex[formulas.Count];
+            var largestRoot = EDecimal.Zero;
+            for (var i = 0; i < formulas.Count; i++)
+            {
+                // Evaluated as the roots are taken below, which keeps the value for them.
+                if (formulas[i].InnerSimplified.Evaled is not Complex { IsFinite: true } value)
+                    return null;
+                values[i] = value;
+                largestRoot = EDecimal.Max(largestRoot, value.RealPart.EDecimal.Abs().Add(value.ImaginaryPart.EDecimal.Abs(), work));
+            }
+            var tolerance = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(context.Precision.ToInt32Checked() / 4)));
+            var small = largestRoot.Multiply(tolerance, work);
+            List<KeyValuePair<int, EDecimal>>? coefficients = null;
+            for (var i = 0; i < formulas.Count; i++)
+            {
+                var (re, im) = (values[i].RealPart.EDecimal, values[i].ImaginaryPart.EDecimal);
+                // A rational written as one is a root the formula found exactly.
+                if (only is { } at ? i != at : formulas[i] is Rational || re.Abs().Add(im.Abs(), work).CompareTo(small) > 0)
+                    continue;
+                if (formulas[i].InnerSimplified is Rational rational)
+                {
+                    if (expr.Substitute(x, rational).InnerSimplified is Rational { ERational.IsZero: false })
+                        (missed ??= new()).Add(i);
+                    continue;
+                }
+                if (coefficients is null)
+                {
+                    coefficients = new List<KeyValuePair<int, EDecimal>>();
+                    foreach (var monomial in monomials)
+                    {
+                        if (monomial.Key.Sign < 0 || !monomial.Key.CanFitInInt32()
+                            || monomial.Value.Evaled is not Real { EDecimal: { IsFinite: true } coefficient })
+                            return missed;
+                        if (!coefficient.IsZero)
+                            coefficients.Add(new(monomial.Key.ToInt32Unchecked(), coefficient));
+                    }
+                }
+                var (sumRe, sumIm, largest) = (EDecimal.Zero, EDecimal.Zero, EDecimal.Zero);
+                foreach (var term in coefficients)
+                {
+                    var (termRe, termIm) = (term.Value, EDecimal.Zero);
+                    for (var power = 0; power < term.Key; power++)
+                        (termRe, termIm) = (termRe.Multiply(re, work).Subtract(termIm.Multiply(im, work), work),
+                                            termRe.Multiply(im, work).Add(termIm.Multiply(re, work), work));
+                    sumRe = sumRe.Add(termRe, work);
+                    sumIm = sumIm.Add(termIm, work);
+                    largest = EDecimal.Max(largest, termRe.Abs().Add(termIm.Abs(), work));
+                }
+                if (sumRe.Abs().Add(sumIm.Abs(), work).CompareTo(largest.Multiply(tolerance, work)) > 0)
+                    (missed ??= new()).Add(i);
+            }
+            read = true;
+            return missed;
+        }
+
+        /// <summary>
+        /// <paramref name="formulas"/>, every root of <paramref name="expr"/> counted with its multiplicity, with the one
+        /// at <paramref name="missed"/> whose value misses written in place by Vieta's product, the constant term over the
+        /// leading one and the other roots, where its value then holds; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// The roots of a polynomial of degree n multiply to (-1)^n a_0 / a_n, so a root that is not zero is that over the
+        /// product of the others: the same number, exactly, written with no difference in it to cancel. The small root of
+        /// x^2 + (P + Q sqrt(2)) x - 2, with (1 + sqrt(2))^100 = P + Q sqrt(2), is a difference of two numbers near 1.9e38
+        /// in the formula, which a hundred digits leave 25 of; as -2 over the large root it keeps them all. Answered by
+        /// Durand-Kerner in its place, every root came back in a hundred digits, and the rows of the system
+        /// y^2 - 2 = 0, x^2 + (P - Q y) x - 2 = 0 they were put in left 1e-23, or were dropped, where the exact rows hold.
+        /// https://github.com/asc-community/AngouriMath/issues/2627
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// </remarks>
+        private static List<Entity>? WithTheMissedRootByTheProduct(Entity expr, Variable x, Dictionary<EInteger, Entity> monomials,
+            List<Entity> formulas, List<int> missed)
+        {
+            if (missed.Count != 1 || monomials.Keys.Any(power => power.Sign < 0))
+                return null;
+            if (monomials.Keys.Max() is not { } degree || !degree.CanFitInInt32() || degree.ToInt32Unchecked() != formulas.Count
+                || !monomials.TryGetValue(EInteger.Zero, out var constant) || constant.Evaled is not Complex { IsFinite: true } atZero
+                || atZero.RealPart.EDecimal.IsZero && atZero.ImaginaryPart.EDecimal.IsZero)
+                return null;
+            Entity others = monomials[degree];
+            for (var i = 0; i < formulas.Count; i++)
+                if (i != missed[0])
+                    others *= formulas[i].InnerSimplified;
+            var root = (formulas.Count % 2 == 0 ? constant : -constant) / others;
+            var replaced = formulas.Select(formula => formula.InnerSimplified).ToList();
+            replaced[missed[0]] = root;
+            return RootsWhoseValuesMiss(expr, x, monomials, replaced, out var read, missed[0]) is null && read ? replaced : null;
+        }
+
+        /// <summary>
+        /// The roots of <paramref name="expr"/>, a rational function of <paramref name="x"/> with a denominator in it:
+        /// the roots of its numerator over the least common denominator at which none of the denominators it was
+        /// written with vanishes. Unsolved where that is not decided at a root, and <see langword="null"/> where
+        /// <paramref name="expr"/> is not such a quotient or its numerator's roots are not found as a finite set.
+        /// </summary>
+        /// <remarks>
+        /// Asked before Newton's method, which answered these, and which converges to a repeated root slowly
+        /// and stops short of it. tan(x) / sec(x) = 1 is, in t = e^(i x), the numerator (t - i)^3 (t + i), whose
+        /// roots are the zeros t = +-i of cos(x) where sec has its poles; Newton's method stopped at 1.0000034 i, a
+        /// point where the equation is defined and its residual is under the tolerance, and answered
+        /// ln(1.000003366349 i) / i + 2 pi n, where the answer is { }. Its repeated roots came back as dozens of
+        /// near-copies too: tan(x)^2 cos(x)^2 = 1 as 86 families, and cos(x)^2 / cot(x) = 1/2 as numbers off the
+        /// real line good to 7 digits, where the numerator's exact roots are sqrt(i) and -sqrt(i), pi/4 + pi n.
+        /// A denominator turned over by dividing by a quotient is one too: 1/(1/c) has no value where c is 0.
+        /// A root at which a denominator is neither exactly 0 nor clear of 0 by half the working digits is not
+        /// decided, and the equation is left unsolved rather than given to the search again.
+        /// https://github.com/asc-community/AngouriMath/issues/2853
+        /// </remarks>
+        private static Set? RootsOfAQuotientOfPolynomials(Entity expr, Variable x)
+        {
+            static bool IsRationalIn(Entity node, Variable x)
+                => !node.ContainsNode(x) || node switch
+                {
+                    Variable => true,
+                    Sumf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Minusf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Mulf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Divf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Powf(var @base, Integer) => IsRationalIn(@base, x),
+                    _ => false
+                };
+            if (!IsRationalIn(expr, x))
+                return null;
+            var carried = new List<Entity>();
+            var (numerator, denominator) = Functions.SingleQuotient.OverLeastCommonDenominator(expr, carried);
+            var denominators = carried.Where(factor => factor.ContainsNode(x)).ToList();
+            if (denominator.ContainsNode(x))
+                denominators.Add(denominator);
+            if (denominators.Count == 0 || !TreeAnalyzer.TryGetPolynomial(numerator, x, out var monomials) || monomials.Count == 0)
+                return null;
+            // Solved without Newton's method, which would bring the near-copies back. A polynomial the formulas
+            // do not answer has its roots from the iterations that settle each square-free part, which meet a
+            // repeated root as a simple one: those for rational and for Gaussian rational coefficients. With
+            // other coefficients a repeated root cannot be told from a cluster -- Durand-Kerner spent seven
+            // seconds on the numerator of tan(x)^2 cot(x)^2 / sec(x) = sqrt(2)/2 and settled nothing -- and the
+            // equation is the search's as before.
+            Set solved;
+            using (MathS.Settings.AllowNewton.Set(false))
+                solved = (Set)Solve(numerator, x).InnerSimplified;
+            // One with complex rational coefficients is squared into one with rational coefficients only up to
+            // degree 16; past it the iteration is asked of the numerator itself, as it is of a polynomial with no
+            // denominator. cos(3x/2) + 1 / tan(2x/3) = 2 is, in t = e^(i x/6), a quotient whose numerator is of
+            // degree 26, and Newton's method answered 8 of its roots.
+            // https://github.com/asc-community/AngouriMath/issues/2882
+            IEnumerable<Entity> roots;
+            if (solved is FiniteSet exact)
+                roots = exact;
+            else if (MathS.Settings.AllowNewton
+                && (SumOverSet.NumericRoots(numerator, x)
+                    ?? RootsOfAPolynomialWithNonRealCoefficients(numerator, x)
+                    ?? (monomials.Values.All(coefficient => coefficient.InnerSimplified is Complex { RealPart: Rational, ImaginaryPart: Rational })
+                        ? Algebra.NumericalSolving.DurandKerner.RootsOf(numerator, x, MathS.Settings.DecimalPrecisionContext.Value)?.Select(root => (Entity)root).ToList()
+                        : null)) is { Count: > 0 } numeric)
+                roots = numeric;
+            else
+                return null;
+            var digits = MathS.Settings.DecimalPrecisionContext.Value.Precision.ToInt32Checked();
+            var tolerance = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2)));
+            var kept = new List<Entity>();
+            foreach (var root in roots)
+            {
+                var atAPole = false;
+                foreach (var factor in denominators)
+                {
+                    if (factor.Substitute(x, root).InnerSimplified is var atRoot && atRoot is Complex { IsZero: true })
+                    {
+                        atAPole = true;
+                        break;
+                    }
+                    if (atRoot.Evaled is not Complex { IsFinite: true } value || root.Evaled is not Complex { IsFinite: true } point
+                        || value.Abs().EDecimal.CompareTo(SizeOfTheTerms(factor, x, point).Multiply(tolerance)) <= 0)
+                        return Unsolved(expr, x);
+                }
+                if (!atAPole)
+                    kept.Add(root);
+            }
+            return kept.ToSet();
+        }
+
+        /// <summary>
+        /// The sum of the moduli of the terms of <paramref name="polynomial"/> at <paramref name="point"/>, what a
+        /// value there is small beside; 1 where it is not read as a polynomial in <paramref name="x"/>.
+        /// </summary>
+        private static EDecimal SizeOfTheTerms(Entity polynomial, Variable x, Complex point)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(polynomial, x, out var monomials))
+                return EDecimal.One;
+            var size = EDecimal.Zero;
+            var modulus = point.Abs().EDecimal;
+            foreach (var monomial in monomials)
+                if (monomial.Value.Evaled is Complex { IsFinite: true } coefficient && monomial.Key.Sign >= 0 && monomial.Key.CanFitInInt32())
+                    size = size.Add(coefficient.Abs().EDecimal.Multiply(modulus.Pow(monomial.Key.ToInt32Unchecked())));
+                else
+                    return EDecimal.One;
+            return size.IsZero ? EDecimal.One : size;
+        }
+
+        /// <summary>
+        /// The roots of <paramref name="expr"/>, a polynomial the value of one of whose formula roots misses, all
+        /// of them to the working precision where they are found and settled; <see langword="null"/>
+        /// otherwise, where the equation is left unsolved, which claims only that its roots were not found.
+        /// </summary>
+        /// <remarks>
+        /// Found by the Durand-Kerner iteration, which settles every root of each square-free part at
+        /// once or answers nothing, and meets roots of every size alike: the root near -10^-70 of
+        /// x^4 - 10 x^2 + x + 10^-70 is -9.99...e-71 to the working digits. All of them, rather than the
+        /// one in place of the formula that missed, since which numerical root it stood for is read
+        /// off the same decimals that missed it. A search, so only where numerical answers are allowed.
+        /// https://github.com/asc-community/AngouriMath/issues/2777
+        /// </remarks>
+        private static IReadOnlyList<Entity>? RootsInPlaceOfFormulasThatMiss(Entity expr, Variable x)
+            => MathS.Settings.AllowNewton
+               && (SumOverSet.NumericRoots(expr, x)
+                   ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value)) is { Count: > 0 } numeric
+                ? numeric
+                : null;
 
         /// <summary>
         /// Every distinct root of <paramref name="expr"/>, a polynomial in <paramref name="x"/> whose

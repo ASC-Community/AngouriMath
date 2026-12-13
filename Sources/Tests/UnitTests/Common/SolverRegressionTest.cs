@@ -244,6 +244,53 @@ namespace AngouriMath.Tests.Common
             var printed = "abs(x) = a".ToEntity().Solve("x").Stringize();
             Assert.Contains("a >= 0", printed);
         }
+
+        // sgn(z) takes the values on the unit circle and 0, and no others, so sgn(x) = c has no root for any
+        // other c. It was inverted to c * r for r > 0 whatever c was, and sgn(x) = 2 answered { 2 r }, whose
+        // members have the sign 1. https://github.com/asc-community/AngouriMath/issues/2831
+        [Theory]
+        [InlineData("sgn(x) = 2")]
+        [InlineData("sgn(x) = 1/2")]
+        [InlineData("sgn(x^2 - 1) = 3")]
+        [InlineData("sgn(x) = 1 + i")]
+        [InlineData("2 * sgn(x) = 1")]
+        [InlineData("sgn(x)^2 = 4")]
+        public void Issue2831_ASignOffTheUnitCircleIsNeverTaken(string equation)
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Empty(solutions);
+        }
+
+        // A sign on the unit circle, or 0, still solves: each member, at a few values of its parameter, has the sign asked.
+        [Theory]
+        [InlineData("1", 1.0, 0.0)]
+        [InlineData("-1", -1.0, 0.0)]
+        [InlineData("i", 0.0, 1.0)]
+        [InlineData("(3 + 4i)/5", 0.6, 0.8)]
+        [InlineData("0", 0.0, 0.0)]
+        public void Issue2831_ASignOnTheUnitCircleStillSolves(string rhs, double re, double im)
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>($"sgn(x) = {rhs}".ToEntity().Solve("x"));
+            var solution = Assert.Single(solutions);
+            foreach (var point in new[] { "1/3", "2", "17" })
+            {
+                var candidate = solution;
+                foreach (var parameter in solution.Vars.Where(v => v.Name != "x"))
+                    candidate = candidate.Substitute(parameter, point);
+                var sign = MathS.Signum(candidate).EvalNumerical();
+                Assert.Equal(re, sign.RealPart.EDecimal.ToDouble(), 12);
+                Assert.Equal(im, sign.ImaginaryPart.EDecimal.ToDouble(), 12);
+            }
+        }
+
+        // A symbolic sign is answered on the condition that it is one a sign can be.
+        [Fact]
+        public void Issue2831_ASymbolicSignCarriesTheCondition()
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>("sgn(x) = a".ToEntity().Solve("x"));
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", 2).InnerSimplified));
+            Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", "i").InnerSimplified));
+        }
         // https://github.com/asc-community/AngouriMath/issues/2425
         // Over the reals a positive base to a real power is positive, so e^x = t has a real
         // root only for a positive t. e^x + 1 = 0 was answered { ln(-1) }, which is i pi, and
@@ -783,6 +830,84 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A root much smaller than the others is what is left of terms near the large ones cancelling, and the formula
+        // for the degree writes it as such a difference: evaluated, it was 0, or for a root near 10^-50 a number half
+        // its size. The 0 failed the equation and was dropped, so the answer lacked the root; and on a piece of a
+        // modulus the solver by cases declined, and Newton's method missed both roots near 10^-70 of
+        // x^4 - 10 x^2 - |x| + 10^-70 = 0. The reference roots are mpmath's.
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-70) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "1E-70", "3.21113935327862652306867757873" })]
+        [InlineData("x^4 - 10 x^2 - abs(x) + 10^(-150) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-150", "1E-150", "3.21113935327862652306867757873" })]
+        [InlineData("x^4 - 10 x^2 + x + 10^(-70) = 0", true,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "0.100100301205527443579551111418", "3.11103905207309907948912646731" })]
+        [InlineData("x^4 - 10 x^2 + x + 10^(-70) = 0", false,
+            new[] { "-3.21113935327862652306867757873", "-1E-70", "0.100100301205527443579551111418", "3.11103905207309907948912646731" })]
+        [InlineData("x^3 - 10 x^2 + x - 10^(-50) = 0", true,
+            new[] { "1E-50", "0.101020514433643803605431850588", "9.89897948556635619639456814941" })]
+        [InlineData("x^3 - 10 x + 10^(-70) = 0", false,
+            new[] { "-3.16227766016837933199889354443", "1E-71", "3.16227766016837933199889354443" })]
+        public void Issue2777_ARootTheFormulaLosesToRoundingIsAnswered(string equation, bool overTheReals, string[] expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var values = UnflooredValues(equation.ToEntity().Solve("x"));
+            Assert.Equal(expected.Length, values.Count);
+            foreach (var root in expected.Select(PeterO.Numbers.EDecimal.FromString))
+                Assert.Contains(values, value => value.Subtract(root).Abs().CompareTo(root.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-25"))) <= 0);
+        }
+
+        // Over the reals, where the solver by cases declines an equation in x and moduli of polynomials, Newton's
+        // method is kept only where every number it answers is a real root: it answered |x| + x^2 = 10^-120 with
+        // numbers off the real line, and |x - 1| + x^2 = 1 + 10^-98 with { 0, 1 }, each of which leaves 10^-98 exactly.
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData("abs(x) + x^2 - 10^(-120) = 0")]
+        [InlineData("abs(x - 1) + x^2 - 1 - 10^(-98) = 0")]
+        [InlineData("abs(x - 1) + x^2 - 1 + 10^(-150) = 0")]
+        public void Issue2777_NewtonsAnswerToAModulusEquationIsKeptOnlyWhereEachIsARealRoot(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var parsed = (Entity.Equalsf)equation.ToEntity();
+            if (parsed.Solve("x") is not Entity.Set.FiniteSet roots)
+                return;
+            foreach (var root in roots)
+            {
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(root.Evaled);
+                Assert.True(value.ImaginaryPart.EDecimal.IsZero, root.Stringize());
+                if (root is Entity.Number.Rational exact)
+                    Assert.Equal(Entity.Number.Integer.Zero, (parsed.Left - parsed.Right).Substitute("x", exact).InnerSimplified);
+            }
+        }
+
+        // A formula root whose value a hundred digits lose to cancellation is written exactly by Vieta's product, the
+        // constant term over the leading one and the other roots, where that holds: the small root of
+        // x^2 + (P + Q sqrt(2)) x - 2, with (1 + sqrt(2))^n = P + Q sqrt(2), is -2 over the large one. Answered by
+        // Durand-Kerner, both roots came back in a hundred digits, which leave 1e-23 in the equation.
+        // https://github.com/asc-community/AngouriMath/issues/2627
+        // https://github.com/asc-community/AngouriMath/issues/2777
+        [Theory]
+        [InlineData(100, 2)]
+        [InlineData(120, 5)]
+        public void Issue2777_AFormulaRootLostToCancellationIsWrittenByTheProduct(int n, int c)
+        {
+            System.Numerics.BigInteger p = 1, q = 0;
+            for (var i = 0; i < n; i++)
+                (p, q) = (p + 2 * q, p + q);
+            var equation = $"x^2 + ({p} + {q} sqrt(2)) x - {c}".ToEntity();
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.SolveEquation("x"));
+            Assert.Equal(2, roots.Count);
+            foreach (var root in roots)
+            {
+                Assert.DoesNotContain(root.Nodes, node => node is Entity.Number.Real and not Entity.Number.Rational);
+                var enclosure = AngouriMath.Numerics.PreciseEvaluation.Of(equation.Substitute("x", root), 300);
+                Assert.True(enclosure is { } value
+                    && value.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) <= 0
+                    && value.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) <= 0, root.Stringize());
+            }
+        }
+
         // Newton's method is run from every sign change its scan of the real line brackets, at points 0.2 apart. A root
         // beside a pole, or beside a point the expression has no value at, has no sign change between it and the next
         // point of the scan: tan(x) = 2x is -0.34 at 4.6 and -21 at 4.8, with its root at 4.6042 and the pole at 3pi/2
@@ -863,11 +988,492 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", to, side));
         }
 
-        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, which is the
-        // convention x ln(x) and x^x at 0 are held to.
+        // Two-sided, the same difference is still left unevaluated: left of 0 the logarithm is not real, and two
+        // agreeing sides off the real line are not the two-sided limit, as for x ln(x) and x^x at 0.
         [Fact]
         public void Issue2690_TwoSidedTheConventionForALogarithmAtZeroStands()
             => Assert.IsType<Entity.Limitf>("ln(x) * cos(x) - ln(x)".ToEntity().Limit("x", 0));
+
+        // https://github.com/asc-community/AngouriMath/issues/2732
+        // An open interval decided its own endpoint was a member when the element was the same number
+        // written another way, because the two spellings evaluate to decimals that differ in the last digit.
+        [Theory]
+        [InlineData("(1 + sqrt(5)) / 2", "(0; 1/2 + sqrt(5) / 2)", false)]
+        [InlineData("(-1 - sqrt(5)) / 2", "(-1/2 + -1/2 * sqrt(5); 0)", false)]
+        [InlineData("(3 + sqrt(21)) / 2", "(0; 3/2 + sqrt(21) / 2)", false)]
+        [InlineData("(1 + sqrt(5)) / 2", "(0; 1/2 + sqrt(5) / 2]", true)]
+        [InlineData("(-1 - sqrt(5)) / 2", "[-1/2 + -1/2 * sqrt(5); 0)", true)]
+        [InlineData("sqrt(2)", "(sqrt(2); 3)", false)]
+        [InlineData("sqrt(2) + 10^(-120)", "(0; sqrt(2))", false)]
+        [InlineData("sqrt(2) - 10^(-120)", "(0; sqrt(2))", true)]
+        public void Issue2732_AnEndWrittenAnotherWayIsThatEnd(string element, string interval, bool expected)
+        {
+            var set = Assert.IsAssignableFrom<Entity.Set>(interval.ToEntity());
+            Assert.True(set.TryContains(element.ToEntity(), out var contains), $"{element} in {interval} undecided");
+            Assert.Equal(expected, contains);
+            Assert.Equal(expected, (bool)$"{element} in {interval}".ToEntity().EvalBoolean());
+        }
+
+        // Each answer checked at its ends, written as the roots are, and just inside and outside them.
+        [Theory]
+        [InlineData("x^2 + x <= 1", new[] { "(-1 - sqrt(5)) / 2", "(-1 + sqrt(5)) / 2" })]
+        [InlineData("x^2 - 3*x <= 3", new[] { "(3 - sqrt(21)) / 2", "(3 + sqrt(21)) / 2" })]
+        [InlineData("6*x^2 + 22*x - 9 >= 0", new[] { "(-11 - 5 sqrt(7)) / 6", "(-11 + 5 sqrt(7)) / 6" })]
+        [InlineData("sqrt(x^2 - 4) >= 1/2", new[] { "-sqrt(17) / 2", "sqrt(17) / 2" })]
+        public void Issue2732_ANonStrictInequalityHoldsItsIrrationalRoots(string inequality, string[] roots)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            foreach (var root in roots)
+                foreach (var offset in new[] { "0", "10^(-6)", "-10^(-6)" })
+                {
+                    var point = (root.ToEntity() + offset.ToEntity());
+                    var holds = (bool)inequality.ToEntity().Substitute("x", point).EvalBoolean();
+                    Assert.True(solved.TryContains(point, out var contains), $"{point} in {solved} undecided");
+                    Assert.True(holds == contains, $"{inequality} solved to {solved}, which disagrees with it at x = {point}");
+                }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2733
+        // An inequality is over the reals, and its non-strict form answered with the equation's complex roots.
+        [Theory]
+        [InlineData("x^2 + 1 <= 0", "{ }")]
+        [InlineData("-x^2 - 1 >= 0", "{ }")]
+        [InlineData("x^2 - 2*x + 1 <= -1", "{ }")]
+        [InlineData("exp(x^2 + 3/2) <= 4", "{ }")]
+        [InlineData("x^2 + 1 >= 0", "RR")]
+        [InlineData("x^2 + 1 >= 2", "(-oo; -1] \\/ [1; +oo)")]
+        public void Issue2733_ANonStrictInequalityHasOnlyRealSolutions(string inequality, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), inequality.ToEntity().Solve("x").Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // The discriminant of two irrational roots 10^-30 apart is 10^-60, and it evaluated to 0: > 0 was RR
+        // and < 0 was { }. A discriminant of -10^-60 was read the same way, as a double root.
+        [Theory]
+        [InlineData("(x - sqrt(2))(x - sqrt(2) - 10^(-30)) > 0", "(-oo; sqrt(2)) \\/ (sqrt(2) + 10^(-30); +oo)")]
+        [InlineData("(x - pi)(x - pi - 10^(-30)) < 0", "(pi; pi + 10^(-30))")]
+        [InlineData("x^2 - (2 pi + 10^(-30)) x + pi (pi + 10^(-30)) < 0", "(pi; pi + 10^(-30))")]
+        [InlineData("(x - pi)(x - pi - 10^(-30)) <= 0", "[pi; pi + 10^(-30)]")]
+        [InlineData("(x - pi)(x - pi - 10^(-60)) > 0", "(-oo; pi) \\/ (pi + 10^(-60); +oo)")]
+        [InlineData("-(x - e)(x - e - 10^(-40)) > 0", "(e; e + 10^(-40))")]
+        [InlineData("(x - pi)^2 + 10^(-60) > 0", "RR")]
+        [InlineData("(x - pi)^2 + 10^(-60) <= 0", "{ }")]
+        public void Issue2885_CloseIrrationalRootsAreTwoRoots(string inequality, string expected)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            var wanted = Assert.IsAssignableFrom<Entity.Set>(expected.ToEntity().Simplify());
+            var (gap, centre) = inequality.Contains("10^(-60)") ? ("10^(-60)", "pi") : inequality.Contains("10^(-40)") ? ("10^(-40)", "e")
+                : ("10^(-30)", inequality.Contains("sqrt(2)") ? "sqrt(2)" : "pi");
+            foreach (var at in new[] { $"{centre}", $"{centre} + {gap}/2", $"{centre} + {gap}", $"{centre} - 1", $"{centre} + 1" })
+            {
+                var point = at.ToEntity();
+                Assert.True(wanted.TryContains(point, out var expectedly), $"{at} in {wanted} undecided");
+                Assert.True(solved.TryContains(point, out var contains), $"{at} in {solved} undecided");
+                Assert.True(expectedly == contains, $"{inequality} solved to {solved}, which disagrees at x = {at}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Roots closer than the working digits. The interval between two ends that evaluate alike was empty,
+        // two rationals that evaluate alike were ordered as the formula wrote them, a root was rounded onto
+        // the other root or onto a number that is no root, and 7 + pi 10^(-60) was read as the rational 7.
+        [Theory]
+        [InlineData("(x - pi)(x - pi - 10^(-120)) < 0", "(pi; pi + 10^(-120))", "pi", "10^(-120)")]
+        [InlineData("(x - pi)(x - pi - 10^(-120)) >= 0", "(-oo; pi] \\/ [pi + 10^(-120); +oo)", "pi", "10^(-120)")]
+        [InlineData("-(x - sqrt(2))(x - sqrt(2) - 10^(-99)) >= 0", "[sqrt(2); sqrt(2) + 10^(-99)]", "sqrt(2)", "10^(-99)")]
+        [InlineData("-(x - 2)(x - 2 - 10^(-100)) > 0", "(2; 2 + 10^(-100))", "2", "10^(-100)")]
+        [InlineData("(x - 2)^2 + (pi * 10^(-30))^2 <= 0", "{ }", "2", "10^(-30)")]
+        [InlineData("x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) <= 0", "[2 + pi * 10^(-60); 5]", "2", "pi * 10^(-60)")]
+        [InlineData("x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) <= 0", "[2; 2 + 10^(-51)]", "2", "10^(-51)")]
+        public void Issue2885_RootsCloserThanTheWorkingDigits(string inequality, string expected, string centre, string gap)
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
+            var wanted = Assert.IsAssignableFrom<Entity.Set>(expected.ToEntity().Simplify());
+            foreach (var at in new[] { centre, $"{centre} + {gap} / 2", $"{centre} + {gap}", $"{centre} + 2 * {gap}", $"{centre} - 1", $"{centre} + 4", $"{centre} + 3" })
+            {
+                var point = at.ToEntity();
+                Assert.True(wanted.TryContains(point, out var expectedly), $"{at} in {wanted} undecided");
+                Assert.True(solved.TryContains(point, out var contains), $"{at} in {solved} undecided");
+                Assert.True(expectedly == contains, $"{inequality} solved to {solved}, which disagrees at x = {at}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // A root a hair from a rational was rounded to it where the equation holds there to the working digits:
+        // onto the other root, which left one, or onto 2, which is no root.
+        [Theory]
+        [InlineData("x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) = 0", "2", "2 + 10^(-51)")]
+        [InlineData("x^2 - (4 + sqrt(2) * 10^(-20)) * x + 2 * (2 + sqrt(2) * 10^(-20)) = 0", "2", "2 + sqrt(2) * 10^(-20)")]
+        [InlineData("x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) = 0", "5", "2 + pi * 10^(-60)")]
+        public void Issue2885_ARootIsNotRoundedOntoAnother(string equation, string first, string second)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(2, roots.Count);
+            foreach (var root in new[] { first, second })
+                Assert.Contains(roots, member => (member - root.ToEntity()).Simplify() == 0);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // An interval whose ends evaluate alike to the working digits was a point or empty.
+        [Theory]
+        [InlineData("(pi; pi + 10^(-120))", "pi + 10^(-121)", true)]
+        [InlineData("[sqrt(2) + 10^(-110); sqrt(2)]", "sqrt(2)", false)]
+        [InlineData("[e; e + 10^(-105)] \\/ (e + 10^(-105); e + 10^(-104))", "e + 10^(-104) / 2", true)]
+        public void Issue2885_AnIntervalOfEndsThatEvaluateAlike(string interval, string point, bool member)
+        {
+            var simplified = Assert.IsAssignableFrom<Entity.Set>(interval.ToEntity().Simplify());
+            Assert.True(simplified.TryContains(point.ToEntity(), out var contains), $"{point} in {simplified} undecided");
+            Assert.Equal(member, contains);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Ends that are one number written two ways still make a point.
+        [Fact]
+        public void Issue2885_AnIntervalOfOneNumberWrittenTwoWaysIsAPoint()
+            => Assert.Equal(MathS.Sets.Finite("2 sqrt(2)".ToEntity()), "[sqrt(8); 2 sqrt(2)]".ToEntity().Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Coefficients that evaluate to rationals and are not were read as those rationals, so the sign table
+        // answered (x - 2)(x - 2 - sqrt(2) 10^(-60))(x - 3) < 0 as though 2 were a double root.
+        [Fact]
+        public void Issue2885_ACoefficientThatOnlyEvaluatesToARational()
+        {
+            Entity.Set solved;
+            try { solved = "(x - 2)(x - 2 - sqrt(2) * 10^(-60))(x - 3) < 0".ToEntity().Solve("x"); }
+            catch (AngouriMath.Core.Exceptions.NotSufficientlySupportedException) { return; }
+            Assert.True(solved.TryContains("2 + sqrt(2) * 10^(-61)".ToEntity(), out var contains) && !contains, $"{solved}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // An integer written out with more digits than half the working precision was parsed as a decimal,
+        // so -1/10^60 written out was a decimal and not the rational it is.
+        [Theory]
+        [InlineData("1000000000000000000000000000000000000000000000000000000000000", "10^60")]
+        [InlineData("-1/1000000000000000000000000000000000000000000000000000000000000", "-10^(-60)")]
+        [InlineData("123456789012345678901234567890123456789012345678901234567890123", "123456789012345678901234567890123456789012345678901234567890123")]
+        [InlineData("1000000000000000000000000000000000000000000000000000000000000.000", "10^60")]
+        public void Issue2793_AnIntegerWrittenOutIsExact(string written, string value)
+        {
+            var evaluated = written.ToEntity().Evaled;
+            Assert.IsAssignableFrom<Entity.Number.Rational>(evaluated);
+            Assert.Equal(value.ToEntity().Evaled, evaluated);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // The roots are -1 and +-10^-30. Written with the literal quotients, over the reals it was { -1 },
+        // and over the complex numbers it was left unsolved.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Issue2793_TinyLiteralCoefficientsKeepEveryRoot(bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var equation = "x^3 + x^2 + (-1/1000000000000000000000000000000000000000000000000000000000000)*x + (-1/1000000000000000000000000000000000000000000000000000000000000) = 0".ToEntity();
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.Solve("x"));
+            Assert.Equal(3, roots.Count);
+            foreach (var root in new[] { "-1", "10^(-30)", "-10^(-30)" })
+                Assert.Contains(root.ToEntity().Evaled, roots.Select(found => found.Evaled));
+            foreach (var root in roots)
+                Assert.Equal(Entity.Number.Integer.Zero, ((Entity.Equalsf)equation).Left.Substitute("x", root).Evaled);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // Written with decimals, a coefficient below the zero range took the discriminant to zero, Cardano's
+        // roots came out as 0 and failed, and over the reals the root that passed was answered alone.
+        // Unsolved is honest; an answer has to have every real root.
+        [Theory]
+        [InlineData("x^3 + x^2 - 1e-60 x - 1e-60 = 0", new[] { "-1", "10^(-30)", "-10^(-30)" })]
+        [InlineData("x^3 + 2x^2 - 1e-60 x - 2e-60 = 0", new[] { "-2", "10^(-30)", "-10^(-30)" })]
+        public void Issue2793_ADecimalCoefficientDoesNotLoseARealRoot(string equation, string[] realRoots)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solved = equation.ToEntity().Solve("x");
+            if (solved is not Entity.Set.FiniteSet roots)
+                return;
+            var values = roots.Select(root => root.EvalNumerical()).ToList();
+            foreach (var root in realRoots)
+            {
+                var expected = root.ToEntity().EvalNumerical();
+                Assert.Contains(values, value => (value - expected).Abs().EDecimal.Abs().CompareTo(expected.Abs().EDecimal.Multiply(PeterO.Numbers.EDecimal.FromString("1E-20"))) <= 0);
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2853
+        // In t = e^(i x) these are quotients of polynomials whose numerator has a repeated root at a zero of
+        // cos(x), where sec, tan or the turned-over 1/cot has a pole. Newton's method crawled to it and stopped
+        // short, at 1.0000034 i for tan(x) / sec(x) = 1, and that near-copy was answered as a root:
+        // ln(1.000003366349i) / i + 2 pi n, where sin(x) is 1 + 5.7e-12. tan(x) / sec(x) is sin(x) where cos(x)
+        // is not 0, and sin(x) = 1 only where it is, so there are no roots.
+        [Theory]
+        [InlineData("tan(x) / sec(x) = 1")]
+        [InlineData("cos(x) / cot(x) = 1")]
+        [InlineData("tan(x)^2 * cos(x)^2 = 1")]
+        public void Issue2853_NoRootBesideAPole(string equation)
+            => Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+
+        // cos(x)^2 / cot(x) is sin(x) cos(x), which is 1/2 at pi/4 + pi n, as cos(x)^2 tan(x) = 1/2 is answered;
+        // it came back as dozens of numbers off the real line, good to 7 digits.
+        [Fact]
+        public void Issue2853_RepeatedRootsOfTheNumeratorAreExact()
+        {
+            var members = new System.Collections.Generic.List<Entity.Number.Complex>();
+            void Collect(Entity set)
+            {
+                switch (set)
+                {
+                    case Entity.Set.Unionf(var left, var right):
+                        Collect(left);
+                        Collect(right);
+                        break;
+                    case Entity.Set.IndexedUnionf family:
+                        for (var n = -2; n <= 2; n++)
+                            Collect(family.Body.Substitute(family.Var, n));
+                        break;
+                    case Entity.Set.FiniteSet finite:
+                        members.AddRange(finite.Select(member => Assert.IsAssignableFrom<Entity.Number.Complex>(member.Evaled)));
+                        break;
+                    default:
+                        Assert.True(false, $"{set} is not a union of families of numbers");
+                        break;
+                }
+            }
+            Collect("cos(x)^2 / cot(x) = 1/2".ToEntity().Solve("x").InnerSimplified);
+            Assert.NotEmpty(members);
+            var halfTurns = new System.Collections.Generic.HashSet<bool>();
+            var tolerance = PeterO.Numbers.EDecimal.FromString("1E-25");
+            foreach (var member in members)
+            {
+                Assert.True(member.ImaginaryPart.EDecimal.Abs().CompareTo(tolerance) <= 0, member.Stringize());
+                var turns = ((member - "pi / 4".ToEntity()) / MathS.pi).EvalNumerical().RealPart.EDecimal;
+                var nearest = turns.RoundToExponent(0, PeterO.Numbers.ERounding.HalfEven);
+                Assert.True(turns.Subtract(nearest).Abs().CompareTo(tolerance) <= 0, member.Stringize());
+                halfTurns.Add(nearest.ToEInteger().IsEven);
+            }
+            // Both pi/4 and 5 pi/4 + 2 pi n: no root is missing.
+            Assert.Equal(2, halfTurns.Count);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2830
+        // A base the denominator holds twice, written as a product, was counted once when the equation was
+        // multiplied by its common denominator: (x + 1) / (2 (x - 1) (x - 1)) = 1 became (x + 1) / 2 - (x - 1) = 0,
+        // whose root 3 is not one of the equation's, and the answer was { }. The roots are checked by value.
+        [Theory]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1) * (x + 1)) = 1", new[] { 3.0 })]
+        [InlineData("(x + 1) / (2 * (x - 1) * (x - 1)) = 1", new[] { 2.2807764064044151, 0.21922359359558485 })]
+        [InlineData("(x + 1) / (1/4 * (x - 1) * (x - 1)) = 1", new[] { 6.4641016151377546, -0.46410161513775459 })]
+        [InlineData("3 * (1/2 - x) * (x - 1/2) / ((x - 1/2) * 4 * (x - 1/2) * (x - 2)) = 1", new[] { 1.25 })]
+        public void Issue2830_ARepeatedFactorInADenominatorIsCountedEachTime(string equation, double[] expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            var values = roots.Select(root => root.EvalNumerical()).ToList();
+            Assert.All(values, value => Assert.Equal(0.0, value.ImaginaryPart.EDecimal.ToDouble(), 12));
+            Assert.Equal(expected.OrderBy(v => v), values.Select(value => value.RealPart.EDecimal.ToDouble()).OrderBy(v => v),
+                new ToleranceComparer(1e-12));
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2854
+        // Inverting u^(p/q) took only v^(q/p), the principal preimage, where every w with w^p = v^q whose own power is v
+        // is one: (e^(2 pi i/3))^(3/2) is e^(pi i) = -1, so x^(3/2) = -1 has that root and its conjugate, and was
+        // answered { }. The roots are shift + modulus e^(i pi t) for each listed t.
+        [Theory]
+        [InlineData("(x^(3/2))^2 = -1", 0, 1, new[] { 1.0 / 3, -1.0 / 3, 1.0 })]
+        [InlineData("x^(3/2) = -1", 0, 1, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(5/2) = i", 0, 1, new[] { 1.0 / 5, 1.0, -3.0 / 5 })]
+        [InlineData("((x - 2)^(3/2))^2 + 1 = 0", 2, 1, new[] { 1.0 / 3, -1.0 / 3, 1.0 })]
+        [InlineData("x^(5/3) = -1", 0, 1, new[] { 1.0, 3.0 / 5, -3.0 / 5 })]
+        [InlineData("x^(-3/2) = -1", 0, 1, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(3/2) = -8", 0, 4, new[] { 2.0 / 3, -2.0 / 3 })]
+        [InlineData("x^(2/3) = 4", 0, 8, new[] { 0.0, 1.0 })]
+        public void Issue2854_EveryPreimageOfARationalPowerIsARoot(string equation, int shift, int modulus, double[] turns)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            static System.Numerics.Complex Value(Entity entity) => entity.EvalNumerical() is var value
+                ? new(value.RealPart.EDecimal.ToDouble(), value.ImaginaryPart.EDecimal.ToDouble()) : default;
+            var values = roots.Select(Value).ToList();
+            Assert.Equal(turns.Length, values.Count);
+            foreach (var t in turns)
+            {
+                var expected = shift + System.Numerics.Complex.FromPolarCoordinates(modulus, System.Math.PI * t);
+                Assert.Contains(values, value => (value - expected).Magnitude < 1e-12);
+            }
+            // And each is a root of the equation as the library itself reads it.
+            var difference = equation.ToEntity() is Entity.Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var root in roots)
+                Assert.True(Value(difference.Substitute("x", root)).Magnitude < 1e-20, $"{root} is not a root");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2854
+        // A value reached through another inversion, -sqrt(3) from arctan(u) = -pi/3, is real, but its argument does
+        // not fold to pi, and reading it by value left every candidate on the real line undecided, so the equation was
+        // returned unsolved. sqrt never has a negative real part, so the square roots have no root; the cube root of a
+        // negative real is the real one, so x^(1/3) = -sqrt(3) is x = -3 sqrt(3). And -sqrt(2), and e^(1 + i pi) as
+        // the inverse of ln writes -e, have the preimages -1 has: 2^(1/3) e^(+-2 pi i/3) and e^(2/3) e^(+-2 pi i/3).
+        // The roots are listed as real and imaginary parts in turn.
+        [Theory]
+        [InlineData("arctan(sqrt(x + 1)) = -pi/3", new double[0])]
+        [InlineData("arctan(sqrt(x) - 1) = -pi/3", new double[0])]
+        [InlineData("arctan(1/sqrt(x)) = -pi/3", new double[0])]
+        [InlineData("arctan(x^(1/3)) = -pi/3", new[] { -5.196152422706632, 0 })]
+        [InlineData("arctan(sqrt(x)) = -pi/3", new double[0])]
+        [InlineData("x^(3/2) = -sqrt(2)", new[] { -0.6299605249474363, 1.0911236359717216, -0.6299605249474363, -1.0911236359717216 })]
+        [InlineData("ln(x^(3/2)) = 1 + i*pi", new[] { -0.9738670205273374, 1.686787159369072, -0.9738670205273374, -1.686787159369072 })]
+        public void Issue2854_AValueReachedThroughAnotherInversionIsDecided(string equation, double[] parts)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            static System.Numerics.Complex Value(Entity entity) => entity.EvalNumerical() is var value
+                ? new(value.RealPart.EDecimal.ToDouble(), value.ImaginaryPart.EDecimal.ToDouble()) : default;
+            var values = roots.Select(Value).ToList();
+            Assert.Equal(parts.Length / 2, values.Count);
+            for (var k = 0; k < parts.Length; k += 2)
+            {
+                var expected = new System.Numerics.Complex(parts[k], parts[k + 1]);
+                Assert.Contains(values, value => (value - expected).Magnitude < 1e-12);
+            }
+            var difference = equation.ToEntity() is Entity.Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var root in roots)
+                Assert.True(Value(difference.Substitute("x", root)).Magnitude < 1e-20, $"{root} is not a root");
+        }
+
+        private sealed class ToleranceComparer : System.Collections.Generic.IEqualityComparer<double>
+        {
+            private readonly double tolerance;
+            public ToleranceComparer(double tolerance) => this.tolerance = tolerance;
+            public bool Equals(double a, double b) => System.Math.Abs(a - b) <= tolerance;
+            public int GetHashCode(double value) => 0;
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2793
+        // The root (s - sqrt(s^2 - 8)) / 2 of x^2 - s x + 2, about 2e-60 for s = 10^60 + 7, evaluated to 0 by cancellation,
+        // and x + 2/x = s was answered with the other root alone. The product of the roots is 2, so neither is 0.
+        [Theory]
+        [InlineData("x + 2/x - (10^60 + 7) = 0")]
+        [InlineData("x + 2/x - 1000000000000000000000000000000000000000000000000000000000007 = 0")]
+        [InlineData("x^2 - (10^60 + 7) x + 2 = 0")]
+        public void Issue2793_AQuadraticRootNearZeroIsNotLost(string equation)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(2, roots.Count);
+            var left = ((Entity.Equalsf)equation.ToEntity()).Left;
+            foreach (var root in roots)
+            {
+                var residual = AngouriMath.Numerics.PreciseEvaluation.Of(left.Substitute("x", root), 400);
+                Assert.True(residual is { } value && value.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-100")) <= 0
+                    && value.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-100")) <= 0, $"{root} leaves {residual}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // A finite set keyed its members by their evaluations to the working digits, so two roots closer
+        // than those digits were one member, and the solve answered one root of two; Cardano's formula
+        // took a D0 under a part in 10^30 of its terms for 0, and the quadratic formula a discriminant
+        // that simplifying flushed to 0, each writing a cluster of roots as one. Every root listed
+        // must be answered, once, as itself: each answered root is within 10^(-600) of one listed.
+        [Theory]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 - 10^(-300) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("x^3 - 3*sqrt(2)*x^2 + (6 - 10^(-300))*x - 2*sqrt(2) + 10^(-300)*sqrt(2) = 0", "sqrt(2); sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("(x - sqrt(2) + 10^(-150))*(x - sqrt(2) - 10^(-150)) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("x^3 - (3 + 3*sqrt(3))*x^2 + (6*sqrt(3) + 12 - 10^(-200))*x - (1 + sqrt(3))*(4 + 2*sqrt(3) - 10^(-200)) = 0", "1 + sqrt(3); 1 + sqrt(3) - 10^(-100); 1 + sqrt(3) + 10^(-100)")]
+        [InlineData("x^2 - 2*(1 + sqrt(3))*x + (1 + sqrt(3))^2 - 10^(-500) = 0", "1 + sqrt(3) - 10^(-250); 1 + sqrt(3) + 10^(-250)")]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 + 10^(-300) = 0", "sqrt(2) - i * 10^(-150); sqrt(2) + i * 10^(-150)")]
+        [InlineData("(x - sqrt(2))^2 = 0", "sqrt(2)")]
+        [InlineData("(x - pi)^2*(x + sqrt(3)) = 0", "pi; -sqrt(3)")]
+        // Discriminants that cancel only once sqrt(2) and pi are each read as a symbol.
+        [InlineData("x^2 + (2 - 4*sqrt(2))*x + 9 - 10^(-300) - 4*sqrt(2) = 0", "2*sqrt(2) - 1 - 10^(-150); 2*sqrt(2) - 1 + 10^(-150)")]
+        [InlineData("x^2 - 2*(pi + sqrt(2))*x + 2*sqrt(2)*pi + pi^2 + 2 - 10^(-600) = 0", "pi + sqrt(2) - 10^(-300); pi + sqrt(2) + 10^(-300)")]
+        public void Issue2913_RootsCloserThanTheWorkingDigitsAreEachAnswered(string equation, string listed)
+            => AssertAnsweredOnce(equation, listed);
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Over the reals, a root off the real line by less than the working digits is not answered.
+        [Theory]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 + 10^(-300) = 0", "")]
+        [InlineData("(x^2 - 2*sqrt(2)*x + 2 + 10^(-300))*(x - 1) = 0", "1")]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 - 10^(-300) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        public void Issue2913_OverTheRealsARootOffTheLineByLessThanTheWorkingDigitsIsLeftOut(string equation, string listed)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
+
+        // Every root listed is answered, once, as itself: each answered root is within 10^(-600) of one listed.
+        private static void AssertAnsweredOnce(string equation, string listed)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            var expected = listed.Split(new[] { ';' }, System.StringSplitOptions.RemoveEmptyEntries).Select(root => root.ToEntity()).ToList();
+            Assert.Equal(expected.Count, roots.Count);
+            foreach (var root in expected)
+                Assert.True(roots.Count(answered => AngouriMath.Numerics.PreciseEvaluation.Of(answered - root, 1000) is { } difference
+                    && difference.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0
+                    && difference.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0) == 1,
+                    $"{root} is not answered once in {roots}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Two numbers that evaluate alike to the working digits are one member only where they are
+        // shown to be one number.
+        [Theory]
+        [InlineData("sqrt(2) + 10^(-150)", "{ sqrt(2) - 10^(-150) }", false)]
+        [InlineData("sqrt(2)", "{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", false)]
+        [InlineData("sqrt(2) + 10^(-150)", "{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", true)]
+        [InlineData("2 / sqrt(2)", "{ sqrt(2) }", true)]
+        public void Issue2913_ANumberNearAMemberIsNotThereforeOne(string element, string set, bool member)
+        {
+            var finite = Assert.IsType<Entity.Set.FiniteSet>(set.ToEntity());
+            Assert.True(finite.TryContains(element.ToEntity(), out var contains), $"{element} in {set} undecided");
+            Assert.Equal(member, contains);
+        }
+
+        [Theory]
+        [InlineData("{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", 2)]
+        [InlineData("{ sqrt(2) + 10^(-150), sqrt(2) - 10^(-150), sqrt(2) }", 3)]
+        [InlineData("{ sqrt(2), 2 / sqrt(2) }", 1)]
+        [InlineData("{ sqrt(2) - 10^(-150) } \\ { sqrt(2) + 10^(-150) }", 1)]
+        public void Issue2913_NumbersThatEvaluateAlikeAreTwoMembers(string set, int count)
+            => Assert.Equal(count, Assert.IsType<Entity.Set.FiniteSet>(set.ToEntity().Simplify()).Count);
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Three or four roots in a cluster. In Ferrari's formula the resolvent's P and Q, and with four roots
+        // alpha, beta and gamma, cancel past the working digits, and the cube root of the resolvent was divided by
+        // where it evaluated to 0. A root nearer a rational root than the working digits was rounded onto it. Two
+        // roots whose enclosures at the working digits overlapped were one where their difference simplified to 0.
+        [Theory]
+        // (x - sqrt(2))^3 - 10^(-80) (x - sqrt(2)), times x - 1
+        [InlineData("x^4 + (-3*sqrt(2) - 1)*x^3 + (-10^(-80) + 3*sqrt(2) + 6)*x^2 + (10^(-80)*(1 + sqrt(2)) - 6 - 2*sqrt(2))*x - sqrt(2)*10^(-80) + 2*sqrt(2) = 0",
+            "1; sqrt(2); sqrt(2) - 10^(-40); sqrt(2) + 10^(-40)")]
+        // ((x - sqrt(2))^2 + 10^(-80)) (x - sqrt(2)) (x - sqrt(3))
+        [InlineData("x^4 + (-3*sqrt(2) - sqrt(3))*x^3 + (10^(-80) + 6 + 3*sqrt(6))*x^2 + (10^(-80)*(-sqrt(3) - sqrt(2)) - 6*sqrt(3) - 2*sqrt(2))*x + sqrt(6)*10^(-80) + 2*sqrt(6) = 0",
+            "sqrt(3); sqrt(2); sqrt(2) - 10^(-40) * i; sqrt(2) + 10^(-40) * i")]
+        // (x - a) (x - a - h) (x - a - 3 h) (x - a - 7 h), a = sqrt(2) and a = 1, h = 10^(-40)
+        [InlineData("x^4 + (-11*10^(-40) - 4*sqrt(2))*x^3 + (31*10^(-80) + 33*sqrt(2)*10^(-40) + 12)*x^2 + (-21*10^(-120) - 62*sqrt(2)*10^(-80) - 66*10^(-40) - 8*sqrt(2))*x + 21*sqrt(2)*10^(-120) + 62*10^(-80) + 22*sqrt(2)*10^(-40) + 4 = 0",
+            "sqrt(2); sqrt(2) + 10^(-40); sqrt(2) + 3*10^(-40); sqrt(2) + 7*10^(-40)")]
+        [InlineData("x^4 + (-11*10^(-40) - 4)*x^3 + (31*10^(-80) + 33*10^(-40) + 6)*x^2 + (-21*10^(-120) - 62*10^(-80) - 33*10^(-40) - 4)*x + 21*10^(-120) + 31*10^(-80) + 11*10^(-40) + 1 = 0",
+            "1; 1 + 10^(-40); 1 + 3*10^(-40); 1 + 7*10^(-40)")]
+        // (x - 1/3)^3 - 10^(-120) (x - 1/3)
+        [InlineData("x^3 - x^2 + (1/3 - 10^(-120))*x + 10^(-120)/3 - 1/27 = 0", "1/3; 1/3 - 10^(-60); 1/3 + 10^(-60)")]
+        [InlineData("(x - 1/3)*(x - 1/3 - 10^(-150)*i)*(x - 1/3 + 10^(-150)*i) = 0", "1/3; 1/3 - 10^(-150)*i; 1/3 + 10^(-150)*i")]
+        [InlineData("x - 1 - 10^(-150)*i = 0", "1 + 10^(-150)*i")]
+        // Four roots in a cluster with beta 0, so biquadratic once depressed: a = sqrt(2)/2, roots a -+ h, a -+ 3 h,
+        // h = 10^(-100)
+        [InlineData("x^4 - 2*sqrt(2)*x^3 + (3 - 10*10^(-200))*x^2 + (10*sqrt(2)*10^(-200) - sqrt(2))*x + 9*10^(-400) - 5*10^(-200) + 1/4 = 0",
+            "sqrt(2)/2 - 3*10^(-100); sqrt(2)/2 - 10^(-100); sqrt(2)/2 + 10^(-100); sqrt(2)/2 + 3*10^(-100)")]
+        // Beta alone small, for a double root beside a pair: (x - sqrt(2)/2)^2 ((x - sqrt(3))^2 - 10^(-80)), the
+        // double root answered once
+        [InlineData("x^4 + (-2*sqrt(3) - sqrt(2))*x^3 + (-10^(-80) + 7/2 + 2*sqrt(6))*x^2 + (sqrt(2)*10^(-80) - 3*sqrt(2) - sqrt(3))*x + 3/2 - 10^(-80)/2 = 0",
+            "sqrt(2)/2; sqrt(3) - 10^(-40); sqrt(3) + 10^(-40)")]
+        public void Issue2913_RootsOfAClusterOfThreeOrFourAreEachAnswered(string equation, string listed)
+            => AssertAnsweredOnce(equation, listed);
+
+        [Theory]
+        [InlineData("x^4 + (-3*sqrt(2) - 1)*x^3 + (-10^(-80) + 3*sqrt(2) + 6)*x^2 + (10^(-80)*(1 + sqrt(2)) - 6 - 2*sqrt(2))*x - sqrt(2)*10^(-80) + 2*sqrt(2) = 0",
+            "1; sqrt(2); sqrt(2) - 10^(-40); sqrt(2) + 10^(-40)")]
+        [InlineData("x^4 + (-3*sqrt(2) - sqrt(3))*x^3 + (10^(-80) + 6 + 3*sqrt(6))*x^2 + (10^(-80)*(-sqrt(3) - sqrt(2)) - 6*sqrt(3) - 2*sqrt(2))*x + sqrt(6)*10^(-80) + 2*sqrt(6) = 0",
+            "sqrt(3); sqrt(2)")]
+        [InlineData("x^4 + (-11*10^(-40) - 4*sqrt(2))*x^3 + (31*10^(-80) + 33*sqrt(2)*10^(-40) + 12)*x^2 + (-21*10^(-120) - 62*sqrt(2)*10^(-80) - 66*10^(-40) - 8*sqrt(2))*x + 21*sqrt(2)*10^(-120) + 62*10^(-80) + 22*sqrt(2)*10^(-40) + 4 = 0",
+            "sqrt(2); sqrt(2) + 10^(-40); sqrt(2) + 3*10^(-40); sqrt(2) + 7*10^(-40)")]
+        public void Issue2913_OverTheRealsTheRootsOfAClusterAreEachAnswered(string equation, string listed)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
 
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 

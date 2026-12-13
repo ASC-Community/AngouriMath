@@ -52,14 +52,31 @@ namespace AngouriMath.Tests.Algebra
 
         /// <summary>
         /// An equation that is not a polynomial can have no root, and its empty set is an answer:
-        /// <c>sqrt(x) = -1</c>. So can a polynomial over the reals: <c>x^2 + 1 = 0</c>.
+        /// <c>sqrt(x) = -1</c>. So can a polynomial over the reals: <c>x^2 + 1 = 0</c>, where a candidate
+        /// that is not real fails.
         /// </summary>
         [Fact]
         public void TheOthersCanHaveNoRoot()
         {
             Assert.Equal(Empty, StatementSolver.WithoutSpuriousRoots(new FiniteSet((Entity)1), "sqrt(x) + 1".ToEntity(), "x"));
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
-            Assert.Equal(Empty, StatementSolver.WithoutSpuriousRoots(new FiniteSet((Entity)5), "x^2 + 1".ToEntity(), "x"));
+            Assert.Equal(Empty, StatementSolver.WithoutSpuriousRoots(new FiniteSet("2i".ToEntity()), "x^2 + 1".ToEntity(), "x"));
+        }
+
+        /// <summary>
+        /// But a real candidate that fails a polynomial over the reals is the solver's number for a root it did
+        /// not find, as it is over the complex numbers, and the roots that pass are not known to be all of them:
+        /// <c>x^2 + x - 1e-60 = 0</c> was answered <c>{ -1 }</c>, its root near <c>1e-60</c> having come out as 0.
+        /// This asserted the empty set for the candidate 5 of <c>x^2 + 1</c>, which no solver gives.
+        /// https://github.com/asc-community/AngouriMath/issues/2793
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + 1")]
+        [InlineData("x^2 + x - 1e-60")]
+        public void OverTheRealsARealCandidateThatFailsLeavesItUnsolved(string polynomial)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.IsType<ConditionalSet>(StatementSolver.WithoutSpuriousRoots(new FiniteSet((Entity)(-1), (Entity)5), polynomial.ToEntity(), "x"));
         }
     }
 }

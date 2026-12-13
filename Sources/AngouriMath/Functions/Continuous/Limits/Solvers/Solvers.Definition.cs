@@ -68,8 +68,27 @@ namespace AngouriMath.Functions.Algebra
             if (LimitSolvers.SolveBySubstitution(expr, x) is { } beforeSimplifying
                 && beforeSimplifying.Evaled is Real { IsFinite: true })
                 return beforeSimplifying.InnerSimplified;
+            var written = expr;
             expr = expr.Simplify();
-            if (expr is Providedf(var expression, _)) expr = expression; // limits operate assuming a continuous expression even though some points may be undefined.
+            // A limit is taken of the expression read as continuous, so a condition that only excludes points says
+            // nothing about it: x/x is 1 provided x is not 0. One that fails throughout the way to +oo says the
+            // simplified form is not the expression there at all, and its limit is not the expression's: 0^(-x) is
+            // 0 provided Re(x) < 0, and has no value for any x > 0, where its limit at +oo was 0. That form is not read
+            // further; the expression has no limit where it has no value on the whole of the way in either, and
+            // otherwise is left to the rest of the machinery. https://github.com/asc-community/AngouriMath/issues/2859
+            // A condition about a complex part, Re(g) > 0 for 0^g, that is not settled either way is not dropped: the
+            // form is not known to be the expression on the way in. https://github.com/asc-community/AngouriMath/issues/2870
+            if (expr is Providedf(var expression, var condition))
+            {
+                switch (HoldsOnTheWayToInfinity(condition, x))
+                {
+                    case false:
+                        return FailsOnTheWayToInfinity(written.DomainCondition, x) ? MathS.NaN : null;
+                    case null when AsksForAComplexPart(condition, x):
+                        return null;
+                }
+                expr = expression;
+            }
 
             // The second remarkable limit reads a 1^oo, and it ran once, at the top of
             // ComputeLimit, against the expression as it was written. But a form it reads can
@@ -93,7 +112,7 @@ namespace AngouriMath.Functions.Algebra
                 secondRemarkableRereads++;
                 try
                 {
-                    if (expr.Replace(node => ApplySecondRemarkable(node, x, Real.PositiveInfinity)) is var reread
+                    if (ApplySecondRemarkable(expr, x, Real.PositiveInfinity) is var reread
                         && reread != expr
                         && ComputeLimit(reread, x, Real.PositiveInfinity) is { } byRemarkable
                         && byRemarkable.Evaled != MathS.NaN)
@@ -149,19 +168,170 @@ namespace AngouriMath.Functions.Algebra
         /// that value on the whole of some interval on that side: the substitution is exact
         /// there, and not an approximation. Without it, <c>floor(x) ^ x</c> at 0+ was read as
         /// the form 0^0 and answered 1 through <c>e ^ (x ln(floor(x)))</c>, where on (0, 1) it
-        /// is 0 to a positive power, which is 0.
+        /// is 0 to a positive power, which is 0. Asked for a one-sided limit, and for a limit at
+        /// an infinity, which is approached from one side only.
         /// </summary>
-        private static Entity WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static Entity? WithStepsAtTheirLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+            => WithStepsPutIn(expr, x, dest, side, readingQuotients: false) is (var stepped, false)
+               && !HasAnUndecidedStepThatMayBeZeroUnderAPower(stepped, x, dest, side) ? stepped : null;
+
+        /// <summary>
+        /// Whether, in a limit taken below the outermost one, a step left in undecided is in the base of a power: as a
+        /// factor of it that may be 0 beside the point, or anywhere in it with an argument whose limit is not found.
+        /// Its value there is what the power is: floor(u)^(1/x) is 0 where floor(u) is 0 and tends to 1 where it is 1,
+        /// and read with the step left in it is the form 0^0, which the rules answer 1. Below the outermost limit a step's
+        /// argument is not asked whole (see <see cref="WholeLimitOfAStep"/>), so such a limit is not answered there, and
+        /// the outermost limit, which does ask it, puts the step in: floor(sqrt(x^2 + x) - x)^(1/x) + 1 at +oo was 2, from
+        /// the sum's terms taken one at a time, where it is 0 + 1. At the outermost limit nothing is withheld: what is
+        /// still undecided there may be decided by the rest, as 0 * floor(u)^x is 0 whichever value the step takes.
+        /// https://github.com/asc-community/AngouriMath/issues/2849
+        /// </summary>
+        private static bool HasAnUndecidedStepThatMayBeZeroUnderAPower(Entity stepped, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (Entity.limitsBeingTaken <= 1 || !stepped.Nodes.Any(static node => node is Floorf or Ceilf or Roundf or Signumf))
+                return false;
+            return stepped.Nodes.Any(node => node is Powf(var @base, _) && @base.ContainsNode(x)
+                && (Mulf.LinearChildren(@base).Any(factor => factor is Floorf or Ceilf or Roundf or Signumf
+                                                             && factor.ContainsNode(x) && StepMayBeZeroNear(factor, x, dest, side))
+                    || @base.Nodes.Any(inner => inner is Floorf or Ceilf or Roundf or Signumf && inner.ContainsNode(x)
+                                                && ((IUnaryNode)inner).NodeChild.ComputeLimitDivideEtImpera(x, dest, side) is null)));
+        }
+
+        /// <summary>
+        /// Whether a step may be 0 beside the point: its argument's limit is not decided, or lies in the band where the
+        /// step is 0 on one side of it or the other. ceil(ln(x + 1) / ln(x)) at +oo is 1 or 2, whichever side its
+        /// argument arrives at 1 from, and is not 0 on either.
+        /// </summary>
+        private static bool StepMayBeZeroNear(Entity step, Variable x, Entity dest, ApproachFrom side)
+        {
+            var (argument, low, high) = step switch
+            {
+                Floorf(var a) => (a, 0m, 1m),
+                Ceilf(var a) => (a, -1m, 0m),
+                Roundf(var a) => (a, -0.5m, 0.5m),
+                Signumf(var a) => (a, 0m, 0m),
+                _ => (step, 0m, 0m)
+            };
+            if (argument.ComputeLimitDivideEtImpera(x, dest, side) is not { } limit || limit.Evaled is not Real { IsNaN: false } value)
+                return true;
+            if (!value.IsFinite)
+                return false;
+            return value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(low)) >= 0
+                   && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromDecimal(high)) <= 0;
+        }
+
+        /// <summary>
+        /// The limit of a step from its argument's limit asked whole, where the descent does not find that, and once: the
+        /// descent reads the argument term by term, and sqrt(x^2 + x) - x at +oo is +oo - +oo there, which the whole limit
+        /// settles as 1/2, so floor(sqrt(x^2 + x) - x) is 0. Left in, floor(sqrt(x^2 + x) - x)^(1/x) was read as 0^0 and
+        /// was 1, where it is 0. At a jump the side the argument arrives from decides it, as in the descent.
+        /// https://github.com/asc-community/AngouriMath/issues/2849
+        /// </summary>
+        private static Entity? WholeLimitOfAStep(Entity step, Variable x, Entity dest, ApproachFrom side)
+        {
+            // Only where the argument's own limit is what the descent missed: where it has one, the side it arrives from
+            // is what is undecided, and asking again costs a second decline. And only for the limit asked, not for the
+            // limits taken on the way: asked at every one, (round(x / (x + sin(x))))^x + 1 at +oo took over 20 s to decline,
+            // where it took 5.
+            if (Entity.limitsBeingTaken > 1)
+                return null;
+            var argument = step switch { Floorf(var a) => a, Ceilf(var a) => a, Roundf(var a) => a + Rational.Create(1, 2), Signumf(var a) => a, _ => null };
+            if (askingAStepWhole || side is ApproachFrom.BothSides || argument is null
+                || ((IUnaryNode)step).NodeChild.ComputeLimitDivideEtImpera(x, dest, side) is not null)
+                return null;
+            askingAStepWhole = true;
+            try
+            {
+                if (ComputeLimit(argument, x, dest, side) is not { } limit || limit.Evaled is not Real { IsFinite: true, IsNaN: false } value)
+                    return null;
+                var isWhole = value is Integer || value.EDecimal.CompareTo(value.EDecimal.Floor()) == 0;
+                if (step is Signumf)
+                    return !value.IsZero ? (value.IsNegative ? -1 : 1)
+                        : SignNear(argument, x, dest, side) is { } sign and not 0 ? sign : null;
+                if (!isWhole)
+                    return step is Ceilf ? new Ceilf(value).Evaled : new Floorf(value).Evaled;
+                if (value.Evaled is not Integer jump || SignNear(argument - jump, x, dest, side) is not { } arrivesFrom || arrivesFrom == 0)
+                    return null;
+                return step is Ceilf ? (arrivesFrom > 0 ? jump + 1 : jump) : (arrivesFrom > 0 ? jump : jump - 1);
+            }
+            finally { askingAStepWhole = false; }
+        }
+        [System.ThreadStatic] private static bool askingAStepWhole;
+
+        /// <summary>
+        /// <paramref name="expr"/> with its steps put in as in <see cref="WithStepsAtTheirLimits"/>, and whether that
+        /// leaves it without a value on the whole of an interval on <paramref name="side"/> where the expression read
+        /// bare does not already say so. With <paramref name="readingQuotients"/>, a quotient by what is then 0 there,
+        /// and 0 to a power that stays positive raised to one that does not, are read as leaving it without one too.
+        /// </summary>
+        private static (Entity Stepped, bool LeavesNoValue) WithStepsPutIn(Entity expr, Variable x, Entity dest, ApproachFrom side, bool readingQuotients)
         {
             if (!expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf))
-                return expr;
-            return expr.Replace(node =>
-                node is Floorf or Ceilf or Roundf or Signumf
-                && node.ContainsNode(x)
-                && node.ComputeLimitDivideEtImpera(x, dest, side) is { } limit
-                && limit.Evaled is Integer whole
-                ? whole
-                : node);
+                return (expr, false);
+            var aZeroPutIn = false;
+            var stepped = expr.Replace(node =>
+            {
+                if (node is Floorf or Ceilf or Roundf or Signumf
+                    && node.ContainsNode(x)
+                    && (node.ComputeLimitDivideEtImpera(x, dest, side) ?? WholeLimitOfAStep(node, x, dest, side)) is { } limit
+                    && limit.Evaled is Integer whole)
+                {
+                    aZeroPutIn |= whole.IsZero;
+                    return whole;
+                }
+                return node;
+            });
+            // Where a value put in leaves the expression without a value on the whole of that interval, as 0 to a
+            // power that is not positive, or a constant that is NaN, as 0^0 and 1/0, the limit is not answered:
+            // 0^(-x) reads as 0 provided -x > 0, whose condition the limit drops, and floor(1/x)^(-x) at +oo was 0,
+            // where it has no value past x = 1. Nor is the expression read bare, which is the 0^0 the substitution
+            // is there to avoid: floor(x)^(-x) at 0+ was 0, and read bare it is 1.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            if (ReferenceEquals(stepped, expr))
+                return (stepped, false);
+            if (LeavesNoValue(stepped, readingQuotients) && !LeavesNoValue(expr, readingQuotients))
+                return (stepped, true);
+            // A step whose limit is not decided stays in, and where another was put in as 0 it may be 0 there too: then
+            // 0 / floor(u) is read as 0, where it has no value if floor(u) is 0 on the way in. floor(e^x / (e^x + 1)) /
+            // floor(x / sqrt(x^2 + 1))^2 at +oo is 0 / 0^2 for x > 0, and with only its dividend put in it was 0. So where
+            // a 0 in place of each step left leaves no value, the stepped form is not read either.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            // A step whose argument tends to a number its value cannot be 0 beside is not: ceil(ln(x + 1) / ln(x)) at +oo
+            // is 1 or 2 there, whichever side its argument arrives at 1 from.
+            if (aZeroPutIn && stepped.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x)))
+            {
+                var withZeros = stepped.Replace(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x) && StepMayBeZeroNear(node, x, dest, side)
+                    ? Integer.Zero : node);
+                if (LeavesNoValue(withZeros, readingQuotients: true) && !LeavesNoValue(stepped, readingQuotients: true))
+                    return (stepped, true);
+            }
+            // A product with a factor put in as 0 is 0 where the expression has a value: floor(x / (x + 1)) * x at +oo is
+            // 0 * x, which is 0, and read on as a product of limits it is 0 * oo.
+            return (stepped.Replace(node => node is Mulf(var left, var right)
+                                            && (left is Integer { IsZero: true } || right is Integer { IsZero: true })
+                                            && !(left.Evaled is Complex { IsNaN: true } || right.Evaled is Complex { IsNaN: true })
+                                        ? Integer.Zero : node), false);
+
+            bool LeavesNoValue(Entity reading, bool readingQuotients)
+                => reading.Nodes.Any(node =>
+                    node.ContainsNode(x)
+                        ? node is Powf(var @base, var exponent)
+                          && (@base.ContainsNode(x)
+                              ? readingQuotients && IsZeroThere(@base)
+                              : @base.Evaled is Complex { IsZero: true })
+                          && SignNear(exponent, x, dest, side) is not 1
+                          || readingQuotients && node is Divf(_, var divisor) && divisor.ContainsNode(x) && IsZeroThere(divisor)
+                        : node.Evaled is Complex { IsNaN: true });
+
+            // 0 on the whole of the interval: 0 to a power that stays positive there, or a product with such a factor.
+            bool IsZeroThere(Entity reading)
+                => reading switch
+                {
+                    Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
+                                                     && SignNear(exponent, x, dest, side) is 1,
+                    Mulf(var left, var right) => IsZeroThere(left) || IsZeroThere(right),
+                    _ => !reading.ContainsNode(x) && reading.Evaled is Complex { IsZero: true }
+                };
         }
 
         /// <summary>
@@ -176,13 +346,12 @@ namespace AngouriMath.Functions.Algebra
         /// <see cref="SolveAsIndeterminatePower"/>, l'Hopital's rule, and the substitution
         /// that moves a finite destination out to infinity.
         /// <para/>
-        /// **Only under a real codomain, and that is the whole of what makes it sound.** The
-        /// promotion cannot be made over the complex plane, because there the one-sided limits
-        /// do not stay inside the reals: `lim x->0- x^x` answers 1 from the continuation, so
-        /// promoting agreement would give `lim x->0 x^x` the value 1 where `x^x` is not real
-        /// to the left of 0 at all, and `LimitTest.TestNoLimit` pins it as non-existent.
-        /// Under <see cref="AngouriMath.Core.Domain.Real"/> that side has no value to agree
-        /// with, so the case this could get wrong is the case that no longer arises.
+        /// **Only for real-valued functions, or under a real codomain.** Over the complex numbers
+        /// the two-sided limit is the limit from every direction, which two agreeing real sides do
+        /// not establish, so a finite agreement there leaves the limit undecided, neither a value
+        /// nor NaN: `x^x` at 0 is 1 from each side and is left unevaluated. Under
+        /// <see cref="AngouriMath.Core.Domain.Real"/> a side through values the function does not
+        /// take in the reals has no limit, so `x^x` at 0 is not promoted there either.
         /// <para/>
         /// Asked only where the answer would otherwise be NaN, so nothing that already answers
         /// pays for it, and it can only ever turn a refusal into an answer.
@@ -221,8 +390,21 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                return promoting && (fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                    ? fromLeft : null;
+                var agree = fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight);
+                // Off the real functions, sides that agree on a finite value are not a two-sided limit: over the
+                // complex numbers that is the limit from every direction, which two real sides do not establish
+                // (https://github.com/asc-community/AngouriMath/issues/720, recorded in
+                // https://github.com/asc-community/AngouriMath/issues/1019). Nor is the limit absent, so it is left
+                // undecided: x Ci(x) at 0 is 0 from each side, and x ln(x) and x^x are 0 and 1, and each was NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2804
+                // So are sides that agree on an infinity: sqrt(1 / (-x^2)) at 0 is +ooi from each side, and was NaN.
+                // https://github.com/asc-community/AngouriMath/issues/2807
+                if (!promoting && agree && fromLeft.Evaled is Complex { IsNaN: false })
+                {
+                    aSideIsUndecided = true;
+                    return null;
+                }
+                return promoting && agree ? fromLeft : null;
             }
             finally { bothSidesDepth--; }
 
@@ -238,15 +420,39 @@ namespace AngouriMath.Functions.Algebra
             // are infinities in different directions.
             // Off the real functions a form with an infinity in it is undecided as it is on them, and of the forms of
             // finite parts only 0 / 0 itself, where the expression has a value beside the point with its other symbols
-            // read as a number: (x - x) / (x - x) has none, and its NaN stands.
+            // read as a number: (x - x) / (x - x) has none, and its NaN stands. So is a 0^0 anywhere in it: sin(x^x) at 0
+            // from the left stops at sin(0^0), and tends to sin(1), so the two-sided limit, NaN, is not settled.
+            // https://github.com/asc-community/AngouriMath/issues/2804
+            // An infinity off the real line is one too, as +oo - +ooi in sqrt(+oo - +ooi), where sqrt(1 / ((1 + i) x^2))
+            // stops from each side, and so off the real functions is a pole, as arctan(i) in sqrt(arctan(i)), where
+            // sqrt(arctan(i - i x^2)) stops: the side tends to an infinity there, and the two-sided limit was NaN. On them a
+            // pole is undecided where the values beside it are real, however large: cos(cot(i x)) stops at cos(1 / 0), and is
+            // cosh(coth(x)), +oo from each side, too large at 10^-6 for a finite reading. cot((1 + i) x) stops at 1 / 0 too,
+            // and its values beside 0 are not real; its sides are infinities in two directions, and its NaN stands.
+            // https://github.com/asc-community/AngouriMath/issues/2807
+            // So is x arcsin(-Ei(x)) at 0, which stops at 0 (pi/2 - ooi) from each side and tends to 0 from each.
+            // https://github.com/asc-community/AngouriMath/issues/2762
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
-                   && (limit.Nodes.Any(static node => node is Real { IsFinite: false })
+                   && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
-                           : limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
-                             && HasAValueBeside(expr, x, dest, side)))
+                             || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
+                           : (limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                              || limit.Nodes.Any(static node => node is Powf(var @base, var exponent)
+                                                                && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true }))
+                             && HasAValueBeside(expr, x, dest, side)
+                             || limit.Nodes.Any(IsAPole)))
                     ? null : limit;
+
+            // A function, or a quotient, of finite arguments at which it has no finite value: 1 / 0, arctan(i), cot(0). The
+            // side tends to an infinity there, in a direction the form does not say. Not 0 / 0 or 0^0, read above.
+            static bool IsAPole(Entity node)
+                => node.DirectChildren.Count > 0
+                   && node.DirectChildren.All(static child => child.Evaled is Complex { IsFinite: true, IsNaN: false })
+                   && node.Evaled is not Complex { IsFinite: true, IsNaN: false }
+                   && !(node is Divf(var above, _) && above.Evaled is Complex { IsZero: true })
+                   && !(node is Powf(var @base, _) && @base.Evaled is Complex { IsZero: true });
         }
 
         /// <summary>
@@ -280,15 +486,29 @@ namespace AngouriMath.Functions.Algebra
         /// <paramref name="side"/> of a finite real <paramref name="dest"/>, 10^-6 and 10^-9 away.
         /// A witness that the expression is defined and real there, not a proof of it near
         /// every point; a side it finds real is only ever left undecided, never answered.
+        /// With <paramref name="orAnInfinity"/>, for a side that stops at a pole, the points are 10^-3 and
+        /// 10^-4 away, nearer the reach of the evaluation, a real value past it counts too, and so does one
+        /// whose imaginary part is below 10^-20 of its real part, as the decimal pi / 2 leaves in
+        /// cos(tan(pi/2 + i x)), which is cosh(coth(x)), about 10^434 at 10^-3 and past the reach at 10^-6.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
         /// </summary>
-        private static bool IsRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static bool IsRealBeside(Entity expr, Variable x, Entity dest, ApproachFrom side, bool orAnInfinity = false)
         {
             if (dest.Evaled is not Real { IsFinite: true } at || side is ApproachFrom.BothSides)
                 return false;
             var sign = side is ApproachFrom.Left ? -1 : 1;
-            return RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
+            return orAnInfinity
+                ? RealAt(Rational.Create(sign, 1_000)) && RealAt(Rational.Create(sign, 10_000))
+                : RealAt(Rational.Create(sign, 1_000_000)) && RealAt(Rational.Create(sign, 1_000_000_000));
             bool RealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Real { IsFinite: true };
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) switch
+                {
+                    Real { IsNaN: false } value => orAnInfinity || value.IsFinite,
+                    Complex { IsNaN: false } value => orAnInfinity && value.ImaginaryPart.IsFinite
+                        && (!value.RealPart.IsFinite
+                            || value.ImaginaryPart.EDecimal.Abs().CompareTo(value.RealPart.EDecimal.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-20"))) <= 0),
+                    _ => false
+                };
         }
 
         /// <summary>
@@ -303,7 +523,7 @@ namespace AngouriMath.Functions.Algebra
             var sign = side is ApproachFrom.Left ? -1 : 1;
             return NotRealAt(Rational.Create(sign, 1_000_000)) && NotRealAt(Rational.Create(sign, 1_000_000_000));
             bool NotRealAt(Rational offset)
-                => expr.Substitute(x, at + offset).Evaled is Complex { IsFinite: true, IsNaN: false } and not Real;
+                => ValueAtADecimal(expr, x, (Real)(at + offset)) is { IsFinite: true } and not Real;
         }
 
         /// <summary>
@@ -463,6 +683,13 @@ namespace AngouriMath.Functions.Algebra
         /// log(x, arcsin(x)^tan(1/2)) at 0, which is tan(1/2) from each side, was left unevaluated
         /// after three seconds from the right and four two-sided, where log(x, arcsin(x)) was 1 at
         /// once. Found by limitcheck at <c>DEPTH=3</c>, <c>SEED=65</c>; no issue was filed.
+        /// <para/>
+        /// Not for an exponent under which a negative base takes its real root, a fraction p/q of odd q below 10
+        /// (<see cref="Patterns.ReadingOf"/>). There a negative f has f^c = (-1)^p (-f)^c, real, and ln(f^c) is
+        /// c ln(-f) + ln((-1)^p), which is not c ln(f) for any c that is not whole: ln(x^(1/3)) at -8 is ln(-2), and was
+        /// answered ln(-8)/3. The second form above is that already, since (-1)^c evaluates to (-1)^p. Where f takes both
+        /// signs it is c ln|f| + ln(sgn(f)^p), which holds wherever f is real and not 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2806
         /// </remarks>
         private static Entity LogarithmOfAPower(Entity node, Variable x, Entity dest, ApproachFrom side)
         {
@@ -470,12 +697,18 @@ namespace AngouriMath.Functions.Algebra
                 || exponent.ContainsNode(x) || exponent.Evaled is not Real { IsFinite: true } c
                 || !power.ContainsNode(x))
                 return node;
-            if (c > -1 && c <= 1 && IsRealOnEachSide(power, x, dest, side))
+            var realRoot = Patterns.ReadingOf(exponent) is Patterns.NegativeBaseReading.RealRoot;
+            if (c > -1 && c <= 1 && !realRoot && IsRealOnEachSide(power, x, dest, side))
                 return exponent * new Logf(@base, power);
             return SignOnEachSide(power, x, dest, side) switch
             {
                 1 => exponent * new Logf(@base, power),
                 -1 => exponent * new Logf(@base, -power) + new Logf(@base, MathS.Pow(-1, exponent)),
+                _ when realRoot && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is { } numerator
+                       && IsRealOnEachSide(power, x, dest, side)
+                    => numerator.IsEven
+                        ? exponent * new Logf(@base, new Absf(power))
+                        : exponent * new Logf(@base, new Absf(power)) + new Logf(@base, new Signumf(power)),
                 _ => node
             };
         }
@@ -510,10 +743,17 @@ namespace AngouriMath.Functions.Algebra
         /// limit node of its own -- which is evaluated, and so asks the same question again. Where
         /// the limit of ln(f) is not decided, that did not end, and the stack overflowed.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2273">#2273</a>
+        /// <para/>
+        /// A logarithm to base 0 has no value, and is kept as written, where <see cref="HasNoValueAnywhere"/> reads it. As a
+        /// quotient it was ln(f) / ln(0), which is ln(f) / (-oo), and piecewise(log(0, x) provided x &gt; 0, x) at +oo was 0.
+        /// An exact zero only, as in evaluation.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2889">#2889</a>
         /// </remarks>
         private static Entity ExpandLogarithm(Entity expr)
             => expr switch
             {
+                Logf(var @base, _) when @base.Evaled is Complex { RealPart.EDecimal.IsZero: true, ImaginaryPart.EDecimal.IsZero: true }
+                    => expr,
                 Logf(var @base, var antilog) when @base == MathS.e.Evaled => MathS.Ln(antilog),
                 Logf(var @base, var antilog) when @base != MathS.e => MathS.Ln(antilog) / MathS.Ln(@base),
                 _ => expr
@@ -539,15 +779,19 @@ namespace AngouriMath.Functions.Algebra
         /// </para>
         /// <para>
         /// Only along the real line: <c>ln|u|</c> is <c>Ei</c>'s logarithmic part for a real <c>u</c> of either sign, and
-        /// <c>ln u</c> is <c>Ci</c>'s and <c>Chi</c>'s for a positive one. The principal logarithm of a negative
-        /// <c>u</c> is <c>ln|u| + pi i</c>, which is where they take theirs, and that is not asked.
+        /// the principal <c>ln u</c> is <c>Ci</c>'s and <c>Chi</c>'s, <c>ln|u| + pi i</c> for a negative one, so that
+        /// <c>Ci(x) - ln(x)</c> at 0 from the left is <c>gamma</c>. Off the real line the principal <c>ln u</c> is the
+        /// logarithmic part of all three, so that <c>x Ci(sqrt(x))</c> at 0 from the left, where <c>sqrt(x)</c> is
+        /// imaginary, is 0 as it is from the right.
+        /// https://github.com/asc-community/AngouriMath/issues/2716
         /// </para>
         /// </remarks>
         private static (bool Asked, Entity? Limit) ThroughALogarithmicSingularity(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
             foreach (var node in expr.Nodes)
             {
-                var (argument, singularAt, logarithmOf, bothSigns) = node switch
+                // Ei's logarithmic part is ln|u|, and Ci's and Chi's ln(u), the principal logarithm, of either sign.
+                var (argument, singularAt, logarithmOf, ofTheModulus) = node switch
                 {
                     Eif(var u) => (u, (Entity)Integer.Zero, u, true),
                     Cif(var u) => (u, Integer.Zero, u, false),
@@ -556,8 +800,10 @@ namespace AngouriMath.Functions.Algebra
                     _ => (null!, null!, null!, false)
                 };
                 if (argument is null || !argument.ContainsNode(x)
-                    || ComputeLimit(argument, x, dest, side) is not { } atTheSingularity || atTheSingularity.Evaled != singularAt
-                    || SignOnEachSide(logarithmOf, x, dest, side) is not { } sign || !(sign is 1 || bothSigns && sign is -1))
+                    || ComputeLimit(argument, x, dest, side) is not { } atTheSingularity || atTheSingularity.Evaled != singularAt)
+                    continue;
+                var sign = SignOnEachSide(logarithmOf, x, dest, side);
+                if (sign is 0 || sign is null && !IsNotRealBeside(logarithmOf, x, dest, side))
                     continue;
                 var standIn = Variable.CreateUnique(expr, "u");
                 var linear = expr.Substitute(node, standIn);
@@ -567,9 +813,19 @@ namespace AngouriMath.Functions.Algebra
                     || coefficientLimit.ContainsNode(x) || coefficientLimit.Nodes.Any(static inner => inner is Limitf)
                     || coefficientLimit.Evaled is Number { IsFinite: false } or Number { IsNaN: true })
                     continue;
-                var logarithmicPart = MathS.eulergamma + MathS.Ln(sign is 1 ? logarithmOf : -logarithmOf);
-                var withTheLogarithm = linear.Substitute(standIn, logarithmicPart);
-                return (true, ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN));
+                // A + c (gamma + L) is A + c L, whose limit is asked, plus c gamma, whose limit is that of c: with the
+                // constant inside, the limit of gamma + ln(x) - ln(abs(x)) at 0, from the antiderivative of (e^x - 1)/x,
+                // was not decided where that of ln(x) - ln(abs(x)) is. https://github.com/asc-community/AngouriMath/issues/2716
+                var withTheLogarithm = linear.Substitute(standIn, MathS.Ln(sign is -1 && ofTheModulus ? -logarithmOf : logarithmOf));
+                var withoutTheConstant = ByGruntz(withTheLogarithm, x, dest, side) ?? ComputeLimit(withTheLogarithm, x, dest, side, acceptNaN);
+                // An indeterminate form is handed back as it came, undecided: adding the constant to one and simplifying
+                // evaluates it to the NaN that says there is no limit. li(1 + i x) - ln(abs(ln(1 + i x))) at 0 from the
+                // right leaves ln(w) - ln(abs(w)) with w tending to 0 off the real line, which the descent reads as
+                // -oo - (-oo), and was NaN where it is gamma + i pi / 2.
+                // https://github.com/asc-community/AngouriMath/issues/2803
+                if (withoutTheConstant is null || IsAnIndeterminateForm(withoutTheConstant))
+                    return (true, withoutTheConstant);
+                return (true, (withoutTheConstant + coefficientLimit * MathS.eulergamma).InnerSimplified);
             }
             return (false, null);
         }
@@ -667,14 +923,94 @@ namespace AngouriMath.Functions.Algebra
             };
         }
 
+        /// <summary>
+        /// Whether <paramref name="expr"/> has no value at any point, and so no limit anywhere.
+        /// </summary>
+        /// <remarks>
+        /// A part with no value leaves the whole without one: x + 0/0, x + 0^0, x + log(1, pi) and x + (+oo - +oo) are NaN
+        /// for every x, and log(0, x) has no value for any x, since 0 is not a base. The rules read a constant part as
+        /// finite, or put the point in for the variable, and answered +oo for the sums at +oo and 0 for log(0, x) at 2.
+        /// <para/>
+        /// Two readings. One is the domain condition, which is <c>false</c> where a part has no value for any value of its
+        /// variables, as log(0, x) and log(0, a), and is kept where a part is only a condition or a case not taken. An
+        /// expression evaluated at a point to a number other than NaN is not counted by it: ln(0) is outside the domain and
+        /// evaluates to -oo, and x + ln(0) keeps the limit it had. The point is not an integer, so that a pole or an integer
+        /// point of x is not what is evaluated. The other is a constant that evaluates to NaN, whose domain condition can
+        /// be <c>true</c>, as for NaN and +oo - +oo, wherever it is an argument of what carries a NaN through.
+        /// <para/>
+        /// Asked of every limit taken inside one whose expression has such a part, as <see cref="partsWithoutAValue"/>
+        /// says, so that a case of a piecewise reached on the way in is asked too; and of no other, since a domain
+        /// condition is simplified at every node and the limits inside are of new expressions each time.
+        /// https://github.com/asc-community/AngouriMath/issues/2889
+        /// </remarks>
+        private static bool HasNoValueAnywhere(Entity expr, Variable x)
+            => HasANaNConstantPart(expr, x)
+               || expr.DomainCondition == Boolean.False
+                  && expr.Substitute(x, Rational.Create(17, 7)).Evaled is not Complex { IsNaN: false };
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a constant that evaluates to NaN, or has one as an argument, through
+        /// arguments of nodes that are NaN where an argument is: a sum, a product, a power, a logarithm, a trigonometric
+        /// function and the like, and the expression under a condition. Not a case of a piecewise or a condition.
+        /// </summary>
+        private static bool HasANaNConstantPart(Entity expr, Variable x)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled.IsNaN;
+            if (expr is Providedf(var underTheCondition, _))
+                return HasANaNConstantPart(underTheCondition, x);
+            if (expr is not (Sumf or Minusf or Mulf or Divf or Powf or Logf or TrigonometricFunction
+                    or Absf or Signumf or Floorf or Ceilf or Roundf or Factorialf))
+                return false;
+            foreach (var child in expr.DirectChildren)
+                if (HasANaNConstantPart(child, x))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether a node of <paramref name="expr"/> has no value anywhere: a constant that evaluates to NaN or has no
+        /// value for any value of its variables, or a node with the variable whose own arguments have a domain, as
+        /// log(0, x), and not each node above it. In a method of its own, so that the closure is not allocated for every
+        /// limit.
+        /// </summary>
+        private static bool HasAPartWithNoValueAnywhere(Entity expr, Variable x)
+            => expr.Nodes.Any(node => node.ContainsNode(x)
+                ? node.DomainCondition == Boolean.False
+                  && node.DirectChildren.All(static child => child.DomainCondition != Boolean.False)
+                  && HasNoValueAnywhere(node, x)
+                : node.Evaled.IsNaN || node.Evaled is not Complex && node.DomainCondition == Boolean.False);
+
+        /// <summary>
+        /// Whether the outermost limit being taken is of an expression with a part that has no value anywhere, where
+        /// it may be a case or a condition and not the whole. See <see cref="HasNoValueAnywhere"/>.
+        /// </summary>
+        [System.ThreadStatic] private static bool partsWithoutAValue;
+
         public static Entity? ComputeLimit(Entity expr, Variable x, Entity dest, ApproachFrom side = ApproachFrom.BothSides, bool acceptNaN = false)
         {
             var key = (expr, x, dest, side, acceptNaN);
             if (limitMemo is { } memo && memo.TryGetValue(key, out var known))
                 return known;
-            var found = ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
-                ? CancelledDifference(computed, x)
-                : null;
+            var enclosingPartsWithoutAValue = partsWithoutAValue;
+            if (Entity.limitsBeingTaken == 0)
+                partsWithoutAValue = HasAPartWithNoValueAnywhere(expr, x);
+            // Past the decimals' range a limit reads the 0 or the infinity a value rounds to.
+            // https://github.com/asc-community/AngouriMath/issues/2851
+            Entity? found;
+            Entity.limitsBeingTaken++;
+            try
+            {
+                found = partsWithoutAValue && HasNoValueAnywhere(expr, x) ? MathS.NaN
+                    : ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
+                    ? CancelledDifference(computed, x)
+                    : null;
+            }
+            finally
+            {
+                Entity.limitsBeingTaken--;
+                partsWithoutAValue = enclosingPartsWithoutAValue;
+            }
             if (found is { } && limitMemo is { } store && found.Evaled != MathS.NaN)
                 store[key] = found;
             return found;
@@ -695,6 +1031,9 @@ namespace AngouriMath.Functions.Algebra
         /// Created and dropped with the sign memo, so nothing survives a call.
         /// </remarks>
         [System.ThreadStatic] private static Dictionary<(Entity Expr, Variable X, Entity Dest, ApproachFrom Side, bool AcceptNaN), Entity>? limitMemo;
+
+        /// <summary>Whether a limit is being asked as written and then with its exponentials as powers, in this thread.</summary>
+        [System.ThreadStatic] private static bool foldingPowers;
 
         private static Entity? ComputeLimitUnmemoised(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
@@ -718,10 +1057,39 @@ namespace AngouriMath.Functions.Algebra
             // to collapse the search then has to explore.
             if (expr.Nodes.Any(static node => node is Derivativef))
                 expr = WithTheDerivativesTaken(expr, x, dest, side);
+            // Asked with each e^(k ln(u)) for a moving k as u^k, and as written where that is not answered: the same value,
+            // read by other rules (see Gruntz.AsThePowerItIs). https://github.com/asc-community/AngouriMath/issues/2895
+            if (!foldingPowers && Gruntz.AsPowers(expr, x) is var powers && !ReferenceEquals(powers, expr))
+            {
+                foldingPowers = true;
+                try
+                {
+                    return ComputeLimitUnmemoised(powers, x, dest, side, acceptNaN)
+                        ?? ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN);
+                }
+                finally { foldingPowers = false; }
+            }
             var enclosingApproach = EnterApproach(x, dest);
             var (outerComparing, outerRoot, outerCompared) = (comparingSides, descentRoot, comparedRoot);
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
-            try { return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN); }
+            try
+            {
+                var limit = ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found)
+                       && !PointsOffTheAxisOfItsInfinity(expr, x, dest, side, found) ? found
+                    // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
+                    // https://github.com/asc-community/AngouriMath/issues/2709
+                    : ByRealAndImaginaryParts(expr, x, dest, side);
+                // A value is not the two-sided limit where a side, its steps put in, has no value on the whole of an
+                // interval beside the point. The rules that answer it may read the expression bare, where a step is not
+                // yet the 0 it is there: round(x^3)^(-x^2) floor(1 - x^2) at 0 is 0^(-x^2) 0 on each side, and
+                // floor(cos(x)) / round(x)^abs(x) is 0 / 0^abs(x), and each was 0. A NaN, that there is no limit, stands.
+                // https://github.com/asc-community/AngouriMath/issues/2849
+                return limit is { } && side is ApproachFrom.BothSides && dest.IsFinite && limit.Evaled != MathS.NaN
+                       && (WithStepsPutIn(expr, x, dest, ApproachFrom.Left, readingQuotients: true).LeavesNoValue
+                           || WithStepsPutIn(expr, x, dest, ApproachFrom.Right, readingQuotients: true).LeavesNoValue)
+                    ? null
+                    : limit;
+            }
             finally
             {
                 (comparingSides, descentRoot, comparedRoot) = (outerComparing, outerRoot, outerCompared);
@@ -805,6 +1173,22 @@ namespace AngouriMath.Functions.Algebra
                     : VanishesNear(divisor, x, dest, side)))
                 return MathS.NaN;
 
+            // An arcsine on the negative half of its cut, written through the positive half, cancels against the same
+            // function there: arccos(x) + arccos(-x) at +oo is pi. Not the function alone, which its own reading answers.
+            // The constant the rewrite adds goes to the end of a sum it lands in, so the terms that vary stay beside each
+            // other: arcosh(-e^x) + (pi - arccos(x)) at +oo compares no rates, where arcosh(-e^x) - arccos(x) + pi does.
+            // https://github.com/asc-community/AngouriMath/issues/2709
+            if (expr is not (Arcsinf or Arccosf or Arcsecantf or Arccosecantf)
+                && expr.Nodes.Any(static node => node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf))
+            {
+                var rewritten = expr.Replace(node => OnThePositiveHalfOfTheCut(node, x, dest, side));
+                if (!ReferenceEquals(rewritten, expr) && rewritten is Sumf or Minusf
+                    && Sumf.LinearChildren(rewritten) is var terms && terms.Any(term => !term.ContainsNode(x)))
+                    rewritten = terms.Where(term => term.ContainsNode(x)).Concat(terms.Where(term => !term.ContainsNode(x)))
+                        .Aggregate(static (sum, term) => sum + term);
+                expr = rewritten;
+            }
+
             expr = expr.Replace(ExpandLogarithm);
             expr = expr.Replace(node => LogarithmOfAPower(node, x, dest, side));
             expr = expr.Replace(node => PowerOfAPower(node, x, dest, side));
@@ -818,7 +1202,7 @@ namespace AngouriMath.Functions.Algebra
             expr = expr.Replace(a => TrivialTrigonometricReplacement(a, x));
             expr = ApplyTrivialTransformations(expr, x, dest, side, (_, exprLim) => exprLim);
             expr = ApplyFirstRemarkableOverFactors(expr, x, dest, side);
-            expr = expr.Replace(c => ApplySecondRemarkable(c, x, dest));
+            expr = ApplySecondRemarkable(expr, x, dest);
             // A tangent is a quotient as much as a cosecant is a reciprocal, and leaving it
             // written as one function makes it opaque to everything that reads quotients --
             // including the split that puts a difference of fractions over one denominator,
@@ -843,12 +1227,14 @@ namespace AngouriMath.Functions.Algebra
 
             if (side is ApproachFrom.Left or ApproachFrom.Right)
             {
-                expr = WithStepsAtTheirLimits(expr, x, dest, side);
+                if (WithStepsAtTheirLimits(expr, x, dest, side) is not { } stepped)
+                    return null;
+                expr = stepped;
                 descentRoot = expr;
                 Entity? oneSided;
                 try { oneSided = expr.ComputeLimitDivideEtImpera(x, dest, side); }
                 finally { descentRoot = null; }
-                if (oneSided is { } found && (acceptNaN || found.Evaled != MathS.NaN))
+                if (oneSided is { } found && (acceptNaN || found.Evaled != MathS.NaN) && !HasNoDirection(found))
                     return oneSided;
                 // The same rule the two-sided path falls through to, asked with the side it was
                 // given. l'Hopital's rule is stated one-sidedly to begin with -- the two-sided
@@ -890,11 +1276,18 @@ namespace AngouriMath.Functions.Algebra
                 {
                     // just compute limit with no check for left/right equality
                     // here approach left will be ignored anyways, as dest is infinite number
+                    // An infinity is approached from one side only, so its steps go in as they do for a
+                    // one-sided limit: floor(1/x)^(1/x) at +oo is 0^(1/x) for x > 1, which is 0, and read
+                    // bare it was the form 0^0 and answered 1.
+                    // https://github.com/asc-community/AngouriMath/issues/2849
+                    if (WithStepsAtTheirLimits(expr, x, dest, ApproachFrom.Left) is not { } stepped)
+                        return null;
+                    expr = stepped;
                     descentRoot = expr;
                     Entity? atInfinity;
                     try { atInfinity = expr.ComputeLimitDivideEtImpera(x, dest, ApproachFrom.Left); }
                     finally { descentRoot = null; }
-                    if (atInfinity is { } found && found.Evaled != MathS.NaN)
+                    if (atInfinity is { } found && found.Evaled != MathS.NaN && !HasNoDirection(found))
                         return found;
                     // l'Hopital's rule was only ever reached for a finite destination, so the
                     // textbook oo/oo cases at infinity -- ln(x) / x, x / e^x, ln(x) / sqrt(x) --
@@ -956,14 +1349,21 @@ namespace AngouriMath.Functions.Algebra
                 {
 
                     if (fromLeft == fromRight && (acceptNaN || fromLeft.Evaled != MathS.NaN))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
                     // The numerical comparison passes over a point where either side is NaN, so a side that is NaN
                     // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
                     // right, where the base is negative and the power not real, and the two "agreed" on +oo.
                     // https://github.com/asc-community/AngouriMath/issues/2693
                     if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
                         && ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? MathS.NaN : fromLeft;
+                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    // Nor do two sides differ where one of them is an infinity its values do not point along: that side
+                    // is not settled. sin(arctan(i + (1 + i) x)) at 0 tends along e^(5 pi i/8) from the left and
+                    // e^(pi i/8) from the right, and each was read as +ooi.
+                    // https://github.com/asc-community/AngouriMath/issues/2807
+                    if (PointsOffTheAxisOfItsInfinity(expr, x, dest, ApproachFrom.Left, fromLeft)
+                        || PointsOffTheAxisOfItsInfinity(expr, x, dest, ApproachFrom.Right, fromRight))
+                        return null;
                     if (ApplylHopitalRule(expr, x, dest) is { } lhopital
                         && ComputeLimit(lhopital, x, dest, acceptNaN: true) is { } byRule
                         && (acceptNaN || byRule.Evaled != MathS.NaN))
@@ -983,6 +1383,8 @@ namespace AngouriMath.Functions.Algebra
                         if (aSideIsUndecided)
                             return null;
                     }
+                    if (HasAValueOnOneSideOnly(expr, x, dest))
+                        return null;
                     return MathS.NaN; // A two-sided limit cannot exist if the limit from left and right don't match.
                 }
                 else
@@ -1000,11 +1402,13 @@ namespace AngouriMath.Functions.Algebra
             }
             throw new AngouriBugException($"Unresolved enum parameter {side}");
 
-            // A power to an exponent that moves, of a base negative on one side, is not real there, and the two sides
-            // of it are not compared: (-x)^x at 0 is NaN, where both sides tend to 1. Nor where they tend to one
-            // infinity, which on that side is a direction: x^(x - 1) / x at 0 tends to +oo from the right and from the
-            // left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath, and it was NaN before the left side was
-            // read. https://github.com/asc-community/AngouriMath/issues/2697
+            // A power to an exponent that moves, of a base negative on one side, is not real there, and two sides of it
+            // tending to one infinity are not compared, since on that side the infinity is a direction: x^(x - 1) / x at
+            // 0 tends to +oo from the right and from the left, where it is 1.0E+40 - 3.1E+20i at x = -1e-20, by mpmath,
+            // and it was NaN before the left side was read. https://github.com/asc-community/AngouriMath/issues/2697
+            // Nor is the limit absent, which NaN says: the agreement is left undecided, as a finite one off the real line
+            // is (https://github.com/asc-community/AngouriMath/issues/2804). sinh(ln(-x^2)) at 0 is +oo from each side,
+            // and was NaN. https://github.com/asc-community/AngouriMath/issues/2807
             bool AnInfinityAgreedOffTheRealLine(Entity agreed)
                 => agreed.Evaled is Complex { IsFinite: false, IsNaN: false }
                    && expr.Nodes.Any(node => node is Powf(_, var exponent) && exponent.ContainsNode(x) && !IsRealOnBothSides(node, x, dest))
@@ -1012,11 +1416,66 @@ namespace AngouriMath.Functions.Algebra
 
             Entity? DescendComparingSides(ApproachFrom oneSide)
             {
-                var stepped = WithStepsAtTheirLimits(expr, x, dest, oneSide);
+                if (WithStepsAtTheirLimits(expr, x, dest, oneSide) is not { } stepped)
+                    return null;
                 (comparingSides, comparedRoot) = (true, stepped);
                 try { return stepped.ComputeLimitDivideEtImpera(x, dest, oneSide); }
                 finally { (comparingSides, comparedRoot) = (false, null); }
             }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has no value throughout one side of a finite <paramref name="dest"/> and is
+        /// not known to have none on the other.
+        /// </summary>
+        /// <remarks>
+        /// That side has no limit, and a two-sided limit is not thereby NaN: whether it is the other side's limit is a
+        /// convention about limits over a domain, not something the library has settled, and the two-sided limit is
+        /// left undecided as it is where a real codomain withdraws one side. 0^x at 0 is 0 from the right and has no
+        /// value on the left. https://github.com/asc-community/AngouriMath/issues/2859
+        /// </remarks>
+        internal static bool HasAValueOnOneSideOnly(Entity expr, Variable x, Entity dest)
+        {
+            var domain = expr.DomainCondition;
+            return (HoldsNearReadingParts(domain, x, dest, ApproachFrom.Left) is false)
+                   != (HoldsNearReadingParts(domain, x, dest, ApproachFrom.Right) is false);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="limit"/> evaluates to a number whose real and imaginary parts are both infinite, which
+        /// is no answer: it says the modulus grows and not in which direction, since which part dominates is a
+        /// comparison of rates the arithmetic of the two infinities does not make. Left as the answer, e^x + sqrt(-x)
+        /// at <c>+oo</c> was <c>+oo + +ooi</c>, where it is <c>+oo</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2707
+        /// </summary>
+        internal static bool HasNoDirection(Entity limit)
+            => limit.Evaled is Complex { RealPart: { IsFinite: false } real, ImaginaryPart: { IsFinite: false } imaginary }
+               && !real.IsNaN && !imaginary.IsNaN;
+
+        /// <summary>
+        /// Whether <paramref name="limit"/> is one of the infinities <c>+oo</c>, <c>-oo</c>, <c>+ooi</c> and <c>-ooi</c>,
+        /// and the values of <paramref name="expr"/> on a side approached do not point along its axis.
+        /// </summary>
+        /// <remarks>
+        /// A part's limit read at the destination drops the bounded part an infinity there has, and a function of it turns
+        /// that part into a direction: arctan(-i + (1 + i) x^2) at 0 tends to -ooi with the real part pi/8, and the
+        /// sine of it grows along e^(-3 pi i/8), where the sine of -ooi is -ooi. Whichever reading answers it, the values
+        /// on the way say which direction it is, and a direction off the axes is one the library does not write.
+        /// https://github.com/asc-community/AngouriMath/issues/2807
+        /// </remarks>
+        private static bool PointsOffTheAxisOfItsInfinity(Entity expr, Variable x, Entity dest, ApproachFrom side, Entity limit)
+        {
+            if (limit.Evaled is not Complex { IsFinite: false, IsNaN: false } infinity || dest.Evaled is not Real { IsNaN: false } at)
+                return false;
+            foreach (var oneSide in Sides(dest, side))
+            {
+                var towardsInfinity = at.IsFinite
+                    ? expr.Substitute(x, oneSide is ApproachFrom.Left ? dest - 1 / x : dest + 1 / x)
+                    : at.IsNegative ? expr.Substitute(x, -x) : expr;
+                if (PointsOffTheAxisOf(towardsInfinity, x, infinity))
+                    return true;
+            }
+            return false;
         }
 
         internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch

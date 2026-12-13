@@ -126,8 +126,9 @@ namespace AngouriMath.Tests.Algebra
         // TODO: Fix Newton Solver and set testNewton:true
         [Fact] public void Logs() => TestSolver("log(x, 32) - 5", 1);
         [Fact] public void PiM1PowX() => TestSolver("pi - 1^x", 0, testNewton: true); // Check if it doesn't hang
-        // TODO: Fix Newton Solver and set testNewton:true
-        [Fact] public void ExpSimpl() => TestSolver("x^4 * x^y - 2", 1);
+        // x^(y + 4) = 2 was answered { 2 ^ (1 / (y + 4)) }, which at y = -2 misses -sqrt(2); a
+        // symbolic exponent leaves it unsolved. https://github.com/asc-community/AngouriMath/issues/2938
+        [Fact] public void ExpSimpl() => Assert.IsType<ConditionalSet>(((Entity)"x^4 * x^y - 2").SolveEquation(x));
 
         [Theory]
         [InlineData("3x5 + 5x3", 3)]

@@ -17,8 +17,15 @@ namespace AngouriMath.Core.Transformations
     /// </remarks>
     public readonly struct TransformationResult
     {
-        internal TransformationResult(Transformation transformation, Entity input, Entity? output)
-            => (Transformation, Input, Output) = (transformation, input, output);
+        internal TransformationResult(Transformation transformation, Entity input, Entity? output, string? refusal = null)
+            => (Transformation, Input, Output, Refusal) = (transformation, input, output, refusal);
+
+        /// <summary>
+        /// Why there is no answer, where the transformation says: a bound it reached and its value,
+        /// or the part of the input it does not read. <see langword="null"/> where there is an
+        /// answer, or where the transformation gives no reason.
+        /// </summary>
+        public string? Refusal { get; }
 
         /// <summary>The transformation that was applied.</summary>
         public Transformation Transformation { get; }
@@ -59,7 +66,9 @@ namespace AngouriMath.Core.Transformations
         /// <inheritdoc/>
         public override string ToString()
             => Output is null
-                ? $"{Transformation.Name}: no answer for {Input.Stringize()}"
+                ? Refusal is null
+                    ? $"{Transformation.Name}: no answer for {Input.Stringize()}"
+                    : $"{Transformation.Name}: no answer for {Input.Stringize()}: {Refusal}"
                 : $"{Transformation.Name}: {Input.Stringize()} -> {Output.Stringize()}";
     }
 }

@@ -483,6 +483,7 @@ AngouriMath.Core.Transformations.TransformationResult.Changed { } : System.Boole
 AngouriMath.Core.Transformations.TransformationResult.Input { } : AngouriMath.Entity
 AngouriMath.Core.Transformations.TransformationResult.Output { } : AngouriMath.Entity
 AngouriMath.Core.Transformations.TransformationResult.OutputOrInput { } : AngouriMath.Entity
+AngouriMath.Core.Transformations.TransformationResult.Refusal { } : System.String
 AngouriMath.Core.Transformations.TransformationResult.Relation { } : AngouriMath.Core.Transformations.TransformationRelation
 AngouriMath.Core.Transformations.TransformationResult.Soundness { } : AngouriMath.Core.Transformations.Soundness
 AngouriMath.Core.Transformations.TransformationResult.Succeeded { } : System.Boolean

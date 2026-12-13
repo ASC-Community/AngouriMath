@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -82,6 +82,19 @@ namespace AngouriMath.Tests.Common
             // #425's case: the matrix is simplified away before compiling, as before.
             var f = "[[1, 0]] * [[a, b], [c, d]] * [[0], [1]]".ToEntity().Compile<double, double, double, double, double>("a", "b", "c", "d");
             Assert.Equal(2.0, f(1, 2, 3, 4));
+        }
+
+        // A matrix of int beside a constant past int is a matrix of long, as beside a double it is one of double. The
+        // constant was converted to int, so 2^32 * A was 0. Beside a long argument it keeps its type, and a compile
+        // asking for int[,] still answers. https://github.com/asc-community/AngouriMath/issues/2720
+        [Fact]
+        public void AMatrixOfIntBesideAConstantPastIntIsAMatrixOfLong()
+        {
+            var a = new int[,] { { 1, 2 }, { 3, 4 } };
+            var product = "A * 4294967296".ToEntity().Compile<int[,], long[,]>("A")(a);
+            Assert.Equal(new long[,] { { 4294967296, 8589934592 }, { 12884901888, 17179869184 } }, product);
+            Assert.Throws<UncompilableNodeException>(() => "A * 4294967296".ToEntity().Compile<int[,], int[,]>("A"));
+            Assert.Equal(new int[,] { { 3, 6 }, { 9, 12 } }, "A * n".ToEntity().Compile<int[,], long, int[,]>("A", "n")(a, 3));
         }
 
         [Fact]
@@ -291,6 +304,12 @@ namespace AngouriMath.Tests.Common
         [InlineData("trace(A ^ (-1))")]
         [InlineData("det(A ^ (-2))")]
         [InlineData("trace(2 / A + A / 4)")]
+        // A constant beyond int was wrapped over int, 2^32 to 0, and one beyond long threw OverflowException.
+        // https://github.com/asc-community/AngouriMath/issues/2720
+        [InlineData("trace(A * 4294967296)")]
+        [InlineData("trace(A) + 2147483648")]
+        [InlineData("trace(A * 100000000000000000000)")]
+        [InlineData("det(A) * 18446744073709551616")]
         public void ANumberOfAMatrixOfWholeNumbersAgreesWithEvaluation(string expression)
         {
             var e = expression.ToEntity();

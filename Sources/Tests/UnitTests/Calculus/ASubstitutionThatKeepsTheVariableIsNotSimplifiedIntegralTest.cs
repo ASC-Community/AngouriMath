@@ -49,9 +49,6 @@ namespace AngouriMath.Tests.Calculus
         // Rubi 1.1.3.2:3483, in the shifted linear and then its cube: the shift's `d^0` is
         // `1 provided not d = 0` inner-simplified, and the condition comes off what is kept.
         [InlineData("1/((c + d*x)*(a + b*(c + d*x)^3))", new[] { 0.1, 0.3, 0.5, 0.7, 0.9, 1.1 })]
-        // Rubi 2.3:805, under `u = x^x`, whose kept quotient holds an `x/x` the inner simplification
-        // leaves: what is left is a power of the candidate, and so it is simplified after all.
-        [InlineData("e^(x^x)*x^(2*x)*(1 + ln(x))", new[] { 0.1, 0.3, 0.5, 0.7, 0.9, 1.1 })]
         public void IsAnswered(string integrand, double[] points)
         {
             var integral = IntegrateWithinTheGuard(integrand);
@@ -74,6 +71,27 @@ namespace AngouriMath.Tests.Calculus
                     $"d/dx of the antiderivative of {integrand} is {got} at x = {at}, where the integrand is {want}");
             }
             Assert.True(compared >= 5, $"only {compared} points could be compared for {integrand}");
+        }
+
+        /// <summary>
+        /// Rubi 2.3:805, under <c>u = x^x</c>, whose kept quotient holds an <c>x/x</c> the inner
+        /// simplification leaves: the search finishes. It used to answer
+        /// <c>e^(x^x) (x^x - 1)</c>, whose derivative has <c>(x^x)^2</c> where the integrand has
+        /// <c>x^(2x)</c>, and at x = -1/6 those are a principal power squared and a real cube root:
+        /// the derivative was 26.7 + 19.0i off the integrand. Any answer is checked there.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </summary>
+        [Fact]
+        public void APowerOfXToTheXFinishesAndAnyAnswerHoldsAtANegativeX()
+        {
+            const string integrand = "e^(x^x)*x^(2*x)*(1 + ln(x))";
+            var integral = IntegrateWithinTheGuard(integrand);
+            if (integral.Stringize().Contains("integral("))
+                return;
+            var at = "-1/6".ToEntity();
+            var difference = (integral.Differentiate("x") - integrand.ToEntity()).Substitute("x", at).Evaled;
+            Assert.True(difference is Entity.Number.Complex value && value.Abs().EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromDouble(1e-9)) < 0,
+                $"d/dx of {integral} is not {integrand} at x = -1/6: {difference}");
         }
 
         /// <summary>

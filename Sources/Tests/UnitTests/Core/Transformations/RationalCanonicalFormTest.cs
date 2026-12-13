@@ -8,6 +8,7 @@
 using AngouriMath;
 using AngouriMath.Core.Transformations;
 using AngouriMath.Extensions;
+using System.Linq;
 using Xunit;
 
 namespace AngouriMath.Tests.Core.Transformations
@@ -202,6 +203,93 @@ namespace AngouriMath.Tests.Core.Transformations
             var difference = (expression.ToEntity() - canonical).Simplify();
             while (difference is Entity.Providedf(var inner, _)) difference = inner;
             Assert.Equal(Entity.Number.Integer.Create(0), difference);
+        }
+
+        private static Entity Bare(Entity expression)
+        {
+            while (expression is Entity.Providedf(var inner, _)) expression = inner;
+            return expression;
+        }
+
+        /// <summary>One rational function in nine variables, with a variable to be named.</summary>
+        private const string Issue2721Shape
+            = "n / (a^2 * (m + n) * n - (a * c * n)^2) * (n * w^2 * S + u)"
+            + " + n * a * c / (a^2 * (m + n) * n - (a * c * n)^2) * (a * v^2 * S + r)";
+
+        /// <summary>
+        /// Nine variables have a form as eight do, and it does not depend on what one of them is
+        /// called: written with <c>x</c>, which sorts after <c>u</c>, <c>v</c> and <c>w</c>, and
+        /// renamed back to <c>t</c>, which sorts before them, it is the form of the expression
+        /// written with <c>t</c>. Eight was the most a packed monomial held.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Theory]
+        [InlineData("b")]
+        [InlineData("t")]
+        [InlineData("x")]
+        [InlineData("z")]
+        [InlineData("theta_1")]
+        public void Issue2721NineVariablesHaveAFormWhateverTheyAreCalled(string name)
+        {
+            var written = Required(Issue2721Shape.Replace("S", name));
+            var withT = Required(Issue2721Shape.Replace("S", "t"));
+            var renamedBack = Bare(written).Substitute(MathS.Var(name), MathS.Var("t"));
+            Assert.Equal(Bare(withT), Bare(Required(renamedBack.Stringize())));
+            Assert.Equal(withT is Entity.Providedf(_, var condition) ? condition : null,
+                written is Entity.Providedf(_, var conditionToo) ? conditionToo : null);
+        }
+
+        /// <summary>
+        /// Sixteen variables is what a monomial holds, and the bound is a refusal past it. The
+        /// sum cancels <c>x_1 + x_16</c> and gathers the rest over one denominator.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Fact]
+        public void Issue2721SixteenVariablesHaveAFormAndSeventeenAreRefused()
+        {
+            static string Sum(int from, int to)
+                => string.Join(" + ", System.Linq.Enumerable.Range(from, to - from + 1).Select(i => $"x_{i}"));
+            var sixteen = $"(x_1 + x_16) * ({Sum(2, 8)}) / ((x_1 + x_16) * x_2 * x_3) + ({Sum(9, 15)}) / (x_3 * x_2)";
+            var form = Required(sixteen);
+            Assert.Equal(Required($"({Sum(2, 15)}) / (x_2 * x_3)"), Bare(form));
+            Assert.Null(Canonical($"x_17 / ({Sum(1, 16)}) + 1 / x_1"));
+        }
+
+        /// <summary>
+        /// A refusal says why: a bound reached, which one and the value that passed it, or the
+        /// part that is not a rational function over Q. The printed result carries it after the
+        /// input. Seventeen variables is a bound, <c>sin(x)</c> is not a rational function.
+        /// https://github.com/asc-community/AngouriMath/issues/2721
+        /// </summary>
+        [Theory]
+        [InlineData("sin(x) / y + 1", "not a rational function over Q: sin(x)")]
+        [InlineData("pi / x + 1 / y", "not a rational function over Q: pi")]
+        [InlineData("(1 / x + 1) ^ 40", "a quotient to the power 40, above the bound of 32")]
+        [InlineData("x ^ 100 * x ^ 100 / y", "degree 200 in x, above the bound of 127")]
+        [InlineData("(a + b + c + d + f + g) ^ 9 / h", "a polynomial of more than 512 terms")]
+        [InlineData("x / (y - y)", "the denominator is the zero polynomial")]
+        public void Issue2721ARefusalSaysWhy(string expression, string refusal)
+        {
+            var result = Transformation.RationalCanonicalization.Apply(expression.ToEntity());
+            Assert.False(result.Succeeded);
+            Assert.Equal(refusal, result.Refusal);
+            Assert.EndsWith(": " + refusal, result.ToString());
+        }
+
+        /// <summary>The two bounds checked before anything is read: variables and size.</summary>
+        [Fact]
+        public void Issue2721ARefusalForABoundNamesItsValue()
+        {
+            var seventeen = string.Join(" + ", System.Linq.Enumerable.Range(1, 17).Select(i => $"x_{i}")) + " / x_1";
+            Assert.Equal("17 variables, above the bound of 16", Transformation.RationalCanonicalization.Apply(seventeen.ToEntity()).Refusal);
+
+            var large = (Entity)"1 / x";
+            for (var i = 0; i < 60; i++)
+                large += $"x ^ 2 * y + {i}".ToEntity() / "y + 1".ToEntity();
+            var refused = Transformation.RationalCanonicalization.Apply(large);
+            Assert.Equal($"complexity {large.Complexity}, above the bound of 256", refused.Refusal);
+
+            Assert.Null(Transformation.RationalCanonicalization.Apply("1 / x + 1 / y".ToEntity()).Refusal);
         }
 
         /// <summary>Nothing applies it behind the caller's back.</summary>

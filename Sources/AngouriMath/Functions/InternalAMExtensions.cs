@@ -1026,18 +1026,25 @@ namespace AngouriMath
         /// it are. Zero, a negative, an infinity and NaN are PeterO's answers.
         /// https://github.com/asc-community/AngouriMath/issues/1338
         /// </summary>
+        /// <remarks>
+        /// The exponent is kept as an <see cref="EInteger"/>, as <see cref="EDecimal"/> keeps it: under a
+        /// context with no bound on it a square is past <c>10^(2^31)</c> long before its digits are many, and
+        /// the modulus of <c>(-10^20 + 3/10 + i/5)!</c>'s reflected denominator, about <c>10^(2 10^21)</c>,
+        /// threw an <see cref="OverflowException"/> where the factorial is 0 in the caller's range.
+        /// https://github.com/asc-community/AngouriMath/issues/2878
+        /// </remarks>
         public static EDecimal SqrtByIntegerRoot(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.IsNegative || x.IsZero)
                 return x.Sqrt(context);
-            var exponent = x.Exponent.ToInt32Checked();
+            var exponent = x.Exponent;
             var mantissa = ToBig(x.Mantissa);
             var digits = x.Precision().ToInt32Checked();
-            if ((exponent & 1) != 0)
+            if (!exponent.IsEven)
             {
                 // sqrt(m 10^e) = sqrt(10 m) 10^((e - 1)/2): the power taken out must be even.
                 mantissa *= BigTen;
-                exponent -= 1;
+                exponent = exponent.Subtract(EInteger.One);
                 digits += 1;
             }
             // Padded so that the root has two digits past the context's precision, for the
@@ -1048,7 +1055,7 @@ namespace AngouriMath
                 mantissa *= BigInteger.Pow(BigTen, 2 * padding);
             var root = IntegerSquareRoot(mantissa);
             var sticky = root * root == mantissa ? BigInteger.Zero : BigInteger.One;
-            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent / 2 - padding - 1).RoundToPrecision(context);
+            return EDecimal.Create(ToEInteger(root * BigTen + sticky), exponent.Divide(2).Subtract(padding + 1)).RoundToPrecision(context);
         }
 
         /// <summary>
@@ -1205,14 +1212,25 @@ namespace AngouriMath
             // Two exponents beyond each end, and the subnormals' digits below the least, so that
             // nothing within the range is decided here.
             var over = EDecimal.FromEInteger(context.EMax.Add(2)).Multiply(lnTenAbove);
+            // The size of the value, x / ln 10 decimal digits, is recorded with it, so that what is made of it can be
+            // read at that size. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(over) > 0)
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
                 return EDecimal.PositiveInfinity;
+            }
             var under = EDecimal.FromEInteger(context.EMin.Negate().Add(context.Precision).Add(2)).Multiply(lnTenAbove).Negate();
+            // The zero an underflow leaves, at the least exponent and not at 0, so that a value made of it is known
+            // to have been flushed. https://github.com/asc-community/AngouriMath/issues/2851
             if (x.CompareTo(under) < 0)
-                return EDecimal.Zero;
+            {
+                Entity.Number.Real.NoteASize(x.ToDouble() / lnTen);
+                return EDecimal.Create(EInteger.Zero, context.EMin.Subtract(context.Precision).Add(EInteger.One));
+            }
             return null;
         }
         [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
+        private const double lnTen = 2.302585092994046;
 
         /// <summary>Analogy of <see cref="Math.Sinh(double)"/></summary>
         public static EDecimal Sinh(this EDecimal x, EContext context)
@@ -1417,16 +1435,18 @@ namespace AngouriMath
                 return x;
             if (!x.IsFinite)
                 return EDecimal.NaN;
-            // A whole number is answered exactly while its factorial is cached, and a negative one
-            // has none; past the cache the approximation below takes it, as it took anything past
-            // an int32, since an exact factorial only to be rounded costs its every digit: that of
-            // 479001600 has four billion, and was built before rounding to a hundred.
-            if (x.IsInteger() && x.CompareTo(EDecimal.FromInt32(int.MinValue)) >= 0 && x.CompareTo(EDecimal.FromInt32(MaxCachedFactorial)) <= 0)
-            {
-                var @int = x.ToInt32Unchecked();
-                if (@int < 0) return EDecimal.NaN; // Will become ±∞ if we don't insert this line
-                return EDecimal.FromEInteger(Factorial(@int)).RoundToPrecision(mathContext);
-            }
+            // A negative whole number is a pole, however large. The test sat inside the int32 range,
+            // so one below it went to the reflection formula, where sin(pi x) is a residual and the
+            // quotient rounded to 0: gamma(-10^10) was 0. Sign, not IsNegative, since (-0)! is 1.
+            // https://github.com/asc-community/AngouriMath/issues/2824
+            if (x.IsInteger() && x.Sign < 0)
+                return EDecimal.NaN;
+            // A whole number is answered exactly while its factorial is cached; past the cache the
+            // approximation below takes it, as it took anything past an int32, since an exact
+            // factorial only to be rounded costs its every digit: that of 479001600 has four
+            // billion, and was built before rounding to a hundred.
+            if (x.IsInteger() && x.CompareTo(EDecimal.FromInt32(MaxCachedFactorial)) <= 0)
+                return EDecimal.FromEInteger(Factorial(x.ToInt32Unchecked())).RoundToPrecision(mathContext);
 
             if (!mathContext.Precision.CanFitInInt32())
                 throw new WrongNumberOfArgumentsException($"The precision of the {nameof(mathContext)} is outside the int32 range");
@@ -1438,11 +1458,71 @@ namespace AngouriMath
             // neared -a, and past -a had none: at 30 digits (-38.0785)! was -3.1e-35, where it is
             // 7.03e-43. https://github.com/asc-community/AngouriMath/issues/1614
             if (x.IsNegative)
-            {
-                var piX = ConstantCache.Lookup(mc).Pi.Multiply(x, mc);
-                return piX.Divide(piX.Sin(mc).Multiply(SpougeFactorial(x.Negate(), precision, mc), mc), mc).RoundToPrecision(mathContext);
-            }
+                return Reflected(x, AWholeNumberApart(x), precision, mc).RoundToPrecision(mathContext);
             return SpougeFactorial(x, precision, mc).RoundToPrecision(mathContext);
+        }
+
+        /// <summary>
+        /// <c>q!</c> for a negative rational <paramref name="q"/> that is not whole, by the reflection formula with
+        /// <c>q</c>'s distance from its nearest whole number taken exactly. Written out to the digits first, <c>q</c>
+        /// near a pole was the pole: <c>gamma(10^-101)</c>, <c>(-1 + 10^-101)!</c>, was NaN, where it is <c>10^101</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2874
+        /// </summary>
+        internal static EDecimal FactorialOfANegativeFraction(ERational q, EContext mathContext)
+        {
+            if (!mathContext.Precision.CanFitInInt32())
+                throw new WrongNumberOfArgumentsException($"The precision of the {nameof(mathContext)} is outside the int32 range");
+            var precision = mathContext.Precision.ToInt32Checked();
+            var mc = FactorialWorkingContext(precision);
+            return Reflected(q.ToEDecimal(mc), AWholeNumberApart(q, mc), precision, mc).RoundToPrecision(mathContext);
+        }
+
+        /// <summary>
+        /// <c>x! = pi x/(sin(pi x) (-x)!)</c> for <c>x &lt; 0</c>, with <c>sin(pi x)</c> taken as
+        /// <c>(-1)^m sin(pi (x - m))</c> from <paramref name="apart"/>, <c>x</c> less its nearest whole number <c>m</c>.
+        /// </summary>
+        private static EDecimal Reflected(EDecimal x, (EDecimal Fraction, bool Odd) apart, int precision, EContext mc)
+        {
+            var pi = ConstantCache.Lookup(mc).Pi;
+            var sin = pi.Multiply(apart.Fraction, mc).Sin(mc);
+            return pi.Multiply(x, mc).Divide((apart.Odd ? sin.Negate() : sin).Multiply(SpougeFactorial(x.Negate(), precision, mc), mc), mc);
+        }
+
+        /// <summary>
+        /// <paramref name="x"/> less its nearest whole number <c>m</c>, exactly, and whether <c>m</c> is odd: so that
+        /// the reflection formula's <c>sin(pi x)</c> is taken as <c>(-1)^m sin(pi (x - m))</c>. Taken as the sine of
+        /// <c>pi x</c> to the working digits, it was the sine of <c>pi m</c>'s rounding as well, about <c>10^-200</c>,
+        /// which near a pole is as large as the sine itself: <c>gamma(10^-150 i)</c> had a real part of <c>-1.1e100</c>,
+        /// where it is <c>-0.577</c>. https://github.com/asc-community/AngouriMath/issues/2874
+        /// </summary>
+        internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(EDecimal x)
+        {
+            // An infinity or NaN has no whole number to take apart, and is passed on for the sine to answer as it did:
+            // ToEInteger of one throws, and the limit of gamma(-ln x) at -oo, which evaluates the factorial at
+            // -oo - (1 + pi) i, crashed.
+            if (!x.IsFinite)
+                return (x, false);
+            // Whole already; with a positive exponent a multiple of ten, and written out it would have every digit.
+            if (x.Exponent.Sign >= 0)
+                return (EDecimal.Zero, x.Exponent.IsZero && !x.UnsignedMantissa.IsEven);
+            var whole = x.RoundToExponent(0, ERounding.HalfEven);
+            // A whole number with a positive exponent is a multiple of ten.
+            return (x.Subtract(whole), whole.Exponent.Sign <= 0 && !whole.ToEInteger().IsEven);
+        }
+
+        /// <summary>
+        /// As <see cref="AWholeNumberApart(EDecimal)"/>, for an exact rational: the difference is taken exactly and only
+        /// then written out to <paramref name="context"/>'s digits, so that <c>-1 + 10^-300</c> is <c>10^-300</c> apart
+        /// from <c>-1</c> and not 0, as its decimal to a hundred or two hundred digits is.
+        /// </summary>
+        internal static (EDecimal Fraction, bool Odd) AWholeNumberApart(ERational q, EContext context)
+        {
+            // The nearest whole number, floor(q + 1/2).
+            var shifted = q.Add(ERational.Create(EInteger.One, EInteger.FromInt32(2)));
+            var whole = shifted.ToEInteger();
+            if (shifted.IsNegative && !ERational.FromEInteger(whole).Equals(shifted))
+                whole = whole.Subtract(EInteger.One);
+            return (q.Subtract(ERational.FromEInteger(whole)).ToEDecimal(context), !whole.IsEven);
         }
 
         /// <summary>

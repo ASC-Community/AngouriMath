@@ -176,7 +176,7 @@ namespace AngouriMath.Functions
         {
             if (depth == others.Count)
                 return poly.IsZero ? ERational.Zero
-                    : poly.IsConstant ? poly.CoefficientOf(0) : (ERational?)null;
+                    : poly.IsConstant ? poly.ConstantCoefficient : (ERational?)null;
 
             var total = ERational.Zero;
             var at = EInteger.FromInt32(point[depth]);

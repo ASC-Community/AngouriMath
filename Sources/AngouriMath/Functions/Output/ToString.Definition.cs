@@ -91,5 +91,41 @@ namespace AngouriMath
         protected internal string Stringize(bool parenthesesRequired) =>
             (parenthesesRequired && !PrintsItsCodomain) || MathS.Diagnostic.OutputExplicit
                 ? $"({Stringize()})" : Stringize();
+
+        /// <summary>
+        /// Whether this, printed flat, would open with a <c>\</c> or a <c>mod</c> at its own
+        /// precedence level -- the non-associative operators that share a level with the
+        /// associative <c>\/</c> and <c>*</c>.
+        /// </summary>
+        /// <remarks>
+        /// An associative operator prints an operand of its own level on the right without
+        /// brackets, and the grammar folds the flat form to the left. That re-associates only the
+        /// operators along the operand's left edge, the ones printed without brackets of their
+        /// own, so it is sound exactly when none of them is a <c>\</c> or a <c>mod</c>.
+        /// <c>A \/ ((B \ C) \/ D)</c> printed as <c>A \/ B \ C \/ D</c> came back as
+        /// <c>((A \/ B) \ C) \/ D</c>, and <c>2 * ((3 mod 2) * 4)</c> printed as
+        /// <c>2 * 3 mod 2 * 4</c> came back as 0 where it is 8.
+        /// https://github.com/asc-community/AngouriMath/issues/2758
+        /// </remarks>
+        internal bool OpensWithANonAssociativeOperator(bool latex = false)
+        {
+            var level = latex ? LatexPriority : Priority;
+            Entity? leftmost = this switch
+            {
+                Set.SetMinusf or Modf => null,
+                Set.Unionf union => union.Left,
+                // -x prints as a unary minus on its own operand, which brackets itself if it opens with a mod.
+                Mulf(Integer(-1), _) when !MathS.Diagnostic.OutputExplicit => this,
+                Mulf product => product.Multiplier,
+                Divf quotient => quotient.Dividend,
+                _ => this
+            };
+            if (leftmost is null)
+                return true;
+            if (ReferenceEquals(leftmost, this) || leftmost.PrintsItsCodomain)
+                return false;
+            return (latex ? leftmost.LatexPriority : leftmost.Priority) == level
+                && leftmost.OpensWithANonAssociativeOperator(latex);
+        }
     }
 }

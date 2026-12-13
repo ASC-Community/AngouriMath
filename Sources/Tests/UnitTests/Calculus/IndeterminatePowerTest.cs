@@ -103,14 +103,13 @@ namespace AngouriMath.Tests.Calculus
                 expression.ToEntity().Limit("x", destination.ToEntity()).Simplify().Evaled);
 
         /// <summary>
-        /// x^x at 0 is left with no two-sided limit, and that is right rather than a gap: x^x is
-        /// not real for negative x, so there is no left-hand limit to agree with the right-hand
-        /// one. The 1 that comes back from the left is the complex continuation, not a real
-        /// limit, and the suite has pinned the two-sided answer as non-existent all along.
+        /// x^x at 0 tends to 1 from each side, on the left through values that are not real. Over the
+        /// complex numbers the two-sided limit is the limit from every direction, which two real sides
+        /// do not settle (https://github.com/asc-community/AngouriMath/issues/720), so it is left
+        /// unevaluated; it was NaN, which says it does not exist. https://github.com/asc-community/AngouriMath/issues/2804
         /// </summary>
         [Fact]
-        public void APowerThatIsNotRealOnOneSideHasNoTwoSidedLimit() =>
-            Assert.Equal(MathS.NaN.Evaled,
-                "x ^ x".ToEntity().Limit("x", 0).Simplify().Evaled);
+        public void APowerThatIsNotRealOnOneSideIsUndecidedTwoSided() =>
+            Assert.IsType<Entity.Limitf>("x ^ x".ToEntity().Limit("x", 0));
     }
 }

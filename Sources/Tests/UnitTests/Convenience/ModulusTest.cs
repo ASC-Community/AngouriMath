@@ -119,15 +119,24 @@ namespace AngouriMath.Tests.Convenience
 
         /// <summary>
         /// a mod b is a - b * floor(a / b), so where b does not depend on the variable the
-        /// derivative is the dividend's own, away from the jumps. Where b does depend on it,
-        /// nothing is claimed: this library has no floor node, so the general case could only
-        /// be written as something that is wrong at the jumps.
+        /// derivative is the dividend's own, away from the jumps, and there is none at a jump,
+        /// where a / b is an integer: x mod 1 falls from 1 to 0 at each integer x
+        /// (<a href="https://github.com/asc-community/AngouriMath/issues/2785">#2785</a>).
+        /// Where b does depend on the variable, nothing is claimed.
         /// </summary>
         [Theory]
-        [InlineData("x mod 3", "1")]
-        [InlineData("x ^ 2 mod 3", "2 * x")]
-        public void TheDerivativeIsTheDividendsWhereTheDivisorIsConstant(string expression, string expected) =>
-            Assert.Equal(expected.ToEntity(), expression.ToEntity().Differentiate("x").Simplify());
+        [InlineData("x mod 3", "1/2", "1")]
+        [InlineData("x mod 3", "3", "NaN")]
+        [InlineData("x mod 3", "-6", "NaN")]
+        [InlineData("x ^ 2 mod 3", "1", "2")]
+        [InlineData("x ^ 2 mod 3", "sqrt(3)", "NaN")]
+        [InlineData("x mod 1", "7/10", "1")]
+        [InlineData("x mod 1", "1", "NaN")]
+        [InlineData("(2 * x) mod pi", "pi / 2", "NaN")]
+        [InlineData("(2 * x) mod pi", "1", "2")]
+        public void TheDerivativeIsTheDividendsWhereTheDivisorIsConstant(string expression, string at, string expected) =>
+            Assert.Equal(expected.ToEntity().Evaled,
+                expression.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
 
         [Fact]
         public void TheDerivativeIsLeftAloneWhereTheDivisorMoves() =>

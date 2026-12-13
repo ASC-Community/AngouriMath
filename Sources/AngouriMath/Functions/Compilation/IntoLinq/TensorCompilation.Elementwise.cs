@@ -53,7 +53,8 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         }
 
         // Each element type onto itself, and the widenings a number takes: onto double from the narrower real types,
-        // and onto Complex from every real one.
+        // onto Complex from every real one, and among the whole numbers onto the wider. The last are taken beside a
+        // constant only (see WidenedBeside).
         [ConstantField]
         private static readonly Dictionary<(Type From, Type To), MapKit> mapKits = new[]
         {
@@ -72,6 +73,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             MapKit.For<int, Int32Operations, Complex, ComplexOperations>(),
             MapKit.For<long, Int64Operations, Complex, ComplexOperations>(),
             MapKit.For<BigInteger, BigIntegerOperations, Complex, ComplexOperations>(),
+            MapKit.For<int, Int32Operations, long, Int64Operations>(),
+            MapKit.For<int, Int32Operations, BigInteger, BigIntegerOperations>(),
+            MapKit.For<long, Int64Operations, BigInteger, BigIntegerOperations>(),
         }.ToDictionary(pair => pair.Key, pair => pair.Value);
 
         /// <summary>The closed methods for a vector, a one-dimensional array, of one element type.</summary>
@@ -313,12 +317,18 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             if (!IsTensor(left.Type) || !IsTensor(right.Type) || left.Type == right.Type)
                 return (left, right);
             var (a, b) = (ElementOf(left.Type), ElementOf(right.Type));
-            if (mapKits.ContainsKey((a, b)))
+            if (mapKits.ContainsKey((a, b)) && !AreWholeNumbers(a, b))
                 return (Widen(left, b, convert), right);
-            if (mapKits.ContainsKey((b, a)))
+            if (mapKits.ContainsKey((b, a)) && !AreWholeNumbers(a, b))
                 return (left, Widen(right, a, convert));
             return (left, right);
         }
+
+        private static bool AreWholeNumbers(Type a, Type b)
+            => IsWhole(a) && IsWhole(b);
+
+        private static bool IsWhole(Type type)
+            => type == typeof(int) || type == typeof(long) || type == typeof(BigInteger);
 
         /// <summary>
         /// A matrix beside a number of a wider type, widened to that type, as <see cref="Widened"/> widens the narrower of
@@ -326,11 +336,21 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         /// <c>x</c> and a matrix argument <c>A</c> over long, <c>det(x * A)</c> was 0 at <c>x = 0.5</c>, and a complex
         /// number beside a matrix over double was refused. Unchanged where the number is not wider than the entries.
         /// https://github.com/asc-community/AngouriMath/issues/105
+        /// <para>
+        /// A matrix of whole numbers is widened to a wider whole number only beside a constant, which is known not to
+        /// fit the entries: over int, 2^32 was converted to int and wrapped to 0, and over long, 10^20 threw. Beside a
+        /// long argument a matrix of int keeps its type, so that a compile asking for int[,] still answers.
+        /// https://github.com/asc-community/AngouriMath/issues/2720
+        /// </para>
         /// </summary>
-        internal static Expression WidenedBeside(Expression tensor, Type number, Func<Expression, Type, Expression> convert)
+        internal static Expression WidenedBeside(Expression tensor, Expression number, Func<Expression, Type, Expression> convert)
         {
             var element = ElementOf(tensor.Type);
-            return element != number && mapKits.ContainsKey((element, number)) ? Widen(tensor, number, convert) : tensor;
+            if (element == number.Type || !mapKits.ContainsKey((element, number.Type)))
+                return tensor;
+            if (AreWholeNumbers(element, number.Type) && number is not ConstantExpression)
+                return tensor;
+            return Widen(tensor, number.Type, convert);
         }
 
         private static Expression Widen(Expression tensor, Type to, Func<Expression, Type, Expression> convert)

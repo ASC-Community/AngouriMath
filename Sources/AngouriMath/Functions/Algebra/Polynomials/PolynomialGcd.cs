@@ -60,7 +60,7 @@ namespace AngouriMath.Functions
         /// Enough for any sequence a polynomial within the degree bound can produce; a
         /// cheap ceiling so that a mistake shows up as a refusal rather than a hang.
         /// </summary>
-        private const int MaxSteps = 256;
+        internal const int MaxSteps = 256;
 
         /// <summary>
         /// Puts <c>numerator / denominator</c> into lowest terms, or answers
@@ -140,7 +140,7 @@ namespace AngouriMath.Functions
         internal static MultivariatePolynomial? Gcd(
             MultivariatePolynomial left, MultivariatePolynomial right, IReadOnlyList<int> variables, int depth)
         {
-            if (depth > MultivariatePolynomial.MaxVariables)
+            if (depth > Monomial.Capacity)
                 return null;
             if (left.IsZero)
                 return right.Normalized();
