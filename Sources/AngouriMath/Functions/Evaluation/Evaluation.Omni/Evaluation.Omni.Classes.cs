@@ -34,13 +34,43 @@ namespace AngouriMath
                     => ExpandOnTwoAndTArguments(Left, Right, (l: LeftClosed, r: RightClosed),
                         (a, b, lr) => (a, b, lr) switch
                         {
-                            (var left, var right, _) when (isExact ? left.Evaled == right.Evaled : left == right) =>
+                            (var left, var right, _) when (isExact ? OneNumber(left, right) : left == right) =>
                                 lr.l && lr.r
                                 ? new FiniteSet(Simplificator.PickSimplest(left, right))
                                 : Empty,
                             _ => null
                         },
                         (@this, a, b, lr) => ((Interval)@this).New(a, lr.l, b, lr.r), isExact); // NOTE: Intervals propagate set unlike other set operations
+
+                /// <summary>
+                /// Whether the two ends of an interval are one number, so that it is a point or
+                /// empty. Ends whose evaluations differ are not. Ends that evaluate alike are one
+                /// where <see cref="FiniteSet.SameNumber"/> shows it, or where one of them is a
+                /// decimal, which is a rounded value and cannot be told apart from the other.
+                /// Ends that evaluate alike to the working digits were read as one, so
+                /// <c>(pi; pi + 10^(-120))</c> was empty; where they are neither shown one nor
+                /// apart, the interval is kept as it is written, which is the set it is.
+                /// The working digits are downcasting's, which v3 removes, and the check with it.
+                /// https://github.com/asc-community/AngouriMath/issues/2885
+                /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                /// </summary>
+                private static bool OneNumber(Entity left, Entity right)
+                {
+                    if (left == right)
+                        return true;
+                    var (leftValue, rightValue) = (left.Evaled, right.Evaled);
+                    if (leftValue != rightValue)
+                        return false;
+                    if (leftValue is not Number.Complex one || rightValue is not Number.Complex other
+                        || left.Vars.Count != 0 || right.Vars.Count != 0 || !one.IsFinite)
+                        return true;
+                    return FiniteSet.SameNumber(left, one, right, other) switch
+                    {
+                        true => true,
+                        false => false,
+                        null => left is Number { IsExact: false } || right is Number { IsExact: false },
+                    };
+                }
             }
 
             partial record ConditionalSet

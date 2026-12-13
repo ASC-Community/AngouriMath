@@ -197,6 +197,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (discriminant == Integer.Zero || discriminant.Evaled is not Complex { IsZero: true })
                 return null;
+            return NonzeroPastTheCancellation(discriminant);
+        }
+
+        /// <summary>
+        /// <see cref="NonzeroWhereEvaluationSaysZero"/> for a discriminant whatever it evaluates to: one whose
+        /// terms cancel past the working digits can evaluate to a small number of either sign as well as to 0.
+        /// That of <c>(x - sqrt(2))(x - sqrt(2) - sqrt(2) 10^(-60))</c> is <c>2 10^(-120)</c> and evaluated
+        /// below 0, so its <c>&lt; 0</c> was <c>{ }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// </summary>
+        internal static Entity? NonzeroPastTheCancellation(Entity discriminant)
+        {
+            if (discriminant == Integer.Zero)
+                return null;
             var expanded = discriminant.Expand().InnerSimplified;
             if (expanded.Evaled is Real { IsZero: false })
                 return expanded;
@@ -235,6 +249,54 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var size = p.Abs().Add(q.Abs()).Add(r.Abs()).Add(s.Abs());
             return apart.CompareTo(size.Multiply(EDecimal.FromString("1E-90"))) > 0;
         }
+
+        /// <summary>
+        /// Whether two constants are shown to be different numbers past the digits they evaluate to: an
+        /// enclosure of their difference leaves 0 out (see <see cref="EnclosedPastTheWorkingDigits"/>).
+        /// <c>7 + pi 10^(-60)</c> evaluates to <c>7</c> and is not <c>7</c>. False where it is not shown,
+        /// which includes where the two are the same number.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// </summary>
+        internal static bool ShownApartPastTheWorkingDigits(Entity first, Entity second)
+            => EnclosedPastTheWorkingDigits(first - second, static box => box.Re.Mignitude.Sign > 0 || box.Im.Mignitude.Sign > 0) is not null;
+
+        /// <summary>
+        /// The sign of a real constant, read from an enclosure past the working digits (see
+        /// <see cref="EnclosedPastTheWorkingDigits"/>); <see langword="null"/> where every enclosure has 0
+        /// in it or is not real.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// </summary>
+        internal static int? SignPastTheWorkingDigits(Entity value)
+            => EnclosedPastTheWorkingDigits(value, static box => box.Im.ContainsZero && box.Re.Mignitude.Sign > 0) is { } decided
+                ? decided.Re.Low.Sign : null;
+
+        /// <summary>
+        /// The first enclosure of <paramref name="value"/> that <paramref name="decides"/> accepts, to as many
+        /// more digits than the working ones as the longest number in it is written with, and on up to three
+        /// times that, where a value written with numbers that long and with their squares comes apart from 0;
+        /// <see langword="null"/> where none is. <c>pi^2 10^(-300)</c>, the discriminant of
+        /// <c>(x - pi)(x - pi - pi 10^(-150))</c>, is written with 151 digits and needs 300.
+        /// The working digits are downcasting's, which v3 removes, and the check with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static Numerics.PreciseComplexInterval? EnclosedPastTheWorkingDigits(Entity value, System.Func<Numerics.PreciseComplexInterval, bool> decides)
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            var working = System.Math.Max(precision.CanFitInInt32() ? precision.ToInt32Unchecked() : MostDigitsToTellApart, 50);
+            var written = StatementSolver.MostDigitsWritten(value);
+            var most = System.Math.Min(MostDigitsToTellApart, working + 3 * written);
+            for (var digits = System.Math.Min(most, working + written); ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(value, digits) is { } box && decides(box))
+                    return box;
+                if (digits >= most)
+                    return null;
+            }
+        }
+
+        /// <summary>The most digits <see cref="ShownApartPastTheWorkingDigits"/> encloses a difference to.</summary>
+        private const int MostDigitsToTellApart = 2000;
 
         /// <summary>
         /// <paramref name="root"/>, or where its value is 0 though <paramref name="c"/> is not 0,

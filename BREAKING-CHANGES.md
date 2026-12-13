@@ -859,6 +859,39 @@ Long integers below are written as powers of ten. Measured on 2.10.0 and on this
 | `{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }` | `{ sqrt(2) + -1/10^150 }` | both members |
 | `{ sqrt(2) - 10^(-150) } \ { sqrt(2) + 10^(-150) }` | `{ }` | `{ sqrt(2) + -1/10^150 }` |
 
+### Ends and roots closer together than the working digits are told apart
+
+**Silent: an empty interval, a missing root or a root that is not one becomes the right answer, or no
+answer.** Five places read two numbers that agree to the working digits as one: an interval whose ends
+evaluate alike was a point or empty, so `(pi; pi + 10^(-120))` was `{ }`; two rationals that agree to the
+working digits were left in the order the quadratic formula wrote them, which descends for a negative
+leading coefficient; a root a hair from a rational was rounded onto it where the equation holds there to the
+working digits, which is also where the rational is the other root; a polynomial whose coefficients only
+evaluate to rationals, as `7 + pi * 10^(-60)` does to `7`, was solved as the rational one; and a quadratic
+inequality's discriminant whose terms cancel past the working digits had its sign read from what the
+rounding left. Each is now decided past the working digits, by exact rationals or by enclosures to as many
+more digits as the numbers are written with; an inequality whose discriminant shows a sign that no form of
+it is read with, or whose two roots are not shown apart, is not answered. On 20949 generated inequalities,
+equations and set expressions with ends or roots `10^(-10)` to `10^(-200)` apart, judged against mpmath at
+1600 digits, 2792 answers were wrong on master and 1 is now, 2755 became right and 36 cubics whose
+coefficients only evaluate to rationals are no longer answered; no answer that was right or declined became
+wrong, and none that was right was declined. Measured on 2.10.0, on master (94a8d5fc2) and on this branch
+([#2885](https://github.com/asc-community/AngouriMath/issues/2885)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `"(x - pi)*(x - pi - 10^(-120)) < 0".Solve("x")` | `{ }` | `(pi; 1/10^120 + pi)` |
+| `"(x - pi)*(x - pi - 10^(-120)) >= 0".Solve("x")` | `(-oo; +oo)` | `(-oo; pi] \/ [-(-pi + -1/10^120); +oo)` |
+| `"-(x - 2)*(x - 2 - 10^(-100)) > 0".Solve("x")` | `{ }` | `(2; (2 * 10^100 + 1)/10^100)` |
+| `"(x - 2)^2 + (pi * 10^(-30))^2 <= 0".Solve("x")` | `{ 2 }` | `{ }` |
+| `"x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) <= 0".Solve("x")` | `[2; 5]` | `[r; 5]`, `r` the root `2 + pi * 10^(-60)` in the quadratic formula |
+| `"x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) = 0".Solve("x")` | `{ 2 }` | `{ 2, (2 * 10^51 + 1)/10^51 }` |
+| `"x^2 - (4 + sqrt(2) * 10^(-20)) * x + 2 * (2 + sqrt(2) * 10^(-20)) = 0".Solve("x")` | `{ 2 }` | `{ 2, r }`, `r` the root `2 + sqrt(2) * 10^(-20)` in the quadratic formula |
+| `"x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) = 0".Solve("x")` | `{ x : x ^ 2 - (7 + pi * 10 ^ (-60)) * x + 5 * (2 + pi * 10 ^ (-60)) = 0 }` | `{ r, 5 }`, `r` the root `2 + pi * 10^(-60)` in the quadratic formula |
+| `"(pi; pi + 10^(-120))".Simplify()` | `{ }` | `(pi; 1/10^120 + pi)` |
+| `"[sqrt(2) + 10^(-110); sqrt(2)]".Simplify()` | `{ sqrt(2) }` | `[sqrt(2) + 1/10^110; sqrt(2)]`, which is empty |
+| `"(x - 2)*(x - 2 - sqrt(2) * 10^(-60))*(x - 3) < 0".Solve("x")` | `(-oo; 2) \/ (2; 3)` | not answered |
+
 ### Three and four roots in a cluster are each answered
 
 **Silent: missing roots come back, and some equations left unsolved are solved.** Three or four roots of a
