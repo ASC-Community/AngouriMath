@@ -159,6 +159,20 @@ namespace AngouriMath
                             value = WhereAPowerCanBe(value, false);
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
+                    // A symbolic exponent p leaves the equation unsolved, but for a value of 0. The
+                    // preimages of v are e^((ln(v) + 2 pi i k)/p) for each whole k whose
+                    // (ln(v) + 2 pi i k)/p is a principal logarithm, as many as p's size allows, and
+                    // more again where p turns out to be a rational the evaluator takes the real
+                    // root for, (-8)^(2/3) being 4. v^(1/p) alone was answered, which misses -2
+                    // from x^a = 4 at a = 2, and is no preimage at all of -1 under x^(1/a) at
+                    // a = 2, its power being 1. Only 0 has one preimage, 0, wherever it has any;
+                    // and over the reals a positive base to a real exponent is one-to-one on the
+                    // positive reals, so there v^(1/p) is the only preimage, as for the e ^ x an
+                    // exponential equation is solved in.
+                    // https://github.com/asc-community/AngouriMath/issues/2938
+                    if (Exponent.Evaled is not Number && value.Evaled is not Complex { IsZero: true }
+                        && !(MathS.Settings.Codomain.Value == Core.Domain.Real && TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero))))
+                        return null;
                     if (Exponent.Evaled is Real { IsNegative: true })
                         value = WhereAPowerCanBe(value, false);
                     if (PreimagesOfANumber(value) is { } preimages)

@@ -55,7 +55,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (expr.ContainsNode(x)) return null; // cannot be solved, not a pure exponential
 
             expr = expr.InnerSimplified;
-            if (AnalyticalEquationSolver.Solve(expr, replacement) is FiniteSet els && els.Any())
+            // The replacement is e ^ x at a real x, so it is positive, and a power of it to a
+            // symbolic exponent, (e ^ x) ^ ln(a), has the one preimage it is inverted to.
+            // https://github.com/asc-community/AngouriMath/issues/2938
+            if (TreeAnalyzer.Assuming(new Greaterf(replacement, Integer.Zero), () => AnalyticalEquationSolver.Solve(expr, replacement)) is FiniteSet els && els.Any())
                 return MathS.Pow(MathS.e, x).InvertEach(els, x);
             else
                 return null;
