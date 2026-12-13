@@ -406,6 +406,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     break;
             }
 
+            // An equation in trigonometric functions of a x + b with real slopes, two of them with a
+            // ratio that is not rational, is no polynomial in one e^(i u x), and a root of it is one of
+            // infinitely many with no common period; what a product or a quotient of such factors has
+            // is answered factor by factor above. The routes below found finitely many of them, by
+            // Newton's method, and asked the same of every spelling of the equation on the way:
+            // sin(x/2) + sin(x/pi) = 0 was answered as the five roots near 0.
+            // https://github.com/asc-community/AngouriMath/issues/2882
+            if (TrigonometricSolver.HasIncommensurateSlopes(expr, x))
+                return Unsolved(expr, x);
+
             // The same equation written out as a sum. Where a rational root can be divided
             // out, what is left is a polynomial of lower degree, and the factors are then
             // solved one at a time by the case above -- which is how x^3 - x^2 - 3x + 3 is
@@ -662,6 +672,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // t = e^(i x/2), and asking it of each spelling of the polynomial took over 20 seconds.
             // https://github.com/asc-community/AngouriMath/issues/2888
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && clustered)
+                return Unsolved(expr, x);
+            // An equation in trigonometric functions of a x + b with real slopes that has a root has
+            // infinitely many, and the search answers only the finitely many it finds. Those with no
+            // common period are left unsolved above; this is the same for any that reach here.
+            // https://github.com/asc-community/AngouriMath/issues/2882
+            if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && TrigonometricSolver.IsPeriodicInRealLinearArguments(expr, x))
                 return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
                 return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
@@ -935,12 +951,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             Set solved;
             using (MathS.Settings.AllowNewton.Set(false))
                 solved = (Set)Solve(numerator, x).InnerSimplified;
+            // One with complex rational coefficients is squared into one with rational coefficients only up to
+            // degree 16; past it the iteration is asked of the numerator itself, as it is of a polynomial with no
+            // denominator. cos(3x/2) + 1 / tan(2x/3) = 2 is, in t = e^(i x/6), a quotient whose numerator is of
+            // degree 26, and Newton's method answered 8 of its roots.
+            // https://github.com/asc-community/AngouriMath/issues/2882
             IEnumerable<Entity> roots;
             if (solved is FiniteSet exact)
                 roots = exact;
             else if (MathS.Settings.AllowNewton
                 && (SumOverSet.NumericRoots(numerator, x)
-                    ?? RootsOfAPolynomialWithNonRealCoefficients(numerator, x)) is { Count: > 0 } numeric)
+                    ?? RootsOfAPolynomialWithNonRealCoefficients(numerator, x)
+                    ?? (monomials.Values.All(coefficient => coefficient.InnerSimplified is Complex { RealPart: Rational, ImaginaryPart: Rational })
+                        ? Algebra.NumericalSolving.DurandKerner.RootsOf(numerator, x, MathS.Settings.DecimalPrecisionContext.Value)?.Select(root => (Entity)root).ToList()
+                        : null)) is { Count: > 0 } numeric)
                 roots = numeric;
             else
                 return null;
