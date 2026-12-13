@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using static AngouriMath.Entity;
@@ -43,7 +44,7 @@ namespace AngouriMath.Functions
             {
                 if (!(node is Mulf or Divf && IsAProductOfMatrices(node, products) || ReadsANameAsANumber(node)))
                     return node;
-                // One product written twice is one name, so that AᵀB - AᵀB is still 0.
+                // One product written twice is one name, so that AᵀB - AᵀB cancels, and AᵀB + AᵀB is 2 AᵀB.
                 var same = products.FindIndex(p => p.Product == node);
                 if (same >= 0)
                     return products[same].Name;
@@ -56,10 +57,44 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// <paramref name="frozen"/> simplified and the products put back (<see cref="Thawed"/>), with each name in
+        /// <paramref name="products"/> that stands for a matrix other than an entry read as one throughout, as the
+        /// product it stands for is read. A name is otherwise a number to every rule, so AᵀB - AᵀB was the number 0, and
+        /// AᵀB + [[1, 2], [3, 4]] was spread over the entries: AᵀB - AᵀB is AᵀB times 0, the zero matrix of a size
+        /// nothing says, and is left written as the product's own times 0 is. Putting the products back simplifies
+        /// their factors, which may hold the names too, so it is inside as well.
+        /// https://github.com/asc-community/AngouriMath/issues/2936
+        /// </summary>
+        internal static Entity SimplifiedSetAside(Entity frozen, List<(Variable Name, Entity Product)> products, int level)
+        {
+            var outer = setAsideHere;
+            setAsideHere = new(products, outer);
+            try
+            {
+                return Thawed(Simplificator.Simplify(frozen, level), products, level);
+            }
+            finally
+            {
+                setAsideHere = outer;
+            }
+        }
+
+        /// <summary>
+        /// The products set aside by the <see cref="SimplifiedSetAside"/> runs this thread is inside, innermost first;
+        /// null outside any, which is everywhere but under a product of matrices.
+        /// </summary>
+        [ThreadStatic] private static SetAside? setAsideHere;
+
+        private sealed record SetAside(List<(Variable Name, Entity Product)> Products, SetAside? Outer);
+
+        /// <summary>Whether a run of <see cref="SimplifiedSetAside"/> is under way on this thread.</summary>
+        internal static bool AnySetAside => setAsideHere is not null;
+
+        /// <summary>
         /// <paramref name="simplified"/> with the products put back, outermost first so that a product inside another
         /// is reached after it, each factor simplified on its own.
         /// </summary>
-        internal static Entity Thawed(Entity simplified, List<(Variable Name, Entity Product)> products, int level)
+        private static Entity Thawed(Entity simplified, List<(Variable Name, Entity Product)> products, int level)
         {
             for (var k = products.Count - 1; k >= 0; k--)
             {
@@ -161,7 +196,9 @@ namespace AngouriMath.Functions
                     case CrossProductf when IsAVectorProduct(expr):
                         return true;
                     case Variable name:
-                        return setAside is not null && IsSetAside(name, setAside);
+                        return setAside is not null
+                            ? IsSetAside(name, setAside)
+                            : setAsideHere is not null && IsAMatrixSetAsideHere(name);
                     case Matrix or Number or Statement or Set
                         or Determinantf or Tracef or MatrixEntryf or DotProductf or Normf:
                         return false;
@@ -185,6 +222,18 @@ namespace AngouriMath.Functions
         /// </summary>
         internal static (int Rows, int Columns)? KnownShape(Entity matrix, List<(Variable Name, Entity Product)>? setAside = null)
             => RowsOf(matrix, setAside) is { } rows && ColumnsOf(matrix, setAside) is { } columns ? (rows, columns) : null;
+
+        /// <summary>
+        /// <paramref name="expr"/> minus itself: the number 0, where it has a value, and for a matrix not written out it
+        /// times 0, which is the zero matrix of its shape where that is known and otherwise left written. The rules for
+        /// <c>k - k</c> answered the number 0 for <c>cross(a, b) [[1, 2, 3]] - cross(a, b) [[1, 2, 3]]</c>, a three by
+        /// three zero, and for <c>transpose(A) - transpose(A)</c>, a zero of a size nothing says.
+        /// https://github.com/asc-community/AngouriMath/issues/2936
+        /// </summary>
+        internal static Entity MinusItself(Entity expr)
+            => IsAMatrixNotWrittenOut(expr)
+                ? new Mulf(expr, Integer.Zero).InnerSimplified
+                : Integer.Zero.Provided(expr.DomainCondition);
 
         /// <summary>
         /// Whether <paramref name="expr"/> is a matrix not written out (<see cref="IsAMatrixNotWrittenOut"/>) that is
@@ -214,13 +263,32 @@ namespace AngouriMath.Functions
             _ => null
         };
 
+        // Where no list is given, the products set aside by the runs this thread is inside.
         private static Entity? ProductSetAsideAs(Variable name, List<(Variable Name, Entity Product)>? setAside)
         {
             if (setAside is not null)
+                return Find(name, setAside);
+            for (var here = setAsideHere; here is not null; here = here.Outer)
+                if (Find(name, here.Products) is { } product)
+                    return product;
+            return null;
+
+            static Entity? Find(Variable name, List<(Variable Name, Entity Product)> setAside)
+            {
                 for (var i = 0; i < setAside.Count; i++)
                     if (setAside[i].Name == name)
                         return setAside[i].Product;
-            return null;
+                return null;
+            }
+        }
+
+        // A name set aside by a run this thread is inside, for a matrix that is not an entry, read in that run's list.
+        private static bool IsAMatrixSetAsideHere(Variable name)
+        {
+            for (var here = setAsideHere; here is not null; here = here.Outer)
+                if (IsSetAside(name, here.Products))
+                    return IsAMatrixSetAside(name, here.Products);
+            return false;
         }
 
         private static bool IsSetAside(Variable name, List<(Variable Name, Entity Product)> setAside)

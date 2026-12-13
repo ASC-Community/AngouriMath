@@ -4562,6 +4562,39 @@ for a square matrix only, as the sum of its eigenvalues, and `trace(...)` alread
 | `((Matrix)"[[1, 2], [3, 4]]").Trace` | `1 + 4` | unchanged |
 | `"trace([[1, 2, 3], [4, 5, 6]])"` | throws `InvalidArgumentParseException` | unchanged |
 
+### A product of matrices not written out, minus itself, is not the number 0
+
+**Silent: a wrong answer, most often `0`, is now the product times 0 or the expression left as written.** `Simplify`
+sets a product with a transpose or a vector product in it aside under a name, and every rule read that name as a
+number: `transpose(A) * B - transpose(A) * B` was the number 0, so `[[1, 2], [3, 4]]` added to it was
+`[[1, 2], [3, 4]]`, though the sum has a value only where the product is two by two; the product beside a written
+matrix was spread over its entries, as `transpose(A) + [[1, 2], [3, 4]]` already was not; and the product to the
+power 0 was 1. The name is now read as the matrix it stands for, as a transpose is: the difference is the product
+times 0, its zero of a size nothing says, left written as `transpose(A) * 0` is; one whose shape is written is the
+zero of that shape where that is shorter than the difference, and one that is an entry is still the number 0.
+Rules writing `k - k` as 0 give the same, so `"transpose(A) - transpose(A)".Factorize()` is `transpose(A) * 0`.
+`InnerSimplified` and `Evaled` are unchanged. Measured on master (f31792b93) and on this branch
+([#2936](https://github.com/asc-community/AngouriMath/issues/2936)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `transpose(A) * B - transpose(A) * B` | `0` | `transpose(A) * B * 0` |
+| `2 * (transpose(A) * B) - 2 * (transpose(A) * B)` | `0` | `0 * transpose(A) * B` |
+| `transpose(A) * B - transpose(A) * B + [[1, 2], [3, 4]]` | `[[1, 2], [3, 4]]` | `[[1, 2], [3, 4]] + transpose(A) * B * 0` |
+| `transpose(A) * B - transpose(A) * B + x` | `x` | `transpose(A) * B * 0 + x` |
+| `x * transpose(A) * B - x * transpose(A) * B` | `0` | `x * transpose(A) * B * 0` |
+| `transpose(A) * [[1, 2], [3, 4]] - transpose(A) * [[1, 2], [3, 4]]` | `0` | `transpose(A) * [[1, 2], [3, 4]] * 0` |
+| `(transpose(A) * B - transpose(A) * B) * C` | `0 * C` | `transpose(A) * B * 0 * C` |
+| `transpose(A) * B - transpose(A) * B = 0` | `True` | `transpose(A) * B * 0 = 0` |
+| `cross(a, b) * [[1, 2, 3]] - cross(a, b) * [[1, 2, 3]]` | `0` | unchanged as written |
+| `transpose(A) * B + [[1, 2], [3, 4]]` | `[[1 + transpose(A) * B, 2 + transpose(A) * B], [3 + transpose(A) * B, 4 + transpose(A) * B]]` | `[[1, 2], [3, 4]] + transpose(A) * B` |
+| `(transpose(A) * B) ^ 0` | `1 provided not transpose(A) * B = 0` | `(transpose(A) * B) ^ 0` |
+| `(transpose(A) * B) ^ 0 + [[1, 2], [3, 4]]` | `[[2, 3], [4, 5]] provided not transpose(A) * B = 0` | `[[1, 2], [3, 4]] + (transpose(A) * B) ^ 0` |
+| `"transpose(A) - transpose(A)".Factorize()` | `0` | `transpose(A) * 0` |
+| `transpose(A) * B + transpose(A) * B` | `2 * transpose(A) * B` | unchanged |
+| `[1, 0]T * transpose(A) * [0, 1] - [1, 0]T * transpose(A) * [0, 1]` | `0` | unchanged |
+| `cross(a, b) - cross(a, b)` | `[0, 0, 0]` | unchanged |
+
 ### A transpose or a vector product beside a written matrix is a matrix, not an entry
 
 **Silent: a wrong answer, most often `0`, is now the expression left as written.** `InnerSimplified` and `Evaled`

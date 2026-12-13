@@ -316,9 +316,16 @@ namespace AngouriMath.Tests.Common
                     Near(a[1, 0], Value(form.Substitute("A", AsEntity(a)).Evaled));
         }
 
+        // It cancels to the product times 0, a zero matrix of the product's size, which is not the number 0.
+        // https://github.com/asc-community/AngouriMath/issues/2936
         [Fact]
         public void AProductWrittenTwiceStillCancels()
-            => Assert.Equal(0, "transpose(A) * B - transpose(A) * B".ToEntity().Simplify());
+        {
+            var simplified = "transpose(A) * B - transpose(A) * B".ToEntity().Simplify();
+            Assert.Equal("transpose(A) * B * 0", simplified.ToString());
+            Assert.Equal("[[0, 0, 0], [0, 0, 0]]".ToEntity(),
+                simplified.Substitute("A", "[[1, 2], [3, 4]]").Substitute("B", "[[1, 2, 3], [4, 5, 6]]").Evaled);
+        }
 
         [Fact]
         public void ADeterminantOfSymbolsSimplifiesToItsPolynomial()
