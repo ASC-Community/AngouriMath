@@ -2976,9 +2976,11 @@ namespace AngouriMath.Core.Transformations.Matching
                         MatchPattern.Node<Logf>(MatchPattern.Any("c"), MatchPattern.Any("a")))),
                 bound => new Powf(bound["c"], bound["n"]),
                 Soundness.SoundUnderAssumptions,
-                // c ^ n is principal there unless a negative c takes the real root.
+                // c ^ n is principal there unless a negative c takes the real root, and so is the
+                // left side unless a negative a does, as it can under a symbolic n.
                 // https://github.com/asc-community/AngouriMath/issues/2735
-                when: bound => Functions.Patterns.ThePowerIsPrincipal(bound["c"], bound["n"]),
+                // https://github.com/asc-community/AngouriMath/issues/2895
+                when: bound => Functions.Patterns.APowerOverALogarithmIsAPower(bound["a"], bound["n"], bound["c"]),
                 description: "a ^ (n / log(c, a)) = c ^ n",
                 // The base is matched twice -- once as the base and once inside the logarithm -- and
                 // written not at all, and the quotient and the logarithm go with it: the delta is
@@ -3246,9 +3248,10 @@ namespace AngouriMath.Core.Transformations.Matching
                 bound => new Powf(bound["a"], bound["k"]),
                 Soundness.SoundUnderAssumptions,
                 // Unless a negative b takes the real root there, which e^(k ln b) does not:
-                // e^(1/3 ln(-8)) is 1 + 1.732i and (-8)^(1/3) is -2.
+                // e^(1/3 ln(-8)) is 1 + 1.732i and (-8)^(1/3) is -2. A symbolic k can be that 1/3.
                 // https://github.com/asc-community/AngouriMath/issues/2735
-                when: bound => Functions.Patterns.ThePowerIsPrincipal(bound["a"], bound["k"]),
+                // https://github.com/asc-community/AngouriMath/issues/2895
+                when: bound => Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "a ^ (k * log(a, b)) = b ^ k",
                 // The base, matched twice, and the product and the logarithm go; the power is
                 // rebuilt over the two holes: -(2|c| + 2).
@@ -3267,7 +3270,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 MatchPattern.Node<Powf>(MatchPattern.Any("a"), MatchPattern.Any("k")),
                 Soundness.SoundUnderAssumptions,
                 // https://github.com/asc-community/AngouriMath/issues/2735
-                when: bound => Functions.Patterns.ThePowerIsPrincipal(bound["a"], bound["k"]),
+                when: bound => Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "e ^ (k * ln(b)) = b ^ k"),
 
             new MatchedRule(
@@ -3281,7 +3284,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.SoundUnderAssumptions,
                 // https://github.com/asc-community/AngouriMath/issues/2735
                 when: bound => bound["c"] is not Number and not Constant
-                               && Functions.Patterns.ThePowerIsPrincipal(bound["a"], bound["k"]),
+                               && Functions.Patterns.AMultipleOfALogarithmIsAPower(bound["c"], bound["k"], bound["a"]),
                 description: "a ^ (k * log(a, b)) = b ^ k provided not a = 0 and not a = 1",
                 // The condition writes the base twice more, beside six new nodes: more than the
                 // product and the logarithm that go.

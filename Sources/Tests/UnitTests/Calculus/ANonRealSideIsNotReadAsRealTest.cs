@@ -63,5 +63,29 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x^(x - 1) * x")]
         public void Issue2693_AnIndeterminatePowerIsStillReadFromTheLeft(string input)
             => Assert.Equal(Entity.Number.Integer.One, MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
+
+        // x^x at -oo is (-x)^(-x) at +oo, and written as the exponential e^(-x ln(-x)) its logarithm was read as the
+        // exponent, whose imaginary part -pi x leaves (-pi, pi]: x - (x^x)^(1/x) there was 0, where it is about 2 x
+        // (-2000001.4 - 2.2i at x = -1000000.7, by mpmath), arsinh(ln(x)) - (x^x)^(1/x) was +oo, where it tends to -oo
+        // (-999997.35 - 1.98i), and (x^x)^(1/x) / x was 1, where it is -1.0 - 2.2e-6i. The logarithm is read as the real
+        // part and a bounded phase, and a limit that depends on the phase, as ln(x^x) - x ln(-x), whose value is i times
+        // the phase, is left unevaluated. https://github.com/asc-community/AngouriMath/issues/2895
+        [Theory]
+        [InlineData("x - (x^x)^(1/x)", "-oo")]
+        [InlineData("arsinh(ln(x)) - (x^x)^(1/x)", "-oo")]
+        [InlineData("(x^x)^(1/x) / x", "-1")]
+        [InlineData("ln(x^x) / x - ln(x)", "-i * pi")]
+        [InlineData("(x^x)^(2/3)", "0")]
+        public void Issue2895_ALogarithmOfAPowerKeepsItsPhase(string input, string expected)
+            => Assert.Equal(MathS.FromString(expected).Evaled, MathS.FromString(input).Limit("x", Entity.Number.Real.NegativeInfinity, ApproachFrom.BothSides).Evaled);
+
+        // And e^(-x ln(ln(x))) - x there, whose exponent has the imaginary part about pi x / ln(-x): it grows without a
+        // direction (2.6e+880 - 8.5e+879i at x = -1000.3, 1.2e+107677 - 7.6e+107678i at x = -100000.7, by mpmath), and
+        // was +oo.
+        [Theory]
+        [InlineData("ln(x^x) - x ln(-x)")]
+        [InlineData("e^(-x ln(ln(x))) - x")]
+        public void Issue2895_ALimitThatDependsOnThePhaseIsNotAnswered(string input)
+            => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", Entity.Number.Real.NegativeInfinity, ApproachFrom.BothSides));
     }
 }

@@ -104,6 +104,11 @@ namespace AngouriMath.Functions.Algebra
                 // sin(arctan(-i + x^2)) at 0 is sin(arctan(-i)) here, sin(-ooi), which is -ooi, where it grows along
                 // e^(-i pi/4). https://github.com/asc-community/AngouriMath/issues/2807
                 if (!limit.IsFinite && LimitFunctional.PointsOffTheAxisOf(expr, x, limit)) return null;
+                // Nor an infinity reached through an exponential whose exponent has an imaginary part that is not known to
+                // settle: that part is the direction, and the value at the destination drops it. e^(x ln(ln(-x))) + x^2 here
+                // is e^(+oo ln(ln(-oo))), +oo, where the exponent's imaginary part is about pi x / ln(x) and the sum turns
+                // round without a direction. https://github.com/asc-community/AngouriMath/issues/2895
+                if (!limit.IsFinite && expr.Nodes.Any(node => Gruntz.HasAnExponentThatMayTurn(node, x))) return null;
                 // An infinite real part beside a finite imaginary one is that real infinity: the imaginary part stays
                 // bounded while the modulus grows. Beside an infinite imaginary part it says nothing, since which of
                 // the two dominates is a comparison of rates the arithmetic did not make: i x + ln(x) is +oo + +ooi

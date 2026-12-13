@@ -1004,6 +1004,9 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         [System.ThreadStatic] private static Dictionary<(Entity Expr, Variable X, Entity Dest, ApproachFrom Side, bool AcceptNaN), Entity>? limitMemo;
 
+        /// <summary>Whether a limit is being asked as written and then with its exponentials as powers, in this thread.</summary>
+        [System.ThreadStatic] private static bool foldingPowers;
+
         private static Entity? ComputeLimitUnmemoised(Entity expr, Variable x, Entity dest, ApproachFrom side, bool acceptNaN)
         {
             if (remainingLimits is { } remaining)
@@ -1026,6 +1029,18 @@ namespace AngouriMath.Functions.Algebra
             // to collapse the search then has to explore.
             if (expr.Nodes.Any(static node => node is Derivativef))
                 expr = WithTheDerivativesTaken(expr, x, dest, side);
+            // Asked with each e^(k ln(u)) for a moving k as u^k, and as written where that is not answered: the same value,
+            // read by other rules (see Gruntz.AsThePowerItIs). https://github.com/asc-community/AngouriMath/issues/2895
+            if (!foldingPowers && Gruntz.AsPowers(expr, x) is var powers && !ReferenceEquals(powers, expr))
+            {
+                foldingPowers = true;
+                try
+                {
+                    return ComputeLimitUnmemoised(powers, x, dest, side, acceptNaN)
+                        ?? ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN);
+                }
+                finally { foldingPowers = false; }
+            }
             var enclosingApproach = EnterApproach(x, dest);
             var (outerComparing, outerRoot, outerCompared) = (comparingSides, descentRoot, comparedRoot);
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);

@@ -28,20 +28,22 @@ namespace AngouriMath.Tests.Common
         [InlineData("e ^ (2 * ln(x))", "x ^ 2")]
         [InlineData("e ^ (ln(x) * 2)", "x ^ 2")]
         [InlineData("e ^ (-3/2 * ln(u))", "u ^ (-3/2)")]
-        [InlineData("e ^ (k * ln(x + 1))", "(1 + x) ^ k")]
-        [InlineData("2 ^ (k * log(2, x))", "x ^ k")]
+        [InlineData("e ^ (k * ln(abs(x)))", "abs(x) ^ k")]
+        [InlineData("2 ^ (k * log(2, abs(x)))", "abs(x) ^ k")]
         [InlineData("10 ^ (3 * log(10, x))", "x ^ 3")]
-        [InlineData("pi ^ (k * log(pi, x))", "x ^ k")]
+        [InlineData("pi ^ (k * log(pi, abs(x)))", "abs(x) ^ k")]
         public void TheMultiplierBecomesTheExponent(string input, string expected)
             => Assert.Equal(expected.ToEntity(), input.ToEntity().Simplify());
 
         /// <summary>
         /// A symbolic base needs <c>ln(b)</c> non-zero, which a symbol cannot promise, so the
-        /// logarithm's own condition travels with the answer.
+        /// logarithm's own condition travels with the answer. A base that can be a negative real
+        /// is not folded: under an exponent of odd denominator below 10 its power is the real root
+        /// and not <c>e^(k ln a)</c>. https://github.com/asc-community/AngouriMath/issues/2895
         /// </summary>
         [Fact]
         public void ASymbolicBaseFoldsWhereTheLogarithmIsDefined()
-            => Assert.Equal("x ^ k provided not a = 0 and not a = 1".ToEntity(), "a ^ (k * log(a, x))".ToEntity().Simplify());
+            => Assert.Equal("x ^ 2 provided not abs(a) = 0 and not abs(a) = 1".ToEntity(), "abs(a) ^ (2 * log(abs(a), x))".ToEntity().Simplify());
 
         /// <summary>And the base it would be wrong for is still answered the way it was.</summary>
         [Fact]

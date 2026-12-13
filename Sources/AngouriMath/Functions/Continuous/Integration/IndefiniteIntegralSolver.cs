@@ -30464,6 +30464,7 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveByFoldingAnExponentialOfALogarithm(Entity expr, Entity.Variable x, bool integrateByParts)
         {
+            var principal = new List<(Entity Base, Entity Exponent)>();
             var folded = expr.Replace(node =>
             {
                 if (node is not Powf(var @base, var exponent) || @base != MathS.e || !exponent.ContainsNode(x))
@@ -30478,7 +30479,7 @@ namespace AngouriMath.Functions.Algebra
                 // the unfolded form is declined in three.
                 if (exponent.Nodes.Count(inner => inner is Logf(var logBase, _) && logBase == MathS.e) != 1)
                     return node;
-                var folded = FoldTheExponent(exponent, x);
+                var folded = FoldTheExponent(exponent, x, principal);
                 return folded ?? node;
             });
             if (folded == expr)
@@ -30494,16 +30495,50 @@ namespace AngouriMath.Functions.Algebra
                     ? Number.Integer.One / (power.Equals(EInteger.FromInt32(-1)) ? @base : MathS.Pow(@base, Number.Integer.Create(-power)))
                     : inside), exponent)
                 : node);
-            var answer = Integration.ComputeAsAQuestionOfItsOwn(folded, x, integrateByParts);
+            var answer = PrincipalWrittenBack(Integration.ComputeAsAQuestionOfItsOwn(folded, x, integrateByParts), principal);
             // Both spellings, and the shorter answer: in a name the factorisation reads the
             // coefficient and can split a biquadratic over it into arms on its sign, which the
             // exponential, an atom to it, is answered without.
             if (!IsARationalFunction(folded, x) || AConstantExponentialNamed(folded, x) is not { } named
                 || Integration.ComputeAsAQuestionOfItsOwn(named.Question, x, integrateByParts) is not { } inTheName
-                || inTheName.Nodes.Any(node => node is Integralf))
+                || inTheName.Nodes.Any(node => node is Integralf)
+                || PrincipalWrittenBack(inTheName.Substitute(named.Name, named.Value), principal) is not { } writtenBack)
                 return answer;
-            var writtenBack = inTheName.Substitute(named.Name, named.Value);
             return answer is null || writtenBack.Complexity < answer.Complexity ? writtenBack : answer;
+        }
+
+        /// <summary>
+        /// <paramref name="answer"/> with each power the fold wrote for a principal <c>e^(k ln q)</c>
+        /// that the power does not read that way written back as the exponential, or
+        /// <see langword="null"/> where a power of such a <c>q</c> is left that the write-back cannot
+        /// place. <c>e^(n acoth(a x))</c> folds to <c>q^(n/2)</c> with <c>q = (a x + 1)/(a x - 1)</c>,
+        /// a negative real for <c>|a x| &lt; 1</c>, where at n = 2/3 the power is the real cube root
+        /// and the exponential is not: an antiderivative left in <c>q^(n/2)</c> has the derivative
+        /// <c>-2.22</c> at a = c = 1, x = 1/2, where the integrand is <c>1.11 + 1.92i</c>. Every rule
+        /// that integrated the power holds for the principal one, so the answer holds once it reads
+        /// its powers of q as principal: one whose exponent differs from the folded one by a whole
+        /// number is <c>e^(k ln q)</c> as well, and a whole power reads alike either way.
+        /// https://github.com/asc-community/AngouriMath/issues/2895
+        /// </summary>
+        private static Entity? PrincipalWrittenBack(Entity? answer, List<(Entity Base, Entity Exponent)> principal)
+        {
+            if (answer is null || principal.Count == 0)
+                return answer;
+            var symbols = new HashSet<Variable>(principal.SelectMany(power => power.Exponent.Vars));
+            var unplaced = false;
+            var writtenBack = answer.Replace(node =>
+            {
+                if (node is not Powf(var @base, var exponent) || Functions.Patterns.ThePowerIsPrincipal(@base, exponent))
+                    return node;
+                if (principal.Any(power => power.Base == @base
+                        && Functions.Patterns.TheConstantItAlwaysIs(exponent - power.Exponent) is { } difference
+                        && difference.Denominator.Equals(EInteger.One)))
+                    return MathS.Pow(MathS.e, exponent * MathS.Ln(@base));
+                if (principal.Any(power => power.Base == @base) || exponent.Vars.Any(symbols.Contains))
+                    unplaced = true;
+                return node;
+            });
+            return unplaced ? null : writtenBack;
         }
 
         /// <summary>
@@ -30550,7 +30585,7 @@ namespace AngouriMath.Functions.Algebra
         /// <c>q</c>. <see langword="null"/> where a part mentioning <paramref name="x"/> is
         /// none of those, and where no logarithm was folded at all.
         /// </summary>
-        private static Entity? FoldTheExponent(Entity exponent, Entity.Variable x)
+        private static Entity? FoldTheExponent(Entity exponent, Entity.Variable x, List<(Entity Base, Entity Exponent)> principal)
         {
             var folded = Fold(exponent, out var found, out _);
             return found ? folded : null;
@@ -30610,7 +30645,10 @@ namespace AngouriMath.Functions.Algebra
             // the power is unless a negative base takes the real root: e^(1/3 ln x) is not x^(1/3)
             // at x = -8, where the one is 1 + 1.732i and the other -2. Such a fold is not made.
             // https://github.com/asc-community/AngouriMath/issues/2780
-            static Entity? Raised(Entity? folded, (Entity Base, Entity Exponent)? written, Entity power, out (Entity Base, Entity Exponent)? raised)
+            // A symbolic exponent can be that 1/3 and need not be: the fold is made, and the power
+            // noted for the answer to read as the exponential (PrincipalWrittenBack).
+            // https://github.com/asc-community/AngouriMath/issues/2895
+            Entity? Raised(Entity? folded, (Entity Base, Entity Exponent)? written, Entity power, out (Entity Base, Entity Exponent)? raised)
             {
                 raised = null;
                 if (folded is null)
@@ -30619,15 +30657,25 @@ namespace AngouriMath.Functions.Algebra
                 if (@base is Powf(var argument, var m) && TheArgumentsPowerMultiplies(m, exponent))
                 {
                     var flat = (m * exponent).InnerSimplified;
-                    if (!Functions.Patterns.ThePowerIsPrincipal(argument, flat))
+                    if (!PrincipalOrNoted(argument, flat))
                         return null;
                     raised = (@base, exponent);
                     return MathS.Pow(argument, flat);
                 }
-                if (!Functions.Patterns.ThePowerIsPrincipal(@base, exponent))
+                if (!PrincipalOrNoted(@base, exponent))
                     return null;
                 raised = (@base, exponent);
                 return MathS.Pow(@base, exponent);
+            }
+
+            bool PrincipalOrNoted(Entity @base, Entity exponent)
+            {
+                if (Functions.Patterns.ThePowerIsPrincipal(@base, exponent))
+                    return true;
+                if (exponent.Evaled is Number)
+                    return false;
+                principal.Add((@base, exponent));
+                return true;
             }
 
             // Whether e^(k ln(q^m)), which is (q^m)^k, is q^(m k) wherever it is real for a real q:

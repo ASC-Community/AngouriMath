@@ -53,13 +53,22 @@ namespace AngouriMath.Tests.Calculus
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, ApproachFrom.Left));
 
         // A root or a logarithm of an argument tending to -oo off the real line takes its value from the side of
-        // the cut the argument comes from, which is not read: (-x)^(x - 1) at x = 1e-20 is -1.0E+20 - 3.1i, below
-        // the cut, and its root tends to -ooi, where the root of -oo is +ooi.
+        // the cut the argument comes from: (-x)^(x - 1) at x = 1e-20 is -1.0E+20 - 3.1i, below the cut, and its root
+        // tends to -ooi, where the root of -oo is +ooi. Where the side is not read, the limit is left unevaluated.
         [Theory]
-        [InlineData("sqrt((-x)^(x - 1))", ApproachFrom.Right)]
         [InlineData("sqrt(x^(x - 1))", ApproachFrom.Left)]
         public void Issue2697_IsLeftUnevaluatedOnTheCut(string input, ApproachFrom side)
             => Assert.IsType<Entity.Limitf>(MathS.FromString(input).Limit("x", 0, side));
+
+        // The power is e^((x - 1) ln(-x)), whose exponent's imaginary part pi (x - 1) wraps to -pi (1 - x): the root
+        // is read from its modulus and that phase, tending to -pi/2 (1.6e-10 - 1.0e+10i at x = 1e-20, by mpmath), and
+        // the power to 3/2 to -3 pi/2, which is pi/2 (-4.7e+10 + 1.0e+30i). https://github.com/asc-community/AngouriMath/issues/2895
+        [Fact]
+        public void Issue2895_ARootOnTheCutIsReadFromThePhase()
+        {
+            Assert.Equal(NegativeImaginaryInfinity, MathS.FromString("sqrt((-x)^(x - 1))").Limit("x", 0, ApproachFrom.Right));
+            Assert.Equal(PositiveImaginaryInfinity, MathS.FromString("((-x)^(x - 1))^(3/2)").Limit("x", 0, ApproachFrom.Right));
+        }
 
         // The logarithm of an infinity in any direction is +oo. ln(sqrt(x) / x) at 0 from the left was ln(-ooi).
         [Theory]
