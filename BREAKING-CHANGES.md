@@ -707,6 +707,31 @@ answered right and no right answer lost. Measured on master `7cc515753` and on t
 | `ceil(-1/x) / floor(x/(x+1))^x` at `+oo` | `0` | unevaluated: `0 / 0^x` has no value |
 | `floor(-1/x) / ceil(x/sqrt(x^2+1))^x` at `-oo` | `0` | unevaluated: `0 / 0^x` has no value |
 
+### A step in one term of a limit at an infinity is put in as the whole limit puts it in, and `round` is read there
+
+**Silent: wrong limits become right ones or unevaluated, and unevaluated ones get values.** A limit of a sum is first
+taken term by term, and a term's limit, asked below the outermost one, does not ask a step's argument's limit whole. So
+in `floor(sqrt(x^2+x) - x)^(1/x) + 1` at `+oo` the step was left in the term, the power was read as `0^0` and was 1, and
+the sum was 2, where the step is 0 for `x > 0` and the sum is 1. Such a term's limit is now not answered, and the whole
+limit, which asks the argument whole, puts the step in. And `round` of an argument that is real on the way to an
+infinity was not read at all, so `round(x/sqrt(x^2+1))` at `-oo`, which is -1, was left unevaluated, and a power with it
+in the base was read as `0^0`. Values checked against mpmath. On 21734 generated limits of steps in powers, logarithms,
+exponentials, products, quotients and sums, at `+oo`, `-oo` and at `0`, `1/2`, `1`, `2`, `3` and `-1` from either
+side and from both, 12 wrong limits become right or unevaluated and 82 unevaluated ones get right values; no right
+answer is lost and none becomes wrong. Measured on master `d09a07a90` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `floor(sqrt(x^2+x)-x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `ceil(sqrt(x^2-x)-x)^(1/x) + 1` at `+oo` | `2` | `1` |
+| `2 - floor(x-sqrt(x^2-1))^(sin(1/x))` at `+oo` | `1` | `2` |
+| `floor(x+sqrt(x^2+1))^(-1/x) + round(e^x) * x` at `-oo` | `1` | `0` |
+| `floor(sqrt(x^2+x)-x)^(-1/x) + sgn(sqrt(x^2+x)-x-1) * 2` at `+oo` | `-1` | unevaluated: `0^(-1/x)` has no value |
+| `(1 + round(x/sqrt(x^2+1)))^(1/ln(-x))` at `-oo` | `1` | `0` |
+| `round(x/sqrt(x^2+1))` at `-oo` | unevaluated | `-1` |
+| `round(ln(x+1)/ln(x))^(-1/x) + 1` at `+oo` | unevaluated | `2` |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
