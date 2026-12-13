@@ -263,6 +263,32 @@ Measured on master (d09a07a90) and on this branch
 | `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
 | `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
+### A power with a symbolic exponent is not inverted to its principal root alone
+
+**Silent: one root becomes an unsolved equation.** `x^p = v` with a symbolic `p` was answered `{ v^(1/p) }`, and
+nothing said where that is a root or whether it is the only one. At `p = 2`, `v = 4` it missed `-2`; and
+`x^(1/a) = -1` gave `(-1)^a`, which at `a = 2` is `1`, whose square root is `1`. The preimages of `v` are
+`e^((ln(v) + 2 pi i k)/p)` for each whole `k` that makes that logarithm principal -- how many depends on `p` -- and
+more where `p` is a rational the evaluator takes the real root for, `(-8)^(2/3)` being `4`. So the equation is now
+left unsolved. A value of 0, whose one preimage is 0, is answered as before, and so is every numeric exponent;
+and so, over the reals, is a base known to be positive, which a real power maps one-to-one -- the `e ^ x` an
+exponential equation over the reals is solved in, so `a^x + (a^2)^x = c` keeps its two roots there.
+Measured on master (717e5b8f5) and on this branch
+([#2938](https://github.com/asc-community/AngouriMath/issues/2938)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^(1/a) = -1` | `{ (-1) ^ (1 / (1 / a)) }` | `{ x : x ^ (1 / a) = -1 }` |
+| `x^a = b` | `{ b ^ (1 / a) }` | `{ x : x ^ a = b }` |
+| `x^a = 1` | `{ 1 provided not a = 0 }` | `{ x : x ^ a = 1 }` |
+| `(x + 1)^a = b` | `{ b ^ (1 / a) - 1 }` | `{ x : (x + 1) ^ a = b }` |
+| `sin(x^a) = 0` | `union({ (2 * pi * n) ^ (1 / a), (pi + 2 * pi * n) ^ (1 / a) }, n in ZZ)` | `{ x : sin(x ^ a) = 0 }` |
+| `e^(x^a) = 2` | `union({ (ln(2) + 2 * pi * i * n) ^ (1 / a) }, n in ZZ)` | `{ x : x ^ a - (ln(2) + 2 * pi * i * n_1) = 0 }` |
+| `x ^ (a provided x > 0) = 8` | `{ 8 ^ (1 / a) provided 8 ^ (1 / a) > 0 }` | `{ x : x ^ a - 8 = 0 and x > 0 }`, since `x = e` at `a = ln(8) + 2 pi i` |
+| `x^4 * x^y = 2` | `{ 2 ^ (1 / (y + 4)) }` | `{ x : x ^ 4 * x ^ y = 2 }` |
+| `x^a = 0` | `{ 0 provided Re(1 / a) > 0 }` | unchanged |
+| `x^a = b`, over the reals | `{ b ^ (1 / a) }` | `{ x : x ^ a = b }` (`x^2 = 4` has `-2`) |
+
 ### A system whose product equations split it keeps a family that one branch holds
 
 **Silent: a family of solutions that was missing is in the answer.** A system with a product equation in more
