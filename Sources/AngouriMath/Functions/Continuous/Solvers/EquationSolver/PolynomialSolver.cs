@@ -589,6 +589,215 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? expanded : value;
         }
 
+        /// <summary>
+        /// <paramref name="value"/>, a number that is a sum of <paramref name="terms"/>, simplified; or, where that is
+        /// small beside them or a 0 that simplifying flushed it to, expanded with each radical and constant in it read
+        /// as a symbol, so that the terms that cancel are cancelled before anything is evaluated.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </summary>
+        private static Entity ExactWhereSmall(Entity value, params Entity[] terms)
+        {
+            ExactWhereSmall(value, out var exact, terms);
+            return exact;
+        }
+
+        /// <summary>
+        /// <see cref="ExactWhereSmall(Entity, Entity[])"/> in <paramref name="exact"/>, and whether
+        /// <paramref name="value"/> is small beside its <paramref name="terms"/>, or 0.
+        /// </summary>
+        private static bool ExactWhereSmall(Entity value, out Entity exact, params Entity[] terms)
+        {
+            var simplified = value.InnerSimplified;
+            exact = simplified;
+            // A rational is exact, small or not.
+            if (simplified is Rational { IsZero: false } || simplified is Rational && value is Rational)
+                return simplified is Rational { IsZero: true } || IsSmallBesideItsTerms(simplified, terms);
+            // Simplifying a sum whose terms cancel past the working digits can flush it to 0.
+            if (simplified is not Rational && !IsSmallBesideItsTerms(simplified, terms))
+                return false;
+            exact = InItsAtoms(value, ERational.One) ?? ExpandedOverItsAtoms(value) ?? value.Expand().InnerSimplified;
+            return true;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, a number, times <paramref name="factor"/>, written as a polynomial with rational
+        /// coefficients in the radicals, constants and <c>i</c> it is written with, each power of a radical
+        /// <c>n^(1/d)</c> past <c>d - 1</c> and of <c>i</c> past 1 reduced: so the terms that cancel are cancelled in
+        /// rationals, exactly. Null where it is not such a polynomial, as where it divides by a radical.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="ExpandedOverItsAtoms"/> expands too, but leaves <c>sqrt(2)^3</c> and two rationals in a sum
+        /// beside one another, so what it gives can still be terms near 1 that cancel to <c>10^(-200)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </remarks>
+        private static Entity? InItsAtoms(Entity value, ERational factor)
+        {
+            var atoms = new List<Entity>();
+            var relations = new List<(int Degree, ERational Power)?>();
+            var indices = new Dictionary<Variable, int>();
+            var keys = new Dictionary<Entity, Variable>();
+            Variable AtomOf(Entity atom, (int, ERational)? relation)
+            {
+                if (keys.TryGetValue(atom, out var symbol))
+                    return symbol;
+                symbol = Variable.CreateVariableUnchecked("%exact" + atoms.Count);
+                keys[atom] = symbol;
+                indices[symbol] = atoms.Count;
+                atoms.Add(atom);
+                relations.Add(relation);
+                return symbol;
+            }
+            // n^(t/d), as n^q times the radical n^(1/d) to the power r, for t = q d + r and 0 <= r < d.
+            Entity Radical(ERational n, EInteger t, int d)
+            {
+                var (whole, rest) = (t.Divide(d), t.Remainder(d));
+                if (rest.Sign < 0)
+                    (whole, rest) = (whole - 1, rest + d);
+                Entity power = MathS.Pow(Rational.Create(n), Integer.Create(whole));
+                return rest.IsZero ? power : power * MathS.Pow(AtomOf(MathS.Pow(Rational.Create(n), Rational.Create(1, d)), (d, n)), Integer.Create(rest));
+            }
+            var unreadable = false;
+            var symbolic = value.Replace(node =>
+            {
+                switch (node)
+                {
+                    case Variable.Constant:
+                        return AtomOf(node, null);
+                    case Powf(Rational @base, Rational { ERational: var exponent } and not Integer):
+                        if (!exponent.Denominator.CanFitInInt32() || exponent.Denominator.ToInt32Checked() > MultivariatePolynomial.MaxDegree
+                            || !exponent.Numerator.CanFitInInt32() || @base.ERational.IsZero)
+                        {
+                            unreadable = true;
+                            return node;
+                        }
+                        var degree = exponent.Denominator.ToInt32Checked();
+                        // A root of a negative number is a radical of its own; of a positive one, the product of
+                        // the roots of its prime factors, so that sqrt(6) is sqrt(2) sqrt(3): p^(t/d) = p^q (p^(1/d))^r
+                        // for t = q d + r, 0 <= r < d, and (p^(1/d))^d = p.
+                        if (@base.ERational.Sign < 0)
+                            return Radical(@base.ERational, exponent.Numerator, degree);
+                        Entity product = Integer.One;
+                        foreach (var (prime, power) in PrimePowers(@base.ERational))
+                            product *= Radical(ERational.FromEInteger(prime), power * exponent.Numerator.ToInt32Checked(), degree);
+                        return product;
+                    case Complex { ImaginaryPart: Rational imaginary, RealPart: Rational real } and not Real:
+                        return real + imaginary * AtomOf(MathS.i, (2, ERational.One.Negate()));
+                    case Number and not Rational:
+                        unreadable = true;
+                        return node;
+                    default:
+                        return node;
+                }
+            });
+            if (unreadable || atoms.Count == 0 || atoms.Count > MultivariatePolynomial.MaxVariables
+                || MultivariatePolynomial.TryParse(symbolic, indices) is not { } polynomial)
+                return null;
+            var reduced = MultivariatePolynomial.Zero(atoms.Count);
+            foreach (var pair in polynomial.Terms)
+            {
+                var monomial = pair.Key;
+                var term = MultivariatePolynomial.Constant(atoms.Count, pair.Value.Multiply(factor));
+                for (var i = 0; i < atoms.Count; i++)
+                {
+                    var power = MultivariatePolynomial.PowerOf(monomial, i);
+                    if (relations[i] is var (degree, of))
+                        for (; power >= degree; power -= degree)
+                            term = term.ScaleBy(of);
+                    if (power > 0 && term.Multiply(MultivariatePolynomial.Monomial(atoms.Count, i).Power(power) ?? MultivariatePolynomial.Zero(atoms.Count)) is { } multiplied)
+                        term = multiplied;
+                    else if (power > 0)
+                        return null;
+                }
+                reduced = reduced.Add(term);
+            }
+            var written = reduced.ToEntity(atoms.Select((_, i) => indices.First(pair => pair.Value == i).Key).ToList());
+            foreach (var pair in keys)
+                written = written.Substitute(pair.Value, pair.Key);
+            return written;
+        }
+
+        /// <summary>
+        /// Where the resolvent <c>t^3 + P t + Q</c> of a depressed quartic <c>y^4 + alpha y^2 + beta y + gamma</c>
+        /// has its roots within <c>10^(-20)</c> of 0, a power of ten <c>s</c> near them, with <paramref name="P"/>
+        /// and <paramref name="Q"/> made <c>P / s^2</c> and <c>Q / s^3</c>, exactly: <c>t = s T</c> for a root
+        /// <c>T</c> of <c>T^3 + (P / s^2) T + Q / s^3</c>. Null, and the two left as they are, elsewhere.
+        /// </summary>
+        /// <remarks>
+        /// Three roots of the quartic in a cluster make all three roots of the resolvent near 0: <c>(x - a)^3 (x - b)</c>
+        /// has <c>P = Q = 0</c>, and the roots <c>a - h</c>, <c>a</c>, <c>a + h</c> and <c>b</c> make <c>P</c> near
+        /// <c>h^2</c> and <c>Q</c> near <c>h^4</c>. Written in the coefficients, <c>P</c> and <c>Q</c> cancel down to
+        /// that from terms near 1, which simplifying flushes to 0 or to what rounding leaves; and their cube root
+        /// <c>U</c>, near <c>h</c>, was divided by in <c>U - P/(3U)</c>, which for <c>h = 10^(-100)</c> evaluated to
+        /// <c>NaN</c>. <c>(x - sqrt(2) + 10^(-100)) (x - sqrt(2)) (x - sqrt(2) - 10^(-100)) (x - 1) = 0</c> was answered
+        /// <c>{ }</c>. Expanded over the radicals and constants in it, each is exact, and divided by a power of ten
+        /// near its size, near 1; so <c>T</c> is computed from numbers near 1, and the smallness is in <c>s</c> alone.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </remarks>
+        private static Entity? ResolventNearATripleRoot(Entity alpha, Entity beta, Entity gamma, ref Entity P, ref Entity Q)
+        {
+            var exactP = ExactWhereSmall(-MathS.Sqr(alpha) / 12 - gamma, MathS.Sqr(alpha) / 12, gamma);
+            var exactQ = ExactWhereSmall(-MathS.Pow(alpha, 3) / 108 + alpha * gamma / 3 - MathS.Sqr(beta) / 8,
+                MathS.Pow(alpha, 3) / 108, alpha * gamma / 3, MathS.Sqr(beta) / 8);
+            // The order of ten of the size of each, rounded down: the size is an upper bound of an enclosure.
+            static int? Order(Entity value)
+            {
+                if (value is Rational { IsZero: true })
+                    return int.MinValue;
+                if (Numerics.PreciseEvaluation.Of(value, 40) is not { } enclosure)
+                    return null;
+                var size = EDecimal.Max(enclosure.Re.Magnitude, enclosure.Im.Magnitude);
+                if (size.IsZero)
+                    return int.MinValue;
+                var order = size.Exponent.Add(size.Mantissa.Abs().GetDigitCountAsEInteger()).Subtract(1);
+                return order.CanFitInInt32() ? order.ToInt32Checked() : null;
+            }
+            if (Order(exactP) is not { } orderP || Order(exactQ) is not { } orderQ)
+                return null;
+            static int FloorDivide(int value, int by) => value == int.MinValue ? int.MinValue : (int)System.Math.Floor(value / (double)by);
+            var order = System.Math.Max(FloorDivide(orderP, 2), FloorDivide(orderQ, 3));
+            if (order == int.MinValue || order > -20)
+                return null;
+            var power = (Entity)Rational.Create(EInteger.One, EInteger.FromInt32(10).Pow(-order));
+            Entity Scaled(Entity value, int times)
+            {
+                var by = ERational.FromEInteger(EInteger.FromInt32(10).Pow(-order * times));
+                if (value is Rational exactly)
+                    return Rational.Create(exactly.ERational.Multiply(by));
+                return InItsAtoms(value, by) ?? (value * Rational.Create(by)).Expand().InnerSimplified;
+            }
+            P = Scaled(exactP, 2);
+            Q = Scaled(exactQ, 3);
+            return power;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, positive, as its prime factors below 1000 to their powers, negative for the
+        /// denominator's, with what is left of the numerator and of the denominator above 1000 each as one factor.
+        /// </summary>
+        private static List<(EInteger Prime, int Power)> PrimePowers(ERational value)
+        {
+            var factors = new List<(EInteger, int)>();
+            void Factor(EInteger n, int sign)
+            {
+                for (var prime = 2; prime < 1000 && EInteger.FromInt32(prime).CompareTo(n) <= 0; prime++)
+                {
+                    var power = 0;
+                    while (n.Remainder(prime).IsZero)
+                    {
+                        n = n.Divide(prime);
+                        power++;
+                    }
+                    if (power > 0)
+                        factors.Add((EInteger.FromInt32(prime), sign * power));
+                }
+                if (n.CompareTo(EInteger.One) > 0)
+                    factors.Add((n, sign));
+            }
+            Factor(value.Numerator, 1);
+            Factor(value.Denominator, -1);
+            return factors;
+        }
+
         [ConstantField] private static readonly int[] sqrtsOf1 = { -1, 1 };
         /// <summary>Solves ax^4 + bx^3 + cx^2 + dx + e</summary>
         /// <param name="a">Coefficient of x^4</param>
@@ -611,6 +820,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .InnerSimplified;
             var gamma = (-3 * MathS.Pow(b, 4) / (256 * MathS.Pow(a, 4)) + MathS.Sqr(b) * c / (16 * MathS.Pow(a, 3)) - (b * d) / (4 * MathS.Sqr(a)) + e / a)
                 .InnerSimplified;
+            // Four roots in a cluster make alpha, beta and gamma all small beside their terms, and what simplifying
+            // leaves of them is rounding: (x - a)(x - a - h)(x - a - 3h)(x - a - 7h) has them near h^2, h^3 and h^4.
+            // Only then are they read exactly: one of them small alone, as beta is for a double root beside a pair, is
+            // read as before, and a double root is then written once.
+            // https://github.com/asc-community/AngouriMath/issues/2913
+            var numeric = alpha.Vars.Count == 0 && beta.Vars.Count == 0 && gamma.Vars.Count == 0;
+            if (numeric
+                && ExactWhereSmall(-3 * MathS.Sqr(b) / (8 * MathS.Sqr(a)) + c / a, out var exactAlpha, 3 * MathS.Sqr(b) / (8 * MathS.Sqr(a)), c / a)
+                && ExactWhereSmall(MathS.Pow(b, 3) / (8 * MathS.Pow(a, 3)) - (b * c) / (2 * MathS.Sqr(a)) + d / a, out var exactBeta,
+                    MathS.Pow(b, 3) / (8 * MathS.Pow(a, 3)), (b * c) / (2 * MathS.Sqr(a)), d / a)
+                && ExactWhereSmall(-3 * MathS.Pow(b, 4) / (256 * MathS.Pow(a, 4)) + MathS.Sqr(b) * c / (16 * MathS.Pow(a, 3)) - (b * d) / (4 * MathS.Sqr(a)) + e / a, out var exactGamma,
+                    3 * MathS.Pow(b, 4) / (256 * MathS.Pow(a, 4)), MathS.Sqr(b) * c / (16 * MathS.Pow(a, 3)), (b * d) / (4 * MathS.Sqr(a)), e / a))
+                (alpha, beta, gamma) = (exactAlpha, exactBeta, exactGamma);
 
             // Biquadratic once depressed: y^4 + alpha y^2 + gamma = 0 for y = x + b/(4a), so x is
             // the root of the quadratic in y^2 shifted back by b/(4a). The shift was written
@@ -626,7 +848,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .InnerSimplified;
             var Q = (-MathS.Pow(alpha, 3) / 108 + alpha * gamma / 3 - MathS.Sqr(beta) / 8)
                 .InnerSimplified;
-            var S = MathS.Sqrt(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27);
+            // t = scale T, and T^3 + P' T + Q' = 0 is solved for T.
+            Entity scale = Integer.One;
+            if (numeric && ResolventNearATripleRoot(alpha, beta, gamma, ref P, ref Q) is { } power)
+                scale = power;
+            var S = MathS.Sqrt(scale == Integer.One ? MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27 : ExactWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27));
             var R = -Q / 2 + S;
             var U = MathS.Pow(R, oneThird)
                 .InnerSimplified;
@@ -639,8 +865,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // taken rather than U - P/(3U), which is 0 too but divides by U: for 9 10^120 x^4 + 12 10^90 x^3 +
             // 4 10^30 x - 1 = 0, U is near 10^-60, evaluated to 0, and no root could be checked.
             // https://github.com/asc-community/AngouriMath/issues/2650
-            var y = (Rational.Create(-5, 6) * alpha
-                    + (Q is Rational { ERational.IsZero: true } ? Integer.Zero : U + (rIsZero ? -MathS.Pow(Q, oneThird) : -P / (3 * U))))
+            var t = Q is Rational { ERational.IsZero: true } ? Integer.Zero : U + (rIsZero ? -MathS.Pow(Q, oneThird) : -P / (3 * U));
+            var y = (Rational.Create(-5, 6) * alpha + (scale == Integer.One ? t : scale * t))
                 .InnerSimplified;
             var W = MathS.Sqrt(alpha + 2 * y)
                 .InnerSimplified;

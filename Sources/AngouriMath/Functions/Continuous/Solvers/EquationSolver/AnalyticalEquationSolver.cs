@@ -237,7 +237,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // A rational is its value, and the guess, read from its decimals, can be another rational: the
                 // root 2 + 10^(-120) of x^2 - (4 + 10^(-120)) x + 2 (2 + 10^(-120)) was 2, which the equation
                 // also has, and the answer was { 2 }. https://github.com/asc-community/AngouriMath/issues/2885
-                if (root is Rational)
+                // So is a complex number with rational parts: 1/3 + 10^(-150) i was rounded to 1/3.
+                // https://github.com/asc-community/AngouriMath/issues/2913
+                if (root is Complex { RealPart: Rational, ImaginaryPart: Rational })
                     return root;
                 if (root.Evaled is not Complex preciseValue)
                     return root;
@@ -272,8 +274,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // those digits: of x^2 - (7 + pi 10^(-60)) x + 5 (2 + pi 10^(-60)) = 0 the root
                 // 2 + pi 10^(-60) was rounded to 2, which is no root; of (x - 2)^2 + (pi 10^(-30))^2 = 0 the roots
                 // 2 -+ i pi 10^(-30) were both 2, and its <= 0 was { 2 }. The root is enclosed past the working
-                // digits.
+                // digits. So is a rational root beside it, which a root nearer it than the working digits
+                // rounds to: the roots 1/3 and 1/3 +- 10^(-60) of a cubic were each answered 1/3.
                 // https://github.com/asc-community/AngouriMath/issues/2885
+                // https://github.com/asc-community/AngouriMath/issues/2913
                 return genuine && downcasted.RealPart is Rational && downcasted.ImaginaryPart is Rational
                        && !PolynomialSolver.ShownApartPastTheWorkingDigits(root, downcasted)
                        ? downcasted : root.InnerSimplified;

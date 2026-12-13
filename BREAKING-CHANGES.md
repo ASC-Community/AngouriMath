@@ -1008,6 +1008,29 @@ wrong, and none that was right was declined. Measured on 2.10.0, on master (94a8
 | `"[sqrt(2) + 10^(-110); sqrt(2)]".Simplify()` | `{ sqrt(2) }` | `[sqrt(2) + 1/10^110; sqrt(2)]`, which is empty |
 | `"(x - 2)*(x - 2 - sqrt(2) * 10^(-60))*(x - 3) < 0".Solve("x")` | `(-oo; 2) \/ (2; 3)` | not answered |
 
+### Three and four roots in a cluster are each answered
+
+**Silent: missing roots come back, and some equations left unsolved are solved.** Three or four roots of a
+cubic or a quartic closer together than the working digits were answered as fewer. In Ferrari's formula the
+resolvent's `P` and `Q`, and with four roots in the cluster `alpha`, `beta` and `gamma` too, cancel past the
+working digits; simplifying flushed them, and the cube root of the resolvent was divided by where it evaluated
+to 0. They are now worked out exactly, as polynomials in the radicals and constants they are written with, and a
+resolvent whose roots are within `10^(-20)` of 0 is solved scaled by a power of ten. A root within the working
+digits of a rational root was also rounded onto it, so `1/3 - 10^(-60)` and `1/3 + 10^(-60)` were each answered
+as `1/3`; a rational is now taken for a root only where enclosures do not leave it apart from the root. Two roots
+whose enclosures at the working digits overlapped were made one where their difference simplified to 0; they
+are enclosed to more digits first. Long integers below are written as powers of ten. Measured on 2.10.0 and on
+this branch ([#2913](https://github.com/asc-community/AngouriMath/issues/2913)).
+
+| | Was (2.10.0) | Now |
+|---|---|---|
+| `"x^4 + (-3*sqrt(2) - 1)*x^3 + (-10^(-80) + 3*sqrt(2) + 6)*x^2 + (10^(-80)*(1 + sqrt(2)) - 6 - 2*sqrt(2))*x - sqrt(2)*10^(-80) + 2*sqrt(2) = 0".Solve("x")`, roots `1`, `sqrt(2)` and `sqrt(2) -+ 10^(-40)` | three of the four roots | the four roots, in Ferrari's radicals |
+| `"x^4 + (-11*10^(-40) - 4*sqrt(2))*x^3 + (31*10^(-80) + 33*sqrt(2)*10^(-40) + 12)*x^2 + (-21*10^(-120) - 62*sqrt(2)*10^(-80) - 66*10^(-40) - 8*sqrt(2))*x + 21*sqrt(2)*10^(-120) + 62*10^(-80) + 22*sqrt(2)*10^(-40) + 4 = 0".Solve("x")`, roots `sqrt(2) + k 10^(-40)` for `k = 0, 1, 3, 7` | `{ -(-11/10^40 + -4 * sqrt(2)) / 4 }` | `{ -(-11/10^40 + -4 * sqrt(2)) / 4 + -11/(4 * 10^40), ... + -7/(4 * 10^40), ... + 1/(4 * 10^40), ... + 17/(4 * 10^40) }` |
+| the same with `1` for `sqrt(2)` | `{ 1 }` | `{ 1, (10^40 + 1)/10^40, (10^40 + 3)/10^40, (10^40 + 7)/10^40 }` |
+| `"x^3 - x^2 + (1/3 - 10^(-120))*x + 10^(-120)/3 - 1/27 = 0".Solve("x")`, roots `1/3` and `1/3 -+ 10^(-60)` | `{ }` | the three roots, in Cardano's radicals |
+| `"(x - 1/3)*(x - 1/3 - 10^(-150)*i)*(x - 1/3 + 10^(-150)*i) = 0".Solve("x")` | `{ 1/3 }` | `{ 1/3, 1/3 + 1/10^150 * i, 1/3 - 1/10^150 * i }` |
+| `"x - 1 - 10^(-150)*i = 0".Solve("x")` | `{ 1 }` | `{ 1 + 1/10^150 * i }` |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base
