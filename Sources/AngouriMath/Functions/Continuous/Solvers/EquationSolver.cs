@@ -30,7 +30,10 @@ namespace AngouriMath.Functions.Algebra
         /// the roots that are not real. See <see cref="StatementSolver.InTheCodomain"/>.
         /// </summary>
         internal static Set SolveInTheCodomain(Entity equation, Variable x)
-            => StatementSolver.InTheCodomain(SolveBound(equation, x), equation is Equalsf(var left, var right) ? left - right : equation, x);
+            => StatementSolver.InTheCodomain(
+                SolutionParameters.Bound((equation, x), static question
+                    => SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x)),
+                equation is Equalsf(var left, var right) ? left - right : equation, x);
 
         /// <summary>
         /// Solves one equation, with a parameter a family of roots brings left free: the

@@ -2005,7 +2005,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        InTheCodomain(WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x),
+                        InTheCodomain(SolutionParameters.WithoutRootsRealNowhere(
+                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
