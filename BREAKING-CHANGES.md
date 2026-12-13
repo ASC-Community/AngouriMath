@@ -969,6 +969,22 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
 
+### The factorial of a whole number past the int32 range is `+oo`, not an exception
+
+**An `InvalidNumberException` becomes a value.** The factorial of a whole number was built exactly, and past the
+`int32` range that throws. Such a number is now taken as the decimal it is, as a fraction there already was. Its
+factorial is past `1e100000`, about `10^(9.6 10^10)` at `gamma(10^10)`, so it is `+oo`. Within the `int32` range the
+factorial is still exact. Measured on 2.10.0 and on this branch
+([#2878](https://github.com/asc-community/AngouriMath/issues/2878)).
+
+| `.Evaled` | Was (2.10.0) | Now |
+|---|---|---|
+| `gamma(10^10)` | `InvalidNumberException` | `+oo` |
+| `(2^31)!` | `InvalidNumberException` | `+oo` |
+| `gamma(10^2000)` | `InvalidNumberException` | `+oo` |
+| `1/gamma(10^20)` | `InvalidNumberException` | `0` |
+| `gamma(10^10 + 1/3)`, unchanged | `+oo` | `+oo` |
+
 ### An exponential of a multiple of the logarithm of an even power is integrated as the power it is
 
 **Silent: wrong answers become right ones.** The integrator writes `e^(c ln(w))` as `w^c` before integrating, and
