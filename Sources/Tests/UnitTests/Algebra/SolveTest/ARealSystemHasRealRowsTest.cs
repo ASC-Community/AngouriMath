@@ -103,6 +103,113 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(new Entity[] { Entity.Number.Integer.Zero, Entity.Number.Integer.Zero }, new[] { solved[1, 0], solved[1, 1] });
         }
 
+        /// <summary>
+        /// Each left side is positive at every real <c>x</c> and <c>y</c>, <c>x^2 + x y + y^2</c>
+        /// being <c>(x + y/2)^2 + 3y^2/4</c>, so there is no real solution; the rows were
+        /// families such as <c>[t_1, &#177;sqrt(-(t_1^2 + 1))]</c>, real at no real <c>t_1</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + y^2 + 1")]
+        [InlineData("x^2 + x * y + y^2 + 1")]
+        [InlineData("x^2 + y^4 + 2")]
+        [InlineData("e^x + y^2 + 1")]
+        [InlineData("(x - 1)^2 + y^2 + 1/2")]
+        public void Issue2908_AFamilyRealNowhereHasNoRealRow(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(Solve(equation));
+        }
+
+        /// <summary>
+        /// <c>x^2 + y^2 + z^2 = -1</c> has no real solution, in two parameters as in one.
+        /// </summary>
+        [Fact]
+        public void Issue2908_AFamilyInTwoParametersRealNowhereHasNoRealRow()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(MathS.Equations("x^2 + y^2 + z^2 + 1").Solve("x", "y", "z"));
+        }
+
+        /// <summary>
+        /// A symbol of the system is real over the reals, so <c>-(a^2 + 1)</c> is negative and
+        /// neither <c>x^2</c> nor <c>e^x</c> is it: the rows <c>&#177;sqrt(-(a^2 + 1))</c> and
+        /// <c>ln(-(a^2 + 1))</c> are real at no real <c>a</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + a^2 + 1", "y - a")]
+        [InlineData("e^x + a^2 + 1", "y - x")]
+        public void Issue2908_ARowRealAtNoValueOfTheSymbolsIsDropped(string first, string second)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(Solve(first, second));
+        }
+
+        /// <summary>
+        /// <c>e^z = -1</c> and <c>sin(z) = 2</c> have no real <c>z</c>: the rows were
+        /// <c>z = pi i + 2 pi i n_1</c>, real only at <c>n_1 = -1/2</c>, and
+        /// <c>z = arcsin(2) + 2 pi n_1</c>, whose imaginary part is that of <c>arcsin(2)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("e^z + 1")]
+        [InlineData("e^z + 2")]
+        [InlineData("e^z - i")]
+        [InlineData("sin(z) - 2")]
+        public void Issue2908_ARowInTwoParametersRealNowhereIsDropped(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(MathS.Equations("x + y - z", equation).Solve("x", "y", "z"));
+        }
+
+        /// <summary>
+        /// <c>x + y = 1</c> and <c>e^x - e^y = e^3 - e^(-2)</c> have the one real solution
+        /// <c>(3, -2)</c>. The other row was <c>x = ln((e^3 - e^(-2) - sqrt(D)) / 2)</c> with
+        /// <c>D = (e^3 - e^(-2))^2 + 4 e^(1 + 2 pi i n_1)</c>, which is <c>(e^3 + e^(-2))^2</c> at
+        /// every whole <c>n_1</c>, so the logarithm is of <c>-e^(-2)</c>.
+        /// </summary>
+        [Fact]
+        public void Issue2908_AWholeTurnInAnExponentDoesNotHideALogarithmOfANegativeNumber()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = Solve("e^(x + y) - e", "e^x - e^y - (e^3 - e^(-2))");
+            Assert.NotNull(solved);
+            Assert.Equal(1, solved!.RowCount);
+            // The row kept is real at n_1 = 0, where it is (3, -2).
+            foreach (var (column, expected) in new[] { (0, 3.0), (1, -2.0) })
+            {
+                var entry = solved[0, column] is Entity.Providedf provided ? provided.Expression : solved[0, column];
+                foreach (var parameter in entry.Vars)
+                    entry = entry.Substitute(parameter, 0);
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(entry.EvalNumerical());
+                Assert.True(System.Math.Abs((double)value.RealPart - expected) < 1e-12 && System.Math.Abs((double)value.ImaginaryPart) < 1e-12, $"{entry} is {value}");
+            }
+        }
+
+        /// <summary>
+        /// Rows real for some values of their symbols are kept, each still a solution:
+        /// <c>[t_1, &#177;sqrt(1 - t_1^2)]</c>, real where <c>|t_1| &lt;= 1</c>, the roots of
+        /// <c>x + y = a</c>, <c>x y = b</c>, real where <c>a^2 &gt;= 4b</c>, and <c>z = 2 pi i n_1</c>,
+        /// real at <c>n_1 = 0</c>.
+        /// </summary>
+        [Fact]
+        public void Issue2908_ARowRealSomewhereIsKept()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var circle = Solve("x^2 + y^2 - 1");
+            Assert.NotNull(circle);
+            Assert.Equal(2, circle!.RowCount);
+            for (var row = 0; row < circle.RowCount; row++)
+                Assert.True("x^2 + y^2 - 1".ToEntity().Substitute("x", circle[row, 0]).Substitute("y", circle[row, 1]).Simplify() == 0);
+            var vieta = Solve("x + y - a", "x * y - b");
+            Assert.NotNull(vieta);
+            Assert.Equal(2, vieta!.RowCount);
+            for (var row = 0; row < vieta.RowCount; row++)
+            {
+                Assert.True("x + y - a".ToEntity().Substitute("x", vieta[row, 0]).Substitute("y", vieta[row, 1]).Simplify() == 0);
+                Assert.True("x * y - b".ToEntity().Substitute("x", vieta[row, 0]).Substitute("y", vieta[row, 1]).Simplify() == 0);
+            }
+            Assert.NotNull(MathS.Equations("x + y - z", "e^z - 1").Solve("x", "y", "z"));
+        }
+
         /// <summary>Over the complex numbers each row is answered, as before.</summary>
         [Fact]
         public void Issue2908_OverTheComplexNumbersEveryRowIsKept()
@@ -110,6 +217,9 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(2, Solve("x^2 + y^2 - 1", "x + y - 2")!.RowCount);
             Assert.Equal(3, Solve("x^3 - 1", "y - x")!.RowCount);
             Assert.Equal(3, Solve("x^2 + y^2", "x^3 + x * y^2")!.RowCount);
+            Assert.Equal(2, Solve("x^2 + y^2 + 1")!.RowCount);
+            Assert.Equal(2, Solve("x^2 + a^2 + 1", "y - a")!.RowCount);
+            Assert.NotNull(MathS.Equations("x + y - z", "e^z + 1").Solve("x", "y", "z"));
         }
     }
 }

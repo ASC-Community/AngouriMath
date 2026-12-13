@@ -172,6 +172,32 @@ default codomain, `Domain.Complex`, is unchanged. Measured on master (f0bd49b1b)
 | `sqrt(x) = y`, `x = -2` | `[[-2, sqrt(-2)]]` | `null` |
 | `x + y = 2`, `x y = 1.0001` | `[1 + i/100, 1 - i/100]` and its conjugate | `null` |
 
+### Over the reals, a system's row real at no value of its symbols goes too
+
+**Silent: a row that is not real at any real value of its parameters or of the system's own symbols goes.** The
+filter above decided an entry with no symbol in it, or in one parameter. An entry in a symbol of the system, or in
+two parameters, was kept, and so was a family whose radicand is negative everywhere without being a line, so
+`x^2 + y^2 = -1` was answered `[t_1, ±sqrt(-(t_1^2 + 1))]`, real at no real `t_1`. Such an entry is now read with
+every symbol real: a line whose slopes are real has the imaginary part of its constant; a line in a whole `n_1`
+whose slope is not real is real only at `n_1 = -Im(c) / Im(k)`; and a root, a power, a product or a quotient of
+nodes whose signs are shown, such as `sqrt(u)` of a `u` negative everywhere, is a number times a positive function,
+and real where that number is. A power `e^(u + 2 * pi * i * k * n_1)` with a whole `k` is read as `e^u`, which it is at
+every whole `n_1`. A row real at some value of its symbols, such as `(a ± sqrt(a^2 - 4 * b)) / 2`, is kept.
+Where no row is left the answer is `null`. The default codomain, `Domain.Complex`, is unchanged. Measured on 2.10.0
+and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 + y^2 = -1` | `[t_1, sqrt(-(t_1^2 + 1))]`, `[t_1, -sqrt(-(t_1^2 + 1))]` | `null` |
+| `x^2 + x * y + y^2 = -1` | `[t_1, (-t_1 ± sqrt(t_1^2 - 4 * (t_1^2 + 1))) / 2]` | `null` |
+| `x^2 + y^2 + z^2 = -1` | `[t_1, t_2, ±sqrt(-(t_1^2 + t_2^2 + 1))]` | `null` |
+| `x^2 + a^2 + 1 = 0`, `y = a` | `[±sqrt(-(a^2 + 1)), a]` | `null` |
+| `e^x + a^2 + 1 = 0`, `y = x` | `[ln(-(a^2 + 1)), ln(-(a^2 + 1))]` | `null` |
+| `x + y = z`, `e^z = -1` | `[t_1, ln(-1) + 2 * pi * i * n_1 - t_1, t_1 + ln(-1) + 2 * pi * i * n_1 - t_1]` | `null` |
+| `x + y = z`, `sin(z) = 2` | two rows through `arcsin(2) + 2 * pi * n_1` | `null` |
+| `e^(x + y) = e`, `e^x - e^y = e^3 - e^(-2)` | two rows, one through `ln((e^3 - e^(-2) - sqrt(D)) / 2)` with `D = (e^3 - e^(-2))^2 + 4 * e^(1 + 2 * pi * i * n_1)`, the logarithm of `-e^(-2)` | the row through `+ sqrt(D)`, `(3, -2)` at `n_1 = 0` |
+| `x + y = a`, `x * y = b` | two rows through `sqrt(a^2 - 4 * b)` | the same |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
