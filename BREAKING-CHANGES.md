@@ -2896,6 +2896,37 @@ gives the same as `Simplify` on both
 | `0 * (1 provided not x = 0) * [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]] provided not x = 0` | unchanged |
 | `(x provided x > 0) * 0` | `0 provided x > 0 and x in RR` | unchanged |
 
+### A vector product or a transpose not carried out, times 0, is not the number 0
+
+**Silent: a number becomes the zero vector, or the product is left written.** A vector product or a transpose that
+cannot be carried out yet is a matrix, but times 0 it was the number 0, so `cross([1, 2, 3], a) * 0 + 5` was 5 where
+`cross([1, 2, 3], [a, b, c]) * 0 + 5` is `[5, 5, 5]`; 0 over one was 0, and one to the power 0 was 1. A vector product
+is a column of three, and its zero is now `[0, 0, 0]`; a product of matrices whose first and last factors are written
+has their shape, and is an entry, a number, where that is one by one. A transpose of a name has a size nothing says,
+the library already declining to add it to a written matrix, so its zero is left as the product; 0 over such a
+matrix, and such a matrix to the power 0, are left written too. A determinant, a trace, a scalar product and a name
+are numbers and unchanged. Measured on master (717e5b8f5) and on this branch; `Evaled` gives the same as
+`Simplify` except where noted ([#2931](https://github.com/asc-community/AngouriMath/issues/2931)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `cross([1, 2, 3], a) * 0 + 5` | `5` | `[5, 5, 5]` |
+| `cross([1, 2, 3], a) * 0`, `0 * cross([1, 2, 3], a)`, `cross(a, b) * 0` | `0` | `[0, 0, 0]` |
+| `cross([1 / x, 2, 3], a) * 0` | `0 provided not x = 0` | `[0, 0, 0] provided not x = 0` |
+| `cross(a, b) - cross(a, b)` | `0` | `[0, 0, 0]`; `Evaled` leaves it written, as before |
+| `transpose(A) * 0`, `0 * transpose(A)` | `0` | unchanged as written |
+| `transpose(A) * 0 + 5` | `5` | `5 + transpose(A) * 0` |
+| `transpose(A) * 0 + [[1, 2], [3, 4]]` | `[[1, 2], [3, 4]]` | `[[1, 2], [3, 4]] + transpose(A) * 0` |
+| `transpose(A) - transpose(A)` | `0` | `transpose(A) * 0`; `Evaled` leaves it written, as before |
+| `[[1, 2], [3, 4]] * transpose(A) * 0` | `0` | unchanged as written |
+| `[[1, 2], [3, 4]] * transpose(A) * [[1, 0], [0, 1]] * 0` | `0` | unchanged as written; `Evaled` is `[[0, 0], [0, 0]]` |
+| `0 / transpose(A)` | `0 provided not transpose(A) = 0` | `0 / transpose(A)` |
+| `0 / cross([1, 2, 3], a)` | `0 provided not cross([1, 2, 3], a) = 0` | `0 / cross([1, 2, 3], a)` |
+| `transpose(A) ^ 0` | `1 provided not transpose(A) = 0` | `transpose(A) ^ 0` |
+| `cross([1, 2, 3], a) ^ 0` | `1 provided not cross([1, 2, 3], a) = 0` | `cross([1, 2, 3], a) ^ 0` |
+| `[1, 0]T * transpose(A) * [0, 1] * 0` | `0` | unchanged |
+| `0 * det(transpose(A))`, `0 * dot([1, 2, 3], a)`, `A * 0` | `0` | unchanged |
+
 ### floor, ceil and round of a complex argument have no derivative where either part jumps, nor x mod c at its jumps
 
 **Silent: wrong answers become right ones, or declined at the points where no derivative exists.** This library takes

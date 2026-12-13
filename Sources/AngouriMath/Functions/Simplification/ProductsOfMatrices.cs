@@ -176,6 +176,53 @@ namespace AngouriMath.Functions
             }
         }
 
+        /// <summary>
+        /// The rows and columns of a matrix not written out, where they can be read off it; or null. A vector product
+        /// is a column of three, and a product of matrices has the rows of its first factor and the columns of its
+        /// last, a number among the factors scaling it: <c>[1, 0]T * transpose(A) * [0, 1]</c> is one by one, an entry,
+        /// whatever A is, where it has a value. A transpose of a name has the shape of a name, which nothing says.
+        /// https://github.com/asc-community/AngouriMath/issues/2931
+        /// </summary>
+        internal static (int Rows, int Columns)? KnownShape(Entity matrix, List<(Variable Name, Entity Product)>? setAside = null)
+            => RowsOf(matrix, setAside) is { } rows && ColumnsOf(matrix, setAside) is { } columns ? (rows, columns) : null;
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is a matrix not written out (<see cref="IsAMatrixNotWrittenOut"/>) that is
+        /// not known to be one by one, which is an entry, and a number.
+        /// </summary>
+        internal static bool IsAMatrixOtherThanAnEntry(Entity expr)
+            => IsAMatrixNotWrittenOut(expr) && KnownShape(expr) is not (1, 1);
+
+        // A name stands for the product set aside under it.
+        private static int? RowsOf(Entity matrix, List<(Variable Name, Entity Product)>? setAside) => matrix switch
+        {
+            Matrix written => written.RowCount,
+            CrossProductf => 3,
+            Mulf(Number, var right) => RowsOf(right, setAside),
+            Mulf(var left, _) => RowsOf(left, setAside),
+            Variable name when ProductSetAsideAs(name, setAside) is { } product => RowsOf(product, setAside),
+            _ => null
+        };
+
+        private static int? ColumnsOf(Entity matrix, List<(Variable Name, Entity Product)>? setAside) => matrix switch
+        {
+            Matrix written => written.ColumnCount,
+            CrossProductf => 1,
+            Mulf(var left, Number) => ColumnsOf(left, setAside),
+            Mulf(_, var right) => ColumnsOf(right, setAside),
+            Variable name when ProductSetAsideAs(name, setAside) is { } product => ColumnsOf(product, setAside),
+            _ => null
+        };
+
+        private static Entity? ProductSetAsideAs(Variable name, List<(Variable Name, Entity Product)>? setAside)
+        {
+            if (setAside is not null)
+                for (var i = 0; i < setAside.Count; i++)
+                    if (setAside[i].Name == name)
+                        return setAside[i].Product;
+            return null;
+        }
+
         private static bool IsSetAside(Variable name, List<(Variable Name, Entity Product)> setAside)
         {
             for (var i = 0; i < setAside.Count; i++)
@@ -189,13 +236,24 @@ namespace AngouriMath.Functions
         private static bool IsAProductOfMatrices(Entity product, List<(Variable Name, Entity Product)> products)
         {
             var factors = Mulf.LinearChildren(product);
-            var (matrices, others) = (0, 0);
+            var (matrices, others, zero, aMatrixSetAside) = (0, 0, false, false);
             foreach (var factor in factors)
                 if (IsAMatrixNotWrittenOut(factor, products))
+                {
                     matrices++;
+                    aMatrixSetAside |= factor is Variable name && IsAMatrixSetAside(name, products);
+                }
                 else if (factor is not Number)
                     others++;
-            return matrices > 0 && matrices + others >= 2;
+                else
+                    zero |= factor is Integer(0);
+            // A matrix already set aside, times 0, is set aside too: under its name it is read as a number, and the number
+            // 0 is what it was. One that is an entry is a number. https://github.com/asc-community/AngouriMath/issues/2931
+            return matrices > 0 && (matrices + others >= 2 || zero && aMatrixSetAside);
         }
+
+        private static bool IsAMatrixSetAside(Variable name, List<(Variable Name, Entity Product)> products)
+            => ProductSetAsideAs(name, products) is { } product
+               && IsAMatrixNotWrittenOut(product, products) && KnownShape(product, products) is not (1, 1);
     }
 }
