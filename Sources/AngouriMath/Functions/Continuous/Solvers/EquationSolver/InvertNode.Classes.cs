@@ -611,6 +611,8 @@ namespace AngouriMath
                 /// </summary>
                 internal Entity Holds(Entity value)
                 {
+                    if (InsideAlongALine(value))
+                        return Boolean.True;
                     Entity low = End(Low), high = End(High);
                     var fromLow = SolutionParameters.SignAgainst(value, low);
                     var toHigh = SolutionParameters.SignAgainst(value, high);
@@ -641,6 +643,33 @@ namespace AngouriMath
                         | re.EqualTo(low) & Side(AboveAtLow, LowIn)
                         | re.EqualTo(high) & Side(!AboveAtLow, HighIn);
                     return except is { } ? holds & !value.EqualTo(except) : holds;
+                }
+
+                /// <summary>
+                /// Whether <paramref name="value"/> is a line <c>a n + b</c> in a whole parameter
+                /// <c>n</c> of the solve with <c>a</c> imaginary, whose real part <c>Re(b)</c> is then
+                /// the same at every <c>n</c>, strictly inside the range, and so every member a value of
+                /// the function. e ^ arctan(x) = e is arctan(x) = 1 + 2 pi i n, and every member is
+                /// tan(1 + 2 pi i n). One whose real part is outside is ruled out by
+                /// <see cref="Members"/> already, and one on an edge is left to the condition.
+                /// </summary>
+                private bool InsideAlongALine(Entity value)
+                {
+                    if (SolutionParameters.Current is not { } scope
+                        || value.Vars.Distinct().ToList() is not { Count: 1 } vars
+                        || vars[0] is not Variable n
+                        || !scope.IsOwnWholeParameter(n)
+                        || Line(value, n) is not var (slope, constant)
+                        || slope.IsZero || !slope.RealPart.IsZero)
+                        return false;
+                    var context = PeterO.Numbers.EContext.ForPrecision(50);
+                    var pi = MathS.DecimalConst.pi;
+                    var margin = PeterO.Numbers.EDecimal.FromString("1e-30");
+                    var re = constant.RealPart.EDecimal;
+                    PeterO.Numbers.EDecimal EndAt(int multiple) => At(multiple).ToEDecimal(context).Multiply(pi, context);
+                    return re.CompareTo(EndAt(Low).Add(margin, context)) > 0
+                        && re.CompareTo(EndAt(High).Subtract(margin, context)) < 0
+                        && (Except is not { } except || re.Subtract(EndAt(except), context).Abs().CompareTo(margin) > 0);
                 }
 
                 /// <summary>

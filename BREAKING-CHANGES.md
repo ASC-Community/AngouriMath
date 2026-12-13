@@ -723,6 +723,8 @@ each edge line the function takes: arcsin below the real line at `pi/2` (`arcsin
 it at 0, arctan and arccotan above it at `pi/2`; arccotan, arcsec and arccosec less the one point they never take.
 A value shown outside the range, such as `abs(a) + 2` for arcsin, has no root; one shown past an end is stated
 against the other end only; a value of the same function, `arcsin(x) = arcsin(a)`, keeps its root unconditional.
+A family whose real part is the same at every member is decided once: `e^(arctan(x)) = e` is `arctan(x) = 1 + 2 pi i n`,
+whose real part 1 is in the range at every `n`, and it is answered as before, `union({ tan(1 + 2 * pi * i * n) }, n in ZZ)`.
 The same for arccos, arctan, arccotan, arcsec and arccosec, and through whatever the argument is, `arcsin(2x + 1)`
 or `arcsin(x^2)`. Numbers on the right answer as before. Measured on master (717e5b8f5) and on this branch, each
 root checked by substitution at eleven values of `a`, real and complex

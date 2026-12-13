@@ -106,5 +106,31 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         [InlineData("arcsin(x) = abs(a)", "sin(abs(a)) provided abs(a) <= 1/2 * pi")]
         public void WhatIsShownIsNotStated(string equation, string root)
             => Assert.Equal(root.ToEntity().InnerSimplified, Assert.Single(Assert.IsType<FiniteSet>(Solve(equation))).InnerSimplified);
+
+        /// <summary>
+        /// A family whose real part is the same at every member, a line with an imaginary slope in
+        /// a parameter of the solve, is decided once: <c>e ^ arctan(x) = e</c> is
+        /// <c>arctan(x) = 1 + 2 pi i n</c>, whose real part 1 is inside arctan's range at every
+        /// <c>n</c>, so every member is a root and none is conditioned.
+        /// </summary>
+        [Theory]
+        [InlineData("e^(arctan(x)) = e", "union({ tan(1 + 2 * pi * i * n) }, n in ZZ)")]
+        [InlineData("e^(arctan(x)) = 2", "union({ tan(ln(2) + 2 * pi * i * n) }, n in ZZ)")]
+        [InlineData("cosh(arctan(x)) = 2", "union({ tan(ln((4 - 2 * sqrt(3)) / 2) + 2 * pi * i * n), tan(ln((4 + 2 * sqrt(3)) / 2) + 2 * pi * i * n) }, n in ZZ)")]
+        public void AFamilyWithOneRealPartIsDecidedOnce(string equation, string expected)
+        {
+            var solved = Solve(equation);
+            Assert.DoesNotContain(solved.Nodes, node => node is Providedf);
+            Assert.Equal(expected, solved.Stringize());
+        }
+
+        /// <summary>
+        /// A family whose real part moves stays conditioned: <c>abs(arctan(x)) = 2</c> is
+        /// <c>arctan(x) = 2 e ^ (i r)</c>, and at <c>r = 0.3</c> its real part, 1.91, is past
+        /// <c>pi/2</c>.
+        /// </summary>
+        [Fact]
+        public void AFamilyWhoseRealPartMovesStaysConditioned()
+            => Assert.Contains(Solve("abs(arctan(x)) = 2").Nodes, node => node is Providedf);
     }
 }
