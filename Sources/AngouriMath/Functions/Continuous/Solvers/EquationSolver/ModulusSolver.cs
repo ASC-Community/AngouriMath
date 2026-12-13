@@ -165,6 +165,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // The pieces between neighbouring kinks, closed where they end at one, and on each the
             // sign every modulus takes, read at a point inside it.
             Set answer = Set.Empty;
+            Set whole = Set.Empty;
+            Defined? defined = null;
             var taken = new List<Point>();
             for (var i = 0; i <= ends.Count; i++)
             {
@@ -184,7 +186,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var withoutModuli = expr.Replace(node => node is Absf(var argument) && signs.TryGetValue(argument, out var nonNegative)
                     ? (nonNegative ? argument : -argument)
                     : node).InnerSimplified;
-                Set piece = new Interval(left?.Exact ?? Real.NegativeInfinity, left is not null, right?.Exact ?? Real.PositiveInfinity, right is not null);
                 if (!withoutModuli.ContainsNode(x))
                 {
                     switch (IsZero(withoutModuli))
@@ -192,7 +193,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         case null:
                             return null;
                         case true:
-                            answer = answer.Unite(piece);
+                            if (WhereDefined(left, right, defined ??= Defined.Of(expr, x)) is not { } held)
+                                return null;
+                            answer = answer.Unite(held);
+                            whole = whole.Unite(held);
                             break;
                     }
                     continue;
@@ -203,7 +207,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // identity with every number.
                 if (solved == MathS.Sets.C)
                 {
-                    answer = answer.Unite(piece);
+                    if (WhereDefined(left, right, defined ??= Defined.Of(expr, x)) is not { } held)
+                        return null;
+                    answer = answer.Unite(held);
+                    whole = whole.Unite(held);
                     continue;
                 }
                 if (solved is not FiniteSet roots)
@@ -241,7 +248,148 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     }
                 }
             }
+            // With a piece answered whole, a root of a piece beside it is not put back into the equation
+            // over the reals by the caller, which checks a list of roots and not a union with an interval:
+            // |x| + sqrt(x - 5) = x + sqrt(x - 5) has the root 0 on x < 0, where sqrt(x - 5) is not real.
+            // So each root is checked here, and the answer is the whole pieces and the roots kept.
+            if (defined is not null)
+            {
+                answer = whole;
+                foreach (var root in taken)
+                    switch (IsDefinedAt(root, defined))
+                    {
+                        case null:
+                            return null;
+                        case true:
+                            answer = answer.Unite(new FiniteSet(root.Exact));
+                            break;
+                    }
+            }
             return (Set)answer.InnerSimplified;
+        }
+
+        /// <summary>
+        /// Whether the equation <paramref name="defined"/> was read from has a value at
+        /// <paramref name="root"/>; null where that is not decided.
+        /// </summary>
+        private static bool? IsDefinedAt(Point root, Defined defined)
+        {
+            if (defined.Undefined is not { } undefined || defined.Holds is not { } holds)
+                return null;
+            foreach (var point in undefined)
+                switch (Compare(point, root))
+                {
+                    case null:
+                        return null;
+                    case 0:
+                        return false;
+                }
+            foreach (var set in holds)
+                switch (MathS.Intersection(new FiniteSet(root.Exact), set).InnerSimplified)
+                {
+                    case FiniteSet { Count: 0 }:
+                        return false;
+                    case FiniteSet { Count: 1 }:
+                        break;
+                    default:
+                        return null;
+                }
+            return true;
+        }
+
+        /// <summary>
+        /// The part of the piece from <paramref name="left"/> to <paramref name="right"/> where the
+        /// equation has a value, an end that is null being an infinity; <see langword="null"/> where
+        /// that is not decided.
+        /// </summary>
+        /// <remarks>
+        /// A piece on which the equation without its moduli holds everywhere is answered whole, and
+        /// taking the moduli off can cancel a quotient: <c>x/|x| = 1</c> is <c>x/x = 1</c> for
+        /// <c>x &gt;= 0</c>, which holds at 0, where <c>x/|x|</c> is 0/0. It was answered
+        /// <c>[0; +oo)</c>. So the piece keeps only where the equation as it was asked is defined:
+        /// an end, or a point inside, at which it has no value is left out, and a part of its
+        /// condition of another shape is solved and the piece intersected with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2939
+        /// </remarks>
+        private static Set? WhereDefined(Point? left, Point? right, Defined defined)
+        {
+            if (defined.Undefined is not { } undefined || defined.Holds is not { } holds)
+                return null;
+            var closedLeft = left is not null;
+            var closedRight = right is not null;
+            List<Entity>? inside = null;
+            foreach (var point in undefined)
+                switch (Within(point, left, right))
+                {
+                    case null:
+                        return null;
+                    case true:
+                        if (left is not null && Compare(point, left) == 0)
+                            closedLeft = false;
+                        else if (right is not null && Compare(point, right) == 0)
+                            closedRight = false;
+                        else
+                            (inside ??= new()).Add(point.Exact);
+                        break;
+                }
+            Set piece = new Interval(left?.Exact ?? Real.NegativeInfinity, closedLeft, right?.Exact ?? Real.PositiveInfinity, closedRight);
+            if (inside is not null)
+                piece = MathS.SetSubtraction(piece, new FiniteSet(inside));
+            foreach (var set in holds)
+                piece = MathS.Intersection(piece, set);
+            return piece;
+        }
+
+        /// <summary>
+        /// Where an equation has a value over the reals, read off <see cref="Entity.DomainConditionIn"/>
+        /// once: the real points at which a part <c>not u = v</c> is false, and what each other part
+        /// with <c>x</c> in it is solved to. Either is null where it is not found: the zeros of
+        /// <c>u - v</c> not finitely many numbers each decided real or not, or a part declined or
+        /// solved only to a condition.
+        /// </summary>
+        private sealed class Defined
+        {
+            private Defined(List<Point>? undefined, List<Set>? holds)
+            {
+                Undefined = undefined;
+                Holds = holds;
+            }
+
+            internal List<Point>? Undefined { get; }
+
+            internal List<Set>? Holds { get; }
+
+            internal static Defined Of(Entity expr, Variable x)
+            {
+                var undefined = new List<Point>();
+                var holds = new List<Set>();
+                var pending = new Stack<Entity>();
+                pending.Push(expr.DomainConditionIn(Core.Domain.Real));
+                while (pending.Count > 0)
+                    switch (pending.Pop())
+                    {
+                        case Andf(var leftPart, var rightPart):
+                            pending.Push(leftPart);
+                            pending.Push(rightPart);
+                            break;
+                        case var part when !part.ContainsNode(x):
+                            break;
+                        case Notf(Equalsf(var leftSide, var rightSide)):
+                            if (AnalyticalEquationSolver.Solve(leftSide - rightSide, x).InnerSimplified is not FiniteSet zeros
+                                || zeros.Any(zero => zero.Vars.Any()) || ReadAll(zeros) is not { } read)
+                                return new(null, holds);
+                            foreach (var zero in read)
+                                if (zero is not null)
+                                    undefined.Add(zero);
+                            break;
+                        case var part:
+                            if (StatementSolver.Solved(part, x) is not { } solved || solved.Nodes.Any(node => node is ConditionalSet))
+                                return new(undefined, null);
+                            holds.Add(solved);
+                            break;
+                    }
+                return new(undefined, holds);
+            }
         }
 
         /// <summary>
