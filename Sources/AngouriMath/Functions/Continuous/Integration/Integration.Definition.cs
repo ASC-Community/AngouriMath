@@ -36,10 +36,15 @@ namespace AngouriMath
         /// roots apart, so that it is real where the integrand is: see
         /// <see cref="Functions.Algebra.RothsteinTrager.WithTheRealRootsApart"/>.
         /// </para>
+        /// <para>
+        /// And under it an answer off the real line by a constant where the integrand is real is made real there: see
+        /// <see cref="Functions.Algebra.RealWhereTheIntegrandIsReal"/>.
+        /// </para>
         /// </remarks>
         public Entity Integrate(Variable x) =>
             Transformation.Integration(x).Apply(this).Output is { } written
-            && Functions.Algebra.RothsteinTrager.WithTheRealRootsApart(written, x) is var antiderivative
+            && Functions.Algebra.RealWhereTheIntegrandIsReal.Of(Functions.Algebra.RothsteinTrager.WithTheRealRootsApart(written, x), this, x)
+                is var antiderivative
             ? antiderivative + (antiderivative.VarsAndConsts.Contains("C") ? Variable.CreateUnique(antiderivative, "C") : "C")
             : new Integralf(this, x, null);
         /// <summary>
