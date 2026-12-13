@@ -315,6 +315,110 @@ namespace AngouriMath.Tests.Convenience
             => Assert.DoesNotContain("arctan(ln(x))".ToEntity().Differentiate("x").Nodes,
                 node => node is Entity.Piecewise or Entity.Derivativef);
 
+        private static void AssertTheDerivative(Entity value, double re, double im)
+        {
+            if (double.IsNaN(re))
+            {
+                Assert.True(value is Entity.Number { IsNaN: true }, $"expected no derivative, got {value}");
+                return;
+            }
+            var number = (System.Numerics.Complex)Assert.IsAssignableFrom<Entity.Number.Complex>(value);
+            Assert.True(System.Math.Abs(number.Real - re) < 1e-9 * (1 + System.Math.Abs(re)), $"{number}");
+            Assert.True(System.Math.Abs(number.Imaginary - im) < 1e-9 * (1 + System.Math.Abs(im)), $"{number}");
+        }
+
+        /// <summary>
+        /// li and LambertW have cuts as the other functions do: li(t) = Ei(ln t) takes ln's from
+        /// above, <c>li(-2) = 0.0355 + 3.7352 i</c> and <c>0.0355 - 3.7352 i</c> just below, and is
+        /// real on (0, 1), taking neither side; the principal branch of LambertW has its cut on
+        /// (-oo, -1/e), <c>W(-1) = -0.3181 + 1.3372 i</c> and <c>-0.3181 - 1.3372 i</c> just below, and
+        /// below its cut each branch is the next one down. Where the argument crosses, the derivative
+        /// was the side's whose value the function takes: <c>li(i x - 2)</c> at 0 was
+        /// <c>0.3035 + 0.0670 i</c>. The expected values are mpmath's one-sided difference
+        /// quotients, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("li(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(-1, i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(1, i * x - 1/10)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(-i * x ^ 2 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("li(x - 2)", "0", 0.0669703705754215, -0.303533838279437)]
+        [InlineData("lambertw(x - 2)", "0", -0.359600955376457, -0.200358771469352)]
+        [InlineData("floor(li(x))", "3", 0.0, 0.0)]
+        [InlineData("floor(lambertw(-1, x))", "-1/10", 0.0, 0.0)]
+        public void Issue2819_LiAndLambertWHaveCuts(string input, string at, double re, double im)
+            => AssertTheDerivative(MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        // li on (0, 1) takes neither side's value, as Ei on the negative reals does, and where its
+        // argument crosses there the derivative is left unevaluated: it was -1.4427 i.
+        [Fact]
+        public void Issue2819_LiAcrossZeroToOneIsNotAnswered()
+            => Assert.False(MathS.Derivative("li(i * x + 1/2)".ToEntity(), "x").Substitute("x", 0).Evaled is Entity.Number);
+
+        /// <summary>
+        /// A name besides the variable in an argument on a cut decides whether it crosses:
+        /// <c>ln(a x + i)</c> at 1 is <c>ln(-1)</c> for <c>a = -1 - i</c>, where it crosses, and the
+        /// rules' <c>a / (a + i)</c> was the left side's derivative there. Left unevaluated, the
+        /// derivative is decided once <c>a</c> is put in. Where the name does not decide it, as outside
+        /// the argument, it is read as before: <c>a + ln(i x - 2)</c> jumps by <c>2 pi i</c> at 0 whatever
+        /// <c>a</c> is, and was <c>-i/2</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ln(a * x + i)", "1", "-1 - i", double.NaN, 0.0)]
+        [InlineData("ln(a * x + i)", "1", "2", 0.8, -0.4)]
+        [InlineData("sqrt(a * x ^ 2 - 2)", "0", "-i", double.NaN, 0.0)]
+        [InlineData("sqrt(a * x ^ 2 - 2)", "0", "i", 0.0, 0.0)]
+        public void Issue2819_ANameThatDecidesTheCrossingLeavesItUnevaluated(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.Contains(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        [Fact]
+        public void Issue2819_ANameOutsideTheArgumentDecidesNothing()
+            => AssertTheDerivative(MathS.Derivative("a + ln(i * x - 2)".ToEntity(), "x").Substitute("x", 0).Evaled, double.NaN, 0.0);
+
+        /// <summary>
+        /// Where the argument is on the cut only for values of the name that keep it moving along
+        /// the cut, the rules' derivative holds whatever the name is, and is kept: <c>a x</c> at -1
+        /// is a real multiple of its value there, and <c>a x - 2</c> at 1 is on the negative reals only
+        /// for a real <c>a</c>. Under a <c>provided</c>, what it says is known.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ln(a * x)", "-1", "2", -1.0, 0.0)]
+        [InlineData("arccotan(a * x)", "-1", "1/2", -0.4, 0.0)]
+        [InlineData("ln(a * x - 2)", "1", "1", -1.0, 0.0)]
+        [InlineData("ln(a * x ^ 2 - 2) provided a > 0", "0", "3", 0.0, 0.0)]
+        public void Issue2819_ANameThatKeepsItAlongTheCutKeepsTheDerivative(string input, string at, string a, double re, double im)
+        {
+            var atThePoint = MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled;
+            Assert.DoesNotContain(atThePoint.Nodes, node => node is Entity.Derivativef);
+            AssertTheDerivative(atThePoint.Substitute("a", a.ToEntity()).Evaled, re, im);
+        }
+
+        /// <summary>
+        /// A point off the real line is read along the real line through it: <c>x^2 - 4</c> is real
+        /// for real <c>x</c>, but at <c>i</c> it is -5 and moves across the negative reals, and
+        /// <c>sqrt(x^2 - 4)</c> was <c>0.4472</c> there. More than one function on its cut is read on
+        /// each side: <c>arcosh(i x - 2)</c> is <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c>, all three on
+        /// their cuts at 0, the roots changing sign together, and the logarithm jumping by
+        /// <c>2 pi i</c>, which the exponential heals.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x ^ 2 - 4)", "i", double.NaN, 0.0)]
+        [InlineData("sqrt(x ^ 2 + 4)", "i", 0.0, 0.577350269189626)]
+        [InlineData("arcosh(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("exp(arcosh(i * x - 2))", "0", 0.0, 2.15470053837925)]
+        public void Issue2819_APointOffTheRealLineAndSeveralCuts(string input, string at, double re, double im)
+            => AssertTheDerivative(MathS.Derivative(input.ToEntity(), "x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
         // Printed as before where the argument is real.
         [Theory]
         [InlineData("floor(x)", "0 provided not x in ZZ")]

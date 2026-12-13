@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
 
@@ -304,6 +305,15 @@ namespace AngouriMath.Functions
                     return Both(WhereReal(argument, x), Bound(argument, new Lessf(argument.Pow(2), Integer.One), x));
                 case Arccosf(var argument):
                     return Both(WhereReal(argument, x), Bound(argument, new Lessf(argument.Pow(2), Integer.One), x));
+                // li is real on the positive reals but 1, where it goes to -oo: li(1/2) = -0.3787.
+                // W_0 is real on (-1/e, +oo) and W_(-1) on (-1/e, 0): W_(-1)(-1/10) = -3.5772.
+                // https://github.com/asc-community/AngouriMath/issues/2819
+                case Lif(var argument):
+                    return Both(WhereReal(argument, x), Bound(argument, new Greaterf(argument, Integer.Zero) & !argument.EqualTo(Integer.One), x));
+                case LambertWf(Integer { IsZero: true }, var argument):
+                    return Both(WhereReal(argument, x), Bound(argument, new Greaterf(argument, -1 / MathS.e), x));
+                case LambertWf(Integer { EInteger: var branch }, var argument) when branch.Equals(EInteger.FromInt32(-1)):
+                    return Both(WhereReal(argument, x), Bound(argument, new Greaterf(argument, -1 / MathS.e) & new Lessf(argument, Integer.Zero), x));
                 default:
                     return Entity.Boolean.False;
             }
@@ -432,8 +442,9 @@ namespace AngouriMath.Functions
         // cuts, as this library takes them: the negative reals for a logarithm, a power to an
         // exponent that is not whole, Ei, Ci and Chi; the reals past 1 and -1 for arcsin and
         // arccos and those between them for arcsec and arccsc; the imaginary axis past i and -i
-        // for arctan and between them for arccot. The other nodes below are continuous wherever
-        // they are defined.
+        // for arctan and between them for arccot; the reals below 1 for li, below -1/e for the
+        // principal branch of LambertW and below 0 for its other branches. The other nodes below
+        // are continuous wherever they are defined.
         // https://github.com/asc-community/AngouriMath/issues/2799
         // https://github.com/asc-community/AngouriMath/issues/2812
         internal static Entity WhereContinuous(Entity on, Variable x)
@@ -481,6 +492,16 @@ namespace AngouriMath.Functions
                 case Arccotanf(var t):
                     return Both(Both(WhereContinuous(t, x), OffTheCut(t, t => new Ref(t).EqualTo(Integer.Zero) & new Lessf(new Imf(t).Pow(2), Integer.One))),
                         !t.EqualTo(Integer.Zero));
+                // li(t) = Ei(ln t) has ln's cut and Ei's below 1, and goes to -oo at 1. The
+                // principal branch of LambertW has its cut on (-oo, -1/e), and every other branch on
+                // the negative reals, going to -oo at 0.
+                case Lif(var t):
+                    return Both(Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Lessf(new Ref(t), Integer.One))),
+                        !t.EqualTo(Integer.One));
+                case LambertWf(Integer { IsZero: true }, var t):
+                    return Both(WhereContinuous(t, x), OffTheCut(t, t => new Imf(t).EqualTo(Integer.Zero) & new Lessf(new Ref(t), -1 / MathS.e)));
+                case LambertWf(Integer, var t):
+                    return Both(Both(WhereContinuous(t, x), OffTheCut(t, NegativeReal)), !t.EqualTo(Integer.Zero));
                 case Variable or Sumf or Minusf or Mulf or Divf or Absf or Ref or Imf or Conjugatef or Sinf or Cosf or Tanf
                         or Cotanf or Secantf or Cosecantf or Erff or Erfcf or Erfif or Sif or Shif or Factorialf or Polygammaf:
                     return on.DirectChildren.Aggregate((Entity)Entity.Boolean.True, (all, child) => Both(all, WhereContinuous(child, x)));
@@ -541,22 +562,39 @@ namespace AngouriMath.Functions
         /// arcsec and arccsc -- <c>arcsec(1/2) = 1.3170 i</c>, <c>arcsec(-1/2) = 3.1416 - 1.3170 i</c>;
         /// from the right above <c>i</c> and the left below <c>-i</c> for arctan --
         /// <c>arctan(2 i) = 1.5708 + 0.5493 i</c>; from the left on <c>(0, i)</c> and the right on
-        /// <c>[0, -i)</c> for arccot, which is <c>pi/2</c> at 0. A real root of a negative base,
-        /// <c>(-8)^(1/3) = -2</c>, and Ei, real on the negative reals, take neither side.
+        /// <c>[0, -i)</c> for arccot, which is <c>pi/2</c> at 0; from above on the negative reals for
+        /// li, which is <c>Ei(ln t)</c> -- <c>li(-2) = 0.0355 + 3.7352 i</c>, and
+        /// <c>0.0355 - 3.7352 i</c> just below -- and for the principal branch of LambertW on
+        /// <c>(-oo, -1/e)</c> -- <c>W(-1) = -0.3181 + 1.3372 i</c>, and <c>-0.3181 - 1.3372 i</c> just
+        /// below. A real root of a negative base, <c>(-8)^(1/3) = -2</c>, Ei, real on the negative
+        /// reals, and li on <c>(0, 1)</c>, real there -- <c>li(1/2) = -0.3787</c>, and
+        /// <c>-0.3787 + 3.1416 i</c> just above -- take neither side. The other branches of
+        /// LambertW have their cut on the negative reals and take the value from above too:
+        /// <c>W_(-1)(-1/10) = -3.5772</c>, and <c>-4.4491 - 7.3071 i</c> just below; their far side
+        /// is the next branch down: see <see cref="TheOtherBranch"/>.
         /// </para>
         /// <para>
-        /// An argument with a name other than <paramref name="x"/> in it is not asked: its value
-        /// at the point is not a number.
+        /// An argument with a name other than <paramref name="x"/> in it is read as it is where the
+        /// name does not decide whether it is on the cut or how it moves, and otherwise is not
+        /// decided, unless the argument is on the cut only where the names keep it moving along
+        /// it: see <see cref="TheNamesKeepItAlongItsCut"/>. A name known real, under a
+        /// <c>provided</c>, is real.
+        /// </para>
+        /// <para>
+        /// Where it crosses, <paramref name="valueSide"/> says on which side of the point the
+        /// function takes the value it has there: 1 to the right, -1 to the left, 0 where that
+        /// is not decided or the function takes neither side.
         /// </para>
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </remarks>
-        internal static MeetingACut HowItMeetsItsCut(Entity node, Variable x, Entity point)
+        internal static MeetingACut HowItMeetsItsCut(Entity node, Variable x, Entity point, out int valueSide)
         {
             var meeting = MeetingACut.Off;
+            valueSide = 0;
             foreach (var (argument, onTheCut, alongTheReals, fromAbove, fromBelow) in CutsOf(node, x))
             {
-                if (!argument.ContainsNode(x) || argument.Vars.Any(name => name != x)
-                    || alongTheReals && IsRealValued(argument, x))
+                if (!argument.ContainsNode(x) || alongTheReals && IsRealValued(argument, x)
+                    || argument.Vars.Any(name => name != x) && TheNamesKeepItAlongItsCut(node, argument, x, point, alongTheReals))
                     continue;
                 // The parts as expressions real along the line where they can be written so, and
                 // as re and im of the argument otherwise.
@@ -564,12 +602,17 @@ namespace AngouriMath.Functions
                 if (!split)
                     (re, im) = (new Ref(argument), new Imf(argument));
                 var on = At(onTheCut(re, im));
-                if (on is false)
+                // Off the cut, or an argument that does not move: 3 / (-1 + i + i (x - 1) - i x).
+                if (on is false || argument.DerivativeOver(x).Evaled is Integer { IsZero: true } or Providedf(Integer { IsZero: true }, _))
                     continue;
                 var along = At(alongTheReals ? WhereReal(argument, x) : WhereImaginary(argument, x));
                 if (on is null || along is null)
                     return MeetingACut.Undecided;
                 var (normal, inThePart, above, below) = (alongTheReals ? im : re, alongTheReals, fromAbove, fromBelow);
+                // A coordinate normal to the cut that is constant: -i (x - 1) + i x - 2 has
+                // imaginary part -(x - 1) + x - 1, whose derivative is 0 everywhere.
+                if (along is false && (split ? normal.DerivativeOver(x) : Part(argument.DerivativeOver(x), inThePart)).Evaled is Integer { IsZero: true })
+                    along = true;
                 if (along is true)
                 {
                     // arccot takes the value from the left on (0, i) and from the right on (-i, 0],
@@ -579,7 +622,7 @@ namespace AngouriMath.Functions
                         continue;
                     (normal, inThePart, above, below) = (im, true, Never, Always);
                 }
-                var (this_, holds) = (MeetingACut.Undecided, false);
+                var (this_, holds, side) = (MeetingACut.Undecided, false, 0);
                 // The first derivative of the normal coordinate that is not 0 at the point: of odd
                 // order it crosses, of even order it touches from the side of its sign.
                 var derivative = split ? normal : Part(argument, inThePart);
@@ -595,15 +638,19 @@ namespace AngouriMath.Functions
                         break;
                     if (zero is true)
                         continue;
+                    var (fromHere, rises) = above is null || below is null ? (0, null)
+                        : (At(above(re, im)) is true ? 1 : At(below(re, im)) is true ? -1 : 0, At(new Greaterf(derivative, Integer.Zero)));
                     if (order % 2 == 1)
                     {
+                        // The side of the point the value is taken from: where the normal
+                        // coordinate has the sign of the side the function takes on the cut.
                         this_ = MeetingACut.Crosses;
+                        if (fromHere is not 0 && rises is { } upwards)
+                            side = upwards == (fromHere > 0) ? 1 : -1;
                         break;
                     }
                     if (above is null || below is null)
                         break;
-                    var (fromHere, rises) = (At(above(re, im)) is true ? 1 : At(below(re, im)) is true ? -1 : 0,
-                        At(new Greaterf(derivative, Integer.Zero)));
                     if (fromHere is not 0 && rises is { } up)
                     {
                         if (up == (fromHere > 0))
@@ -617,7 +664,7 @@ namespace AngouriMath.Functions
                     continue;
                 if (this_ is MeetingACut.Undecided || meeting is not MeetingACut.Off)
                     return MeetingACut.Undecided;
-                meeting = this_;
+                (meeting, valueSide) = (this_, side);
             }
             return meeting;
 
@@ -631,12 +678,63 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// Whether <paramref name="argument"/>, which has names other than <paramref name="x"/> in
+        /// it, is on the cut of <paramref name="node"/> at <paramref name="point"/> only for values
+        /// of the names that keep it moving along the cut, so that it neither crosses the cut nor
+        /// touches it, whatever they are. Every cut read here lies on the real or the imaginary
+        /// axis, a line through 0, and does not contain 0.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Two shapes are read. A multiple of its value at the point by something real,
+        /// <c>a x</c> at -1, which is <c>-a (-x)</c>: on the line through 0 the value is on, which
+        /// is the cut's own line wherever the value is on the cut. And, with a single name
+        /// <c>a</c>, <c>a g + h</c> where <c>g</c> is a number <c>g(p)</c> times something real and
+        /// <c>h</c> is real, or imaginary for a cut on the imaginary axis: at the point the part
+        /// normal to the cut's line is that of <c>a g(p)</c>, so where it is on the cut
+        /// <c>a g(p)</c> is on the line too, and so is the argument everywhere. <c>-2 + a (x - 1)</c>
+        /// at 1 is on the negative reals for every <c>a</c> and moves along them only for a real
+        /// one, so is not read; <c>a x - 2</c> at 1 is on them only for a real <c>a</c> below 2.
+        /// </para>
+        /// <para>
+        /// arccot is read only in the first shape, which is 0 at the point only where it is 0
+        /// throughout: along the imaginary axis it jumps at 0, and <c>a x + i (x - 1)</c> passes
+        /// through 0 at 1 for <c>a = 0</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </para>
+        /// </remarks>
+        private static bool TheNamesKeepItAlongItsCut(Entity node, Entity argument, Variable x, Entity point, bool alongTheReals)
+        {
+            var names = argument.Vars.Where(name => name != x).Distinct().ToList();
+            bool OnItsLine(Entity expr)
+                => TrySplitIntoParts(expr, x, out var re, out var im)
+                    && (alongTheReals ? im : re) is Integer { IsZero: true } && !(alongTheReals ? re : im).Vars.Any(name => name != x);
+            // A multiple of its value at the point by something real.
+            var atThePoint = argument.Substitute(x, point);
+            // Where the value is 0, which no cut contains but arccot's, it is 0 throughout: a x / (-a)
+            // is -x provided not a = 0.
+            if (atThePoint.Evaled is not Number && (argument / atThePoint).Simplify() is var ratio
+                && (ratio is Providedf(var multiple, _) ? multiple : ratio) is var real
+                && !real.Vars.Any(name => name != x) && TrySplitIntoParts(real, x, out _, out var ratioIm) && ratioIm is Integer { IsZero: true })
+                return true;
+            if (names.Count != 1 || node is Arccotanf)
+                return false;
+            var name = names[0];
+            var g = argument.DerivativeOver(name).InnerSimplified;
+            if (g.ContainsNode(name) || g.Substitute(x, point).Evaled is not Complex { IsNaN: false, IsZero: false } scale)
+                return false;
+            var h = argument.Substitute(name, Integer.Zero).InnerSimplified;
+            return !h.ContainsNode(name) && OnItsLine(alongTheReals ? h : h * MathS.i)
+                && TrySplitIntoParts((g / scale).InnerSimplified, x, out _, out var im) && im is Integer { IsZero: true };
+        }
+
+        /// <summary>
         /// The branch on the other side of its cut of <paramref name="node"/>, whose argument is on
         /// the cut at <paramref name="point"/>, written with <paramref name="node"/> itself so that
         /// its value and its derivative there are the other side's: <c>ln(t) - 2 pi i</c> where
         /// <c>ln(t)</c> takes its value from above, <c>pi - arcsin(t)</c> past 1. <see langword="null"/>
-        /// where it is not written here: a real root of a negative base and Ei take neither
-        /// side's value, and a logarithm to a base that varies has two cuts.
+        /// where it is not written here: a real root of a negative base, Ei, and li on (0, 1) take
+        /// neither side's value, and a logarithm to a base that varies has two cuts.
         /// </summary>
         /// <remarks>The values on the far side are those the limits at these cuts take,
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2709">#2709</a> and
@@ -660,9 +758,21 @@ namespace AngouriMath.Functions
                 Arcsecantf(var t) when Sign(new Ref(t)) is { } s => (1 - s) * MathS.pi - node,
                 Arctanf(var t) when Sign(new Imf(t)) is { } s => node - s * MathS.pi,
                 Arccotanf(var t) => node + (Sign(new Imf(t)) is { } s && s == Integer.One ? MathS.pi : -MathS.pi),
+                // li(t) is Ei(ln t), and below the negative reals ln t is 2 pi i less than its value.
+                Lif(var t) when Sign(new Ref(t)) is { } s && s == Integer.MinusOne => MathS.Ei(MathS.Ln(t) - twoPiI),
+                // Below its cut each branch W_k is W_(k-1) above it, which is that one's value on the
+                // cut, but W_1 on (-1/e, 0), where it is W_(-1), W_0 having no cut there:
+                // W_(-1)(-2) = 0.1728 - 1.6737 i is W_0 just below -2, W_(-2)(-2) = -1.3607 - 7.6786 i
+                // is W_(-1) there, and W_(-1)(-1/10) = -3.5772 is W_1 just below -1/10.
+                LambertWf(Integer { EInteger: var k }, var t) when Sign(new Ref(t) + 1 / MathS.e) is { } s
+                    => MathS.LambertW(k.Equals(EInteger.One) && s == Integer.One ? Integer.MinusOne : Integer.Create(k - 1), t),
                 _ => null
             };
         }
+        /// <summary>Whether <paramref name="node"/> has a branch cut in an argument that has <paramref name="x"/> in it.</summary>
+        internal static bool HasACut(Entity node, Variable x)
+            => CutsOf(node, x).Any(cut => cut.Argument.ContainsNode(x));
+
         // The arguments of `node` that it has a branch cut in, each with where it is on the cut,
         // given its real and imaginary part, whether the cut is on the reals or on the imaginary
         // axis, and which side's value the node takes there: from above, where the coordinate
@@ -724,6 +834,20 @@ namespace AngouriMath.Functions
                 case Arccotanf(var t):
                     yield return (t, static (re, im) => re.EqualTo(Integer.Zero) & new Lessf(im.Pow(2), Integer.One), false,
                         static (re, im) => !new Greaterf(im, Integer.Zero), static (re, im) => new Greaterf(im, Integer.Zero));
+                    break;
+                // li(t) = Ei(ln t): ln's cut, from above, and on (0, 1), where ln t is negative,
+                // Ei's, on which it is real and takes neither side.
+                case Lif(var t):
+                    yield return (t, NegativeReal, true, Always, Never);
+                    yield return (t, static (re, im) => im.EqualTo(Integer.Zero) & new Greaterf(re, Integer.Zero) & new Lessf(re, Integer.One), true, null, null);
+                    break;
+                case LambertWf(Integer { IsZero: true }, var t):
+                    yield return (t, static (re, im) => im.EqualTo(Integer.Zero) & new Lessf(re, -1 / MathS.e), true, Always, Never);
+                    break;
+                // W_(-1)(-2) = 0.1728 - 1.6737 i and W_1(-2) = -1.3607 + 7.6786 i, each the
+                // value just above.
+                case LambertWf(var branch, var t) when !branch.ContainsNode(x):
+                    yield return (t, NegativeReal, true, Always, Never);
                     break;
             }
         }

@@ -1160,6 +1160,43 @@ left unevaluated, the 1944 right ones are unchanged, and 20 wrong ones at branch
 | `ln(i x^2 - 2)`, 0 | `0` | the same: it touches the cut from above |
 | `(i x - 2)^(1/3)`, 0 | `0.2100i` | unevaluated: `(-2)^(1/3)` is the real root |
 
+### A derivative at a point reads li's and LambertW's cuts, a name in the argument, a point off the real line, and several cuts at once
+
+**Silent: wrong values become `NaN`, and some are left unevaluated.** The reading of a derivative node at a point where
+a function's argument meets its branch cut, above, did not know four things, and answered one side's derivative in
+each. `li` and `LambertW` had no cut: `li(t) = Ei(ln t)` takes ln's cut from above, `li(-2) = 0.0355 + 3.7352i` with
+`0.0355 - 3.7352i` just below, and is real on `(0, 1)`, taking neither side; the principal branch of LambertW has its cut
+on `(-oo, -1/e)`, `W(-1) = -0.3181 + 1.3372i` with `-0.3181 - 1.3372i` just below, every other branch has it on the
+negative reals, and below its cut each branch is the next one down. An argument with a name besides the variable in it,
+`ln(a x + i)` at 1, was not read, and the rules' `a / (a + i)` is the left side's derivative at `a = -1 - i`; it is now
+left unevaluated where the name decides whether the argument crosses, and decided once a value is put in, and kept where
+the argument is on the cut only for values of the name that keep it moving along the cut, as `ln(a x)` at -1. A point
+off the real line was read as if it were on it: `x^2 - 4` is real for real `x`, but at `i` it moves across the negative
+reals. And where more than one function meets its cut the derivative was left unevaluated; the expression is now
+written on each side with each function on the branch it takes there. `li` and `LambertW` are read by the steps'
+continuity too, with where each is real: `floor(lambertw(-1, x))` at `-1/10` is `0`, as in 2.10.0.
+`Differentiate` is unchanged. Measured on master 23b867f3f and on this branch over 7128 generated compositions of
+`ln`, `sqrt`, powers `1/3` and `3/2`, `arcsin`, `arccos`, `arctan`, `arccot`, `arsinh`, `arcosh`, `artanh`, `li` and
+`LambertW` with inner functions that cross, touch and run along their cuts, at points on, beside and away from them, on
+and off the real line, with names in the argument and outside it, and steps of `li` and `LambertW`, judged by mpmath's
+one-sided difference quotients at 60 digits: of the 7001 the judge decides, 1260 wrong answers are right, 158 are left
+unevaluated, 469 unevaluated are right, 4 wrong ones at a branch point, not on a cut, are unchanged, and none that was
+right or unevaluated is wrong or newly unevaluated
+([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `derivative(…, x)` at | Was | Now |
+|---|---|---|
+| `li(i x - 2)`, 0 | `0.3035 + 0.0670i` | `NaN` |
+| `lambertw(i x - 2)`, 0 | `0.2004 - 0.3596i` | `NaN` |
+| `lambertw(-1, i x - 2)`, 0 | `-0.2004 - 0.3596i` | `NaN` |
+| `lambertw(-i x^2 - 2)`, 0 | `0` | `NaN`: it touches the cut from below |
+| `li(i x + 1/2)`, 0 | `-1.4427i` | unevaluated: li takes neither side on `(0, 1)` |
+| `ln(a x + i)`, 1 | `a / (a + i)` | unevaluated, and `NaN` once `a = -1 - i` is put in |
+| `sqrt(a x^2 - 2)`, 0 | `0` | unevaluated, and `NaN` once `a = -i` is put in |
+| `a + ln(i x - 2)`, 0 | `-i/2` | `NaN`: it jumps by `2 pi i` whatever `a` is |
+| `sqrt(x^2 - 4)`, `i` | `0.4472` | `NaN` |
+| `arcosh(i x - 2)`, 0 | `-0.5774i` | `NaN` |
+
 ### gamma, digamma, polygamma and beta near a pole keep each part
 
 **Silent: wrong numbers, and `NaN`, become right ones.** Left of 0 the gamma function is reflected,
