@@ -2926,8 +2926,10 @@ is not 0: the factor `-2 b / b` was `-2 provided not b = 0`. An entry made from 
 was taken for a pivot, and the rank came out full. The elimination is over the rational functions in the symbols, where
 a pivot is not 0, and the condition is dropped from the entries it makes; an entry that is a canonical `0 provided` its
 denominator is not 0, like `b / a - b / a`, is 0. An entry past the canonical quotient's bound on size, which a 4x4
-reaches, or one that is not a rational function, is decided by its values at three sets of values for the symbols
-where rigorous enclosures settle it, and simplified only where they do not. Measured on 2.10.0 and on this branch,
+reaches, or one that is not a rational function, is decided by its values at five sets of values for the symbols
+where rigorous enclosures settle it, and simplified only where they do not. Every symbol takes negative values in
+three of the sets, so an entry like `a - abs(a)`, which is 0 for every positive `a` and not for a negative one, is a
+pivot, as it was in 2.10.0 ([#2925](https://github.com/asc-community/AngouriMath/issues/2925)). Measured on 2.10.0 and on this branch,
 against sympy's `Matrix.rank(simplify=True)` and `Matrix.rref`
 ([#2757](https://github.com/asc-community/AngouriMath/issues/2757)).
 
@@ -2942,6 +2944,9 @@ against sympy's `Matrix.rank(simplify=True)` and `Matrix.rref`
 | `Rank` of `[[sqrt(b), sqrt(a) + 1, 3 a], [3 sqrt(a) + 3, 3 a sin(x), -3 (-a b + t^2)], [sqrt(a) + 1, a sin(x), a b - t^2]]` | 3 | 2 |
 | `Rank` of the 4x4 in `APivotsConditionDoesNotHideAZeroRowTest`, whose rows are dependent | 4 | 3 |
 | `Rank` of `[[a, b], [c, d]]` | 2 | unchanged |
+| `Rank` of `[[1, abs(a)], [1, a]]`, `[[abs(a), 1], [a, 1]]` and the same with `sqrt(a^2)` | 2 | unchanged |
+| `ReducedRowEchelonForm` of the same | the identity | unchanged |
+| `Rank` of `[[1, abs(a), b], [1, a, b], [0, b, 1]]` and of `[[1, (a - abs(a)) (b + abs(b))], [1, 0]]` | 3 and 2 | unchanged |
 
 ### A derivative through an argument that is constant by its spelling is not NaN
 

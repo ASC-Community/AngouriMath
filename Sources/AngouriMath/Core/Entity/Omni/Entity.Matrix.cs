@@ -770,16 +770,27 @@ namespace AngouriMath
             }
 
             /// <summary>
-            /// Whether <paramref name="entry"/> is 0 at three sets of values for its symbols, distinct, off any short
-            /// decimal, and one of them with negative values: <see langword="false"/> where an enclosure of its value
-            /// at one of them excludes 0, <see langword="true"/> where at two or more it is within <c>1e-30</c> of 0
-            /// and at none away from it, and <see langword="null"/> where the evaluation cannot place it.
+            /// Whether <paramref name="entry"/> is 0 at five sets of values for its symbols, distinct and off any short
+            /// decimal, two of them positive and three with the signs of <see cref="NegatedInSet"/>:
+            /// <see langword="false"/> where an enclosure of its value at one of them excludes 0,
+            /// <see langword="true"/> where at two or more it is within <c>1e-30</c> of 0 and at none away from it, and
+            /// <see langword="null"/> where the evaluation cannot place it.
             /// </summary>
             /// <remarks>
+            /// <para>
             /// The enclosures are rigorous, so a value away from 0 is a nonzero entry. A rational function that is not
-            /// 0 vanishes on a set of measure zero, and three points like these landing on it to thirty digits is not
-            /// a thing that happens by accident; for the elimination's purposes, which is the rank for general values
-            /// of the symbols, an entry 0 at all of them is 0.
+            /// 0 vanishes on a set of measure zero, and points like these landing on it to thirty digits is not a thing
+            /// that happens by accident; for the elimination's purposes, which is the rank for general values of the
+            /// symbols, an entry 0 at all of them is 0.
+            /// </para>
+            /// <para>
+            /// An entry that is not a rational function can be 0 on a whole region, and <c>a - abs(a)</c> is 0 for
+            /// every positive <c>a</c> and <c>2 a</c> for every negative one. With only odd-indexed symbols negated the
+            /// first symbol was never negative, it was read as 0, and the rank of <c>[[1, abs(a)], [1, a]]</c> was 1.
+            /// So every symbol is sampled negative, and any two of opposite parity in all four combinations of sign.
+            /// A set only adds a point at which an entry may be shown not to be 0, so it cannot take a pivot away.
+            /// https://github.com/asc-community/AngouriMath/issues/2925
+            /// </para>
             /// </remarks>
             private static bool? IsZeroAtSampledPoints(Entity entry)
             {
@@ -792,7 +803,7 @@ namespace AngouriMath
                     {
                         var value = PeterO.Numbers.EDecimal.FromString(SampledValues[set][i % SampledValues[set].Length])
                             .Add(PeterO.Numbers.EDecimal.FromInt32(i / SampledValues[set].Length));
-                        pinned = pinned.Substitute(symbols[i], Number.Real.Create(set == 2 && i % 2 == 1 ? value.Negate() : value));
+                        pinned = pinned.Substitute(symbols[i], Number.Real.Create(NegatedInSet(set, i) ? value.Negate() : value));
                     }
                     switch (IsZeroAtAPoint(pinned))
                     {
@@ -814,7 +825,23 @@ namespace AngouriMath
                 new[] { "1.3719264803", "0.6182947351", "2.2360917423", "1.9137402968", "0.8329471056", "1.1307846219" },
                 new[] { "0.7243918605", "1.5821036479", "1.0476293158", "2.6913584027", "1.2650719384", "0.9384152706" },
                 new[] { "1.8462075193", "0.5397162804", "1.6928403517", "0.9215847360", "2.1473960582", "1.4087625391" },
+                new[] { "1.2195738406", "2.4730581962", "0.6849217305", "1.7563029841", "0.9071846253", "2.0384759162" },
+                new[] { "0.8936152470", "1.1748309265", "2.5917406138", "0.7402853619", "1.4629570384", "1.6271938045" },
             };
+
+            /// <summary>
+            /// Whether the symbol at <paramref name="index"/> takes the negative of its value in
+            /// <see cref="SampledValues"/>'s set <paramref name="set"/>: the odd-indexed ones in the third set, the
+            /// even-indexed ones in the fourth, and all of them in the fifth.
+            /// </summary>
+            private static bool NegatedInSet(int set, int index)
+                => set switch
+                {
+                    2 => index % 2 == 1,
+                    3 => index % 2 == 0,
+                    4 => true,
+                    _ => false,
+                };
 
             /// <summary>
             /// Whether a number with no symbols is 0: <see langword="false"/> where an enclosure of it excludes 0,
