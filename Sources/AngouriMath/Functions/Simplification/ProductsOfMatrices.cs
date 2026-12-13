@@ -243,6 +243,44 @@ namespace AngouriMath.Functions
                 : Integer.Zero.Provided(expr.DomainCondition);
 
         /// <summary>
+        /// Whether <paramref name="expr"/> may be a matrix: a matrix not written out (<see cref="IsAMatrixNotWrittenOut"/>),
+        /// or anything with a written matrix in it that is not an entry of another, an argument of an operation whose
+        /// value is a number, a statement or a set. <c>[[1, 2], [3, 4]] + a</c> is a matrix, as <c>transpose(A) + a</c>
+        /// is, and <c>det([[x, 1], [2, x]]) + a</c> is not.
+        /// </summary>
+        /// <remarks>
+        /// Expansion asks this of the factors it would multiply out, since a product of two matrices is not one of
+        /// numbers: the factors do not commute, and a number added to a matrix is added to every entry, so the
+        /// a in <c>[[1, 2], [3, 4]] + a</c> is a times the matrix of ones and is not distributed as a number would be.
+        /// https://github.com/asc-community/AngouriMath/issues/2947
+        /// </remarks>
+        internal static bool MayBeAMatrix(Entity expr)
+            => HasAWrittenMatrix(expr) || IsAMatrixNotWrittenOut(expr);
+
+        // The first child is walked by the loop and the others by recursion, as in IsAMatrixNotWrittenOut.
+        private static bool HasAWrittenMatrix(Entity expr)
+        {
+            while (true)
+            {
+                switch (expr)
+                {
+                    case Matrix:
+                        return true;
+                    case Number or Variable or Statement or Set
+                        or Determinantf or Tracef or MatrixEntryf or DotProductf or Normf:
+                        return false;
+                }
+                var children = expr.DirectChildren;
+                if (children.Count == 0)
+                    return false;
+                for (var i = 1; i < children.Count; i++)
+                    if (HasAWrittenMatrix(children[i]))
+                        return true;
+                expr = children[0];
+            }
+        }
+
+        /// <summary>
         /// Whether <paramref name="expr"/> is a matrix not written out (<see cref="IsAMatrixNotWrittenOut"/>) that is
         /// not known to be one by one, which is an entry, and a number.
         /// </summary>

@@ -3014,6 +3014,37 @@ the same as `Simplify` except where noted ([#2935](https://github.com/asc-commun
 | `0 / [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]]` | unchanged |
 | `[[1, 2], [2, 4]] ^ 0`, `[1, 2, 3] ^ 0`, `1 / [1, 2, 3]` | `[[1, 0], [0, 1]]`, written, written | unchanged |
 
+### Expand multiplies a product of matrices out as matrices
+
+**Silent: a wrong matrix becomes the right one, or the product left whole.** `Expand` multiplied a product of matrices
+out as though it were a product of numbers. A number added to a matrix is added to every entry, so the `a` in
+`[[1, 2], [3, 4]] + a` is `a` times the matrix of ones, and distributing it as a number scaled the other factor instead. A
+power of a matrix was multiplied out by the binomial theorem, which needs its terms to commute, and collecting like
+terms put the factors of a product of matrices in the order of their names. An expression that is a matrix is now
+evaluated to one where it can be and expanded entry by entry; a product of matrices is multiplied out only where every
+term of both factors is a matrix, in the order written, and a power of a matrix is left whole. `Simplify` already
+answered these right, and does not change. `Expand` and `Simplify` of the 38 expressions without a matrix that were
+checked are unchanged, printed form included. Measured on master (4d0b9fab5) and on this branch, each answer evaluated
+against the expression at three points, with upper-case names given matrices
+([#2947](https://github.com/asc-community/AngouriMath/issues/2947)).
+
+| `Expand()` of | Was (master) | Now |
+|---|---|---|
+| `([[1, 2], [3, 4]] + a) * ([[0, 1], [1, 0]] + b)` | `[[2 + b + a * b, 1 + 2 * b + a + a * b], [4 + 3 * b + a + a * b, 3 + 4 * b + a * b]]`, `[[11, 15], [21, 21]]` at a = 2, b = 3 where the product is `[[25, 24], [39, 38]]` | `[[3 * b + 2 * a * b + 2 + a, 1 + 3 * b + a + 2 * a * b], [7 * b + 2 * a * b + 4 + a, 3 + 7 * b + a + 2 * a * b]]` |
+| `([[1, 2], [3, 4]] + a) * [[0, 1], [1, 0]]` | `[[2, 1 + a], [4 + a, 3]]` | `[[2 + a, 1 + a], [4 + a, 3 + a]]` |
+| `[[1, 2], [3, 4]] * ([[0, 1], [1, 0]] + b)` | `[[2 + b, 1 + 2 * b], [4 + 3 * b, 3 + 4 * b]]` | `[[3 * b + 2, 1 + 3 * b], [7 * b + 4, 3 + 7 * b]]` |
+| `([[1, 2], [3, 4]] + a)^2` | `[[a ^ 2 + 2 * a + 7, a ^ 2 + 4 * a + 10], [a ^ 2 + 6 * a + 15, a ^ 2 + 8 * a + 22]]` | `[[2 * a ^ 2 + 7 * a + 7, 10 + 9 * a + 2 * a ^ 2], [15 + 11 * a + 2 * a ^ 2, 22 + 13 * a + 2 * a ^ 2]]` |
+| `([[1, 2], [3, 4]] + a * [[0, 1], [1, 0]])^2` | `[[a ^ 2 + 4 * a + 7, 2 * a + 10], [8 * a + 15, a ^ 2 + 6 * a + 22]]` | `[[7 + 5 * a + a ^ 2, 10 + 5 * a], [15 + 5 * a, 22 + 5 * a + a ^ 2]]` |
+| `([[1, 2], [3, 4]] + [[0, 1], [1, 0]]) * ([[2, 0], [1, 1]] + a)` | `[[4 + a + 1, 2 + 2 * a + 1 + a], [10 + 3 * a + 2 + a, 4 + 4 * a]]` | `[[5 + 4 * a, 4 * a + 3], [12 + 8 * a, 8 * a + 4]]` |
+| `([[x, 1], [0, x]] + 1) * ([[y, 0], [1, y]] + 2)` | `[[x * y + 1 + x * 2 + y + 2, y + 2 + 2], [x + 3, x * y + x * 2 + y + 2]]` | `[[x * y + 2 * x + y + 8, 2 * x + 6 + 2 * y], [y + 5 + 3 * x, 4 + x * y + 2 * x + y]]` |
+| `([[1, 2]] + a) * ([[0], [1]] + b)` | `[[2 + b, 2 + 2 * b]] + [a * b, a + a * b]` | `(1 + a) * b + (1 + b) * (2 + a)` |
+| `transpose(A) * (B + C)` | `B * transpose(A) + C * transpose(A)` | `transpose(A) * B + transpose(A) * C` |
+| `(transpose(A) + B) * (C + D)` | `C * transpose(A) + D * transpose(A) + B * C + B * D` | `transpose(A) * C + transpose(A) * D + B * C + B * D` |
+| `(transpose(A) + B)^2` | `B ^ 2 + 2 * B * transpose(A) + transpose(A) ^ 2` | `(transpose(A) + B) ^ 2` |
+| `(transpose(A) + 1)^2` | `1 + 2 * transpose(A) + transpose(A) ^ 2` | `(transpose(A) + 1) ^ 2` |
+| `[[a + 1, 2], [3, b]] * [[x + 1, 1], [0, x - 1]]` | `[[(a + 1) * (x + 1), a + 1 + 2 * (x - 1)], [3 * (x + 1), 3 + b * (x - 1)]]`, right but not expanded | `[[a * x + a + x + 1, a + -1 + 2 * x], [3 * x + 3, 3 + b * x + -b]]` |
+| `(x + 1) * [1, 2]`, `([[1, 2], [3, 4]] + a) * (x + b)` | right | the same value, terms in another order |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and

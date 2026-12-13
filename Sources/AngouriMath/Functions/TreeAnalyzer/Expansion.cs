@@ -122,6 +122,10 @@ namespace AngouriMath.Functions
                     // https://github.com/asc-community/AngouriMath/issues/817
                     if (!(expr is Divf(var dividend, var divisor)))
                         return GatherLinearChildrenOverSumAndExpand(expr, conditionForUniqueTerms);
+                    // A quotient by a matrix is a product with its inverse, on the right, and is kept whole as a
+                    // product of matrices is below. https://github.com/asc-community/AngouriMath/issues/2947
+                    if (ProductsOfMatrices.MayBeAMatrix(divisor))
+                        return new List<Entity> { expr };
                     var numChildren = GatherLinearChildrenOverSumAndExpand(dividend, conditionForUniqueTerms);
                     if (numChildren is null || numChildren.Count > MathS.Settings.MaxExpansionTermCount)
                         return null;
@@ -131,12 +135,26 @@ namespace AngouriMath.Functions
                     var twoChildren = GatherLinearChildrenOverSumAndExpand(multiplicand, conditionForUniqueTerms);
                     if (oneChildren is null || twoChildren is null)
                         return null;
+                    // Two matrices are multiplied out term by term, each term of the first before each of the
+                    // second, only where every term is a matrix: a number added to a matrix is added to every
+                    // entry, so in ([[1, 2], [3, 4]] + a) * ([[0, 1], [1, 0]] + b) the a is a times the matrix of
+                    // ones, and distributed as a number it scaled the other matrix instead. Such a product is a
+                    // term of its own; evaluating it is what carries it out, as Entity.Expand does where it can.
+                    // https://github.com/asc-community/AngouriMath/issues/2947
+                    if (ProductsOfMatrices.MayBeAMatrix(multiplier) && ProductsOfMatrices.MayBeAMatrix(multiplicand)
+                        && !(oneChildren.TrueForAll(ProductsOfMatrices.MayBeAMatrix)
+                             && twoChildren.TrueForAll(ProductsOfMatrices.MayBeAMatrix)))
+                        return new List<Entity> { expr };
                     if (oneChildren.Count * twoChildren.Count > MathS.Settings.MaxExpansionTermCount)
                         return null;
                     foreach (var one in oneChildren)
                         foreach (var two in twoChildren)
                             newChildren.Add(one * two);
                     return newChildren;
+                // A power of a matrix is not multiplied out by the binomial theorem, which needs its terms to
+                // commute, nor (A B)^2 read as A^2 B^2. https://github.com/asc-community/AngouriMath/issues/2947
+                case Powf(var @base, Integer) when ProductsOfMatrices.MayBeAMatrix(@base):
+                    return new List<Entity> { expr };
                 case Powf(var @base, Integer { EInteger: var power }) when power >= 1:
                     var linBaseChildren = GatherLinearChildrenOverSumAndExpand(@base, conditionForUniqueTerms);
                     if (linBaseChildren is null)
