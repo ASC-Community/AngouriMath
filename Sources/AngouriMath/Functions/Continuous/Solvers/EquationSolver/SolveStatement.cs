@@ -554,10 +554,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2792
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && SolutionParameters.IsNeverReal(root))
                     return RootVerdict.Spurious;
+                // A member the family's own condition leaves out is no evidence, and the next one is
+                // judged: e^(arccotan(x)) = 1 is answered cotan(2 pi i n) provided not n = 0, and its
+                // member at 0 is cotan(0), which has no value. https://github.com/asc-community/AngouriMath/issues/2946
                 if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
-                    return SolutionParameters.AtAMember(root) is { } member && !member.Vars.Any() && Verdict(equation, x, member) is var verdict and not RootVerdict.Kept
-                        ? verdict
-                        : RootVerdict.Kept;
+                    for (var passing = 0; ; passing++)
+                    {
+                        if (SolutionParameters.AtAMember(root, passing: passing) is not { } member || member.Vars.Any())
+                            return RootVerdict.Kept;
+                        if (member is Providedf { Predicate: var condition } && condition.Evaled == Entity.Boolean.False)
+                            continue;
+                        return Verdict(equation, x, member) is var verdict and not RootVerdict.Kept ? verdict : RootVerdict.Kept;
+                    }
                 RootVerdict? against = null;
                 foreach (var angle in Angles)
                 {

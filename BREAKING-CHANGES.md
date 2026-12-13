@@ -288,6 +288,28 @@ Measured on master (d09a07a90) and on this branch
 | `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
 | `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
+### A family of roots through arccotan or arccosec loses only the member at the point they leave out
+
+**Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is
+`arccotan(x) = 2 pi i n`, and `cotan(2 pi i n)` is a root at every `n` but 0: `arccotan(cotan(2 pi i)) = 2 pi i`,
+and `e` to that is 1. The real part of every member is 0, the one point arccotan leaves out (`arccotan(0) = pi/2`),
+and the family was ruled out whole for it, though only its member at `n = 0` is that point. The same for arccosec,
+which leaves out 0 too. The family is now kept with that member excluded, and its other members are what the
+equation is checked against. A family whose members never reach the left-out point, `arccotan(x) = i pi + 2 pi i n`,
+loses the condition it was answered with, which held at every `n`. Measured on master (4f67b94b6) and on this
+branch, each member checked by substitution at `n = -2, -1, 1, 2` with the library's evaluator and with mpmath
+([#2946](https://github.com/asc-community/AngouriMath/issues/2946)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `e^(arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `e^(arccosec(x)) = 1` | `{ }` | `union({ csc(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `e^(2 * arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n / 2) provided not n = 0 }, n in ZZ)` |
+| `cosh(arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `sinh(arccotan(x)) = 0` | the family `cotan(i * pi + 2 * pi * i * n)` under a condition true at every `n` | `union({ cotan(2 * pi * i * n) provided not n = 0, cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
+| `e^(arccotan(x)) = -1` | `union({ cotan(i * pi + 2 * pi * i * n) provided ... and not i * pi + 2 * pi * i * n = 0 }, n in ZZ)` | `union({ cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
+| `e^(i * arccotan(x)) = 1` | `{ }` | unchanged: it is `arccotan(x) = 2 pi n`, and none of those is a value |
+
 ### A power with a symbolic exponent is not inverted to its principal root alone
 
 **Silent: one root becomes an unsolved equation.** `x^p = v` with a symbolic `p` was answered `{ v^(1/p) }`, and
