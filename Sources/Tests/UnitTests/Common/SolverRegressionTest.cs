@@ -1290,6 +1290,75 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // A finite set keyed its members by their evaluations to the working digits, so two roots closer
+        // than those digits were one member, and the solve answered one root of two; Cardano's formula
+        // took a D0 under a part in 10^30 of its terms for 0, and the quadratic formula a discriminant
+        // that simplifying flushed to 0, each writing a cluster of roots as one. Every root listed
+        // must be answered, once, as itself: each answered root is within 10^(-600) of one listed.
+        [Theory]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 - 10^(-300) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("x^3 - 3*sqrt(2)*x^2 + (6 - 10^(-300))*x - 2*sqrt(2) + 10^(-300)*sqrt(2) = 0", "sqrt(2); sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("(x - sqrt(2) + 10^(-150))*(x - sqrt(2) - 10^(-150)) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        [InlineData("x^3 - (3 + 3*sqrt(3))*x^2 + (6*sqrt(3) + 12 - 10^(-200))*x - (1 + sqrt(3))*(4 + 2*sqrt(3) - 10^(-200)) = 0", "1 + sqrt(3); 1 + sqrt(3) - 10^(-100); 1 + sqrt(3) + 10^(-100)")]
+        [InlineData("x^2 - 2*(1 + sqrt(3))*x + (1 + sqrt(3))^2 - 10^(-500) = 0", "1 + sqrt(3) - 10^(-250); 1 + sqrt(3) + 10^(-250)")]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 + 10^(-300) = 0", "sqrt(2) - i * 10^(-150); sqrt(2) + i * 10^(-150)")]
+        [InlineData("(x - sqrt(2))^2 = 0", "sqrt(2)")]
+        [InlineData("(x - pi)^2*(x + sqrt(3)) = 0", "pi; -sqrt(3)")]
+        // Discriminants that cancel only once sqrt(2) and pi are each read as a symbol.
+        [InlineData("x^2 + (2 - 4*sqrt(2))*x + 9 - 10^(-300) - 4*sqrt(2) = 0", "2*sqrt(2) - 1 - 10^(-150); 2*sqrt(2) - 1 + 10^(-150)")]
+        [InlineData("x^2 - 2*(pi + sqrt(2))*x + 2*sqrt(2)*pi + pi^2 + 2 - 10^(-600) = 0", "pi + sqrt(2) - 10^(-300); pi + sqrt(2) + 10^(-300)")]
+        public void Issue2913_RootsCloserThanTheWorkingDigitsAreEachAnswered(string equation, string listed)
+            => AssertAnsweredOnce(equation, listed);
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Over the reals, a root off the real line by less than the working digits is not answered.
+        [Theory]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 + 10^(-300) = 0", "")]
+        [InlineData("(x^2 - 2*sqrt(2)*x + 2 + 10^(-300))*(x - 1) = 0", "1")]
+        [InlineData("x^2 - 2*sqrt(2)*x + 2 - 10^(-300) = 0", "sqrt(2) - 10^(-150); sqrt(2) + 10^(-150)")]
+        public void Issue2913_OverTheRealsARootOffTheLineByLessThanTheWorkingDigitsIsLeftOut(string equation, string listed)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
+
+        // Every root listed is answered, once, as itself: each answered root is within 10^(-600) of one listed.
+        private static void AssertAnsweredOnce(string equation, string listed)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            var expected = listed.Split(new[] { ';' }, System.StringSplitOptions.RemoveEmptyEntries).Select(root => root.ToEntity()).ToList();
+            Assert.Equal(expected.Count, roots.Count);
+            foreach (var root in expected)
+                Assert.True(roots.Count(answered => AngouriMath.Numerics.PreciseEvaluation.Of(answered - root, 1000) is { } difference
+                    && difference.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0
+                    && difference.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0) == 1,
+                    $"{root} is not answered once in {roots}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // Two numbers that evaluate alike to the working digits are one member only where they are
+        // shown to be one number.
+        [Theory]
+        [InlineData("sqrt(2) + 10^(-150)", "{ sqrt(2) - 10^(-150) }", false)]
+        [InlineData("sqrt(2)", "{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", false)]
+        [InlineData("sqrt(2) + 10^(-150)", "{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", true)]
+        [InlineData("2 / sqrt(2)", "{ sqrt(2) }", true)]
+        public void Issue2913_ANumberNearAMemberIsNotThereforeOne(string element, string set, bool member)
+        {
+            var finite = Assert.IsType<Entity.Set.FiniteSet>(set.ToEntity());
+            Assert.True(finite.TryContains(element.ToEntity(), out var contains), $"{element} in {set} undecided");
+            Assert.Equal(member, contains);
+        }
+
+        [Theory]
+        [InlineData("{ sqrt(2) - 10^(-150), sqrt(2) + 10^(-150) }", 2)]
+        [InlineData("{ sqrt(2) + 10^(-150), sqrt(2) - 10^(-150), sqrt(2) }", 3)]
+        [InlineData("{ sqrt(2), 2 / sqrt(2) }", 1)]
+        [InlineData("{ sqrt(2) - 10^(-150) } \\ { sqrt(2) + 10^(-150) }", 1)]
+        public void Issue2913_NumbersThatEvaluateAlikeAreTwoMembers(string set, int count)
+            => Assert.Equal(count, Assert.IsType<Entity.Set.FiniteSet>(set.ToEntity().Simplify()).Count);
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

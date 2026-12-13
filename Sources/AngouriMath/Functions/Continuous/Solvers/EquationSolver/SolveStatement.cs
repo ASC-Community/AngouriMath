@@ -57,6 +57,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // https://github.com/asc-community/AngouriMath/issues/2448
             if (finite.Count == 0)
                 return HasADegreeTakenForZero(equation, x) ? Unsolved(equation, x) : roots;
+            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
             List<Entity>? survivors = null;
             List<Entity>? poles = null;
             var failedARealCandidate = false;
@@ -1036,6 +1037,40 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static bool IsShownNotZeroAsTheDigitsRise(Entity residual)
             => SizeOf(residual) is { HasAWorkedOutDecimal: false } size && IsShownNotZeroAsTheDigitsRise(residual, size.WrittenDigits, size.Reach);
 
+        /// <summary>The most digits a number in <paramref name="expression"/> is written with, by <see cref="SizeOf"/>.</summary>
+        internal static int MostDigitsWritten(Entity expression) => SizeOf(expression).MostDigits;
+
+        /// <summary>
+        /// Whether an interval enclosing <paramref name="value"/>, a number with no symbol in it, leaves out
+        /// zero at some number of digits up to the reach <see cref="SizeOf"/> works out, or up to twice the
+        /// digits of the longest number it is written with, whichever is more; never where a decimal in it
+        /// was worked out, nor where every number in it is written with <see cref="FewWrittenDigits"/> or fewer.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/> reaches as far as the sizes of the numbers
+        /// span, which is what a residual made of large or small numbers needs. A quantity a formula
+        /// branches on can instead be small because the numbers it is written with are close, each held
+        /// to many digits near one: the roots <c>a</c> and <c>a +- 10^(-100)</c> make the <c>D0</c> of
+        /// Cardano's formula <c>3 10^(-200)</c>, from coefficients written with two hundred digits that are
+        /// all near one, and a product of two such numbers cancels to twice their digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </remarks>
+        internal static bool IsShownNotZeroToTheDigitsWritten(Entity value)
+        {
+            if (risingDigitsOff > 0 || SizeOf(value) is not { HasAWorkedOutDecimal: false } size || size.MostDigits <= FewWrittenDigits)
+                return false;
+            var start = IntervalDigits();
+            var most = start + System.Math.Min(System.Math.Max(size.Reach, 2 * size.MostDigits), MostRisenDigits);
+            for (var digits = FirstOfTheRise(start + size.WrittenDigits, most); ; digits = System.Math.Min(2 * digits, most))
+            {
+                if (Numerics.PreciseEvaluation.Of(value, digits) is { } enclosure
+                    && (enclosure.Re.Mignitude.Sign > 0 || enclosure.Im.Mignitude.Sign > 0))
+                    return true;
+                if (digits >= most)
+                    return false;
+            }
+        }
+
         /// <summary>
         /// <see cref="IsShownNotZeroAsTheDigitsRise(Entity)"/>, with <paramref name="size"/> the orders the
         /// numbers <paramref name="residual"/> is written with span and <paramref name="reach"/> the digits past
@@ -1047,7 +1082,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return false;
             var start = IntervalDigits();
             var most = start + System.Math.Min(reach, MostRisenDigits);
-            for (var digits = start + size; ; digits = System.Math.Min(2 * digits, most))
+            for (var digits = FirstOfTheRise(start + size, most); ; digits = System.Math.Min(2 * digits, most))
             {
                 if (Numerics.PreciseEvaluation.Of(residual, digits) is { } enclosure
                     && (enclosure.Re.Mignitude.Sign > 0 || enclosure.Im.Mignitude.Sign > 0))
@@ -1056,6 +1091,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return false;
             }
         }
+
+        /// <summary>
+        /// Where digits rising from <paramref name="first"/> to <paramref name="most"/> start: at the most, where the
+        /// first is more than two thirds of it, as a residual enclosed to 4099 digits and then to 4100 cost twice.
+        /// </summary>
+        private static int FirstOfTheRise(int first, int most) => 3 * first > 2 * most ? most : System.Math.Min(first, most);
 
         /// <summary>
         /// Whether an interval enclosing <paramref name="root"/>, a number with no symbol in it, leaves 0 out of
@@ -1075,6 +1116,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// digits or fewer nothing is evaluated here, which keeps the real roots of a cubic or a quartic with
         /// small coefficients, written through non-real intermediates, free of it.
         /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// <para>
+        /// A root with no interval, where an argument of a logarithm or a power is enclosed across the negative
+        /// real axis, is not real where it is shown not real on each side of each: a cluster of roots closer
+        /// than the working digits answered by Ferrari's formula has such roots, and over the reals the four
+        /// roots of a quartic with the roots <c>sqrt(2) -+ 10^-100</c> and <c>1 -+ 10^-100 i</c> were all answered.
+        /// The powers its roots share are worked out once for each number of digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </para>
         /// </remarks>
         private static bool IsShownNotRealAsTheDigitsRise(Entity root)
         {
@@ -1085,9 +1134,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return false;
             var start = IntervalDigits();
             var most = start + (int)System.Math.Min(System.Math.Max((long)size.Reach, 2L * written), MostRisenDigits);
-            for (var digits = start + System.Math.Min(written, MostRisenDigits); ; digits = System.Math.Min(2 * digits, most))
+            using var sharing = Numerics.PreciseEvaluation.SharingPowers();
+            for (var digits = FirstOfTheRise(start + System.Math.Min(written, MostRisenDigits), most); ; digits = System.Math.Min(2 * digits, most))
             {
-                if (Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure && enclosure.Im.Mignitude.Sign > 0)
+                if (Numerics.PreciseEvaluation.Of(root, digits) is { IsFinite: true } enclosure
+                        ? enclosure.Im.Mignitude.Sign > 0
+                        : Numerics.PreciseEvaluation.OnEachSideOfTheCuts(root, digits, MostSidesOfTheCuts) is { } values
+                          && values.All(value => value.Im.Mignitude.Sign > 0))
                     return true;
                 if (digits >= most)
                     return false;
