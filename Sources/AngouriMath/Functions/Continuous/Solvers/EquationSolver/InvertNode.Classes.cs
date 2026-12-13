@@ -894,8 +894,48 @@ namespace AngouriMath
                     return Boolean.True;
                 if (OnALine(logarithm) is { } decided)
                     return decided;
+                // Simplified before it is evaluated, which cannot tell pi from pi at the edge.
+                if (ImaginaryPartOfNumbers(logarithm) is { } number
+                    && (new Lessf(-MathS.pi, number.InnerSimplified) & new LessOrEqualf(number.InnerSimplified, MathS.pi)).InnerSimplified is var strip
+                    && (strip as Boolean ?? strip.Evaled as Boolean) is { } inside)
+                    return inside;
                 var imaginary = MathS.Im(logarithm);
                 return new Lessf(-MathS.pi, imaginary) & new LessOrEqualf(imaginary, MathS.pi);
+            }
+
+            /// <summary>
+            /// The imaginary part of <paramref name="logarithm"/> where it is a sum of numbers and of
+            /// terms known to be real, scaled by real constants, which is then the numbers' alone;
+            /// otherwise <see langword="null"/>. ln(x) = abs(a) + 4i has no root, 4 being above pi.
+            /// </summary>
+            private static Entity? ImaginaryPartOfNumbers(Entity logarithm)
+            {
+                if (logarithm is Complex number)
+                    return number.ImaginaryPart;
+                if (IsARealNumber(logarithm) || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
+                    return Integer.Zero;
+                switch (logarithm)
+                {
+                    case Sumf or Minusf:
+                        Entity imaginary = Integer.Zero;
+                        foreach (var term in Sumf.LinearChildren(logarithm))
+                            if (ImaginaryPartOfNumbers(term) is { } termPart)
+                                imaginary += termPart;
+                            else
+                                return null;
+                        return imaginary;
+                    case Mulf(var factor, var rest) when IsARealNumber(factor):
+                        return ImaginaryPartOfNumbers(rest) is { } scaled ? factor * scaled : null;
+                    case Mulf(var rest, var factor) when IsARealNumber(factor):
+                        return ImaginaryPartOfNumbers(rest) is { } leftPart ? factor * leftPart : null;
+                    default:
+                        // A constant is read through its real factors first, so that pi * i is pi
+                        // exactly and the edge of the strip is decided.
+                        return logarithm.Vars.Any() ? null : MathS.Im(logarithm);
+                }
+
+                // ln(2) in log(2, x) = abs(a) + 5i, which scales the logarithm by a real number.
+                static bool IsARealNumber(Entity factor) => !factor.Vars.Any() && factor.Evaled is Real;
             }
 
             /// <summary>

@@ -3553,7 +3553,8 @@ changed, each to `{ }` or to the old answer without its non-roots. Every root le
 **Silent: wrong complex roots go.** `ln(x) = w` has a root only where `Im(w)` is in `(-pi, pi]`, and `log(b, x) = w`
 only where `Im(w ln(b))` is. The inversion answered `e^w` for every `w`, so `e^(ln(x)^2) = 1` listed
 `e^sqrt(2 pi i n)`, and at `n = 5` that is `e^(3.96 + 3.96i)`, where `e^(ln(x)^2) - 1` is `27337 + 13573i`. A value
-that is not a number now carries the condition. On a line `a n + b` in a parameter of the solve the condition is decided once where it does not depend on `n`,
+that is not a number now carries the condition, decided where its imaginary part is a number: `ln(x) = abs(a) + 4i` has
+no root. On a line `a n + b` in a parameter of the solve the condition is decided once where it does not depend on `n`,
 so `sin(ln(x)) = 0` and `e^(ln(x)) = 2` are unchanged. Numbers on the right, and solving over the reals
 (`MathS.Settings.Codomain` set to `Domain.Real`), take the path they took before.
 
@@ -3568,6 +3569,7 @@ the 488 members master listed were no roots, and every member kept now is one. N
 | `e^(ln(x)^2) = 1` | `union({ e ^ sqrt(2 * pi * i * n), e ^ (-sqrt(2 * pi * i * n)) }, n in ZZ)`: 12 of 25 members wrong | each member `provided -pi < Im(sqrt(2 * pi * i * n)) and Im(sqrt(2 * pi * i * n)) <= pi` |
 | `cos(ln(x)^2) = 1` | `union({ e ^ sqrt(2 * pi * n), e ^ (-sqrt(2 * pi * n)) }, n in ZZ)`: 10 of 25 wrong | each member provided its logarithm is in the strip |
 | `ln(x) = a` | `{ e ^ a }`: wrong at `a = 3 + 3.5i` | `{ e ^ a provided -pi < Im(a) and Im(a) <= pi }` |
+| `ln(x) = abs(a) + 4i` | `{ e ^ (-(-abs(a) + -4i)) }`: wrong for every `a` | `{ }` |
 | `log(b, x) = 2` | `{ b ^ 2 }`: wrong at `b = -1`, where `log(-1, 1)` is 0 | `{ b ^ 2 provided -pi < 2 * Im(ln(b)) and 2 * Im(ln(b)) <= pi }` |
 | `abs(ln(x)) = 4` | `{ e ^ (4 * e ^ (i * r_1)) provided r_1 in RR }`: wrong at `r_1 = 1.2` | `… and -pi < 4 * Im(e ^ (i * r_1)) and 4 * Im(e ^ (i * r_1)) <= pi` |
 

@@ -92,6 +92,21 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         }
 
         [Theory]
+        [InlineData("ln(x) = abs(a) + 4i")]
+        [InlineData("ln(x) = abs(a) - pi * i")]
+        [InlineData("ln(x) = 2 abs(a) - 7/2 * i")]
+        [InlineData("log(2, x) = abs(a) + 5i")]
+        public void AValueOutsideTheStripHasNoPreimage(string equation)
+            => Assert.Empty(Assert.IsType<Set.FiniteSet>(equation.ToEntity().Solve("x")));
+
+        [Theory]
+        [InlineData("ln(x) = abs(a) + pi * i")]
+        [InlineData("ln(x) = abs(a) + 3i")]
+        [InlineData("ln(x) = -abs(a) - 3i")]
+        public void AValueInsideTheStripKeepsItsPreimage(string equation)
+            => Assert.IsNotType<Providedf>(Assert.Single(Assert.IsType<Set.FiniteSet>(equation.ToEntity().Solve("x"))));
+
+        [Theory]
         [InlineData("ln(x) = 2")]
         [InlineData("ln(x)^2 = 4")]
         [InlineData("arctan(x) = 1")]
