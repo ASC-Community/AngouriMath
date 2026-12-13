@@ -77,8 +77,10 @@ namespace AngouriMath.Functions
         // there -- ln(0) is a pole, and the remainder term carries only `ln(x) != 0`. The condition
         // folds away for any divisor that cannot be undefined.
         // https://github.com/asc-community/AngouriMath/issues/1174
+        // Not by a written matrix, which is not a polynomial: [[a, b], [2 a, 2 b]] over itself divided out to
+        // 1 + 0 / [[a, b], [2 a, 2 b]]. https://github.com/asc-community/AngouriMath/issues/2948
         internal static Entity PolynomialLongDivision(Entity x) =>
-            x is Divf(var num, var denom)
+            x is Divf(var num, var denom and not Matrix)
             && TreeAnalyzer.PolynomialLongDivision(num, denom) is var (divided, remainder)
             ? (divided + remainder).Provided(denom.DomainCondition)
             : x;

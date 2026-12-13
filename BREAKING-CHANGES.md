@@ -2971,6 +2971,35 @@ the same as `Simplify` except where noted ([#2935](https://github.com/asc-commun
 | `0 / [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]]` | unchanged |
 | `[[1, 2], [2, 4]] ^ 0`, `[1, 2, 3] ^ 0`, `1 / [1, 2, 3]` | `[[1, 0], [0, 1]]`, written, written | unchanged |
 
+### A matrix over itself is not the number 1
+
+**Silent: a number under a condition made of a matrix becomes the quotient left written.** Dividing by a matrix
+multiplies by its inverse, so a matrix over itself is the identity matrix where it has an inverse and has no value
+where it has none; evaluation already answered so. The rules `a / a = 1`, `(k a) / a = k`, `a / (k a) = 1 / k`,
+`(a + b) / (b + a) = 1`, `(a - b) / (b - a) = -1`, `a / (b / c) = a c / b` and `(a / b) / (c / d) = a d / (b c)`
+took every divisor to be invertible, so `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]`, singular, simplified to the number
+1. They no longer fire where what they cancel or move from under the bar is a matrix, written or not written out,
+and polynomial long division no longer reads a written matrix as a polynomial. A matrix with an inverse is divided
+out by evaluation as before, to the identity matrix. Measured on master (4d0b9fab5) and on this branch
+([#2948](https://github.com/asc-community/AngouriMath/issues/2948)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` | `1 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` |
+| `[[a, b], [2 a, 2 b]] / [[a, b], [2 a, 2 b]]` | `1 provided [[not a = 0, not b = 0], [not a = 0, not b = 0]]` | written |
+| `[1, 2, 3] / [1, 2, 3]` | `1 provided [True, True, True]` | written |
+| `[[1, 2, 3], [4, 5, 6]] / [[1, 2, 3], [4, 5, 6]]` | `1 provided [[True, True, True], [True, True, True]]` | written |
+| `[[1, 2], [2, 4]] * [[1, 2], [2, 4]] ^ (-1)`, and the other order | `1 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` |
+| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` | `2 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` |
+| `[1, 2, 3] ^ (-1) / [1, 2, 3] ^ (-1)` | `1 provided [not 1 / [1, 2, 3] = 0, ...]` | `1 / ([1, 2, 3] / [1, 2, 3])` |
+| `0 / ([1, 2, 3] ^ (-1))` | `[0, 0, 0]` | `0 / (1 / [1, 2, 3])` |
+| `[[1, 2], [2, 4]] ^ (-1) / [[1, 2], [2, 4]] ^ (-2)` | `[[1, 2], [2, 4]]` | `1 / (1 / [[1, 2], [2, 4]])` |
+| `[1, 2, 3] ^ (-1) * [1, 2, 3]` | `1 provided [True, True, True]` | `[1, 2, 3] / [1, 2, 3]` |
+| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] - [[1, 2], [2, 4]] / [[1, 2], [2, 4]]` | `0 provided [[True, True], [True, True]]` | `[[0, 0], [0, 0]] / [[1, 2], [2, 4]]` |
+| `(2 * [1, 2, 3] ^ (-1)) / [1, 2, 3] ^ (-1)` | `[2, 4, 6] / [1, 2, 3]` | `2 / ([1, 2, 3] / [1, 2, 3])`, no value either way |
+| `[[1, 2], [3, 4]] / [[1, 2], [3, 4]]`, `[[a, b], [c, d]] / [[a, b], [c, d]]` | the identity, the second where `a d - b c` is not 0 | unchanged |
+| `x / x`, `(x + 1) / (x + 1)`, `a / (b / c)`, `a b / b`, `x / (x y)` | `1 provided not x = 0`, ... | unchanged |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and

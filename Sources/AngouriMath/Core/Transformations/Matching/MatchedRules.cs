@@ -201,6 +201,9 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Mulf>(MatchPattern.Any("a"), MatchPattern.Any("d")),
                     MatchPattern.Node<Mulf>(MatchPattern.Any("b"), MatchPattern.Any("c"))),
                 Soundness.SoundUnderAssumptions,
+                // Not where d is a matrix, whose inverse dropping it would take for granted.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["d"]),
                 description: "(a / b) / (c / d) = (a * d) / (b * c)"),
 
             new MatchedRule(
@@ -223,6 +226,9 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Node<Mulf>(MatchPattern.Any("a"), MatchPattern.Any("c")),
                     MatchPattern.Any("b")),
                 Soundness.SoundUnderAssumptions,
+                // Not where c is a matrix: b / c is b times its inverse, and has no value where there is none.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["c"]),
                 description: "a / (b / c) = (a * c) / b"));
 
         /// <summary>
@@ -846,8 +852,10 @@ namespace AngouriMath.Core.Transformations.Matching
                 // from is undefined there -- ln(0) is a pole, and the remainder term carries only
                 // `ln(x) != 0`. The condition folds away for any divisor that cannot be undefined.
                 // https://github.com/asc-community/AngouriMath/issues/1174
-                (node, bound) => TreeAnalyzer.PolynomialLongDivision(bound["n"], bound["d"])
-                    is var (divided, remainder)
+                // Not by a written matrix, which is not a polynomial: [[a, b], [2 a, 2 b]] over itself divided out
+                // to 1 + 0 / [[a, b], [2 a, 2 b]]. https://github.com/asc-community/AngouriMath/issues/2948
+                (node, bound) => bound["d"] is not Matrix
+                    && TreeAnalyzer.PolynomialLongDivision(bound["n"], bound["d"]) is var (divided, remainder)
                     ? (divided + remainder).Provided(bound["d"].DomainCondition)
                     : node,
                 Soundness.SoundUnderAssumptions,
@@ -2963,6 +2971,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 // https://github.com/asc-community/AngouriMath/issues/1174
                 bound => new Providedf(1, !bound["a"].EqualTo(0) & bound["a"].DomainCondition),
                 Soundness.SoundUnderAssumptions,
+                // Not for a matrix, over which a / a is the identity where it has an inverse, and has no value where
+                // it has none: evaluation decides which. https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["a"]),
                 // Left Unknown: the condition attached carries a copy of a and a's own domain
                 // condition, whose size nothing here bounds.
                 description: "a / a = 1, provided a is not zero and is defined"),
@@ -3670,6 +3681,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 MatchPattern.Node<Divf>(MatchPattern.Any("a"), MatchPattern.Node<Divf>(MatchPattern.Any("b"), MatchPattern.Any("c"))),
                 bound => bound["a"] * bound["c"] / bound["b"],
                 Soundness.SoundUnderAssumptions,
+                // Not where c is a matrix: b / c is b times its inverse, and has no value where there is none.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["c"]),
                 description: "a / (b / c) = a * c / b",
                 // Two binary operators and three holes on each side, every hole used once.
                 growth: RewriteRuleGrowth.Rearranges),
@@ -3948,6 +3962,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 bound => Integer.One.Provided(
                     !bound["a"].EqualTo(Integer.Zero) & bound["a"].DomainCondition),
                 Soundness.SoundUnderAssumptions,
+                // Not for a matrix, over which a / a is the identity where it has an inverse, and has no value where
+                // it has none: evaluation decides which. https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["a"]),
                 // Left Unknown: the condition attached carries a copy of a and a's own domain
                 // condition, whose size nothing here bounds.
                 description: "a / a = 1, provided a is not zero and is defined"),
@@ -3961,6 +3978,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: the condition attached carries a copy of c and c's own domain
                 // condition, whose size nothing here bounds.
+                // And not for a matrix c, which cancels only where it has an inverse.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["c"]),
                 description: "(keep * c) / c = keep, provided c is not zero and is defined"),
             new MatchedRule(
                 "a-shared-factor-cancels-between-two-products",
@@ -3969,6 +3989,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: the condition attached carries a copy of c, so the delta is
                 // 2 - |c| -- larger at a leaf, smaller from three nodes up.
+                // And not for a matrix c, which cancels only where it has an inverse.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["c"]),
                 description: "(num * c) / (c * den) = num / den, provided c is not zero"),
             new MatchedRule(
                 "a-factor-cancels-out-of-a-product-it-divides",
@@ -3981,11 +4004,16 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: the condition attached carries a copy of c and c's own domain
                 // condition, whose size nothing here bounds.
+                // And not for a matrix c, which cancels only where it has an inverse.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                when: bound => !Functions.ProductsOfMatrices.IsAMatrixToDivideBy(bound["c"]),
                 description: "c / (c * den) = 1 / den, provided c is not zero and is defined"),
             new MatchedRule(
                 "a-difference-over-its-own-reverse-is-minus-one",
                 MatchPattern.Node<Divf>(MatchPattern.Node<Minusf>(MatchPattern.Any("a"), MatchPattern.Any("b")), MatchPattern.Node<Minusf>(MatchPattern.Any("b"), MatchPattern.Any("a"))),
-                (node, bound) => new Providedf(-1, !node.DirectChildren[1].EqualTo(0)),
+                // Not over a matrix: https://github.com/asc-community/AngouriMath/issues/2948
+                (node, bound) => Functions.ProductsOfMatrices.IsAMatrixToDivideBy(node.DirectChildren[1])
+                    ? null! : new Providedf(-1, !node.DirectChildren[1].EqualTo(0)),
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: the condition attached carries a copy of the divisor, so the
                 // delta is 3 - |a| - |b| -- larger at two leaves, smaller from four nodes up.
@@ -3993,7 +4021,9 @@ namespace AngouriMath.Core.Transformations.Matching
             new MatchedRule(
                 "a-sum-over-its-own-reverse-is-one",
                 MatchPattern.Node<Divf>(MatchPattern.Node<Sumf>(MatchPattern.Any("a"), MatchPattern.Any("b")), MatchPattern.Node<Sumf>(MatchPattern.Any("b"), MatchPattern.Any("a"))),
-                (node, bound) => new Providedf(1, !node.DirectChildren[1].EqualTo(0)),
+                // Not over a matrix: https://github.com/asc-community/AngouriMath/issues/2948
+                (node, bound) => Functions.ProductsOfMatrices.IsAMatrixToDivideBy(node.DirectChildren[1])
+                    ? null! : new Providedf(1, !node.DirectChildren[1].EqualTo(0)),
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: the condition attached carries a copy of the divisor, so the
                 // delta is 3 - |a| - |b| -- larger at two leaves, smaller from four nodes up.

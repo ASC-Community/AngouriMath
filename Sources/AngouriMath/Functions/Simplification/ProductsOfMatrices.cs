@@ -249,6 +249,19 @@ namespace AngouriMath.Functions
         internal static bool IsAMatrixOtherThanAnEntry(Entity expr)
             => IsAMatrixNotWrittenOut(expr) && KnownShape(expr) is not (1, 1);
 
+        /// <summary>
+        /// Whether <paramref name="divisor"/> is a matrix, written or not, which a rule may not cancel out of a quotient
+        /// or move from under the bar as though it were a number. Dividing by a matrix multiplies by its inverse, and
+        /// whether there is one is decided where the quotient is evaluated, by the determinant, exactly: a written
+        /// matrix with an inverse is divided out there, and one without is left written. A rule that cancels
+        /// <c>a / a</c> to 1 answered the number 1 for <c>[[1, 2], [2, 4]] / [[1, 2], [2, 4]]</c>, a singular matrix
+        /// over itself, which has no value; and where it has one, it is the identity matrix and not 1. So is
+        /// <c>a / (b / c)</c> to <c>a c / b</c>, which drops the inverse of c and gave <c>0 / ([1, 2, 3] ^ (-1))</c> the
+        /// value <c>[0, 0, 0]</c>. https://github.com/asc-community/AngouriMath/issues/2948
+        /// </summary>
+        internal static bool IsAMatrixToDivideBy(Entity divisor)
+            => divisor is Matrix || IsAMatrixOtherThanAnEntry(divisor);
+
         // A name stands for the product set aside under it.
         private static int? RowsOf(Entity matrix, List<(Variable Name, Entity Product)>? setAside) => matrix switch
         {

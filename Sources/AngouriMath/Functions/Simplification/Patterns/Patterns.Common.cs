@@ -93,8 +93,9 @@ namespace AngouriMath.Functions
             // (a/b) * (c/d) = (a*c)/(b*d)
             Mulf(Divf(var any1, var any2), Divf(var any3, var any4)) => any1 * any3 / (any2 * any4),
 
-            // a / (b / c) = a * c / b
-            Divf(var any1, Divf(var any2, var any3)) => any1 * any3 / any2,
+            // a / (b / c) = a * c / b, where c has an inverse to drop: for a matrix c, b / c is b times its inverse,
+            // and has no value where there is none. https://github.com/asc-community/AngouriMath/issues/2948
+            Divf(var any1, Divf(var any2, var any3)) when !ProductsOfMatrices.IsAMatrixToDivideBy(any3) => any1 * any3 / any2,
 
             // a / b * c = a * c / b
             Mulf(Divf(var any1, var any2), var any3) => any1 * any3 / any2,
@@ -214,35 +215,39 @@ namespace AngouriMath.Functions
             // `ln(x) / ln(x)` is undefined at x = 0 and `1` is not, and `not ln(x) = 0` does not
             // exclude it -- ln(0) is -oo, so the comparison is a definite false and the condition
             // holds. https://github.com/asc-community/AngouriMath/issues/1174
-            Divf(var any1, var any1a) when any1 == any1a =>
+            // Not for a matrix, over which a / a is the identity where it has an inverse, and has no value where it has
+            // none: evaluation decides which. https://github.com/asc-community/AngouriMath/issues/2948
+            Divf(var any1, var any1a) when any1 == any1a && !ProductsOfMatrices.IsAMatrixToDivideBy(any1) =>
                 Integer.One.Provided(!any1.EqualTo(Integer.Zero) & any1.DomainCondition),
 
             // (a * c) / c. Two assumptions, not one: that c is not zero, and that c has a value
             // at all. https://github.com/asc-community/AngouriMath/issues/1174
-            Divf(Mulf(var any1, var any2), var any2a) when any2 == any2a =>
+            // And not for a matrix c, which cancels only where it has an inverse, as a / a.
+            // https://github.com/asc-community/AngouriMath/issues/2948
+            Divf(Mulf(var any1, var any2), var any2a) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) =>
                 any1.Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
-            Divf(Mulf(var any2, var any1), var any2a) when any2 == any2a =>
+            Divf(Mulf(var any2, var any1), var any2a) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) =>
                 any1.Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
-            Divf(Mulf(var any1, var any2), Mulf(var any2a, var any3)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
-            Divf(Mulf(var any1, var any2), Mulf(var any3, var any2a)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
-            Divf(Mulf(var any2, var any1), Mulf(var any2a, var any3)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
-            Divf(Mulf(var any2, var any1), Mulf(var any3, var any2a)) when any2 == any2a => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
+            Divf(Mulf(var any1, var any2), Mulf(var any2a, var any3)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
+            Divf(Mulf(var any1, var any2), Mulf(var any3, var any2a)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
+            Divf(Mulf(var any2, var any1), Mulf(var any2a, var any3)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
+            Divf(Mulf(var any2, var any1), Mulf(var any3, var any2a)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) => (any1 / any3).Provided(!any2.EqualTo(Integer.Zero)),
 
             // c / (c * d) and c / (d * c): the factor shared with the whole numerator, under the
             // same two assumptions as (a * c) / c. Without it the cancellation depended on the
             // order the divisor's factors came in, and Simplify left pi / ((5 - pi) * pi) as it
             // was and cancelled pi / (pi * (5 - pi)), which is the same tree in print order.
             // https://github.com/asc-community/AngouriMath/issues/2725
-            Divf(var any2, Mulf(var any2a, var any1)) when any2 == any2a =>
+            Divf(var any2, Mulf(var any2a, var any1)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) =>
                 (1 / any1).Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
-            Divf(var any2, Mulf(var any1, var any2a)) when any2 == any2a =>
+            Divf(var any2, Mulf(var any1, var any2a)) when any2 == any2a && !ProductsOfMatrices.IsAMatrixToDivideBy(any2) =>
                 (1 / any1).Provided(!any2.EqualTo(Integer.Zero) & any2.DomainCondition),
 
             // ({1} - {2}) / ({2} - {1})
-            Divf(Minusf(var any1, var any2), Minusf(var any2a, var any1a) denom) when (any1, any2) == (any1a, any2a) => new Providedf(-1, !denom.EqualTo(0)),
+            Divf(Minusf(var any1, var any2), Minusf(var any2a, var any1a) denom) when (any1, any2) == (any1a, any2a) && !ProductsOfMatrices.IsAMatrixToDivideBy(denom) => new Providedf(-1, !denom.EqualTo(0)),
 
             // ({1} + {2}) / ({2} + {1})
-            Divf(Sumf(var any1, var any2), Sumf(var any2a, var any1a) denom) when (any1, any2) == (any1a, any2a) => new Providedf(1, !denom.EqualTo(0)),
+            Divf(Sumf(var any1, var any2), Sumf(var any2a, var any1a) denom) when (any1, any2) == (any1a, any2a) && !ProductsOfMatrices.IsAMatrixToDivideBy(denom) => new Providedf(1, !denom.EqualTo(0)),
 
             // a / (b * {1})
             Divf(Number const1, Mulf(Number const2, var any1)) => const1 / const2 / any1,
