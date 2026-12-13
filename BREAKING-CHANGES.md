@@ -2935,6 +2935,42 @@ and DXC 1.10.2611.
 | `ln(log * log + 1)` | `r = log(((log * log) + 1.0));` | declined at `log`: a function the code calls |
 | `x + 1`, `x` named `output` in `names` | `r = (output + 1.0);` | declined at `x`: `output` is reserved in GLSL |
 
+### 0 over a matrix with no inverse is not the number 0
+
+**Silent: a number under a condition made of a matrix becomes the quotient left written, and a zero matrix gains the
+condition its entries have.** 0 over a matrix is 0 times its inverse. Simplify writes `0 / M` as `0 * M^(-1)`, and
+where M is not square or is singular that power stays written, but times 0 it was read as a number, so
+`0 / [1, 2, 3]` was `0 provided [True, True, True]`. A power of a written matrix, or a quotient by one, that
+simplification leaves written is now a matrix not written out, as a transpose of a name is: times 0, over 0 and to
+the power 0 it is left written, and it is not spread over the entries of a written matrix beside it. A written
+matrix times 0 is the zero matrix under the condition its entries have a value under, as a number times 0 is, so
+`0 / [[a, b], [c, d]]` is the zero matrix where `a d - b c` is not 0, where the inverse is. Measured on master
+(f31792b93) and on this branch; `Evaled`, which left the quotients by a written matrix written already, now gives
+the same as `Simplify` except where noted ([#2935](https://github.com/asc-community/AngouriMath/issues/2935)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `0 / [1, 2, 3]` | `0 provided [True, True, True]` | `0 / [1, 2, 3]` |
+| `0 / [[1, 2, 3], [4, 5, 6]]` | `0 provided [[True, True, True], [True, True, True]]` | `0 / [[1, 2, 3], [4, 5, 6]]` |
+| `0 / [[1, 2], [2, 4]]` | `0 provided [[True, True], [True, True]]` | `0 / [[1, 2], [2, 4]]` |
+| `0 / [[0, 0], [0, 0]]` | `0 provided [[False, False], [False, False]]` | `0 / [[0, 0], [0, 0]]` |
+| `0 / [a, b]` | `0 provided [not a = 0, not b = 0]` | `0 / [a, b]` |
+| `0 / [1, 2, 3] + 5` | `5 provided [True, True, True]` | `0 / [1, 2, 3] + 5` |
+| `0 * [1, 2, 3] ^ (-1)` | `0 provided [True, True, True]`, and so `Evaled` | `0 / [1, 2, 3]`; `Evaled` is `0 * [1, 2, 3] ^ (-1)` |
+| `0 / [1, 2] ^ 2` | `0 provided [True, True]` | `0 / [1, 2] ^ 2` |
+| `0 * [1, 2] ^ 2` | `0` | `0 * [1, 2] ^ 2` |
+| `([1, 2, 3] ^ (-1)) ^ 0` | `1 provided [True, True, True]` | `(1 / [1, 2, 3]) ^ 0`; `Evaled` is `([1, 2, 3] ^ (-1)) ^ 0` |
+| `0 / [[1, 2], [2, 4]] + [[1, 0], [0, 1]]` | `[[1 provided [[True, True], [True, True]], 0 provided ...], ...]` | `0 / [[1, 2], [2, 4]] + [[1, 0], [0, 1]]` |
+| `[1, 2] + 1 / [1, 2, 3]` | `[1 + 1 / [1, 2, 3], 2 + 1 / [1, 2, 3]]` | `[1, 2] + 1 / [1, 2, 3]` |
+| `[[1, 2], [3, 4]] * [[1, 2], [2, 4]] ^ (-1)` | `[[1 / [[1, 2], [2, 4]], 2 / [[1, 2], [2, 4]]], [3 / [[1, 2], [2, 4]], 4 / [[1, 2], [2, 4]]]]` | `[[1, 2], [3, 4]] / [[1, 2], [2, 4]]` |
+| `0 / [[a, b], [c, d]]` | `[[0, 0], [0, 0]]` | `[[0, 0], [0, 0]] provided not a * d - b * c = 0` |
+| `0 * [1 / x, 2]` | `[0, 0]` | `[0, 0] provided not x = 0` |
+| `1 / [1, 2, 3] - 1 / [1, 2, 3]` | `0 provided [True, True, True]` | `0 / [1, 2, 3]` |
+| `[1, 2, 3] ^ (-1) / [1, 2, 3] ^ (-1)` | `1 provided [True, True, True]` | `1 provided [not 1 / [1, 2, 3] = 0, not 1 / [1, 2, 3] = 0, not 1 / [1, 2, 3] = 0]`, still wrong: `a / a` is rewritten to 1 for a matrix `a` |
+| `0 / ([1, 2, 3] ^ (-1))` | `0 provided [True, True, True]` | `[0, 0, 0]`, still wrong: `a / (b / c)` is rewritten to `a c / b` for a matrix `c` |
+| `0 / [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]]` | unchanged |
+| `[[1, 2], [2, 4]] ^ 0`, `[1, 2, 3] ^ 0`, `1 / [1, 2, 3]` | `[[1, 0], [0, 1]]`, written, written | unchanged |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and
