@@ -1140,6 +1140,13 @@ namespace AngouriMath
             // https://github.com/asc-community/AngouriMath/issues/882
             if (this is Matrix matrix)
                 return matrix.With((_, _, entry) => entry.Expand(level));
+            // And an expression that is a matrix is evaluated to one, where it can be, and expanded entry by entry.
+            // Multiplied out as a sum, ([[1, 2], [3, 4]] + a) * ([[0, 1], [1, 0]] + b) read the a and the b as
+            // numbers to distribute, where a number added to a matrix is added to every entry; evaluating it is what
+            // reads them as evaluation does. Where it cannot be, the products of matrices are kept whole below.
+            // https://github.com/asc-community/AngouriMath/issues/2947
+            if (Functions.ProductsOfMatrices.MayBeAMatrix(this) && InnerSimplified is Matrix evaluated)
+                return evaluated.Expand(level);
 
             static Entity Expand_(Entity e, int level) =>
                 level <= 1
@@ -1200,6 +1207,22 @@ namespace AngouriMath
 
             foreach (var term in Sumf.LinearChildren(expanded))
             {
+                // A term that may be a matrix is a monomial of its own: its factors are put back in the order of
+                // their keys, and a product of matrices does not commute.
+                // https://github.com/asc-community/AngouriMath/issues/2947
+                if (Functions.ProductsOfMatrices.MayBeAMatrix(term))
+                {
+                    var wholeKey = "\u0001" + term.StringizeAscii();
+                    if (coefficients.TryGetValue(wholeKey, out var counted))
+                        coefficients[wholeKey] = (counted + 1).InnerSimplified;
+                    else
+                    {
+                        order.Add(wholeKey);
+                        coefficients[wholeKey] = 1;
+                        monomials[wholeKey] = term;
+                    }
+                    continue;
+                }
                 Entity coefficient = 1;
                 var exponents = new Dictionary<string, Entity>();
                 var bases = new Dictionary<string, Entity>();
