@@ -396,6 +396,28 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
 | `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
 
+### Over the reals, an antiderivative off the real line by a constant is made real where its integrand is real
+
+**Silent: answers change form; each was off the real line.** Under `MathS.Settings.Codomain = Domain.Real`, some
+answers of `Integrate` had the integrand as their derivative but were off the real line by a constant on an interval
+where the integrand is real: a whole power taken out as a factor that is not real there, `((x^2 - 1)^2)^(1/4)` as
+`K sqrt(x^2 - 1)` with `K = -i` on `(-1, 1)`; and a logarithm of an argument negative there, written below a
+substitution or for a question respelled one level down, where the rule could not tell that its variable was real.
+`Integrate` now measures the answer at sampled points where the integrand is real. Where it is off the real line
+there, each `ln(u)` whose argument is real at every such point takes the modulus; failing that, the answer is
+written as its real part, `Re(F)`, whose derivative along the real line is the real part of `F'`. Either is kept only
+where it is real at every such point and its derivative is the integrand there. The default codomain is unchanged.
+Measured on master (d09a07a90) and on this branch
+([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `((x^2 - 1)^2)^(1/4)` | `((x^2 - 1)^2)^(1/4) / sqrt(x^2 - 1) * (2 * x * sqrt(x^2 - 1) / 4 - 1/2 * ln(2 * x + 2 * sqrt(x^2 - 1)))`, off the real line below 1 | `Re(` the same `)` |
+| `((1 - x^2)^2)^(1/4)` | `((1 - x^2)^2)^(1/4) / sqrt(1 - x^2) * ((-2) * x * sqrt(1 - x^2) / (-4) + 1/2 * -arcsin((-2) * x / 2))`, off the real line past `±1` | `Re(` the same `)` |
+| `sqrt((x + 1)/x)` | `... -1/2 * ln((2 * sqrt(1 + (x^(-1/2))^2) + 2) / (2 * sqrt(1 + (x^(-1/2))^2) - 2)) ...`, off below -1 | `... ln(abs(...)) ...` |
+| `1/((x^2 + 1) * sqrt(x^2 - 4 * x + 3))` | `... * ln((1 + ...) / (1 - ...)) + ...`, off the real line | `... * ln(abs((1 + ...) / (1 - ...))) + ...` |
+| `ln(ln(2 * x - 3)^2)` | `... ln(ln(2 * x - 3)) ...`, off by a multiple of `pi i` for `3/2 < x < 2` | `... ln(abs(ln(2 * x - 3))) ...` |
+
 ### Over the reals, an antiderivative's logarithms take the modulus where their argument can be negative
 
 **Silent: answers change form, and one was wrong.** Under `MathS.Settings.Codomain = Domain.Real`, `Integrate`
