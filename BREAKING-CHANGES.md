@@ -63,6 +63,24 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
+
+**Silent: non-real roots go.** `e ^ (a + k pi i)` with `k` a whole number is the real number `(-1)^k e^a`. Its
+enclosure held a little either side of the negative real axis, so a cube root of it had no enclosure. Under
+`MathS.Settings.Codomain = Domain.Real`, all three roots of `x^3 = e^(2 + pi i)` were left undecided and kept,
+and two of them are `0.974 -+ 1.687i`. Both interval evaluations now read `e ^ w` as that real number where the
+imaginary part of `w` is written as a whole multiple of pi. `ln(x^3) = a + pi i` now has no real root, like
+`ln(x) = a + pi i`: `ln` has no real value at `-e^a`. The default codomain, `Domain.Complex`, is unchanged.
+Measured on master (80daca152) and on this branch
+([#2961](https://github.com/asc-community/AngouriMath/issues/2961)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^3 = e^(2 + pi * i)` | `{ (e ^ (2 + pi * i)) ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * (e ^ (2 + pi * i)) ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * (e ^ (2 + pi * i)) ^ (1/3) }` | `{ (e ^ (2 + pi * i)) ^ (1/3) }`, which is `-e^(2/3)` |
+| `x^3 = e^(1 - 3 * pi * i)` | the three cube roots | `{ (e ^ (1 - 3 * pi * i)) ^ (1/3) }` |
+| `x^3 = sinh(2 + pi * i)` | the three cube roots of `(e ^ (2 + pi * i) - e ^ (-(2 + pi * i))) / 2` | the real one, `-sinh(2)^(1/3)` |
+| `ln(x^3) = 2 + pi * i` | `{ (e ^ (-(-2 + -pi * i))) ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * (e ^ (-(-2 + -pi * i))) ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * (e ^ (-(-2 + -pi * i))) ^ (1/3) }` | `{ }` |
+
 ### Over the reals, a root where the equation has no real value is not answered
 
 **Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,
