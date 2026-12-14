@@ -1476,21 +1476,27 @@ namespace AngouriMath.Tests.Common
         }
 
         // https://github.com/asc-community/AngouriMath/issues/2956
-        // Over the reals a logarithm has a base above 0 other than 1. log(b, x) = 2 was { b ^ 2 } for every b,
-        // where at b = -1 that is 1 and log(-1, 1) is 0, and at b = 1 and b = 0 there is no logarithm to the base.
-        // Each member is substituted at numbers for the parameter: where it is kept it solves the equation, and
-        // where the parameter is no base no member is kept, as with the number written in.
+        // Over the reals log(b, x) = 2 was { b ^ 2 } for every b, where at b = -1 that is 1 and log(-1, 1) is 0, and at
+        // b = 1 and b = 0 there is no logarithm to the base. A base below 0 has a real logarithm of 1 and of itself,
+        // log(-1, 1) = 0 and log(-2, -2) = 1, so those roots stay. Each member is substituted at numbers for b: where
+        // it is kept it is real and solves the equation, and where b admits no root no member is kept.
         [Theory]
         [InlineData("log(b, x) = 2", "2; 1/2; 3", "-1; 1; 0; -2")]
         [InlineData("log(b, x) = -1", "2; 1/2", "-1; 1; -2")]
+        [InlineData("log(b, x) = 0", "2; 1/2; -1; -2", "1; 0")]
+        [InlineData("log(b, x) = 1", "2; 1/2; -1; -2", "1; 0")]
         [InlineData("log(b, x + 1) = 2", "2; 1/2", "-1; 1; 0; -2")]
         [InlineData("log(b, 2 x) = 2", "2; 1/2", "-1; 1; 0; -2")]
         [InlineData("log(b, x) ^ 2 = 4", "2; 1/2", "-1; 1; 0; -2")]
-        [InlineData("log(b, x) + log(b, x) ^ 2 = 2", "2; 1/2", "-1; 1; -2")]
-        [InlineData("ln(x) / ln(b) = 2", "2; 1/2", "-1; 1; 0; -2")]
+        [InlineData("log(b, x) + log(b, x) ^ 2 = 2", "2; 1/2; -1; -2", "1; 0")]
+        [InlineData("log(b, x) = log(b, 3)", "2; 1/2; -1; -2", "")]
+        [InlineData("log(sqrt(b), x) = 2", "4; 1/4; -4", "1; 0")]
+        [InlineData("log(-1, x) = b", "0; 1", "2; -1")]
         [InlineData("log(x, b) = 2", "4; 1/4", "-4; 1; 0")]
+        [InlineData("log(x, b) = 1", "4; -4", "1; 0")]
         [InlineData("log(x, 4) = b", "2; -2; 1/2; 1", "")]
-        public void Issue2956_OverTheRealsALogarithmHasAPositiveBaseOtherThanOne(string equation, string bases, string noBases)
+        [InlineData("log(-1, x) + log(-1, x) ^ 2 = 2", "0", "")]
+        public void Issue2956_OverTheRealsALogarithmIsInvertedWhereItsBaseHasOne(string equation, string bases, string noBases)
         {
             using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
             var eq = Assert.IsType<Entity.Equalsf>(equation.ToEntity());
@@ -1504,6 +1510,7 @@ namespace AngouriMath.Tests.Common
                 Assert.NotEmpty(kept);
                 foreach (var root in kept)
                 {
+                    Assert.True(((Entity.Number.Complex)root).ImaginaryPart.IsZero, $"{equation} at b = {at}: {root} is not real");
                     var residual = (eq.Left - eq.Right).Substitute("b", at).Substitute("x", root).Evaled;
                     var number = Assert.IsAssignableFrom<Entity.Number.Real>(residual);
                     Assert.True(number.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-20")) < 0, $"{equation} at b = {at}, x = {root}: {residual}");
