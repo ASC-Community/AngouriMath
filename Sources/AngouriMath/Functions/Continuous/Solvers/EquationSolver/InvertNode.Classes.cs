@@ -229,6 +229,24 @@ namespace AngouriMath
                     && IsDecided(MathS.Pow(Base, real).EqualTo(value)) == Boolean.True
                     && Exponent.Invert(real, x) is { } realRoot)
                     return family.Concat(realRoot);
+                // And so for a base or a value with a name in it, where the base may be a negative
+                // real: b ^ x = 4 has 2/3 at b = -8. The candidate is log(-b, |value|), and a root
+                // where b is negative and its power is the value. A base of -1 and a value of 0 are
+                // left out before the power is asked for, log(1, |value|) and log(-b, 0) having no
+                // value: b ^ x = 2 at b = -1 is the family alone, as it was.
+                // https://github.com/asc-community/AngouriMath/issues/2962
+                if (family is { } && (Base.Vars.Any() || value.Vars.Any())
+                    && (Base.Vars.Any() ? !TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)) : Base.Evaled is Real { IsNegative: true }))
+                {
+                    var candidate = MathS.Log(-Base, MathS.Abs(value));
+                    var condition = (new Lessf(Base, Integer.Zero) & !Base.EqualTo(Integer.MinusOne) & !value.EqualTo(Integer.Zero)
+                                     & MathS.Pow(Base, candidate).EqualTo(value)).InnerSimplified;
+                    if ((condition as Boolean ?? condition.Evaled as Boolean) is { } decided)
+                        return decided == Boolean.True && Exponent.Invert(candidate, x) is { } decidedRoot ? family.Concat(decidedRoot) : family;
+                    return Exponent.Invert(candidate, x) is { } realRoots
+                        ? family.Concat(realRoots.Select(root => root.Provided(condition)))
+                        : family;
+                }
                 return family;
             }
 
@@ -1195,13 +1213,32 @@ namespace AngouriMath
                 if (Base.ContainsNode(x))
                     // log_x(a) = value => a = x ^ value => x = a ^ (1 / value), a base that is 0 or 1
                     // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
-                    return Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), overTheReals
+                    return Within(Base.Invert(overTheReals ? MathS.Pow(Antilogarithm, 1 / value) : PrincipalPower(Antilogarithm, 1 / value, MathS.Ln(Antilogarithm) / value), x), overTheReals
                         ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
                         : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value)));
                 // log_a(x) = value => x = a ^ value
-                return Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), overTheReals
+                return Within(Antilogarithm.Invert(overTheReals ? MathS.Pow(Base, value) : PrincipalPower(Base, value, value * MathS.Ln(Base)), x), overTheReals
                     ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
                     : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base))));
+            }
+
+            /// <summary>
+            /// The principal power <c>a ^ p</c>, which is <c>e ^ w</c> for <paramref name="logarithm"/>
+            /// <c>w = p ln(a)</c>, and the root of <c>log(a, x) = p</c> and of <c>log(x, a) = 1 / p</c>.
+            /// Written <c>a ^ p</c> it is the evaluator's real root wherever <c>a</c> is a negative real
+            /// and <c>p</c> a rational with an odd denominator below ten, (-8)^(1/3) being -2, which no
+            /// logarithm of -8 has 1/3 for: log(x, -8) = 3 was { }, its root 1 + sqrt(3) i checked as
+            /// -2 and dropped, and log(x, a) = 3 was { a ^ (1/3) }, -2 at a = -8. There, and wherever a
+            /// name may make it so, it is <c>e ^ w</c>, which Simplify keeps.
+            /// https://github.com/asc-community/AngouriMath/issues/2960
+            /// </summary>
+            private static Entity PrincipalPower(Entity @base, Entity power, Entity logarithm)
+            {
+                var mayBeNegative = @base.Vars.Any()
+                    ? !TreeAnalyzer.IsKnown(new Greaterf(@base, Integer.Zero))
+                    : @base.Evaled is Real { IsNegative: true };
+                var mayTakeTheRealRoot = power.Vars.Any() || Core.Compilation.RealProducts.RealRootExponent(power) is not null;
+                return mayBeNegative && mayTakeTheRealRoot ? MathS.Pow(MathS.e, logarithm) : MathS.Pow(@base, power);
             }
 
             /// <summary>

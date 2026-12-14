@@ -1592,6 +1592,85 @@ namespace AngouriMath.Tests.Common
                 Assert.False(solved.TryContains(notARoot.ToEntity(), out var contains) && contains, $"{equation}: {notARoot} in {solved}");
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2960
+        // log(x, a) = c has the root e ^ (ln(a) / c), the principal power, and log(a, x) = c the root e ^ (c ln(a)). Both
+        // were written a ^ p, which the evaluator takes as the real root where a is negative and p a rational with an
+        // odd denominator below ten: log(x, -8) = 3 was { }, its root 1 + sqrt(3) i checked as -2 and dropped, and
+        // log(x, a) = 3 was { a ^ (1/3) }, -2 at a = -8, where log(-2, -8) is not 3. Each answer is substituted at the
+        // numbers given, and what is kept is compared with the roots, each checked by substituting it into the equation.
+        [Theory]
+        [InlineData("log(x, -8) = 3", "", "1 + sqrt(3) * i")]
+        [InlineData("log(x, a) = 3", "a = -8", "1 + sqrt(3) * i")]
+        [InlineData("log(x, a) = c", "a = -8; c = 3", "1 + sqrt(3) * i")]
+        [InlineData("log(x, -8) = 3/2", "", "-2 + 2 * sqrt(3) * i")]
+        [InlineData("log(x, a) = 3/2", "a = -8", "-2 + 2 * sqrt(3) * i")]
+        [InlineData("log(x, -1) = -3", "", "1/2 - sqrt(3) / 2 * i")]
+        [InlineData("log(-8, x) = 1/3", "", "1 + sqrt(3) * i")]
+        [InlineData("log(a, x) = 1/3", "a = -8", "1 + sqrt(3) * i")]
+        [InlineData("log(a, x + 1) = 2/3", "a = -8", "-3 + 2 * sqrt(3) * i")]
+        [InlineData("log(x, a) = 3", "a = 8", "2")]
+        [InlineData("log(a, x) = 1/3", "a = 8", "2")]
+        public void Issue2960_ALogarithmToANegativeBaseIsInvertedToThePrincipalPower(string equation, string at, string root)
+        {
+            var eq = Assert.IsType<Entity.Equalsf>(equation.ToEntity());
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(eq.Solve("x"));
+            Entity Specialize(Entity expression)
+            {
+                foreach (var assignment in at.Split("; ", System.StringSplitOptions.RemoveEmptyEntries))
+                    expression = expression.Substitute(assignment.Split(" = ")[0], assignment.Split(" = ")[1].ToEntity());
+                return expression;
+            }
+            var expected = (Entity.Number.Complex)root.ToEntity().Evaled;
+            var specialized = (Entity.Equalsf)Specialize(eq);
+            Assert.Equal(((Entity.Number.Complex)specialized.Right.Evaled).Stringize(),
+                ((Entity.Number.Complex)specialized.Left.Substitute("x", expected).Evaled).Stringize());
+            var kept = solved.Select(member => Specialize(member).Simplify().Evaled)
+                .OfType<Entity.Number.Complex>().Where(number => !number.RealPart.IsNaN).ToList();
+            var single = Assert.Single(kept);
+            Assert.True(((Entity.Number.Real)Entity.Number.Abs(single - expected)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0,
+                $"{equation} at {at}: kept {single}, expected {expected}, from {solved}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2962
+        // b ^ x = c has, beyond the principal family, the exponents the evaluator takes as the real root of a negative
+        // base: (-8) ^ (2/3) is 4. With the base written in #2956 added it; with a name for the base or the value it
+        // was missing, so b ^ x = 4 lacked 2/3 at b = -8. It is log(-b, |c|) where b is negative and its power is c,
+        // and no root is added elsewhere: at b = -1, where log(1, |c|) has no value, and at b = 2 the finite part is
+        // empty. Each finite member is substituted and checked by substituting it into the equation.
+        [Theory]
+        [InlineData("b ^ x = 4", "-8", "4", "2/3")]
+        [InlineData("b ^ x = -2", "-8", "-2", "1/3")]
+        [InlineData("b ^ x = 1/4", "-8", "1/4", "-2/3")]
+        [InlineData("b ^ (2 x) = 4", "-8", "4", "1/3")]
+        [InlineData("b ^ x = c", "-8", "4", "2/3")]
+        [InlineData("(-8) ^ x = c", "-8", "16", "4/3")]
+        [InlineData("b ^ x = c", "-8", "3", "")]
+        [InlineData("b ^ x = 4", "2", "4", "")]
+        [InlineData("b ^ x = 2", "-1", "2", "")]
+        [InlineData("b ^ x = 2", "i", "2", "")]
+        public void Issue2962_ANamedBaseHasTheRealRootsExponent(string equation, string b, string c, string root)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            var finite = new System.Collections.Generic.List<Entity>();
+            void Collect(Entity set)
+            {
+                if (set is Entity.Set.Unionf union) { Collect(union.Left); Collect(union.Right); }
+                else if (set is Entity.Set.FiniteSet members) finite.AddRange(members);
+            }
+            Collect(solved);
+            Entity Specialize(Entity expression) => expression.Substitute("b", b.ToEntity()).Substitute("c", c.ToEntity());
+            var kept = finite.Select(member => Specialize(member).Simplify().Evaled)
+                .OfType<Entity.Number.Complex>().Where(number => !number.RealPart.IsNaN).ToList();
+            if (root == "")
+            {
+                Assert.True(kept.Count == 0, $"{equation} at b = {b}, c = {c}: kept {string.Join(", ", kept)}, from {solved}");
+                return;
+            }
+            var eq = (Entity.Equalsf)Specialize(equation.ToEntity());
+            Assert.Equal(eq.Right.Evaled, eq.Left.Substitute("x", root.ToEntity()).Evaled);
+            Assert.Equal(root.ToEntity().Evaled, Assert.Single(kept));
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.
