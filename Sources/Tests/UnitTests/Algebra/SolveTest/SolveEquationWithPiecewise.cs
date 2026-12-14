@@ -63,7 +63,9 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("(x ^ 2 provided x > 0) = 4", "{ 2 }")] // Quadratic with provided condition
         // ln(x) = 2 ln(b) has a root only where 2 ln(b) is in ln's strip: log(-1, 1) is 0, not 2.
         // https://github.com/asc-community/AngouriMath/issues/2713
-        [InlineData("log(b, x) = 2", "{ b ^ 2 provided -pi < 2 * Im(ln(b)) and 2 * Im(ln(b)) <= pi }")]
+        // And b is a base other than 0 and 1, where log(1, 1) and log(0, 0) are NaN.
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        [InlineData("log(b, x) = 2", "{ b ^ 2 provided not b = 0 and not b = 1 and -pi < 2 * Im(ln(b)) and 2 * Im(ln(b)) <= pi }")]
         // `(x! provided x > 7) = 6` answered `{ }` here, which was true only because the solver
         // claimed x! = 6 had no roots; it has 3. It is AnUnwrittenInverseIsNotTheEmptySetTest's now.
         public void SolveWithProvidedPreservesConditions(string equation, string result)

@@ -185,6 +185,36 @@ master had and that solved it was lost. Measured on master (bb7ae01c6) and on th
 | `log(-1, x) = c` | `{ (-1) ^ c }`: wrong at `c = 2, -1` | `{ (-1) ^ c provided c = 0 or c = 1 }` |
 | `log(-1, x) = 0`, `log(-1, x) + log(-1, x) ^ 2 = 2`, `log(x, 4) = a`, `e^(ln(x)^2) = 1` | `{ 1 }`, `{ -1 }`, `{ 4 ^ (1 / a) }`, a family | unchanged |
 
+### A logarithm or a power to a base that is not positive keeps only the roots that base gives
+
+**Silent: roots at a base that does not give them go, and the real exponent of a negative base is answered.**
+What the entry above left. Under `MathS.Settings.Codomain = Domain.Real`, a logarithm whose value or base need not be
+real kept a root wherever `ln`'s strip held, which is not where the root is real: `ln(x) / ln(b) = 2` was
+`{ e ^ (2 / (1 / ln(b))) }`, 4 at `b = -2`, where `ln(4) / ln(-2)` is not 2; and `log(sqrt(b), x) = 1` was
+`{ sqrt(b) }`, `2i` at `b = -4`. Such a root, `e ^ w`, now carries `Im(w) = 0 or Im(w) = pi`, which keeps -1 for
+`ln(x) / ln(b) = 1` at `b = -1` and -4 for `log(sqrt(b), x) = 2` at `b = -4`. A power `b ^ x = c` to a base that is
+not known to be positive was `{ log(b, c) }`, not real at `b = -2`, and with the base written in `(-2) ^ x = 4` was
+`{ }`. A real exponent `f` has `|b| ^ f = |c|` whether the power is principal or the evaluator's real root of a
+negative base, so `log(|b|, |c|)` is the one candidate, and a root exactly where its power is `c`: `(-2) ^ x = 4` is
+`{ 2 }`, `(-8) ^ x = 4` is `{ 2/3 }`, `(-3) ^ x = 4` is `{ }`. A symbolic real base answers `log(b, c)` where
+`b > 0 and c > 0`, or `c` is 1 or `b`, and `log(-b, |c|)` where `b < 0` and its power is `c`. Over the complex
+numbers, `log(b, x) = c` and `log(x, a) = c` now carry `not b = 0 and not b = 1` (`log(1, 1)` and `log(0, 0)` are
+NaN), and a negative base written in keeps the evaluator's real root beyond the principal family: `(-8) ^ x = 4`
+gains 2/3. Of 8448 generated equations (16 shapes, `b` in -8, -4, -2, -1, -1/2, 0, 1/2, 1, 2, e, 3, `c` in eight
+values, both codomains, `b` written in or substituted afterwards), 1068 wrong answers are right and 33 are declined,
+and no answer that was right is wrong or declined; every root of a changed answer was checked with mpmath. Measured
+on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `ln(x) / ln(b) = 2`, over the reals | `{ e ^ (2 / (1 / ln(b))) }`: 4 at `b = -2` | the same, `provided Im(2 / (1 / ln(b))) = 0 or Im(2 / (1 / ln(b))) = pi` |
+| `log(sqrt(b), x) = 1`, over the reals | `{ sqrt(b) }` with the strip: `2i` at `b = -4` | the same, provided `Im(ln(sqrt(b)))` is 0 or pi |
+| `b ^ x = 4`, over the reals | `{ log(b, 4) }`: not real at `b = -2` | `{ log(b, 4) provided not b = 0 and not b = 1 and (b > 0 or 4 = b), log(-b, 4) provided b < 0 and not b = -1 and b ^ log(-b, 4) = 4 }` |
+| `(-2) ^ x = 4`, `(-8) ^ x = 4`, over the reals | `{ }`, `{ }` | `{ 2 }`, `{ 2/3 }` |
+| `log(b, x) = 2` | `{ b ^ 2 }` with the strip: 1 at `b = 1` | the same, provided `not b = 0 and not b = 1` |
+| `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
+| `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is
