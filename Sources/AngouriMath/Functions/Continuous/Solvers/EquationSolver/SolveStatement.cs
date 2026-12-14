@@ -228,6 +228,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite)
                 return roots;
             var digits = IntervalDigits();
+            if (WhereTheRadicalRootsAreReal(finite, equation, digits) is { } conditioned)
+                roots = finite = conditioned;
             var kept = new List<Entity>();
             var real = new List<Numerics.PreciseInterval>();
             List<Entity>? undecided = null;
@@ -302,6 +304,191 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         if (values[i].High.CompareTo(values[j].Low) >= 0 && values[j].High.CompareTo(values[i].Low) >= 0)
                             return false;
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Over the reals, each root with a name in it that is <c>s + c v ^ (k/q)</c>, for a number
+        /// <c>c</c>, a rational <c>k/q</c> that is not whole, and <c>s</c> and <c>v</c> real wherever
+        /// they are defined, provided where it is real, and left out where it is real only where another
+        /// root equals it. <see langword="null"/> where no root is of that shape.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The numbers are dropped by value below, and a root with a name in it was kept whole: over the
+        /// reals <c>x^3 = b</c> was answered with the two cube roots of <c>b</c> that a primitive cube
+        /// root of unity multiplies, which are real at no <c>b</c> other than 0, and <c>x^2 = b</c> with
+        /// <c>{ sqrt(b), -sqrt(b) }</c>, which are not real where <c>b</c> is negative.
+        /// https://github.com/asc-community/AngouriMath/issues/2965
+        /// </para>
+        /// <para>
+        /// Where <c>v</c> is positive, <c>v ^ (k/q)</c> is positive, and the root is real exactly where
+        /// <c>c</c> is. Where <c>v</c> is negative, the evaluator takes <c>v ^ (k/q)</c> as
+        /// <c>|v| ^ (k/q)</c> times <c>(-1) ^ k</c> where the denominator is odd and below ten, the real
+        /// root, (-8)^(1/3) being -2, and times <c>e ^ (i pi k/q)</c> otherwise; the root is real exactly
+        /// where <c>c</c> times that is. Where <c>v</c> is 0 and <c>k</c> positive the root is <c>s</c>.
+        /// Only a number shown off the real line by its enclosure rules a sign out, so a root is never
+        /// dropped where it may be real. A root real only where <c>v</c> is 0 is dropped where another
+        /// with the same <c>s</c> and power is real there as well, being equal to it: of the four roots
+        /// of <c>x^4 = b</c>, <c>b^(1/4)</c> and <c>-b^(1/4)</c> remain, provided <c>b &gt;= 0</c>.
+        /// A root with a name that is not in <paramref name="equation"/>, the parameter of a family, is
+        /// left to the family's own conditions, and a root that has conditions already to those:
+        /// <c>x^(2/3) = b</c> is <c>b^(3/2)</c> where <c>arg(b)</c> is within <c>2/3 pi</c> of 0.
+        /// </para>
+        /// <para>
+        /// A root of another shape is left as it was: one through a power of something that may itself be
+        /// off the real line, as Cardano's are with three real roots, can be real by way of numbers that
+        /// are not, and nothing here tells where.
+        /// </para>
+        /// </remarks>
+        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits)
+        {
+            if (!roots.Any(root => root.Vars.Any()))
+                return null;
+            var members = roots.ToList();
+            // A parameter a family minted is not real throughout, and the family carries where it is real.
+            var symbols = equation.Vars.ToList();
+            var radicals = members.Select(root => root is not Providedf && root.Vars.All(symbols.Contains) ? RadicalRoot.Of(root, digits) : null).ToList();
+            var changed = false;
+            var result = new List<Entity>();
+            for (var i = 0; i < members.Count; i++)
+            {
+                if (radicals[i] is not { } radical)
+                {
+                    result.Add(members[i]);
+                    continue;
+                }
+                changed = true;
+                if (radical.IsRealOnlyAtZero)
+                {
+                    // Equal to s at v = 0, as each root of its group is: kept where none other is real there.
+                    var group = Enumerable.Range(0, members.Count).Where(j => radicals[j] is { } other && radical.SharesThePowerWith(other)).ToList();
+                    if (group.Any(j => radicals[j]!.IsRealAtZero && !radicals[j]!.IsRealOnlyAtZero) || group.First() != i)
+                        continue;
+                }
+                if (radical.Condition is not Entity.Boolean { Value: false })
+                    result.Add(members[i].Provided(radical.Condition));
+            }
+            return changed ? result.ToSet() : null;
+        }
+
+        /// <summary>
+        /// A root <c>s + c v ^ (k/q)</c>, with where it is real: see <see cref="WhereTheRadicalRootsAreReal"/>.
+        /// </summary>
+        private sealed class RadicalRoot
+        {
+            private Entity Shift = Integer.Zero;
+            private Entity Radicand = Integer.Zero;
+            private ERational Exponent = ERational.Zero;
+            private bool WherePositive, WhereNegative, WhereZero;
+            private Entity WhereTheRadicandIsReal = Entity.Boolean.True;
+
+            internal bool IsRealAtZero => WhereZero;
+            internal bool IsRealOnlyAtZero => WhereZero && !WherePositive && !WhereNegative;
+            internal bool SharesThePowerWith(RadicalRoot other)
+                => Exponent.Equals(other.Exponent) && Radicand == other.Radicand && Shift == other.Shift;
+
+            internal Entity Condition
+            {
+                get
+                {
+                    Entity? condition = (WherePositive, WhereNegative, WhereZero) switch
+                    {
+                        (true, true, _) => Entity.Boolean.True,
+                        (true, false, true) => new GreaterOrEqualf(Radicand, Integer.Zero),
+                        (false, true, true) => new LessOrEqualf(Radicand, Integer.Zero),
+                        (true, false, false) => new Greaterf(Radicand, Integer.Zero),
+                        (false, true, false) => new Lessf(Radicand, Integer.Zero),
+                        (false, false, true) => Radicand.EqualTo(Integer.Zero),
+                        (false, false, false) => Entity.Boolean.False,
+                    };
+                    var simplified = (WhereTheRadicandIsReal & condition).InnerSimplified;
+                    return simplified as Entity.Boolean ?? simplified.Evaled as Entity.Boolean ?? simplified;
+                }
+            }
+
+            internal static RadicalRoot? Of(Entity root, int digits)
+            {
+                if (!root.Vars.Any())
+                    return null;
+                // The outermost power to a rational that is not whole with a name in its base, alone.
+                var powers = root.Nodes.OfType<Powf>().Where(node => node.Exponent is Rational and not Integer && node.Base.Vars.Any()).ToList();
+                var outermost = powers.Where(node => !powers.Any(other => other.Base.ContainsNode(node))).Distinct().ToList();
+                if (outermost.Count != 1 || outermost[0] is not { Base: var radicand, Exponent: Rational { ERational: var exponent } } power
+                    || Linear(root, power) is not { Coefficient: var coefficient, Shift: var shift }
+                    || coefficient.Evaled is not Complex { IsFinite: true } c || c.IsZero)
+                    return null;
+                // A radicand that is itself such a root is real where it says. Elsewhere c v ^ (1/q) is not
+                // real where c ^ q is a real other than 0, its q-th power being c ^ q v: so the root is real
+                // only where the radicand is and the signs below allow. ((-1 + sqrt(1 - 4b))/2) ^ (1/3)
+                // times a cube root of unity, a root of x^6 + x^3 + b, is not real at b = 1.
+                Entity whereTheRadicandIsReal = Entity.Boolean.True;
+                if (!IsRealWhereDefined(radicand))
+                {
+                    if (!exponent.Numerator.Equals(EInteger.One)
+                        || MathS.Pow(coefficient, Integer.Create(exponent.Denominator)).InnerSimplified is not Rational
+                        || Of(radicand, digits) is not { } inner)
+                        return null;
+                    whereTheRadicandIsReal = inner.Condition;
+                }
+                // On the negative side the evaluator's power is |v| ^ (k/q) times this factor.
+                var factor = Core.Compilation.RealProducts.TakesTheRealRootOfANegative(exponent)
+                    ? (Entity)(exponent.Numerator.IsEven ? Integer.One : Integer.MinusOne)
+                    : MathS.Pow(MathS.e, MathS.i * MathS.pi * Rational.Create(exponent));
+                return new RadicalRoot
+                {
+                    Shift = shift.InnerSimplified,
+                    Radicand = radicand,
+                    Exponent = exponent,
+                    WherePositive = !IsShownNotReal(coefficient, digits),
+                    WhereNegative = !IsShownNotReal(coefficient * factor, digits),
+                    WhereZero = exponent.Sign > 0,
+                    WhereTheRadicandIsReal = whereTheRadicandIsReal,
+                };
+            }
+
+            private static bool IsShownNotReal(Entity number, int digits)
+                => number.Evaled is not Real
+                   && Numerics.PreciseEvaluation.Of(number, digits) is { } enclosure && enclosure.Im.Mignitude.Sign > 0;
+
+            /// <summary>Names and real numbers under arithmetic and whole powers: real wherever defined.</summary>
+            private static bool IsRealWhereDefined(Entity expression)
+                => expression.Nodes.All(node => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer });
+
+            /// <summary><c>(c, s)</c> with <paramref name="expression"/> <c>= s + c</c> <paramref name="power"/>, for a number <c>c</c> and a real <c>s</c>.</summary>
+            private static (Entity Coefficient, Entity Shift)? Linear(Entity expression, Powf power)
+            {
+                if (expression == power)
+                    return (Integer.One, Integer.Zero);
+                if (!expression.ContainsNode(power))
+                    return IsRealWhereDefined(expression) ? (Integer.Zero, expression) : null;
+                switch (expression)
+                {
+                    case Sumf(var left, var right):
+                        return Linear(left, power) is { } sumLeft && Linear(right, power) is { } sumRight
+                            ? (sumLeft.Coefficient + sumRight.Coefficient, sumLeft.Shift + sumRight.Shift) : null;
+                    case Minusf(var left, var right):
+                        return Linear(left, power) is { } minuend && Linear(right, power) is { } subtrahend
+                            ? (minuend.Coefficient - subtrahend.Coefficient, minuend.Shift - subtrahend.Shift) : null;
+                    case Mulf(var left, var right) when !left.ContainsNode(power):
+                        return Scaled(left, Linear(right, power), false);
+                    case Mulf(var left, var right) when !right.ContainsNode(power):
+                        return Scaled(right, Linear(left, power), false);
+                    case Divf(var left, var right) when !right.ContainsNode(power):
+                        return Scaled(right, Linear(left, power), true);
+                    default:
+                        return null;
+                }
+
+                // A number times the root: a number off the real line only where s is 0, which it keeps real.
+                static (Entity, Entity)? Scaled(Entity number, (Entity Coefficient, Entity Shift)? inner, bool divide)
+                {
+                    if (inner is not { Coefficient: var coefficient, Shift: var shift } || number.Vars.Any() || number.Evaled is not Complex { IsFinite: true, IsZero: false } value)
+                        return null;
+                    if (value is not Real && shift.Evaled is not Complex { IsZero: true })
+                        return null;
+                    return divide ? (coefficient / number, shift / number) : (number * coefficient, number * shift);
+                }
             }
         }
 

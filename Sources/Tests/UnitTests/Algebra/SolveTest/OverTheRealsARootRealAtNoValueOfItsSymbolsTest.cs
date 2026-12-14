@@ -85,21 +85,15 @@ namespace AngouriMath.Tests.Algebra
             => Assert.Equal(2, Assert.IsType<FiniteSet>(Solved("x^4 - (a^2 + 1)", Domain.Real)).Count);
 
         /// <summary>
-        /// Each root here is real at some real value of the symbols, at <c>a = 0</c> alone for
-        /// <c>&#177;sqrt(-a^2)</c> and the roots of <c>x^4 = -a^4</c>, and where <c>a^2 &gt;= 4 e^a</c>
-        /// for those of <c>x^2 + a x + e^a</c>, so the answer is the one over the complex numbers.
+        /// Each root here is real at some real value of the symbols, where <c>a^2 &gt;= 4 e^a</c> for
+        /// those of <c>x^2 + a x + e^a</c>, so the answer is the one over the complex numbers. A root
+        /// that is a power of a real is provided where it is real instead: see
+        /// <see cref="OverTheRealsARadicalRootIsKeptWhereItIsRealTest"/>.
         /// </summary>
         [Theory]
-        [InlineData("x^2 - a")]
-        [InlineData("x^2 + a")]
         [InlineData("x^2 + a^2")]
-        [InlineData("x^2 + a^2 + b^2")]
-        [InlineData("x^4 + a^4")]
-        [InlineData("x^6 - a")]
         [InlineData("x^2 + a * x + e^a")]
         [InlineData("x^2 - x + e^a")]
-        [InlineData("x^2 + a * x + (a - b)^2 + 3")]
-        [InlineData("x^2 + b * x + a^2")]
         [InlineData("x - ln(a)")]
         [InlineData("sin(x) - a")]
         [InlineData("cos(x) - a^2")]
