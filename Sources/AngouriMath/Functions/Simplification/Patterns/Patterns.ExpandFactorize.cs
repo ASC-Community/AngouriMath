@@ -108,31 +108,24 @@ namespace AngouriMath.Functions
 
         /// <summary>
         /// Whether <paramref name="factor"/> may be taken out of a product with <paramref name="one"/> and one with
-        /// <paramref name="other"/> whichever side of each it is on, as it may where none of the three may be a matrix.
-        /// Where one may be (<see cref="ProductsOfMatrices.MayBeAMatrix"/>), a name beside it may stand for a matrix too,
-        /// as <c>Simplify</c> reads it (https://github.com/asc-community/AngouriMath/issues/1237), and the answer has to
-        /// hold either way: the factor is a number, or both of what it is taken from are. A matrix taken from two
-        /// matrices is not, since <c>A B + C A</c> is not <c>A (B + C)</c>; nor from a number and a matrix together,
-        /// since the number left beside the matrix in the sum is added to every entry of it, so <c>A x + A B</c> is not
-        /// <c>A (x + B)</c>. Internal so the data form of this set asks the same question.
+        /// <paramref name="other"/> whichever side of each it is on: it is a number, or both of what it is taken from
+        /// are, a name being a number as everywhere else (<see cref="ProductsOfMatrices.MayBeAMatrix"/> is the test). A
+        /// matrix taken from two matrices is not, since <c>A B + C A</c> is not <c>A (B + C)</c>; nor from a number and
+        /// a matrix together, since the number left beside the matrix in the sum is added to every entry of it, so
+        /// <c>A x + A B</c> is not <c>A (x + B)</c>. Internal so the data form of this set asks the same question.
         /// https://github.com/asc-community/AngouriMath/issues/2952
         /// </summary>
         internal static bool FactorCommutes(Entity factor, Entity one, Entity other)
-            => !(ProductsOfMatrices.MayBeAMatrix(factor) || ProductsOfMatrices.MayBeAMatrix(one)
-                 || ProductsOfMatrices.MayBeAMatrix(other))
-               || IsANumberBesideAMatrix(factor)
-               || IsANumberBesideAMatrix(one) && IsANumberBesideAMatrix(other);
+            => !ProductsOfMatrices.MayBeAMatrix(factor)
+               || !ProductsOfMatrices.MayBeAMatrix(one) && !ProductsOfMatrices.MayBeAMatrix(other);
 
         /// <summary>
-        /// Whether <paramref name="one"/> and <paramref name="other"/> are of one kind, so that a factor on the same side
-        /// of both comes out to that side: both matrices, both numbers, or both with names in them, which are read
-        /// alike. <c>A B + A C</c> is <c>A (B + C)</c> and <c>B A + C A</c> is <c>(B + C) A</c>.
-        /// https://github.com/asc-community/AngouriMath/issues/2952
+        /// Whether <paramref name="one"/> and <paramref name="other"/> are of one kind, both matrices or both numbers, so
+        /// that a factor on the same side of both comes out to that side: <c>A B + A C</c> is <c>A (B + C)</c> and
+        /// <c>B A + C A</c> is <c>(B + C) A</c>. https://github.com/asc-community/AngouriMath/issues/2952
         /// </summary>
         internal static bool AreAlike(Entity one, Entity other)
-            => ProductsOfMatrices.MayBeAMatrix(one)
-                ? ProductsOfMatrices.MayBeAMatrix(other)
-                : !ProductsOfMatrices.MayBeAMatrix(other) && IsANumberBesideAMatrix(one) == IsANumberBesideAMatrix(other);
+            => ProductsOfMatrices.MayBeAMatrix(one) == ProductsOfMatrices.MayBeAMatrix(other);
 
         /// <summary>
         /// <paramref name="factor"/> taken out of the sum or difference <paramref name="node"/> of a product with
@@ -175,10 +168,6 @@ namespace AngouriMath.Functions
                || (aNumberCommutes
                    ? FactorCommutes(one, other, other)
                    : !ProductsOfMatrices.MayBeAMatrix(one) && !ProductsOfMatrices.MayBeAMatrix(other));
-
-        // A number, whatever its names stand for: not a matrix, and no name in it.
-        private static bool IsANumberBesideAMatrix(Entity expr)
-            => expr is Number || !ProductsOfMatrices.MayBeAMatrix(expr) && expr.Vars.Count == 0;
 
         /// <summary>
         /// A three-term sum that is a perfect square with a radical in it.
@@ -447,16 +436,10 @@ namespace AngouriMath.Functions
             if (shared is null)
                 return null;
 
-            // Where a matrix is among them, a name may stand for one, as FactorCommutes says of two terms: a factor
-            // that is not a number comes out of the same side of every term, past numbers only, and out of terms that
-            // leave things of one kind behind. A B + A C + C A is not A (B + C + C), and A x + A y + A B is not
-            // A (x + y + B). https://github.com/asc-community/AngouriMath/issues/2952
+            // A matrix comes out as FactorCommutes says of two terms: from the same side of every term, past numbers
+            // only, and out of terms that leave things of one kind behind. A B + A C + C A is not A (B + C + C), and
+            // A x + A y + A B is not A (x + y + B). https://github.com/asc-community/AngouriMath/issues/2952
             var amongMatrices = ProductsOfMatrices.MayBeAMatrix(shared);
-            for (var i = 0; !amongMatrices && i < factorsOf.Count; i++)
-                if (factorsOf[i].Contains(shared))
-                    foreach (var factor in factorsOf[i])
-                        amongMatrices |= ProductsOfMatrices.MayBeAMatrix(factor);
-            amongMatrices &= !IsANumberBesideAMatrix(shared);
             bool fromTheLeft = true, fromTheRight = true;
 
             var grouped = new List<Entity>();
@@ -472,7 +455,7 @@ namespace AngouriMath.Functions
                 }
                 factors.RemoveAt(at); // one occurrence only, so a^2 keeps an a behind
                 for (var j = 0; amongMatrices && j < factors.Count; j++)
-                    if (!IsANumberBesideAMatrix(factors[j]))
+                    if (ProductsOfMatrices.MayBeAMatrix(factors[j]))
                     {
                         if (j < at) fromTheLeft = false;
                         else fromTheRight = false;
