@@ -1475,6 +1475,44 @@ namespace AngouriMath.Tests.Common
             AssertAnsweredOnce(equation, listed);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        // Over the reals a logarithm has a base above 0 other than 1. log(b, x) = 2 was { b ^ 2 } for every b,
+        // where at b = -1 that is 1 and log(-1, 1) is 0, and at b = 1 and b = 0 there is no logarithm to the base.
+        // Each member is substituted at numbers for the parameter: where it is kept it solves the equation, and
+        // where the parameter is no base no member is kept, as with the number written in.
+        [Theory]
+        [InlineData("log(b, x) = 2", "2; 1/2; 3", "-1; 1; 0; -2")]
+        [InlineData("log(b, x) = -1", "2; 1/2", "-1; 1; -2")]
+        [InlineData("log(b, x + 1) = 2", "2; 1/2", "-1; 1; 0; -2")]
+        [InlineData("log(b, 2 x) = 2", "2; 1/2", "-1; 1; 0; -2")]
+        [InlineData("log(b, x) ^ 2 = 4", "2; 1/2", "-1; 1; 0; -2")]
+        [InlineData("log(b, x) + log(b, x) ^ 2 = 2", "2; 1/2", "-1; 1; -2")]
+        [InlineData("ln(x) / ln(b) = 2", "2; 1/2", "-1; 1; 0; -2")]
+        [InlineData("log(x, b) = 2", "4; 1/4", "-4; 1; 0")]
+        [InlineData("log(x, 4) = b", "2; -2; 1/2; 1", "")]
+        public void Issue2956_OverTheRealsALogarithmHasAPositiveBaseOtherThanOne(string equation, string bases, string noBases)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var eq = Assert.IsType<Entity.Equalsf>(equation.ToEntity());
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(eq.Solve("x"));
+            System.Collections.Generic.List<Entity> Kept(string at)
+                => solved.Select(member => member.Substitute("b", at).Evaled)
+                    .Where(value => value is Entity.Number.Complex number && !number.RealPart.IsNaN).ToList();
+            foreach (var at in bases.Split("; "))
+            {
+                var kept = Kept(at);
+                Assert.NotEmpty(kept);
+                foreach (var root in kept)
+                {
+                    var residual = (eq.Left - eq.Right).Substitute("b", at).Substitute("x", root).Evaled;
+                    var number = Assert.IsAssignableFrom<Entity.Number.Real>(residual);
+                    Assert.True(number.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1E-20")) < 0, $"{equation} at b = {at}, x = {root}: {residual}");
+                }
+            }
+            foreach (var at in noBases.Split("; ", System.StringSplitOptions.RemoveEmptyEntries))
+                Assert.True(Kept(at).Count == 0, $"{equation} at b = {at} kept {string.Join(", ", Kept(at))}");
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

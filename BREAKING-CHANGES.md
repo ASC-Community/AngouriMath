@@ -155,6 +155,31 @@ this branch.
 | `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
 | `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
 
+### Over the reals, a logarithm to a symbolic base is inverted only where the base is a base
+
+**Silent: roots at a base that is not one go.** Under `MathS.Settings.Codomain = Domain.Real`, `log(b, x) = c`
+was answered `{ b ^ c }` for every `b`. Over the reals a logarithm has a base above 0 other than 1, so at
+`b = -1` the member `b ^ 2` is 1, where `log(-1, 1)` is 0 and not 2, and at `b = 1` and `b = 0` there is no
+logarithm to that base; with the number written in, `log(-1, x) = 2` was already `{ }`. Each root now carries
+`b > 0 and not b = 1`, decided where `b` is a number, with the condition under which the value has a real
+value. With `x` in the base, `log(x, a) = c` carries `a > 0 and not a = 1`, which is where `a ^ (1 / c)` is
+such a base. At every base there is, the roots are the ones answered before. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (bb7ae01c6) and on this branch
+([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `log(b, x) = 2` | `{ b ^ 2 }`: wrong at `b = -1, -2, 0, 1` | `{ b ^ 2 provided b > 0 and not b = 1 }` |
+| `log(b, x) = c` | `{ b ^ c }` | `{ b ^ c provided b > 0 and not b = 1 }` |
+| `log(b, x + 1) = 2` | `{ b ^ 2 - 1 }`: wrong at `b = -1, -2, 0, 1` | `{ b ^ 2 - 1 provided b > 0 and not b = 1 }` |
+| `log(b, x) ^ 2 = 4` | `{ b ^ 2, b ^ (-2) }`: both wrong at `b = -1` | each provided `b > 0 and not b = 1` |
+| `log(b, x) = 0` | `{ 1 provided not b = 0 }`: wrong at `b = 1` | `{ 1 provided b > 0 and not b = 1 and not b = 0 }` |
+| `log(x, a) = 2` | `{ sqrt(a) }`: wrong at `a = 0, 1` | `{ sqrt(a) provided a > 0 and not a = 1 }` |
+| `ln(x) / ln(b) = 2` | `{ e ^ (2 / (1 / ln(b))) }`: wrong at `b = -1, -2` | the same, provided `not 1 / ln(b) = 0 and not ln(b) = 0 and b > 0` |
+| `log(-1, x) + log(-1, x) ^ 2 = 2` | `{ -1 }` | `{ }`, as `log(-1, x) = 2` |
+| `log(-1, x) = 0` | `{ 1 }` | `{ }` |
+| `log(x, 4) = a`, `log(2, x) = 3`, `log(x, -8) = 3` | `{ 4 ^ (1 / a) }`, `{ 8 }`, `{ }` | unchanged |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is

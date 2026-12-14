@@ -1111,12 +1111,34 @@ namespace AngouriMath
 
         partial record Logf
         {
-            private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Base.ContainsNode(x)
-                // log_x(a) = value => a = x ^ value => x = a ^ (1 / value)
-                ? Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), InTheStrip(MathS.Ln(Antilogarithm) / value))
+            private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
+            {
+                var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                if (Base.ContainsNode(x))
+                {
+                    // log_x(a) = value => a = x ^ value => x = a ^ (1 / value). Over the reals the
+                    // base a ^ (1 / value) is above 0 exactly where a is, and 1 exactly where a is.
+                    return Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), overTheReals
+                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ARealBase(Antilogarithm, value))
+                        : InTheStrip(MathS.Ln(Antilogarithm) / value));
+                }
                 // log_a(x) = value => x = a ^ value
-                : Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+                return Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), overTheReals
+                    ? ARealBase(Base, value)
+                    : InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+            }
+
+            // Over the reals a logarithm has a base above 0 other than 1, and a real value; its
+            // antilogarithm, the base to that power, is then positive. log(b, x) = 2 was { b ^ 2 }
+            // for every b, where at b = -1 that is 1 and log(-1, 1) is 0, and at b = 1 and b = 0
+            // there is no logarithm to the base at all; log(-1, x) = 2 is already { }.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            private static Entity ARealBase(Entity @base, Entity value)
+            {
+                var condition = (new Greaterf(@base, Integer.Zero) & !@base.EqualTo(Integer.One)
+                    & value.DomainConditionIn(Core.Domain.Real)).InnerSimplified;
+                return condition as Boolean ?? condition.Evaled as Boolean ?? condition;
+            }
 
             private static IEnumerable<Entity>? Within(IEnumerable<Entity>? roots, Entity condition)
                 => condition is Boolean { Value: false } ? Enumerable.Empty<Entity>() : roots?.Select(root => root.Provided(condition));
