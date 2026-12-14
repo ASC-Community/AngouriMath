@@ -201,6 +201,26 @@ Cardano's for `x^3 - 3x + b = 0`, and roots that carry a condition already, are 
 | `x^6 + x^3 + b = 0` | `((-1 -+ sqrt(1 - 4 * b)) / 2) ^ (1/3)` times each cube root of 1 | `{ ((-1 - sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0, ((-1 + sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0 }` |
 | `x^3 = -8`, `x^2 = -8`, `x^(2/3) = b`, `x^3 - 3x + b = 0`, anything over the complex numbers | | unchanged |
 
+### Over the reals, Cardano's two roots through a cube root of unity are provided where all three are real
+
+**Silent: roots go where they are not real, and gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`,
+a cubic with a symbol among its coefficients kept all three of Cardano's roots, so `x^3 + x + b = 0` was answered
+with `0.34116 -+ 1.16154 i` beside `-0.68233` at `b = 1`, and `x^3 - 3x + b = 0` with `1.24602 -+ 1.28751 i` beside
+`-2.49203` at `b = 8`, where the same cubics with a number for `b` were answered with the real root alone. Of a
+real cubic's roots written `s + c1 P + c2 / P`, `P = ((D1 + sqrt(R)) / 2) ^ (1/3)`, the one with `c1` real is real
+wherever it is defined, and the two that a primitive cube root of unity multiplies are real exactly where
+`R <= 0`, that is `(q/2)^2 + (p/3)^3 <= 0`, where all three roots are; those two are now provided `R <= 0`, so
+each real root is kept, at `R = 0` the double one too, and the two go where they are not real. The default
+codomain, `Domain.Complex`, is unchanged, and so are answers to cubics with numbers for coefficients. Measured on
+master (5d8affdf8) and on this branch ([#2967](https://github.com/asc-community/AngouriMath/issues/2967)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `x^3 + x + b = 0` | Cardano's three roots, through `((27 * b + sqrt((27 * b) ^ 2 - (-108))) / 2) ^ (1/3)` | the same, the two with `-1/2 +- i * sqrt(3) / 2` each `provided (27 * b) ^ 2 - (-108) <= 0` |
+| `x^3 - 3x + b = 0` | Cardano's three roots, through `((27 * b + sqrt((27 * b) ^ 2 - 2916)) / 2) ^ (1/3)` | the same, the two with `-1/2 +- i * sqrt(3) / 2` each `provided (27 * b) ^ 2 - 2916 <= 0` |
+| `x^3 + c x^2 + b x + 1 = 0` | Cardano's three roots | the two `provided (2 * c ^ 3 - 9 * c * b + 27) ^ 2 - 4 * (c ^ 2 - 3 * b) ^ 3 <= 0` |
+| quartics, `x^6 + x^2 + b = 0`, a cubic with numbers for coefficients, anything over the complex numbers | | unchanged |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,

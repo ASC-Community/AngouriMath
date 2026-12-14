@@ -336,9 +336,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>x^(2/3) = b</c> is <c>b^(3/2)</c> where <c>arg(b)</c> is within <c>2/3 pi</c> of 0.
         /// </para>
         /// <para>
-        /// A root of another shape is left as it was: one through a power of something that may itself be
-        /// off the real line, as Cardano's are with three real roots, can be real by way of numbers that
-        /// are not, and nothing here tells where.
+        /// A root through a power of something that may itself be off the real line can be real by way of
+        /// numbers that are not. Cardano's are, with three real roots, and <see cref="CardanoRoot"/> says
+        /// where they are real; a root of another such shape is left as it was.
         /// </para>
         /// </remarks>
         private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits)
@@ -355,6 +355,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (radicals[i] is not { } radical)
                 {
+                    if (members[i] is not Providedf && members[i].Vars.All(symbols.Contains)
+                        && CardanoRoot.WhereReal(members[i]) is { } whereReal)
+                    {
+                        changed = true;
+                        if (whereReal is not Entity.Boolean { Value: false })
+                            result.Add(whereReal is Entity.Boolean { Value: true } ? members[i] : members[i].Provided(whereReal));
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
@@ -370,6 +378,151 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     result.Add(members[i].Provided(radical.Condition));
             }
             return changed ? result.ToSet() : null;
+        }
+
+        /// <summary>
+        /// Where a root of a real cubic written by Cardano's formula is real.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The root is <c>s + c1 P + c2 / P</c> with <c>P = W ^ (1/3)</c> and <c>W = alpha + beta sqrt(R)</c>, for
+        /// <c>s</c>, <c>alpha</c> and <c>R</c> real wherever they are defined, a real number <c>beta</c> other than 0,
+        /// and <c>c1 = mu M</c>, <c>c2 = nu Q</c> for numbers <c>mu</c>, <c>nu</c> and <c>M</c>, <c>Q</c> real wherever
+        /// they are defined. Over the reals the cubic formula left a symbolic cubic's two non-real roots in:
+        /// <c>x^3 + x + b = 0</c> was answered with three roots, two of them <c>0.34116 -+ 1.16154 i</c> at <c>b = 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2967
+        /// </para>
+        /// <para>
+        /// Write <c>t = c1 P</c>, <c>k = c1 c2</c> and <c>m = c1^3</c>, and let <c>W' = alpha - beta sqrt(R)</c>. Where
+        /// <c>k</c> and <c>m</c> are real and <c>k^3 = m^2 W W' = m^2 (alpha^2 - beta^2 R)</c>, checked here
+        /// identically, <c>t^3 = m W</c> and <c>(k / t)^3 = m W'</c>, so the root less <c>s</c>, <c>y = t + k / t</c>, is
+        /// a root of <c>y^3 - 3k y - 2m alpha = 0</c>: a real depressed cubic, for which
+        /// <c>(q/2)^2 + (p/3)^3 = m^2 beta^2 R</c>, of the sign of <c>R</c>. Where <c>R &lt; 0</c> each of its three roots
+        /// is real, so the root is. Where <c>R &gt;= 0</c>, <c>W</c> is real and so is <c>P</c>, the evaluator taking
+        /// the real cube root of a negative number. Then a real <c>c1</c> makes the root real; and a <c>c1</c> that is
+        /// not real, with <c>c1^3</c> real, is a real <c>rho / P</c> times a primitive cube root of unity <c>w</c>, and
+        /// <c>y = rho w + (k / rho) conj(w)</c> is real exactly where <c>rho^2 = k</c>, so <c>rho^6 = k^3</c>, that is
+        /// <c>m^2 W^2 = m^2 W W'</c>, <c>R = 0</c>. So a root with <c>c1</c> real is real wherever it is defined, and one
+        /// with <c>c1</c> not real exactly where <c>R &lt;= 0</c>: of the three roots of the cubic it is one of the two
+        /// that are real only where all three are.
+        /// </para>
+        /// </remarks>
+        private static class CardanoRoot
+        {
+            /// <summary>
+            /// The condition on the names in <paramref name="root"/> for it to be real, or <see langword="null"/> where
+            /// it is not of the shape above, or is shown real wherever defined, and is left as it was.
+            /// </summary>
+            internal static Entity? WhereReal(Entity root)
+            {
+                var powers = root.Nodes.OfType<Powf>().Where(node => node.Exponent is Rational and not Integer && node.Base.Vars.Any()).ToList();
+                var outermost = powers.Where(node => !powers.Any(other => other.Base.ContainsNode(node))).Distinct().ToList();
+                if (outermost.Count != 1 || outermost[0] is not { Base: var w, Exponent: Rational { ERational: var exponent } } cubeRoot
+                    || !exponent.Equals(ERational.Create(1, 3)))
+                    return null;
+                // W = alpha + beta sqrt(R).
+                var inner = powers.Where(node => node != cubeRoot && w.ContainsNode(node)).ToList();
+                var innerOutermost = inner.Where(node => !inner.Any(other => other.Base.ContainsNode(node))).Distinct().ToList();
+                if (innerOutermost.Count != 1 || innerOutermost[0] is not { Base: var radicand, Exponent: Rational { ERational: var half } } squareRoot
+                    || !half.Equals(ERational.Create(1, 2)) || !RadicalRoot.IsRealWhereDefined(radicand)
+                    || Terms.Of(w, squareRoot) is not { } wTerms
+                    || wTerms.Shift is not { } alpha || wTerms.Inverse.Number.Evaled is not Complex { IsZero: true }
+                    || wTerms.Direct.Number.Evaled is not Real { IsZero: false } || wTerms.Direct.Real.Vars.Any()
+                    || (wTerms.Direct.Number * wTerms.Direct.Real).InnerSimplified is not { } beta)
+                    return null;
+                if (Terms.Of(root, cubeRoot) is not { Shift: not null } terms
+                    || terms.Direct.Number.Evaled is not Complex { IsFinite: true, IsZero: false } mu
+                    || terms.Inverse.Number.Evaled is not Complex { IsFinite: true, IsZero: false })
+                    return null;
+                // A real c1 makes a root real wherever defined, and nothing changes.
+                if (mu is Real)
+                    return null;
+                if (MathS.Pow(terms.Direct.Number, 3).InnerSimplified is not Real { IsZero: false } muCubed
+                    || (terms.Direct.Number * terms.Inverse.Number).InnerSimplified is not Real { IsZero: false } muNu)
+                    return null;
+                var (m, q) = (terms.Direct.Real, terms.Inverse.Real);
+                var identity = MathS.Pow(muNu, 3) * MathS.Pow(m * q, 3) - MathS.Pow(muCubed, 2) * MathS.Pow(m, 6) * (MathS.Sqr(alpha) - MathS.Sqr(beta) * radicand);
+                if (!VanishesIdentically(identity))
+                    return null;
+                var condition = new LessOrEqualf(radicand, Integer.Zero).InnerSimplified;
+                return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+            }
+
+            // Where it is defined: with a leading coefficient a name, the identity holds provided it is not 0,
+            // where the root is not defined either.
+            private static bool VanishesIdentically(Entity expression)
+                => IsZero(expression.Expand().InnerSimplified) || IsZero(expression.Simplify());
+
+            private static bool IsZero(Entity value)
+                => value is Rational { IsZero: true } or Providedf(Rational { IsZero: true }, _);
+
+            /// <summary>A number times a factor real wherever defined.</summary>
+            private readonly record struct Scaled(Entity Number, Entity Real)
+            {
+                internal static Scaled Zero => new(Integer.Zero, Integer.One);
+                internal bool IsZero => Number.Evaled is Complex { IsZero: true };
+            }
+
+            /// <summary><c>s + c1 p + c2 / p</c>, a <see langword="null"/> shift where it is not real.</summary>
+            private sealed record Terms(Entity? Shift, Scaled Direct, Scaled Inverse)
+            {
+                internal static Terms? Of(Entity expression, Powf p)
+                {
+                    if (expression == p)
+                        return new(Integer.Zero, new(Integer.One, Integer.One), Scaled.Zero);
+                    if (!expression.ContainsNode(p))
+                        return RadicalRoot.IsRealWhereDefined(expression) ? new(expression, Scaled.Zero, Scaled.Zero) : null;
+                    switch (expression)
+                    {
+                        case Sumf(var left, var right):
+                            return Add(Of(left, p), Of(right, p), false);
+                        case Minusf(var left, var right):
+                            return Add(Of(left, p), Of(right, p), true);
+                        case Divf(var numerator, var denominator) when denominator == p && !numerator.ContainsNode(p):
+                            return Factor(numerator) is { } c2 ? new(Integer.Zero, Scaled.Zero, c2) : null;
+                        case Mulf(var left, var right) when !left.ContainsNode(p):
+                            return Times(Of(right, p), left, false);
+                        case Mulf(var left, var right) when !right.ContainsNode(p):
+                            return Times(Of(left, p), right, false);
+                        case Divf(var left, var right) when !right.ContainsNode(p):
+                            return Times(Of(left, p), right, true);
+                        default:
+                            return null;
+                    }
+                }
+
+                private static Scaled? Factor(Entity factor)
+                    => !factor.Vars.Any()
+                        ? factor.Evaled is Complex { IsFinite: true } ? new Scaled(factor, Integer.One) : null
+                        : RadicalRoot.IsRealWhereDefined(factor) ? new Scaled(Integer.One, factor) : null;
+
+                private static Terms? Add(Terms? left, Terms? right, bool subtract)
+                {
+                    if (left is null || right is null || left.Shift is null || right.Shift is null
+                        || Sum(left.Direct, right.Direct, subtract) is not { } direct || Sum(left.Inverse, right.Inverse, subtract) is not { } inverse)
+                        return null;
+                    return new(subtract ? left.Shift - right.Shift : left.Shift + right.Shift, direct, inverse);
+                }
+
+                private static Scaled? Sum(Scaled left, Scaled right, bool subtract)
+                    => left.IsZero ? (subtract ? new(-right.Number, right.Real) : right)
+                        : right.IsZero ? left
+                        : left.Real == right.Real ? new(subtract ? left.Number - right.Number : left.Number + right.Number, left.Real)
+                        : null;
+
+                private static Terms? Times(Terms? terms, Entity factor, bool divide)
+                {
+                    if (terms?.Shift is null || Factor(factor) is not { } f)
+                        return null;
+                    // A shift that is not 0 times a number that is not real is not real.
+                    if (f.Number.Evaled is not Real && terms.Shift.Evaled is not Complex { IsZero: true })
+                        return null;
+                    Entity Apply(Entity value, Entity by) => divide ? value / by : value * by;
+                    return new(Apply(terms.Shift, f.Number * f.Real),
+                        new(Apply(terms.Direct.Number, f.Number), Apply(terms.Direct.Real, f.Real)),
+                        new(Apply(terms.Inverse.Number, f.Number), Apply(terms.Inverse.Real, f.Real)));
+                }
+            }
         }
 
         /// <summary>
@@ -452,7 +605,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                    && Numerics.PreciseEvaluation.Of(number, digits) is { } enclosure && enclosure.Im.Mignitude.Sign > 0;
 
             /// <summary>Names and real numbers under arithmetic and whole powers: real wherever defined.</summary>
-            private static bool IsRealWhereDefined(Entity expression)
+            internal static bool IsRealWhereDefined(Entity expression)
                 => expression.Nodes.All(node => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer });
 
             /// <summary><c>(c, s)</c> with <paramref name="expression"/> <c>= s + c</c> <paramref name="power"/>, for a number <c>c</c> and a real <c>s</c>.</summary>
