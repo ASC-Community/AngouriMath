@@ -619,7 +619,14 @@ namespace AngouriMath.Numerics
                 case Powf(var @base, var exponent):
                 {
                     if (@base == MathS.e)
-                        return Exp(Evaluate(exponent));
+                    {
+                        var power = Evaluate(exponent);
+                        // e ^ (a + k pi i) is real: (-1)^k e^a, which an interval for k pi does not show.
+                        // https://github.com/asc-community/AngouriMath/issues/2961
+                        if (!power.IsReal && IntervalEvaluation.WholeTurnsOfPi(exponent) is { } turns)
+                            return turns.IsEven ? Real(Exp(power.Re)) : Negate(Real(Exp(power.Re)));
+                        return Exp(power);
+                    }
                     var evaluatedBase = Evaluate(@base);
                     var realRoot = IntervalEvaluation.TheRealRootIsTaken(exponent);
                     // The real root where the library's power takes it, as in the doubles.

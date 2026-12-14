@@ -6,6 +6,7 @@
 //
 
 using System;
+using System.Linq;
 using PeterO.Numbers;
 using static AngouriMath.Entity;
 using NumericsComplex = System.Numerics.Complex;
@@ -401,6 +402,65 @@ namespace AngouriMath.Numerics
                 ? (exact.Denominator.Sign < 0 ? exact.Numerator.Negate() : exact.Numerator)
                 : null;
 
+        /// <summary>
+        /// The whole number <c>k</c> where <paramref name="exponent"/> is a constant whose imaginary
+        /// part is exactly <c>k pi</c>, read from how it is written: numbers with rational parts, real
+        /// constants, multiples of pi, and sums, rational multiples and quotients of them. Then
+        /// <c>e ^ exponent</c> is the real number <c>(-1)^k e ^ Re(exponent)</c>.
+        /// <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// An interval for <c>k pi</c> holds a little either side of it, so <c>e ^ (2 + pi i)</c>, which
+        /// is <c>-e^2</c>, was enclosed across the negative real axis, and a power or a logarithm of it
+        /// had no enclosure. Over the reals the roots of <c>x^3 = e^(2 + pi i)</c> were then all three
+        /// undecided and kept, two of them not real.
+        /// https://github.com/asc-community/AngouriMath/issues/2961
+        /// </remarks>
+        internal static EInteger? WholeTurnsOfPi(Entity exponent)
+            => !exponent.Vars.Any() && ImaginaryPartOverPi(exponent) is { } turns && turns.Denominator.Equals(EInteger.One)
+                ? turns.Numerator
+                : null;
+
+        /// <summary><c>Im(expr) / pi</c>, exactly, where it is read from how it is written; otherwise <see langword="null"/>.</summary>
+        private static ERational? ImaginaryPartOverPi(Entity expr)
+        {
+            switch (expr)
+            {
+                case Number.Complex number:
+                    return number.ImaginaryPart.IsZero ? ERational.Zero : null;
+                case Sumf(var left, var right):
+                    return ImaginaryPartOverPi(left) is { } l && ImaginaryPartOverPi(right) is { } r ? l.Add(r) : null;
+                case Minusf(var left, var right):
+                    return ImaginaryPartOverPi(left) is { } l2 && ImaginaryPartOverPi(right) is { } r2 ? l2.Subtract(r2) : null;
+                case Mulf(Number.Rational { ERational: var factor }, var rest):
+                    return ImaginaryPartOverPi(rest) is { } scaled ? scaled.Multiply(factor) : null;
+                case Mulf(var rest, Number.Rational { ERational: var factor }):
+                    return ImaginaryPartOverPi(rest) is { } scaled2 ? scaled2.Multiply(factor) : null;
+                // (p pi) (a + b i) has the imaginary part p b pi.
+                case Mulf(Number.Complex { ImaginaryPart: Number.Rational { ERational: var b } }, var multiple)
+                    when MultipleOfPi(multiple) is { } p:
+                    return p.Multiply(b);
+                case Mulf(var multiple, Number.Complex { ImaginaryPart: Number.Rational { ERational: var b } })
+                    when MultipleOfPi(multiple) is { } p:
+                    return p.Multiply(b);
+                case Divf(var rest, Number.Rational { ERational: var divisor }) when !divisor.IsZero:
+                    return ImaginaryPartOverPi(rest) is { } divided ? divided.Divide(divisor) : null;
+                default:
+                    return Conjugatef.IsKnownReal(expr) ? ERational.Zero : null;
+            }
+        }
+
+        /// <summary><c>expr / pi</c> where <paramref name="expr"/> is written as a rational multiple of pi; otherwise <see langword="null"/>.</summary>
+        private static ERational? MultipleOfPi(Entity expr)
+            => expr switch
+            {
+                Variable pi when pi == MathS.pi => ERational.One,
+                Mulf(Number.Rational { ERational: var factor }, var rest) => MultipleOfPi(rest)?.Multiply(factor),
+                Mulf(var rest, Number.Rational { ERational: var factor }) => MultipleOfPi(rest)?.Multiply(factor),
+                Divf(var rest, Number.Rational { ERational: var divisor }) when !divisor.IsZero => MultipleOfPi(rest)?.Divide(divisor),
+                _ => null,
+            };
+
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private static ComplexInterval EvaluateOtherThanArithmetic(Entity expr)
         {
@@ -419,7 +479,13 @@ namespace AngouriMath.Numerics
                 case Powf(var @base, var exponent):
                 {
                     if (@base == MathS.e)
-                        return Evaluate(exponent).Exp();
+                    {
+                        var power = Evaluate(exponent);
+                        // e ^ (a + k pi i) is real: (-1)^k e^a.
+                        if (!power.IsReal && WholeTurnsOfPi(exponent) is { } turns)
+                            return turns.IsEven ? ComplexInterval.Real(power.Re.Exp()) : -ComplexInterval.Real(power.Re.Exp());
+                        return power.Exp();
+                    }
                     var evaluatedBase = Evaluate(@base);
                     // The real root where the library's power takes it: a negative real base and an exact exponent of
                     // odd denominator below 10, as (-8)^(1/3) is -2. Principal there, the derivative of (-x^3)^(1/3)
