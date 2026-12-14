@@ -1580,11 +1580,17 @@ namespace AngouriMath.Core.Transformations.Matching
         /// </summary>
         /// <remarks>
         /// <para>
-        /// <b>Twenty-two arms become eleven.</b> Taking a common factor out of a sum is written
+        /// <b>Twenty-four arms become eleven.</b> Taking a common factor out of a sum is written
         /// four times — <c>k*p + k*q</c> for each of the four ways the shared factor can sit —
-        /// and the difference four more, and the two "one of the terms <i>is</i> the factor"
-        /// cases twice each. Commutative patterns say each once, at both levels where both
-        /// levels are commutative.
+        /// and a fifth for a matrix on the right of both, and the difference five more, and the
+        /// two "one of the terms <i>is</i> the factor" cases twice each. Commutative patterns say
+        /// each once, at both levels where both levels are commutative.
+        /// </para>
+        /// <para>
+        /// So a commutative pattern cannot say which side of a product the factor is on, which
+        /// matters for matrices, and the rules that take it out read the side off the node
+        /// (<see cref="Functions.Patterns.CommonFactorOut"/>).
+        /// https://github.com/asc-community/AngouriMath/issues/2952
         /// </para>
         /// <para>
         /// A difference is <b>not</b> commutative, so the outer pattern of every subtractive rule
@@ -1611,8 +1617,11 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.Sound,
                 // Both exponents even, or halving them introduces radicals and the rule fires
                 // again on what it just produced.
+                // And bases that commute, which two matrices need not.
+                // https://github.com/asc-community/AngouriMath/issues/2952
                 when: bound => ((Integer)bound["n"]).EInteger.IsEven
-                               && ((Integer)bound["m"]).EInteger.IsEven,
+                               && ((Integer)bound["m"]).EInteger.IsEven
+                               && Functions.Patterns.PowersFactorAsNumbers(bound["a"], bound["b"]),
                 description: "a^2n - b^2m = (a^n - b^m)(a^n + b^m)",
                 // Declared, because the replacement is code and nothing counts it: one difference becomes a product of two.
                 growth: RewriteRuleGrowth.Expands),
@@ -1626,6 +1635,9 @@ namespace AngouriMath.Core.Transformations.Matching
                 bound => (bound["a"] - new Powf(bound["c"], Rational.Create(1, 2)))
                        * (bound["a"] + new Powf(bound["c"], Rational.Create(1, 2))),
                 Soundness.SoundUnderAssumptions,
+                // Not for a matrix, to every entry of which the number is added.
+                // https://github.com/asc-community/AngouriMath/issues/2952
+                when: bound => !Functions.ProductsOfMatrices.MayBeAMatrix(bound["a"]),
                 description: "a^2 - c = (a - sqrt(c))(a + sqrt(c)), for a numeric c",
                 // Declared, because the replacement is code and nothing counts it: one difference becomes a product of two, with a root introduced.
                 growth: RewriteRuleGrowth.Expands),
@@ -1636,8 +1648,14 @@ namespace AngouriMath.Core.Transformations.Matching
                 MatchPattern.Commutative<Sumf>(
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("p")),
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("q"))),
-                bound => bound["k"] * (bound["p"] + bound["q"]),
+                (node, bound) => Functions.Patterns.CommonFactorOut(node, bound["k"], bound["p"], bound["q"]),
                 Soundness.Sound,
+                // Either side of either product, where k commutes with what it is taken from, and
+                // otherwise the same side of both, as a matrix comes out of matrices: A B + C A is
+                // not A (B + C). The side is read off the node, since the pattern matches either.
+                // https://github.com/asc-community/AngouriMath/issues/2952
+                when: bound => Functions.Patterns.FactorCommutes(bound["k"], bound["p"], bound["q"])
+                               || Functions.Patterns.AreAlike(bound["p"], bound["q"]),
                 description: "k*p + k*q = k*(p + q)",
                 // Declared, because the replacement is code and nothing counts it: k*p + k*q is seven nodes and k*(p + q) is five.
                 growth: RewriteRuleGrowth.Collects),
@@ -1650,6 +1668,9 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("q"))),
                 bound => bound["k"] * (1 + bound["q"]),
                 Soundness.Sound,
+                // Not a matrix out of a matrix: 1 + B adds 1 to every entry of B.
+                // https://github.com/asc-community/AngouriMath/issues/2952
+                when: bound => Functions.Patterns.FactorCommutes(bound["k"], 1, bound["q"]),
                 description: "k + k*q = k*(1 + q)",
                 // The shared term is matched twice and written once, and the 1 is one node more:
                 // the delta is 1 - |k|, nothing at a leaf and a shrink beyond it.
@@ -1672,8 +1693,11 @@ namespace AngouriMath.Core.Transformations.Matching
                 MatchPattern.Node<Minusf>(
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("p")),
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("q"))),
-                bound => bound["k"] * (bound["p"] - bound["q"]),
+                (node, bound) => Functions.Patterns.CommonFactorOut(node, bound["k"], bound["p"], bound["q"]),
                 Soundness.Sound,
+                // As its added twin. https://github.com/asc-community/AngouriMath/issues/2952
+                when: bound => Functions.Patterns.FactorCommutes(bound["k"], bound["p"], bound["q"])
+                               || Functions.Patterns.AreAlike(bound["p"], bound["q"]),
                 description: "k*p - k*q = k*(p - q)",
                 // Declared, because the replacement is code and nothing counts it: as its added twin: seven nodes become five.
                 growth: RewriteRuleGrowth.Collects),
@@ -1686,6 +1710,7 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Commutative<Mulf>(MatchPattern.Any("k"), MatchPattern.Any("q"))),
                 bound => bound["k"] * (1 - bound["q"]),
                 Soundness.Sound,
+                when: bound => Functions.Patterns.FactorCommutes(bound["k"], 1, bound["q"]),
                 description: "k - k*q = k*(1 - q)",
                 // The shared term is matched twice and written once, and the 1 is one node more:
                 // the delta is 1 - |k|, nothing at a leaf and a shrink beyond it.
@@ -1699,6 +1724,7 @@ namespace AngouriMath.Core.Transformations.Matching
                     MatchPattern.Any("k")),
                 bound => bound["k"] * (bound["q"] - 1),
                 Soundness.Sound,
+                when: bound => Functions.Patterns.FactorCommutes(bound["k"], 1, bound["q"]),
                 description: "k*q - k = k*(q - 1)",
                 // The shared term is matched twice and written once, and the 1 is one node more:
                 // the delta is 1 - |k|, nothing at a leaf and a shrink beyond it.
@@ -1726,9 +1752,12 @@ namespace AngouriMath.Core.Transformations.Matching
                 // sqrt(x * y), which at x = y = -1 is 1 where the product is -1.
                 // https://github.com/asc-community/AngouriMath/issues/801
                 Soundness.SoundUnderAssumptions,
-                when: bound => bound["b"] is Integer
-                               || (bound["a"].Evaled is Real { IsPositive: true }
-                                   && bound["c"].Evaled is Real { IsPositive: true }),
+                // And not two matrices, which need not commute.
+                // https://github.com/asc-community/AngouriMath/issues/2952
+                when: bound => (bound["b"] is Integer
+                                || (bound["a"].Evaled is Real { IsPositive: true }
+                                    && bound["c"].Evaled is Real { IsPositive: true }))
+                               && Functions.Patterns.PowersFactorAsNumbers(bound["a"], bound["c"], aNumberCommutes: true),
                 description: "a^b * c^b = (a*c)^b",
                 // Declared, because the replacement is code and nothing counts it: a^b * c^b is seven nodes and (a*c)^b is five.
                 growth: RewriteRuleGrowth.Collects),

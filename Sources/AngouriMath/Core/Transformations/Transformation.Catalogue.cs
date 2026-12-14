@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -895,6 +895,12 @@ namespace AngouriMath.Core.Transformations
             // factor" is the input handed back, not a refusal.
             protected override Entity? ApplyCore(Entity input)
             {
+                // Not where a matrix may be, since the layer reads every name as a number and every product as
+                // commutative: transpose(A) ^ 2 - 4 came back as (transpose(A) + 2) * (transpose(A) - 2), where the
+                // 2 beside the matrix is added to every entry of it, and transpose(A) * B + C * transpose(A) as
+                // (B + C) * transpose(A). https://github.com/asc-community/AngouriMath/issues/2952
+                if (Functions.ProductsOfMatrices.MayBeAMatrix(input))
+                    return input;
                 // A product is taken apart and each factor asked separately, rather than being
                 // handed over whole. Replacing the rules' product would change answers that were
                 // never the complaint -- the order two factors come out in is arbitrary and

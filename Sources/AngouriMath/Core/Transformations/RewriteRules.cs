@@ -196,9 +196,10 @@ namespace AngouriMath.Core.Transformations
         /// </summary>
         /// <remarks>
         /// <b>Run by the matcher rather than by the <c>switch</c></b> —
-        /// <see cref="Matching.MatchedRules.Factorization"/>, where its twenty-two arms are
+        /// <see cref="Matching.MatchedRules.Factorization"/>, where its twenty-four arms are
         /// eleven rules. Taking a common factor out is written four times for a sum and four
-        /// for a difference, and a commutative pattern says each once.
+        /// for a difference, and once more each for a matrix on the right of both products, and
+        /// a commutative pattern says each once.
         /// </remarks>
         public static RewriteRuleSet Factorization { get; } = new(
             nameof(Factorization),

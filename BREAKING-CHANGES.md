@@ -3171,6 +3171,37 @@ gives the same as `Simplify` on both
 | `0 * (1 provided not x = 0) * [[1, 2], [3, 4]]` | `[[0, 0], [0, 0]] provided not x = 0` | unchanged |
 | `(x provided x > 0) * 0` | `0 provided x > 0 and x in RR` | unchanged |
 
+### Factorize takes a matrix out of a sum of products only from one side
+
+**Silent: a wrong product becomes the sum, or the right one.** `Factorize` took a common factor out of a sum of
+products as though matrices commuted: `M P + Q M` was `M (P + Q)`, `A B - B A` was 0 for transposes, and
+`A^2 - B^2` was `(A - B)(A + B)`; and the polynomial layer read a transpose as a number. A matrix now comes out of
+a sum of products only from the same side of every term, to that side, and only from terms that leave matrices
+alike or numbers alike; the difference of squares and `a^n b^n = (a b)^n` need operands that commute, and the
+polynomial layer leaves alone anything that may be a matrix. A bare name is a number, as everywhere else, and comes
+out of either side as before. Without a matrix nothing changes: 449 generated and listed sums print exactly as
+before under `Factorize` and `Simplify`, and `Simplify`, which sets products of matrices aside, is unchanged on
+every case here. Measured on master (f1992e5e4) and on this branch, each answer evaluated against the expression at
+three points with 2 x 2 matrices for the names under a transpose and numbers for the others; no answer that was
+right changed ([#2952](https://github.com/asc-community/AngouriMath/issues/2952)).
+
+| `Factorize()` of | Was (master) | Now |
+|---|---|---|
+| `[[1, 2], [3, 4]] * [[0, 1], [1, 0]] + [[1, 1], [0, 1]] * [[1, 2], [3, 4]]` | `[[3, 4], [7, 10]]` | `[[6, 7], [7, 7]]` |
+| `[[1, 2], [3, 4]] ^ 2 - [[0, 1], [1, 0]] ^ 2` | `[[5, 7], [18, 22]]` | `[[6, 10], [15, 21]]` |
+| `transpose(A) * transpose(B) + transpose(C) * transpose(A)` | `transpose(A) * (transpose(B) + transpose(C))` | unchanged as written |
+| `transpose(B) * transpose(A) - transpose(C) * transpose(A)` | `transpose(A) * (transpose(B) - transpose(C))` | `(transpose(B) - transpose(C)) * transpose(A)` |
+| `transpose(A) * transpose(B) - transpose(B) * transpose(A)` | `transpose(A) * transpose(B) * 0` | unchanged as written |
+| `transpose(A) * transpose(B) + transpose(B) * transpose(A)` | `transpose(A) * 2 * transpose(B)` | unchanged as written |
+| `transpose(A) ^ 2 - transpose(B) ^ 2` | `(transpose(A) - transpose(B)) * (transpose(A) + transpose(B))` | unchanged as written |
+| `transpose(A) ^ 2 - 4` | `(transpose(A) - 2) * (transpose(A) + 2)` | unchanged as written |
+| `transpose(A) ^ 4 - transpose(A) ^ 2` | `transpose(A) * (transpose(A) - 1) * transpose(A) * (transpose(A) + 1)` | `(transpose(A) ^ 2 - transpose(A)) * (transpose(A) ^ 2 + transpose(A))` |
+| `transpose(A) ^ 2 * transpose(B) ^ 2` | `(transpose(A) * transpose(B)) ^ 2` | unchanged as written |
+| `transpose(A) + transpose(A) * transpose(B)` | `transpose(A) * (1 + transpose(B))` | unchanged as written |
+| `transpose(A) * x + transpose(A) * transpose(B)` | `transpose(A) * (x + transpose(B))` | unchanged as written |
+| `transpose(B) * transpose(A) + transpose(C) * transpose(A) + transpose(D)` | `transpose(A) * (transpose(B) + transpose(C)) + transpose(D)` | `(transpose(B) + transpose(C)) * transpose(A) + transpose(D)` |
+| `transpose(A) * B + C * transpose(A)`, `transpose(A) + transpose(A) * x`, `x * transpose(A) + transpose(B) * x` | factored, a bare name being a number | unchanged |
+
 ### A vector product or a transpose not carried out, times 0, is not the number 0
 
 **Silent: a number becomes the zero vector, or the product is left written.** A vector product or a transpose that
