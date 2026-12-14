@@ -173,6 +173,34 @@ this branch.
 | `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
 | `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
 
+### Over the reals, a root that is a power of a symbol is provided where it is real
+
+**Silent: roots go, and others gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`, `Solve` and
+`SolveEquation` dropped a root that is not real only where it was a number. A root with a symbol in it was kept
+whole, so `x^3 = b` kept the two cube roots of `b` that a cube root of 1 other than 1 multiplies, real at no `b` but 0,
+and `x^2 = b` was `{ sqrt(b), -sqrt(b) }`, `2 sqrt(2) i` at `b = -8`, where `x^3 = -8` and `x^2 = -8` were answered
+`{ -2 }` and `{ }`. A root `s + c v ^ (k/q)`, for a number `c`, a rational `k/q` that is not whole and `s` and `v`
+real wherever they are defined, now goes where it is real at no value of the symbols but where `v` is 0 and another
+root equals it there, and is otherwise provided where it is real, as the evaluator takes the power: the real root of
+a negative `v` for an odd `q` below ten, `(-8)^(1/3)` being -2, and the principal one otherwise. So is such a root of
+`v` where `v` is itself one, and `c ^ q` rational, as the quartic's are. Other roots, those through two powers as
+Cardano's for `x^3 - 3x + b = 0`, and roots that carry a condition already, are as they were. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (f1ca0b0f2) and on this branch
+([#2965](https://github.com/asc-community/AngouriMath/issues/2965)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `x^3 = b` | `{ b ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * b ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * b ^ (1/3) }` | `{ b ^ (1/3) }` |
+| `x^2 = b` | `{ sqrt(b), -sqrt(b) }` | `{ sqrt(b) provided b >= 0, -sqrt(b) provided b >= 0 }` |
+| `x^4 = b` | `b ^ (1/4)` times `1`, `i`, `-1` and `-i` | `{ b ^ (1/4) provided b >= 0, -b ^ (1/4) provided b >= 0 }` |
+| `x^5 = b` | `b ^ (1/5)` times each fifth root of 1 | `{ b ^ (1/5) }` |
+| `x^11 = b` | `b ^ (1/11)` times each eleventh root of 1 | `{ b ^ (1/11) provided b >= 0, (cos(10/11 * pi) + i * sin(10/11 * pi)) * b ^ (1/11) provided b <= 0 }` |
+| `(x+1)^3 = b` | `-(3 + c * (-27 + 27 * (1 + -b)) ^ (1/3)) / 3` for each cube root of 1, `c` | the one for `c = 1` |
+| `x^2 + x + b = 0` | `{ (-1 - sqrt(1 - 4 * b)) / 2, (-1 + sqrt(1 - 4 * b)) / 2 }` | each `provided 1 - 4 * b >= 0` |
+| `x^4 + b x^2 + 1 = 0` | `{ sqrt((-b - sqrt(b ^ 2 - 4)) / 2), ... }` | each `provided b ^ 2 - 4 >= 0 and (-b - sqrt(b ^ 2 - 4)) / 2 >= 0`, and so on |
+| `x^6 + x^3 + b = 0` | `((-1 -+ sqrt(1 - 4 * b)) / 2) ^ (1/3)` times each cube root of 1 | `{ ((-1 - sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0, ((-1 + sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0 }` |
+| `x^3 = -8`, `x^2 = -8`, `x^(2/3) = b`, `x^3 - 3x + b = 0`, anything over the complex numbers | | unchanged |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,
