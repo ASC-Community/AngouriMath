@@ -1114,9 +1114,103 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 Base.ContainsNode(x)
                 // log_x(a) = value => a = x ^ value => x = a ^ (1 / value)
-                ? Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x)
+                ? Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), InTheStrip(MathS.Ln(Antilogarithm) / value))
                 // log_a(x) = value => x = a ^ value
-                : Antilogarithm.Invert(MathS.Pow(Base, value), x);
+                : Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+
+            private static IEnumerable<Entity>? Within(IEnumerable<Entity>? roots, Entity condition)
+                => condition is Boolean { Value: false } ? Enumerable.Empty<Entity>() : roots?.Select(root => root.Provided(condition));
+
+            // ln(z) has its imaginary part in (-pi, pi], so e ^ w is a preimage of ln(x) = w only
+            // there: e ^ (ln(x) ^ 2) = 1 is ln(x) = sqrt(2 pi i n), and at n = 5 that is
+            // 3.96 + 3.96i, which ln never takes. A value with a number for its imaginary part is
+            // decided by the check of a finite answer, and a real one is in the strip.
+            // https://github.com/asc-community/AngouriMath/issues/2713
+            private static Entity InTheStrip(Entity logarithm)
+            {
+                if (MathS.Settings.Codomain.Value == Core.Domain.Real || logarithm.Evaled is Complex
+                    || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
+                    return Boolean.True;
+                if (OnALine(logarithm) is { } decided)
+                    return decided;
+                // Simplified before it is evaluated, which cannot tell pi from pi at the edge.
+                if (ImaginaryPartOfNumbers(logarithm) is { } number
+                    && (new Lessf(-MathS.pi, number.InnerSimplified) & new LessOrEqualf(number.InnerSimplified, MathS.pi)).InnerSimplified is var strip
+                    && (strip as Boolean ?? strip.Evaled as Boolean) is { } inside)
+                    return inside;
+                var imaginary = MathS.Im(logarithm);
+                return new Lessf(-MathS.pi, imaginary) & new LessOrEqualf(imaginary, MathS.pi);
+            }
+
+            /// <summary>
+            /// The imaginary part of <paramref name="logarithm"/> where it is a sum of numbers and of
+            /// terms known to be real, scaled by real constants, which is then the numbers' alone;
+            /// otherwise <see langword="null"/>. ln(x) = abs(a) + 4i has no root, 4 being above pi.
+            /// </summary>
+            private static Entity? ImaginaryPartOfNumbers(Entity logarithm)
+            {
+                if (logarithm is Complex number)
+                    return number.ImaginaryPart;
+                if (IsARealNumber(logarithm) || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
+                    return Integer.Zero;
+                switch (logarithm)
+                {
+                    case Sumf or Minusf:
+                        Entity imaginary = Integer.Zero;
+                        foreach (var term in Sumf.LinearChildren(logarithm))
+                            if (ImaginaryPartOfNumbers(term) is { } termPart)
+                                imaginary += termPart;
+                            else
+                                return null;
+                        return imaginary;
+                    case Mulf(var factor, var rest) when IsARealNumber(factor):
+                        return ImaginaryPartOfNumbers(rest) is { } scaled ? factor * scaled : null;
+                    case Mulf(var rest, var factor) when IsARealNumber(factor):
+                        return ImaginaryPartOfNumbers(rest) is { } leftPart ? factor * leftPart : null;
+                    default:
+                        // A constant is read through its real factors first, so that pi * i is pi
+                        // exactly and the edge of the strip is decided.
+                        return logarithm.Vars.Any() ? null : MathS.Im(logarithm);
+                }
+
+                // ln(2) in log(2, x) = abs(a) + 5i, which scales the logarithm by a real number.
+                static bool IsARealNumber(Entity factor) => !factor.Vars.Any() && factor.Evaled is Real;
+            }
+
+            /// <summary>
+            /// Whether a logarithm <c>a n + b</c>, for a parameter <c>n</c> of the solve, is in the
+            /// strip, where that does not depend on <c>n</c>; otherwise <see langword="null"/>. With
+            /// <c>a</c> real its imaginary part is <c>Im(b)</c> throughout, as in sin(ln(x)) = 0. With
+            /// <c>2 pi i</c> a whole multiple <c>m a</c> and <c>n</c> whole, the member at <c>n</c> is
+            /// the member at <c>n - m</c>, so each is the exponential of a logarithm in the strip:
+            /// e ^ ln(x) = 2 is <c>ln(2) + 2 pi i n</c>, and every member of it is 2.
+            /// </summary>
+            private static Boolean? OnALine(Entity logarithm)
+            {
+                if (SolutionParameters.Current is not { } scope
+                    || logarithm.Vars.Distinct().ToList() is not { Count: 1 } vars
+                    || scope.SetOf(vars[0]) is not { } set
+                    || SolutionParameters.NumericLine(logarithm, vars[0]) is not var (slope, constant))
+                    return null;
+                var context = PeterO.Numbers.EContext.ForPrecision(50);
+                var margin = PeterO.Numbers.EDecimal.FromString("1E-30");
+                if (slope.ImaginaryPart.IsZero)
+                {
+                    var im = constant.ImaginaryPart.EDecimal;
+                    var pi = MathS.DecimalConst.pi;
+                    if (im.CompareTo(pi.Negate().Add(margin, context)) > 0 && im.CompareTo(pi.Subtract(margin, context)) < 0)
+                        return Boolean.True;
+                    if (im.CompareTo(pi.Negate().Subtract(margin, context)) < 0 || im.CompareTo(pi.Add(margin, context)) > 0)
+                        return Boolean.False;
+                    return null;
+                }
+                if (set != MathS.Sets.Z || !slope.RealPart.IsZero)
+                    return null;
+                // 2 pi i / a for a = i t is 2 pi / t.
+                var turns = MathS.DecimalConst.pi.Multiply(PeterO.Numbers.EDecimal.FromInt32(2), context).Divide(slope.ImaginaryPart.EDecimal, context);
+                var whole = turns.RoundToIntegerNoRoundedFlag(context);
+                return !whole.IsZero && turns.Subtract(whole, context).Abs().CompareTo(margin) < 0 ? Boolean.True : null;
+            }
         }
 
         partial record Arcsinf

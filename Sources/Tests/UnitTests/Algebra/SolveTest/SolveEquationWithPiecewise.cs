@@ -61,7 +61,9 @@ namespace AngouriMath.Tests.Algebra
         // misses x = e at a = ln(8) + 2 pi i; it is SymbolicPowerInversionTest's now.
         // https://github.com/asc-community/AngouriMath/issues/2938
         [InlineData("(x ^ 2 provided x > 0) = 4", "{ 2 }")] // Quadratic with provided condition
-        [InlineData("log(b, x) = 2", "{ b ^ 2 }")] // TODO: Logarithm should preserve domain conditions
+        // ln(x) = 2 ln(b) has a root only where 2 ln(b) is in ln's strip: log(-1, 1) is 0, not 2.
+        // https://github.com/asc-community/AngouriMath/issues/2713
+        [InlineData("log(b, x) = 2", "{ b ^ 2 provided -pi < 2 * Im(ln(b)) and 2 * Im(ln(b)) <= pi }")]
         // `(x! provided x > 7) = 6` answered `{ }` here, which was true only because the solver
         // claimed x! = 6 had no roots; it has 3. It is AnUnwrittenInverseIsNotTheEmptySetTest's now.
         public void SolveWithProvidedPreservesConditions(string equation, string result)
