@@ -305,9 +305,11 @@ namespace AngouriMath.Functions
                 Mulf(var a, Divf(var b, var c)) => (a * b) / c,
                 Mulf(Divf(var a, var b), var c) => (a * c) / b,
 
-                Divf(Divf(var a, var b), Divf(var c, var d)) => (a * d) / (b * c),
+                // Not where the inner divisor is a matrix, whose inverse dropping it would take for granted.
+                // https://github.com/asc-community/AngouriMath/issues/2948
+                Divf(Divf(var a, var b), Divf(var c, var d)) when !ProductsOfMatrices.IsAMatrixToDivideBy(d) => (a * d) / (b * c),
                 Divf(Divf(var a, var b), var c) => a / (b * c),
-                Divf(var a, Divf(var b, var c)) => (a * c) / b,
+                Divf(var a, Divf(var b, var c)) when !ProductsOfMatrices.IsAMatrixToDivideBy(c) => (a * c) / b,
 
                 _ => expr
             };

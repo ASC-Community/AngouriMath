@@ -346,7 +346,9 @@ namespace AngouriMath.Functions
             // {} / {} = 1 provided not {} = 0
             // Two assumptions, not one: that a is not zero, and that a has a value at all.
             // https://github.com/asc-community/AngouriMath/issues/1174
-            Divf(var any1, var any1a) when any1 == any1a =>
+            // Not a matrix, over which this is its inverse times itself: the identity where there is an inverse, which
+            // evaluation decides, and nothing where there is none. https://github.com/asc-community/AngouriMath/issues/2948
+            Divf(var any1, var any1a) when any1 == any1a && !ProductsOfMatrices.IsAMatrixToDivideBy(any1) =>
                 new Providedf(1, !any1.EqualTo(0) & any1.DomainCondition),
 
             // {1}^({2} / log({3}, {1})) = {3}^{2}
