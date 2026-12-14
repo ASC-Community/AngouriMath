@@ -1520,6 +1520,78 @@ namespace AngouriMath.Tests.Common
                 Assert.True(Kept(at).Count == 0, $"{equation} at b = {at} kept {string.Join(", ", Kept(at))}");
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        // What #2958 left. Over the reals ln(x) / ln(b) = 2 was { e ^ (2 ln(b)) }, 4 at b = -2, where ln(4) / ln(-2) is
+        // not 2, and log(sqrt(b), x) = 1 was { sqrt(b) }, 2i at b = -4: a root is kept only where the imaginary part of
+        // its logarithm is 0 or pi. b ^ x = 4 was { log(b, 4) }, not real at b = -2, and (-2) ^ x = 4 was { }: a real
+        // exponent of a base that is not positive is log(|b|, |4|), where its power is 4, so 2 at b = -2 and 2/3 at
+        // b = -8, (-8) ^ (2/3) being 4. Over the complex numbers log(b, x) = 2 was { b ^ 2 } at b = 1 and b = 0, where
+        // there is no logarithm. Each answer is substituted at numbers for b, and what is kept is compared with the
+        // roots, each of which was checked by substituting it into the equation. Simplified first: Im(1 / (1 / ln(-2)))
+        // evaluates a digit away from pi, and the equality is then left undecided.
+        [Theory]
+        [InlineData(true, "ln(x) / ln(b) = 2", "-2: ; 2: 4; 1/2: 1/4; 1: ; -1: ")]
+        [InlineData(true, "ln(x) / ln(b) = 1", "-1: -1; -2: -2; 3: 3; 1: ")]
+        [InlineData(true, "ln(x) = -ln(b)", "-2: ; 2: 1/2; 1/2: 2")]
+        [InlineData(true, "log(sqrt(b), x) = 1", "-4: ; 4: 2; 1: ")]
+        [InlineData(true, "log(sqrt(b), x) = -1", "-4: ; 4: 1/2")]
+        [InlineData(true, "log(sqrt(b), x) = 2", "-4: -4; 4: 4")]
+        [InlineData(true, "b ^ x = 4", "-2: 2; 2: 2; -8: 2/3; 1/2: -2; -3: ; 0: ; 1: ; 4: 1")]
+        [InlineData(true, "b ^ x = -8", "-2: 3; 2: ; -8: 1; -1/2: -3")]
+        [InlineData(true, "b ^ x = 1", "-1: 0; -2: 0; 2: 0")]
+        [InlineData(true, "b ^ (2 x) = 4", "-2: 1; 2: 1; -8: 1/3")]
+        [InlineData(true, "(2 b) ^ x = 4", "-1: 2; 1: 2; 2: 1; -4: 2/3")]
+        [InlineData(true, "b ^ x = -1", "2: ; -1: 1; -2: ")]
+        [InlineData(false, "log(b, x) = 2", "1: ; 0: ; 2: 4; -2: ; 2i: -4")]
+        [InlineData(false, "log(b, x + 1) = 2", "1: ; 0: ; 2: 3")]
+        [InlineData(false, "log(x, b) = 2", "1: ; 0: ; 4: 2")]
+        [InlineData(false, "log(-b, x) = 2", "-1: ; 0: ; -2: 4")]
+        public void Issue2956_AnInvertedLogarithmOrPowerKeepsOnlyRootsOfItsBase(bool overTheReals, string equation, string rootsAtBases)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var eq = Assert.IsType<Entity.Equalsf>(equation.ToEntity());
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(eq.Solve("x"));
+            foreach (var pair in rootsAtBases.Split("; "))
+            {
+                var at = pair.Split(":")[0].Trim();
+                var expected = pair.Split(":")[1].Split(",", System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries)
+                    .Select(root => (Entity.Number.Complex)root.ToEntity().Evaled).ToList();
+                var kept = solved.Select(member => member.Substitute("b", at).Simplify().Evaled)
+                    .OfType<Entity.Number.Complex>().Where(number => !number.RealPart.IsNaN).ToList();
+                bool Near(Entity.Number.Complex a, Entity.Number.Complex b)
+                    => ((Entity.Number.Real)Entity.Number.Abs(a - b)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0;
+                Assert.True(kept.All(value => expected.Any(root => Near(value, root))) && expected.All(root => kept.Any(value => Near(value, root))),
+                    $"{equation} at b = {at}: kept {string.Join(", ", kept)}, expected {string.Join(", ", expected)}, from {solved}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        // With the base written in: (-2) ^ x = 4 over the reals was { }, where (-2) ^ 2 is 4, and (-8) ^ x = 4 lacked 2/3
+        // in either codomain, (-8) ^ (2/3) being the real root, 4. (-3) ^ x = 4 has no real root: log(3, 4) is the one
+        // real exponent with a power of modulus 4, and (-3) ^ log(3, 4) is not real.
+        [Theory]
+        [InlineData(true, "(-2) ^ x = 4", "2", "")]
+        [InlineData(true, "(-8) ^ x = 4", "2/3", "")]
+        [InlineData(true, "(-8) ^ x = -2", "1/3", "")]
+        [InlineData(true, "(-1/2) ^ x = -8", "-3", "")]
+        [InlineData(true, "(-3) ^ x = 4", "", "log(3, 4)")]
+        [InlineData(false, "(-8) ^ x = 4", "2/3", "")]
+        [InlineData(false, "(-2) ^ x = 4", "2", "")]
+        public void Issue2956_ANegativeBaseWrittenInHasItsRealExponent(bool overTheReals, string equation, string root, string notARoot)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solved = Assert.IsAssignableFrom<Entity.Set>(equation.ToEntity().Solve("x"));
+            if (root != "")
+            {
+                Assert.True(solved.TryContains(root.ToEntity(), out var contains) && contains, $"{equation}: {root} not in {solved}");
+                Assert.Equal(equation.Split(" = ")[1].ToEntity().Evaled, equation.Split(" = ")[0].ToEntity().Substitute("x", root.ToEntity()).Evaled);
+            }
+            if (overTheReals)
+                Assert.Equal(root == "" ? 0 : 1, Assert.IsType<Entity.Set.FiniteSet>(solved).Count);
+            if (notARoot != "")
+                Assert.False(solved.TryContains(notARoot.ToEntity(), out var contains) && contains, $"{equation}: {notARoot} in {solved}");
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

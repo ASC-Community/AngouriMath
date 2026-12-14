@@ -213,10 +213,88 @@ namespace AngouriMath
                     return angle.Invert((value.InnerSimplified is Complex point && Logf.UnitCircleArgument(point) is { } argument
                                             ? argument : MathS.Log(Base, value) / MathS.i)
                                         + 2 * MathS.pi * SolutionParameters.Mint(this + value, "n", MathS.Sets.Z), x);
-                if (overTheReals || Base.Evaled is Complex { IsZero: true } || Base.Evaled == Integer.One)
+                if (overTheReals)
+                    return RealExponents(value, x);
+                if (Base.Evaled is Complex { IsZero: true } || Base.Evaled == Integer.One)
                     return Exponent.Invert(MathS.Log(Base, value), x);
                 var turn = 2 * MathS.pi * MathS.i * SolutionParameters.Mint(this + value, "n", MathS.Sets.Z);
-                return Exponent.Invert(MathS.Log(Base, value) + (Base == MathS.e ? turn : turn / MathS.Ln(Base)), x);
+                var family = Exponent.Invert(MathS.Log(Base, value) + (Base == MathS.e ? turn : turn / MathS.Ln(Base)), x);
+                // The evaluator takes a negative base to a rational power with an odd denominator
+                // below ten as the real root, (-8)^(2/3) being 4, which no principal power is: so
+                // (-8)^x = 4 has 2/3 for a root beyond the family. A whole power is principal, and
+                // in the family already. https://github.com/asc-community/AngouriMath/issues/2956
+                if (family is { } && !Base.Vars.Any() && Base.Evaled is Real { IsNegative: true }
+                    && !value.Vars.Any() && value.Evaled is Complex { IsFinite: true, IsZero: false }
+                    && MathS.Log(MathS.Abs(Base), MathS.Abs(value)).Evaled is Rational real and not Integer
+                    && IsDecided(MathS.Pow(Base, real).EqualTo(value)) == Boolean.True
+                    && Exponent.Invert(real, x) is { } realRoot)
+                    return family.Concat(realRoot);
+                return family;
+            }
+
+            /// <summary>
+            /// The real <c>f</c> with <c>a ^ f = value</c>, for this power <c>a ^ f</c>. A positive
+            /// base has one, <c>log(a, value)</c>, where the value is positive. Of any other base,
+            /// <c>|a| ^ f = |value|</c> for a real <c>f</c>, whether the power is principal or the
+            /// evaluator's real root of a negative base, so <c>log(|a|, |value|)</c> is the one
+            /// candidate, and a root exactly where its power is the value: (-2)^x = 4 is 2, and
+            /// (-8)^x = 4 is 2/3, where <c>log(-2, 4)</c>, which was answered, is not real.
+            /// https://github.com/asc-community/AngouriMath/issues/2956
+            /// </summary>
+            private IEnumerable<Entity>? RealExponents(Entity value, Entity x)
+            {
+                var principal = MathS.Log(Base, value);
+                if (Base.Evaled is Real { IsPositive: true } || TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)))
+                    return Exponent.Invert(principal, x);
+                var numbers = !Base.Vars.Any() && !value.Vars.Any();
+                // A base of modulus 1 is left as it was: |a| ^ f is 1 for every f.
+                if (numbers && (Base.Evaled is not Complex { IsFinite: true, IsZero: false } @base
+                                || Number.Abs(@base) == Integer.One))
+                    return Exponent.Invert(principal, x);
+                var candidate = MathS.Log(MathS.Abs(Base), MathS.Abs(value));
+                var isARoot = MathS.Pow(Base, candidate).EqualTo(value);
+                if (numbers)
+                    return IsDecided(isARoot) is { } decided
+                        ? decided == Boolean.True ? Exponent.Invert(candidate.InnerSimplified, x) : Enumerable.Empty<Entity>()
+                        : Exponent.Invert(principal, x);
+                // A real base: log(a, value) where a is positive, or where log(a, value) is 0 or 1,
+                // which a negative base has as well; and for a negative base the candidate where it
+                // is a root. A base of -1 keeps its root 0 of (-1) ^ x = 1, as it was.
+                if (Logf.IsRealOverTheReals(Base) && Logf.IsRealOverTheReals(value))
+                {
+                    var aBase = !Base.EqualTo(Integer.Zero) & !Base.EqualTo(Integer.One);
+                    var positive = (new Greaterf(Base, Integer.Zero) & new Greaterf(value, Integer.Zero))
+                                   | value.EqualTo(Integer.One) | value.EqualTo(Base);
+                    var ofItsNegative = MathS.Log(-Base, MathS.Abs(value));
+                    var negative = new Lessf(Base, Integer.Zero) & !Base.EqualTo(Integer.MinusOne)
+                                   & MathS.Pow(Base, ofItsNegative).EqualTo(value);
+                    return Roots(principal, aBase & positive, x)
+                        ?.Concat(Roots(ofItsNegative, negative, x) ?? Enumerable.Empty<Entity>());
+                }
+                // A base of modulus 1 keeps log(a, value) where that is real: i ^ x = -1 is 2.
+                var modulus = MathS.Abs(Base);
+                return Roots(candidate, !modulus.EqualTo(Integer.Zero) & !modulus.EqualTo(Integer.One) & !value.EqualTo(Integer.Zero) & isARoot, x)
+                    ?.Concat(Roots(principal, modulus.EqualTo(Integer.One) & !Base.EqualTo(Integer.One) & MathS.Im(principal).EqualTo(Integer.Zero), x)
+                             ?? Enumerable.Empty<Entity>());
+            }
+
+            /// <summary>Each root of the exponent at <paramref name="value"/>, where <paramref name="condition"/> holds.</summary>
+            private IEnumerable<Entity>? Roots(Entity value, Entity condition, Entity x)
+            {
+                var simplified = condition.InnerSimplified;
+                var decided = simplified as Boolean ?? simplified.Evaled as Boolean;
+                if (decided == Boolean.False)
+                    return Enumerable.Empty<Entity>();
+                return decided == Boolean.True
+                    ? Exponent.Invert(value, x)
+                    : Exponent.Invert(value, x)?.Select(root => root.Provided(simplified));
+            }
+
+            /// <summary>The value of a statement about numbers, or <see langword="null"/> where it is not decided.</summary>
+            private static Boolean? IsDecided(Entity statement)
+            {
+                var simplified = statement.InnerSimplified;
+                return simplified as Boolean ?? simplified.Evaled as Boolean;
             }
 
             /// <summary>
@@ -1119,12 +1197,39 @@ namespace AngouriMath
                     // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
                     return Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), overTheReals
                         ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
-                        : InTheStrip(MathS.Ln(Antilogarithm) / value));
+                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value)));
                 // log_a(x) = value => x = a ^ value
                 return Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), overTheReals
                     ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
-                    : InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+                    : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base))));
             }
+
+            /// <summary>
+            /// <paramref name="inTheStrip"/>, and over the complex numbers as well a base other than 0
+            /// and 1, which have no logarithm: log(1, 1) and log(0, 0) are NaN, so log(b, x) = 2 was
+            /// { b ^ 2 } at b = 1, and log(x, a) = 2 was { sqrt(a) } at a = 0. A base that is a number
+            /// is left to the check of the roots.
+            /// https://github.com/asc-community/AngouriMath/issues/2956
+            /// </summary>
+            private static Entity ABase(Entity @base, Entity x, Entity inTheStrip)
+            {
+                if (@base.ContainsNode(x) || !@base.Vars.Any() || inTheStrip is Boolean { Value: false })
+                    return inTheStrip;
+                var condition = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One);
+                var simplified = (inTheStrip is Boolean { Value: true } ? condition : condition & inTheStrip).InnerSimplified;
+                return simplified as Boolean ?? simplified.Evaled as Boolean ?? simplified;
+            }
+
+            /// <summary>
+            /// Whether <paramref name="expression"/> is real wherever it is defined over the reals:
+            /// every name real, and no number in it off the real line. DomainConditionIn(Real)
+            /// alone asks the first, and is True of c i.
+            /// </summary>
+            internal static bool IsRealOverTheReals(Entity expression)
+                => expression.Vars.Any()
+                    ? expression.DomainConditionIn(Core.Domain.Real) is Boolean { Value: true }
+                      && expression.Nodes.All(node => node is not Complex number || number is Real)
+                    : expression.Evaled is Real;
 
             /// <summary>
             /// Over the reals, where <c>log(b, b ^ v) = v</c> for <c>b</c> the <paramref name="base"/>,
@@ -1140,17 +1245,22 @@ namespace AngouriMath
             /// </summary>
             private static Entity ABaseOverTheReals(Entity @base, Entity value, Entity logarithm, bool inTheBase)
             {
-                var valueIsReal = value.DomainConditionIn(Core.Domain.Real) is Boolean { Value: true };
+                var valueIsReal = IsRealOverTheReals(value);
                 var zeroOrOne = inTheBase ? value.EqualTo(Integer.One) : value.EqualTo(Integer.Zero) | value.EqualTo(Integer.One);
                 Entity condition;
                 if (!@base.Vars.Any())
                 {
-                    if (value.Evaled is Number || !valueIsReal || @base.Evaled is not Real { IsNegative: true })
+                    if (value.Evaled is Number)
                         return Boolean.True;
-                    condition = zeroOrOne;
+                    if (!valueIsReal)
+                        condition = ThePowerIsReal(logarithm);
+                    else if (@base.Evaled is not Real { IsNegative: true })
+                        return Boolean.True;
+                    else
+                        condition = zeroOrOne;
                 }
-                else if (!valueIsReal || @base.DomainConditionIn(Core.Domain.Real) is not Boolean { Value: true })
-                    condition = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One) & Strip(logarithm);
+                else if (!valueIsReal || !IsRealOverTheReals(@base))
+                    condition = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One) & ThePowerIsReal(logarithm);
                 else
                 {
                     var aBase = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One);
@@ -1161,6 +1271,29 @@ namespace AngouriMath
                 }
                 var simplified = condition.InnerSimplified;
                 return simplified as Boolean ?? simplified.Evaled as Boolean ?? simplified;
+            }
+
+            /// <summary>
+            /// Over the reals, where <c>e ^ w</c>, for <c>w</c> the <paramref name="logarithm"/>, is
+            /// real and has <c>w</c> for its logarithm: where the imaginary part of <c>w</c> is 0 or
+            /// pi, which is in ln's strip. The strip alone kept a root off the real line:
+            /// log(sqrt(b), x) = 1 was { sqrt(b) } at b = -4, which is 2i, and ln(x) / ln(b) = 2 was
+            /// { e ^ (2 ln(b)) } at b = -2, which is 4, where ln(4) / ln(-2) is not 2. A
+            /// logarithm of pi i has the negative root, ln(x) / ln(b) = 1 being -1 at b = -1.
+            /// https://github.com/asc-community/AngouriMath/issues/2956
+            /// </summary>
+            private static Entity ThePowerIsReal(Entity logarithm)
+            {
+                if (logarithm.Evaled is Complex
+                    || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
+                    return Boolean.True;
+                if (ImaginaryPartOfNumbers(logarithm) is { } number
+                    && number.InnerSimplified is var part
+                    && (part.EqualTo(Integer.Zero) | part.EqualTo(MathS.pi)).InnerSimplified is var real
+                    && (real as Boolean ?? real.Evaled as Boolean) is { } decided)
+                    return decided;
+                var imaginary = MathS.Im(logarithm);
+                return imaginary.EqualTo(Integer.Zero) | imaginary.EqualTo(MathS.pi);
             }
 
             private static IEnumerable<Entity>? Within(IEnumerable<Entity>? roots, Entity condition)
