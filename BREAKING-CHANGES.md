@@ -396,6 +396,32 @@ Measured on master (717e5b8f5) and on this branch
 | `x^a = 0` | `{ 0 provided Re(1 / a) > 0 }` | unchanged |
 | `x^a = b`, over the reals | `{ b ^ (1 / a) }` | `{ x : x ^ a = b }` (`x^2 = 4` has `-2`) |
 
+### A logarithm to a negative base is inverted to the principal power, and a named base keeps its real exponent
+
+**Silent: a root that was dropped or wrong at a negative base is answered, and a printed form changes.** The root
+of `log(x, a) = c` is `e ^ (ln(a) / c)` and that of `log(a, x) = c` is `e ^ (c ln(a))`, the principal powers. Both
+were written `a ^ p`, which the evaluator takes as the real root where `a` is a negative real and `p` a rational with
+an odd denominator below ten, `(-8) ^ (1/3)` being -2. So `log(x, -8) = 3` was `{ }`, its root `1 + sqrt(3) i`
+checked as -2 and dropped, and `log(x, a) = 3` was `{ a ^ (1/3) }`, -2 at `a = -8`, where `log(-2, -8)` is not 3. In
+the complex codomain such a root is now written `e ^ w` wherever `a` may be negative and `p` may be such a rational;
+a positive base written in, or a whole or other power, is written as before. And `b ^ x = c` with a name in the
+base or the value lacked the evaluator's real exponent of a negative base, which #2956 gave a base written in:
+`b ^ x = 4` had no `2/3` at `b = -8`. It now has `log(-b, |c|)` where `b` is negative, not -1, and its power is `c`.
+Measured on master (80daca152) and on this branch
+([#2960](https://github.com/asc-community/AngouriMath/issues/2960),
+[#2962](https://github.com/asc-community/AngouriMath/issues/2962)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `log(x, -8) = 3` | `{ }` | `{ e ^ (ln(-8) / 3) }`, `1 + sqrt(3) i` |
+| `log(x, -8) = 3/2` | `{ }` | `{ e ^ (ln(-8) / (3/2)) }` |
+| `log(-8, x) = 1/3` | `{ }` | `{ e ^ (1/3 * ln(-8)) }` |
+| `log(x, a) = 3` | `{ a ^ (1/3) provided ... }`: -2 at `a = -8` | `{ e ^ (ln(a) / 3) provided ... }` |
+| `log(b, x) = 1/3` | `{ b ^ (1/3) provided ... }` | `{ e ^ (1/3 * ln(b)) provided ... }` |
+| `b ^ x = 4` | `union({ log(b, 4) + 2 * pi * i * n / ln(b) }, n in ZZ)` | `{ log(-b, 4) provided b < 0 and not b = -1 and b ^ log(-b, 4) = 4 } \/` the same family |
+| `(-8) ^ x = c` | `union({ log(-8, c) + 2 * pi * i * n / ln(-8) }, n in ZZ)` | `{ log(8, abs(c)) provided not c = 0 and (-8) ^ log(8, abs(c)) = c } \/` the same family |
+| `log(x, 8) = 3`, `log(x, 2) = 3`, `log(x, -8) = 2`, `2 ^ x = c`, `(-1) ^ x = c`, `(-8) ^ x = 4`, anything over the reals | `{ 2 }`, `{ 2 ^ (1/3) }`, `{ sqrt(-8) }`, ... | unchanged |
+
 ### A system whose product equations split it keeps a family that one branch holds
 
 **Silent: a family of solutions that was missing is in the answer.** A system with a product equation in more
