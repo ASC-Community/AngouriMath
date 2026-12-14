@@ -155,6 +155,36 @@ this branch.
 | `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
 | `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
 
+### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
+
+**Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,
+`log(b, x) = c` was answered `{ b ^ c }` for every `b`. A base of 0 or 1 has no logarithm (`log(1, 1)` and
+`log(0, 0)` are NaN), and a base below 0 has a real logarithm only of 1 and of itself: `log(-1, 1)` is 0 and
+`log(-2, -2)` is 1, while `log(-1, 1)` is not 2. So `b ^ 2` was wrong at `b = -1`, and `b ^ c` is a root at a
+negative `b` only for `c = 0` or `c = 1`. Each root now carries `not b = 0 and not b = 1 and (b > 0 or c = 0 or
+c = 1)`, which reduces to `b > 0 and not b = 1` where `c` is a number other than 0 and 1. A base or a value that need
+not be real, such as `sqrt(b)` or `log(b, 3)`, carries #2750's strip condition with `not b = 0 and not b = 1`.
+With `x` in the base, `log(x, a) = c` carries `not a = 0 and not a = 1 and (a > 0 or c = 1)`. With a number for
+the base and a symbolic value, a negative base keeps `c = 0 or c = 1`. Answers to a numeric base and a numeric
+value are unchanged. So is the default codomain, `Domain.Complex`. At every `b` and `c` checked (`b` in 2, 1/2,
+-1, -2, 1, 0 and `c` in 0, 1, 2, -1), every root kept solves the equation by the evaluator, and no root that
+master had and that solved it was lost. Measured on master (bb7ae01c6) and on this branch
+([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `log(b, x) = 2` | `{ b ^ 2 }`: wrong at `b = -1, -2, 0, 1` | `{ b ^ 2 provided b > 0 and not b = 1 }` |
+| `log(b, x) = c` | `{ b ^ c }` | `{ b ^ c provided not b = 0 and not b = 1 and (b > 0 or c = 0 or c = 1) }` |
+| `log(b, x) = 0` | `{ 1 provided not b = 0 }`: wrong at `b = 1` | `{ 1 provided not b = 0 and not b = 1 }` |
+| `log(b, x) = 1` | `{ b }`: wrong at `b = 0, 1` | `{ b provided not b = 0 and not b = 1 }` |
+| `log(b, x + 1) = 2` | `{ b ^ 2 - 1 }`: wrong at `b = -1, -2, 0, 1` | `{ b ^ 2 - 1 provided b > 0 and not b = 1 }` |
+| `log(b, x) ^ 2 = 1` | `{ b, 1 / b }`: `1 / b` wrong at `b = -2` | `{ b provided not b = 0 and not b = 1, 1 / b provided b > 0 and not b = 1 }` |
+| `log(sqrt(b), x) = 2` | `{ (sqrt(b)) ^ 2 }`: wrong at `b = 0, 1` | the same, provided `not sqrt(b) = 0 and not sqrt(b) = 1` and `2 Im(ln(sqrt(b)))` in `(-pi, pi]`; `-4` at `b = -4` kept |
+| `log(x, a) = 2` | `{ sqrt(a) }`: wrong at `a = 0, 1` | `{ sqrt(a) provided a > 0 and not a = 1 }` |
+| `log(x, a) = 1` | `{ a }`: wrong at `a = 0, 1` | `{ a provided not a = 0 and not a = 1 }` |
+| `log(-1, x) = c` | `{ (-1) ^ c }`: wrong at `c = 2, -1` | `{ (-1) ^ c provided c = 0 or c = 1 }` |
+| `log(-1, x) = 0`, `log(-1, x) + log(-1, x) ^ 2 = 2`, `log(x, 4) = a`, `e^(ln(x)^2) = 1` | `{ 1 }`, `{ -1 }`, `{ 4 ^ (1 / a) }`, a family | unchanged |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is

@@ -1111,12 +1111,57 @@ namespace AngouriMath
 
         partial record Logf
         {
-            private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Base.ContainsNode(x)
-                // log_x(a) = value => a = x ^ value => x = a ^ (1 / value)
-                ? Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), InTheStrip(MathS.Ln(Antilogarithm) / value))
+            private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
+            {
+                var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                if (Base.ContainsNode(x))
+                    // log_x(a) = value => a = x ^ value => x = a ^ (1 / value), a base that is 0 or 1
+                    // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
+                    return Within(Base.Invert(MathS.Pow(Antilogarithm, 1 / value), x), overTheReals
+                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
+                        : InTheStrip(MathS.Ln(Antilogarithm) / value));
                 // log_a(x) = value => x = a ^ value
-                : Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+                return Within(Antilogarithm.Invert(MathS.Pow(Base, value), x), overTheReals
+                    ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
+                    : InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)));
+            }
+
+            /// <summary>
+            /// Over the reals, where <c>log(b, b ^ v) = v</c> for <c>b</c> the <paramref name="base"/>,
+            /// or with <paramref name="inTheBase"/> where <c>log(a ^ (1 / v), a) = v</c> for <c>a</c>
+            /// the <paramref name="base"/>. A base of 0 or 1 has no logarithm, log(1, 1) and log(0, 0)
+            /// being NaN. A real base below 0 has a real logarithm only of 1 and of itself, log(-1, 1)
+            /// = 0 and log(-2, -2) = 1, where log(-2, 4) is not real; so log(b, x) = 2 was { b ^ 2 } at
+            /// b = -1, where log(-1, 1) is 0, and holds only for b above 0, while log(b, x) = 0 keeps
+            /// b = -1. Where the base or the value need not be real, as sqrt(b) or log(b, 3), b ^ v
+            /// has v for its logarithm where <paramref name="logarithm"/>, v ln(b), is in ln's strip:
+            /// log(sqrt(-4), -4) is 2. A number for both is left to the check of the roots.
+            /// https://github.com/asc-community/AngouriMath/issues/2956
+            /// </summary>
+            private static Entity ABaseOverTheReals(Entity @base, Entity value, Entity logarithm, bool inTheBase)
+            {
+                var valueIsReal = value.DomainConditionIn(Core.Domain.Real) is Boolean { Value: true };
+                var zeroOrOne = inTheBase ? value.EqualTo(Integer.One) : value.EqualTo(Integer.Zero) | value.EqualTo(Integer.One);
+                Entity condition;
+                if (!@base.Vars.Any())
+                {
+                    if (value.Evaled is Number || !valueIsReal || @base.Evaled is not Real { IsNegative: true })
+                        return Boolean.True;
+                    condition = zeroOrOne;
+                }
+                else if (!valueIsReal || @base.DomainConditionIn(Core.Domain.Real) is not Boolean { Value: true })
+                    condition = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One) & Strip(logarithm);
+                else
+                {
+                    var aBase = !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One);
+                    var positive = new Greaterf(@base, Integer.Zero);
+                    condition = value.Evaled is Number number
+                        ? number == Integer.One || (!inTheBase && number == Integer.Zero) ? aBase : positive & !@base.EqualTo(Integer.One)
+                        : aBase & (positive | zeroOrOne);
+                }
+                var simplified = condition.InnerSimplified;
+                return simplified as Boolean ?? simplified.Evaled as Boolean ?? simplified;
+            }
 
             private static IEnumerable<Entity>? Within(IEnumerable<Entity>? roots, Entity condition)
                 => condition is Boolean { Value: false } ? Enumerable.Empty<Entity>() : roots?.Select(root => root.Provided(condition));
@@ -1127,8 +1172,11 @@ namespace AngouriMath
             // decided by the check of a finite answer, and a real one is in the strip.
             // https://github.com/asc-community/AngouriMath/issues/2713
             private static Entity InTheStrip(Entity logarithm)
+                => MathS.Settings.Codomain.Value == Core.Domain.Real ? Boolean.True : Strip(logarithm);
+
+            private static Entity Strip(Entity logarithm)
             {
-                if (MathS.Settings.Codomain.Value == Core.Domain.Real || logarithm.Evaled is Complex
+                if (logarithm.Evaled is Complex
                     || Conjugatef.IsKnownReal(logarithm) || TreeAnalyzer.IsKnownToBeReal(logarithm))
                     return Boolean.True;
                 if (OnALine(logarithm) is { } decided)
