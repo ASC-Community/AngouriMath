@@ -271,9 +271,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
         /// <see langword="null"/> where a symbol is anything else. With
         /// <paramref name="angle"/>, a real parameter, the angle a modulus is inverted with, is
-        /// put at <paramref name="angle"/>.
+        /// put at <paramref name="angle"/>. With <paramref name="passing"/>, that many of the whole
+        /// numbers nearest 0 are passed over first.
         /// </summary>
-        internal static Entity? AtAMember(Entity root, Entity? angle = null)
+        internal static Entity? AtAMember(Entity root, Entity? angle = null, int passing = 0)
         {
             if (current is not { } scope)
                 return null;
@@ -287,8 +288,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
                     return null;
                 Entity? value = null;
+                var passed = 0;
                 foreach (var candidate in Nearest)
-                    if (set.TryContains(candidate, out var contains) && contains)
+                    if (set.TryContains(candidate, out var contains) && contains && passed++ == passing)
                     {
                         value = candidate;
                         break;

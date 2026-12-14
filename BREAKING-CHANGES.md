@@ -288,6 +288,28 @@ Measured on master (d09a07a90) and on this branch
 | `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
 | `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
+### A family of roots through arccotan or arccosec loses only the member at the point they leave out
+
+**Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is
+`arccotan(x) = 2 pi i n`, and `cotan(2 pi i n)` is a root at every `n` but 0: `arccotan(cotan(2 pi i)) = 2 pi i`,
+and `e` to that is 1. The real part of every member is 0, the one point arccotan leaves out (`arccotan(0) = pi/2`),
+and the family was ruled out whole for it, though only its member at `n = 0` is that point. The same for arccosec,
+which leaves out 0 too. The family is now kept with that member excluded, and its other members are what the
+equation is checked against. A family whose members never reach the left-out point, `arccotan(x) = i pi + 2 pi i n`,
+loses the condition it was answered with, which held at every `n`. Measured on master (4f67b94b6) and on this
+branch, each member checked by substitution at `n = -2, -1, 1, 2` with the library's evaluator and with mpmath
+([#2946](https://github.com/asc-community/AngouriMath/issues/2946)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `e^(arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `e^(arccosec(x)) = 1` | `{ }` | `union({ csc(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `e^(2 * arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n / 2) provided not n = 0 }, n in ZZ)` |
+| `cosh(arccotan(x)) = 1` | `{ }` | `union({ cotan(2 * pi * i * n) provided not n = 0 }, n in ZZ)` |
+| `sinh(arccotan(x)) = 0` | the family `cotan(i * pi + 2 * pi * i * n)` under a condition true at every `n` | `union({ cotan(2 * pi * i * n) provided not n = 0, cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
+| `e^(arccotan(x)) = -1` | `union({ cotan(i * pi + 2 * pi * i * n) provided ... and not i * pi + 2 * pi * i * n = 0 }, n in ZZ)` | `union({ cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
+| `e^(i * arccotan(x)) = 1` | `{ }` | unchanged: it is `arccotan(x) = 2 pi n`, and none of those is a value |
+
 ### A power with a symbolic exponent is not inverted to its principal root alone
 
 **Silent: one root becomes an unsolved equation.** `x^p = v` with a symbolic `p` was answered `{ v^(1/p) }`, and
@@ -718,6 +740,49 @@ the value is a sum such as `e^(1 + i pi) + 1`. Measured on master (71c39db36) an
 | `x^(3/2) = -sqrt(2)` | `{ }` | `{ (-sqrt(2)) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (-sqrt(2)) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
 | `ln(x^(3/2)) = 1 + i*pi` | `{ }` | `{ (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * 1/2 * sqrt(3)), (e ^ (-(-1 + -i * pi))) ^ (2/3) * (-1/2 + i * -1/2 * sqrt(3)) }` |
 | `x^(5/2) = -i*sqrt(2)` | `{ ((-i) * sqrt(2)) ^ (2/5) }` | `{ ((-i) * sqrt(2)) ^ (2/5), ((-i) * sqrt(2)) ^ (2/5) * (-1/4 * (sqrt(5) + 1) + i * 1/4 * sqrt(10 - 2 * sqrt(5))) }` |
+
+### A power to a number that is not rational, or to a rational with a symbol for its value, has every preimage
+
+**Silent: missing roots come back, and a root that was none goes.** `x^p = v` was answered with `v^(1/p)` alone
+where `p` is a number but not a rational, or a rational and `v` not a number. The preimages of `v` are
+`e^((ln(v) + 2 pi i k)/p)` for each whole `k` that makes that logarithm principal: about `|p|` of them for a real
+`p`, so `x^pi = 2` has three, and every `k` or none for an imaginary one, so `x^i = 2` has one for each `k`.
+Each is now listed, with a value that is a number; a family is answered for an imaginary exponent; and more than
+64 leave the equation unsolved, as now does a rational exponent with a numerator above 64, which was answered
+with its principal preimage alone. With a symbol for the value, which `k` is a preimage depends on `arg(v)`, and each
+is answered with the sector it holds in, as `x^(1/4) = a` was already; an exponent off the real line, which puts
+a condition on `|v|` too, leaves the equation unsolved. `a^(2/3)` is not written where the evaluator takes it as
+the real root of a negative `a`, `(-1)^(2/3)` being 1, whose power under `x^(3/2)` is 1 and not -1; the
+preimage is written `e^(ln(a) * 2/3)`. Over the reals only the real preimage is answered, with the condition
+that `a` is not negative where a negative base has no real power. And at the edge of the sector of an exponent
+whose real root the evaluator takes, `arg(a) = 2/3 pi` for `x^(2/3)`, the candidate `a^(3/2)` is -1, whose power
+is 1: the edge is no longer in the sector. On 115 equations, every member at sample values of the symbols
+checked by substitution with the library's evaluator and with mpmath, and the roots counted against those mpmath
+finds on the same convention, master answered 44 with a root missing or a member that is none; this branch
+answers none so, and declines `x^(200 pi) = 2`, `x^(101/2) = 1`, `x^i = a` and `x^(1 + 2i) = a`. Measured on master (83853a8c8)
+and on this branch ([#2943](https://github.com/asc-community/AngouriMath/issues/2943)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^pi = 2` | `{ 2 ^ (1 / pi) }` | `{ 2 ^ (1 / pi), 2 ^ (1 / pi) * e ^ (2i), 2 ^ (1 / pi) * e ^ (-2i) }` |
+| `x^pi = -2` | `{ (-2) ^ (1 / pi) }` | `{ (-2) ^ (1 / pi), (-2) ^ (1 / pi) * e ^ (2i), (-2) ^ (1 / pi) * e ^ (-2i), (-2) ^ (1 / pi) * e ^ (-4i) }` |
+| `x^(-pi) = 2` | `{ 2 ^ (1 / (-pi)) }` | `{ 2 ^ (1 / (-pi)), 2 ^ (1 / (-pi)) * e ^ (-2i), 2 ^ (1 / (-pi)) * e ^ (2i) }` |
+| `x^(1 + i) = 2` | `{ 2 ^ (1/2 - 1/2 * i) }` | `{ 2 ^ (1/2 - 1/2 * i), 2 ^ (1/2 - 1/2 * i) * e ^ (2 * pi * i / (1 + i)) }` |
+| `x^i = 2` | `{ 2 ^ (-i) }` | `union({ 2 ^ (-i) * e ^ (2 * pi * i * n / i) }, n in ZZ)` |
+| `x^(200 pi) = 2` | `{ 2 ^ (1 / (200 * pi)) }` | `{ x : x ^ (200 * pi) = 2 }`, 601 preimages |
+| `x^(101/2) = 1` | `{ 1 }` | `{ x : x ^ (101/2) = 1 }`, 51 preimages |
+| `x^i = a` | `{ a ^ (-i) }`, no preimage at `a = e^10` | `{ x : x ^ i = a }` |
+| `x^(3/2) = a` | `{ a ^ (2/3) }`, 1 at `a = -1` | `{ e ^ (ln(a) * 2/3), e ^ ((ln(a) + 2i * pi) * 2/3) provided not a = 0 and arg(a) <= -1/2 * pi, e ^ ((ln(a) + (-2i) * pi) * 2/3) provided not a = 0 and 1/2 * pi < arg(a) }` |
+| `x^(5/3) = a` | `{ a ^ (3/5) }` | `{ e ^ (ln(a) * 3/5), e ^ ((ln(a) + 2i * pi) * 3/5) provided not a = 0 and arg(a) < -1/3 * pi, e ^ ((ln(a) + (-2i) * pi) * 3/5) provided not a = 0 and 1/3 * pi < arg(a), -(-a) ^ (3/5) provided arg(a) = pi }` |
+| `x^(4/3) = a` | `{ a ^ (3/4), -a ^ (3/4) provided a > 0 }` | `{ a ^ (3/4), a ^ (3/4) * (-i) provided arg(a) < -2/3 * pi, a ^ (3/4) * i provided 2/3 * pi < arg(a), -a ^ (3/4) provided a > 0 }` |
+| `x^(-3/2) = a` | `{ a ^ (-2/3) }` | `{ e ^ (ln(a) * -2/3) provided not a = 0, ... }`, three |
+| `x^pi = a` | `{ a ^ (1 / pi) }` | `{ a ^ (1 / pi), a ^ (1 / pi) * e ^ (2i), a ^ (1 / pi) * e ^ (-2i), a ^ (1 / pi) * e ^ (4i) provided arg(a) <= (pi - 4) * pi, a ^ (1 / pi) * e ^ (-4i) provided (4 - pi) * pi < arg(a) }` |
+| `sin(x^(3/2)) = 0` | `union({ (2 * pi * n) ^ (2/3), (pi + 2 * pi * n) ^ (2/3) }, n in ZZ)` | six members, each `2 pi n` and `pi + 2 pi n` with its three preimages |
+| `x^(2/3) = a` | `{ a ^ (3/2) provided a = 0 or -2/3 * pi < arg(a) and arg(a) <= 2/3 * pi, ... }` | `... and arg(a) < 2/3 * pi, ...` |
+| `x^(1/3) = a` | `... -1/3 * pi < arg(a) and arg(a) <= 1/3 * pi or arg(a) = pi }` | `... and arg(a) < 1/3 * pi or arg(a) = pi }` |
+| `x^(3/2) = a`, over the reals | `{ a ^ (2/3) }` | `{ a ^ (2/3) provided a >= 0 }` |
+| `x^(4/3) = a`, over the reals | `{ a ^ (3/4), -a ^ (3/4) provided a > 0 }` | `{ a ^ (3/4) provided a >= 0, -a ^ (3/4) provided a > 0 }` |
+| `x^sqrt(2) = 3` and `x^pi = 2` over the reals, `x^(1/pi) = 2`, `x^(3/2) = -1`, `x^(1/4) = a` | | unchanged |
 
 ### The numerical search keeps no point beside a jump of a floor, ceiling, rounding or sign
 
@@ -3000,6 +3065,37 @@ out by evaluation as before, to the identity matrix. Measured on master (4d0b9fa
 | `[[1, 2], [3, 4]] / [[1, 2], [3, 4]]`, `[[a, b], [c, d]] / [[a, b], [c, d]]` | the identity, the second where `a d - b c` is not 0 | unchanged |
 | `x / x`, `(x + 1) / (x + 1)`, `a / (b / c)`, `a b / b`, `x / (x y)` | `1 provided not x = 0`, ... | unchanged |
 
+### Expand multiplies a product of matrices out as matrices
+
+**Silent: a wrong matrix becomes the right one, or the product left whole.** `Expand` multiplied a product of matrices
+out as though it were a product of numbers. A number added to a matrix is added to every entry, so the `a` in
+`[[1, 2], [3, 4]] + a` is `a` times the matrix of ones, and distributing it as a number scaled the other factor instead. A
+power of a matrix was multiplied out by the binomial theorem, which needs its terms to commute, and collecting like
+terms put the factors of a product of matrices in the order of their names. An expression that is a matrix is now
+evaluated to one where it can be and expanded entry by entry; a product of matrices is multiplied out only where every
+term of both factors is a matrix, in the order written, and a power of a matrix is left whole. `Simplify` already
+answered these right, and does not change. `Expand` and `Simplify` of the 38 expressions without a matrix that were
+checked are unchanged, printed form included. Measured on master (4d0b9fab5) and on this branch, each answer evaluated
+against the expression at three points, with upper-case names given matrices
+([#2947](https://github.com/asc-community/AngouriMath/issues/2947)).
+
+| `Expand()` of | Was (master) | Now |
+|---|---|---|
+| `([[1, 2], [3, 4]] + a) * ([[0, 1], [1, 0]] + b)` | `[[2 + b + a * b, 1 + 2 * b + a + a * b], [4 + 3 * b + a + a * b, 3 + 4 * b + a * b]]`, `[[11, 15], [21, 21]]` at a = 2, b = 3 where the product is `[[25, 24], [39, 38]]` | `[[3 * b + 2 * a * b + 2 + a, 1 + 3 * b + a + 2 * a * b], [7 * b + 2 * a * b + 4 + a, 3 + 7 * b + a + 2 * a * b]]` |
+| `([[1, 2], [3, 4]] + a) * [[0, 1], [1, 0]]` | `[[2, 1 + a], [4 + a, 3]]` | `[[2 + a, 1 + a], [4 + a, 3 + a]]` |
+| `[[1, 2], [3, 4]] * ([[0, 1], [1, 0]] + b)` | `[[2 + b, 1 + 2 * b], [4 + 3 * b, 3 + 4 * b]]` | `[[3 * b + 2, 1 + 3 * b], [7 * b + 4, 3 + 7 * b]]` |
+| `([[1, 2], [3, 4]] + a)^2` | `[[a ^ 2 + 2 * a + 7, a ^ 2 + 4 * a + 10], [a ^ 2 + 6 * a + 15, a ^ 2 + 8 * a + 22]]` | `[[2 * a ^ 2 + 7 * a + 7, 10 + 9 * a + 2 * a ^ 2], [15 + 11 * a + 2 * a ^ 2, 22 + 13 * a + 2 * a ^ 2]]` |
+| `([[1, 2], [3, 4]] + a * [[0, 1], [1, 0]])^2` | `[[a ^ 2 + 4 * a + 7, 2 * a + 10], [8 * a + 15, a ^ 2 + 6 * a + 22]]` | `[[7 + 5 * a + a ^ 2, 10 + 5 * a], [15 + 5 * a, 22 + 5 * a + a ^ 2]]` |
+| `([[1, 2], [3, 4]] + [[0, 1], [1, 0]]) * ([[2, 0], [1, 1]] + a)` | `[[4 + a + 1, 2 + 2 * a + 1 + a], [10 + 3 * a + 2 + a, 4 + 4 * a]]` | `[[5 + 4 * a, 4 * a + 3], [12 + 8 * a, 8 * a + 4]]` |
+| `([[x, 1], [0, x]] + 1) * ([[y, 0], [1, y]] + 2)` | `[[x * y + 1 + x * 2 + y + 2, y + 2 + 2], [x + 3, x * y + x * 2 + y + 2]]` | `[[x * y + 2 * x + y + 8, 2 * x + 6 + 2 * y], [y + 5 + 3 * x, 4 + x * y + 2 * x + y]]` |
+| `([[1, 2]] + a) * ([[0], [1]] + b)` | `[[2 + b, 2 + 2 * b]] + [a * b, a + a * b]` | `(1 + a) * b + (1 + b) * (2 + a)` |
+| `transpose(A) * (B + C)` | `B * transpose(A) + C * transpose(A)` | `transpose(A) * B + transpose(A) * C` |
+| `(transpose(A) + B) * (C + D)` | `C * transpose(A) + D * transpose(A) + B * C + B * D` | `transpose(A) * C + transpose(A) * D + B * C + B * D` |
+| `(transpose(A) + B)^2` | `B ^ 2 + 2 * B * transpose(A) + transpose(A) ^ 2` | `(transpose(A) + B) ^ 2` |
+| `(transpose(A) + 1)^2` | `1 + 2 * transpose(A) + transpose(A) ^ 2` | `(transpose(A) + 1) ^ 2` |
+| `[[a + 1, 2], [3, b]] * [[x + 1, 1], [0, x - 1]]` | `[[(a + 1) * (x + 1), a + 1 + 2 * (x - 1)], [3 * (x + 1), 3 + b * (x - 1)]]`, right but not expanded | `[[a * x + a + x + 1, a + -1 + 2 * x], [3 * x + 3, 3 + b * x + -b]]` |
+| `(x + 1) * [1, 2]`, `([[1, 2], [3, 4]] + a) * (x + b)` | right | the same value, terms in another order |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and
@@ -3018,6 +3114,40 @@ one point, or else `Simplify` proving it zero. A singular matrix answers as `[[1
 | `"[[sin(2x), 2 sin(x)], [cos(x), 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(2 * x), 2 * sin(x)], [cos(x), 1]]` |
 | `"[[sin(x)^2, 1], [1 - cos(x)^2, 1]]^(-1)".Simplify()` | `NaN` | `1 / [[sin(x) ^ 2, 1], [sin(x) ^ 2, 1]]` |
 | `"[[e^x, e^(2x)], [2, e^x]]^(-1)".Simplify()` | its inverse | unchanged |
+
+### 0 or 1 to the power of a matrix is a matrix, raised entry by entry
+
+**Silent: a number becomes the matrix it should have been.** A number to a written matrix is raised entry by entry,
+as `2 ^ [1, 2, 3]` is `[2, 4, 8]`, but the rules `0 ^ x = 0` and `1 ^ x = 1` fired on the matrix first and gave a
+number, the first under a condition made of a vector. The rules for `log(b, 1) = 0`, `0 mod b = 0` and
+`binomial(n, 0) = 1` did the same with a matrix `b` or `n`. They now leave a written matrix to be spread over its
+entries, and a matrix not written out, such as a transpose of a name, which has no entries to spread over, written.
+A number is unchanged. Measured on master (4d0b9fab5) and on this branch; `Evaled` and `InnerSimplified` give the
+same values as `Simplify` on both, master's conditions and the entries of `InnerSimplified` of a logarithm written
+unsimplified
+([#2949](https://github.com/asc-community/AngouriMath/issues/2949)).
+
+| `Simplify()` of | Was (master) | Now |
+|---|---|---|
+| `0 ^ [1, 2, 3]` | `0 provided [True, True, True]` | `[0, 0, 0]` |
+| `1 ^ [1, 2, 3]` | `1` | `[1, 1, 1]` |
+| `0 ^ [[1, 2], [3, 4]]` | `0 provided [[True, True], [True, True]]` | `[[0, 0], [0, 0]]` |
+| `1 ^ [x, y, 2]` | `1` | `[1, 1, 1]` |
+| `0 ^ [x, 1, 2]` | `0 provided [Re(x) > 0, True, True]` | `[0 provided Re(x) > 0, 0, 0]` |
+| `0 ^ [0, 1, 2]` | `0 provided [False, True, True]` | `NaN`, as `[0 ^ 0, 0, 0]` is |
+| `0 ^ ([1, 2, 3] provided a > 0)` | `0 provided [a > 0, a > 0, a > 0]` | `[0, 0, 0] provided a > 0` |
+| `(1 ^ [1, 2]) * [1, 2]T` | `[[1, 2]]` | `[[1, 2], [1, 2]]` |
+| `0 ^ transpose(A)` | `0 provided Re(transpose(A)) > 0` | `0 ^ transpose(A)` |
+| `1 ^ transpose(A)` | `1` | `1 ^ transpose(A)` |
+| `log([2, 3], 1)` | `0 provided [True, True]` | `[0, 0]` |
+| `log(transpose(A), 1)` | `0 provided not transpose(A) = 0 and not transpose(A) = 1` | `log(transpose(A), 1)` |
+| `0 mod [2, 3]` | `0 provided [True, True]` | `[0, 0]` |
+| `[2, 3] mod [2, 3]` | `0 provided [True, True]` | `[0, 0]` |
+| `[0, 1] mod [0, 1]` | `0 provided [False, True]` | `NaN`, as `[0 mod 0, 0]` is |
+| `0 mod transpose(A)` | `0 provided not transpose(A) = 0` | `0 mod transpose(A)` |
+| `binomial([3, 4], 0)` | `1` | `[1, 1]` |
+| `binomial([3, 4], -1)` | `0` | `[0, 0]` |
+| `2 ^ [1, 2, 3]`, `x ^ [0, 1, 2]`, `0 ^ 2`, `1 ^ x`, `log(3, 1)`, `0 mod 3`, `binomial(3, 0)` | `[2, 4, 8]`, `[1 provided not x = 0, x, x ^ 2]`, `0`, `1`, `0`, `0`, `1` | unchanged |
 
 ### A matrix under a condition, or a piecewise of matrices, is a matrix
 

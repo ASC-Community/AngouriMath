@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
 using AngouriMath;
 using AngouriMath.Extensions;
 using Xunit;
@@ -132,5 +133,43 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         [Fact]
         public void AFamilyWhoseRealPartMovesStaysConditioned()
             => Assert.Contains(Solve("abs(arctan(x)) = 2").Nodes, node => node is Providedf);
+
+        /// <summary>
+        /// A family on the one point a function leaves out loses that member only:
+        /// <c>e ^ arccotan(x) = 1</c> is <c>arccotan(x) = 2 pi i n</c>, and <c>cotan(2 pi i n)</c> is a
+        /// root at every <c>n</c> but 0, where the cotangent has no value; arccotan(cotan(2 pi i)) is
+        /// 2 pi i. Its real part, 0, is arccotan's left-out point, and the family was ruled out whole.
+        /// arccosec leaves out 0 the same way. https://github.com/asc-community/AngouriMath/issues/2946
+        /// </summary>
+        [Theory]
+        [InlineData("e^(arccotan(x)) = 1")]
+        [InlineData("cosh(arccotan(x)) = 1")]
+        [InlineData("e^(2 * arccotan(x)) = 1")]
+        [InlineData("e^(arccotan(x) / 2) = 1")]
+        [InlineData("e^(arccosec(x)) = 1")]
+        public void AFamilyOnTheLeftOutPointLosesOneMember(string equation)
+        {
+            var solved = Solve(equation);
+            var root = Assert.IsType<Providedf>(Assert.Single(solved.Nodes.OfType<FiniteSet>().SelectMany(set => set)));
+            var n = Assert.Single(root.Vars.Distinct());
+            Assert.Equal(Boolean.False, root.Predicate.Substitute(n, 0).EvalBoolean());
+            var lhs = equation.Split('=')[0].ToEntity();
+            foreach (var k in new[] { -2, -1, 1, 2 })
+            {
+                Assert.Equal(Boolean.True, root.Predicate.Substitute(n, k).EvalBoolean());
+                var residual = (lhs.Substitute("x", root.Expression.Substitute(n, k).EvalNumerical()) - 1).EvalNumerical();
+                Assert.True(Number.Abs(residual).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) < 0,
+                    $"{equation} at n = {k}: the residual is {residual}");
+            }
+        }
+
+        /// <summary>
+        /// But a real line on the left-out point has no root: <c>e ^ (i arccotan(x)) = 1</c> is
+        /// <c>arccotan(x) = 2 pi n</c>, and of its members only 0 is between <c>-pi/2</c> and
+        /// <c>pi/2</c>, the one point arccotan leaves out. https://github.com/asc-community/AngouriMath/issues/2946
+        /// </summary>
+        [Fact]
+        public void ARealLineOnTheLeftOutPointHasNoRoot()
+            => Assert.Equal(Empty, Solve("e^(i * arccotan(x)) = 1"));
     }
 }

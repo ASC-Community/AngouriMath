@@ -104,11 +104,14 @@ namespace AngouriMath.Tests.Algebra
                 "sqrt(x) = domain(a, RR)".ToEntity().Solve("x"));
 
         /// <summary>
-        /// For <c>|p| &gt; 1</c> the sector is the whole plane, and <c>v^(1/p)</c> is a preimage
-        /// of every <c>v</c>, so there is nothing to state.
+        /// For <c>|p| &gt; 1</c> the sector is the whole plane, and the principal preimage is one
+        /// of every <c>v</c>, so it has nothing to state. It is not the only one, though, and
+        /// <c>x^(3/2) = a</c> is no longer answered with it alone; the others are in
+        /// <see cref="PowerPreimagesBeyondThePrincipalTest"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/2943
         /// </summary>
         [Fact]
         public void APowerAboveOneNeedsNoCondition()
-            => Assert.IsNotType<Providedf>(OnlyRoot("x^(3/2) = a"));
+            => Assert.IsNotType<Providedf>(Assert.IsType<Set.FiniteSet>("x^(3/2) = a".ToEntity().Solve("x")).First());
     }
 }
