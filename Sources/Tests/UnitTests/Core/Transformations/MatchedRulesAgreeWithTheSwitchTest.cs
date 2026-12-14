@@ -362,9 +362,9 @@ namespace AngouriMath.Tests.Core.Transformations
                 });
 
         /// <summary>
-        /// <b>Twenty-two arms against eleven rules.</b> Taking a common factor out is written
-        /// four times for a sum and four for a difference, and a commutative pattern says each
-        /// once — but a difference is not commutative, so only its operands' products are matched
+        /// <b>Twenty-four arms against eleven rules.</b> Taking a common factor out is written
+        /// four times for a sum and four for a difference, and once more each for a matrix on the
+        /// right of both, and a commutative pattern says each once — but a difference is not commutative, so only its operands' products are matched
         /// either way round, which is a distinction a <c>switch</c> cannot make visible.
         /// </summary>
         [Fact]
@@ -378,6 +378,19 @@ namespace AngouriMath.Tests.Core.Transformations
                     "a * b - a * c", "b * a - a * c", "a * b - c * a", "b * a - c * a",
                     "a - a * b", "a - b * a", "a * b - a", "b * a - a", "a - a",
                     "x ^ 3 * y ^ 3", "sqrt(x) * sqrt(y)", "4 + 4 * sqrt(x) + x",
+                    // Matrices, which need not commute.
+                    // https://github.com/asc-community/AngouriMath/issues/2952
+                    "transpose(A) * B + transpose(A) * C", "transpose(A) * B + C * transpose(A)",
+                    "B * transpose(A) + transpose(A) * C", "B * transpose(A) + C * transpose(A)",
+                    "transpose(A) * B - transpose(A) * C", "transpose(A) * B - C * transpose(A)",
+                    "B * transpose(A) - transpose(A) * C", "B * transpose(A) - C * transpose(A)",
+                    "transpose(A) * x + transpose(A) * transpose(B)", "x * transpose(A) + transpose(B) * x",
+                    "transpose(A) * 2 + 3 * transpose(A)", "transpose(A) + transpose(A) * transpose(B)",
+                    "transpose(A) - transpose(B) * transpose(A)", "transpose(A) * transpose(B) - transpose(A)",
+                    "transpose(A) ^ 2 - transpose(B) ^ 2", "transpose(A) ^ 4 - transpose(A) ^ 2",
+                    "transpose(A) ^ 2 - 4", "transpose(A) ^ 2 * transpose(B) ^ 2", "x ^ 2 * transpose(A) ^ 2",
+                    "transpose(B) * transpose(A) + transpose(C) * transpose(A) + transpose(D)",
+                    "transpose(B) * transpose(A) + transpose(A) * transpose(C) + transpose(D)",
                 });
 
         /// <summary>

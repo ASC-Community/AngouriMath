@@ -37,34 +37,49 @@ namespace AngouriMath.Functions
             // rule fires again on the factors it has just produced: x^2 - y^2 came back as
             // (sqrt(x) - sqrt(y)) * (sqrt(x) + sqrt(y)) * (x^1 + y^1). The halves are built
             // as integers rather than as const/2, which left an unevaluated 2/2 behind.
+            //
+            // And both bases have to commute, which two matrices need not: A^2 - B^2 is
+            // (A - B)(A + B) only where A B = B A, and a number beside a matrix is added to
+            // every entry. https://github.com/asc-community/AngouriMath/issues/2952
             Minusf(Powf(var any1, Integer const1), Powf(var any2, Integer const2))
-                when const1.EInteger.IsEven && const2.EInteger.IsEven =>
+                when const1.EInteger.IsEven && const2.EInteger.IsEven && PowersFactorAsNumbers(any1, any2) =>
                 (new Powf(any1, Integer.Create(const1.EInteger / 2)) - new Powf(any2, Integer.Create(const2.EInteger / 2))) *
                 (new Powf(any1, Integer.Create(const1.EInteger / 2)) + new Powf(any2, Integer.Create(const2.EInteger / 2))),
 
-            Minusf(Powf(var any1, Integer(2)), Number const1) =>
+            Minusf(Powf(var any1, Integer(2)), Number const1) when !ProductsOfMatrices.MayBeAMatrix(any1) =>
                 (any1 - new Powf(const1, Rational.Create(1, 2))) *
                 (any1 + new Powf(const1, Rational.Create(1, 2))),
 
             // {1} * {2} + {1} * {3} = {1} * ({2} + {3})
-            Sumf(Mulf(var any1, var any2), Mulf(var any1a, var any3)) when any1 == any1a => any1 * (any2 + any3),
-            Sumf(Mulf(var any1, var any2), Mulf(var any3, var any1a)) when any1 == any1a => any1 * (any2 + any3),
-            Sumf(Mulf(var any2, var any1), Mulf(var any1a, var any3)) when any1 == any1a => any1 * (any2 + any3),
-            Sumf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a => any1 * (any2 + any3),
-            Sumf(var any1, Mulf(var any1a, var any2)) when any1 == any1a => any1 * (1 + any2),
-            Sumf(var any1, Mulf(var any2, var any1a)) when any1 == any1a => any1 * (1 + any2),
-            Sumf(Mulf(var any1, var any2), var any1a) when any1 == any1a => any1 * (1 + any2),
-            Sumf(Mulf(var any2, var any1), var any1a) when any1 == any1a => any1 * (1 + any2),
+            //
+            // Out of either side of either product where the factor commutes with what it is
+            // taken from, and otherwise out of the same side of both, to that side, where what
+            // it is taken from is alike: A B + C A is not A (B + C), and B A + C A is (B + C) A.
+            // https://github.com/asc-community/AngouriMath/issues/2952
+            Sumf(Mulf(var any1, var any2), Mulf(var any1a, var any3)) when any1 == any1a
+                && (FactorCommutes(any1, any2, any3) || AreAlike(any2, any3)) => any1 * (any2 + any3),
+            Sumf(Mulf(var any1, var any2), Mulf(var any3, var any1a)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 + any3),
+            Sumf(Mulf(var any2, var any1), Mulf(var any1a, var any3)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 + any3),
+            Sumf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 + any3),
+            Sumf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a && AreAlike(any2, any3) => (any2 + any3) * any1,
+            // The 1 is a number, and a number added to a matrix is added to every entry: A + A B
+            // is not A (1 + B).
+            Sumf(var any1, Mulf(var any1a, var any2)) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 + any2),
+            Sumf(var any1, Mulf(var any2, var any1a)) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 + any2),
+            Sumf(Mulf(var any1, var any2), var any1a) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 + any2),
+            Sumf(Mulf(var any2, var any1), var any1a) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 + any2),
             Sumf(var any1, var any1a) when any1 == any1a => 2 * any1,
 
-            Minusf(Mulf(var any1, var any2), Mulf(var any1a, var any3)) when any1 == any1a => any1 * (any2 - any3),
-            Minusf(Mulf(var any2, var any1), Mulf(var any1a, var any3)) when any1 == any1a => any1 * (any2 - any3),
-            Minusf(Mulf(var any1, var any2), Mulf(var any3, var any1a)) when any1 == any1a => any1 * (any2 - any3),
-            Minusf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a => any1 * (any2 - any3),
-            Minusf(var any1, Mulf(var any1a, var any2)) when any1 == any1a => any1 * (1 - any2),
-            Minusf(var any1, Mulf(var any2, var any1a)) when any1 == any1a => any1 * (1 - any2),
-            Minusf(Mulf(var any1, var any2), var any1a) when any1 == any1a => any1 * (any2 - 1),
-            Minusf(Mulf(var any2, var any1), var any1a) when any1 == any1a => any1 * (any2 - 1),
+            Minusf(Mulf(var any1, var any2), Mulf(var any1a, var any3)) when any1 == any1a
+                && (FactorCommutes(any1, any2, any3) || AreAlike(any2, any3)) => any1 * (any2 - any3),
+            Minusf(Mulf(var any2, var any1), Mulf(var any1a, var any3)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 - any3),
+            Minusf(Mulf(var any1, var any2), Mulf(var any3, var any1a)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 - any3),
+            Minusf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a && FactorCommutes(any1, any2, any3) => any1 * (any2 - any3),
+            Minusf(Mulf(var any2, var any1), Mulf(var any3, var any1a)) when any1 == any1a && AreAlike(any2, any3) => (any2 - any3) * any1,
+            Minusf(var any1, Mulf(var any1a, var any2)) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 - any2),
+            Minusf(var any1, Mulf(var any2, var any1a)) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (1 - any2),
+            Minusf(Mulf(var any1, var any2), var any1a) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (any2 - 1),
+            Minusf(Mulf(var any2, var any1), var any1a) when any1 == any1a && FactorCommutes(any1, 1, any2) => any1 * (any2 - 1),
             Minusf(var any1, var any1a) when any1 == any1a => ProductsOfMatrices.MinusItself(any1),
 
             // a ^ b * c ^ b = (a * c) ^ b
@@ -74,11 +89,15 @@ namespace AngouriMath.Functions
             // real bases whatever the exponent, and false outside those two --
             // sqrt(x) * sqrt(y) became sqrt(x * y), which at x = y = -1 is 1 where the
             // product is -1. https://github.com/asc-community/AngouriMath/issues/801
+            //
+            // Nor for two matrices, which need not commute: A^2 B^2 is not (A B)^2.
+            // https://github.com/asc-community/AngouriMath/issues/2952
             Mulf(Powf(var any1, var any2), Powf(var any3, var any2a))
                 when any2 == any2a
                      && (any2 is Integer
                          || (any1.Evaled is Real { IsPositive: true }
                              && any3.Evaled is Real { IsPositive: true }))
+                     && PowersFactorAsNumbers(any1, any3, aNumberCommutes: true)
                 => new Powf(any1 * any3, any2),
 
             Sumf or Minusf when CollectCommonFactors(x) is { } collected => collected,
@@ -86,6 +105,80 @@ namespace AngouriMath.Functions
             _ => x
         };
 
+
+        /// <summary>
+        /// Whether <paramref name="factor"/> may be taken out of a product with <paramref name="one"/> and one with
+        /// <paramref name="other"/> whichever side of each it is on, as it may where none of the three may be a matrix.
+        /// Where one may be (<see cref="ProductsOfMatrices.MayBeAMatrix"/>), a name beside it may stand for a matrix too,
+        /// as <c>Simplify</c> reads it (https://github.com/asc-community/AngouriMath/issues/1237), and the answer has to
+        /// hold either way: the factor is a number, or both of what it is taken from are. A matrix taken from two
+        /// matrices is not, since <c>A B + C A</c> is not <c>A (B + C)</c>; nor from a number and a matrix together,
+        /// since the number left beside the matrix in the sum is added to every entry of it, so <c>A x + A B</c> is not
+        /// <c>A (x + B)</c>. Internal so the data form of this set asks the same question.
+        /// https://github.com/asc-community/AngouriMath/issues/2952
+        /// </summary>
+        internal static bool FactorCommutes(Entity factor, Entity one, Entity other)
+            => !(ProductsOfMatrices.MayBeAMatrix(factor) || ProductsOfMatrices.MayBeAMatrix(one)
+                 || ProductsOfMatrices.MayBeAMatrix(other))
+               || IsANumberBesideAMatrix(factor)
+               || IsANumberBesideAMatrix(one) && IsANumberBesideAMatrix(other);
+
+        /// <summary>
+        /// Whether <paramref name="one"/> and <paramref name="other"/> are of one kind, so that a factor on the same side
+        /// of both comes out to that side: both matrices, both numbers, or both with names in them, which are read
+        /// alike. <c>A B + A C</c> is <c>A (B + C)</c> and <c>B A + C A</c> is <c>(B + C) A</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2952
+        /// </summary>
+        internal static bool AreAlike(Entity one, Entity other)
+            => ProductsOfMatrices.MayBeAMatrix(one)
+                ? ProductsOfMatrices.MayBeAMatrix(other)
+                : !ProductsOfMatrices.MayBeAMatrix(other) && IsANumberBesideAMatrix(one) == IsANumberBesideAMatrix(other);
+
+        /// <summary>
+        /// <paramref name="factor"/> taken out of the sum or difference <paramref name="node"/> of a product with
+        /// <paramref name="one"/> and one with <paramref name="other"/>: to the left wherever it commutes with them
+        /// (<see cref="FactorCommutes"/>), as it always was, and otherwise to the side it is on in both products, or
+        /// <paramref name="node"/> unchanged where it is on different sides. The data form of the rules above, whose
+        /// commutative pattern matches the factor on either side and so cannot say which.
+        /// https://github.com/asc-community/AngouriMath/issues/2952
+        /// </summary>
+        internal static Entity CommonFactorOut(Entity node, Entity factor, Entity one, Entity other)
+        {
+            var inside = node is Minusf ? one - other : one + other;
+            if (FactorCommutes(factor, one, other))
+                return factor * inside;
+            var (first, second) = node switch
+            {
+                Sumf(var a, var b) => (a, b),
+                Minusf(var a, var b) => (a, b),
+                _ => (node, node),
+            };
+            if (first is Mulf(var left1, var right1) && second is Mulf(var left2, var right2))
+            {
+                if (left1 == factor && left2 == factor)
+                    return factor * inside;
+                if (right1 == factor && right2 == factor)
+                    return inside * factor;
+            }
+            return node;
+        }
+
+        /// <summary>
+        /// Whether powers of <paramref name="one"/> and of <paramref name="other"/> may be factored as numbers': they
+        /// are the same, and powers of one matrix commute, or neither may be a matrix. With
+        /// <paramref name="aNumberCommutes"/>, as in <c>a^n b^n = (a b)^n</c>, they need only commute
+        /// (<see cref="FactorCommutes"/>); the difference of squares needs both to be numbers, since a number beside a
+        /// matrix in <c>(x - A)(x + A)</c> is added to every entry. https://github.com/asc-community/AngouriMath/issues/2952
+        /// </summary>
+        internal static bool PowersFactorAsNumbers(Entity one, Entity other, bool aNumberCommutes = false)
+            => one == other
+               || (aNumberCommutes
+                   ? FactorCommutes(one, other, other)
+                   : !ProductsOfMatrices.MayBeAMatrix(one) && !ProductsOfMatrices.MayBeAMatrix(other));
+
+        // A number, whatever its names stand for: not a matrix, and no name in it.
+        private static bool IsANumberBesideAMatrix(Entity expr)
+            => expr is Number || !ProductsOfMatrices.MayBeAMatrix(expr) && expr.Vars.Count == 0;
 
         /// <summary>
         /// A three-term sum that is a perfect square with a radical in it.
@@ -354,6 +447,18 @@ namespace AngouriMath.Functions
             if (shared is null)
                 return null;
 
+            // Where a matrix is among them, a name may stand for one, as FactorCommutes says of two terms: a factor
+            // that is not a number comes out of the same side of every term, past numbers only, and out of terms that
+            // leave things of one kind behind. A B + A C + C A is not A (B + C + C), and A x + A y + A B is not
+            // A (x + y + B). https://github.com/asc-community/AngouriMath/issues/2952
+            var amongMatrices = ProductsOfMatrices.MayBeAMatrix(shared);
+            for (var i = 0; !amongMatrices && i < factorsOf.Count; i++)
+                if (factorsOf[i].Contains(shared))
+                    foreach (var factor in factorsOf[i])
+                        amongMatrices |= ProductsOfMatrices.MayBeAMatrix(factor);
+            amongMatrices &= !IsANumberBesideAMatrix(shared);
+            bool fromTheLeft = true, fromTheRight = true;
+
             var grouped = new List<Entity>();
             var rest = new List<Entity>();
             for (var i = 0; i < terms.Count; i++)
@@ -366,10 +471,21 @@ namespace AngouriMath.Functions
                     continue;
                 }
                 factors.RemoveAt(at); // one occurrence only, so a^2 keeps an a behind
+                for (var j = 0; amongMatrices && j < factors.Count; j++)
+                    if (!IsANumberBesideAMatrix(factors[j]))
+                    {
+                        if (j < at) fromTheLeft = false;
+                        else fromTheRight = false;
+                    }
                 grouped.Add(factors.Count == 0 ? 1 : factors.Aggregate((left, right) => left * right));
             }
+            if (amongMatrices && !fromTheLeft && !fromTheRight)
+                return null;
+            for (var i = 1; amongMatrices && i < grouped.Count; i++)
+                if (!AreAlike(grouped[i], grouped[0]))
+                    return null;
 
-            var collected = shared * Sumf.Sum(grouped);
+            var collected = fromTheLeft ? shared * Sumf.Sum(grouped) : Sumf.Sum(grouped) * shared;
             // Every recursion drops at least the two terms just grouped, so this ends.
             return rest.Count == 0 ? collected : collected + (CollectOver(rest) ?? Sumf.Sum(rest));
         }

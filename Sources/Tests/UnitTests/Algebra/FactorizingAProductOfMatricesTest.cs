@@ -1,0 +1,112 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Collections.Generic;
+using AngouriMath.Extensions;
+using Xunit;
+
+namespace AngouriMath.Tests.Algebra
+{
+    /// <summary>
+    /// Factorize took a common factor out of a sum of products of matrices as though matrices commuted:
+    /// <c>factorize(M P + Q M)</c> with <c>M = [[1, 2], [3, 4]]</c>, <c>P = [[0, 1], [1, 0]]</c> and
+    /// <c>Q = [[1, 1], [0, 1]]</c> was <c>[[3, 4], [7, 10]]</c>, which is <c>M (P + Q)</c>, where the sum is
+    /// <c>[[6, 7], [7, 7]]</c>. <c>A B - B A</c> was 0 and <c>A^2 - B^2</c> was <c>(A - B)(A + B)</c> for
+    /// transposes, and the polynomial layer read a transpose as a number. Each answer is checked by its value against
+    /// the expression it came from, with matrices for the upper-case names.
+    /// <a href="https://github.com/asc-community/AngouriMath/issues/2952">#2952</a>
+    /// </summary>
+    [Trait("Area", "Algebra")]
+    public sealed class FactorizingAProductOfMatricesTest
+    {
+        private static readonly string[][] Points =
+        {
+            new[] { "2", "3", "5", "7" },
+            new[] { "-1/2", "5/3", "-3", "1/7" },
+            new[] { "0", "-2", "11/5", "4" },
+        };
+
+        private static readonly string[] Matrices =
+            { "[[1, 2], [3, 4]]", "[[0, 1], [1, 0]]", "[[2, -1], [5, 3]]", "[[1, 1], [0, 2]]" };
+
+        // Lower-case names are numbers and upper-case ones matrices, each point a different assignment.
+        private static Entity At(Entity expr, int point)
+        {
+            var lower = 0;
+            var upper = point;
+            foreach (var name in new SortedSet<string>(System.Linq.Enumerable.Select(expr.Vars, v => v.Name)))
+                expr = expr.Substitute(name, char.IsUpper(name[0])
+                    ? Matrices[upper++ % Matrices.Length].ToEntity()
+                    : Points[point][lower++ % Points[point].Length].ToEntity());
+            return expr.Evaled;
+        }
+
+        private static void AssertSameValue(Entity expected, Entity actual)
+        {
+            for (var point = 0; point < Points.Length; point++)
+            {
+                var (e, a) = (At(expected, point), At(actual, point));
+                Assert.True(e is Entity.Matrix, $"{expected} is not a matrix at point {point}: {e}");
+                Assert.Equal(e, a);
+            }
+        }
+
+        [Theory]
+        [InlineData("[[1, 2], [3, 4]] * [[0, 1], [1, 0]] + [[1, 1], [0, 1]] * [[1, 2], [3, 4]]")]
+        [InlineData("[[1, 2], [3, 4]] * [[0, 1], [1, 0]] - [[0, 1], [1, 0]] * [[1, 2], [3, 4]]")]
+        [InlineData("[[1, 2], [3, 4]] ^ 2 - [[0, 1], [1, 0]] ^ 2")]
+        [InlineData("transpose(A) * B + C * transpose(A)")]
+        [InlineData("B * transpose(A) + transpose(A) * C")]
+        [InlineData("transpose(A) * B - C * transpose(A)")]
+        [InlineData("transpose(A) * transpose(B) - transpose(B) * transpose(A)")]
+        [InlineData("transpose(A) * transpose(B) + transpose(B) * transpose(A)")]
+        [InlineData("transpose(A) ^ 2 - transpose(B) ^ 2")]
+        [InlineData("transpose(A) ^ 4 - transpose(B) ^ 2")]
+        [InlineData("transpose(A) ^ 2 - 4")]
+        [InlineData("transpose(A) ^ 2 - x ^ 2")]
+        // Not x ^ 2 itself: at x = 0 the expression evaluates to a negated matrix not carried out.
+        [InlineData("(x + 1) ^ 2 - transpose(A) ^ 2")]
+        [InlineData("transpose(A) ^ 4 - transpose(A) ^ 2")]
+        [InlineData("transpose(A) ^ 2 * transpose(B) ^ 2")]
+        [InlineData("X ^ 2 * transpose(A) ^ 2")]
+        [InlineData("transpose(A) + transpose(A) * transpose(B)")]
+        [InlineData("transpose(A) + transpose(B) * transpose(A)")]
+        [InlineData("transpose(A) - transpose(A) * transpose(B)")]
+        [InlineData("transpose(A) * transpose(B) - transpose(A)")]
+        [InlineData("transpose(A) + transpose(A) * X")]
+        [InlineData("X + X * transpose(A)")]
+        [InlineData("transpose(A) * x + transpose(A) * transpose(B)")]
+        [InlineData("transpose(A) * X + Y * transpose(A)")]
+        [InlineData("X * transpose(A) + transpose(B) * X")]
+        [InlineData("transpose(B) * transpose(A) + transpose(A) * transpose(C) + transpose(D)")]
+        [InlineData("transpose(B) * transpose(A) * transpose(C) + transpose(D) * transpose(A) + x")]
+        [InlineData("transpose(A) * x + transpose(A) * y + transpose(A) * transpose(B)")]
+        [InlineData("X * transpose(A) * Y + Z * transpose(A) * W + transpose(A)")]
+        public void AFactorizationKeepsTheValue(string expr)
+        {
+            AssertSameValue(expr, expr.ToEntity().Factorize());
+            AssertSameValue(expr, expr.ToEntity().Simplify());
+        }
+
+        // A factor on the same side of every term still comes out, to that side.
+        [Theory]
+        [InlineData("transpose(A) * B + transpose(A) * C")]
+        [InlineData("B * transpose(A) + C * transpose(A)")]
+        [InlineData("B * transpose(A) - C * transpose(A)")]
+        [InlineData("transpose(A) * X + transpose(B) * X")]
+        [InlineData("transpose(A) * transpose(B) + transpose(A) * transpose(C) + transpose(A) * transpose(D)")]
+        [InlineData("transpose(B) * transpose(A) + transpose(C) * transpose(A) + transpose(D) * transpose(A)")]
+        [InlineData("transpose(A) * x + transpose(A) * y")]
+        [InlineData("x * transpose(A) + x * transpose(B)")]
+        public void ACommonFactorOnOneSideComesOut(string expr)
+        {
+            var factored = expr.ToEntity().Factorize();
+            Assert.IsType<Entity.Mulf>(factored);
+            AssertSameValue(expr, factored);
+        }
+    }
+}
