@@ -133,18 +133,18 @@ namespace AngouriMath
                     if (gap.CompareTo(aMillion.Negate()) < 0)
                         return Integer.Zero;
                     value = numerator / denominator;
-                    // Each gamma function is asked at its argument less 1 written out to the working digits, and a + b is
-                    // written out to the caller's. Far from 0 that loses the smaller term: beta(-10^100 - i pi, 1/2) asked
+                    // Each gamma function is asked at its argument less 1, exactly, but a + b is written out to the working
+                    // digits. Far from 0 that loses the smaller term: beta(-10^100 - i pi, 1/2) asked
                     // gamma at a + b = a, and was sqrt(pi) where it is about 1.8e-50 i. Rounding an argument z by delta
                     // moves the value by about delta |psi(z)|, at most delta (ln(|z| + 2) + 1) off the poles; where that is
                     // past the caller's digits the value is not known and is not given, unless it is below the exponents.
                     // https://github.com/asc-community/AngouriMath/issues/2874
                     var limit = -(context.Precision.ToInt32Checked() - 10);
                     unsettled = !value.RealPart.EDecimal.RoundToPrecision(context).IsZero || !value.ImaginaryPart.EDecimal.RoundToPrecision(context).IsZero
-                        ? Log10OfTheError(Exact(a.RealPart).Subtract(ERational.One), Exact(a.ImaginaryPart), a - Integer.One) > limit
-                          || Log10OfTheError(Exact(b.RealPart).Subtract(ERational.One), Exact(b.ImaginaryPart), b - Integer.One) > limit
+                        ? Log10OfTheError(Exact(a.RealPart).Subtract(ERational.One), Exact(a.ImaginaryPart), PlusAWholeNumberExactly(a, EInteger.FromInt32(-1))) > limit
+                          || Log10OfTheError(Exact(b.RealPart).Subtract(ERational.One), Exact(b.ImaginaryPart), PlusAWholeNumberExactly(b, EInteger.FromInt32(-1))) > limit
                           || Log10OfTheError(Exact(a.RealPart).Add(Exact(b.RealPart)).Subtract(ERational.One),
-                                 Exact(a.ImaginaryPart).Add(Exact(b.ImaginaryPart)), sum - Integer.One) > limit
+                                 Exact(a.ImaginaryPart).Add(Exact(b.ImaginaryPart)), PlusAWholeNumberExactly(sum, EInteger.FromInt32(-1))) > limit
                         : false;
                 }
                 if (unsettled)
@@ -214,10 +214,11 @@ namespace AngouriMath
             // A rational that is not whole goes to the factorial whole, which takes its distance from a pole exactly:
             // its decimal near one could be the pole, and beta(10^-150, 1/2) was NaN.
             // https://github.com/asc-community/AngouriMath/issues/2874
+            // A decimal one is less 1 exactly, as Gamma takes it: beta(10^-150 pi, 1/2) asked the gamma function at -1.
             private static Complex GammaAt(Complex z, EContext context)
                 => z is Rational and not Integer ? Gamma(z)
                     : z.ImaginaryPart.EDecimal.IsZero
-                    ? Real.Create(z.RealPart.EDecimal.Subtract(EDecimal.One, context).Factorial(context))
+                    ? Real.Create(z.RealPart.EDecimal.Subtract(EDecimal.One).Factorial(context))
                     : Gamma(z);
         }
     }

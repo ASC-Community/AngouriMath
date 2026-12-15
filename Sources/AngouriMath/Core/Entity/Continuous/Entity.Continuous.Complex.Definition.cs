@@ -111,6 +111,16 @@ namespace AngouriMath
                     => imaginary.IsZero ? Rational.Create(real) : new Complex(Rational.Create(real), Rational.Create(imaginary));
 
                 /// <summary>
+                /// The number with decimal parts <paramref name="real"/> and <paramref name="imaginary"/> as they are, with
+                /// every digit they have and none downcast: <see cref="Create(EDecimal, EDecimal)"/> rounds them to the
+                /// working digits.
+                /// https://github.com/asc-community/AngouriMath/issues/2874
+                /// </summary>
+                internal static Complex CreateUnrounded(EDecimal real, EDecimal imaginary)
+                    => imaginary.IsZero ? Real.CreateWithoutDowncasting(real)
+                        : new Complex(Real.CreateWithoutDowncasting(real), Real.CreateWithoutDowncasting(imaginary));
+
+                /// <summary>
                 /// A number an arithmetic operation produced, each part zero only as a residual of the cancellation that
                 /// produced it, as <see cref="Real.CreateAtScale(EDecimal, EDecimal)"/> reads one.
                 /// https://github.com/asc-community/AngouriMath/issues/1944

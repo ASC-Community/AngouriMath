@@ -1871,7 +1871,22 @@ namespace AngouriMath
             /// <returns>The gamma <see cref="Complex"/></returns>
             /// <seealso cref="InternalAMExtensions.Gamma(EDecimal, EContext)"/>
             /// <seealso cref="Factorial(Complex)"/>
-            public static Complex Gamma(Complex x) => Factorial(x - Integer.One);
+            public static Complex Gamma(Complex x) => Factorial(PlusAWholeNumberExactly(x, EInteger.FromInt32(-1)));
+
+            /// <summary>
+            /// <c>z + k</c> with its real part exact, every digit of <paramref name="z"/>'s kept. Written out to the
+            /// working digits, a sum near a pole of the gamma function is the pole, or as near it as the rounding: so the
+            /// factorial's <c>sin(pi x)</c> was a sine of the rounding, and <c>gamma(10^-150 (pi + i))</c>, which is
+            /// <c>(-1 + 10^-150 (pi + i))!</c>, was <c>-0.577 - 10^150 i</c> where it is <c>2.9e149 - 9.2e148 i</c>. The
+            /// distance from the pole is what <see cref="AWholeNumberApart"/> then takes, exactly.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </summary>
+            internal static Complex PlusAWholeNumberExactly(Complex z, EInteger k)
+            {
+                if (z is Rational || !z.RealPart.EDecimal.IsFinite || !z.ImaginaryPart.EDecimal.IsFinite)
+                    return z + Integer.Create(k);
+                return Complex.CreateUnrounded(z.RealPart.EDecimal.Add(EDecimal.FromEInteger(k)), z.ImaginaryPart.EDecimal);
+            }
 
             /// <inheritdoc/>
             public override string ToString() => Stringize();

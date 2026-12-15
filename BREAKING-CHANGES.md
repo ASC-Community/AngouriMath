@@ -690,6 +690,32 @@ apart rather than left unevaluated. Values checked against mpmath. Measured on m
 | `arcsin(arctan(ln(ln(x))))` at `-oo` | `arcsin(pi/2)`, `pi/2 - 1.023i` | unevaluated: it tends to `pi/2 + 1.023i` |
 | `arcsin(2 + i sin(x)/x)` at `+oo` | `arcsin(2)` | unevaluated: the side keeps changing |
 
+### gamma, digamma, polygamma and beta of a whole number plus a decimal near a pole keep the decimal
+
+**Silent: wrong numbers, and `NaN`, become right ones; a few wrong ones become unevaluated.** An argument written as a
+sum of whole numbers and a decimal, such as `-3 + 10^(-150) (pi + i)`, was added up to the working digits before the
+function was asked, and near a pole that lost the decimal's digits, which are the distance from the pole. `gamma(z)` is
+`(z - 1)!`, so `gamma(10^(-150) (pi + i))` was asked at `-1 + 10^(-150) i`. The whole summands are now added exactly
+where the sum is left of `1/2` and its rounding is past the last ten working digits of that distance; elsewhere the
+argument is taken as before. `beta`'s gamma functions take their argument less 1 exactly too. Where `beta` still cannot
+settle its value, its argument `a + b` written out to the digits, it is left unevaluated rather than answered from the
+lossy sum. Measured on master (75508e87a) and on this branch, against mpmath, over 2000 points near the poles of
+gamma, the factorial, digamma, `polygamma(1, .)` and `beta(., 1/2)`, and 560 ordinary ones: 825 wrong and 250 `NaN`
+are right, 20 wrong are unevaluated, and every answer that was right is unchanged, to the digit
+([#2874](https://github.com/asc-community/AngouriMath/issues/2874)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `gamma(10^(-150) * (pi + i))` | `-0.5772156649 - 1e150 i` | `2.890254822e149 - 9.199966835e148 i` |
+| `gamma(10^(-150) * pi)` | `NaN` | `3.183098862e149` |
+| `gamma(-3 + 10^(-150) * (pi + i))` | `-0.2093529447 + 1.666666667e149 i` | `-4.817091370e148 + 1.533327806e148 i` |
+| `(-2 + 10^(-300) * (sqrt(2) - i))!` | `-0.4227843351 - 1e300 i` | `-4.714045208e299 - 3.333333333e299 i` |
+| `digamma(-3 + 10^(-150) * (pi + i))` | `1.256117668 + 1e150 i` | `-2.890254822e149 + 9.199966835e148 i` |
+| `polygamma(1, -1 + 10^(-99) * pi)` | `NaN` | `1.013211836e197` |
+| `beta(10^(-150) * (pi + i), 1/2)` | `1.386294361 - 1e150 i` | `2.890254822e149 - 9.199966835e148 i` |
+| `beta(-1 + 10^(-90) * (pi + i), 1/2)` | `0.1931471806 - 5e89 i` | unevaluated |
+| `gamma(-3 + 10^(-30) * sqrt(5))` | `-7.453559925e28`, right to 70 digits | right to the 100 |
+
 ### A geometric sum keeps its value where its base is 0
 
 **Silent: NaN becomes the sum's value, and closed forms change shape.** A geometric sum with a shifted exponent was

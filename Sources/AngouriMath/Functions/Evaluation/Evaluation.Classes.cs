@@ -988,6 +988,62 @@ namespace AngouriMath
             return (quantity, relation);
         }
 
+        /// <summary>
+        /// The value of the sum <paramref name="argument"/>, its whole summands added to the rest exactly, where at the
+        /// working digits that sum loses digits of its distance from a pole of the gamma function; otherwise
+        /// <see langword="null"/>. <c>gamma(-3 + 10^-150 (pi + i))</c>, which is
+        /// <c>(-3 + 10^-150 (pi + i) - 1)!</c>, was asked at <c>-4 + 10^-150 i</c> and answered
+        /// <c>-0.209 + 1.7e149 i</c>, where it is <c>-4.8e148 + 1.5e148 i</c>. A workaround for evaluating to fixed
+        /// digits, to go when v3 evaluates exactly: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// https://github.com/asc-community/AngouriMath/issues/2874
+        /// </summary>
+        private protected static Number.Complex? ASumWithItsWholeSummandsExact(Entity argument)
+        {
+            if (argument is not (Sumf or Minusf))
+                return null;
+            var whole = PeterO.Numbers.EInteger.Zero;
+            Number.Complex? rest = null;
+            foreach (var (summand, negated) in Summands(argument, false))
+            {
+                if (summand.Evaled is not Number.Complex value)
+                    return null;
+                if (value is Number.Integer { EInteger: var n })
+                    whole = negated ? whole - n : whole + n;
+                else
+                    rest = rest is null ? (negated ? -value : value) : negated ? rest - value : rest + value;
+            }
+            if (rest is null or Number.Rational || whole.IsZero)
+                return null;
+            var sum = Number.PlusAWholeNumberExactly(rest, whole);
+            // Left of 1/2, where the poles are, and only where the rounding is more than the last ten working digits of
+            // the distance from the nearest whole number: elsewhere the sum is as good written out, and is left as it was.
+            var re = sum.RealPart.EDecimal;
+            if (!re.IsFinite || re.CompareTo(PeterO.Numbers.EDecimal.Create(5, -1)) >= 0)
+                return null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            var lost = re.Subtract(re.RoundToPrecision(context)).Abs();
+            var distance = InternalAMExtensions.AWholeNumberApart(re).Fraction.Abs();
+            return !lost.IsZero && lost.ScaleByPowerOfTen(context.Precision.ToInt32Checked() - 10).CompareTo(distance) > 0 ? sum : null;
+
+            static System.Collections.Generic.IEnumerable<(Entity Summand, bool Negated)> Summands(Entity sum, bool negated)
+            {
+                switch (sum)
+                {
+                    case Sumf s:
+                        foreach (var term in Summands(s.Augend, negated)) yield return term;
+                        foreach (var term in Summands(s.Addend, negated)) yield return term;
+                        break;
+                    case Minusf m:
+                        foreach (var term in Summands(m.Minuend, negated)) yield return term;
+                        foreach (var term in Summands(m.Subtrahend, !negated)) yield return term;
+                        break;
+                    default:
+                        yield return (sum, negated);
+                        break;
+                }
+            }
+        }
+
         private Entity ExpandOnOneArgument(Entity expr, Func<Entity, Entity?> operation, Func<Entity, Entity, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
