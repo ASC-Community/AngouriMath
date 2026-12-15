@@ -67,6 +67,49 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
+        /// No real root, where the sign of a part is read from a bound rather than from its terms:
+        /// <c>2 + sin(a)</c> is at least 1 and <c>3^a</c> is positive; where a radicand is negative or
+        /// not real, as <c>(-1 + sqrt(1 - 4 e^a)) / 2</c> in the roots of <c>x^4 + x^2 + e^a</c>;
+        /// where a logarithm's argument is below 1, as <c>1/2 - 1/(a^2 + 1)</c> under
+        /// <c>sqrt(log(2, _))</c>; and where <c>v + k sqrt(w)</c> has <c>v</c> and <c>k</c> negative, as in
+        /// <c>ln((-1 - sqrt(1 - 4 (2 + sin(a)))) / 2)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + 2 + sin(a)")]
+        [InlineData("x^4 + 2 - cos(a)")]
+        [InlineData("x^2 + 3^a")]
+        [InlineData("e^x + 2 + sin(a)")]
+        [InlineData("2^x = -(3^a)")]
+        [InlineData("e^x + e^(-x) + 2 - cos(a)")]
+        [InlineData("x^2 + x + 2 + sin(a)")]
+        [InlineData("(3^a) * x^2 + 1")]
+        [InlineData("sin(x) = 3 + sin(a)")]
+        [InlineData("x^4 + x^2 + e^a")]
+        [InlineData("x^4 + x^2 + abs(a) + 1")]
+        [InlineData("2^(x^2) = 1/2 - 1/(a^2 + 1)")]
+        [InlineData("e^(2 * x) + e^x + 2 + sin(a)")]
+        public void HasNoRealRootWhereABoundDecides(string equation) => HasNoRealRoot(equation);
+
+        /// <summary>
+        /// <c>sinh(x) = a</c> has one real root at every real <c>a</c>, <c>ln((2 a + sqrt(4 a^2 + 4)) / 2)</c>;
+        /// the other, the logarithm of <c>(2 a - sqrt(4 a^2 + 4)) / 2</c>, is of a negative number.
+        /// </summary>
+        [Fact]
+        public void KeepsTheRealInverseSineHyperbolic()
+        {
+            foreach (var solved in new[] { Solved("sinh(x) = a", Domain.Real), SolvedAsAnEquation("sinh(x) = a", Domain.Real) })
+            {
+                var root = Assert.Single(Assert.IsType<FiniteSet>(solved));
+                foreach (var a in new[] { -3, 0, 2 })
+                {
+                    var value = Assert.IsAssignableFrom<Number.Complex>(root.Substitute("a", a).EvalNumerical());
+                    Assert.True(value.ImaginaryPart.IsZero && System.Math.Abs((double)value.RealPart - System.Math.Log(a + System.Math.Sqrt(a * a + 1))) < 1e-12,
+                        $"{root} is {value} at a = {a}");
+                }
+            }
+        }
+
+        /// <summary>
         /// <c>x^3 = -(a^2 + 1)</c> has one real root, the real cube root, at every real <c>a</c>; the
         /// other two are it times a cube root of 1 that is not real.
         /// </summary>

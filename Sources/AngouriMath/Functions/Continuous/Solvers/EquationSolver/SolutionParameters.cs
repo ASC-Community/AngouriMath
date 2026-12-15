@@ -967,6 +967,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsRealNowhere(argument, symbols);
                 case Arccotanf(var argument):
                     return IsRealNowhere(argument, symbols);
+                // An even root is real only at a radicand that is a real number and not negative:
+                // x^4 + x^2 + e^a = 0 is answered sqrt((-1 + sqrt(1 - 4 e^a)) / 2), whose radicand is
+                // negative where 1 - 4 e^a is not and not real elsewhere.
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Numerator.Equals(1) && exponent.Denominator.IsEven:
+                    // A radicand real everywhere has been read by PhaseOf above, its sign being all that counts.
+                    return !IsRealEverywhere(radicand, symbols) && IsNeverPositive(radicand, symbols);
                 default:
                     return false;
             }
@@ -994,19 +1001,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 case Mulf(var left, var right) when IsAPositiveNumber(right):
                     return IsNeverPositive(left, symbols);
                 case Sumf(var v, var root) when SquareRoot(root) is { } of:
-                    return IsBelowARoot(v, of.K, of.W);
+                    return IsBelowARoot(v, of.K, of.W, subtracted: false);
                 case Sumf(var root, var v) when SquareRoot(root) is { } of:
-                    return IsBelowARoot(v, of.K, of.W);
+                    return IsBelowARoot(v, of.K, of.W, subtracted: false);
                 case Minusf(var v, var root) when SquareRoot(root) is { } of:
-                    return IsBelowARoot(v, of.K, of.W);
+                    return IsBelowARoot(v, of.K, of.W, subtracted: true);
+                // log(b, w) for b above 1 is negative where w is in (0, 1) and not real where w is not
+                // positive: 2^(x^2) = 1/2 - 1/(a^2 + 1) is answered sqrt(log(2, 1/2 - 1/(a^2 + 1))).
+                case Logf(var logBase, var antilogarithm) when logBase == MathS.e || IsAPositiveNumber(logBase - 1):
+                    return IsRealEverywhere(antilogarithm, symbols) && SignOf(antilogarithm - 1, symbols) is Sign.Negative;
                 default:
                     return false;
             }
 
-            // |k sqrt(w)| < |v| where w is not negative.
-            bool IsBelowARoot(Entity v, Entity k, Entity w)
-                => IsRealEverywhere(v, symbols) && IsRealEverywhere(w, symbols)
-                    && SignOf(v, symbols) is Sign.Negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive;
+            // v + k sqrt(w), with v and w real, is not real where w is negative. Where it is not, the sum is
+            // negative: when |k sqrt(w)| < |v| and v is negative; when v and k are both negative, as in
+            // e^(2 x) + e^x + c = 0's ln((-1 - sqrt(1 - 4 c)) / 2); and when k is negative and
+            // k sqrt(w) is above |v| in size, as in sinh(x) = a's ln((2 a - sqrt(4 a^2 + 4)) / 2).
+            bool IsBelowARoot(Entity v, Entity k, Entity w, bool subtracted)
+            {
+                if (!IsRealEverywhere(v, symbols) || !IsRealEverywhere(w, symbols))
+                    return false;
+                var negative = SignOf(v, symbols) is Sign.Negative;
+                return negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive
+                    || IsAPositiveNumber(subtracted ? k : -k) && (negative || SignOf(k * k * w - v * v, symbols) is Sign.Positive);
+            }
 
             // k sqrt(w), for a real number k.
             static (Entity K, Entity W)? SquareRoot(Entity node)
@@ -1174,7 +1193,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsRealEverywhere(node.DirectChildren[0], symbols) && IsRealEverywhere(node.DirectChildren[1], symbols);
                 case Powf(var @base, Integer):
                     return IsRealEverywhere(@base, symbols);
-                case Powf(var @base, var exponent) when @base == MathS.e:
+                case Powf(var @base, var exponent) when @base == MathS.e || IsAPositiveNumber(@base):
                     return IsRealEverywhere(exponent, symbols);
                 case Powf(var radicand, Rational { ERational: var exponent })
                     when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0:
@@ -1183,6 +1202,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         : IsRealEverywhere(radicand, symbols);
                 case Absf:
                     return true;
+                // Real at a real argument where they have a value.
+                case Sinf(var argument):
+                    return IsRealEverywhere(argument, symbols);
+                case Cosf(var argument):
+                    return IsRealEverywhere(argument, symbols);
+                case Tanf(var argument):
+                    return IsRealEverywhere(argument, symbols);
+                case Cotanf(var argument):
+                    return IsRealEverywhere(argument, symbols);
+                case Arctanf(var argument):
+                    return IsRealEverywhere(argument, symbols);
+                case Arccotanf(var argument):
+                    return IsRealEverywhere(argument, symbols);
                 default:
                     return false;
             }
@@ -1228,23 +1260,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static Sign? SignOf(Entity node, IReadOnlyCollection<Variable> symbols, int squaresCompleted = 0)
         {
-            if (StructuralSignOf(node, symbols) is { } sign)
+            if (ReadSign(node) is { } sign)
                 return sign;
             if (node.Complexity > MostNodesToExpand || !node.Vars.Any())
                 return null;
             var expanded = node.Expand().InnerSimplified;
             if (expanded.Complexity > 4 * MostNodesToExpand)
                 return null;
-            if (expanded != node && StructuralSignOf(expanded, symbols) is { } expandedSign)
+            if (expanded != node && ReadSign(expanded) is { } expandedSign)
                 return expandedSign;
             // Expanding leaves a^4 - a^4 standing, which gathering by powers cancels.
             if (Gathered(expanded, 0) is { } gathered && gathered != expanded)
             {
-                if (StructuralSignOf(gathered, symbols) is { } gatheredSign)
+                if (ReadSign(gathered) is { } gatheredSign)
                     return gatheredSign;
                 expanded = gathered;
             }
             return squaresCompleted < MostSquaresCompleted ? CompletedSquareSign(expanded, symbols, squaresCompleted) : null;
+
+            // The structure's sign, and where it has none a bound's: 2 + sin(a) is at least 1, and
+            // (2 a)^2 - 4 (a^2 + 2 + sin(a)), expanded, at most -4.
+            Sign? ReadSign(Entity form) => StructuralSignOf(form, symbols) ?? RangeSign(form, symbols);
         }
 
         /// <summary>
@@ -1341,7 +1377,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return !IsRealEverywhere(@base, symbols) ? null : power.Sign < 0 ? Sign.Positive : Sign.NotNegative;
                     return power.Sign > 0 ? StructuralSignOf(@base, symbols)
                         : StructuralSignOf(@base, symbols) switch { Sign.NotNegative => Sign.Positive, Sign.NotPositive => Sign.Negative, var other => other };
-                case Powf(var @base, var exponent) when @base == MathS.e:
+                case Powf(var @base, var exponent) when @base == MathS.e || IsAPositiveNumber(@base):
                     return IsRealEverywhere(exponent, symbols) ? Sign.Positive : null;
                 case Powf(var radicand, Rational { ERational: var exponent })
                     when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(9) <= 0:
@@ -1392,6 +1428,120 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 };
             }
         }
+
+        /// <summary>
+        /// The sign of <paramref name="node"/> read off <see cref="RangeOf"/>, an interval holding every
+        /// value it takes at the real values of its symbols, where that interval leaves 0 out;
+        /// <see langword="null"/> otherwise. An end of 0 is not read as a sign, the interval having
+        /// closed ends: <c>e^a</c> is in <c>[0, oo]</c>, and <c>e^a + 1 - 1</c> read so would be
+        /// not negative where expanding it shows it positive.
+        /// </summary>
+        private static Sign? RangeSign(Entity node, IReadOnlyCollection<Variable> symbols)
+            => RangeOf(node, symbols, 0) is not ({ } low, { } high) ? null
+                : low.Sign > 0 ? Sign.Positive
+                : high.Sign < 0 ? Sign.Negative
+                : null;
+
+        /// <summary>
+        /// An interval, its ends possibly infinite, that holds every value <paramref name="node"/>
+        /// takes at a real value of its symbols where it has one: a real number is enclosed, a real
+        /// symbol is the whole line, a sine or cosine of a real argument is in <c>[-1, 1]</c>, an
+        /// arctangent in <c>[-2, 2]</c>, a power of a positive number and a square root in
+        /// <c>[0, oo]</c>, and sums, products, quotients by what is not 0, whole powers and moduli
+        /// follow interval arithmetic, rounded outwards. <see langword="null"/> where a part is not
+        /// real everywhere or a bound is not found.
+        /// </summary>
+        /// <remarks>
+        /// The sign of <c>2 + sin(a)</c> is not that of its terms, and over the reals
+        /// <c>x^2 + 2 + sin(a) = 0</c> kept <c>-+sqrt(-(2 + sin(a)))</c>, real at no real <c>a</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        private static (EDecimal Low, EDecimal High)? RangeOf(Entity node, IReadOnlyCollection<Variable> symbols, int depth)
+        {
+            if (depth > MostRangeDepth)
+                return null;
+            var everything = (EDecimal.NegativeInfinity, EDecimal.PositiveInfinity);
+            if (!node.Vars.Any())
+                return Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
+                    ? (value.Re.Low, value.Re.High) : null;
+            switch (node)
+            {
+                case Variable symbol:
+                    return IsARealSymbol(symbol, symbols) ? everything : null;
+                case Providedf(var expression, _):
+                    return RangeOf(expression, symbols, depth + 1);
+                case Sumf(var left, var right):
+                    return Add(RangeOf(left, symbols, depth + 1), RangeOf(right, symbols, depth + 1));
+                case Minusf(var left, var right):
+                    return Add(RangeOf(left, symbols, depth + 1), Negate(RangeOf(right, symbols, depth + 1)));
+                case Mulf(var left, var right):
+                    return Multiply(RangeOf(left, symbols, depth + 1), RangeOf(right, symbols, depth + 1));
+                case Divf(var left, var right):
+                    return RangeOf(right, symbols, depth + 1) is ({ } dl, { } dh) && (dl.Sign > 0 || dh.Sign < 0)
+                        ? Multiply(RangeOf(left, symbols, depth + 1), (EDecimal.One.Divide(dh, RoundingDown), EDecimal.One.Divide(dl, RoundingUp)))
+                        : null;
+                case Powf(var @base, Integer { EInteger: var power }) when power.Sign > 0 && power.CompareTo(9) <= 0:
+                {
+                    if (RangeOf(@base, symbols, depth + 1) is not ({ } bl, { } bh))
+                        return null;
+                    (EDecimal, EDecimal)? product = (EDecimal.One, EDecimal.One);
+                    for (var i = 0; i < power.ToInt32Checked(); i++)
+                        product = Multiply(product, (bl, bh));
+                    // An even power is not negative, which multiplying the interval by itself does not see.
+                    return power.IsEven && product is ({ } pl, { } ph) ? (EDecimal.Max(pl, EDecimal.Zero), ph) : product;
+                }
+                case Powf(var @base, var exponent) when (@base == MathS.e || IsAPositiveNumber(@base)) && IsRealEverywhere(exponent, symbols):
+                    return (EDecimal.Zero, EDecimal.PositiveInfinity);
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Equals(ERational.FromInt32(1).Divide(2)) && StructuralSignOf(radicand, symbols) is Sign.Positive or Sign.NotNegative:
+                    return (EDecimal.Zero, EDecimal.PositiveInfinity);
+                case Absf(var argument):
+                    return RangeOf(argument, symbols, depth + 1) is ({ } al, { } ah)
+                        ? al.Sign >= 0 ? (al, ah)
+                        : ah.Sign <= 0 ? (ah.Negate(), al.Negate())
+                        : (EDecimal.Zero, EDecimal.Max(al.Negate(), ah))
+                        : (EDecimal.Zero, EDecimal.PositiveInfinity);
+                case Sinf(var argument) when IsRealEverywhere(argument, symbols):
+                    return (EDecimal.FromInt32(-1), EDecimal.One);
+                case Cosf(var argument) when IsRealEverywhere(argument, symbols):
+                    return (EDecimal.FromInt32(-1), EDecimal.One);
+                case Arctanf(var argument) when IsRealEverywhere(argument, symbols):
+                    return (EDecimal.FromInt32(-2), EDecimal.FromInt32(2));
+                case Arccotanf(var argument) when IsRealEverywhere(argument, symbols):
+                    return (EDecimal.FromInt32(-2), EDecimal.FromInt32(2));
+                default:
+                    return null;
+            }
+
+            static (EDecimal, EDecimal)? Negate((EDecimal Low, EDecimal High)? range)
+                => range is ({ } low, { } high) ? (high.Negate(), low.Negate()) : null;
+
+            static (EDecimal, EDecimal)? Add((EDecimal Low, EDecimal High)? u, (EDecimal Low, EDecimal High)? v)
+            {
+                if (u is not ({ } ul, { } uh) || v is not ({ } vl, { } vh))
+                    return null;
+                var (low, high) = (ul.Add(vl, RoundingDown), uh.Add(vh, RoundingUp));
+                return low.IsNaN() || high.IsNaN() ? null : (low, high);
+            }
+
+            static (EDecimal, EDecimal)? Multiply((EDecimal Low, EDecimal High)? u, (EDecimal Low, EDecimal High)? v)
+            {
+                if (u is not ({ } ul, { } uh) || v is not ({ } vl, { } vh))
+                    return null;
+                var lows = new[] { ul.Multiply(vl, RoundingDown), ul.Multiply(vh, RoundingDown), uh.Multiply(vl, RoundingDown), uh.Multiply(vh, RoundingDown) };
+                var highs = new[] { ul.Multiply(vl, RoundingUp), ul.Multiply(vh, RoundingUp), uh.Multiply(vl, RoundingUp), uh.Multiply(vh, RoundingUp) };
+                // 0 times an infinite end: the interval is not bounded there.
+                if (lows.Any(end => end.IsNaN()) || highs.Any(end => end.IsNaN()))
+                    return null;
+                return (lows.Min()!, highs.Max()!);
+            }
+        }
+
+        private const int MostRangeDepth = 40;
+
+        [ConstantField] private static readonly EContext RoundingDown = EContext.ForPrecisionAndRounding(NeverRealDigits, ERounding.Floor);
+
+        [ConstantField] private static readonly EContext RoundingUp = EContext.ForPrecisionAndRounding(NeverRealDigits, ERounding.Ceiling);
 
         /// <summary>Whether <paramref name="set"/> is the reals or an interval of them with numbers for its ends.</summary>
         private static bool IsOfTheReals(Set set)

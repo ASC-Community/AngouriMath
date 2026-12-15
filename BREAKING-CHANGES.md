@@ -248,6 +248,29 @@ master (5d8affdf8) and on this branch ([#2967](https://github.com/asc-community/
 | `x^3 + c x^2 + b x + 1 = 0` | Cardano's three roots | the two `provided (2 * c ^ 3 - 9 * c * b + 27) ^ 2 - 4 * (c ^ 2 - 3 * b) ^ 3 <= 0` |
 | quartics, `x^6 + x^2 + b = 0`, a cubic with numbers for coefficients, anything over the complex numbers | | unchanged |
 
+### Over the reals, a root real at no value of the symbols is found through bounds and radicands too
+
+**Silent: roots go, and an equation with none left is `{ }`.** The entry above dropped a root shown not real at
+every real value of the equation's other symbols, but read a sign only from the signs of the terms. So `2 + sin(a)`,
+`2 - cos(a)` and `3^a` had no sign, and roots through them stayed. A sign is now also read from a bound: a sine or
+cosine of a real argument is in `[-1, 1]`, a power of a positive number is positive, and sums, products and
+quotients follow. Three more shapes are read as never real: an even root of what is never a non-negative real,
+such as `sqrt((-1 + sqrt(1 - 4 * e^a)) / 2)`; a logarithm of `v + k * sqrt(w)` where `v` and `k` are both negative,
+or `k` is negative and `k^2 * w > v^2`, as in the second root of `sinh(x) = a`; and a logarithm, to a base above 1,
+of what is below 1, under an even root. A root real at some value of the symbols is kept. The default codomain is
+unchanged. Measured on 2.10.0, on master `75508e87a` and on this branch; 2.10.0 and master answer the same on every row.
+
+| Over the reals | Was (2.10.0) | Now |
+|---|---|---|
+| `x^2 + 2 + sin(a) = 0` | `{ sqrt(-(2 + sin(a))), -sqrt(-(2 + sin(a))) }` | `{ }` |
+| `e^x + 3^a = 0` | `{ ln(-3 ^ a) }` | `{ }` |
+| `sin(x) = 1 + 3^a` | `union({ arcsin(-(-1 + -3 ^ a)) + 2 * pi * n, pi - arcsin(-(-1 + -3 ^ a)) + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `x^4 + x^2 + e^a = 0` | `±sqrt((-1 ± sqrt(1 - 4 * e ^ a)) / 2)`, four roots | `{ }` |
+| `2^(x^2) = 1/2 - 1/(a^2 + 1)` | `{ sqrt(log(2, -(-1/2 + 1 / (a ^ 2 + 1)))), -sqrt(log(2, -(-1/2 + 1 / (a ^ 2 + 1)))) }` | `{ }` |
+| `x^4 = 3^a` | `(3 ^ a) ^ (1/4)` times `1`, `i`, `-1` and `-i` | `{ (3 ^ a) ^ (1/4), -(3 ^ a) ^ (1/4) }` |
+| `sinh(x) = a` | `{ ln((a / (1/2) - sqrt((-a / (1/2)) ^ 2 - (-4))) / 2), ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` | `{ ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` |
+| `e^(2 * x) + e^x = 2 + sin(a)` | `{ ln((-1 - sqrt(1 - 4 * (-2 + -sin(a)))) / 2), ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` | `{ ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,
