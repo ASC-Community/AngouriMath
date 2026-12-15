@@ -82,6 +82,14 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^3 - 3 * sqrt(2) * x^2 + (6 + 10^(-300)) * x - 2 * sqrt(2) - 10^(-300) * sqrt(2) = 0", new[] { "sqrt(2)" })]
         // x^2 - 2 sqrt(2) x + 2 + 10^-300 = 0 once squared.
         [InlineData("sqrt(x^2 + 2) = sqrt(2 * sqrt(2) * x - 10^(-300))", new string[0])]
+        // sqrt(2) -+ (sqrt(2) - 1)^300 i, about 10^-115 off the axis, with a power of powers each to the tenth
+        // or less, whose size is read from its value.
+        // https://github.com/asc-community/AngouriMath/issues/2891
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (((sqrt(2) - 1)^10)^10)^6 = 0", new string[0])]
+        // -sqrt(2), and a pair 1/sqrt(2) -+ 2e-129 i, with a product of powers each to the tenth or less, near 10^-257.
+        [InlineData("x^3 - 3/2 * x + (2 + ((sqrt(2) - 1)^10)^10 * ((sqrt(3) - 1)^10)^10 * ((2 - sqrt(3))^10)^10 * ((sqrt(5) - 2)^10)^10 * ((pi - 3)^10)^10) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
+        // The two real roots sqrt(2) -+ (sqrt(2) - 1)^300 are kept.
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 - (((sqrt(2) - 1)^10)^10)^6 = 0", new[] { "sqrt(2)", "sqrt(2)" })]
         public void Issue2891_ARootJustOffTheAxisIsNotReal(string equation, string[] expected)
         {
             var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));

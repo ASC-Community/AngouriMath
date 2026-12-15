@@ -325,6 +325,22 @@ there, and is kept. The default codomain, `Domain.Complex`, is unchanged. Measur
 | `x^3 - 3/2 x + (2 + 10^(-240)) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071...` with an imaginary part of `4.1e-121` | `-sqrt(2)` |
 | `x^3 - 3 sqrt(2) x^2 + (6 + 10^(-300)) x - 2 sqrt(2) - 10^(-300) sqrt(2) = 0` | `{ }` | `sqrt(2)` |
 
+### Over the reals, a root off the axis by a power of powers is not answered
+
+**Silent: non-real roots go.** [A root just off the real axis](#over-the-reals-a-root-just-off-the-real-axis-is-not-answered)
+is enclosed again in more digits only where the numbers it is written with are large, small or long. A power's
+size was read from a whole exponent written with more than ten digits, so a power of powers, or a product of
+powers, each to the tenth or less, had no size. The size of each product, quotient and power is now worked out
+from those of its operands. Such a root is enclosed in as many more digits as with the equivalent single power,
+and it is dropped where 0 is left out of its imaginary part. Real roots are kept. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (75508e87a) and on this branch
+([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 - 2 sqrt(2) x + 2 + (((sqrt(2) - 1)^10)^10)^6 = 0` | two roots, `sqrt(2) -+ 1.6e-115 i` | `{ }` |
+| `x^3 - 3/2 x + (2 + ((sqrt(2) - 1)^10)^10 ((sqrt(3) - 1)^10)^10 ((2 - sqrt(3))^10)^10 ((sqrt(5) - 2)^10)^10 ((pi - 3)^10)^10) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 2e-129 i` | `-sqrt(2)` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
