@@ -200,6 +200,38 @@ this branch.
 | `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
 | `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
 
+### Over the reals, a logarithm, a root through `i`, and a root of a radicand that is not polynomial are provided where they are real
+
+**Silent: roots gain a condition, or become their real part where they are real.** Under
+`MathS.Settings.Codomain = Domain.Real`, a root real for some values of the equation's other symbols and not for
+others was kept with no condition unless it was a power `s + c v ^ (k/q)` with `s` and `v` polynomial in the
+symbols. So `e^x = a` was `{ ln(a) }`, `pi i` at `a = -1`, `x^2 + a^2 = 0` was `{ -i a, i a }`, and
+`x^2 + sin(a) = 0` kept the two square roots of `-sin(a)` everywhere. Now:
+
+- a radicand, a shift or an argument built with `sin`, `cos`, `tan`, `cot`, `sec`, `csc`, `arctan`, `arccot`,
+  `abs`, `sgn`, `floor`, `ceil`, `erf`, `erfc`, `min`, `max` and powers of a positive number such as `e^a` is
+  weighed as a polynomial is, so `sqrt(-sin(a))` is provided `-sin(a) >= 0`;
+- a root `s + c log(v)`, for a real number `c`, a base that is a positive number other than 1 and `s` real wherever
+  defined, is provided `v > 0`, together with where `v` is real where `v` is itself such a root, a power root or one
+  of Cardano's; where `v` is only known to be real under a condition, as `ln(a) + sqrt(a) - 3` for `a > 0`, it is
+  provided `v > 0` under that condition and kept as before outside it;
+- a root `r + i m`, with `r` and `m` real wherever defined, is answered `r provided m = 0`, once for a conjugate pair.
+
+The default codomain, `Domain.Complex`, is unchanged. Measured on master (75508e87a) and on this branch
+([#2975](https://github.com/asc-community/AngouriMath/issues/2975)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `e^x = a` | `{ ln(a) }` | `{ ln(a) provided a > 0 }` |
+| `2^x = a` | `{ log(2, a) }` | `{ log(2, a) provided a > 0 }` |
+| `e^x + e^(-x) = a` | `{ ln((a - sqrt((-a) ^ 2 - 4)) / 2), ln((a + sqrt((-a) ^ 2 - 4)) / 2) }` | each `provided (-a) ^ 2 - 4 >= 0 and (a -+ sqrt((-a) ^ 2 - 4)) / 2 > 0` |
+| `x^2 + a^2 = 0` | `{ -i * a, i * a }` | `{ 0 provided -a = 0 }` |
+| `x^2 + 2x + a^2 + 1 = 0` | `{ -1 - i * a, -1 + i * a }` | `{ -1 provided -a = 0 }` |
+| `x^2 + sin(a) = 0` | `{ sqrt(-sin(a)), -sqrt(-sin(a)) }` | each `provided -sin(a) >= 0` |
+| `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a ^ 2 - 4 * e ^ a)) / 2, (-a + sqrt(a ^ 2 - 4 * e ^ a)) / 2 }` | each `provided a ^ 2 - 4 * e ^ a >= 0` |
+| `x^2 = ln(a)` | `{ sqrt(ln(a)), -sqrt(ln(a)) }` | each `provided a > 0 and ln(a) >= 0` |
+| `ln(x) = a`, `x^2 = sqrt(a)`, anything over the complex numbers | | unchanged |
+
 ### Over the reals, a root that is a power of a symbol is provided where it is real
 
 **Silent: roots go, and others gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`, `Solve` and

@@ -85,16 +85,13 @@ namespace AngouriMath.Tests.Algebra
             => Assert.Equal(2, Assert.IsType<FiniteSet>(Solved("x^4 - (a^2 + 1)", Domain.Real)).Count);
 
         /// <summary>
-        /// Each root here is real at some real value of the symbols, where <c>a^2 &gt;= 4 e^a</c> for
-        /// those of <c>x^2 + a x + e^a</c>, so the answer is the one over the complex numbers. A root
-        /// that is a power of a real is provided where it is real instead: see
-        /// <see cref="OverTheRealsARadicalRootIsKeptWhereItIsRealTest"/>.
+        /// Each root here is real at some real value of the symbols, so the answer is the one over the
+        /// complex numbers. A root that is a power of a real, a logarithm, or a number off the real line
+        /// times a real is provided where it is real instead, as <c>x^2 + a x + e^a</c>'s where
+        /// <c>a^2 &gt;= 4 e^a</c>: see <see cref="OverTheRealsARadicalRootIsKeptWhereItIsRealTest"/> and
+        /// <see cref="OverTheRealsARootRealForSomeValuesIsProvidedTest"/>.
         /// </summary>
         [Theory]
-        [InlineData("x^2 + a^2")]
-        [InlineData("x^2 + a * x + e^a")]
-        [InlineData("x^2 - x + e^a")]
-        [InlineData("x - ln(a)")]
         [InlineData("sin(x) - a")]
         [InlineData("cos(x) - a^2")]
         public void KeepsARootRealSomewhere(string equation)
