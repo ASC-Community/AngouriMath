@@ -1487,6 +1487,7 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact) =>
+                !isExact && ASumWithItsWholeSummandsExact(Argument) is { } sum ? Number.Factorial(sum) :
                 ExpandOnOneArgument(Argument,
                     a => a switch
                     {
@@ -1885,7 +1886,13 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(First, Second,
+                => !isExact && (ASumWithItsWholeSummandsExact(First), ASumWithItsWholeSummandsExact(Second)) is var (a, b)
+                    && (a is not null || b is not null)
+                    && (a ?? First.Evaled) is Complex x && (b ?? Second.Evaled) is Complex y
+                // Where beta cannot settle the value it is left as written: its arguments written out to the digits are
+                // what lost it. https://github.com/asc-community/AngouriMath/issues/2874
+                ? (Entity?)Number.Beta(x, y) ?? this
+                : ExpandOnTwoArguments(First, Second,
                     (a, b) => (a, b) switch
                     {
                         (Rational x, Rational y) when Number.ExactBeta(x, y) is { } exact => isExact ? exact : exact.Evaled,
@@ -2230,7 +2237,9 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Order, Argument,
+                => !isExact && Order.Evaled is Integer { EInteger: { Sign: >= 0 } n } && ASumWithItsWholeSummandsExact(Argument) is { } sum
+                ? Number.Polygamma(n, sum)
+                : ExpandOnTwoArguments(Order, Argument,
                     (order, argument) => (order, argument) switch
                     {
                         (Integer { EInteger: var n }, Rational q) when isExact && Number.ExactPolygamma(n, q.ERational) is { } exact => exact,
