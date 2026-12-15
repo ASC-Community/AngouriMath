@@ -1483,6 +1483,40 @@ wrong, and none that was right was declined. Measured on 2.10.0, on master (94a8
 | `"[sqrt(2) + 10^(-110); sqrt(2)]".Simplify()` | `{ sqrt(2) }` | `[sqrt(2) + 1/10^110; sqrt(2)]`, which is empty |
 | `"(x - 2)*(x - 2 - sqrt(2) * 10^(-60))*(x - 3) < 0".Solve("x")` | `(-oo; 2) \/ (2; 3)` | not answered |
 
+### A number that evaluates to a rational is a member where it is one
+
+**Silent: a membership that was decided wrongly is decided rightly, or not decided.** Three places took the
+downcasting tolerance, `10^(-50)` of a value's size at the default precision, as the most an evaluation is off
+by, but an evaluation rounds each part within that tolerance onto a rational and can be off by about as much.
+A finite set's member that evaluates to a rational only by that rounding, as `2 + pi * 10^(-60)` does to `2`,
+is keyed by itself, and membership missed its key and never compared it, so `2 + pi * 10^(-60)` was not in
+`{ 2 + pi * 10^(-60) }`, nor in the roots of the equation it solves. Two ends whose decimals were more than
+`10^(-50)` of their size apart were ordered by them, so a root was a member of the open interval it ends. And
+the quadratic formula re-read only a discriminant that evaluated to 0, where one that cancels can also
+evaluate to a small number of the wrong sign: that of `x^2 - (4 + pi * 10^(-50)) x + 2 (2 + pi * 10^(-50))` is
+`pi^2 * 10^(-100)` and evaluated to `-2.5 * 10^(-49)`, so its two real roots were dropped from `<= 0` and
+`>= 0` as not real. Members and ends now count as near up to ten digits beyond the tolerance and are compared
+past the working digits there, a member keyed by itself is compared by value, and the discriminant is re-read
+wherever its terms cancel. On 5700 generated equations, quadratic and cubic inequalities and set expressions
+with roots `10^(-20)` to `10^(-200)` from a rational, judged by membership against mpmath at 1600 digits, 226
+answers were wrong on master and none is now: 222 became right and 4 undecided. 3 that were right are
+undecided: the end of an interval is the root `2 + pi * 10^(-50)` or `5` written with the quadratic formula,
+and its decimals, which ordered it rightly there and wrongly in the 4, no longer order it. No answer became
+wrong. Under a `PrecisionErrorZeroRange` a caller has set, the tolerance is that range, so values within
+`10^10` times it of each other are compared exactly too: an end that range rounds onto 0 is no longer read as
+0 against a member near it. Measured on 2.10.0, on master (5fc184a76) and on this branch
+([#2885](https://github.com/asc-community/AngouriMath/issues/2885)).
+
+| | Was (2.10.0) | Was (master) | Now |
+|---|---|---|---|
+| `"x^2 - (4 + pi * 10^(-50)) * x + 2 * (2 + pi * 10^(-50)) <= 0".Solve("x")` | `{ (4 - sqrt(16 - 8 (2 + pi / 10^50))) / 2, (4 + sqrt(...)) / 2 }`, whose radicand is negative to the working digits | `(2; 2 + pi / 10^50)` | `[2; 2 + pi / 10^50]` |
+| `"x^2 - (4 + pi * 10^(-50)) * x + 2 * (2 + pi * 10^(-50)) >= 0".Solve("x")` | `RR` | `(-oo; 2) \/ (2 + pi / 10^50; +oo)` | `(-oo; 2] \/ [r; +oo)`, `r` the root `2 + pi * 10^(-50)` in the quadratic formula |
+| `2 + pi * 10^(-60)` in `"{ 2 + pi * 10^(-60) }".Simplify()` | yes, of `{ 2 }` | no | yes |
+| `2 + pi * 10^(-60)` in `"(x - 2 - pi * 10^(-60)) * (x - 5) = 0".Solve("x")` | no, of `{ x : ... }` | no | yes |
+| `2 + pi * 10^(-50)` in `"(x - 2 - pi * 10^(-50)) * (x - 5) > 0".Solve("x")` | yes | yes | not decided |
+| `2 + pi * 10^(-50)` in `"x^2 - (7 + pi * 10^(-50)) * x + 5 * (2 + pi * 10^(-50)) < 0".Solve("x")` | no | no | not decided |
+| `1/10^15` in `[1/3 - 0.333333333333; 1]` with `PrecisionErrorZeroRange` set to `1e-10` | yes | yes | no |
+
 ### Three and four roots in a cluster are each answered
 
 **Silent: missing roots come back, and some equations left unsolved are solved.** Three or four roots of a
