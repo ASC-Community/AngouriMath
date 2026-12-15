@@ -123,5 +123,29 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(1 + round(x/sqrt(x^2+1)))^(1/ln(-x))", "-oo", "0")]
         public void Issue2849_AStepInATermAtAnInfinity(string expression, string destination, string limit)
             => Assert.Equal(limit.ToEntity(), expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
+
+        // With the step put in, each base is 0 once its terms cancel: (x + 1) - floor(x + 1) - x is x + 1 - 1 - x on
+        // (0, 1). Raised to a power that is not positive, or divided by, it has no value there, and each was +oo.
+        // https://github.com/asc-community/AngouriMath/issues/2849
+        [Theory]
+        [InlineData("((x+1) - floor(x+1) - x)^(-x)", "0", ApproachFrom.Right)]
+        [InlineData("abs((x+1) - floor(x+1) - x)^(1/ln(x))", "0", ApproachFrom.Right)]
+        [InlineData("sqrt((x+1) - floor(x+1) - x)^(x*ln(x))", "0", ApproachFrom.Right)]
+        [InlineData("1/abs((x+1) - floor(x+1) - x)", "0", ApproachFrom.Right)]
+        [InlineData("((x + floor(x))/x - 1)^(-x)", "0", ApproachFrom.Right)]
+        [InlineData("(x - floor(x) - x + 2)^(2-x)", "2", ApproachFrom.Right)]
+        [InlineData("(1/x + floor(1/x) - 1/x)^(-1/x)", "+oo", ApproachFrom.BothSides)]
+        [InlineData("(x + floor(-1/x) - x)^(1/x)", "-oo", ApproachFrom.BothSides)]
+        public void Issue2849_NoValueWhereAStepCancelsToZero(string expression, string destination, ApproachFrom side)
+            => Assert.IsType<Entity.Limitf>(expression.ToEntity().Limit("x", destination.ToEntity(), side).Simplify());
+
+        // To a positive power the same bases are 0, as they were.
+        [Theory]
+        [InlineData("((x+1) - floor(x+1) - x)^x", "0", ApproachFrom.Right, "0")]
+        [InlineData("abs((x+1) - floor(x+1) - x)^sqrt(x) + 1", "0", ApproachFrom.Right, "1")]
+        [InlineData("((x + floor(x))/x - 1)^x + 2", "0", ApproachFrom.Right, "2")]
+        [InlineData("(1/x + floor(1/x) - 1/x)^(1/x) + 1", "+oo", ApproachFrom.BothSides, "1")]
+        public void Issue2849_ZeroWhereAStepCancelsToZero(string expression, string destination, ApproachFrom side, string limit)
+            => Assert.Equal(limit.ToEntity(), expression.ToEntity().Limit("x", destination.ToEntity(), side).Simplify());
     }
 }

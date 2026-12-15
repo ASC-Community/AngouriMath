@@ -1298,6 +1298,29 @@ answer is lost and none becomes wrong. Measured on master `d09a07a90` and on thi
 | `round(x/sqrt(x^2+1))` at `-oo` | unevaluated | `-1` |
 | `round(ln(x+1)/ln(x))^(-1/x) + 1` at `+oo` | unevaluated | `2` |
 
+### A base that a step leaves as 0 once its terms cancel has no value to a power that is not positive
+
+**Silent: wrong limits become unevaluated.** With a step put in as its value, a base can be 0 only once its terms
+cancel: `(x+1) - floor(x+1) - x`, which is `frac(x+1) - x`, is `x + 1 - 1 - x` on `(0, 1)`. Raised to a power that is
+not positive there, or dividing, it has no value on the way in, and the limit was `+oo` or `-oo`. Only a constant 0 was
+read as leaving no value. A sum is now also read as 0 where its expansion is 0, or, where the expansion leaves something
+such as `x/x - 1` and its value is 0 at two points on the way in, where its simplification is. To a positive power the
+same base is 0, as before. Values checked against mpmath. On 20221 generated limits of steps -- the 12615 of the earlier
+entries, 5558 with `frac` written as `t - floor(t)`, roots, `abs` and quotients at `+oo`, `-oo`, `0`, `2`, `1/2` and
+`-1`, and 2048 whose base cancels to 0 or to a constant -- 158 wrong limits become unevaluated, and no other answer
+changes. Measured on master `5fc184a76` and on this branch
+([#2849](https://github.com/asc-community/AngouriMath/issues/2849)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `((x+1) - floor(x+1) - x)^(-x)` at `0+` | `+oo` | unevaluated: `0^(-x)` has no value |
+| `abs((x+1) - floor(x+1) - x)^(1/ln(x))` at `0+` | `+oo` | unevaluated |
+| `2/abs(x - floor(x) - x)` at `0+` | `+oo` | unevaluated: `2/0` |
+| `((x + floor(x))/x - 1)^(-x)` at `0+` | `+oo` | unevaluated |
+| `(x - floor(x) - x + 2)^(2-x)` at `2+` | `+oo` | unevaluated |
+| `(1/x + floor(1/x) - 1/x)^(-1/x)` at `+oo` | `+oo` | unevaluated |
+| `(x + floor(-1/x) - x)^(1/x)` at `-oo` | `+oo` | unevaluated |
+
 ### A limit of the logarithm of a real odd root is the logarithm of that root
 
 **Silent: wrong limits become right limits or unevaluated.** A negative real to a fraction `p/q` of odd `q` below 10 is
