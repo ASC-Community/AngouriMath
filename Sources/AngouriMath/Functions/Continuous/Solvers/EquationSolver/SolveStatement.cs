@@ -1699,16 +1699,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// The powers its roots share are worked out once for each number of digits.
         /// https://github.com/asc-community/AngouriMath/issues/2913
         /// </para>
+        /// <para>
+        /// The size of a power or a product is also read from its value, by <see cref="OrdersOfTheProducts"/>: a number
+        /// is as small when it is a power of a power, each written to the tenth, and over the reals the roots
+        /// <c>sqrt(2) -+ (sqrt(2) - 1)^300 i</c> of <c>x^2 - 2 sqrt(2) x + 2 + (((sqrt(2) - 1)^10)^10)^6</c>, about
+        /// <c>10^-115</c> off the axis, were kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </para>
         /// </remarks>
         private static bool IsShownNotRealAsTheDigitsRise(Entity root)
         {
             if (root.Vars.Any() || risingDigitsOff > 0 || SizeOf(root) is not { HasAWorkedOutDecimal: false } size)
                 return false;
-            var written = System.Math.Max(size.WrittenDigits, size.MostDigits);
+            var (above, below) = OrdersOfTheProducts(root);
+            var written = (int)System.Math.Max(System.Math.Max(size.WrittenDigits, size.MostDigits), System.Math.Min(above + below, MostRisenDigits));
             if (written <= FewWrittenDigits)
                 return false;
             var start = IntervalDigits();
-            var most = start + (int)System.Math.Min(System.Math.Max((long)size.Reach, 2L * written), MostRisenDigits);
+            var reach = System.Math.Max(size.Reach, 2 * (above + System.Math.Max(above, below)));
+            var most = start + (int)System.Math.Min(System.Math.Max(reach, 2L * written), MostRisenDigits);
             using var sharing = Numerics.PreciseEvaluation.SharingPowers();
             for (var digits = FirstOfTheRise(start + System.Math.Min(written, MostRisenDigits), most); ; digits = System.Math.Min(2 * digits, most))
             {
@@ -1720,6 +1729,68 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (digits >= most)
                     return false;
             }
+        }
+
+        /// <summary>
+        /// The decimal orders above one and below it of the largest and the smallest product, quotient or power
+        /// in <paramref name="root"/>, a number with no symbol in it, each order worked out from those of its
+        /// operands: <see cref="SizeOf"/> reads a power's size from a whole exponent written with more than
+        /// <see cref="FewWrittenDigits"/> digits, and <c>(((sqrt(2) - 1)^10)^10)^6</c>, near <c>10^-230</c>, is
+        /// three powers to the tenth or less, as <c>((sqrt(2) - 1)^10)^10 ((sqrt(3) - 1)^10)^10 ((2 - sqrt(3))^10)^10</c>,
+        /// near <c>10^-109</c>, is a product of three. Each is at most <see cref="MostRisenDigits"/>, as far as
+        /// it is read.
+        /// </summary>
+        /// <remarks>
+        /// Only the value of anything else is read, a sum among them, and as no smaller than
+        /// <c>10^-</c><see cref="FewWrittenDigits"/>: a sum that is 0, as one in a real root through non-real
+        /// intermediates can be, is worked out as what rounding leaves of it, and a product with it read by its
+        /// value would raise the digits for that root, which holds 0 at each.
+        /// </remarks>
+        private static (long Above, long Below) OrdersOfTheProducts(Entity root)
+        {
+            double above = 0, below = 0;
+            OrderOf(root);
+            return ((long)System.Math.Min(System.Math.Ceiling(above), MostRisenDigits), (long)System.Math.Min(System.Math.Ceiling(below), MostRisenDigits));
+
+            // log10 of the size of node, or null where it is 0 or not known.
+            double? OrderOf(Entity node)
+            {
+                double? order = node switch
+                {
+                    Complex number => Log10OfTheSizeOf(number),
+                    Mulf(var left, var right) => OrderOf(left) + OrderOf(right),
+                    Divf(var left, var right) => OrderOf(left) - OrderOf(right),
+                    Powf(var @base, var exponent) => OfThePower(@base, exponent),
+                    _ => OfTheValue(node),
+                };
+                if (node is Mulf or Divf or Powf && order is { } found && !double.IsNaN(found))
+                    (above, below) = (System.Math.Max(above, found), System.Math.Max(below, -found));
+                return order is { } known && !double.IsNaN(known) && !double.IsInfinity(known) ? known : null;
+            }
+
+            // A real power multiplies the order of its base.
+            double? OfThePower(Entity @base, Entity exponent)
+            {
+                var ofTheBase = OrderOf(@base);
+                OrderOf(exponent);
+                return ofTheBase is { } order && exponent.Evaled is Complex { ImaginaryPart.IsZero: true } power
+                    ? order * power.RealPart.EDecimal.ToDouble() : null;
+            }
+
+            // A sum or a function, whose operands are read for their products, by its value.
+            double? OfTheValue(Entity node)
+            {
+                foreach (var operand in node.DirectChildren)
+                    OrderOf(operand);
+                return node.Evaled is Complex value && Log10OfTheSizeOf(value) is { } ofTheValue
+                    ? System.Math.Max(ofTheValue, -FewWrittenDigits) : null;
+            }
+
+            static double? Log10OfTheSizeOf(Complex value)
+                => value.Abs().EDecimal is { IsFinite: true, IsZero: false } size && size.Exponent.CanFitInInt32()
+                    ? size.Exponent.ToInt64Checked() + size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Checked()
+                      + System.Math.Log10(EDecimal.FromEInteger(size.UnsignedMantissa).ScaleByPowerOfTen(-size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()).ToDouble())
+                    : null;
         }
 
         [System.ThreadStatic] private static int risingDigitsOff;
