@@ -1084,6 +1084,8 @@ namespace AngouriMath.Tests.Common
         [InlineData("(x - 2)^2 + (pi * 10^(-30))^2 <= 0", "{ }", "2", "10^(-30)")]
         [InlineData("x^2 - (7 + pi * 10^(-60)) * x + 5 * (2 + pi * 10^(-60)) <= 0", "[2 + pi * 10^(-60); 5]", "2", "pi * 10^(-60)")]
         [InlineData("x^2 - (4 + 10^(-51)) * x + 2 * (2 + 10^(-51)) <= 0", "[2; 2 + 10^(-51)]", "2", "10^(-51)")]
+        [InlineData("x^2 - (4 + pi * 10^(-50)) * x + 2 * (2 + pi * 10^(-50)) <= 0", "[2; 2 + pi * 10^(-50)]", "2", "pi * 10^(-50)")]
+        [InlineData("x^2 - (4 + pi * 10^(-50)) * x + 2 * (2 + pi * 10^(-50)) >= 0", "(-oo; 2] \\/ [2 + pi * 10^(-50); +oo)", "2", "pi * 10^(-50)")]
         public void Issue2885_RootsCloserThanTheWorkingDigits(string inequality, string expected, string centre, string gap)
         {
             var solved = Assert.IsAssignableFrom<Entity.Set>(inequality.ToEntity().Solve("x").Simplify());
@@ -1141,6 +1143,51 @@ namespace AngouriMath.Tests.Common
             try { solved = "(x - 2)(x - 2 - sqrt(2) * 10^(-60))(x - 3) < 0".ToEntity().Solve("x"); }
             catch (AngouriMath.Core.Exceptions.NotSufficientlySupportedException) { return; }
             Assert.True(solved.TryContains("2 + sqrt(2) * 10^(-61)".ToEntity(), out var contains) && !contains, $"{solved}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // A number a hair from a rational evaluates to that rational, and a member that does is keyed by
+        // itself. Membership missed the key and never compared such a member, so 2 + pi 10^(-60) was not in
+        // { 2 + pi 10^(-60) }. A member whose evaluation rounding moved by more than the downcasting
+        // tolerance was not near the point at all.
+        [Theory]
+        [InlineData("{ 2 + pi * 10^(-60) }", "2 + pi * 10^(-60)", true)]
+        [InlineData("{ 2 + pi * 10^(-60) }", "2", false)]
+        [InlineData("{ 2 + sqrt(2) * 10^(-51) }", "2 + sqrt(2) * 10^(-51)", true)]
+        [InlineData("{ -(-2 - pi / 10^60), 5 }", "2 + pi * 10^(-60)", true)]
+        [InlineData("{ -(-2 - pi / 10^60), 5 }", "2 + pi * 10^(-61)", false)]
+        [InlineData("{ 2, (4 + pi / 10^50 + sqrt(pi^2 / 10^100)) / 2 }", "2 + pi * 10^(-50)", true)]
+        public void Issue2885_ANumberThatEvaluatesToARationalIsAMember(string set, string point, bool member)
+        {
+            foreach (var written in new[] { set.ToEntity(), set.ToEntity().Simplify() })
+            {
+                var asSet = Assert.IsAssignableFrom<Entity.Set>(written);
+                Assert.True(asSet.TryContains(point.ToEntity(), out var contains), $"{point} in {asSet} undecided");
+                Assert.True(member == contains, $"{point} in {asSet} was {contains}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // The roots of an equation each a member of its answer, past the working digits.
+        [Theory]
+        [InlineData("(x - 2 - pi * 10^(-60)) * (x - 5) = 0", "2 + pi * 10^(-60)", "5")]
+        [InlineData("x^2 - (4 + sqrt(2) * 10^(-60)) * x + 2 * (2 + sqrt(2) * 10^(-60)) = 0", "2", "2 + sqrt(2) * 10^(-60)")]
+        [InlineData("x^2 - (14 + pi * 10^(-100)) * x + 7 * (7 + pi * 10^(-100)) = 0", "7", "7 + pi * 10^(-100)")]
+        public void Issue2885_EachRootIsAMemberOfTheAnswer(string equation, string first, string second)
+        {
+            var roots = Assert.IsAssignableFrom<Entity.Set>(equation.ToEntity().Solve("x"));
+            foreach (var root in new[] { first, second })
+                Assert.True(roots.TryContains(root.ToEntity(), out var contains) && contains, $"{root} in {roots}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        // Two decimals 3 10^(-50) apart were read as two numbers, but downcasting moves an evaluation that
+        // far: the end below is 2 + pi 10^(-50), which was a member of the open interval it ends.
+        [Fact]
+        public void Issue2885_AnEndIsNotInsideTheOpenIntervalItEnds()
+        {
+            var interval = Assert.IsAssignableFrom<Entity.Set>("(-oo; (7 + pi / 10^50 - sqrt((-4) * (10 + pi / (2 * 10^49)) + (-pi / 10^50 - 7) ^ 2)) / 2)".ToEntity());
+            Assert.False(interval.TryContains("2 + pi * 10^(-50)".ToEntity(), out var contains) && contains);
         }
 
         // https://github.com/asc-community/AngouriMath/issues/2793

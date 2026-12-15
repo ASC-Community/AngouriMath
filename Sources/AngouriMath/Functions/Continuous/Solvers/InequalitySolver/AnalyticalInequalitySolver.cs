@@ -67,7 +67,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // and no enclosure is read, the expanded form is taken as before (#2893).
                     // Simplifying can flush it to 0 itself, so it is read as written there.
                     var asWritten = discriminant == Integer.Zero ? MathS.Sqr(b) - 4 * a * c : discriminant;
-                    var cancels = a.Evaled is Real { IsZero: false } && CancelsPastTheWorkingDigits(asWritten, MathS.Sqr(b), 4 * a * c);
+                    var cancels = a.Evaled is Real { IsZero: false } && PolynomialSolver.CancelsPastTheWorkingDigits(asWritten, MathS.Sqr(b), 4 * a * c);
                     var exactly = cancels ? PolynomialSolver.NonzeroPastTheCancellation(asWritten) : null;
                     if (cancels && PolynomialSolver.SignPastTheWorkingDigits(asWritten) is { } sign)
                     {
@@ -245,29 +245,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static Set Assuming(Entity? condition, Set answer, Variable x)
             => condition is null ? answer : answer.Filter(condition, x);
-
-        /// <summary>
-        /// Whether a discriminant <c>b^2 - 4ac</c> that is not a number as written evaluates to 0, or to under
-        /// <c>10^(-45)</c> of its terms, where what is left of them is the rounding's and its sign is not read:
-        /// that of <c>(x - sqrt(2))(x - sqrt(2) - sqrt(2) 10^(-60))</c> evaluated below 0.
-        /// The digits are downcasting's, which v3 removes, and the check with it.
-        /// https://github.com/asc-community/AngouriMath/issues/2885
-        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
-        /// </summary>
-        private static bool CancelsPastTheWorkingDigits(Entity discriminant, Entity squared, Entity product)
-        {
-            if (discriminant is Number || discriminant.Evaled is not Real { EDecimal: var value })
-                return false;
-            if (value.IsZero)
-                return true;
-            if (squared.Evaled is not Complex { IsFinite: true } first || product.Evaled is not Complex { IsFinite: true } second)
-                return false;
-            var size = first.RealPart.EDecimal.Abs().Add(first.ImaginaryPart.EDecimal.Abs())
-                .Add(second.RealPart.EDecimal.Abs()).Add(second.ImaginaryPart.EDecimal.Abs());
-            return value.Abs().CompareTo(size.Multiply(CancellationShare)) < 0;
-        }
-
-        [AngouriMath.Core.ConstantField] private static readonly EDecimal CancellationShare = EDecimal.FromString("1E-45");
 
         /// <summary>
         /// <paramref name="roots"/>, two rationals among them swapped where the sort put them the wrong way

@@ -227,6 +227,22 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(atDefaults, Parse(interned));
         }
 
+        // An end the zero range reads as 0, against a member 10^-15 from it. Inside a zero range of 1e-10 the end
+        // 1/3 - 0.333333333333, about 3.3e-13, evaluates to 0, and the member was read as above it. Evaluations
+        // within the zero range of each other are compared past it, so the answer is the same under either
+        // setting, and in either order. https://github.com/asc-community/AngouriMath/issues/2479
+        // https://github.com/asc-community/AngouriMath/issues/2885
+        [Fact]
+        public void Issue2885_AnIntervalEndIsComparedPastTheZeroRange()
+        {
+            var interval = (Entity.Set)MathS.FromString("[1/3 - 0.333333333333; 1]", useCache: false);
+            var member = MathS.FromString("1/10^15");
+            Assert.False(interval.Contains(member));
+            using (CacheScope("zero range 1e-10"))
+                Assert.False(interval.Contains(member));
+            Assert.False(interval.Contains(member));
+        }
+
         // A scope is the calling flow's, so one thread's scope must not decide what another
         // thread's parse of the same string object is, in either order.
         // https://github.com/asc-community/AngouriMath/issues/2478
@@ -305,9 +321,6 @@ namespace AngouriMath.Tests.Common
             "Determinant" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Determinant!),
             "Rank" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => ((Entity.Matrix)e).Rank),
             "Inverse" => (MathS.FromString("[[0.333333333333333333333333, 1], [1, 3]]", useCache: false), e => (object?)((Entity.Matrix)e).Inverse ?? "none"),
-            // An end the zero range reads as 0, against a member 10^-15 from it: an element at the end
-            // itself is decided exactly, whatever the decimals say (https://github.com/asc-community/AngouriMath/issues/2732).
-            "Interval ends" => (MathS.FromString("[1/3 - 0.333333333333; 1]", useCache: false), e => ((Entity.Set)e).Contains(MathS.FromString("1/10^15"))),
             _ => throw new System.ArgumentException(cache),
         };
 
@@ -320,7 +333,6 @@ namespace AngouriMath.Tests.Common
         [InlineData("Determinant", "zero range 1e-10")]
         [InlineData("Rank", "zero range 1e-10")]
         [InlineData("Inverse", "zero range 1e-10")]
-        [InlineData("Interval ends", "zero range 1e-10")]
         public void Issue2479_ACachedValueIsTheValueUnderTheSettingsInForce(string cache, string setting)
         {
             var atDefaults = CachedValue(cache).Read(CachedValue(cache).Node);

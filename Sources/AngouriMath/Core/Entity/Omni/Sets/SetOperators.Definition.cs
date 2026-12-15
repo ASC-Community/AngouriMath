@@ -71,10 +71,19 @@ namespace AngouriMath.Core.Sets
                 : a.Evaled is Entity.Number.Real aValue && b.Evaled is Entity.Number.Real bValue ? Order(a, aValue, b, bValue) : null;
 
         /// <summary>
-        /// How far apart, relative to their size, two hundred-digit decimals are told apart as they
-        /// are: half the digits, which no rounding of an evaluation reaches.
+        /// How far apart, relative to their size, two decimals are told apart as they are: ten digits
+        /// short of <see cref="MathS.Settings.DowncastingTolerance"/>, half the working digits.
         /// </summary>
-        [ConstantField] private static readonly EDecimal ApartShare = EDecimal.FromString("1E-50");
+        /// <remarks>
+        /// An evaluation rounds each part within that tolerance onto a rational, and can be off by
+        /// about as much, so a share of the tolerance itself is not past the rounding.
+        /// <c>(4 + pi / 10^50 + sqrt(pi^2 / 10^100)) / 2</c>, the root <c>2 + pi 10^(-50)</c> of
+        /// <c>x^2 - (4 + pi 10^(-50)) x + 2 (2 + pi 10^(-50)) = 0</c>, evaluates to 2, as its radicand is
+        /// rounded onto 0. Its decimals were then <c>3 10^(-50)</c> from those of <c>2 + pi 10^(-50)</c>
+        /// and were read as apart, so the root was a member of the open interval it ends.
+        /// https://github.com/asc-community/AngouriMath/issues/2885
+        /// </remarks>
+        private static EDecimal ApartShare => MathS.Settings.DowncastingTolerance.ScaleByPowerOfTen(10);
 
         /// <summary>The digits a difference nearer than <see cref="ApartShare"/> is enclosed in, in turn.</summary>
         [ConstantField] private static readonly int[] OrderDigits = { 60, 150 };

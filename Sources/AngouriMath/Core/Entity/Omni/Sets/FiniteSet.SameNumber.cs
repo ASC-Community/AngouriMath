@@ -32,9 +32,8 @@ namespace AngouriMath
                 /// https://github.com/asc-community/AngouriMath/issues/2755
                 /// </para>
                 /// <para>
-                /// Values that differ by more than <see cref="MathS.Settings.DowncastingTolerance"/>,
-                /// relative to the larger of them and 1, are different numbers, as a miss on the key
-                /// has always said. Nearer than that the evaluations cannot tell, and the two are
+                /// Values that are not near, as <see cref="AreNear"/> says, are different numbers, as a
+                /// miss on the key has always said. Nearer than that the evaluations cannot tell, and the two are
                 /// compared by enclosures in twice the working digits, which are apart only where
                 /// the numbers are, and then by simplifying their difference, which is 0 only where
                 /// they are equal. A difference that simplifies to a nonzero rational settles them
@@ -77,10 +76,19 @@ namespace AngouriMath
                 }
 
                 /// <summary>
-                /// Whether two finite evaluations are within <see cref="MathS.Settings.DowncastingTolerance"/>
-                /// of each other in both parts, relative to the larger of their parts and 1. Values
-                /// that are not finite are near nothing: two equal infinities share a key.
+                /// Whether two finite evaluations are within ten digits more than
+                /// <see cref="MathS.Settings.DowncastingTolerance"/> of each other in both parts, relative to the
+                /// larger of their parts and 1. Values that are not finite are near nothing: two equal
+                /// infinities share a key.
                 /// </summary>
+                /// <remarks>
+                /// An evaluation rounds each part within the tolerance onto a rational, and can be off by about
+                /// as much, so values the tolerance apart can be one number. <c>(4 + pi / 10^50 + sqrt(pi^2 / 10^100)) / 2</c>
+                /// is <c>2 + pi 10^(-50)</c> and evaluates to 2, as its radicand is rounded onto 0, so
+                /// <c>2 + pi 10^(-50)</c> was not near it, and not in the roots of
+                /// <c>x^2 - (4 + pi 10^(-50)) x + 2 (2 + pi 10^(-50)) = 0</c>.
+                /// https://github.com/asc-community/AngouriMath/issues/2885
+                /// </remarks>
                 private static bool AreNear(Complex left, Complex right)
                 {
                     if (!left.IsFinite || !right.IsFinite)
@@ -89,7 +97,7 @@ namespace AngouriMath
                     var gap = EDecimal.Max(
                         left.RealPart.EDecimal.Subtract(right.RealPart.EDecimal, context).Abs(),
                         left.ImaginaryPart.EDecimal.Subtract(right.ImaginaryPart.EDecimal, context).Abs());
-                    return gap.CompareTo(MathS.Settings.DowncastingTolerance.Multiply(Scale(left, right), context)) <= 0;
+                    return gap.CompareTo(MathS.Settings.DowncastingTolerance.ScaleByPowerOfTen(10).Multiply(Scale(left, right), context)) <= 0;
                 }
 
                 [AngouriMath.Core.ConstantField]
@@ -221,13 +229,33 @@ namespace AngouriMath
                 /// it, and <see langword="null"/> where one is neither shown the same nor apart.
                 /// The key of the member found is in <paramref name="key"/>.
                 /// </summary>
+                /// <remarks>
+                /// A member keyed by itself, as its evaluation is a rational only rounding made, is compared
+                /// by that evaluation too, and so is an <paramref name="entity"/> that is not a number and
+                /// evaluates to a rational: two exact keys that differ are two numbers only where each is the
+                /// number it is the key of. <c>2 + pi 10^(-60)</c> evaluates to 2, the member written
+                /// <c>-(-2 - pi / 10^60)</c> was keyed by itself and passed over, and <c>2 + pi 10^(-60)</c> was
+                /// not in the roots <c>{ -(-2 - pi / 10^60), 5 }</c> of <c>(x - 2 - pi 10^(-60)) (x - 5) = 0</c>,
+                /// nor in <c>{ 2 + pi 10^(-60) }</c>. https://github.com/asc-community/AngouriMath/issues/2885
+                /// </remarks>
                 private static bool? MemberWithTheValueOf(Dictionary<Entity, Entity> members, Entity entity, Complex value, out Entity? key)
                 {
                     key = null;
                     var undecided = false;
+                    var entityRounded = entity is not Number && IsExact(value);
                     foreach (var pair in members)
                     {
-                        if (ValueOf(pair) is not { } memberValue || IsExact(value) && IsExact(memberValue) || !AreNear(value, memberValue))
+                        var memberValue = ValueOf(pair);
+                        var memberRounded = false;
+                        if (memberValue is null && ReferenceEquals(pair.Key, pair.Value)
+                            && pair.Value.Evaled is Complex evaluated && IsExact(evaluated))
+                            (memberValue, memberRounded) = (evaluated, true);
+                        if (memberValue is null || !AreNear(value, memberValue))
+                            continue;
+                        if (IsExact(value) && IsExact(memberValue) && !entityRounded && !memberRounded)
+                            continue;
+                        // Such a member is not the rational it evaluates to, as an enclosure shows it apart.
+                        if (memberRounded && entity is Number && value == memberValue)
                             continue;
                         switch (SameNumber(entity, value, pair.Value, memberValue))
                         {
