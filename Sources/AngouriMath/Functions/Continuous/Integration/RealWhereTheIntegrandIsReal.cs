@@ -40,8 +40,11 @@ namespace AngouriMath.Functions.Algebra
     /// </para>
     /// <para>
     /// Either is kept only where it is real at every sampled point where the integrand is, and its derivative is the
-    /// integrand at those points; otherwise the answer is left as it was. Nothing is done where the answer holds a
-    /// symbol other than the variable, since it is then not a number at a point.
+    /// integrand at those points; otherwise the answer is left as it was. An answer that holds a symbol other than the
+    /// variable is measured with the symbols pinned, and only its real part is taken, the one change that holds for
+    /// every real value of them. The points sampled include points between the real roots of the integrand's
+    /// polynomials (<see cref="PointsBetweenTheRealRoots"/>), where an interval can be shorter than the gaps between
+    /// the fixed ones.
     /// https://github.com/asc-community/AngouriMath/issues/2902
     /// </para>
     /// </remarks>
@@ -49,13 +52,13 @@ namespace AngouriMath.Functions.Algebra
     {
         internal static Entity Of(Entity antiderivative, Entity integrand, Variable x)
         {
-            if (MathS.Settings.Codomain.Value is not Domain.Real
-                || antiderivative.Vars.Any(symbol => symbol != x) || integrand.Vars.Any(symbol => symbol != x)
-                || antiderivative.Complexity > LargestAnswerMeasured)
+            if (MathS.Settings.Codomain.Value is not Domain.Real || antiderivative.Complexity > LargestAnswerMeasured)
                 return antiderivative;
+            if (antiderivative.Vars.Any(symbol => symbol != x) || integrand.Vars.Any(symbol => symbol != x))
+                return WithSymbols(antiderivative, integrand, x);
             var points = new List<Entity>();
             var written = new List<string>();
-            foreach (var at in SamplePoints)
+            foreach (var at in PointsBetweenTheRealRoots.With(SamplePoints, integrand, x))
             {
                 var point = Number.Real.Create(EDecimal.FromString(at));
                 if (Classify(integrand.Substitute(x, point)) is not Kind.Real)
@@ -96,6 +99,53 @@ namespace AngouriMath.Functions.Algebra
                 => !OffTheRealLineAtOne(candidate, x, points)
                    && PartialFractions.DerivativeHoldsAtSampledPoints(candidate, integrand, x, written.ToArray());
         }
+
+        /// <summary>
+        /// <see cref="Of"/> for an answer with symbols other than the variable: its real part, where it is off the real
+        /// line at a point where the integrand is real with the symbols pinned to real values of each sign in turn, and
+        /// its derivative is the integrand. The real part is an antiderivative wherever the integrand is real for every
+        /// real value of the symbols, which a logarithm's modulus is not: <c>((x^2 - a)^2)^(1/4)</c> asked over the
+        /// complex numbers is off the real line on <c>(-sqrt(a), sqrt(a))</c> for a positive <c>a</c>, and nowhere for a
+        /// negative one.
+        /// </summary>
+        private static Entity WithSymbols(Entity antiderivative, Entity integrand, Variable x)
+        {
+            var symbols = antiderivative.Vars.Concat(integrand.Vars).Where(symbol => symbol != x).Distinct().ToList();
+            var offTheLine = false;
+            foreach (var pattern in new[] { 0, 1, 2 })
+            {
+                var (pinnedAntiderivative, pinnedIntegrand) = (antiderivative, integrand);
+                for (var k = 0; k < symbols.Count; k++)
+                {
+                    var magnitude = EDecimal.FromString(PinnedMagnitudes[k % PinnedMagnitudes.Length]).Add(EDecimal.FromInt32(k / PinnedMagnitudes.Length));
+                    var negative = pattern switch { 1 => true, 2 => k % 2 == 1, _ => false };
+                    Entity value = Number.Real.Create(negative ? magnitude.Negate() : magnitude);
+                    pinnedAntiderivative = pinnedAntiderivative.Substitute(symbols[k], value);
+                    pinnedIntegrand = pinnedIntegrand.Substitute(symbols[k], value);
+                }
+                var points = new List<Entity>();
+                foreach (var at in PointsBetweenTheRealRoots.With(SamplePoints, pinnedIntegrand, x))
+                {
+                    var point = Number.Real.Create(EDecimal.FromString(at));
+                    if (Classify(pinnedIntegrand.Substitute(x, point)) is Kind.Real)
+                        points.Add(point);
+                }
+                if (points.Count >= 2 && OffTheRealLineAtOne(pinnedAntiderivative, x, points))
+                {
+                    offTheLine = true;
+                    break;
+                }
+            }
+            if (!offTheLine || !PartialFractions.DerivativeHoldsAtSampledPoints(antiderivative, integrand, x))
+                return antiderivative;
+            return antiderivative is Providedf(var expression, var condition)
+                ? new Providedf(MathS.Re(expression), condition)
+                : MathS.Re(antiderivative);
+        }
+
+        /// <summary>The sizes a symbol is pinned to, none a small whole number or a simple fraction.</summary>
+        [ConstantField]
+        private static readonly string[] PinnedMagnitudes = { "1.37", "0.29", "2.71" };
 
         /// <summary>
         /// Whether <paramref name="expr"/> is off the real line at one of <paramref name="points"/>, or has no value

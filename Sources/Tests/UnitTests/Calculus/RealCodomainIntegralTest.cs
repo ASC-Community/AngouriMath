@@ -115,6 +115,38 @@ namespace AngouriMath.Tests.Calculus
             }
         }
 
+        // The same on an interval no fixed sample point lies in: K = -i on (-1/20, 1/20) only, between -0.13 and 0.11, and
+        // there the derivative was not the integrand -- 0.0062 at -7/220, where the integrand is 0.0386; the logarithm of a
+        // negative number on (19/40, 21/40). The definite integrals are mpmath's quad, to fifty digits.
+        [Theory]
+        [InlineData("((x^2 - 1/400)^2)^(1/4)", "-1/25", "1/25", "0.00351823804500403058107128115730607")]
+        [InlineData("((x^2 - 1/400)^2)^(1/4)/x^2", "1/100", "1/25", "3.42304218835507475542118123870697739")]
+        [InlineData("(((x - 1/2)^2 - 1/1600)^2)^(1/4)", "12/25", "13/25", "0.000879559511251007645267820289326518")]
+        [InlineData("1/((x^2 + 1) * sqrt(1/1600 - (x - 1/2)^2))", "12/25", "13/25", "1.48363653755024914661025256292523972")]
+        public void Issue2902_RealOnAnIntervalBetweenTheSamplePoints(string integrand, string from, string to, string expected)
+            => Issue2902_RealWhereTheIntegrandIsRealOnEveryInterval(integrand, from, to, expected);
+
+        // With a symbol in it, K = -i on (-|a|, |a|) went unmeasured, and the answer's derivative there was not the
+        // integrand: 0.1443 at x = 1/4 for a = 1/2, where it is 0.4330. Asked over the complex numbers it is right, and
+        // its real part is real. The answer is
+        // found with the symbol in it, and measured with it set. The definite integrals are mpmath's quad, to fifty digits.
+        [Theory]
+        [InlineData("((x^2 - a^2)^2)^(1/4)", "1/2", "-1/4", "1/4", "0.239152869372629549114742203980762976")]
+        [InlineData("((x^2 - a)^2)^(1/4)", "1/4", "-1/4", "1/4", "0.239152869372629549114742203980762976")]
+        [InlineData("((x^2 - a)^2)^(1/4)/x^2", "1/4", "1/10", "2/5", "3.42304218835507475542118123870697739")]
+        public void Issue2902_RealWithASymbol(string integrand, string a, string from, string to, string expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var value = a.ToEntity().InnerSimplified;
+            var antiderivative = integrand.ToEntity().Integrate(x).Substitute(MathS.Var("a"), value);
+            var atA = integrand.ToEntity().Substitute(MathS.Var("a"), value);
+            Holds(atA, antiderivative, new[] { from, to }, real: true);
+            var withoutTheConstant = antiderivative.Substitute(MathS.Var("C"), 0);
+            var definite = (Complex)(At(withoutTheConstant, to.ToEntity().InnerSimplified) - At(withoutTheConstant, from.ToEntity().InnerSimplified)).Evaled;
+            Assert.True(((Complex)(definite - expected.ToEntity()).Evaled).Abs().EDecimal.CompareTo(EDecimal.FromString("1e-25")) < 0,
+                $"F({to}) - F({from}) = {definite.Stringize()}, where the integral is {expected}, for {antiderivative.Stringize()}");
+        }
+
         // The sum over the roots is written apart for the reals only: the default codomain keeps ln(x - r) over all.
         [Fact]
         public void Issue2902_TheDefaultCodomainKeepsTheSumWhole()

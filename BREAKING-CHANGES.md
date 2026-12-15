@@ -889,6 +889,33 @@ roots are all real stays one sum. The default codomain, `Domain.Complex`, is unc
 | `sqrt(2x^2 + 3x - 2) / (x^2 + 1)` | `3/10 * (-40) * 1/2 * ln((1 + ...) / (1 - ...)) / (8 * 1/2 * sqrt(2)) + ...`, off the real line where the ratio is negative | `3/10 * (-20) * ln(abs((1 + ...) / (1 - ...))) / (8 * 1/2 * sqrt(2)) + ...` |
 | `sqrt(x^2 + x - 6) / (x^2 + 1)` | `... * ln((1 + ...) / (1 - ...)) + ...` with constants in `sqrt(2)`, off the real line | `ln(abs(sqrt(x^2 + x - 6) + x + 1/2)) + sum(... * ln(sqrt(x^2 + x - 6) + x - r), r in { r : r^4 + 16r^2 + 4r + 37 = 0 })`, real |
 
+### Over the reals, an antiderivative is measured between the roots of its integrand's polynomials, and with its symbols set
+
+**Silent: answers that were wrong on a short interval or for some values of a symbol are right, and real.** Under
+`MathS.Settings.Codomain = Domain.Real`, whether a whole power taken out of a root is real, and whether an answer is
+real where its integrand is, was measured at a fixed set of points. An interval between two of them went unmeasured:
+`((x^2 - 1/400)^2)^(1/4)` is `K sqrt(x^2 - 1/400)` with `K = -i` on `(-1/20, 1/20)` only, the rest was integrated
+there with `ln|u|`, and the answer's derivative was not the integrand -- `0.0062` at `-7/220`, where the integrand is
+`0.0386` -- nor was the answer real. Two points are now added between each pair of consecutive real roots of the
+polynomials under the integrand's roots, logarithms, moduli and signs. An answer with a symbol other than the
+variable was not measured at all, so `((x^2 - a)^2)^(1/4)` was wrong on `(-sqrt(a), sqrt(a))` for every positive `a`,
+and `sqrt((x + a)/x)` off the real line below `-a`. Both measurements are now also made with the symbols set to real
+values of each sign in turn: where `K` is off the real line the rest is integrated over the complex numbers, and where
+the answer is off the real line it is written as `Re(F)`, an antiderivative wherever the integrand is real, for every
+real value of the symbols. The default codomain is unchanged. Measured on master (5fc184a76) and on this branch
+([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `((x^2 - 1/400)^2)^(1/4)` | `((x^2 - 1/400)^2)^(1/4) / sqrt(x^2 - 1/400) * (2 * x * sqrt(x^2 - 1/400) / 4 - 1/800 * ln(abs(2 * x + 2 * sqrt(x^2 - 1/400))))`, wrong on `(-1/20, 1/20)` | `Re(` the same with `ln(2 * x + 2 * sqrt(x^2 - 1/400))` `)`, right |
+| `((x^2 - 1/400)^2)^(1/4) / x^2` | `... * (-1/x * sqrt(x^2 - 1/400) + ln(abs(2 * sqrt(x^2 - 1/400) + 2 * x)))`, wrong on `(-1/20, 1/20)` | `Re(` the same with `ln(2 * sqrt(x^2 - 1/400) + 2 * x)` `)`, right |
+| `(((x - 1/2) (x - 27/50))^4)^(1/8)` | `... -1/5000 * ln(abs(2 * x - 26/25 + 2 * sqrt((x - 1/2) (x - 27/50))))`, wrong on `(1/2, 27/50)` | `Re(` the same without the modulus `)`, right |
+| `1/((x^2 + 1) sqrt(1/1600 - (x - 1/2)^2))` | `... * ln((1 + ...) / (1 - ...))`, off the real line on `(19/40, 21/40)` | `... * ln(abs((1 + ...) / (1 - ...)))`, real |
+| `((x^2 - a)^2)^(1/4)` | `((x^2 - a)^2)^(1/4) / sqrt(x^2 - a) * (2 * x * sqrt(x^2 - a) / 4 - a/2 * ln(abs(2 * x + 2 * sqrt(x^2 - a))))`, wrong on `(-sqrt(a), sqrt(a))` | `Re(` the same with `ln(2 * x + 2 * sqrt(x^2 - a))` `)`, right |
+| `((x^2 - a^2)^2)^(1/4)` | the same with `a^2`, wrong on `(-abs(a), abs(a))` | `Re(` the same without the modulus `)`, right |
+| `sqrt((x + a)/x)` | `... + 1/2 * a * ln((1 + sqrt(x) / sqrt(x + a)) / (1 - sqrt(x) / sqrt(x + a)))`, off the real line below `-a` for `a > 0` | `Re(` the same `)` |
+| `ln((x - a)^2)` | `2 * ((x - a) * ln(x - a) - x) + x * (ln((x - a)^2) - 2 * ln(x - a))`, off the real line below `a` | `Re(` the same `)` |
+
 ### A polynomial whose coefficients are complex and not exact has every root
 
 **Silent: answers that left roots out have all of them, or are left unsolved.** A polynomial with no
