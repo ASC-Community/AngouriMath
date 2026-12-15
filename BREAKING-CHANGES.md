@@ -3275,6 +3275,35 @@ against the expression at three points, with upper-case names given matrices
 | `[[a + 1, 2], [3, b]] * [[x + 1, 1], [0, x - 1]]` | `[[(a + 1) * (x + 1), a + 1 + 2 * (x - 1)], [3 * (x + 1), 3 + b * (x - 1)]]`, right but not expanded | `[[a * x + a + x + 1, a + -1 + 2 * x], [3 * x + 3, 3 + b * x + -b]]` |
 | `(x + 1) * [1, 2]`, `([[1, 2], [3, 4]] + a) * (x + b)` | right | the same value, terms in another order |
 
+### A quotient by a matrix, or a power of one, is defined where the matrix has an inverse
+
+**Silent: a domain condition that was a matrix is now a statement.** Dividing by a matrix multiplies by its inverse,
+and a negative power of a matrix is a power of its inverse. `DomainCondition` asked of either that the divisor or the
+base not be 0, and worked that out entry by entry, so the condition was a matrix: neither a statement nor where the
+inverse exists. `1 / [[a, b], [c, d]]` was defined under `[[not a = 0, not b = 0], [not c = 0, not d = 0]]`, which
+holds at `a = b = c = d = 1`, where the matrix is singular, and fails at `a = d = 0, b = c = 1`, where it is not. Such a
+quotient or power is now defined where the matrix is square and its determinant is not 0, and a power of a matrix to a
+whole number that is not negative where it is square. A matrix written as an expression, `x [[1, 2], [3, 4]]`, is
+asked as the matrix it simplifies to; a one by one matrix is still read as its entry. `Simplify` and `Evaled` give the
+same answers as before on the inputs measured. Measured on master (75508e87a) and on this branch
+([#2935](https://github.com/asc-community/AngouriMath/issues/2935)).
+
+| `DomainCondition` of | Was (master) | Now |
+|---|---|---|
+| `0 / [1, 2, 3]`, `[1, 2, 3] ^ (-1)` | `[True, True, True]` | `False` |
+| `1 / [x, y]` | `[not x = 0, not y = 0]` | `False` |
+| `1 / [[1, 2], [2, 4]]`, `[[1, 2], [2, 4]] ^ (-1)` | `[[True, True], [True, True]]` | `False` |
+| `1 / [[1, 2], [3, 4]]` | `[[True, True], [True, True]]` | `True` |
+| `1 / [[a, b], [c, d]]`, `[[a, b], [c, d]] ^ (-1)`, `[[a, b], [c, d]] ^ (-2)` | `[[not a = 0, not b = 0], [not c = 0, not d = 0]]` | `not a * d - b * c = 0` |
+| `[[1, x], [x, 1]] ^ (-1)` | `[[True, not x = 0], [not x = 0, True]]` | `not -x ^ 2 + 1 = 0` |
+| `[[x, 0], [0, y]] ^ (-1)` | `[[not x = 0, False], [False, not y = 0]]` | `not x * y = 0` |
+| `[[x, 0], [0, y]] ^ 0`, `[[0, 0], [0, 0]] ^ 0` | `[[not x = 0, False], [False, not y = 0]]`, `[[False, False], [False, False]]` | `True` |
+| `[1, 2, 3] ^ 2` | `True` | `False` |
+| `1 / (x * [[1, 2], [3, 4]])` | `[[not x = 0, not x * 2 = 0], [not x * 3 = 0, not x * 4 = 0]]` | `not -2 * x ^ 2 = 0` |
+| `1 / (1 / [1, 2, 3])` | `[not 1 / [1, 2, 3] = 0, ...]` | `False` |
+| `[[e^x, e^(2x)], [1, e^x]] ^ (-1)`, singular without its determinant written as 0 | `[[not e ^ x = 0, not e ^ (2 * x) = 0], [True, not e ^ x = 0]]` | `False` |
+| `1 / [[x]]`, `[1, 2, 3] / x`, `1 / transpose(A)` | | unchanged |
+
 ### A singular matrix is not inverted because its determinant is not written as 0
 
 **Not silent: a wrong answer is now no answer.** `Matrix.Inverse`, `Matrix.Pow` with a negative exponent, `M^(-1)` and

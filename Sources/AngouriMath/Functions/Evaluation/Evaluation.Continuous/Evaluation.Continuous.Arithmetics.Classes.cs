@@ -293,8 +293,9 @@ namespace AngouriMath
                 return apart.Sign > 0 ? product : (Rational)(Integer.One / product);
             }
 
-            // Division is undefined when the divisor equals zero
-            private protected override Entity IntrinsicCondition => !Divisor.EqualTo(0);
+            // Division is undefined when the divisor equals zero, and by a matrix where the matrix has no inverse
+            private protected override Entity IntrinsicCondition
+                => Powf.WhereTheInverseOfAMatrixExists(Divisor) ?? !Divisor.EqualTo(0);
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact) =>
@@ -481,9 +482,58 @@ namespace AngouriMath
             // negative x; the condition says now which exponents take the real root.
             // https://github.com/asc-community/AngouriMath/issues/2739
             private protected override Entity IntrinsicCondition =>
+                Exponent is Integer power && WhereAPowerOfAMatrixExists(Base, power) is { } ofAMatrix ? ofAMatrix :
                 Codomain < Domain.Complex && WhereANegativeBaseIsReal is { } negativeBase
                 ? negativeBase & WhereZeroIsDefined
                 : WhereZeroIsDefined;
+
+            /// <summary>
+            /// Where <paramref name="divisor"/> has an inverse, if it is a matrix that can be written out: where its
+            /// determinant is not zero, if it is square, and nowhere if it is not. Null for anything else, whose
+            /// condition is that it is not zero.
+            /// </summary>
+            /// <remarks>
+            /// Dividing by a matrix multiplies by its inverse. "The divisor is not 0" was worked out entry by entry,
+            /// and the condition was a matrix: <c>1 / [[a, b], [c, d]]</c> was defined under
+            /// <c>[[not a = 0, not b = 0], [not c = 0, not d = 0]]</c>, which is neither where the inverse exists,
+            /// <c>not a d - b c = 0</c>, nor a statement, and <c>0 / [1, 2, 3]</c>, which has no value, under
+            /// <c>[True, True, True]</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2935
+            /// </remarks>
+            internal static Entity? WhereTheInverseOfAMatrixExists(Entity divisor)
+                => WrittenOut(divisor) is { } matrix ? WhereTheInverseExists(matrix) : null;
+
+            /// <summary>
+            /// Where the <paramref name="power"/>-th power of <paramref name="base"/> exists, if it is a matrix that
+            /// can be written out: nowhere if it is not square, everywhere for a power that is not negative, and where
+            /// it has an inverse for one that is. Null for anything else.
+            /// </summary>
+            /// <remarks>
+            /// As for a quotient, <see cref="WhereTheInverseOfAMatrixExists"/>. <c>[[0, 0], [0, 0]]^0</c> is the
+            /// identity, and "0^0 has no value" worked out entry by entry made its condition
+            /// <c>[[False, False], [False, False]]</c>; <c>[[1, x], [x, 1]]^(-1)</c>, which has no value at
+            /// <c>x = 1</c>, was defined under <c>[[True, not x = 0], [not x = 0, True]]</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/2935
+            /// </remarks>
+            private static Entity? WhereAPowerOfAMatrixExists(Entity @base, Integer power)
+                => WrittenOut(@base) is not { } matrix ? null
+                   : !matrix.IsSquare ? Boolean.False
+                   : power.EInteger.Sign >= 0 ? Boolean.True
+                   : WhereTheInverseExists(matrix);
+
+            // A determinant zero without being written so, (e^x)^2 - e^(2x), is decided by its value, as inverting is.
+            private static Entity WhereTheInverseExists(Matrix matrix)
+                => !matrix.IsSingular && matrix.Determinant is { } determinant ? !determinant.EqualTo(0) : Boolean.False;
+
+            /// <summary>
+            /// <paramref name="expr"/> as a written matrix: itself, or what it simplifies to where it may be a matrix
+            /// and that is one, as <c>x [[1, 2], [3, 4]]</c> is. Null otherwise, and for a one by one matrix, which is
+            /// read as its entry. Asks nothing of an expression with no matrix in it beyond walking it.
+            /// </summary>
+            private static Matrix? WrittenOut(Entity expr)
+                => (expr is Matrix matrix ? matrix
+                   : expr is not (Number or Variable) && Functions.ProductsOfMatrices.MayBeAMatrix(expr) && expr.InnerSimplified is Matrix simplified ? simplified
+                   : null) is { IsScalar: false } notAnEntry ? notAnEntry : null;
 
             /// <summary>
             /// <c>0^w</c> is defined where <c>Re(w) &gt; 0</c>. For a non-real number <c>w</c>,
