@@ -149,6 +149,33 @@ as each root of `x^3 - 3x + 1` is, is kept. The default codomain, `Domain.Comple
 | `sqrt(5 + 2x + 2x^2) + sqrt(-4 + 2x) = 2` | two roots, `-1.127 -+ 2.355i` | `{ }` |
 | `(-5 - 2x)^(1/4) + x = 0` | two roots, `-1.069 -+ 0.821i` | `{ }` |
 
+### Over the reals, Ferrari's roots and the roots of Cardano's roots are provided where they are real
+
+**Silent: roots gain a condition and go where they are not real.** Under `MathS.Settings.Codomain = Domain.Real`,
+a quartic with a symbol among its coefficients kept all four of Ferrari's roots, and an equation in `x^2` or `x^3`
+over a cubic kept every square or cube root of each of Cardano's roots. At `b = 1`, `x^4 + x + b = 0`, which has
+no real root, was answered with `-0.727136 -+ 0.430014 i` and `0.727136 -+ 0.934099 i`, and `x^6 + x^2 + b = 0`
+with `-+0.826031 i` and `-+0.880844 -+ 0.659334 i`.
+
+Ferrari's roots are `s -+ sqrt(y) / 2 -+ sqrt(z) / 2`, with `y` a root of the resolvent cubic and `z` real where
+`y` is positive. Each is now provided `not y >= 0 or z >= 0`: where `y` is positive the root is real exactly where
+`z >= 0`, and where it is not, the root is kept as before. A square root of one of Cardano's roots `y_k` is
+provided `y_k >= 0`, together with `y_k`'s own condition from the cubic, and a cube root times a cube root of unity
+`y_k = 0`. These conditions are decided at a value by the evaluator, also where `y` is reached through complex
+numbers with three real roots. A root that carried a condition already, as one of `a x^4 + x + 1` does that `a` is
+not 0, keeps it and gains this one. The default codomain, `Domain.Complex`, is unchanged. Measured on 015cfd2fe
+and on this branch ([#2969](https://github.com/asc-community/AngouriMath/issues/2969)).
+
+| Over the reals, at | Was | Now |
+|---|---|---|
+| `x^4 + x + b = 0`, `b = 1` | four roots, `-0.727136 -+ 0.430014i`, `0.727136 -+ 0.934099i` | `{ }` |
+| `x^4 + x + b = 0`, `b = -1` | `-1.22074`, `0.724492`, `0.248126 -+ 1.03398i` | `-1.22074`, `0.724492` |
+| `x^4 - 2x^2 + x + b = 0`, `b = 1` | `-1.49022`, `-0.524889`, `1.00755 -+ 0.513116i` | `-1.49022`, `-0.524889` |
+| `x^4 - 2x^2 + x + b = 0`, `b = 0` | four real roots | the same four |
+| `x^6 + x^2 + b = 0`, `b = 1` | six roots, `-+0.826031i`, `-+0.880844 -+ 0.659334i` | `{ }` |
+| `x^6 - 3x^2 + b = 0`, `b = 1` | `-+1.23778`, `-+0.589319`, `-+1.37091i` | `-+1.23778`, `-+0.589319` |
+| `x^9 + x^3 + b = 0`, `b = 1` | nine roots, one real | `-0.880368` |
+
 ### Over the reals, a root real at no value of the equation's symbols is not answered
 
 **Silent: roots go, and an equation with none left is `{ }`.** Under `MathS.Settings.Codomain = Domain.Real`,
