@@ -373,6 +373,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereReal));
                         continue;
                     }
+                    if (bare[i].Vars.All(symbols.Contains)
+                        && LogarithmRoot.WhereReal(bare[i], digits, exactly: false) is { } whereTheLogarithmIsReal)
+                    {
+                        changed = true;
+                        if (whereTheLogarithmIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereTheLogarithmIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheLogarithmIsReal));
+                        continue;
+                    }
+                    if (bare[i].Vars.All(symbols.Contains)
+                        && ImaginaryRoot.Of(bare[i]) is var (realPart, imaginaryPart))
+                    {
+                        changed = true;
+                        // Equal to its real part where its imaginary part is 0, and answered as that.
+                        var equality = imaginaryPart.EqualTo(Integer.Zero).InnerSimplified;
+                        var whereZero = equality as Entity.Boolean ?? equality.Evaled as Entity.Boolean ?? equality;
+                        // Of r + i m and r - i m, both r where m = 0, one is answered.
+                        var conjugate = (-imaginaryPart).InnerSimplified.EqualTo(Integer.Zero).InnerSimplified;
+                        if (whereZero is not Entity.Boolean { Value: false }
+                            && !(members[i] is not Providedf && result.Contains(realPart.Provided(conjugate))))
+                        {
+                            var condition = members[i] is Providedf(_, var already) ? already & whereZero : whereZero;
+                            result.Add(whereZero is Entity.Boolean { Value: true } && members[i] is not Providedf ? realPart : realPart.Provided(condition));
+                        }
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
@@ -592,6 +617,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             private Entity WhereSurelyReal
                 => Exact ? Condition : (WhereTheShiftIsReal & WhereTheRadicandIsReal & Condition).InnerSimplified;
 
+            /// <summary>Exactly where <paramref name="root"/>, of this shape, is real, or <see langword="null"/>.</summary>
+            internal static Entity? WhereReal(Entity root, int digits)
+                => Of(root, digits) is { Exact: true } radical ? radical.Condition : null;
+
             internal static RadicalRoot? Of(Entity root, int digits)
             {
                 if (!root.Vars.Any())
@@ -630,6 +659,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         whereTheRadicandIsReal = inner.Condition;
                     else if (decides && CardanoRoot.WhereReal(radicand, decideARealCoefficient: true) is { } cardano)
                         whereTheRadicandIsReal = cardano;
+                    else if (decides && LogarithmRoot.WhereReal(radicand, digits) is { } logarithm)
+                        whereTheRadicandIsReal = logarithm;
                     else if (WhereSurelyRealAt(radicand, digits) is { } radicandIsReal)
                         (whereTheRadicandIsReal, exact) = (radicandIsReal, false);
                     else
@@ -659,7 +690,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             /// to a rational of something real and not negative, or of anything real where the evaluator
             /// takes the real root of a negative, and Cardano's roots where <see cref="CardanoRoot"/> says.
             /// </summary>
-            private static Entity? WhereSurelyRealAt(Entity expression, int digits)
+            internal static Entity? WhereSurelyRealAt(Entity expression, int digits)
             {
                 if (IsRealWhereDefined(expression))
                     return Entity.Boolean.True;
@@ -679,6 +710,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     Mulf(var left, var right) => Both(left, right),
                     Divf(var left, var right) => Both(left, right),
                     Powf(var @base, Integer) => WhereSurelyRealAt(@base, digits),
+                    Logf(var @base, var antilogarithm) when LogarithmRoot.IsABase(@base)
+                        => WhereSurelyRealAt(antilogarithm, digits) is { } argumentIsReal ? (argumentIsReal & new Greaterf(antilogarithm, Integer.Zero)).InnerSimplified : null,
                     _ => null,
                 };
             }
@@ -687,12 +720,24 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 => number.Evaled is not Real
                    && Numerics.PreciseEvaluation.Of(number, digits) is { } enclosure && enclosure.Im.Mignitude.Sign > 0;
 
-            /// <summary>Names and real numbers under arithmetic and whole powers: real wherever defined.</summary>
+            /// <summary>
+            /// Names and real numbers under arithmetic, whole powers, powers of a positive number, and
+            /// functions real at each real argument where they are defined: real wherever defined. A radicand
+            /// <c>-sin(a)</c> or <c>1 - 4 e^a</c> is weighed as one polynomial in the names is.
+            /// https://github.com/asc-community/AngouriMath/issues/2975
+            /// </summary>
             internal static bool IsRealWhereDefined(Entity expression)
-                => expression.Nodes.All(node => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer });
+                => expression.Nodes.All(node => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer }
+                    or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf
+                    or Absf or Signumf or Floorf or Ceilf or Erff or Erfcf or Minf or Maxf
+                    || node is Powf { Base: var @base } && IsAPositiveNumber(@base));
+
+            /// <summary>A number with no name in it, real and positive, as <c>e</c> or 2.</summary>
+            internal static bool IsAPositiveNumber(Entity number)
+                => !number.Vars.Any() && number.Evaled is Real { IsFinite: true } value && value > 0;
 
             /// <summary><c>(c, s)</c> with <paramref name="expression"/> <c>= s + c</c> <paramref name="power"/>, for a number <c>c</c> and a real <c>s</c>.</summary>
-            private static (Entity Coefficient, Entity Shift)? Linear(Entity expression, Powf power)
+            internal static (Entity Coefficient, Entity Shift)? Linear(Entity expression, Entity power)
             {
                 if (expression == power)
                     return (Integer.One, Integer.Zero);
@@ -726,6 +771,104 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return null;
                     return divide ? (coefficient / number, shift / number) : (number * coefficient, number * shift);
                 }
+            }
+        }
+
+        /// <summary>
+        /// A root <c>s + c log(v)</c>, for a real number <c>c</c> other than 0, a base that is a positive number
+        /// other than 1, and <c>s</c> real wherever defined: real exactly where <c>v</c> is real and positive.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals <c>e^x = a</c> was answered with <c>{ ln(a) }</c>, which is <c>pi i</c> at <c>a = -1</c>,
+        /// and <c>e^x + e^(-x) = a</c> with two logarithms that are not real where <c>|a| &lt; 2</c>. The principal
+        /// logarithm of a number off the positive real axis has an imaginary part, its argument, other than 0,
+        /// so <c>c log(v)</c> is real exactly where <c>v &gt; 0</c>. Where <c>v</c> is itself not real wherever
+        /// defined, the condition is that <c>v</c> is real, as a radical root, one of Cardano's or another
+        /// logarithm says exactly, and positive; where no exact condition is found the root is left as it is.
+        /// https://github.com/asc-community/AngouriMath/issues/2975
+        /// </remarks>
+        private static class LogarithmRoot
+        {
+            internal static bool IsABase(Entity @base)
+                => RadicalRoot.IsAPositiveNumber(@base) && @base.Evaled is Real value && value.EDecimal.CompareTo(EDecimal.One) != 0;
+
+            /// <summary>
+            /// The condition on the names in <paramref name="root"/> for it to be real, or <see langword="null"/>.
+            /// Unless <paramref name="exactly"/>, where the argument is only known to be real where some condition
+            /// holds, the root is provided positive there and kept as it is elsewhere, where it may be real by way
+            /// of numbers that are not, as <c>log(2, 3 - ln(a) - sqrt(a))</c> for <c>a &lt; 0</c>.
+            /// </summary>
+            internal static Entity? WhereReal(Entity root, int digits, bool exactly = true)
+            {
+                var logarithms = root.Nodes.OfType<Logf>().Where(node => node.Antilogarithm.Vars.Any()).ToList();
+                var outermost = logarithms.Where(node => !logarithms.Any(other => other != node && other.ContainsNode(node))).Distinct().ToList();
+                if (outermost.Count != 1 || outermost[0] is not { Base: var @base, Antilogarithm: var argument } logarithm
+                    || !IsABase(@base)
+                    || RadicalRoot.Linear(root, logarithm) is not { Coefficient: var coefficient, Shift: var shift }
+                    || coefficient.Evaled is not Real { IsFinite: true } c || c.IsZero
+                    || !RadicalRoot.IsRealWhereDefined(shift))
+                    return null;
+                Entity whereTheArgumentIsReal;
+                if (RadicalRoot.IsRealWhereDefined(argument))
+                    whereTheArgumentIsReal = Entity.Boolean.True;
+                else if (RadicalRoot.WhereReal(argument, digits) is { } radical)
+                    whereTheArgumentIsReal = radical;
+                else if (CardanoRoot.WhereReal(argument, decideARealCoefficient: true) is { } cardano)
+                    whereTheArgumentIsReal = cardano;
+                else if (WhereReal(argument, digits) is { } inner)
+                    whereTheArgumentIsReal = inner;
+                else if (!exactly && RadicalRoot.WhereSurelyRealAt(argument, digits) is { } surely and not Entity.Boolean { Value: false })
+                {
+                    var keptOutside = (!surely | new Greaterf(argument, Integer.Zero)).InnerSimplified;
+                    return keptOutside as Entity.Boolean ?? keptOutside.Evaled as Entity.Boolean ?? keptOutside;
+                }
+                else
+                    return null;
+                if (whereTheArgumentIsReal is Entity.Boolean { Value: false })
+                    return whereTheArgumentIsReal;
+                var condition = (whereTheArgumentIsReal & new Greaterf(argument, Integer.Zero)).InnerSimplified;
+                return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+            }
+        }
+
+        /// <summary>
+        /// A root <c>r + i m</c> with <c>r</c> and <c>m</c> real wherever defined and <c>m</c> not shown 0, as
+        /// a root splits by arithmetic over numbers that are not all real.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals <c>x^2 + a^2 = 0</c> was answered with <c>{ -i a, i a }</c>, real at <c>a = 0</c> only.
+        /// Such a root is real exactly where <c>m = 0</c>, and is <c>r</c> there.
+        /// https://github.com/asc-community/AngouriMath/issues/2975
+        /// </remarks>
+        private static class ImaginaryRoot
+        {
+            internal static (Entity Real, Entity Imaginary)? Of(Entity root)
+            {
+                if (!root.Vars.Any() || !root.Nodes.Any(node => !node.Vars.Any() && node is Complex and not Real)
+                    || Parts(root) is not var (real, imaginary))
+                    return null;
+                var simplified = imaginary.InnerSimplified;
+                if (simplified is Rational { IsZero: true })
+                    return null;
+                return (real.InnerSimplified, simplified);
+            }
+
+            private static (Entity Real, Entity Imaginary)? Parts(Entity expression)
+            {
+                if (!expression.Vars.Any())
+                    return expression.Evaled is Complex { IsFinite: true } value ? (value.RealPart, value.ImaginaryPart) : null;
+                if (RadicalRoot.IsRealWhereDefined(expression))
+                    return (expression, Integer.Zero);
+                if (expression is Divf(var dividend, var divisor) && RadicalRoot.IsRealWhereDefined(divisor))
+                    return Parts(dividend) is { } quotient ? (quotient.Real / divisor, quotient.Imaginary / divisor) : null;
+                if (expression is not (Sumf or Minusf or Mulf) || Parts(expression.DirectChildren[0]) is not { } l || Parts(expression.DirectChildren[1]) is not { } r)
+                    return null;
+                return expression switch
+                {
+                    Sumf => (l.Real + r.Real, l.Imaginary + r.Imaginary),
+                    Minusf => (l.Real - r.Real, l.Imaginary - r.Imaginary),
+                    _ => (l.Real * r.Real - l.Imaginary * r.Imaginary, l.Real * r.Imaginary + l.Imaginary * r.Real),
+                };
             }
         }
 
