@@ -308,6 +308,24 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
+
+**Silent: a condition goes, and the roots it dropped come back.** Under `MathS.Settings.Codomain = Domain.Real`,
+an exponential equation is solved in `e ^ x`, each power `c ^ (p x + q)` written `c ^ q (e ^ x) ^ (p ln(c))`
+provided `c` is not 0. A power with no `x` in its exponent, as `a ^ 2` or `(a + b) ^ 2`, was rewritten too, with
+`p = 0`, and every root carried `not a = 0`: `e^(2x) + e^x + a^2 + cos(b) = 0` lost its real root
+`ln((sqrt(5) - 1) / 2) = -0.48121...` at `a = 0`, `b = pi`. Only a power whose exponent is in `x` is rewritten
+now. The default codomain, `Domain.Complex`, is unchanged. Measured on master (f9d157d71) and on this branch
+([#2977](https://github.com/asc-community/AngouriMath/issues/2977)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(2x) + e^x + a^2 + cos(b) = 0` | `{ ln((-1 -+ sqrt(1 - 4 * (a ^ 2 + cos(b)))) / 2) provided not a = 0 and not (-1 -+ sqrt(1 - 4 * (a ^ 2 + cos(b)))) / 2 = 0 }` | `{ ln((-1 - sqrt(1 - 4 * (a ^ 2 + cos(b)))) / 2), ln((-1 + sqrt(1 - 4 * (a ^ 2 + cos(b)))) / 2) }` |
+| `e^(2x) + e^x + (a + b)^2 - 4 = 0` | the two logarithms, each `provided not a + b = 0 and not ... = 0` | the two logarithms |
+| `e^(2x) + (a^2 - 1) e^x - 1 = 0` | the two logarithms, each `provided not a = 0 and not ... = 0` | the two logarithms |
+| `e^(2x) + e^x + a^3 - 1 = 0`, `a^4`, `a^6`, `sqrt(a^2)`, `a^(1/3)` | the same, `provided not a = 0` | the same, without it |
+| `e^x + a^2 - 1 = 0`, `e^(2x) + e^x + a - 1 = 0`, `x^2 + x + a^2 - 1 = 0`, anything over the complex numbers | | unchanged |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is

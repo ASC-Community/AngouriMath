@@ -22,9 +22,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return SolveLinearOverTheComplexNumbers(expr, x);
             var replacement = Variable.CreateTemp(expr.Vars);
             static Entity NonZeroPow(Entity @base, Entity exponent) => exponent == Integer.Zero ? Integer.One : MathS.Pow(@base, exponent);
+            // Only a power whose exponent is in x is rewritten. A constant exponent is linear in x
+            // with slope 0, so a ^ 2 was rewritten too, and provided a is not 0: over the reals
+            // e ^ (2x) + e ^ x + a ^ 2 - 1 = 0 lost its root ln((sqrt(5) - 1) / 2) at a = 0.
+            // https://github.com/asc-community/AngouriMath/issues/2977
             Entity preparator(Entity e) => e switch
             {
-                Powf(var @base, var arg) when
+                Powf(var @base, var arg) when arg.ContainsNode(x) &&
                     TreeAnalyzer.TryGetPolyLinear(arg, x, out var a, out var b) =>
                         // Transformation base^(a*x + b) = base^b * e^(ln(base)*a*x) is safe when:
                         // - base ≠ 0 (ensures ln(base) is defined and no 0^b issues)
