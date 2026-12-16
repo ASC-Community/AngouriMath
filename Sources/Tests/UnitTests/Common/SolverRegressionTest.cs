@@ -1475,6 +1475,50 @@ namespace AngouriMath.Tests.Common
             AssertAnsweredOnce(equation, listed);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2979
+        // A discriminant that evaluates to 0 is read again expanded, and (pi - 3)^200, near 10^(-170), expands into
+        // a polynomial in pi with coefficients near 10^100, which evaluates to rounding. The roots were written with
+        // that, were no roots at the working digits, and were dropped: { } in either codomain.
+        [Theory]
+        [InlineData("sqrt(x^2 + 2) = sqrt(2 sqrt(2) x + (pi - 3)^200)", "sqrt(2) - (pi - 3)^100; sqrt(2) + (pi - 3)^100")]
+        [InlineData("sqrt(x^2 + 2) = sqrt(2 sqrt(2) x + ((pi - 3)^10)^20)", "sqrt(2) - (pi - 3)^100; sqrt(2) + (pi - 3)^100")]
+        [InlineData("x^2 - 2 sqrt(2) x + 2 - (pi - 3)^200 = 0", "sqrt(2) - (pi - 3)^100; sqrt(2) + (pi - 3)^100")]
+        [InlineData("x^2 + 2 = 2 sqrt(2) x + (pi - 3)^200", "sqrt(2) - (pi - 3)^100; sqrt(2) + (pi - 3)^100")]
+        // Read past the cancellation the discriminant is 4 (pi - 3)^100 only with the power kept whole
+        [InlineData("(x - sqrt(2))^2 = (pi - 3)^100", "sqrt(2) - (pi - 3)^50; sqrt(2) + (pi - 3)^50")]
+        [InlineData("(x - 1)^2 = (pi - 3)^100", "1 - (pi - 3)^50; 1 + (pi - 3)^50")]
+        public void Issue2979_RootsCloserThanTheWorkingDigitsWithATranscendentalTermAreAnswered(string equation, string listed)
+        {
+            AssertAnsweredOnce(equation, listed);
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/2913
+        // A close pair beside other roots. The argument of the square root in Cardano's formula, and in Ferrari's
+        // resolvent, is the discriminant times a number, small where two roots are close; it evaluated with the wrong
+        // sign, which picked other cube roots, so one root came out twice and one of the pair not at all. Through
+        // SolveEquation each is read too, where the solver caps expansion at a few dozen terms.
+        [Theory]
+        [InlineData("x^3 - (2*pi + 5)*x^2 + (pi^2 + 2*pi*5 - sqrt(2) * (pi - 3)^150)*x - 5*(pi^2 - sqrt(2) * (pi - 3)^150) = 0",
+            "5; pi - 2^(1/4) * (pi - 3)^75; pi + 2^(1/4) * (pi - 3)^75")]
+        [InlineData("x^4 - (2*sqrt(2) + 8)*x^3 + (2 - (pi - 3)^200 + 16*sqrt(2) + 7)*x^2 - (14*sqrt(2) + (2 - (pi - 3)^200)*8)*x + 7*(2 - (pi - 3)^200) = 0",
+            "1; 7; sqrt(2) - (pi - 3)^100; sqrt(2) + (pi - 3)^100")]
+        public void Issue2913_AClosePairBesideAnotherRootIsAnsweredWhole(string equation, string listed)
+        {
+            AssertAnsweredOnce(equation, listed);
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(MathS.SolveEquation(equation.ToEntity(), "x"));
+            var expected = listed.Split(';').Select(root => root.ToEntity()).ToList();
+            Assert.Equal(expected.Count, solved.Count);
+            foreach (var root in expected)
+                Assert.True(solved.Count(answered => AngouriMath.Numerics.PreciseEvaluation.Of(answered - root, 1000) is { } difference
+                    && difference.Re.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0
+                    && difference.Im.Magnitude.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-600")) <= 0) == 1,
+                    $"{root} is not answered once in {solved}");
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAnsweredOnce(equation, listed);
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/2956
         // Over the reals log(b, x) = 2 was { b ^ 2 } for every b, where at b = -1 that is 1 and log(-1, 1) is 0, and at
         // b = 1 and b = 0 there is no logarithm to the base. A base below 0 has a real logarithm of 1 and of itself,
