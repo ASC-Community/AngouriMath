@@ -2041,6 +2041,38 @@ right or unevaluated is wrong or newly unevaluated
 | `sqrt(x^2 - 4)`, `i` | `0.4472` | `NaN` |
 | `arcosh(i x - 2)`, 0 | `-0.5774i` | `NaN` |
 
+### The symbolic derivative of arccot holds only where arccot does not jump
+
+**Silent: wrong values become `NaN`, and the derivative carries a condition.** This library's `arccot` has range
+`(-pi/2, pi/2]`, so it jumps by `pi` where a real argument crosses 0 on the real line. The node `derivative(f, x)` put
+in at such a point already answered `NaN` (above), but `f.Differentiate(x)` followed by `Substitute` answered the right
+side's derivative: `arccot(x)` at 0 gave `-1`, and `x arccot(x)`, whose sides have slopes `-pi/2` and `pi/2`, gave
+`pi/2`. Where its argument is real, arccot's derivative is now provided its argument is not 0. That condition does not
+apply off the real line, where the argument stays at or above 0 (read from its first four derivatives), or where the
+expression being differentiated agrees in value and derivative with itself with that arccot moved to its other branch,
+`arccot - pi`. So `arccot(x^2)`, `x^2 arccot(x)`, `arccot(x^3)^2` and `sin(2 arccot(x))` at 0 keep their derivatives.
+Where the expression holds another arccot of a real argument, whose jump can cancel this one's, or the argument's
+first four derivatives are all 0, the derivative is as before. The derivative node at a point is read as before.
+Measured on master 5fc184a76 and on this branch over 4424 generated `w(arccot(u))`, with 34 real arguments `u`, 16
+wrappers `w` and 8 points, plus 72 points off the real line and 132 compositions with two arccots. Judged by mpmath's
+one-sided difference quotients at 60 digits: through `Differentiate` and `Substitute`, 280 wrong answers are right, 35
+wrong ones stay wrong (4 of them, touching 0 from below, go from one side's value to `NaN`), and none that was right
+is wrong. The node at a point and the 72 points off the real line are identical
+([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `f.Differentiate(x)` put in at | Was | Now |
+|---|---|---|
+| `arccotan(x)`, 0 | `-1` | `NaN` |
+| `x arccotan(x)`, 0 | `pi/2` | `NaN`: continuous, with a corner |
+| `arccotan(x^3)`, 0 | `0` | `NaN` |
+| `arccotan(x^2 - 1)`, 1 | `-2` | `NaN` |
+| `arccotan(-x^2)`, 0 | `0` | `NaN`: `-pi/2` on both sides, `pi/2` at 0 |
+| `arccotan(x)^2`, 0 | `-pi` | `NaN`: slopes `pi` and `-pi` |
+| `arccotan(x^2)`, 0 | `0` | the same |
+| `x^2 arccotan(x)`, 0 | `0` | the same |
+| `sin(2 arccotan(x))`, 0 | `2` | the same |
+| `arccotan(x)` | `-1 / (1 + x^2)` | `-1 / (1 + x^2) provided not x = 0 or not x in RR` |
+
 ### gamma, digamma, polygamma and beta near a pole keep each part
 
 **Silent: wrong numbers, and `NaN`, become right ones.** Left of 0 the gamma function is reflected,
