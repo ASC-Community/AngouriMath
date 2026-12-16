@@ -259,6 +259,95 @@ namespace AngouriMath.Functions.Algebra
         [System.ThreadStatic] private static bool askingAStepWhole;
 
         /// <summary>
+        /// <paramref name="expr"/> with each base of a power and each divisor that is 0 once its terms cancel written as
+        /// the 0 it is beside the point. Read as written, the base is approached as though it were not 0: (x - x)^(-1/x)
+        /// at +oo, which is 0^(-1/x) and has no value for any x > 0, was +oo, and ((x + 1)^2 - x^2 - 2 x - 1)^(x^2) at
+        /// 0, which is 0^(x^2) and is 0, was 1. Written as 0, they are read as 0^(-1/x) and 0^(x^2) are.
+        /// https://github.com/asc-community/AngouriMath/issues/2985
+        /// </summary>
+        private static Entity WithCancellingPartsAsZero(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (!expr.Nodes.Any(static node => node is Powf or Divf) || !expr.Nodes.Any(static node => node is Sumf or Minusf))
+                return expr;
+            return expr.Replace(node => node switch
+            {
+                Powf(var @base, var exponent) when @base.ContainsNode(x) && Zeroed(@base) is var zeroed && !ReferenceEquals(zeroed, @base)
+                    => new Powf(zeroed, exponent),
+                Divf(var dividend, var divisor) when divisor.ContainsNode(x) && Zeroed(divisor) is var zeroed && !ReferenceEquals(zeroed, divisor)
+                    => new Divf(dividend, zeroed),
+                _ => node
+            });
+
+            Entity Zeroed(Entity reading)
+                => reading.Nodes.Any(static node => node is Sumf or Minusf)
+                    ? reading.Replace(node => node is Sumf or Minusf && node.ContainsNode(x) && CancelsToZero(node, x, dest, side) ? Integer.Zero : node)
+                    : reading;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/>, its cancelling parts written as 0, has a constant part with no value, or divides
+        /// by a constant 0, through the nodes <see cref="HasANaNConstantPart"/> reads: (1/x^2) / abs(0) has no value for
+        /// any x. https://github.com/asc-community/AngouriMath/issues/2985
+        /// </summary>
+        private static bool HasNoValueOnceZeroed(Entity expr, Variable x)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled.IsNaN;
+            if (expr is Providedf(var underTheCondition, _))
+                return HasNoValueOnceZeroed(underTheCondition, x);
+            if (expr is Divf(_, var divisor) && !divisor.ContainsNode(x) && divisor.Evaled is Complex { IsZero: true })
+                return true;
+            if (expr is not (Sumf or Minusf or Mulf or Divf or Powf or Logf or TrigonometricFunction
+                    or Absf or Signumf or Floorf or Ceilf or Roundf or Factorialf))
+                return false;
+            foreach (var child in expr.DirectChildren)
+                if (HasNoValueOnceZeroed(child, x))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether the sum <paramref name="reading"/> is 0 beside <paramref name="dest"/> once its terms cancel: x + 1 - 1 - x,
+        /// 1/x - 1/x, e^x e^(-x) - 1. InnerSimplified does not cancel these. The sum is first evaluated at two points on
+        /// each side approached, so that one with a value there is neither expanded nor simplified; one that is 0 at all
+        /// of them is expanded, and where that leaves something, as x / x - 1, simplified. A 0 under a condition counts
+        /// where the condition holds on the way in.
+        /// https://github.com/asc-community/AngouriMath/issues/2985
+        /// </summary>
+        private static bool CancelsToZero(Entity reading, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (dest.Evaled is not Real { IsNaN: false } point)
+                return false;
+            var sides = point.IsFinite
+                ? side is ApproachFrom.BothSides ? new[] { ApproachFrom.Left, ApproachFrom.Right } : new[] { side }
+                : new[] { ApproachFrom.Left };
+            foreach (var approach in sides)
+            {
+                var sign = point.IsFinite ? (approach is ApproachFrom.Left ? -1 : 1) : (point.IsNegative ? -1 : 1);
+                // Toward an infinity the points are where an exponential still evaluates: e^x e^(-x) - 1 at 10^6 is
+                // left as written.
+                if (!IsNearlyZero(point.IsFinite ? point + Rational.Create(sign, 1_000_000) : Integer.Create(sign * 100))
+                    || !IsNearlyZero(point.IsFinite ? point + Rational.Create(sign, 1_000_000_000) : Integer.Create(sign * 1000)))
+                    return false;
+            }
+            return IsZeroThere(reading.Expand()) || IsZeroThere(reading.Simplify());
+
+            bool IsNearlyZero(Entity at)
+                => reading.Substitute(x, at).Evaled is Complex { IsNaN: false, IsFinite: true } c
+                   && c.RealPart.EDecimal.Abs().CompareTo(NearlyZero) < 0
+                   && c.ImaginaryPart.EDecimal.Abs().CompareTo(NearlyZero) < 0;
+
+            bool IsZeroThere(Entity value)
+                => value switch
+                {
+                    Providedf(var under, var condition) => under.Evaled is Complex { IsZero: true }
+                        && sides.All(approach => HoldsNearReadingParts(condition, x, dest, approach) is true),
+                    _ => value.Evaled is Complex { IsZero: true }
+                };
+        }
+        [ConstantField] private static readonly PeterO.Numbers.EDecimal NearlyZero = PeterO.Numbers.EDecimal.FromString("1E-20");
+
+        /// <summary>
         /// <paramref name="expr"/> with its steps put in as in <see cref="WithStepsAtTheirLimits"/>, and whether that
         /// leaves it without a value on the whole of an interval on <paramref name="side"/> where the expression read
         /// bare does not already say so. With <paramref name="readingQuotients"/>, a quotient by what is then 0 there,
@@ -1057,6 +1146,14 @@ namespace AngouriMath.Functions.Algebra
             // to collapse the search then has to explore.
             if (expr.Nodes.Any(static node => node is Derivativef))
                 expr = WithTheDerivativesTaken(expr, x, dest, side);
+            // At the outermost limit only, whose expression holds every part the limits inside it are of. A part that is
+            // then a constant with no value, as 2 / abs(0), leaves the whole without one, as it does written that way.
+            if (Entity.limitsBeingTaken <= 1 && WithCancellingPartsAsZero(expr, x, dest, side) is var zeroed && !ReferenceEquals(zeroed, expr))
+            {
+                if (HasNoValueOnceZeroed(zeroed, x))
+                    return MathS.NaN;
+                expr = zeroed;
+            }
             // Asked with each e^(k ln(u)) for a moving k as u^k, and as written where that is not answered: the same value,
             // read by other rules (see Gruntz.AsThePowerItIs). https://github.com/asc-community/AngouriMath/issues/2895
             if (!foldingPowers && Gruntz.AsPowers(expr, x) is var powers && !ReferenceEquals(powers, expr))

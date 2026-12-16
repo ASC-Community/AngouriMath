@@ -711,6 +711,30 @@ this branch ([#2889](https://github.com/asc-community/AngouriMath/issues/2889)).
 | `piecewise(log(0, x) provided x > 0, x)` at `+oo` | `0` | `NaN` |
 | `x + ln(0)` at `2` | `-oo` | `-oo` |
 
+### A limit of a base or divisor that is 0 once its terms cancel is read as the 0 it is
+
+**Silent: wrong limits become NaN or a value.** `x - x` and `x + 1 - 1 - x` are 0 for every `x`, so
+`(x - x)^(-1/x)` is `0^(-1/x)` for every `x > 0` and has no value on the way to `+oo`; it was `+oo`. A base or divisor
+that is 0 once its terms cancel was approached as though it were not 0. It is now written as the 0 it is before the
+limit is taken -- found by its value at two points on the way in, then proved 0 by its expansion or its
+simplification -- so the limit is the one of `0^(-1/x)`, `0^(x^2)` or `1 / 0`. In a case of a piecewise not taken it does not count.
+On 7708 generated limits of eleven sums that cancel to 0 and of sums that tend to 0 without cancelling, as bases
+of powers, under absolute values and square roots, as divisors, and in sums and products, at `+oo`, `-oo`, and `0`, `1`
+and `2` from either side and both, judged against mpmath with each cancelling sum written as 0: 382 wrong answers
+become right, 62 limits left unevaluated are answered, and none of the 6449 right answers changes.
+Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/asc-community/AngouriMath/issues/2985)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(x - x)^(-1/x)` at `+oo` | `+oo` | `NaN` |
+| `(x + 1 - 1 - x)^(-1/x)` at `+oo` | `+oo` | `NaN` |
+| `abs(1/x - 1/x)^(-1)` at `0` | `+oo` | `NaN` |
+| `(e^x*e^(-x) - 1)^(-1/x)` at `+oo` | `+oo` | `NaN` |
+| `(2*x - x - x)^((x-1)^2) + 1` at `1` | `NaN` | `1` |
+| `((x+1)^2 - x^2 - 2*x - 1)^(x^2)` at `0` | unevaluated | `0` |
+| `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
+| `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
