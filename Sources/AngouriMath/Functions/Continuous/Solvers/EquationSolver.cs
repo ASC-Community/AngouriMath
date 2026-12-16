@@ -141,7 +141,14 @@ namespace AngouriMath.Functions.Algebra
             try
             {
                 var variables = vars.ToArray();
-                return AllRows(written, vars, out _) is { } solved ? RealRows(solved, written, variables) : null;
+                // A real solution has its unknowns and the system's symbols real, so each is known real
+                // while it is solved: e^(x + y) = e^3 is then x + y = 3 for x, not 3 + 2 pi i n_1 - y, real
+                // at n_1 = 0 only, and abs(x) = a is x = a or x = -a, not a e^(i r_1), real at two r_1.
+                // https://github.com/asc-community/AngouriMath/issues/2908
+                var real = written.SelectMany(equation => equation.Vars).Concat(variables).Distinct()
+                    .Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one);
+                return TreeAnalyzer.Assuming(real, () => AllRows(written, variables, out _)) is { } solved
+                    ? RealRows(solved, written, variables) : null;
             }
             finally
             {

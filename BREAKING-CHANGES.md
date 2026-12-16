@@ -610,6 +610,27 @@ A row whose entry is real nowhere goes. The default codomain, `Domain.Complex`, 
 | `a * x^2 + b * x + 1 = 0`, `y = x` | `[(-b ∓ sqrt(b^2 - 4 * a)) / (2 * a), ...]` | both entries `provided b^2 - 4 * a >= 0` |
 | `x^2 + y^2 = 1`, `x - y = 0`; `x = y^2` | unchanged | unchanged |
 
+### Over the reals, a system's unknowns and symbols are real while it is solved
+
+**Silent: rows lose a parameter, split in two, or gain a `provided` condition.** A system over the reals was eliminated
+as if its other unknowns and its symbols could be complex, so `e^(x + y) = e^3` was solved for `x` as
+`3 + 2 pi i n_1 - y`, real at `n_1 = 0` only, and `abs(x) = a` as `a e^(i r_1)`, real only where `r_1` is a whole
+multiple of `pi`. Each is now known real while the system is solved: an exponential of something real at real values
+is inverted over the reals, and `abs(u) = a`, with `u` real at real values, is `u = a` or `u = -a`, provided
+`a >= 0`. An entry `s + c f(u)` with `f` an arcsine, an arccosine or a logarithm, and `s` and `u` real, is provided
+where `f(u)` is real: `-1 <= u <= 1`, or `u > 0`. The default codomain, `Domain.Complex`, is unchanged. Measured on
+master (03e03cad1) and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(x + y) = e^3`, `x - 2 y = 1` | `[(2 (3 + 2 pi i n_1) + 1) / 3, ...]` | `[7/3, 2/3]` |
+| `e^(x - y) = 1`, `x + y = 3` | `[(3 + 2 pi i n_1) / 2, ...]` | `[3/2, 3/2]` |
+| `e^x + y = 2 + e`, `e^(x + y) = e^3` | two rows through `lambertw(-e^(1 - e + 2 pi i n_1))` and `lambertw(-1, ...)` | `[1 - e - lambertw(-e^(1 - e)), ...]` and `[1, 2]` |
+| `abs(x) = a`, `y = x` | `[a e^(i r_1), a e^(i r_1)] provided r_1 in RR and a >= 0` | `[a, a]` and `[-a, -a]`, `provided a >= 0` |
+| `abs(x - y) = 1`, `x + y = 3` | `[(e^(i r_1) + 3) / 2, ...] provided r_1 in RR` | `[1, 2]` and `[2, 1]` |
+| `sin(x) = a`, `x + y = b` | `[arcsin(a) + 2 pi n_1, b - arcsin(a) - 2 pi n_1]` and the row through `pi - arcsin(a)` | the same, `provided -1 <= a and a <= 1` |
+| `e^x = a y`, `y = b` | `[ln(b / (1 / a)), e^ln(b / (1 / a)) / a]` | `x` `provided b / (1 / a) > 0` |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as

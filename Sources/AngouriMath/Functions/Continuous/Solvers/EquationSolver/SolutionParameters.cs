@@ -1317,6 +1317,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             => node.Vars.All(symbol => IsARealSymbol(symbol, symbols));
 
         /// <summary>
+        /// Whether <paramref name="node"/> is real wherever it is defined at a real <paramref name="x"/>, as
+        /// <see cref="TreeAnalyzer.IsRealValued"/> says, with each parameter of this scope in it that ranges
+        /// over the reals or the whole numbers known real: <c>abs(pi/6 + 2 pi n_1 - 2 y)</c> is, for a real y.
+        /// </summary>
+        internal static bool IsRealWithItsParameters(Entity node, Variable x)
+        {
+            if (current is not { } scope)
+                return TreeAnalyzer.IsRealValued(node, x);
+            var real = node.Vars.Distinct().Where(name => name != x && scope.SetOf(name) is { } set && (IsWhole(set) || IsOfTheReals(set)))
+                .Select(name => name.In(Core.Domain.Real)).ToList();
+            return real.Count == 0 ? TreeAnalyzer.IsRealValued(node, x)
+                : TreeAnalyzer.Assuming(real.Aggregate((all, one) => all & one), () => TreeAnalyzer.IsRealValued(node, x));
+        }
+
+        /// <summary>
         /// Whether <paramref name="symbol"/> ranges over the reals or a part of them: one of
         /// <paramref name="symbols"/>, or a parameter of this scope over the reals or the whole numbers.
         /// </summary>
