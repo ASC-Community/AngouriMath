@@ -937,6 +937,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return linear;
             if (PhaseOf(node, symbols) is { } phase && IsShownNotReal(phase))
                 return true;
+            // An imaginary part of a sign: x^3 + 1 = (a^2 + 1/2 + i)^2 is answered (-(1 - (a^2 + 1/2 + i)^2))^(1/3),
+            // whose radicand's imaginary part is 2 a^2 + 1.
+            if (node is Sumf or Minusf or Mulf or Divf && RealAndImaginaryParts(node, symbols) is { } parts
+                && SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative)
+                return true;
             switch (node)
             {
                 case Sumf(var left, var right):
@@ -947,14 +952,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         || IsRealEverywhere(left, symbols) && IsRealNowhere(right, symbols);
                 case Mulf(var left, var right):
                     return IsANonzeroRealNumber(left) && IsRealNowhere(right, symbols)
-                        || IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
+                        || IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols)
+                        || IsARootTurnedOffTheRealLine(left, right, symbols)
+                        || IsARootTurnedOffTheRealLine(right, left, symbols);
                 case Divf(var left, var right):
                     return IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
                 case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
                     // ln(w p) = ln(p) + ln(w) for a positive p, whose imaginary part is arg(w).
                     return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of))
                         || IsNeverPositive(antilogarithm, symbols)
-                        || IsNotPositiveWhereRealOrImaginary(antilogarithm, symbols);
+                        || IsNotPositiveWhereRealOrImaginary(antilogarithm, symbols)
+                        // Re + i Im is real only as Re, where Im is 0: e^x = i a is answered ln(i a), with no
+                        // value at a = 0 and not real elsewhere.
+                        || RealAndImaginaryParts(antilogarithm, symbols) is { } antilogarithmParts
+                            && (antilogarithmParts.Re is Integer { IsZero: true } || SignOf(antilogarithmParts.Re, symbols) is Sign.Negative or Sign.NotPositive);
                 // log(b, u) = ln(u) / ln(b), with ln(b) real and not 0 for a positive b other than 1.
                 case Logf(var logBase, var antilogarithm) when IsAPositiveNumberOtherThanOne(logBase):
                     return IsRealNowhere(MathS.Ln(antilogarithm), symbols);
@@ -975,10 +986,77 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     when exponent.Numerator.Equals(1) && exponent.Denominator.IsEven:
                     // A radicand real everywhere has been read by PhaseOf above, its sign being all that counts.
                     return !IsRealEverywhere(radicand, symbols) && IsNeverPositive(radicand, symbols);
+                // An odd root of a radicand that is never real has an angle a third of its radicand's or
+                // less, and not 0: x^3 = a + i is answered (a + i)^(1/3), real at no real a.
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0:
+                    return IsRealNowhere(radicand, symbols);
                 default:
                     return false;
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="number"/> <c>u^(1/q)</c>, for <paramref name="number"/> with no
+        /// symbol in it and <paramref name="root"/> <c>u^(1/q)</c> with <c>u</c> shown not 0, is real
+        /// at no real value of the symbols. The root's angle is in <c>(-pi/q, pi/q)</c> where <c>u</c>
+        /// is not a negative real, and where it is, is <c>pi</c> for a <c>q</c> the evaluator takes the
+        /// real root for (<see cref="Core.Compilation.RealProducts.TakesTheRealRootOfANegative"/>), and
+        /// <c>pi/q</c> for any other. <c>c e^(i t)</c> is real where <c>Im(c e^(i t)) = 0</c>, which
+        /// for <c>t</c> in an interval shorter than <c>pi</c> holds inside it only where it has
+        /// opposite signs at the ends.
+        /// </summary>
+        /// <remarks>
+        /// <c>x^6 + x^3 + a^2 + 2 a + 5/4 = 0</c> is answered with
+        /// <c>(-1/2 &#177; i sqrt(3)/2) (-1/2 &#8723; i (a + 1))^(1/3)</c>. A cube root of unity other
+        /// than 1 turns an angle in <c>(-pi/3, pi/3)</c> to one in <c>(pi/3, pi)</c> or
+        /// <c>(-pi, -pi/3)</c>, and at <c>a = -1</c>, where the radicand is <c>-1/2</c>, the cube root
+        /// is the real <c>-(1/2)^(1/3)</c> and the product is not real either. The principal cube root,
+        /// <c>e^(i pi/3) (1/2)^(1/3)</c>, would have made it real there.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        private static bool IsARootTurnedOffTheRealLine(Entity number, Entity root, IReadOnlyCollection<Variable> symbols)
+        {
+            if (number.Vars.Any() || root is not Powf(var radicand, Rational { ERational: var exponent })
+                || !exponent.Numerator.Equals(1) || exponent.Denominator.CompareTo(1) <= 0 || exponent.Denominator.CompareTo(MostTurnedRootDegree) > 0
+                || !IsShownNotReal(number) || !IsNowhereZero(radicand, symbols))
+                return false;
+            var q = Integer.Create(exponent.Denominator);
+            var below = ImaginarySign(number * MathS.Pow(MathS.e, -MathS.i * MathS.pi / q));
+            var above = ImaginarySign(number * MathS.Pow(MathS.e, MathS.i * MathS.pi / q));
+            if (below is null || above is null || below * above < 0 || below == 0 && above == 0)
+                return false;
+            // The point the arc's open ends leave out: pi, where the number is not real, or pi/q.
+            return Core.Compilation.RealProducts.TakesTheRealRootOfANegative(exponent) || above != 0;
+
+            // 1 or -1 where the imaginary part is shown positive or negative, 0 where it is enclosed
+            // closer to 0 than the evaluation can be off by, null where it is neither.
+            static int? ImaginarySign(Entity value)
+            {
+                if (Numerics.PreciseEvaluation.Of(value, NeverRealDigits) is not { IsFinite: true } enclosed)
+                    return null;
+                if (enclosed.Im.Low.Sign > 0)
+                    return 1;
+                if (enclosed.Im.High.Sign < 0)
+                    return -1;
+                return enclosed.Im.Magnitude.CompareTo(OffTheRealLineByNoMore) < 0 ? 0 : null;
+            }
+        }
+
+        private const int MostTurnedRootDegree = 9;
+
+        [ConstantField] private static readonly EDecimal OffTheRealLineByNoMore = EDecimal.FromString("1e-" + (NeverRealDigits - 10));
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is shown not 0 at any real value of its symbols: of a sign or a
+        /// phase, real nowhere, or with a real or an imaginary part of a sign.
+        /// </summary>
+        private static bool IsNowhereZero(Entity node, IReadOnlyCollection<Variable> symbols)
+            => SignOf(node, symbols) is Sign.Positive or Sign.Negative
+                || PhaseOf(node, symbols) is not null
+                || IsRealNowhere(node, symbols)
+                || RealAndImaginaryParts(node, symbols) is { } parts
+                    && (SignOf(parts.Re, symbols) is Sign.Positive or Sign.Negative || SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative);
 
         /// <summary>
         /// Whether <paramref name="node"/> is shown not a positive real number at any real value of its
@@ -1007,6 +1085,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsBelowARoot(v, of.K, of.W, subtracted: false);
                 case Minusf(var v, var root) when SquareRoot(root) is { } of:
                     return IsBelowARoot(v, of.K, of.W, subtracted: true);
+                // v + c m, with v real and negative and c m an imaginary number times a real, is real only
+                // as v: x^8 + x^4 + a^2 + 2 a + 5/4 = 0 is answered (-1/2 - i (a + 1))^(1/4), real nowhere.
+                case Sumf or Minusf or Mulf or Divf when RealAndImaginaryParts(node, symbols) is { } parts && SignOf(parts.Re, symbols) is Sign.Negative:
+                    return true;
                 // log(b, w) for b above 1 is negative where w is in (0, 1) and not real where w is not
                 // positive: 2^(x^2) = 1/2 - 1/(a^2 + 1) is answered sqrt(log(2, 1/2 - 1/(a^2 + 1))).
                 case Logf(var logBase, var antilogarithm) when logBase == MathS.e || IsAPositiveNumber(logBase - 1):
@@ -1026,6 +1108,51 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var negative = SignOf(v, symbols) is Sign.Negative;
                 return negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive
                     || IsAPositiveNumber(subtracted ? k : -k) && (negative || SignOf(k * k * w - v * v, symbols) is Sign.Positive);
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="node"/> as <c>Re + i Im</c>, each real at every real value of the symbols: a sum
+        /// of terms each real everywhere or a number times one, and real multiples of such sums,
+        /// read as written or once expanded; <see langword="null"/> where it is not shown to be that. The
+        /// node is real only where <c>Im</c> is 0, and is <c>Re</c> there.
+        /// </summary>
+        private static (Entity Re, Entity Im)? RealAndImaginaryParts(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (Read(node) is { } parts)
+                return (parts.Re.InnerSimplified, parts.Im.InnerSimplified);
+            if (node.Complexity > MostNodesToExpand)
+                return null;
+            var expanded = node.Expand().InnerSimplified;
+            return expanded != node && Read(expanded) is { } expandedParts
+                ? (expandedParts.Re.InnerSimplified, expandedParts.Im.InnerSimplified) : null;
+
+            (Entity Re, Entity Im)? Read(Entity form)
+            {
+                if (IsRealEverywhere(form, symbols))
+                    return (form, Integer.Zero);
+                if (!form.Vars.Any())
+                    return PartsOf(form);
+                switch (form)
+                {
+                    case Sumf(var left, var right):
+                        return Read(left) is { } l && Read(right) is { } r ? (l.Re + r.Re, l.Im + r.Im) : null;
+                    case Minusf(var left, var right):
+                        return Read(left) is { } l2 && Read(right) is { } r2 ? (l2.Re - r2.Re, l2.Im - r2.Im) : null;
+                    // A number times a real, as Expand leaves (1 + 2i) a^2.
+                    case Mulf(var c, var m) when !c.Vars.Any() && IsRealEverywhere(m, symbols):
+                        return PartsOf(c) is var (cr, ci) ? (cr * m, ci * m) : null;
+                    case Mulf(var m, var c) when !c.Vars.Any() && IsRealEverywhere(m, symbols):
+                        return PartsOf(c) is var (cr2, ci2) ? (cr2 * m, ci2 * m) : null;
+                    case Mulf(var k, var rest) when IsANonzeroRealNumber(k):
+                        return Read(rest) is { } p ? (k * p.Re, k * p.Im) : null;
+                    case Mulf(var rest, var k) when IsANonzeroRealNumber(k):
+                        return Read(rest) is { } p2 ? (k * p2.Re, k * p2.Im) : null;
+                    case Divf(var rest, var k) when IsANonzeroRealNumber(k):
+                        return Read(rest) is { } p3 ? (p3.Re / k, p3.Im / k) : null;
+                    default:
+                        return null;
+                }
             }
         }
 
