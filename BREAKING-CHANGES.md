@@ -1961,6 +1961,24 @@ left unevaluated. Measured on 2.10.0 and on this branch, and checked against mpm
 | `integral(exp(-x) * abs(sin(x)), x, 0, +oo)` | `0` | unevaluated |
 | `integral(sgn(sin(x)) * exp(-x), x, 0, 300)` | `e^(-300)` | unevaluated |
 
+### A sum with the same term twice is not written back as the sum with it once
+
+**Silent: wrong answers become right ones.** Where the integrator cancels a quotient with its functions taken for
+indeterminates, it writes each sum back in the order the integrand writes it, and matched the two by their set of
+terms: as a set, `x - 1 - 1` is `x - 1`. So the radicand of `1/(x^2 sqrt((x - 1)(x - 1 - 1)))` came back as
+`(x - 1)^2`, and the answer was an antiderivative of `1/(x^2 |x - 1|)`: at `x = 3` its derivative is `0.0556`
+where the integrand is `0.0786`. The terms are counted now. On a generated sweep of 1620 integrands with repeated
+and near-repeated constants, master answered 280 wrongly and this branch none: 245 are right, and 35, elliptic
+integrals answered as if one factor were squared, are declined. Measured on master (03e03cad1) and on this branch
+([#2996](https://github.com/asc-community/AngouriMath/issues/2996)).
+
+| `.Integrate("x")`, over the reals | Was (03e03cad1) | Now |
+|---|---|---|
+| `1/(x^2*sqrt((x - 1)*(x - 1 - 1)))` | `piecewise((1 / x + ln(abs(x + -1)) + -ln(abs(x))) provided (x + -1 > 0), (-(1 / x + ln(abs(x + -1)) + -ln(abs(x)))) provided True) + C` | `-1/2 / x * sqrt((x - 1) * (x - 1 - 1)) + -3/4 * ln((4 + (-3) * x + 2 * sqrt(2) * sqrt((x - 1) * (x - 1 - 1))) / (4 + (-3) * x - 2 * sqrt(2) * sqrt((x - 1) * (x - 1 - 1)))) / (2 * sqrt(2)) + C` |
+| `1/(x^3*sqrt((x - 1)*(x - 1 - 1)))` | `piecewise(((1/2 + x) / x ^ 2 + ln(abs(x + -1)) + -ln(abs(x))) provided (x + -1 > 0), ...)` | `(-1/4 / x ^ 2 + -9/16 / x) * sqrt((x - 1) * (x - 1 - 1)) + -19/32 * ln(...) / (2 * sqrt(2)) + C` |
+| `1/(x^2*(x - 1 - 1)*sqrt(x - 1))` | `2 * ((-1/2 + -3/8 * (x - 1 - 1)) / (sqrt(x - 1 - 1) * (x - 1 - 1 + 2)) + ...)`, of `1/(x^2 (x - 1) sqrt(x - 2))` | `2 * (-1/4 * sqrt(x - 1) / (x - 1 + 1) + -1/8 * ln(abs(sqrt(x - 1) + 1)) + 1/8 * ln(abs(sqrt(x - 1) + -1)) + -arctan(2 * sqrt(x - 1) / 2) / 2) + C` |
+| `1/(x^2*sqrt((x - 1)*(x - 1 - 1)*(x + 7)))` | `sgn(x - 1) * 2 * (1/14 * sqrt(x + 7) / (x + 7 - 7) + ...)`, as if the radicand were `(x - 1)^2 (x + 7)` | unevaluated |
+
 ### A definite integral's bound at a zero of a periodic break is not a break inside the range
 
 **Silent: wrong answers become right ones, and some unevaluated integrals are answered.** The zeros of the sine or
