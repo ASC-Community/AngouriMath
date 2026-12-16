@@ -465,7 +465,57 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var digits = IntervalDigits();
             if (RadicalRoot.Of(entry, digits) is { } radical)
                 return radical.Condition;
-            return CardanoRoot.WhereReal(entry);
+            return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry);
+        }
+
+        /// <summary>
+        /// Where <paramref name="entry"/>, <c>s + c f(u)</c> with <c>s</c> and <c>u</c> real wherever defined,
+        /// <c>c</c> a real number other than 0 and <c>f</c> an arcsine, an arccosine or a logarithm to a positive
+        /// base other than 1, is real: exactly where <c>f(u)</c> is, <c>-1 &lt;= u &lt;= 1</c> or <c>u &gt; 0</c>.
+        /// <see langword="null"/> for any other shape.
+        /// </summary>
+        /// <remarks>
+        /// <c>sin(x) = a</c>, <c>x + y = b</c> has the rows through <c>arcsin(a) + 2 pi n_1</c>, not real where
+        /// <c>|a| &gt; 1</c>, and <c>e^x = a y</c>, <c>y = b</c> the row through <c>ln(a b)</c>, not real where
+        /// <c>a b &lt; 0</c>. https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static Entity? WhereItsOneFunctionIsReal(Entity entry)
+        {
+            switch (entry)
+            {
+                case Sumf(var left, var right) when RadicalRoot.IsRealWhereDefined(left):
+                    return WhereItsOneFunctionIsReal(right);
+                case Sumf(var left, var right) when RadicalRoot.IsRealWhereDefined(right):
+                    return WhereItsOneFunctionIsReal(left);
+                case Minusf(var left, var right) when RadicalRoot.IsRealWhereDefined(left):
+                    return WhereItsOneFunctionIsReal(right);
+                case Minusf(var left, var right) when RadicalRoot.IsRealWhereDefined(right):
+                    return WhereItsOneFunctionIsReal(left);
+                case Mulf(var left, var right) when IsANonzeroRealNumber(left):
+                    return WhereItsOneFunctionIsReal(right);
+                case Mulf(var left, var right) when IsANonzeroRealNumber(right):
+                    return WhereItsOneFunctionIsReal(left);
+                // The denominator is not 0 where the entry is defined.
+                case Divf(var left, var right) when RadicalRoot.IsRealWhereDefined(right):
+                    return WhereItsOneFunctionIsReal(left);
+                case Arcsinf(var u) when u.Vars.Any() && RadicalRoot.IsRealWhereDefined(u):
+                    return Decided(new LessOrEqualf(Integer.MinusOne, u) & new LessOrEqualf(u, Integer.One));
+                case Arccosf(var u) when u.Vars.Any() && RadicalRoot.IsRealWhereDefined(u):
+                    return Decided(new LessOrEqualf(Integer.MinusOne, u) & new LessOrEqualf(u, Integer.One));
+                case Logf(var logBase, var u) when u.Vars.Any() && LogarithmRoot.IsABase(logBase) && RadicalRoot.IsRealWhereDefined(u):
+                    return Decided(new Greaterf(u, Integer.Zero));
+                default:
+                    return null;
+            }
+
+            static bool IsANonzeroRealNumber(Entity node)
+                => !node.Vars.Any() && node.Evaled is Real { IsFinite: true, IsZero: false };
+
+            static Entity Decided(Entity condition)
+            {
+                var simplified = condition.InnerSimplified;
+                return simplified as Entity.Boolean ?? simplified.Evaled as Entity.Boolean ?? simplified;
+            }
         }
 
         /// <summary>

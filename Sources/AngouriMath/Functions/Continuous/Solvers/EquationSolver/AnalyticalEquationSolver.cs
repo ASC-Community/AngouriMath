@@ -518,10 +518,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // https://github.com/asc-community/AngouriMath/issues/2711
                     Entity solutionsSet;
                     var readOverTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
-                    var realReplacement = readOverTheReals && TreeAnalyzer.IsRealValued(minimumSubtree, x);
+                    var realReplacement = readOverTheReals && (TreeAnalyzer.IsRealValued(minimumSubtree, x)
+                        || TreeAnalyzer.IsKnownToBeReal(x) && SolutionParameters.IsRealWithItsParameters(minimumSubtree, x));
                     if (readOverTheReals && !realReplacement)
                         using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
                             solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
+                    // And where x is known real, as a system's unknowns are while it is solved over the reals,
+                    // so is the replacement for a subtree real at every real x: abs(x - y) = a, x + y = b
+                    // replaced x - y, and answered a e^(i r_1) for it. https://github.com/asc-community/AngouriMath/issues/2908
+                    else if (realReplacement && TreeAnalyzer.IsKnownToBeReal(x))
+                        solutionsSet = TreeAnalyzer.Assuming(newVar.In(Core.Domain.Real),
+                            () => Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified);
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
                     if (solutionsSet is FiniteSet { IsSetEmpty: true })

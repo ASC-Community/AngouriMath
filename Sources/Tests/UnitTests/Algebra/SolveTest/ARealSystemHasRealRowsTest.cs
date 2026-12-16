@@ -216,7 +216,8 @@ namespace AngouriMath.Tests.Algebra
         /// A row real for some values of its symbols only is provided where it is real, as a root of
         /// one equation is: <c>[t_1, &#177;sqrt(1 - t_1^2)]</c> was answered for every real <c>t_1</c>,
         /// and is not real at <c>t_1 = 2</c>; <c>(a &#177; sqrt(a^2 - 4b)) / 2</c> is not real at
-        /// <c>a = 0</c>, <c>b = 1</c>. At each point below, the row is a real solution where its
+        /// <c>a = 0</c>, <c>b = 1</c>; <c>arcsin(a) + 2 pi n_1</c> is not real at <c>a = 2</c>, and
+        /// <c>ln(a b)</c> not at <c>a b = -1</c>. At each point below, the row is a real solution where its
         /// conditions hold, and they fail where it is not real.
         /// </summary>
         [Theory]
@@ -227,6 +228,11 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("y - x^2", "x + y - a", "a", "2", "-1")]
         [InlineData("x^2 + y^2 - 1", "x + y - a", "a", "1", "2")]
         [InlineData("a * x^2 + b * x + 1", "y - x", "a", "1/8", "1")]
+        [InlineData("sin(x) - a", "x + y - b", "a", "1/2", "2")]
+        [InlineData("cos(x) - a", "y - x", "a", "-1/2", "-3/2")]
+        [InlineData("e^x - a * y", "y - b", "a", "2", "-1")]
+        [InlineData("abs(x) - a", "y - x", "a", "2", "-1")]
+        [InlineData("abs(x - y) - a", "x + y - b", "a", "3", "-1")]
         public void Issue2908_ARowRealOnPartOfItsRangeIsProvidedWhereItIsReal(string first, string second, string symbol, string inside, string outside)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
@@ -238,8 +244,8 @@ namespace AngouriMath.Tests.Algebra
                 var provided = 0;
                 for (var row = 0; row < solved!.RowCount; row++)
                 {
-                    // b is 1 wherever it is left in.
-                    Entity At(Entity entry) => entry.Substitute(symbol, value.ToEntity()).Substitute("b", 1);
+                    // b is 1 wherever it is left in, and so is a whole parameter n_1.
+                    Entity At(Entity entry) => entry.Substitute(symbol, value.ToEntity()).Substitute("b", 1).Substitute("n_1", 1);
                     var holds = Enumerable.Range(0, 2).All(column =>
                         solved[row, column] is not Entity.Providedf { Predicate: var condition }
                         || At(condition).Simplify() is Entity.Boolean { Value: true });
@@ -259,6 +265,41 @@ namespace AngouriMath.Tests.Algebra
                 // Inside, a real solution exists and some row says so; outside, none is real and no row holds.
                 Assert.True(real ? provided > 0 : provided == 0, $"{provided} rows provided at {symbol} = {value}");
             }
+        }
+
+        /// <summary>
+        /// Over the reals a system's unknowns and symbols are real while it is solved, so a whole turn
+        /// of an exponential and the circle of a modulus are not left in a row: <c>e^(x + y) = e^3</c> was
+        /// <c>x + y = 3 + 2 pi i n_1</c>, real at <c>n_1 = 0</c> only, and <c>abs(x - y) = 1</c> was
+        /// <c>x - y = e^(i r_1)</c>, real at two <c>r_1</c> only.
+        /// </summary>
+        [Fact]
+        public void Issue2908_AWholeTurnOrACircleIsNotLeftInARealRow()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            AssertRows(Solve("e^(x + y) - e^3", "x - 2 * y - 1"), ("7/3", "2/3"));
+            AssertRows(Solve("e^(x - y) - 1", "x + y - 3"), ("3/2", "3/2"));
+            AssertRows(Solve("abs(x - y) - 1", "x + y - 3"), ("2", "1"), ("1", "2"));
+            // Two rows, each a real solution: e^x - x = e - 1 has the roots 1 and about -1.4966.
+            var lambert = Solve("e^x + y - (2 + e)", "e^(x + y) - e^3");
+            Assert.NotNull(lambert);
+            Assert.Equal(2, lambert!.RowCount);
+            for (var row = 0; row < lambert.RowCount; row++)
+            {
+                Assert.Empty(lambert[row, 0].Vars);
+                Assert.True(lambert[row, 0].EvalNumerical() is Entity.Number.Real);
+                foreach (var equation in new[] { "e^x + y - (2 + e)", "e^(x + y) - e^3" })
+                {
+                    var residual = equation.ToEntity().Substitute("x", lambert[row, 0]).Substitute("y", lambert[row, 1]).EvalNumerical();
+                    Assert.True(residual is Entity.Number.Complex c && c.Abs() < 1e-10, $"{equation} leaves {residual}");
+                }
+            }
+            // And with a whole parameter the system brings in itself.
+            var turns = Solve("sin(x + y) - 1/2", "abs(x - y) - 1");
+            Assert.NotNull(turns);
+            Assert.Equal(4, turns!.RowCount);
+            for (var row = 0; row < turns.RowCount; row++)
+                Assert.DoesNotContain(turns[row, 0].Vars, name => name.Name.StartsWith("r_"));
         }
 
         /// <summary>Over the complex numbers each row is answered, as before.</summary>
