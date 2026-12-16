@@ -69,5 +69,40 @@ namespace AngouriMath.Tests.Calculus
             var answer = expression.ToEntity().Limit("x", destination.ToEntity(), ApproachFrom.BothSides);
             Assert.True(answer == expected.ToEntity(), $"{expression} at {destination} is {answer}");
         }
+    
+
+        /// <summary>
+        /// A base that is 0 once its terms cancel, to a power that is not positive, and a divisor that is, have no value
+        /// beside the point, and each was +oo. They are read as the 0 they are, and so as 0^(-1/x) and 1/0 are: there is
+        /// no limit. https://github.com/asc-community/AngouriMath/issues/2985
+        /// </summary>
+        [Theory]
+        [InlineData("(x - x)^(-1/x)", "+oo")]
+        [InlineData("(x + 1 - 1 - x)^(-1/x)", "+oo")]
+        [InlineData("(x - x)^(-1/x) + 1", "+oo")]
+        [InlineData("abs(1/x - 1/x)^(-1)", "0")]
+        [InlineData("(e^x*e^(-x) - 1)^(-1/x)", "+oo")]
+        [InlineData("(x/x - 1)^(-x^2)", "0")]
+        public void Issue2985_ABaseThatCancelsToZeroHasNoValue(string expression, string destination)
+        {
+            var answer = expression.ToEntity().Limit("x", destination.ToEntity());
+            Assert.True(answer == MathS.NaN, $"{expression} at {destination} is {answer}");
+        }
+
+        /// <summary>
+        /// To a positive power the same base is 0, where it was left unevaluated, was NaN, or from a side was 1, the 0^0
+        /// it was read as. In a case not taken it does not count.
+        /// </summary>
+        [Theory]
+        [InlineData("((x+1)^2 - x^2 - 2*x - 1)^(x^2)", "0", "0")]
+        [InlineData("(2*x - x - x)^((x-1)^2) + 1", "1", "1")]
+        [InlineData("(x - x)^(1/x) + 1", "+oo", "1")]
+        [InlineData("(x - x)^(-1/x)", "-oo", "0")]
+        [InlineData("piecewise((x - x)^(-1) provided x < 0, x)", "+oo", "+oo")]
+        public void Issue2985_KeepsTheLimitWhereThereIsAValue(string expression, string destination, string expected)
+        {
+            var answer = expression.ToEntity().Limit("x", destination.ToEntity(), ApproachFrom.BothSides);
+            Assert.True(answer == expected.ToEntity(), $"{expression} at {destination} is {answer}");
+        }
     }
 }
