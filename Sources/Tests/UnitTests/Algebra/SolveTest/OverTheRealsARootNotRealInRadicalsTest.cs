@@ -90,6 +90,16 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^3 - 3/2 * x + (2 + ((sqrt(2) - 1)^10)^10 * ((sqrt(3) - 1)^10)^10 * ((2 - sqrt(3))^10)^10 * ((sqrt(5) - 2)^10)^10 * ((pi - 3)^10)^10) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
         // The two real roots sqrt(2) -+ (sqrt(2) - 1)^300 are kept.
         [InlineData("x^2 - 2 * sqrt(2) * x + 2 - (((sqrt(2) - 1)^10)^10)^6 = 0", new[] { "sqrt(2)", "sqrt(2)" })]
+        // sqrt(2) -+ 2.9e-137 i, off the axis by the square root of 1 - erf(25), near 8.3e-274: a sum of
+        // ordinary numbers, whose size is read from an enclosure of it alone.
+        // https://github.com/asc-community/AngouriMath/issues/2891
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (1 - erf(25)) = 0", new string[0])]
+        [InlineData("sqrt(x^2 + 2) = sqrt(2 * sqrt(2) * x - (1 - erf(25)))", new string[0])]
+        // -sqrt(2), and a pair 1/sqrt(2) -+ 1.2e-137 i.
+        [InlineData("x^3 - 3/2 * x + (2 + (1 - erf(25))) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
+        // The two real roots sqrt(2) -+ 2.9e-137 are kept, and so is the double root of a sum that is 0.
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 - (1 - erf(25)) = 0", new[] { "sqrt(2)", "sqrt(2)" })]
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (arctan(2) + arctan(1/2) - pi/2) = 0", new[] { "sqrt(2)" })]
         public void Issue2891_ARootJustOffTheAxisIsNotReal(string equation, string[] expected)
         {
             var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));
