@@ -95,6 +95,49 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
+        /// <c>sinh(x)^2 = -(a^2 + 1)</c> has no real root: its four logarithms are of
+        /// <c>(sqrt(-4 (a^2 + 1)) -+ sqrt(sqrt(-4 (a^2 + 1))^2 + 4)) / 2</c> and the like, which are not real and
+        /// positive at any real <c>a</c>. <c>sinh(x)^2 = 4</c> has the two roots <c>-+ arsinh(2)</c>.
+        /// </summary>
+        [Fact]
+        public void Issue2975_TheLogarithmOfANestedRadicalWhereItIsRealAndPositive()
+        {
+            foreach (var a in new Entity[] { 0, "1/2", 3 })
+                Assert.Empty(Members(Solved("sinh(x)^2 = -(a^2 + 1)", Domain.Real), new Dictionary<string, Entity> { ["a"] = a }));
+            var roots = Members(Solved("sinh(x)^2 = a", Domain.Real), new Dictionary<string, Entity> { ["a"] = 4 }).Select(root => (double)root.RealPart).OrderBy(root => root).ToList();
+            Assert.Equal(2, roots.Count);
+            var arsinh2 = System.Math.Log(2 + System.Math.Sqrt(5));
+            Assert.True(System.Math.Abs(roots[0] + arsinh2) < 1e-12 && System.Math.Abs(roots[1] - arsinh2) < 1e-12, string.Join(", ", roots));
+        }
+
+        /// <summary>
+        /// <c>sqrt(x) = ln(a)</c> is answered with <c>ln(a)^2</c>, which is not real at <c>a = -2</c> and is
+        /// <c>-pi^2</c> at <c>a = -1</c>, a real root: <c>sqrt(-pi^2) = pi i = ln(-1)</c>.
+        /// </summary>
+        [Fact]
+        public void Issue2975_AWholePowerOfALogarithmWhereItIsReal()
+        {
+            var roots = Solved("sqrt(x) = ln(a)", Domain.Real);
+            Assert.Empty(Members(roots, new Dictionary<string, Entity> { ["a"] = -2 }));
+            var root = Assert.Single(Members(roots, new Dictionary<string, Entity> { ["a"] = -1 }));
+            Assert.True(System.Math.Abs((double)root.RealPart + System.Math.PI * System.Math.PI) < 1e-12 && IsReal(root), $"{root}");
+        }
+
+        /// <summary>
+        /// <c>x^4 = cos(b) + sqrt(a) + ln(a)</c>: at a negative <c>a</c> the right side has the imaginary part
+        /// <c>sqrt(-a) + pi</c>, and there is no real root; at <c>a = 1</c>, <c>b = 0</c> the roots are <c>-+ 2^(1/4)</c>.
+        /// </summary>
+        [Fact]
+        public void Issue2975_ARootOfALogarithmAndASquareRootTogether()
+        {
+            var roots = Solved("x^4 = cos(b) + sqrt(a) + ln(a)", Domain.Real);
+            Assert.Empty(Members(roots, new Dictionary<string, Entity> { ["a"] = "-1/2", ["b"] = 0 }));
+            var kept = Members(roots, new Dictionary<string, Entity> { ["a"] = 1, ["b"] = 0 }).Select(root => (double)root.RealPart).OrderBy(root => root).ToList();
+            Assert.Equal(2, kept.Count);
+            Assert.True(System.Math.Abs(kept[0] + System.Math.Pow(2, 0.25)) < 1e-12 && System.Math.Abs(kept[1] - System.Math.Pow(2, 0.25)) < 1e-12, string.Join(", ", kept));
+        }
+
+        /// <summary>
         /// At each value of the names, the members kept over the reals are real, are roots, and are each
         /// real member of the answer over the complex numbers; where that is a family, as
         /// <c>ln(a) + 2 pi i n</c>, whose only member that can be real is the one at <c>n = 0</c>, each real value
@@ -121,6 +164,20 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^2 - x + e^a = 0")]
         [InlineData("e^x = ln(a)")]
         [InlineData("e^x = sqrt(a) - 1")]
+        [InlineData("sinh(x)^2 = -(a^2 + 1)")]
+        [InlineData("sinh(x)^2 = a")]
+        [InlineData("cosh(x) = 1/2 - sqrt(a^2 + 1)")]
+        [InlineData("2^(x^2) = 1/2 - 1/sqrt(a^2 + 1)")]
+        [InlineData("sqrt(x) = ln(a)")]
+        [InlineData("sqrt(x) = 2 ln(a) - 1")]
+        [InlineData("sqrt(x + 1) = ln(a) + sqrt(a)")]
+        [InlineData("x^4 = cos(b) + sqrt(a) + ln(a)")]
+        [InlineData("x^6 = sqrt(a) + a b + ln(a)")]
+        [InlineData("2^x = ln(a) + sqrt(a) + b")]
+        [InlineData("x^2 = arcsin(a)")]
+        [InlineData("e^x = arccos(a)")]
+        [InlineData("x = arcsin(sqrt(a))")]
+        [InlineData("sqrt(x) = arcsin(a)")]
         public void Issue2975_KeepsTheRealMembers(string equation)
         {
             var real = Solved(equation, Domain.Real);

@@ -398,10 +398,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         }
                         continue;
                     }
+                    // Through a whole power v^n of something that is not real wherever defined, as sqrt(x) = ln(a)
+                    // is answered with ln(a)^2, real exactly where its imaginary part is 0, at each positive a and
+                    // at a = -1, where it is -pi^2; or through an arcsine, not real where |a| > 1.
+                    if (bare[i].Vars.All(symbols.Contains)
+                        && bare[i].Nodes.Any(node => node is Powf { Exponent: Integer } power
+                            && !RadicalRoot.IsRealWhereDefined(power.Base) && !ByValue.IsAWholePowerOfARealRoot(power)
+                            // e^v answering ln(x) = v carries where it is real, Im(v) = 0 or pi, already.
+                            || node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf
+                                && !(bare[i] is Powf { Base: var @base } && RadicalRoot.IsAPositiveNumber(@base)))
+                        && ByValue.WhereReal(bare[i]) is { } whereItsValueIsReal)
+                    {
+                        changed = true;
+                        if (whereItsValueIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItsValueIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsValueIsReal));
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
                 changed = true;
+                // A power v^(k/q) with k other than 1, as x^(2/3) = ln(a) is answered with ln(a)^(3/2), is real
+                // where v is not, so the conditions above are only enough for it to be real; its imaginary part
+                // being 0 is exact.
+                if (!radical.IsExact && ByValue.WhereReal(bare[i]) is { } whereThePowerIsReal)
+                {
+                    if (whereThePowerIsReal is not Entity.Boolean { Value: false })
+                        result.Add(whereThePowerIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereThePowerIsReal));
+                    continue;
+                }
                 // A root with a condition of its own may be the one left out where the others are: it stays.
                 if (radical.IsRealOnlyAtZero && members[i] is not Providedf)
                 {
@@ -577,6 +602,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             private Entity Shift = Integer.Zero;
             private Entity Radicand = Integer.Zero;
+            private Entity Compared = Integer.Zero;
             private ERational Exponent = ERational.Zero;
             private bool WherePositive, WhereNegative, WhereZero;
             private Entity WhereTheRadicandIsReal = Entity.Boolean.True;
@@ -586,6 +612,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // root is kept, as it may be real by way of numbers that are not.
             private bool Exact = true;
 
+            internal bool IsExact => Exact;
             internal bool IsRealAtZero => WhereZero;
             internal bool IsRealOnlyAtZero => Exact && WhereZero && !WherePositive && !WhereNegative;
             internal bool SharesThePowerWith(RadicalRoot other)
@@ -598,11 +625,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     Entity? condition = (WherePositive, WhereNegative, WhereZero) switch
                     {
                         (true, true, _) => Entity.Boolean.True,
-                        (true, false, true) => new GreaterOrEqualf(Radicand, Integer.Zero),
-                        (false, true, true) => new LessOrEqualf(Radicand, Integer.Zero),
-                        (true, false, false) => new Greaterf(Radicand, Integer.Zero),
-                        (false, true, false) => new Lessf(Radicand, Integer.Zero),
-                        (false, false, true) => Radicand.EqualTo(Integer.Zero),
+                        (true, false, true) => new GreaterOrEqualf(Compared, Integer.Zero),
+                        (false, true, true) => new LessOrEqualf(Compared, Integer.Zero),
+                        (true, false, false) => new Greaterf(Compared, Integer.Zero),
+                        (false, true, false) => new Lessf(Compared, Integer.Zero),
+                        (false, false, true) => Compared.EqualTo(Integer.Zero),
                         (false, false, false) => Entity.Boolean.False,
                     };
                     var simplified = (Exact ? WhereTheRadicandIsReal & condition : !(WhereTheShiftIsReal & WhereTheRadicandIsReal) | condition).InnerSimplified;
@@ -650,6 +677,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // of a root of a cubic in x^2 are real only where it is, as for x^6 + x^2 + b.
                 // https://github.com/asc-community/AngouriMath/issues/2969
                 Entity whereTheRadicandIsReal = Entity.Boolean.True;
+                // Signed where the radicand is real: its real part there, which rounding cannot leave off the line.
+                var compared = radicand;
                 if (!IsRealWhereDefined(radicand))
                 {
                     var decides = exponent.Numerator.Equals(EInteger.One)
@@ -661,6 +690,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         whereTheRadicandIsReal = cardano;
                     else if (decides && LogarithmRoot.WhereReal(radicand, digits) is { } logarithm)
                         whereTheRadicandIsReal = logarithm;
+                    else if (decides && ByValue.WhereReal(radicand) is { } byValue)
+                        (whereTheRadicandIsReal, compared) = (byValue, ByValue.Part(radicand, imaginary: false).InnerSimplified);
                     else if (WhereSurelyRealAt(radicand, digits) is { } radicandIsReal)
                         (whereTheRadicandIsReal, exact) = (radicandIsReal, false);
                     else
@@ -674,6 +705,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 {
                     Shift = shift.InnerSimplified,
                     Radicand = radicand,
+                    Compared = compared,
                     Exponent = exponent,
                     WherePositive = !IsShownNotReal(coefficient, digits),
                     WhereNegative = !IsShownNotReal(coefficient * factor, digits),
@@ -727,10 +759,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             /// https://github.com/asc-community/AngouriMath/issues/2975
             /// </summary>
             internal static bool IsRealWhereDefined(Entity expression)
-                => expression.Nodes.All(node => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer }
+                => expression.Nodes.All(IsRealWhereItsArgumentsAre);
+
+            /// <summary>A node whose value is real wherever those of its arguments are and it is defined.</summary>
+            internal static bool IsRealWhereItsArgumentsAre(Entity node)
+                => node is Variable or Real or Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer }
                     or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf
                     or Absf or Signumf or Floorf or Ceilf or Erff or Erfcf or Minf or Maxf
-                    || node is Powf { Base: var @base } && IsAPositiveNumber(@base));
+                    || node is Powf { Base: var @base } && IsAPositiveNumber(@base);
 
             /// <summary>A number with no name in it, real and positive, as <c>e</c> or 2.</summary>
             internal static bool IsAPositiveNumber(Entity number)
@@ -783,8 +819,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// and <c>e^x + e^(-x) = a</c> with two logarithms that are not real where <c>|a| &lt; 2</c>. The principal
         /// logarithm of a number off the positive real axis has an imaginary part, its argument, other than 0,
         /// so <c>c log(v)</c> is real exactly where <c>v &gt; 0</c>. Where <c>v</c> is itself not real wherever
-        /// defined, the condition is that <c>v</c> is real, as a radical root, one of Cardano's or another
-        /// logarithm says exactly, and positive; where no exact condition is found the root is left as it is.
+        /// defined, the condition is that <c>v</c> is real, as a radical root, one of Cardano's, another
+        /// logarithm or, for logarithms and square roots nested in other ways, its imaginary part being 0
+        /// (<see cref="ByValue"/>) says exactly, and positive; where no exact condition is found the root is
+        /// left as it is.
         /// https://github.com/asc-community/AngouriMath/issues/2975
         /// </remarks>
         private static class LogarithmRoot
@@ -817,6 +855,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     whereTheArgumentIsReal = cardano;
                 else if (WhereReal(argument, digits) is { } inner)
                     whereTheArgumentIsReal = inner;
+                else if (ByValue.WhereReal(argument) is { } byValue)
+                {
+                    if (byValue is Entity.Boolean { Value: false })
+                        return byValue;
+                    var whereRealAndPositive = (byValue & new Greaterf(ByValue.Part(argument, imaginary: false).InnerSimplified, Integer.Zero)).InnerSimplified;
+                    return whereRealAndPositive as Entity.Boolean ?? whereRealAndPositive.Evaled as Entity.Boolean ?? whereRealAndPositive;
+                }
                 else if (!exactly && RadicalRoot.WhereSurelyRealAt(argument, digits) is { } surely and not Entity.Boolean { Value: false })
                 {
                     var keptOutside = (!surely | new Greaterf(argument, Integer.Zero)).InnerSimplified;
@@ -829,6 +874,78 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var condition = (whereTheArgumentIsReal & new Greaterf(argument, Integer.Zero)).InnerSimplified;
                 return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
             }
+        }
+
+        /// <summary>
+        /// Exactly where an expression built of logarithms and square roots of things that need not be
+        /// positive is real: where its imaginary part is 0, decided at the values of the names.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Over the reals <c>sinh(x)^2 = -(a^2 + 1)</c>, with no real root, was answered with logarithms of
+        /// <c>(sqrt(-4 (a^2 + 1)) -+ sqrt(sqrt(-4 (a^2 + 1))^2 + 4)) / 2</c>; <c>sqrt(x) = ln(a)</c> with
+        /// <c>ln(a)^2</c>, which is not real at <c>a = -2</c>; and <c>2^x = 3 - ln(a) - sqrt(a)</c> with a logarithm
+        /// not real at any negative <c>a</c>. Such an argument goes through powers and logarithms of things whose
+        /// sign varies, and no condition on the names in the shape of a polynomial says where it is real.
+        /// Its imaginary part being 0 does, exactly; it is false only where the expression is not real, and so
+        /// drops no real root. <c>(2 ln(a) - 1)^2</c> is real at <c>a = -sqrt(e)</c> as well, where it is
+        /// <c>-4 pi^2</c> and <c>sqrt(-4 pi^2) = 2 ln(-sqrt(e)) - 1</c> holds, and it is kept there.
+        /// https://github.com/asc-community/AngouriMath/issues/2975
+        /// </para>
+        /// <para>
+        /// The expression is one whose value at a point is computed with its parts on the axes: square roots and
+        /// logarithms, of anything such, and roots the evaluator takes real of a negative, and <c>arcsin</c>,
+        /// <c>arccos</c>, <c>arcsec</c> and <c>arccsc</c>, which are not real outside their real domain, of anything
+        /// such: <c>x^2 = arcsin(a)</c> was answered with <c>-+ sqrt(arcsin(a))</c> at every <c>a</c>. A value
+        /// that a cancellation leaves real is not told apart from 0 by rounding: <see cref="Equalsf"/> answers
+        /// such an imaginary part as 0 or leaves it undecided, never as not 0. A fourth root of a negative or a
+        /// cube root of a number off the line, as in Cardano's roots, is left to the shapes above.
+        /// </para>
+        /// </remarks>
+        private static class ByValue
+        {
+            internal static Entity? WhereReal(Entity expression)
+            {
+                if (!expression.Vars.Any() || !expression.Nodes.All(IsComputedOnTheAxes))
+                    return null;
+                var condition = Part(expression, imaginary: true).InnerSimplified.EqualTo(Integer.Zero).InnerSimplified;
+                return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+            }
+
+            /// <summary>
+            /// <c>(c w^(p/q))^n</c> with <c>p n / q</c> whole, a number <c>c</c> and <c>w</c> real wherever defined:
+            /// <c>c^n w^(p n / q)</c>, real wherever defined, as <c>sqrt(a)^2</c> is <c>a</c>.
+            /// </summary>
+            internal static bool IsAWholePowerOfARealRoot(Powf power)
+                => power is { Exponent: Integer { EInteger: var n } }
+                   && (power.Base switch { Mulf(Real, var root) => root, Mulf(var root, Real) => root, var root => root })
+                       is Powf { Base: var radicand, Exponent: Rational { ERational: var exponent } }
+                   && RadicalRoot.IsRealWhereDefined(radicand)
+                   && exponent.Numerator.Multiply(n).Remainder(exponent.Denominator).IsZero;
+
+            /// <summary>
+            /// The real or imaginary part, carried through sums and through products and quotients by what is
+            /// real wherever defined, whose imaginary part is 0 where the expression has a value.
+            /// </summary>
+            internal static Entity Part(Entity expression, bool imaginary)
+                => expression switch
+                {
+                    _ when RadicalRoot.IsRealWhereDefined(expression) => imaginary ? Integer.Zero : expression,
+                    Sumf(var left, var right) => Part(left, imaginary) + Part(right, imaginary),
+                    Minusf(var left, var right) => Part(left, imaginary) - Part(right, imaginary),
+                    Mulf(var left, var right) when RadicalRoot.IsRealWhereDefined(left) => left * Part(right, imaginary),
+                    Mulf(var left, var right) when RadicalRoot.IsRealWhereDefined(right) => Part(left, imaginary) * right,
+                    Divf(var left, var right) when RadicalRoot.IsRealWhereDefined(right) => Part(left, imaginary) / right,
+                    _ => imaginary ? MathS.Im(expression) : MathS.Re(expression),
+                };
+
+            private static bool IsComputedOnTheAxes(Entity node)
+                => RadicalRoot.IsRealWhereItsArgumentsAre(node)
+                   || node is Powf { Exponent: Rational { ERational: var half } } && half.Denominator.Equals(EInteger.FromInt32(2))
+                   || node is Powf { Base: var real, Exponent: Rational { ERational: var exponent } }
+                       && Core.Compilation.RealProducts.TakesTheRealRootOfANegative(exponent) && RadicalRoot.IsRealWhereDefined(real)
+                   || node is Logf { Base: var logarithmBase } && LogarithmRoot.IsABase(logarithmBase)
+                   || node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf;
         }
 
         /// <summary>

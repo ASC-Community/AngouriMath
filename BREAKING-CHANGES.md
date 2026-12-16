@@ -200,6 +200,35 @@ this branch.
 | `sin(x) = a^2 + 2` | `union({ arcsin(a^2 + 2) + 2 * pi * n, pi - arcsin(a^2 + 2) + 2 * pi * n }, n in ZZ)` | `{ }` |
 | `x^2 + a * x + e^a = 0` | `{ (-a - sqrt(a^2 - 4 * e^a)) / 2, (-a + sqrt(a^2 - 4 * e^a)) / 2 }` | the same: real where `a^2 >= 4 * e^a` |
 
+### Over the reals, a root through logarithms and square roots nested in each other is provided where its imaginary part is 0
+
+**Silent: roots gain a condition, or go.** Under `MathS.Settings.Codomain = Domain.Real`, a root that goes through
+a logarithm or a square root of something itself not real for every value of the symbols was kept, or kept outside a
+condition that was only enough for it to be real. So `sinh(x)^2 = -(a^2 + 1)`, which has no real root, was answered
+with four logarithms, non-real at every `a`; `sqrt(x) = ln(a)` with `ln(a)^2`, non-real at `a = -2`; and
+`2^x = 3 - ln(a) - sqrt(a)` with a logarithm non-real at every negative `a`; and `x^2 = arcsin(a)` with two square
+roots non-real wherever `|a| > 1`. Now such a root, a logarithm's argument
+or a radicand built of logarithms, square roots and `arcsin`, `arccos`, `arcsec`, `arccsc` is provided where its imaginary part is 0, written with `Im` and
+`Re`. That is false only where the value is not real, so no real root goes: `sqrt(x) = ln(a)` keeps `-pi^2` at
+`a = -1`, where `sqrt(-pi^2) = pi i = ln(-1)`. A root of a radicand that is not real, as `i (ln(a) + ...)^(1/4)`,
+goes where it was kept with a condition that held nowhere but at 0.
+
+The default codomain, `Domain.Complex`, is unchanged. Measured on master (c255056fd) and on this branch
+([#2975](https://github.com/asc-community/AngouriMath/issues/2975)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `sinh(x)^2 = -(a^2 + 1)` | four logarithms, each `provided not (-(a ^ 2 + 1) / (1/4) >= 0 and ...) or ...`, so kept at every `a` | each `provided` its argument's `Im(...) = 0` and `Re(...) > 0`: none at any `a` |
+| `cosh(x) = 1/2 - sqrt(a^2 + 1)`, `2^(x^2) = 1/2 - 1/sqrt(a^2 + 1)` | kept, conditioned only where the inner root is real | provided the argument's `Im(...) = 0` and `Re(...) > 0` |
+| `sqrt(x) = ln(a)` | `{ ln(a) ^ 2 provided ln(a) = 0 or -1/2 * pi < arg(ln(a)) and arg(ln(a)) <= 1/2 * pi }` | the same `and Im(ln(a) ^ 2) = 0` |
+| `sqrt(x + 1) = ln(a)` | `{ ln(a) ^ 2 - 1 provided ln(a) = 0 or ... }` | the same `and Im(ln(a) ^ 2) = 0` |
+| `2^x = 3 - ln(a) - sqrt(a)` | `{ log(2, -(-3 + ln(a) + sqrt(a))) provided not (a > 0 and a >= 0) or -(-3 + ln(a) + sqrt(a)) > 0 }` | `{ log(2, -(-3 + ln(a) + sqrt(a))) provided -(Im(ln(a)) + Im(sqrt(a))) = 0 and -(-3 + Re(ln(a)) + Re(sqrt(a))) > 0 }` |
+| `x^4 = cos(b) + sqrt(a) + ln(a)` | four roots, `+- v ^ (1/4)` and `+- i v ^ (1/4)`, each kept wherever `a <= 0` | `+- v ^ (1/4)`, each `provided -(-Im(sqrt(a)) + -Im(ln(a))) = 0 and -(-cos(b) + -Re(sqrt(a)) + -Re(ln(a))) >= 0` |
+| `x^(2/3) = ln(a)` | `ln(a) ^ (3/2) provided (...) and (not a > 0 or ln(a) >= 0)` | `ln(a) ^ (3/2) provided (...) and Im(ln(a) ^ (3/2)) = 0` |
+| `x^2 = arcsin(a)` | `{ sqrt(arcsin(a)), -sqrt(arcsin(a)) }` | each `provided Im(arcsin(a)) = 0 and Re(arcsin(a)) >= 0` |
+| `e^x = arccos(a)`, `x = arcsin(sqrt(a))` | `{ ln(arccos(a)) }`, `{ arcsin(sqrt(a)) }`, kept at every `a` | provided where the value or the argument is real (and positive) |
+| `e^x = a`, `x^2 = ln(a)`, `e^x = sqrt(a) - 1`, anything over the complex numbers | | unchanged |
+
 ### Over the reals, a logarithm, a root through `i`, and a root of a radicand that is not polynomial are provided where they are real
 
 **Silent: roots gain a condition, or become their real part where they are real.** Under
