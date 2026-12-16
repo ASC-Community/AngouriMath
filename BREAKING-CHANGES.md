@@ -303,6 +303,32 @@ unchanged. Measured on 2.10.0, on master `75508e87a` and on this branch; 2.10.0 
 | `sinh(x) = a` | `{ ln((a / (1/2) - sqrt((-a / (1/2)) ^ 2 - (-4))) / 2), ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` | `{ ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` |
 | `e^(2 * x) + e^x = 2 + sin(a)` | `{ ln((-1 - sqrt(1 - 4 * (-2 + -sin(a)))) / 2), ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` | `{ ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` |
 
+### Over the reals, a logarithm of a sum of real or imaginary roots is read for where it can be real
+
+**Silent: roots go, and an equation with none left is `{ }`.** The two entries above drop a root not real at any
+real value of the equation's other symbols. A logarithm of `u + v` was read only where `u` and `v` were real
+everywhere, so `sinh(x)^2 = s`, whose roots are logarithms of `(±sqrt(4 s) ± sqrt((∓sqrt(4 s))^2 + 4)) / 2`,
+kept all four at every `s`. Now each of `u` and `v` may be a root `k * sqrt(r)` of a real `r`, real or imaginary, or
+an imaginary number times a real: the sum is positive only where both are real, and where both are it is shown not
+positive. Over the reals, `sinh(x)^2 = -(a^2 + 1)` has no root, and `sinh(x)^2 = a` and `cosh(x)^2 = a` keep two
+roots of four. A square root's bound is also read, so `sqrt(a^2 + 1)` is at least 1. A root real at some value of
+the symbols is kept. The default codomain is unchanged. Measured on 2.10.0, on master `c255056fd` and on this branch.
+
+| Over the reals | Was (2.10.0) | Was (master) | Now |
+|---|---|---|---|
+| `sinh(x)^2 = -(a^2 + 1)` | four logarithms | the same four, each provided a condition true at every `a` | `{ }` |
+| `cosh(x) = 1/2 - sqrt(a^2 + 1)` | two logarithms | the same two, provided a condition true where `a^2 < 5/4` | `{ }` |
+| `2^(x^2) = 1/2 - 1/sqrt(a^2 + 1)` | `{ sqrt(log(2, -(-1/2 + 1 / sqrt(a ^ 2 + 1)))), -sqrt(log(2, -(-1/2 + 1 / sqrt(a ^ 2 + 1)))) }` | the same two, provided a condition true where `a^2 <= 3` | `{ }` |
+| `cos(x)^2 = 1 + sqrt(a^2 + 1)` | four families through `arccos(±sqrt(-(-1 + -sqrt(a ^ 2 + 1))))` | the same | `{ }` |
+| `x^2 + x + sqrt(a^2 + 1) = 0` | `{ (-1 - sqrt(1 - 4 * sqrt(a ^ 2 + 1))) / 2, (-1 + sqrt(1 - 4 * sqrt(a ^ 2 + 1))) / 2 }` | the same two, provided `1 - 4 * sqrt(a ^ 2 + 1) >= 0` | `{ }` |
+| `e^(2 * x) + e^x + a^2 + abs(a) = 0` | two logarithms | `{ ln((-1 + sqrt(1 - 4 * (a ^ 2 + abs(a)))) / 2) provided ... }` | `{ }` |
+| `sinh(x)^2 = a` | four logarithms | the same four, with conditions | the two of `(±sqrt(4 a) + sqrt(4 a + 4)) / 2` |
+| `cosh(x)^2 = a` | four logarithms | the same four, with conditions | the two of `(sqrt(4 a) ± sqrt(4 a - 4)) / 2` |
+
+On master the conditions on the first three rows have the form `not S or ...`, which keeps a root wherever `S`
+fails, and the root is not real there. The last two rows' kept roots are still not real where `a` is below their range, and are
+kept there with no condition (#2975).
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,

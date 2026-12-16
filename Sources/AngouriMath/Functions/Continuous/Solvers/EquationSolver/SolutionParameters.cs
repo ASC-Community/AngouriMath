@@ -953,7 +953,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
                     // ln(w p) = ln(p) + ln(w) for a positive p, whose imaginary part is arg(w).
                     return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of))
-                        || IsNeverPositive(antilogarithm, symbols);
+                        || IsNeverPositive(antilogarithm, symbols)
+                        || IsNotPositiveWhereRealOrImaginary(antilogarithm, symbols);
                 // log(b, u) = ln(u) / ln(b), with ln(b) real and not 0 for a positive b other than 1.
                 case Logf(var logBase, var antilogarithm) when IsAPositiveNumberOtherThanOne(logBase):
                     return IsRealNowhere(MathS.Ln(antilogarithm), symbols);
@@ -1026,17 +1027,126 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return negative && SignOf(v * v - k * k * w, symbols) is Sign.Positive
                     || IsAPositiveNumber(subtracted ? k : -k) && (negative || SignOf(k * k * w - v * v, symbols) is Sign.Positive);
             }
-
-            // k sqrt(w), for a real number k.
-            static (Entity K, Entity W)? SquareRoot(Entity node)
-                => node switch
-                {
-                    Powf(var w, Rational { ERational: var exponent }) when exponent.Equals(ERational.FromInt32(1).Divide(2)) => (Integer.One, w),
-                    Mulf(var k, Powf(var w, Rational { ERational: var exponent })) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
-                    Mulf(Powf(var w, Rational { ERational: var exponent }), var k) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
-                    _ => null,
-                };
         }
+
+        /// <summary><paramref name="node"/> as <c>k sqrt(w)</c>, for a real number <c>k</c> that is not 0.</summary>
+        private static (Entity K, Entity W)? SquareRoot(Entity node)
+            => node switch
+            {
+                Powf(var w, Rational { ERational: var exponent }) when exponent.Equals(ERational.FromInt32(1).Divide(2)) => (Integer.One, w),
+                Mulf(var k, Powf(var w, Rational { ERational: var exponent })) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                Mulf(Powf(var w, Rational { ERational: var exponent }), var k) when exponent.Equals(ERational.FromInt32(1).Divide(2)) && IsANonzeroRealNumber(k) => (k, w),
+                _ => null,
+            };
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is shown not a positive real number at any real value of its
+        /// symbols, though it may be 0, where its logarithm has no value: a positive number times
+        /// <c>u + v</c>, where each term is real or imaginary at every real value of the symbols, so
+        /// that the sum is positive only where both are real, and where both are the sum is shown not
+        /// positive. A term is one of
+        /// <list type="bullet">
+        /// <item>real everywhere;</item>
+        /// <item><c>k sqrt(r)</c> with <c>r</c> real everywhere, real where <c>r</c> is not negative and
+        /// imaginary, never 0, where it is;</item>
+        /// <item><c>c m</c> with <c>c</c> an imaginary number and <c>m</c> real everywhere, real only as 0.</item>
+        /// </list>
+        /// </summary>
+        /// <remarks>
+        /// <c>sinh(x)^2 = s</c> is answered <c>ln((&#177;sqrt(4 s) &#8723; sqrt((&#8723;sqrt(4 s))^2 + 4)) / 2)</c>,
+        /// two of which are real at no real <c>s</c>: where <c>s</c> is negative the first root is
+        /// imaginary and the second real or imaginary, and where it is not, <c>sqrt(4 s) - sqrt(4 s + 4)</c>
+        /// is negative. So <c>sinh(x)^2 = -(a^2 + 1)</c> has no real root, and <c>sinh(x)^2 = a</c> two.
+        /// Not <see cref="IsNeverPositive"/>, which an even root also reads, as <c>sqrt(0)</c> is real.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        private static bool IsNotPositiveWhereRealOrImaginary(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            switch (node)
+            {
+                case Divf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNotPositiveWhereRealOrImaginary(left, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(left):
+                    return IsNotPositiveWhereRealOrImaginary(right, symbols);
+                case Mulf(var left, var right) when IsAPositiveNumber(right):
+                    return IsNotPositiveWhereRealOrImaginary(left, symbols);
+                case Sumf(var left, var right):
+                    return Term(left, negated: false) is { } u && Term(right, negated: false) is { } v && (NotPositive(u, v) || NotPositive(v, u));
+                case Minusf(var left, var right):
+                    return Term(left, negated: false) is { } p && Term(right, negated: true) is { } q && (NotPositive(p, q) || NotPositive(q, p));
+                default:
+                    return false;
+            }
+
+            // Kind 0: real, Of the term. Kind 1: K sqrt(Of). Kind 2: an imaginary number times a real Of.
+            (int Kind, Entity K, Entity Of)? Term(Entity term, bool negated)
+            {
+                // A root first, whose k gives its sign where it is real.
+                if (SquareRoot(term) is { } root && IsRealEverywhere(root.W, symbols))
+                    return (1, negated ? -root.K : root.K, root.W);
+                if (IsRealEverywhere(term, symbols))
+                    return (0, Integer.One, negated ? -term : term);
+                if (IsImaginaryTimesReal(term, symbols))
+                    return (2, Integer.One, term);
+                return null;
+            }
+
+            // Whether u + v is not positive wherever both are real.
+            bool NotPositive((int Kind, Entity K, Entity Of) u, (int Kind, Entity K, Entity Of) v)
+            {
+                var vNotPositive = v.Kind switch
+                {
+                    0 => SignOf(v.Of, symbols) is Sign.Negative or Sign.NotPositive || RangeOf(v.Of, symbols, 0) is (_, { Sign: <= 0 }),
+                    1 => IsAPositiveNumber(-v.K),
+                    _ => true,
+                };
+                switch (u.Kind)
+                {
+                    // Imaginary and not 0 everywhere: never real.
+                    case 1 when SignOf(u.Of, symbols) is Sign.Negative:
+                        return true;
+                    // Real only as 0, where the sum is v.
+                    case 2:
+                        return vNotPositive;
+                    // k sqrt(r) with k negative, and v not positive.
+                    case 1 when IsAPositiveNumber(-u.K) && vNotPositive:
+                        return true;
+                    // k sqrt(r) with k positive, and v = k' sqrt(w) with k' negative and k'^2 w at least k^2 r.
+                    case 1 when IsAPositiveNumber(u.K) && v.Kind == 1 && IsAPositiveNumber(-v.K):
+                        return IsNotNegative(v.K * v.K * v.Of - u.K * u.K * u.Of);
+                    // k sqrt(r) with k positive, and v not positive with v^2 at least k^2 r.
+                    case 1 when IsAPositiveNumber(u.K) && v.Kind == 0 && vNotPositive:
+                        return IsNotNegative(v.Of * v.Of - u.K * u.K * u.Of);
+                    default:
+                        return false;
+                }
+            }
+
+            // Expanded before SignOf expands it again, as one expansion leaves -(1 - a^2) / (1/4) whole, where
+            // sinh(x)^2 = a^2 - 1 compares 4 (a^2 - 1) + 4 with it. A bound with an end at 0 is read here too,
+            // which SignOf leaves to the expansion: 1 - sqrt(a^2 + 1) is in [-oo, 0].
+            bool IsNotNegative(Entity difference)
+            {
+                if (difference.Complexity > 2 * MostNodesToExpand)
+                    return false;
+                var expanded = difference.Expand().InnerSimplified;
+                return SignOf(expanded, symbols) is Sign.Positive or Sign.NotNegative
+                    || RangeOf(difference, symbols, 0) is ({ Sign: >= 0 }, _) || RangeOf(expanded, symbols, 0) is ({ Sign: >= 0 }, _);
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is <c>c m</c>, with <c>c</c> an imaginary number that is not 0
+        /// and <c>m</c> real everywhere, so imaginary or 0 at every real value of its symbols.
+        /// </summary>
+        private static bool IsImaginaryTimesReal(Entity node, IReadOnlyCollection<Variable> symbols)
+            => node is Mulf(var left, var right)
+                && (IsAnImaginaryNumber(left) && IsRealEverywhere(right, symbols) || IsAnImaginaryNumber(right) && IsRealEverywhere(left, symbols)
+                    || IsANonzeroRealNumber(left) && IsImaginaryTimesReal(right, symbols) || IsANonzeroRealNumber(right) && IsImaginaryTimesReal(left, symbols));
+
+        private static bool IsAnImaginaryNumber(Entity node)
+            => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true } value
+                && value.Re.IsZero && value.Im.Mignitude.Sign > 0;
 
         /// <summary>
         /// Whether <paramref name="node"/> is real at every real value of its symbols and shown above 1
@@ -1191,6 +1301,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsRealEverywhere(expression, symbols);
                 case Sumf or Minusf or Mulf or Divf:
                     return IsRealEverywhere(node.DirectChildren[0], symbols) && IsRealEverywhere(node.DirectChildren[1], symbols);
+                // (k sqrt(r))^(2 j) is k^(2 j) r^j, real whatever the sign of r, and (c m)^(2 j) for an imaginary c
+                // is real too: sinh(x)^2 = -(a^2 + 1) is answered through sqrt((-sqrt(-4 (a^2 + 1)))^2 + 4).
+                case Powf(var @base, Integer { EInteger: var power })
+                    when power.IsEven && (SquareRoot(@base) is { } root && IsRealEverywhere(root.W, symbols) || IsImaginaryTimesReal(@base, symbols)):
+                    return true;
                 case Powf(var @base, Integer):
                     return IsRealEverywhere(@base, symbols);
                 case Powf(var @base, var exponent) when @base == MathS.e || IsAPositiveNumber(@base):
@@ -1492,6 +1607,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 case Powf(var @base, var exponent) when (@base == MathS.e || IsAPositiveNumber(@base)) && IsRealEverywhere(exponent, symbols):
                     return (EDecimal.Zero, EDecimal.PositiveInfinity);
+                // The square root of a radicand in [l, h] with l not negative is in [sqrt(l), sqrt(h)], each end
+                // checked by squaring it and moved outwards where rounding put it inside: sqrt(a^2 + 1) is at least 1, so
+                // 2^(x^2) = 1/2 - 1/sqrt(a^2 + 1) has a right side below 1/2.
+                case Powf(var radicand, Rational { ERational: var exponent })
+                    when exponent.Equals(ERational.FromInt32(1).Divide(2)) && RangeOf(radicand, symbols, depth + 1) is ({ Sign: >= 0 } rl, { } rh):
+                    return (SquareRootBelow(rl), rh.IsInfinity() ? rh : SquareRootAbove(rh));
                 case Powf(var radicand, Rational { ERational: var exponent })
                     when exponent.Equals(ERational.FromInt32(1).Divide(2)) && StructuralSignOf(radicand, symbols) is Sign.Positive or Sign.NotNegative:
                     return (EDecimal.Zero, EDecimal.PositiveInfinity);
@@ -1511,6 +1632,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return (EDecimal.FromInt32(-2), EDecimal.FromInt32(2));
                 default:
                     return null;
+            }
+
+            // Squares are exact, so each end is shown on its side of the root.
+            static EDecimal SquareRootBelow(EDecimal low)
+            {
+                var root = low.Sqrt(RoundingDown);
+                return root.Multiply(root).CompareTo(low) <= 0 ? root : root.Multiply(OneBelow, RoundingDown);
+            }
+
+            static EDecimal SquareRootAbove(EDecimal high)
+            {
+                var root = high.Sqrt(RoundingUp);
+                return root.Multiply(root).CompareTo(high) >= 0 ? root : root.Multiply(OneAbove, RoundingUp);
             }
 
             static (EDecimal, EDecimal)? Negate((EDecimal Low, EDecimal High)? range)
@@ -1538,6 +1672,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         private const int MostRangeDepth = 40;
+
+        [ConstantField] private static readonly EDecimal OneBelow = EDecimal.One.Subtract(EDecimal.FromString("1e-" + (NeverRealDigits - 10)));
+
+        [ConstantField] private static readonly EDecimal OneAbove = EDecimal.One.Add(EDecimal.FromString("1e-" + (NeverRealDigits - 10)));
 
         [ConstantField] private static readonly EContext RoundingDown = EContext.ForPrecisionAndRounding(NeverRealDigits, ERounding.Floor);
 
