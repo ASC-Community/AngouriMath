@@ -1632,6 +1632,37 @@ this branch ([#2913](https://github.com/asc-community/AngouriMath/issues/2913)).
 | `"(x - 1/3)*(x - 1/3 - 10^(-150)*i)*(x - 1/3 + 10^(-150)*i) = 0".Solve("x")` | `{ 1/3 }` | `{ 1/3, 1/3 + 1/10^150 * i, 1/3 - 1/10^150 * i }` |
 | `"x - 1 - 10^(-150)*i = 0".Solve("x")` | `{ 1 }` | `{ 1 + 1/10^150 * i }` |
 
+### Roots closer together than the working digits by a power of a sum are each answered
+
+**Silent: missing roots come back.** Where two roots are apart by a power of a sum of numbers, such as
+`(pi - 3)^100`, the discriminant was read past its cancellation by expanding it, which multiplied the power
+out into a polynomial in `pi` with coefficients near `10^100`. That polynomial evaluates to rounding, and the
+roots written with it were dropped by the residual check: `sqrt(x^2 + 2) = sqrt(2 sqrt(2) x + (pi - 3)^200)`
+was `{ }`. A form read past the cancellation is now taken only where an enclosure shows that it evaluates
+to its value, and a power of a sum past the fourth is kept whole as one more symbol. Cardano's and
+Ferrari's square-root arguments are read in the same way. Each is proportional to the discriminant, and
+their sign decides which root each cube root gives. Two roots of a cubic or a quartic were one root answered
+twice, and one root of the pair was missing. Roots apart by `(sqrt(2) - 1)^350` are told apart by enclosures
+to as many digits as the power spans. The sweep had 523 generated equations: quadratics, square-root
+equations, cubics and quartics, with roots apart by `(pi - 3)^k`, `(sqrt(2) - 1)^k`, `pi^(-300)`,
+`10^(-300)` and the like. Each was solved by `Solve` and by `SolveEquation` in both codomains, which makes
+2092 answers, judged by mpmath at 1500 digits. On master, 214 answers were wrong and 448 declined. On this
+branch none are wrong and 82 are declined, and no answer that was right or declined is now wrong. A quartic
+with two such pairs takes about five times as long as it did. Three of its right answers passed the sweep's
+20-second limit under load, where master took 1 to 7 seconds; run alone, they take 6 to 20. Measured on master (5fc184a76) and on this branch
+([#2979](https://github.com/asc-community/AngouriMath/issues/2979),
+[#2913](https://github.com/asc-community/AngouriMath/issues/2913)).
+
+| | Was (master 5fc184a76) | Now |
+|---|---|---|
+| `"sqrt(x^2 + 2) = sqrt(2*sqrt(2)*x + (pi - 3)^200)".Solve("x")`, both codomains | `{ }` | `{ (-(-2) * sqrt(2) - sqrt(4 * (pi - 3) ^ 200)) / 2, (-(-2) * sqrt(2) + sqrt(4 * (pi - 3) ^ 200)) / 2 }` |
+| `"x^2 - 2*sqrt(2)*x + 2 - (pi - 3)^200 = 0".Solve("x")` | left unsolved | the same two roots |
+| `"(x - 1)^2 = (pi - 3)^100".SolveEquation("x")` | `{ }` | `{ (2 - sqrt(4 * (pi - 3) ^ 100)) / 2, (2 + sqrt(4 * (pi - 3) ^ 100)) / 2 }` |
+| `"(x - 1)^2 = (pi - 3)^100".Solve("x")` | left unsolved | the same two roots |
+| `"sqrt(x^2 + 2^2) = sqrt(2*2*x + (sqrt(2) - 1)^700)".SolveEquation("x")` | `{ 2 }`, which is no root | `{ (4 - sqrt(4 * (sqrt(2) - 1) ^ 700)) / 2, (4 + sqrt(4 * (sqrt(2) - 1) ^ 700)) / 2 }` |
+| `"x^3 - (2*pi + 5)*x^2 + (pi^2 + 2*pi*5 - sqrt(2)*(pi - 3)^150)*x - 5*(pi^2 - sqrt(2)*(pi - 3)^150) = 0".Solve("x")`, roots `5` and `pi -+ 2^(1/4) (pi - 3)^75` | `5` twice and one root of the pair | the three roots, in Cardano's radicals |
+| `"x^4 - (2*sqrt(2) + 8)*x^3 + (2 - (pi - 3)^200 + 16*sqrt(2) + 7)*x^2 - (14*sqrt(2) + (2 - (pi - 3)^200)*8)*x + 7*(2 - (pi - 3)^200) = 0".Solve("x")`, roots `1`, `7` and `sqrt(2) -+ (pi - 3)^100` | `1` twice, `7` and one root of the pair | the four roots |
+
 ### A factor a denominator holds twice, written as a product, is counted twice
 
 **Silent: missing roots come back.** An equation in fractions is multiplied by a common denominator, and a base

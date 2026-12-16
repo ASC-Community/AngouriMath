@@ -1616,6 +1616,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static int MostDigitsWritten(Entity expression) => SizeOf(expression).MostDigits;
 
         /// <summary>
+        /// The orders the numbers <paramref name="expression"/> is written with span, by <see cref="SizeOf"/>, a number
+        /// raised to a whole power counted as the power of its size: <c>(sqrt(2) - 1)^700</c>, near <c>10^(-268)</c>, is
+        /// written with three digits and counted as 700 orders.
+        /// </summary>
+        internal static int OrdersSpanned(Entity expression) => SizeOf(expression).WrittenDigits;
+
+        /// <summary>
         /// Whether an interval enclosing <paramref name="value"/>, a number with no symbol in it, leaves out
         /// zero at some number of digits up to the reach <see cref="SizeOf"/> works out, or up to twice the
         /// digits of the longest number it is written with, whichever is more; never where a decimal in it

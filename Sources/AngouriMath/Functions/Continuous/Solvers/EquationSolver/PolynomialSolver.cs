@@ -167,15 +167,70 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// a discriminant, was 0, because a sum whose parts evaluate alike is read as 0, and is <c>4 10^(-150)</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2913
         /// </summary>
-        internal static Entity? ExpandedOverItsAtoms(Entity value)
+        internal static Entity? ExpandedOverItsAtoms(Entity value) => ExpandedOverItsAtoms(value, powersOfSums: false);
+
+        /// <summary>The terms <see cref="ExpandedOverItsAtoms(Entity, bool)"/> lets an expansion reach: the library's default cap.</summary>
+        private const long NumberExpansionTermCount = 2_000;
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is a power of a sum of numbers to a whole exponent past
+        /// <see cref="FewestPowersOfASum"/>.
+        /// </summary>
+        private static bool IsAHighPowerOfASum(Entity node)
+            => node is Powf(Sumf or Minusf, Integer exponent) && exponent.EInteger.Abs().CompareTo(FewestPowersOfASum) > 0 && !node.Vars.Any();
+
+        /// <summary>
+        /// <paramref name="exponent"/> as the fraction it is, not a whole number, however it is written: the quadratic's
+        /// root is written with <c>2 ^ (1/2)</c>, the <c>1/2</c> a quotient and not a number, where the equation is solved
+        /// without simplifying it. Null for anything else.
+        /// </summary>
+        private static Rational? FractionIn(Entity exponent)
+            => exponent switch
+            {
+                Integer => null,
+                Rational fraction => fraction,
+                Divf(Integer, Integer) => exponent.InnerSimplified is Rational fraction and not Integer ? fraction : null,
+                _ => null,
+            };
+
+        /// <summary>The exponents up to which <see cref="ExpandedOverItsAtoms(Entity, bool)"/> multiplies a power of a sum out.</summary>
+        private const int FewestPowersOfASum = 4;
+
+        /// <summary>
+        /// <see cref="ExpandedOverItsAtoms(Entity)"/>, with each power of a sum of numbers to a whole exponent past
+        /// <see cref="FewestPowersOfASum"/> read as a symbol too where <paramref name="powersOfSums"/> is set: so the sums
+        /// it is a term of are multiplied out, and it is not. A square or a cube is multiplied out still, as the
+        /// discriminants of the formulas are written with them, and their terms cancel only so.
+        /// </summary>
+        /// <remarks>
+        /// <c>8 - 4 (2 - (pi - 3)^200)</c> is <c>4 (pi - 3)^200</c>, near <c>10^(-170)</c>, and evaluates to its value
+        /// written that way. Expanded with the power multiplied out, it is a polynomial in <c>pi</c> with coefficients
+        /// near <c>10^100</c>, which evaluates to rounding.
+        /// https://github.com/asc-community/AngouriMath/issues/2979
+        /// </remarks>
+        private static Entity? ExpandedOverItsAtoms(Entity value, bool powersOfSums)
         {
             var atoms = new Dictionary<Entity, Variable>();
-            var symbolic = value.Replace(node =>
-                node is Variable.Constant || node is Powf(Number, Rational and not Integer)
+            var symbolic = value;
+            if (powersOfSums)
+            {
+                // The outermost first, so a power inside one stays inside its symbol.
+                foreach (var power in value.Nodes.Where(IsAHighPowerOfASum).ToList())
+                    if (symbolic.ContainsNode(power))
+                        symbolic = symbolic.Substitute(power, atoms[power] = Variable.CreateVariableUnchecked("%atom" + atoms.Count));
+                if (atoms.Count == 0)
+                    return null;
+            }
+            symbolic = symbolic.Replace(node =>
+                node is Variable.Constant || node is Powf(Number, var exponent) && FractionIn(exponent) is not null
                     ? atoms.TryGetValue(node, out var symbol) ? symbol : atoms[node] = Variable.CreateVariableUnchecked("%atom" + atoms.Count)
                     : node);
             if (atoms.Count == 0)
                 return null;
+            // The solver caps expansion at a few dozen terms for the equation it reads; this is a number, the atoms
+            // the only symbols in it, and the formulas' discriminants pass the cap before their terms cancel.
+            using var _ = MathS.Settings.MaxExpansionTermCount.Value < NumberExpansionTermCount
+                ? (System.IDisposable?)MathS.Settings.MaxExpansionTermCount.Set(NumberExpansionTermCount) : null;
             var expanded = symbolic.Expand();
             foreach (var pair in atoms)
                 expanded = expanded.Substitute(pair.Value, pair.Key);
@@ -241,16 +296,80 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (discriminant == Integer.Zero)
                 return null;
+            bool Evaluable(Entity candidate)
+                => candidate.Evaled is Real { IsZero: false } && EvaluatesToItsValue(candidate) && !IsShownToBeAnotherNumber(candidate, discriminant);
             var expanded = discriminant.Expand().InnerSimplified;
-            if (expanded.Evaled is Real { IsZero: false })
+            if (Evaluable(expanded))
                 return expanded;
-            if (ExpandedOverItsAtoms(discriminant) is { } overAtoms && overAtoms.Evaled is Real { IsZero: false })
+            if (ExpandedOverItsAtoms(discriminant) is { } overAtoms && Evaluable(overAtoms))
                 return overAtoms;
+            if (ExpandedOverItsAtoms(discriminant, powersOfSums: true) is { } overPowers && Evaluable(overPowers))
+                return overPowers;
             if (expanded == Integer.Zero)
                 return null;
             var simplified = Functions.PartialFractions.Bare(discriminant.Simplify());
-            return simplified.Evaled is Real { IsZero: false } ? simplified : null;
+            return Evaluable(simplified) ? simplified : null;
         }
+
+        /// <summary>
+        /// Whether <paramref name="rewritten"/>, a rational that <paramref name="value"/>, which is not, was rewritten
+        /// to, is shown to be another number by enclosures of both past the working digits. Rewriting a sum that
+        /// cancels can lose what is left of it: the discriminant of <c>(x + pi)(x^2 - 2 sqrt(2) x + 2 + 10^(-300))</c>,
+        /// near <c>4.65 10^(-296)</c>, expanded over its atoms and simplified, was the rational <c>1.296 10^(-297)</c>,
+        /// and Cardano's formula built from it gave a root <c>-pi</c> that the residual check then took for none.
+        /// A rewritten form that keeps its constants is not enclosed again: that costs enclosures to up to two
+        /// thousand digits on every discriminant read past its cancellation.
+        /// https://github.com/asc-community/AngouriMath/issues/2913
+        /// </summary>
+        private static bool IsShownToBeAnotherNumber(Entity rewritten, Entity value)
+            => rewritten is Rational && value is not Rational && ShownApartPastTheWorkingDigits(rewritten, value);
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, a number, evaluates to what it is: an enclosure of it to the working digits
+        /// is narrow beside its size, and holds what it evaluates to. A form read past a cancellation is taken for its
+        /// value only where it is; otherwise it cancels past the digits itself, and what it evaluates to is rounding.
+        /// </summary>
+        /// <remarks>
+        /// Expanding a power of a sum multiplies it out, and the terms of what it gives can be far larger than the
+        /// value: <c>(pi - 3)^200</c>, near <c>10^(-170)</c>, expanded is a polynomial in <c>pi</c> with coefficients
+        /// near <c>10^100</c>. The discriminant of <c>x^2 - 2 sqrt(2) x + 2 - (pi - 3)^200</c>, which evaluates to 0, was
+        /// expanded into that, which evaluates to some number near <c>10^58</c>, and the roots were written with it.
+        /// Neither was a root at the working digits, and both were dropped: <c>sqrt(x^2 + 2) = sqrt(2 sqrt(2) x + (pi - 3)^200)</c>,
+        /// whose roots are <c>sqrt(2) -+ (pi - 3)^100</c>, was answered <c>{ }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2979
+        /// </remarks>
+        internal static bool EvaluatesToItsValue(Entity value) => IsEnclosedNearItsValue(value) ?? value.Evaled is Complex { IsFinite: true };
+
+        /// <summary>
+        /// <see cref="EvaluatesToItsValue"/>, and <see langword="null"/> where no enclosure can be worked out, as of a
+        /// function the intervals do not read.
+        /// </summary>
+        private static bool? IsEnclosedNearItsValue(Entity value)
+        {
+            if (value is Rational)
+                return true;
+            if (value.Evaled is not Complex { IsFinite: true } evaluated)
+                return false;
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            var digits = precision.IsZero || !precision.CanFitInInt32() ? 100 : System.Math.Max(precision.ToInt32Unchecked(), 30);
+            if (Numerics.PreciseEvaluation.Of(value, digits) is not { } enclosure)
+                return null;
+            var size = EDecimal.Max(enclosure.Re.Magnitude, enclosure.Im.Magnitude);
+            if (!size.IsFinite)
+                return false;
+            var near = size.Multiply(NearItsEnclosure);
+            return IsNear(evaluated.RealPart.EDecimal, enclosure.Re) && IsNear(evaluated.ImaginaryPart.EDecimal, enclosure.Im);
+
+            bool IsNear(EDecimal part, Numerics.PreciseInterval interval)
+                => interval.High.Subtract(interval.Low).CompareTo(near) <= 0
+                   && part.Subtract(interval.High).CompareTo(near) <= 0 && interval.Low.Subtract(part).CompareTo(near) <= 0;
+        }
+
+        /// <summary>
+        /// How wide beside its size an enclosure of a number may be, and how far from it what the number evaluates to,
+        /// for <see cref="EvaluatesToItsValue"/>: a part in <c>10^20</c>, far wider than rounding to a hundred digits leaves.
+        /// </summary>
+        [ConstantField] private static readonly EDecimal NearItsEnclosure = EDecimal.FromString("1E-20");
 
         /// <summary>
         /// Whether two roots evaluate apart by more than <c>10^(-90)</c> of their size. Closer
@@ -314,7 +433,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
             var working = System.Math.Max(precision.CanFitInInt32() ? precision.ToInt32Unchecked() : MostDigitsToTellApart, 50);
-            var written = StatementSolver.MostDigitsWritten(value);
+            // A power written with a few digits can be far from 1, and what it is part of as close to another number:
+            // the roots 2 -+ (sqrt(2) - 1)^350 were each taken for 2 at a hundred and three digits.
+            // https://github.com/asc-community/AngouriMath/issues/2979
+            var written = System.Math.Max(StatementSolver.MostDigitsWritten(value), StatementSolver.OrdersSpanned(value));
             var most = System.Math.Min(MostDigitsToTellApart, working + 3 * written);
             for (var digits = System.Math.Min(most, working + written); ; digits = System.Math.Min(2 * digits, most))
             {
@@ -525,8 +647,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 D0 = EvaluableWhereSmall(D0, MathS.Sqr(b), 3 * a * c);
                 D1 = EvaluableWhereSmall(D1 is Rational { IsZero: true } ? writtenD1 : D1, 2 * MathS.Pow(b, 3), 9 * a * b * c, 27 * MathS.Sqr(a) * d);
             }
+            // The square root's argument is -27 a^2 times the discriminant, which two roots close together make small
+            // beside its terms. Where it cancels past the working digits it evaluates with either sign, and the sign
+            // decides which root each cube root of unity gives: with the roots 5 and pi -+ s, s = 2^(1/4) (pi - 3)^75,
+            // two of the three formulas evaluated to 5, which was answered twice, and pi - s was not answered.
+            // https://github.com/asc-community/AngouriMath/issues/2913
+            var underTheRoot = MathS.Sqr(D1) - 4 * MathS.Pow(D0, 3);
+            if (!shifted)
+                underTheRoot = EvaluableWhereSmall(underTheRoot, simplifying: false, MathS.Sqr(D1), 4 * MathS.Pow(D0, 3));
             var C = !shifted
-                ? MathS.Pow((D1 + MathS.Sqrt(MathS.Sqr(D1) - 4 * MathS.Pow(D0, 3))) / 2, Rational.Create(1, 3))
+                ? MathS.Pow((D1 + MathS.Sqrt(underTheRoot)) / 2, Rational.Create(1, 3))
                 : D1.Evaled is Real { IsNegative: true }
                     ? -MathS.Pow(-D1, Rational.Create(1, 3))
                     : MathS.Pow(D1, Rational.Create(1, 3));
@@ -597,20 +727,37 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2913
         /// </remarks>
         private static Entity EvaluableWhereSmall(Entity value, params Entity[] terms)
+            => EvaluableWhereSmall(value, simplifying: true, terms);
+
+        /// <summary>
+        /// <see cref="EvaluableWhereSmall(Entity, Entity[])"/>, trying a simplified form only where
+        /// <paramref name="simplifying"/>: the argument of a square root in Cardano's or Ferrari's formula is built of
+        /// what has been made evaluable already, and simplifying one of a quartic with <c>10^(-170) pi</c> in it took
+        /// nine seconds to give nothing the expanded forms had not.
+        /// </summary>
+        private static Entity EvaluableWhereSmall(Entity value, bool simplifying, params Entity[] terms)
         {
             if (value is Rational || !IsSmallBesideItsTerms(value, terms))
                 return value;
+            // A candidate small beside the terms is taken only where an enclosure shows it evaluates to its value, as
+            // the argument of Cardano's square root is when two roots are close; without one, a small value is what
+            // rounding leaves.
             bool Evaluable(Entity candidate)
-                => candidate is Rational { IsZero: false }
-                   || candidate.Evaled is Complex { IsFinite: true, IsZero: false } && !IsSmallBesideItsTerms(candidate, terms);
+                => (candidate is Rational { IsZero: false }
+                    || candidate.Evaled is Complex { IsFinite: true, IsZero: false }
+                       && (IsSmallBesideItsTerms(candidate, terms) ? IsEnclosedNearItsValue(candidate) is true : EvaluatesToItsValue(candidate)))
+                   && !IsShownToBeAnotherNumber(candidate, value);
             var expanded = value.Expand().InnerSimplified;
             if (Evaluable(expanded))
                 return expanded;
             var overAtoms = ExpandedOverItsAtoms(value);
             if (overAtoms is not null && Evaluable(overAtoms))
                 return overAtoms;
-            var simplified = Functions.PartialFractions.Bare(value.Simplify());
-            if (Evaluable(simplified))
+            if (InItsAtoms(value, ERational.One, powersOfSums: true) is { } inAtomsAndPowers && Evaluable(inAtomsAndPowers))
+                return inAtomsAndPowers;
+            if (ExpandedOverItsAtoms(value, powersOfSums: true) is { } overPowers && Evaluable(overPowers))
+                return overPowers;
+            if (simplifying && Functions.PartialFractions.Bare(value.Simplify()) is var simplified && Evaluable(simplified))
                 return simplified;
             // Zero only where nothing shows otherwise: a sum whose parts evaluate alike is read as 0 by
             // each of these, and x^3 + (3 - 6 sqrt(2)) x^2 + ... with three roots 10^(-300) apart has a D1 so read.
@@ -656,11 +803,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// rationals, exactly. Null where it is not such a polynomial, as where it divides by a radical.
         /// </summary>
         /// <remarks>
-        /// <see cref="ExpandedOverItsAtoms"/> expands too, but leaves <c>sqrt(2)^3</c> and two rationals in a sum
+        /// <see cref="ExpandedOverItsAtoms(Entity)"/> expands too, but leaves <c>sqrt(2)^3</c> and two rationals in a sum
         /// beside one another, so what it gives can still be terms near 1 that cancel to <c>10^(-200)</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2913
         /// </remarks>
-        private static Entity? InItsAtoms(Entity value, ERational factor)
+        private static Entity? InItsAtoms(Entity value, ERational factor) => InItsAtoms(value, factor, powersOfSums: false);
+
+        /// <summary>
+        /// <see cref="InItsAtoms(Entity, ERational)"/>, with each power of a sum of numbers to a whole exponent past
+        /// <see cref="FewestPowersOfASum"/> read as one more atom where <paramref name="powersOfSums"/> is set, as
+        /// <see cref="ExpandedOverItsAtoms(Entity, bool)"/> reads it.
+        /// https://github.com/asc-community/AngouriMath/issues/2979
+        /// </summary>
+        private static Entity? InItsAtoms(Entity value, ERational factor, bool powersOfSums)
         {
             var atoms = new List<Entity>();
             var relations = new List<(int Degree, ERational Power)?>();
@@ -687,13 +842,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return rest.IsZero ? power : power * MathS.Pow(AtomOf(MathS.Pow(Rational.Create(n), Rational.Create(1, d)), (d, n)), Integer.Create(rest));
             }
             var unreadable = false;
-            var symbolic = value.Replace(node =>
+            var symbolic = value;
+            if (powersOfSums)
+            {
+                foreach (var power in value.Nodes.Where(IsAHighPowerOfASum).ToList())
+                    if (symbolic.ContainsNode(power))
+                        symbolic = symbolic.Substitute(power, AtomOf(power, null));
+                if (atoms.Count == 0)
+                    return null;
+            }
+            symbolic = symbolic.Replace(node =>
             {
                 switch (node)
                 {
                     case Variable.Constant:
                         return AtomOf(node, null);
-                    case Powf(Rational @base, Rational { ERational: var exponent } and not Integer):
+                    case Powf(Rational @base, var written) when FractionIn(written) is { ERational: var exponent }:
                         if (!exponent.Denominator.CanFitInInt32() || exponent.Denominator.ToInt32Checked() > MultivariatePolynomial.MaxDegree
                             || !exponent.Numerator.CanFitInInt32() || @base.ERational.IsZero)
                         {
@@ -882,7 +1046,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             Entity scale = Integer.One;
             if (numeric && ResolventNearATripleRoot(alpha, beta, gamma, ref P, ref Q) is { } power)
                 scale = power;
-            var S = MathS.Sqrt(scale == Integer.One ? MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27 : ExactWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27));
+            // The argument is the resolvent's discriminant over -108, small where two roots of the quartic are close,
+            // and read past its cancellation as Cardano's is in SolveCubic, since its sign picks the cube root U: the roots
+            // 1, 7 and sqrt(2) -+ (pi - 3)^100 were answered without 1 and with sqrt(2) - (pi - 3)^100 twice. The form read
+            // so is larger, and a quartic with two such pairs, one 10^(-150) apart, took 20 seconds where it took 4.
+            // https://github.com/asc-community/AngouriMath/issues/2913
+            var S = MathS.Sqrt(scale == Integer.One
+                ? numeric ? EvaluableWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, simplifying: false, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27) : MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27
+                : ExactWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27));
             var R = -Q / 2 + S;
             var U = MathS.Pow(R, oneThird)
                 .InnerSimplified;
