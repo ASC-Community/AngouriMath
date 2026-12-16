@@ -1892,10 +1892,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// it is read.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// Only the value of anything else is read, a sum among them, and as no smaller than
         /// <c>10^-</c><see cref="FewWrittenDigits"/>: a sum that is 0, as one in a real root through non-real
         /// intermediates can be, is worked out as what rounding leaves of it, and a product with it read by its
         /// value would raise the digits for that root, which holds 0 at each.
+        /// </para>
+        /// <para>
+        /// A sum of real terms that evaluates to less than that is read by <see cref="OrderOfASumPastTheDigits"/>
+        /// instead, as small as an enclosure of it alone shows it to be: <c>8 - 4 (3 - erf(25))</c>, near
+        /// <c>-3.3 10^-273</c>, is a sum of ordinary numbers, and over the reals the roots
+        /// <c>sqrt(2) -+ 2.9 10^-137 i</c> of <c>x^2 - 2 sqrt(2) x + 2 + (1 - erf(25))</c> were kept.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </para>
         /// </remarks>
         private static (long Above, long Below) OrdersOfTheProducts(Entity root)
         {
@@ -1908,7 +1917,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 double? order = node switch
                 {
-                    Complex number => Log10OfTheSizeOf(number),
+                    Complex number => Log10OfTheSizeOf(number.Abs().EDecimal),
                     Mulf(var left, var right) => OrderOf(left) + OrderOf(right),
                     Divf(var left, var right) => OrderOf(left) - OrderOf(right),
                     Powf(var @base, var exponent) => OfThePower(@base, exponent),
@@ -1933,16 +1942,51 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 foreach (var operand in node.DirectChildren)
                     OrderOf(operand);
-                return node.Evaled is Complex value && Log10OfTheSizeOf(value) is { } ofTheValue
+                if (node is Sumf or Minusf && OrderOfASumPastTheDigits(node) is { } cancelled)
+                {
+                    below = System.Math.Max(below, -cancelled);
+                    return cancelled;
+                }
+                return node.Evaled is Complex value && Log10OfTheSizeOf(value.Abs().EDecimal) is { } ofTheValue
                     ? System.Math.Max(ofTheValue, -FewWrittenDigits) : null;
             }
-
-            static double? Log10OfTheSizeOf(Complex value)
-                => value.Abs().EDecimal is { IsFinite: true, IsZero: false } size && size.Exponent.CanFitInInt32()
-                    ? size.Exponent.ToInt64Checked() + size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Checked()
-                      + System.Math.Log10(EDecimal.FromEInteger(size.UnsignedMantissa).ScaleByPowerOfTen(-size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()).ToDouble())
-                    : null;
         }
+
+        /// <summary>
+        /// The decimal order of <paramref name="sum"/>, a sum of real terms that evaluates to under
+        /// <c>10^-</c><see cref="FewWrittenDigits"/>, from an enclosure of it alone that leaves 0 out, in as many
+        /// more digits as it takes, up to <see cref="MostRisenDigits"/> more; <see langword="null"/> where it
+        /// evaluates to more, where none does, as for a sum that is 0, or where it has no real enclosure.
+        /// </summary>
+        /// <remarks>
+        /// Read for <see cref="OrdersOfTheProducts"/>: what a sum of ordinary terms such as <c>1 - erf(25)</c>
+        /// evaluates to past the working digits is rounding, so its size is not read from that value.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </remarks>
+        private static double? OrderOfASumPastTheDigits(Entity sum)
+        {
+            if (sum.Evaled is not Real { EDecimal: var value } || value.Abs().CompareTo(BelowFewWrittenDigits) >= 0)
+                return null;
+            var start = IntervalDigits();
+            for (var digits = start; ; digits = System.Math.Min(2 * digits, start + MostRisenDigits))
+            {
+                if (Numerics.PreciseEvaluation.Of(sum, digits) is not { IsFinite: true, IsReal: true } enclosure)
+                    return null;
+                if (enclosure.Re.Mignitude.Sign > 0)
+                    return Log10OfTheSizeOf(enclosure.Re.Magnitude);
+                if (digits >= start + MostRisenDigits)
+                    return null;
+            }
+        }
+
+        [AngouriMath.Core.ConstantField] private static readonly EDecimal BelowFewWrittenDigits = EDecimal.FromString("1E-" + FewWrittenDigits);
+
+        /// <summary>log10 of <paramref name="size"/>, a number not below 0, or <see langword="null"/> where it is 0 or not finite.</summary>
+        private static double? Log10OfTheSizeOf(EDecimal size)
+            => size is { IsFinite: true, IsZero: false } && size.Exponent.CanFitInInt32()
+                ? size.Exponent.ToInt64Checked() + size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Checked()
+                  + System.Math.Log10(EDecimal.FromEInteger(size.UnsignedMantissa).ScaleByPowerOfTen(-size.UnsignedMantissa.GetDigitCountAsEInteger().ToInt32Checked()).ToDouble())
+                : null;
 
         [System.ThreadStatic] private static int risingDigitsOff;
 
