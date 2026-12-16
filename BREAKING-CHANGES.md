@@ -855,6 +855,36 @@ are right, 20 wrong are unevaluated, and every answer that was right is unchange
 | `beta(-1 + 10^(-90) * (pi + i), 1/2)` | `0.1931471806 - 5e89 i` | unevaluated |
 | `gamma(-3 + 10^(-30) * sqrt(5))` | `-7.453559925e28`, right to 70 digits | right to the 100 |
 
+### gamma, digamma, polygamma and beta of an expression near a pole keep the part its rounding lost
+
+**Silent: wrong numbers become right ones.** An argument that is not a number was evaluated to the working digits before
+the function was asked, and near a pole the rounding is as large as the distance from the pole, or larger than a part
+of it, so the value lost that part. `gamma(exp(10^(-150) i) - 1)` was asked at `-1 + 10^(-150) i`, without the
+`-5 10^(-301)` of its real part. Such an argument, within ten digits of a pole, is now evaluated again with more digits
+until two evaluations agree on the pole's term in each part. Separately, `polygamma(n, .)` for `n >= 1` near a pole
+summed powers of `cot(pi w)` that cancel down to the pole's term, and lost what was left beside it; it now takes the
+pole's term and the rest apart, as a Laurent series. `beta` adds its arguments without the downcasting, which took
+`1/2 + 3 10^(-60) (1 + i)` for `1/2 + 3 10^(-60) i`. Measured on master (c255056fd) and on this branch, against mpmath at
+up to `6k + 300` digits, over 6379 points at `10^(-k)`, `k` from 5 to 1000, from the poles and from 0 of gamma, the
+factorial, beta, digamma and `polygamma(1..3, .)`, as numbers and as expressions, and away from them: 896 wrong, or wrong in one part, are
+right, 40 unevaluated are right, and every answer that was right is unchanged. An argument evaluated again costs time:
+at `10^(-300)` from a pole with an irrational in it, up to 4 seconds, where it was 50 ms
+([#2874](https://github.com/asc-community/AngouriMath/issues/2874)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `polygamma(1, 10^(-99) * (1 + i))` | `8.224670334 - 5e197 i` | `1.644934067 - 5e197 i` |
+| `polygamma(2, 10^(-99) * (sqrt(3) + i))` | `-6.082009848e196 + 2.5e296 i` | `-2.404113806 + 2.5e296 i` |
+| `polygamma(3, -1 + 10^(-60) * exp(pi * i / 8))` | `-1.124885467e141 - 6e240 i` | `12.4939394 - 6e240 i` |
+| `polygamma(1, -1 + sin(10^(-101) * (1 + i)))` | `9.224670334 - 5e201 i` | `2.9782674 - 5e201 i` |
+| `gamma(exp(10^(-150) * i) - 1)` | `-0.5772156649 - 1e150 i` | `-1.077215665 - 1e150 i` |
+| `gamma(-1 + 10^(-99) * (1 + sqrt(3) * i))` | `-0.4227843351 + 5.773502692e98 i` | `-2.5e98 + 4.330127019e98 i` |
+| `gamma(2 * (-3/2 + 10^(-150) * pi) + 10^(-150) * i)` | `-0.2093529447 + 1.666666667e149 i` | `-2.587051602e148 + 4.117420505e147 i` |
+| `digamma(-1 + (cos(10^(-50)) - 1 + 10^(-50) * i))` | `0.4227843351 + 1e50 i` | `0.9227843351 + 1e50 i` |
+| `(-3 + (exp(10^(-100) * i) - 1))!` | `0.4613921675 - 5e99 i` | `0.2113921675 - 5e99 i` |
+| `beta(-1 + (exp(10^(-100) * i) - 1), 1/2)` | `0.1931471806 - 5e99 i` | `-0.05685281944 - 5e99 i` |
+| `beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)` | `1.386294361 - 3.141592654e60 i` | `1.570796327e60 - 1.570796327e60 i` |
+
 ### A geometric sum keeps its value where its base is 0
 
 **Silent: NaN becomes the sum's value, and closed forms change shape.** A geometric sum with a shifted exponent was

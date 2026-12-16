@@ -1260,6 +1260,38 @@ namespace AngouriMath.Tests.Common
         public void Issue2874_AWholeNumberPlusADecimalKeepsTheDecimalsDigits(string expression, string real, string imaginary)
             => AssertTheParts(expression, real, imaginary);
 
+        // Near a pole of order N, polygamma(N - 1, .) took cot(pi w) to the working digits and summed powers of it up to the
+        // N-th, which cancel down to the pole's term, about 1/w^N, and left a part of the value that is small beside it
+        // with the working digits less N times those w is below 1: polygamma(1, 10^-99 (1 + i)), about pi^2/6 - 5 10^197 i,
+        // had the real part 8.22. The true values are mpmath's at 1500 digits.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("polygamma(1, 10^(-99) * (1 + i))", "1.64493406684822643647241516664602518921894990120679843773555822937000747040320087383362890061975870289989", "-5e+197")]
+        [InlineData("polygamma(1, -2 + 10^(-150) * (1 - i))", "2.894934066848226436472415166646025189218949901206798437735558229370007470403200873833628900619758705304", "5e+299")]
+        [InlineData("polygamma(2, 10^(-99) * (sqrt(3) + i))", "-2.40411380631918857079947632302289998152997258468099776358454311068367641157262618037291174721867050504457", "2.5e+296")]
+        [InlineData("polygamma(3, -1 + 10^(-60) * exp(pi * i / 8))", "12.4939394022668291490960221792470074166485057115123614460978564738615918919728711534407092794730160566186", "-6e+240")]
+        public void Issue2874_NearAPoleOfPolygammaThePartBesideThePolesTermIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // An argument that is not a number carries the rounding of what made it, and near a pole of order N that rounding,
+        // over the distance w from the pole to the power N + 1, moves the value: gamma(exp(10^-150 i) - 1) was asked at
+        // -1 + 10^-150 i, without the -5 10^-301 of its real part, and was -0.577 - 10^150 i; -1 + 10^-99 (1 + sqrt(3) i)
+        // was written out as -1 + 1.7 10^-99 i. Such an argument is evaluated again with more digits until two evaluations
+        // agree to what the value needs. The true values are mpmath's at 1500 digits.
+        // https://github.com/asc-community/AngouriMath/issues/2874
+        [Theory]
+        [InlineData("gamma(exp(10^(-150) * i) - 1)", "-1.07721566490153286060651209008240243104215933593992359880576723488486772677766467093694706329174674951463", "-1e+150")]
+        [InlineData("(-3 + (exp(10^(-100) * i) - 1))!", "0.211392167549233569696743954958798784478920332030038200597116382557566136611167664531526468354126625242684", "-5e+99")]
+        [InlineData("gamma(2 * (-3/2 + 10^(-150) * pi) + 10^(-150) * i)", "-2.58705160224412692393204050986124433963490266711867375866558462137908080343338615578861938207013383338221e+148", "4.11742050530960668302822010650269091753615081435155271451620210268198825549150024406107545853749862016136e+147")]
+        [InlineData("digamma(-1 + (cos(10^(-50)) - 1 + 10^(-50) * i))", "0.922784335098467139393487909917597568957840664060076401194232765115132273222335329063052936708253250356661", "1.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000023949e+50")]
+        [InlineData("polygamma(1, -1 + sin(10^(-101) * (1 + i)))", "2.9782674001815597698057484999793585225522832345401317710688915627033408037365342071669622339530920386333", "-5e+201")]
+        [InlineData("gamma(-1 + 10^(-99) * (1 + sqrt(3) * i))", "-2.50000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000422784e+98", "4.33012701892219323381861585376468091735701313452595157013951744862983254227200009270286546689312143918907e+98")]
+        [InlineData("beta(-1 + (exp(10^(-100) * i) - 1), 1/2)", "-0.0568528194400546905827678785418234319244998656397447458793199905066063780303052843941366730035813124579985", "-5e+99")]
+        // beta adds its arguments without the downcasting, which took 1/2 + 10^-60 (1 + i) for 1/2 + 10^-60 i.
+        [InlineData("beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)", "1570796326794896619231321691639751442098584699687552910487473.68244826932303372333377826032902419468499134", "-1570796326794896619231321691639751442098584699687552910487472.29615390820314310449931401741267105853399107")]
+        public void Issue2874_AnArgumentNearAPoleIsEvaluatedAgainWithMoreDigits(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
         // Taking the whole number apart asked an infinite real part for its integer, which threw: the limit of gamma(-ln x)
         // at -oo, which evaluates the factorial at -oo - (1 + pi) i, crashed. It is left unevaluated, as it was before.
         // https://github.com/asc-community/AngouriMath/issues/2874

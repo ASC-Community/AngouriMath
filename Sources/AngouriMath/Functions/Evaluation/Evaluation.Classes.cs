@@ -1044,6 +1044,138 @@ namespace AngouriMath
             }
         }
 
+        /// <summary>
+        /// The value of <paramref name="argument"/> with as many digits of its distance from a pole of the gamma function
+        /// as the function's value near that pole wants, where at the working digits it is too near the pole for them;
+        /// otherwise <see langword="null"/>. <paramref name="poleOrder"/> is the order of the function's poles: 1 for
+        /// the gamma function, the factorial and beta, and <c>n + 1</c> for <c>polygamma(n, .)</c>; <paramref name="firstPole"/>
+        /// is the rightmost, <c>0</c>, or <c>-1</c> for the factorial.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A value carries the rounding of what made it, and near a pole of order <c>N</c> an absolute error <c>e</c> in the
+        /// distance <c>w</c> moves the value by about <c>e/w^(N + 1)</c>, a part of it that is small beside the pole's
+        /// term as much as the rest: <c>gamma(exp(10^(-150) i) - 1)</c>, about <c>-1.077 - 10^150 i</c>, was asked at
+        /// <c>-1 + 10^(-150) i</c>, the <c>-5 10^(-301)</c> of its real part lost, and answered <c>-0.577 - 10^150 i</c>;
+        /// <c>polygamma(1, -1 + sin(10^(-101) (1 + i)))</c> was short of the <c>1/3</c> that the sine's cube puts in its
+        /// real part.
+        /// </para>
+        /// <para>
+        /// So the argument is evaluated again, first with twice as many digits more as <c>w</c> is below 1, then with
+        /// half as many again each time, until two evaluations give the pole's term <c>1/w^N</c> the same in each part
+        /// to the working digits of that part, or of 1, the size of the rest of the value. A whole number plus a decimal starts from <see cref="ASumWithItsWholeSummandsExact"/>. Past forty times
+        /// the working digits it is left as it was. A workaround for evaluating to fixed digits, to go when v3 evaluates
+        /// exactly: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// https://github.com/asc-community/AngouriMath/issues/2874
+        /// </para>
+        /// </remarks>
+        private protected static Number.Complex? AnArgumentNearAPole(Entity argument, int poleOrder, int firstPole = 0)
+        {
+            var sum = ASumWithItsWholeSummandsExact(argument);
+            return WithMoreDigits(sum) ?? sum;
+
+            Number.Complex? WithMoreDigits(Number.Complex? start)
+            {
+                // An order past 50 has its pole's term too long to take exactly.
+                if (poleOrder > 50 || argument is Number || (start ?? argument.Evaled) is not Number.Complex value)
+                    return null;
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var precision = context.Precision.ToInt32Unchecked();
+                if (NearAPole(value, context, firstPole) is not var (size, scale))
+                    return null;
+                // A rational is exact, unless the working digits rounded the argument onto it.
+                if (value is Number.Rational && argument.InnerSimplified is Number)
+                    return null;
+                // The rounding of a value of size max(1, |m|) moves the function's by as much over w^(N + 1); where that
+                // is short of the working digits by fewer than ten, the value is taken as it is.
+                if (size != long.MinValue && (poleOrder + 1L) * -size + scale < 10)
+                    return null;
+                var (distance, digits) = (Distance(value, context), (long)precision);
+                // Enough digits for a part that the distance's larger part, squared, leaves, as the real part of
+                // exp(10^-150 i) - 1; then a half again of the digits added, until two agree.
+                digits = precision + 20 + scale + (size == long.MinValue ? precision : -2L * size);
+                for (var again = 0; again < 6; again++, digits += Math.Max(40, (digits - precision) / 2))
+                {
+                    if (digits > 40L * precision)
+                        return null;
+                    Number.Complex wider;
+                    using (MathS.Settings.DowncastingEnabled.Set(false))
+                    using (MathS.Settings.DecimalPrecisionContext.Set(context.WithPrecision((int)digits)))
+                        if (argument.Evaled is Number.Complex widerValue)
+                            wider = widerValue;
+                        else
+                            return null;
+                    if (NearAPole(wider, context, firstPole) is not var (widerSize, _))
+                        return null;
+                    var widerDistance = Distance(wider, context);
+                    // On the pole at both: the function answers the pole.
+                    var agree = widerSize == long.MinValue || size == long.MinValue
+                        ? widerSize == size
+                        : PolesTermsAgree(distance, widerDistance);
+                    if (agree)
+                        return wider is Number.Rational ? wider : Number.Complex.CreateUnrounded(wider.RealPart.EDecimal, wider.ImaginaryPart.EDecimal);
+                    (distance, size) = (widerDistance, widerSize);
+                }
+                return null;
+
+                // The pole's term, 1/w^N, from each distance, the same in each part to the working digits of that part or
+                // of 1, the size of the rest of the value. The power is exact, so that a part its terms cancel down, as the
+                // real part of (1 + i)^2, is what those digits make it.
+                bool PolesTermsAgree((PeterO.Numbers.EDecimal Re, PeterO.Numbers.EDecimal Im) w, (PeterO.Numbers.EDecimal Re, PeterO.Numbers.EDecimal Im) wider)
+                {
+                    var compare = PeterO.Numbers.EContext.ForPrecision(precision + 10);
+                    var (a, b) = (PolesTerm(w), PolesTerm(wider));
+                    return Close(a.Re, b.Re) && Close(a.Im, b.Im);
+
+                    (PeterO.Numbers.EDecimal Re, PeterO.Numbers.EDecimal Im) PolesTerm((PeterO.Numbers.EDecimal Re, PeterO.Numbers.EDecimal Im) x)
+                    {
+                        var power = (Re: PeterO.Numbers.EDecimal.One, Im: PeterO.Numbers.EDecimal.Zero);
+                        for (var i = 0; i < poleOrder; i++)
+                            power = (power.Re.Multiply(x.Re).Subtract(power.Im.Multiply(x.Im)), power.Re.Multiply(x.Im).Add(power.Im.Multiply(x.Re)));
+                        var squared = power.Re.Multiply(power.Re).Add(power.Im.Multiply(power.Im));
+                        return (power.Re.Divide(squared, compare), power.Im.Negate().Divide(squared, compare));
+                    }
+                    bool Close(PeterO.Numbers.EDecimal x, PeterO.Numbers.EDecimal y)
+                    {
+                        var difference = x.Subtract(y).Abs();
+                        var against = y.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0 ? y.Abs() : PeterO.Numbers.EDecimal.One;
+                        return difference.IsZero || Log10(difference) < Log10(against) + 1 - precision;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="z"/> less the whole number nearest its real part, exactly, which for a rational is first
+        /// taken exactly and then written out to <paramref name="context"/>'s digits.
+        /// </summary>
+        private static (PeterO.Numbers.EDecimal Re, PeterO.Numbers.EDecimal Im) Distance(Number.Complex z, PeterO.Numbers.EContext context)
+            => (Number.AWholeNumberApart(z.RealPart, context).Fraction, z.ImaginaryPart is Number.Rational { ERational: var q } ? q.ToEDecimal(context) : z.ImaginaryPart.EDecimal);
+
+        /// <summary>
+        /// For <paramref name="z"/> left of <c><paramref name="firstPole"/> + 1/2</c> and within a hundredth of a whole number <c>m</c>, the power of ten
+        /// of the larger part of its distance from <c>m</c>, rounded down, or <see cref="long.MinValue"/> where the
+        /// distance is 0, and that of <c>max(1, |m|)</c>; otherwise <see langword="null"/>.
+        /// </summary>
+        private static (long Size, long Scale)? NearAPole(Number.Complex z, PeterO.Numbers.EContext context, int firstPole)
+        {
+            var re = z.RealPart.EDecimal;
+            if (!re.IsFinite || !z.ImaginaryPart.EDecimal.IsFinite || re.CompareTo(PeterO.Numbers.EDecimal.Create(10 * firstPole + 5, -1)) >= 0)
+                return null;
+            var (fraction, im) = Distance(z, context);
+            var larger = fraction.Abs().CompareTo(im.Abs()) >= 0 ? fraction.Abs() : im.Abs();
+            if (larger.CompareTo(PeterO.Numbers.EDecimal.Create(1, -2)) >= 0)
+                return null;
+            var scale = re.Abs().CompareTo(PeterO.Numbers.EDecimal.One) > 0 ? Log10(re.Abs()) + 1 : 0;
+            return (larger.IsZero ? long.MinValue : Log10(larger), scale);
+        }
+
+        /// <summary>The power of ten of a nonzero <paramref name="x"/>, rounded down.</summary>
+        private static long Log10(PeterO.Numbers.EDecimal x)
+            => x.Exponent.ToInt64Unchecked() + x.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked() - 1;
+
         private Entity ExpandOnOneArgument(Entity expr, Func<Entity, Entity?> operation, Func<Entity, Entity, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
