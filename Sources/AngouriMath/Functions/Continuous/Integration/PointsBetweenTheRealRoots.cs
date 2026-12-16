@@ -36,17 +36,9 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         internal static string[] With(string[] fixedPoints, Entity integrand, Variable x)
         {
-            var roots = new List<double>();
-            foreach (var piece in Pieces(integrand, x).Distinct())
-            {
-                var (above, below) = Functions.SingleQuotient.Of(piece);
-                foreach (var side in new[] { above, below })
-                    if (RealRootsOf(side, x) is { } found)
-                        roots.AddRange(found);
-            }
+            var roots = RealRoots(integrand, x);
             if (roots.Count < 2)
                 return fixedPoints;
-            roots.Sort();
             var points = new List<string>(fixedPoints);
             for (var i = 0; i + 1 < roots.Count && points.Count < fixedPoints.Length + MostPoints; i++)
             {
@@ -58,6 +50,24 @@ namespace AngouriMath.Functions.Algebra
                     points.Add(Written(left + fraction * (right - left)));
             }
             return points.ToArray();
+        }
+
+        /// <summary>
+        /// The real roots, in doubles and in order, of the polynomials in <paramref name="integrand"/> under a root, a
+        /// logarithm, a modulus or a sign, each factor taken on its own.
+        /// </summary>
+        internal static List<double> RealRoots(Entity integrand, Variable x)
+        {
+            var roots = new List<double>();
+            foreach (var piece in Pieces(integrand, x).Distinct())
+            {
+                var (above, below) = Functions.SingleQuotient.Of(piece);
+                foreach (var side in new[] { above, below })
+                    if (RealRootsOf(side, x) is { } found)
+                        roots.AddRange(found);
+            }
+            roots.Sort();
+            return roots;
         }
 
         /// <summary>The arguments of the roots, logarithms, moduli and signs in <paramref name="integrand"/>.</summary>
@@ -170,7 +180,7 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>A point as the decimal the sample points are written in, to twelve digits.</summary>
-        private static string Written(double point)
+        internal static string Written(double point)
             => EDecimal.FromString(point.ToString("R", CultureInfo.InvariantCulture))
                 .RoundToPrecision(EContext.ForPrecision(12)).ToString();
 

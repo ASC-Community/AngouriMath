@@ -6,6 +6,7 @@
 //
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using AngouriMath.Core;
 using AngouriMath.Numerics;
@@ -44,7 +45,9 @@ namespace AngouriMath.Functions.Algebra
     /// variable is measured with the symbols pinned, and only its real part is taken, the one change that holds for
     /// every real value of them. The points sampled include points between the real roots of the integrand's
     /// polynomials (<see cref="PointsBetweenTheRealRoots"/>), where an interval can be shorter than the gaps between
-    /// the fixed ones.
+    /// the fixed ones. Where none of those finds the answer off the real line, it is looked for on a fine grid in
+    /// doubles (<see cref="WhereItLooksOffTheRealLine"/>), since an interval can also end at a root of the answer's
+    /// own logarithm, and a point found there is measured as the others are.
     /// https://github.com/asc-community/AngouriMath/issues/2902
     /// </para>
     /// </remarks>
@@ -67,7 +70,26 @@ namespace AngouriMath.Functions.Algebra
                 written.Add(at);
             }
             if (points.Count < 2 || !OffTheRealLineAtOne(antiderivative, x, points))
-                return antiderivative;
+            {
+                // An interval can end where the answer's own logarithm changes sign, which no polynomial of the
+                // integrand's says: ln((1 + u)/(1 - u)) for an artanh piece of ln(sqrt(q) + 1)/x^2 is off the real line
+                // next to each end of the real domain of sqrt(q), short of every point above. Such points are looked
+                // for in doubles, and each is measured exactly before it counts.
+                var located = false;
+                foreach (var at in WhereItLooksOffTheRealLine(antiderivative, integrand, x, written))
+                {
+                    var point = Number.Real.Create(EDecimal.FromString(at));
+                    if (Classify(integrand.Substitute(x, point)) is not Kind.Real)
+                        continue;
+                    points.Add(point);
+                    written.Add(at);
+                    if (Classify(antiderivative.Substitute(x, point)) is Kind.OffTheRealLine)
+                        located = true;
+                }
+                // And the integrand's real domain can be short enough to hold one point or none of the others.
+                if (!located || points.Count < 2)
+                    return antiderivative;
+            }
 
             var withTheModulus = antiderivative;
             for (var round = 0; round < MostRounds; round++)
@@ -124,13 +146,23 @@ namespace AngouriMath.Functions.Algebra
                     pinnedIntegrand = pinnedIntegrand.Substitute(symbols[k], value);
                 }
                 var points = new List<Entity>();
+                var written = new List<string>();
                 foreach (var at in PointsBetweenTheRealRoots.With(SamplePoints, pinnedIntegrand, x))
                 {
                     var point = Number.Real.Create(EDecimal.FromString(at));
                     if (Classify(pinnedIntegrand.Substitute(x, point)) is Kind.Real)
+                    {
                         points.Add(point);
+                        written.Add(at);
+                    }
                 }
-                if (points.Count >= 2 && OffTheRealLineAtOne(pinnedAntiderivative, x, points))
+                if (points.Count < 2)
+                    continue;
+                if (OffTheRealLineAtOne(pinnedAntiderivative, x, points)
+                    || WhereItLooksOffTheRealLine(pinnedAntiderivative, pinnedIntegrand, x, written)
+                        .Select(at => (Entity)Number.Real.Create(EDecimal.FromString(at)))
+                        .Any(point => Classify(pinnedIntegrand.Substitute(x, point)) is Kind.Real
+                                      && Classify(pinnedAntiderivative.Substitute(x, point)) is Kind.OffTheRealLine))
                 {
                     offTheLine = true;
                     break;
@@ -142,6 +174,92 @@ namespace AngouriMath.Functions.Algebra
                 ? new Providedf(MathS.Re(expression), condition)
                 : MathS.Re(antiderivative);
         }
+
+        /// <summary>
+        /// Points where <paramref name="antiderivative"/>, compiled and evaluated in doubles, looks off the real line
+        /// and <paramref name="integrand"/> looks real: on a fine grid over the gaps between <paramref name="sampled"/>,
+        /// the integrand's real roots and points ever closer to them, where an interval like that is likeliest to end.
+        /// Doubles only say where to look: a point found is measured exactly by the caller, so one where rounding, or
+        /// the compiled form's reading of a root of a negative number, is wrong costs a measurement and nothing else.
+        /// None where either does not compile.
+        /// </summary>
+        private static List<string> WhereItLooksOffTheRealLine(Entity antiderivative, Entity integrand, Variable x, List<string> sampled)
+        {
+            var found = new List<string>();
+            if (!antiderivative.HasCompiledForm || !integrand.HasCompiledForm)
+                return found;
+            var answer = antiderivative.Compile(x);
+            var function = integrand.Compile(x);
+            var roots = PointsBetweenTheRealRoots.RealRoots(integrand, x);
+            var marks = new List<double>(roots);
+            foreach (var at in sampled)
+                marks.Add(double.Parse(at, NumberStyles.Float, CultureInfo.InvariantCulture));
+            foreach (var root in roots)
+                for (var offset = 1e-2; offset >= 1e-6; offset /= 10)
+                {
+                    var step = offset * System.Math.Max(1, System.Math.Abs(root));
+                    marks.Add(root - step);
+                    marks.Add(root + step);
+                }
+            if (marks.Count == 0)
+                return found;
+            marks.Sort();
+            var (lowest, highest) = (marks[0], marks[marks.Count - 1]);
+            marks.Insert(0, lowest - Reach);
+            marks.Add(highest + Reach);
+            // Two points of each run where it looks off the line, which is one interval: the first, and the middle one
+            // rather than the last, which can be next to a root of the integrand, where the derivative is not measured.
+            // Two, so that the derivative is measured there too where the integrand is real on that interval alone.
+            var run = new List<double>();
+            for (var i = 0; i + 1 < marks.Count && found.Count < MostLocated; i++)
+                for (var j = 0; j < Subdivisions && found.Count < MostLocated; j++)
+                {
+                    var at = marks[i] + (marks[i + 1] - marks[i]) * (j + GridOffset) / Subdivisions;
+                    if (LooksReal(function.Call(at)) is true && LooksReal(answer.Call(at)) is false)
+                        run.Add(at);
+                    else
+                        EndTheRun();
+                }
+            EndTheRun();
+            return found;
+
+            void EndTheRun()
+            {
+                if (run.Count > 0)
+                {
+                    found.Add(PointsBetweenTheRealRoots.Written(run[0]));
+                    // The middle by value: the grid is finer next to a root, so by count it is next to one.
+                    var middle = (run[0] + run[run.Count - 1]) / 2;
+                    var nearest = run.OrderBy(at => System.Math.Abs(at - middle)).First();
+                    if (nearest != run[0])
+                        found.Add(PointsBetweenTheRealRoots.Written(nearest));
+                }
+                run.Clear();
+            }
+
+            // True where real, false where finite and off the real line, null where neither can be told.
+            static bool? LooksReal(System.Numerics.Complex value)
+            {
+                if (double.IsNaN(value.Real) || double.IsNaN(value.Imaginary) || double.IsInfinity(value.Real) || double.IsInfinity(value.Imaginary))
+                    return null;
+                var size = System.Math.Max(1, System.Math.Abs(value.Real));
+                if (System.Math.Abs(value.Imaginary) <= 1e-9 * size)
+                    return true;
+                return System.Math.Abs(value.Imaginary) > 1e-6 * size ? false : null;
+            }
+        }
+
+        /// <summary>How many points <see cref="WhereItLooksOffTheRealLine"/> returns at most.</summary>
+        private const int MostLocated = 8;
+
+        /// <summary>Into how many pieces each gap between two marks is cut.</summary>
+        private const int Subdivisions = 24;
+
+        /// <summary>Where in each piece the grid point is, so that it does not fall on a mark or a simple fraction.</summary>
+        private const double GridOffset = 0.537;
+
+        /// <summary>How far past the outermost marks the grid goes.</summary>
+        private const double Reach = 10;
 
         /// <summary>The sizes a symbol is pinned to, none a small whole number or a simple fraction.</summary>
         [ConstantField]
