@@ -194,9 +194,55 @@ namespace AngouriMath.Functions.Algebra
                 if (!rows.Any(other => other.SequenceEqual(member)))
                     rows.Add(member);
             }
+            for (var index = rows.Count - 1; index >= 0; index--)
+                switch (WhereReal(rows[index], symbols))
+                {
+                    case null:
+                        break;
+                    case { } conditioned when conditioned.Count == 0:
+                        rows.RemoveAt(index);
+                        unchanged = false;
+                        break;
+                    case { } conditioned:
+                        rows[index] = conditioned;
+                        unchanged = false;
+                        break;
+                }
             if (rows.Count == 0)
                 return null;
             return unchanged ? solved : new MatrixBuilder(rows, solved.ColumnCount).ToMatrix();
+        }
+
+        /// <summary>
+        /// <paramref name="row"/> with each entry provided where it is real, as a root of one equation
+        /// is in <see cref="StatementSolver.InTheCodomain"/>: an empty row where an entry is real
+        /// nowhere, or <see langword="null"/> where nothing changes.
+        /// </summary>
+        /// <remarks>
+        /// A row whose entries are real for some values of their names only was answered whole:
+        /// <c>x + y = a</c>, <c>x y = b</c> with <c>(a &#177; sqrt(a^2 - 4b)) / 2</c>, not real at
+        /// <c>a = 0</c>, <c>b = 1</c>, and <c>x^2 + y^2 = 1</c> with <c>[t_1, &#177;sqrt(1 - t_1^2)]</c>,
+        /// not real at <c>t_1 = 2</c>. Each entry is decided alone, by an exact condition or one that
+        /// keeps it wherever it may be real, so no real member is lost.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static List<Entity>? WhereReal(List<Entity> row, List<Variable> symbols)
+        {
+            List<Entity>? result = null;
+            for (var column = 0; column < row.Count; column++)
+            {
+                var entry = row[column];
+                var (bare, already) = entry is Providedf(var expression, var condition) ? (expression, condition) : (entry, null);
+                if (!bare.Vars.Any() || !SolutionParameters.HasOnlyRealNames(bare, symbols)
+                    || StatementSolver.WhereARowEntryIsReal(bare) is not { } whereReal
+                    || whereReal is Entity.Boolean { Value: true })
+                    continue;
+                if (whereReal is Entity.Boolean { Value: false })
+                    return new();
+                result ??= new(row);
+                result[column] = bare.Provided(already is null ? whereReal : already & whereReal);
+            }
+            return result;
         }
 
         /// <summary>

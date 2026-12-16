@@ -515,6 +515,26 @@ and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/
 | `e^(x + y) = e`, `e^x - e^y = e^3 - e^(-2)` | two rows, one through `ln((e^3 - e^(-2) - sqrt(D)) / 2)` with `D = (e^3 - e^(-2))^2 + 4 * e^(1 + 2 * pi * i * n_1)`, the logarithm of `-e^(-2)` | the row through `+ sqrt(D)`, `(3, -2)` at `n_1 = 0` |
 | `x + y = a`, `x * y = b` | two rows through `sqrt(a^2 - 4 * b)` | the same |
 
+### Over the reals, a system's row real on part of its range is provided where it is real
+
+**Silent: entries gain a `provided` condition.** The two filters above drop a row that is real nowhere, and keep a
+row real at some value of its symbols whole. So `x^2 + y^2 = 1` was answered `[t_1, ±sqrt(1 - t_1^2)]` for every
+real `t_1`, which at `t_1 = 2` is `[2, ±sqrt(-3)]`, and `x + y = a`, `x * y = b` with `(a ± sqrt(a^2 - 4 * b)) / 2`,
+not real at `a = 0`, `b = 1`. An entry of the shapes a root of one equation is provided for over the reals
+(`s + c v^(k/q)`, and Cardano's and Ferrari's roots) now carries the same condition: exact where it is, and one
+that keeps the entry wherever it may be real otherwise. The row is a solution where every condition in it holds.
+A row whose entry is real nowhere goes. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(b32927256) and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + y^2 = 1` | `[t_1, sqrt(-(t_1^2 - 1))]`, `[t_1, -sqrt(-(t_1^2 - 1))]` | each `y` `provided -(t_1^2 - 1) >= 0` |
+| `x^2 + y^2 + z^2 = 1` | `[t_1, t_2, ±sqrt(-(t_1^2 + t_2^2 - 1))]` | each `z` `provided -(t_1^2 + t_2^2 - 1) >= 0` |
+| `x + y = a`, `x * y = b` | `[(-a ∓ sqrt(a^2 - 4 * b)) / (-2), ...]` | both entries `provided a^2 - 4 * b >= 0` |
+| `y = x^2`, `x + y = a` | `[(-1 ∓ sqrt(1 + 4 * a)) / 2, ((-1 ∓ sqrt(1 + 4 * a)) / 2)^2]` | `x` `provided 1 + 4 * a >= 0` |
+| `a * x^2 + b * x + 1 = 0`, `y = x` | `[(-b ∓ sqrt(b^2 - 4 * a)) / (2 * a), ...]` | both entries `provided b^2 - 4 * a >= 0` |
+| `x^2 + y^2 = 1`, `x - y = 0`; `x = y^2` | unchanged | unchanged |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
