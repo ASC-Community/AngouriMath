@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Collections.Generic;
 using System.Linq;
 using AngouriMath.Core;
 using AngouriMath.Extensions;
@@ -89,6 +90,74 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("2^(x^2) = 1/2 - 1/(a^2 + 1)")]
         [InlineData("e^(2 * x) + e^x + 2 + sin(a)")]
         public void HasNoRealRootWhereABoundDecides(string equation) => HasNoRealRoot(equation);
+
+        /// <summary>
+        /// No real root, where the root is the logarithm of a sum of two terms each real or imaginary at
+        /// every real value of the symbols, not positive where both are real: <c>sinh(x)^2 = -(a^2 + 1)</c>'s
+        /// <c>ln((sqrt(-4 (a^2 + 1)) &#177; sqrt(4 - 4 (a^2 + 1))) / 2)</c>, an imaginary root plus one real
+        /// or imaginary, and <c>cosh(x) = 1/2 - sqrt(a^2 + 1)</c>'s <c>ln((c &#177; sqrt(c^2 - 4)) / 2)</c> with
+        /// <c>c</c> at most -1. And where a square root's bound decides, <c>sqrt(a^2 + 1)</c> being at least 1:
+        /// <c>cos(x)^2 = 1 + sqrt(a^2 + 1)</c> is <c>arccos(&#177;sqrt(1 + sqrt(a^2 + 1)))</c>, of a number
+        /// outside [-1, 1].
+        /// </summary>
+        [Theory]
+        [InlineData("sinh(x)^2 = -(a^2 + 1)")]
+        [InlineData("sinh(x)^2 + e^a = 0")]
+        [InlineData("sinh(x)^2 + 2 + sin(a) = 0")]
+        [InlineData("sinh(x)^2 = -((a + b)^2 + 1)")]
+        [InlineData("cosh(x) = 1/2 - sqrt(a^2 + 1)")]
+        [InlineData("cosh(x) = -(a^2 + b^2)")]
+        [InlineData("2^(x^2) = 1/2 - 1/sqrt(a^2 + 1)")]
+        [InlineData("cos(x)^2 = 1 + sqrt(a^2 + 1)")]
+        [InlineData("cos(x)^2 = 2 + a^2")]
+        [InlineData("x^2 + x + sqrt(a^2 + 1) = 0")]
+        [InlineData("e^(2 * x) + e^x + a^2 + abs(a) = 0")]
+        public void Issue2921_HasNoRealRootWhereImaginaryOrARootDecides(string equation) => HasNoRealRoot(equation);
+
+        /// <summary>
+        /// The real members of each answer at real values of <c>a</c>, conditions decided there: the
+        /// roots of <c>sinh(x)^2 = s</c> are <c>&#177;arsinh(sqrt(s))</c> for <c>s &gt;= 0</c>, and those of
+        /// <c>cosh(x)^2 = s</c> <c>&#177;arcosh(sqrt(s))</c> for <c>s &gt;= 1</c>. Two of each answer's four
+        /// logarithms are real at no real <c>a</c> and are dropped, and none that is real is; <c>cosh(x)^2 = a^2</c>
+        /// is <c>cosh(x) = &#177;a</c>, four logarithms each real at some <c>a</c>. The ones
+        /// kept are not real where <c>s</c> is below their range, and are kept there with no condition:
+        /// that is #2975's, a root real at some values only, so a value off the real line is passed over here.
+        /// </summary>
+        [Theory]
+        [InlineData("sinh(x)^2 = a", false, "a", 2)]
+        [InlineData("sinh(x)^2 = a^2 - 1", false, "a^2 - 1", 2)]
+        [InlineData("sinh(x)^2 = -a^2", false, "-a^2", 2)]
+        [InlineData("sinh(x)^2 = 1 - sqrt(a^2 + 1)", false, "1 - sqrt(a^2 + 1)", 2)]
+        [InlineData("cosh(x)^2 = a", true, "a", 2)]
+        [InlineData("cosh(x)^2 = a^2", true, "a^2", 4)]
+        public void Issue2921_KeepsEveryRealRootOfASquaredHyperbolicFunction(string equation, bool cosh, string side, int count)
+        {
+            foreach (var a in new[] { -3, -1, 0, 1, 2 })
+            {
+                var s = (double)((Number.Complex)side.ToEntity().Substitute("a", a).EvalNumerical()).RealPart;
+                var expected = (cosh ? s >= 1 : s >= 0) ? new[] { -1, 1 }.Select(sign => sign * (cosh
+                    ? System.Math.Log(System.Math.Sqrt(s) + System.Math.Sqrt(s - 1))
+                    : System.Math.Log(System.Math.Sqrt(s) + System.Math.Sqrt(s + 1)))).Distinct().ToList() : new List<double>();
+                foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
+                {
+                    Assert.Equal(count, Assert.IsType<FiniteSet>(solved).Count);
+                    var values = new List<double>();
+                    foreach (var member in Assert.IsType<FiniteSet>(solved))
+                    {
+                        var (body, condition) = member is Providedf(var expression, var predicate) ? (expression, predicate) : (member, (Entity)Boolean.True);
+                        var holds = condition.Substitute("a", a).Simplify().Evaled;
+                        Assert.True(holds is Boolean, $"{member} has the condition {holds} at a = {a}");
+                        if (holds != Boolean.True || body.Substitute("a", a).EvalNumerical() is not Number.Complex { IsFinite: true } value)
+                            continue;
+                        if (value.ImaginaryPart.IsZero)
+                            values.Add((double)value.RealPart);
+                    }
+                    foreach (var root in expected)
+                        Assert.True(values.Any(value => System.Math.Abs(value - root) < 1e-12), $"{root} is missing from {solved} at a = {a}");
+                    Assert.All(values, value => Assert.Contains(expected, root => System.Math.Abs(value - root) < 1e-12));
+                }
+            }
+        }
 
         /// <summary>
         /// <c>sinh(x) = a</c> has one real root at every real <c>a</c>, <c>ln((2 a + sqrt(4 a^2 + 4)) / 2)</c>;
