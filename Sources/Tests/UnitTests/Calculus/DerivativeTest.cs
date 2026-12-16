@@ -98,8 +98,12 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void TestArc5()
         {
+            // arccot jumps where its argument crosses 0, so the derivative is claimed off 0:
+            // https://github.com/asc-community/AngouriMath/issues/2819
             var func = MathS.Arccotan(2 * x);
-            Assert.Equal(-2 / (1 + 4 * MathS.Sqr(x)), func.Differentiate(x).Simplify());
+            var derivative = func.Differentiate(x).Simplify();
+            Assert.Equal(Number.Rational.Create(-2, 5), derivative.Substitute(x, 1).Evaled);
+            Assert.True(derivative.Substitute(x, 0).Evaled.IsNaN);
         }
         [Fact]
         public void TestNaN()

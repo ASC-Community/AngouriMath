@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -314,6 +314,41 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2819_TheSymbolicDerivativeIsUnchanged()
             => Assert.DoesNotContain("arctan(ln(x))".ToEntity().Differentiate("x").Nodes,
                 node => node is Entity.Piecewise or Entity.Derivativef);
+
+        /// <summary>
+        /// arccot, with range (-pi/2, pi/2], jumps by pi where a real argument crosses 0, on the
+        /// real line, and the symbolic derivative put in at the point answered there: -1 for
+        /// <c>arccot(x)</c> at 0, and pi/2 for <c>x arccot(x)</c>, whose sides have slopes -pi/2 and
+        /// pi/2. Where the argument stays at or above 0, as <c>x^2</c> and <c>x^4</c> do, arccot stays
+        /// at pi/2 and the derivative is kept; below, as <c>-x^2</c> does, it is -pi/2 on both sides
+        /// and pi/2 at the point. An expression the same on both branches, <c>sin(2 arccot(x))</c>,
+        /// which is <c>2 x / (1 + x^2)</c>, keeps it too, as does one that agrees with its other
+        /// branch at the point in value and derivative, <c>x^2 arccot(x)</c> and
+        /// <c>arccot(x^3)^2</c>, though not <c>arccot(x)^2</c>, whose sides have slopes pi and -pi;
+        /// and a point off the real line. The expected values are mpmath's one-sided difference
+        /// quotients, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("x * arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x ^ 3)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(-x ^ 2)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(sin(x))", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x ^ 2 - 1)", "1", double.NaN, 0.0)]
+        [InlineData("exp(i * arccotan(x))", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x ^ 2)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x ^ 4)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x)", "1", -0.5, 0.0)]
+        [InlineData("sin(2 * arccotan(x))", "0", 2.0, 0.0)]
+        [InlineData("exp(2 * i * arccotan(x))", "0", 0.0, 2.0)]
+        [InlineData("arccotan(x ^ 2 + 1)", "i", 0.0, -2.0)]
+        [InlineData("x ^ 2 * arccotan(x)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x ^ 3) ^ 2", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x) ^ 2", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x) - arccotan(x ^ 3)", "0", -1.0, 0.0)]
+        public void Issue2819_TheSymbolicDerivativeOfArccotAtAPointWhereItJumps(string input, string at, double re, double im)
+            => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
 
         private static void AssertTheDerivative(Entity value, double re, double im)
         {

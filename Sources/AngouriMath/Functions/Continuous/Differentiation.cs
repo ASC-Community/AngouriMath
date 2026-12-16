@@ -94,7 +94,50 @@ namespace AngouriMath
         /// </para>
         /// </remarks>
         internal Entity DerivativeOver(Variable variable)
-            => IsConstantIn(variable) && !Nodes.Any(SaysMoreThanAValue) ? Integer.Zero : InnerDifferentiate(variable);
+        {
+            if (IsConstantIn(variable) && !Nodes.Any(SaysMoreThanAValue))
+                return Integer.Zero;
+            if (beingDifferentiated is not null)
+                return InnerDifferentiate(variable);
+            beingDifferentiated = this;
+            try
+            {
+                return InnerDifferentiate(variable);
+            }
+            finally
+            {
+                beingDifferentiated = null;
+            }
+        }
+
+        /// <summary>
+        /// The expression whose derivative is being taken, outermost, which a rule asks where
+        /// whether the derivative exists is a property of the whole expression and not of its
+        /// node: <c>sin(2 arccot(x))</c> is <c>2 x / (1 + x^2)</c>, though arccot jumps at 0. See
+        /// <see cref="Arccotanf"/>'s rule.
+        /// </summary>
+        [System.ThreadStatic] private static Entity? beingDifferentiated;
+
+        /// <summary>
+        /// Set while arccot's rule alone is wanted, without the condition it writes where its
+        /// argument is 0: in the derivatives that condition compares, which would otherwise ask it
+        /// again, and in <see cref="AtAPointOfACut"/>, which reads the cuts at the point itself.
+        /// </summary>
+        [System.ThreadStatic] private static bool ruleOnly;
+
+        private static T WithTheRulesOnly<T>(System.Func<T> read)
+        {
+            var saved = ruleOnly;
+            ruleOnly = true;
+            try
+            {
+                return read();
+            }
+            finally
+            {
+                ruleOnly = saved;
+            }
+        }
 
         /// <summary>Whether a zero in place of a derivative in which this node occurs would lose
         /// something: see <see cref="DerivativeOver(Variable)"/>.</summary>
@@ -156,16 +199,23 @@ namespace AngouriMath
             if (point.Evaled is not Complex { IsNaN: false } at || !expression.ContainsNode(variable))
                 return null;
             var named = expression.Vars.Any(name => name != variable);
-            // Where the rules' value is NaN, they say there is no derivative, as they did.
+            // Where the rules' value is NaN, they say there is no derivative, as they did. Not
+            // where only arccot's condition says so, which is read again here, at the point: see
+            // Arccotanf's rule. Its value is the rules' alone then.
             var ruled = rules();
+            var alone = false;
+            if (ruled.IsNaN && expression.AnyNode(node => node is Arccotanf)
+                && WithTheRulesOnly(() => expression.InnerDifferentiate(variable, iterations).Substitute(variable, point).Evaled) is Complex { IsNaN: false } ruledAlone)
+                (ruled, alone) = (ruledAlone, true);
             if (ruled.IsNaN || ruled is not Complex && !named)
                 return null;
             // Off the real line, along the real line through the point.
             if (!at.ImaginaryPart.IsZero)
                 (expression, point) = (expression.Substitute(variable, variable + at), Integer.Zero);
-            return expression is Providedf(_, var predicate)
+            var read = WithTheRulesOnly(() => expression is Providedf(_, var predicate)
                 ? Functions.TreeAnalyzer.Assuming(predicate, ReadAsWrittenThenSimplified)
-                : ReadAsWrittenThenSimplified();
+                : ReadAsWrittenThenSimplified());
+            return read is null && alone ? ruled : read;
 
             // What is not decided as written is asked again with the arguments simplified, which
             // costs a simplification only there: a value put in for a name in a declined
@@ -1189,9 +1239,127 @@ namespace AngouriMath
         partial record Arccotanf
         {
             // arccotan(x)' = -1 / (1 + x^2) * x'
+            //
+            // This library's arccot has range (-pi/2, pi/2]: arccot(-10^-6) = -1.5707953,
+            // arccot(0) = pi/2, arccot(10^-6) = 1.5707953. Beside a real argument at or above 0 it
+            // is A(u) = pi/2 - arctan(u), and below 0 it is A(u) - pi, so it jumps by pi where the
+            // argument crosses 0, on the real line. The rule, A's derivative, gave -1 for arccot(x)
+            // at 0 and pi/2 for x arccot(x), whose sides have slopes -pi/2 and pi/2. So where a real
+            // argument is 0 at a real point, the rule is claimed only where the expression being
+            // differentiated, F, does not see the jump there:
+            // - the argument stays at or above 0, which its first derivative that is not 0 there,
+            //   up to the fourth, says by being of even order and positive: arccot(x^2);
+            // - or G, F with this node moved to A - pi, agrees with F there in value and in
+            //   derivative, which then is the rule's: x^2 arccot(x), arccot(x^3)^2, cos(arccot(x^3)).
+            //   arccot(x)^2 has slopes pi and -pi at 0, and G's derivative differs.
+            // Where all four derivatives of the argument are 0, and where F holds another arccot of
+            // a real argument, whose jumps can cancel this one's (arccot(x) - arccot(x^3)), the rule
+            // is claimed as before. Where F is G for every x (sin(2 arccot(x)), tan(arccot(x))), it
+            // does not jump at all. Off the real line the argument is not real near the point, and
+            // the rule is kept: at x = i arccot(x^2 + 1) stays at pi/2 on both sides along the real
+            // line, with derivative -2 i.
+            // https://github.com/asc-community/AngouriMath/issues/2819
             /// <inheritdoc/>
-            protected override Entity InnerDifferentiate(Variable variable) =>
-                -1 / (1 + MathS.Sqr(Argument)) * Argument.DerivativeOver(variable);
+            protected override Entity InnerDifferentiate(Variable variable)
+            {
+                var inner = Argument.DerivativeOver(variable);
+                var rule = -1 / (1 + MathS.Sqr(Argument)) * inner;
+                if (ruleOnly || !TreeAnalyzer.IsRealValued(Argument, variable))
+                    return rule;
+                var whole = beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this;
+                if (whole.Nodes.Any(node => node is Arccotanf other && other != this && other.ContainsNode(variable)
+                        && TreeAnalyzer.IsRealValued(other.Argument, variable)))
+                    return rule;
+                var saved = (beingDifferentiated, ruleOnly);
+                (beingDifferentiated, ruleOnly) = (null, true);
+                try
+                {
+                    var across = whole.Substitute(this, this - MathS.pi);
+                    var difference = (across - whole).InnerSimplified;
+                    var sampled = Sampled(difference, variable);
+                    if (sampled is { } zero && zero.IsZero)
+                        return rule;
+                    var where = Or(Or(!Argument.EqualTo(Integer.Zero), !variable.In(Core.Domain.Real)), StaysAboveZero(inner, variable));
+                    if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
+                        return rule.Provided(where);
+                    var acrossDerivative = across.DerivativeOver(variable);
+                    where = Or(where, And(difference.EqualTo(Integer.Zero),
+                        (acrossDerivative - whole.DerivativeOver(variable)).InnerSimplified.EqualTo(Integer.Zero)));
+                    return rule.Provided(where);
+                }
+                finally
+                {
+                    (beingDifferentiated, ruleOnly) = saved;
+                }
+            }
+
+            // The value of the difference between F and G where it is the same at a few points, read
+            // by value, the names besides the variable given values too: 0 where F is G for every
+            // x, -pi for arccot(x) alone. Null where it varies or is not read. Where a value read so
+            // is wrong, the rule is kept, as it was before the condition, or the condition is
+            // claimed where F jumps by that constant, as it does.
+            private static Complex? Sampled(Entity difference, Variable variable)
+            {
+                if (difference.Evaled is Complex { IsNaN: false, IsFinite: true } constant)
+                    return constant;
+                var names = difference.Vars.ToList();
+                if (!names.Contains(variable))
+                    return null;
+                Complex? first = null;
+                var agreed = 0;
+                foreach (var sample in new[] { (Real)0.6180339887m, (Real)(-1.3247179572m), (Real)2.7182818284m, (Real)(-0.4142135623m) })
+                {
+                    var at = names.Aggregate(difference, (e, name) => e.Substitute(name, name == variable ? sample : sample + Rational.Create(1, 7)));
+                    if (at.Evaled is not Complex { IsNaN: false, IsFinite: true } value)
+                        continue;
+                    if (first is null)
+                        first = value;
+                    else if (!(Complex.Abs(value - first) < Real.Create(EDecimal.FromString("1e-20"))))
+                        return null;
+                    agreed++;
+                }
+                if (agreed < 2 || first is null)
+                    return null;
+                return Complex.Abs(first) < Real.Create(EDecimal.FromString("1e-20")) ? Integer.Zero : first;
+            }
+
+            // Where the argument, 0 at the point, stays at or above 0 around it, read from its
+            // derivatives there, the first of them being `first`: the first that is not 0 there, up
+            // to the fourth, is of even order and positive. Where the first four are all 0 there it
+            // is not decided, and the rule is kept.
+            private static Entity StaysAboveZero(Entity first, Variable variable)
+            {
+                var derivatives = new List<Entity> { Neat(first) };
+                while (derivatives.Count < 4 && !IsANonZeroNumber(derivatives[derivatives.Count - 1]))
+                    derivatives.Add(Neat(derivatives[derivatives.Count - 1].DerivativeOver(variable)));
+                Entity answer = Boolean.False;
+                Entity zeroSoFar = Boolean.True;
+                for (var order = 1; order <= derivatives.Count; order++)
+                {
+                    var derivative = derivatives[order - 1];
+                    if (order % 2 == 0)
+                        answer = Or(answer, And(zeroSoFar, IsANonZeroNumber(derivative)
+                            ? (((Complex)derivative.Evaled).RealPart.IsPositive ? Boolean.True : Boolean.False)
+                            : new Greaterf(derivative, Integer.Zero)));
+                    zeroSoFar = And(zeroSoFar, IsANonZeroNumber(derivative) ? Boolean.False : derivative.EqualTo(Integer.Zero));
+                }
+                return derivatives.Count < 4 ? answer : Or(answer, zeroSoFar);
+            }
+
+            // Simplified where that is cheap, which keeps the condition short: (x^3)' is 3 x^2.
+            private static Entity Neat(Entity derivative)
+                => derivative.Complexity < 40 ? derivative.Simplify() : derivative.InnerSimplified;
+
+            private static bool IsANonZeroNumber(Entity e)
+                => !e.Vars.Any() && e.Evaled is Real { IsZero: false };
+
+            private static Entity And(Entity a, Entity b)
+                => a == Boolean.False || b == Boolean.False ? Boolean.False
+                : a == Boolean.True ? b : b == Boolean.True ? a : a & b;
+
+            private static Entity Or(Entity a, Entity b)
+                => a == Boolean.True || b == Boolean.True ? Boolean.True
+                : a == Boolean.False ? b : b == Boolean.False ? a : a | b;
         }
 
         partial record Factorialf
