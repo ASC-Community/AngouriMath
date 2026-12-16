@@ -1537,7 +1537,7 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact) =>
-                !isExact && ASumWithItsWholeSummandsExact(Argument) is { } sum ? Number.Factorial(sum) :
+                !isExact && AnArgumentNearAPole(Argument, 1, firstPole: -1) is { } sum ? Number.Factorial(sum) :
                 ExpandOnOneArgument(Argument,
                     a => a switch
                     {
@@ -1936,7 +1936,7 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => !isExact && (ASumWithItsWholeSummandsExact(First), ASumWithItsWholeSummandsExact(Second)) is var (a, b)
+                => !isExact && (AnArgumentNearAPole(First, 1), AnArgumentNearAPole(Second, 1)) is var (a, b)
                     && (a is not null || b is not null)
                     && (a ?? First.Evaled) is Complex x && (b ?? Second.Evaled) is Complex y
                 // Where beta cannot settle the value it is left as written: its arguments written out to the digits are
@@ -2287,7 +2287,8 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => !isExact && Order.Evaled is Integer { EInteger: { Sign: >= 0 } n } && ASumWithItsWholeSummandsExact(Argument) is { } sum
+                => !isExact && Order.Evaled is Integer { EInteger: { Sign: >= 0 } n }
+                    && AnArgumentNearAPole(Argument, n.CompareTo(1000) < 0 ? n.ToInt32Unchecked() + 1 : 1000) is { } sum
                 ? Number.Polygamma(n, sum)
                 : ExpandOnTwoArguments(Order, Argument,
                     (order, argument) => (order, argument) switch

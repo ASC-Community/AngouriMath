@@ -106,6 +106,12 @@ namespace AngouriMath
                     if (!part.IsFinite)
                         return null;
                 var sum = a + b;
+                // Without the downcasting, unless it is what makes the sum whole: it took 1/2 + 3 10^-60 (1 + i) for
+                // 1/2 + 3 10^-60 i, and then found a + b too far from that sum to settle the value.
+                // https://github.com/asc-community/AngouriMath/issues/2874
+                if (WholeOrNull(sum) is null)
+                    using (MathS.Settings.DowncastingEnabled.Set(false))
+                        sum = a + b;
                 var (wholeA, wholeB, wholeSum) = (WholeOrNull(a), WholeOrNull(b), WholeOrNull(sum));
                 var (poleA, poleB) = (wholeA is { EInteger.Sign: <= 0 }, wholeB is { EInteger.Sign: <= 0 });
                 if (poleA && poleB)

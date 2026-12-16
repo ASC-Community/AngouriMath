@@ -199,10 +199,17 @@ namespace AngouriMath
                     // of the distance above the working precision: polygamma(1, -1 + 10^-99) had 17 of them.
                     // https://github.com/asc-community/AngouriMath/issues/2874
                     var fraction = exactFraction ?? InternalAMExtensions.AWholeNumberApart(re).Fraction;
-                    var cot = Cot(pi.Multiply(fraction, work), pi.Multiply(im, work), work);
-                    var q = Evaluate(CotangentDerivative(n), cot, work);
-                    var piPower = pi.Pow(n + 1, work);
-                    var (fromCotRe, fromCotIm) = (piPower.Multiply(q.Re, work), piPower.Multiply(q.Im, work));
+                    (EDecimal Re, EDecimal Im) fromCot;
+                    if (n >= 1 && IsNearAPole(fraction, im))
+                        fromCot = CotangentDerivativeNearAPole(n, fraction, im, pi, work);
+                    else
+                    {
+                        var cot = Cot(pi.Multiply(fraction, work), pi.Multiply(im, work), work);
+                        var q = Evaluate(CotangentDerivative(n), cot, work);
+                        var piPower = pi.Pow(n + 1, work);
+                        fromCot = (piPower.Multiply(q.Re, work), piPower.Multiply(q.Im, work));
+                    }
+                    var (fromCotRe, fromCotIm) = fromCot;
                     return (reflected.Re.Subtract(fromCotRe, work), reflected.Im.Subtract(fromCotIm, work),
                         reflected.ReScale.Add(fromCotRe.Abs(), work), reflected.ImScale.Add(fromCotIm.Abs(), work));
                 }
@@ -227,6 +234,71 @@ namespace AngouriMath
             }
 
             [ConstantField] private static readonly EDecimal aHalfForTheReflection = EDecimal.FromString("0.5");
+
+            /// <summary>
+            /// Whether <c>w = <paramref name="fraction"/> + i <paramref name="im"/></c>, the argument less its nearest whole
+            /// number, is within <c>1/32</c> of 0 in each part, where <see cref="CotangentDerivativeNearAPole"/> converges
+            /// by three digits a term.
+            /// </summary>
+            private static bool IsNearAPole(EDecimal fraction, EDecimal im)
+                => fraction.Abs().CompareTo(nearAPole) < 0 && im.Abs().CompareTo(nearAPole) < 0;
+            [ConstantField] private static readonly EDecimal nearAPole = EDecimal.FromString("0.03125");
+
+            /// <summary>
+            /// <c>pi^(n + 1) Q_n(cot(pi w))</c>, which is <c>pi d^n/dw^n cot(pi w)</c>, for <c>n &gt;= 1</c> and a small
+            /// <c>w</c>, as its Laurent series: the pole's term <c>(-1)^n n!/w^(n + 1)</c>, from the exact power of
+            /// <c>w</c>, and the derivative of <c>pi cot(pi w) - 1/w = -sum_(k &gt;= 1) 2^(2k) |B_(2k)|/(2k)! pi^(2k)
+            /// w^(2k - 1)</c> (DLMF 4.19.6).
+            /// </summary>
+            /// <remarks>
+            /// <c>Q_n</c> at <c>cot(pi w)</c>, about <c>1/(pi w)</c>, is a sum of powers of it up to the <c>(n + 1)</c>-th,
+            /// which cancel down to the pole's term and leave the rest below it: a part of the value that is small beside
+            /// the pole's had only the working digits less <c>(n + 1)</c> times those <c>w</c> is below 1.
+            /// <c>polygamma(1, 10^(-99) (1 + i))</c>, about <c>pi^2/6 - 5 10^197 i</c>, had the real part 8.22.
+            /// https://github.com/asc-community/AngouriMath/issues/2874
+            /// </remarks>
+            private static (EDecimal Re, EDecimal Im) CotangentDerivativeNearAPole(int n, EDecimal fraction, EDecimal im, EDecimal pi, EContext work)
+            {
+                // w^(n + 1) exactly, so that a part of it its terms cancel down, as the real part of (1 + i)^2, is exact as
+                // well, and from every digit of w where there are not too many: that part is the one the other parts of
+                // w's digits decide. https://github.com/asc-community/AngouriMath/issues/2874
+                var exact = Math.Max(work.Precision.ToInt32Checked(), 100_000 / (n + 1));
+                var (exactRe, exactIm) = (fraction.RoundToPrecision(EContext.ForPrecision(exact)), im.RoundToPrecision(EContext.ForPrecision(exact)));
+                var power = (Re: EDecimal.One, Im: EDecimal.Zero);
+                for (var i = 0; i <= n; i++)
+                    power = (power.Re.Multiply(exactRe).Subtract(power.Im.Multiply(exactIm)), power.Re.Multiply(exactIm).Add(power.Im.Multiply(exactRe)));
+                var w = (Re: fraction.RoundToPrecision(work), Im: im.RoundToPrecision(work));
+                var pole = Reciprocal(power, work);
+                var factorial = EDecimal.FromEInteger(Factorial(n));
+                if (n % 2 == 1)
+                    factorial = factorial.Negate();
+                var sum = (Re: EDecimal.Zero, Im: EDecimal.Zero);
+                // -sum_k 2^(2k) |B_(2k)|/(2k) pi^(2k) w^(2k - 1 - n)/(2k - 1 - n)!, from the first k with 2k - 1 >= n.
+                var epsilon = EDecimal.Create(EInteger.One, EInteger.FromInt32(-work.Precision.ToInt32Checked()));
+                var wSquared = Multiply(w, w, work);
+                var piSquared = pi.Multiply(pi, work);
+                var first = (n + 2) / 2;
+                var wPower = n % 2 == 1 ? (Re: EDecimal.One, Im: EDecimal.Zero) : w;
+                var piPower = pi.Pow(2 * first, work);
+                var falling = Factorial(2 * first - 1 - n);
+                for (var k = first; ; k++)
+                {
+                    var bernoulli = Bernoulli(k);
+                    var coefficient = EDecimal.FromEInteger(EInteger.One.ShiftLeft(2 * k).Multiply(bernoulli.Numerator.Abs()))
+                        .Divide(EDecimal.FromEInteger(bernoulli.Denominator.Multiply(2 * k).Multiply(falling)), work)
+                        .Multiply(piPower, work);
+                    var term = (Re: wPower.Re.Multiply(coefficient, work), Im: wPower.Im.Multiply(coefficient, work));
+                    sum = (sum.Re.Subtract(term.Re, work), sum.Im.Subtract(term.Im, work));
+                    // The terms fall by about 1000 each, once past the ones the falling factorial raises. Against this
+                    // sum and not the pole's term, which is the larger and has the other part.
+                    if (k > n && Magnitude(term).CompareTo(Magnitude(sum).Multiply(epsilon, work)) < 0)
+                        break;
+                    wPower = Multiply(wPower, wSquared, work);
+                    piPower = piPower.Multiply(piSquared, work);
+                    falling = falling.Multiply(2 * k - n).Multiply(2 * k + 1 - n);
+                }
+                return (pole.Re.Multiply(factorial, work).Add(sum.Re, work), pole.Im.Multiply(factorial, work).Add(sum.Im, work));
+            }
 
             /// <summary>The asymptotic series of <c>psi^(n)(w)</c>, for <c>Re w</c> at least the working digits.</summary>
             private static (EDecimal Re, EDecimal Im) AsymptoticPolygamma(int n, (EDecimal Re, EDecimal Im) w, EContext work)
