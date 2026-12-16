@@ -115,6 +115,70 @@ namespace AngouriMath.Tests.Algebra
         public void Issue2921_HasNoRealRootWhereImaginaryOrARootDecides(string equation) => HasNoRealRoot(equation);
 
         /// <summary>
+        /// No real root, where the root is an odd root of a radicand that is never real, as <c>(a + i)^(1/3)</c>
+        /// and <c>(-(1 - (a^2 + 1/2 + i)^2))^(1/3)</c>, whose imaginary part is <c>2 a^2 + 1</c>; an even root
+        /// of <c>v + i m</c> with <c>v</c> negative, real only where it is negative, as
+        /// <c>(-1/2 - i (a + 1))^(1/4)</c>; or the logarithm of one with <c>v</c> not positive, as
+        /// <c>ln(-1 + i a)</c> and <c>ln(i a)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 = a + i")]
+        [InlineData("x^5 = -(a^2 + 1) + i * (a^2 + 1)")]
+        [InlineData("x^3 + 1 = (a^2 + 1/2 + i)^2")]
+        [InlineData("x^8 + x^4 + a^2 + 2 * a + 5/4 = 0")]
+        [InlineData("x^4 = -1/2 - i * (a + 1)")]
+        [InlineData("e^x = -1 + i * a")]
+        [InlineData("e^x = i * a")]
+        public void Issue2921_HasNoRealRootWhereARadicandIsRealOnlyBelowZero(string equation) => HasNoRealRoot(equation);
+
+        /// <summary>
+        /// <c>x^6 + x^3 + a^2 + 2 a + 5/4 = 0</c> is <c>x^3 = -1/2 &#177; i (a + 1)</c>, so its real root is
+        /// the real cube root of <c>-1/2</c>, at <c>a = -1</c> only. Its other four roots are
+        /// <c>(-1/2 &#177; i sqrt(3)/2) (-1/2 &#8723; i (a + 1))^(1/3)</c>, real at no real <c>a</c>: at
+        /// <c>a = -1</c> the cube root is the real one, as the evaluator takes it, and a cube root of 1 that
+        /// is not real times it is not real. They are left out, and the two that hold the real root are kept.
+        /// </summary>
+        [Fact]
+        public void Issue2921_KeepsOnlyTheCubeRootsThatAreRealSomewhere()
+        {
+            const string equation = "x^6 + x^3 + a^2 + 2 * a + 5/4 = 0";
+            var cubeRoot = -System.Math.Cbrt(0.5);
+            foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
+            {
+                var roots = Assert.IsType<FiniteSet>(solved);
+                Assert.Equal(2, roots.Count);
+                foreach (var root in roots)
+                {
+                    var value = Assert.IsAssignableFrom<Number.Complex>(root.Substitute("a", -1).EvalNumerical());
+                    Assert.True(value.ImaginaryPart.IsZero && System.Math.Abs((double)value.RealPart - cubeRoot) < 1e-12, $"{root} is {value} at a = -1");
+                }
+            }
+            Assert.Equal(6, Assert.IsType<FiniteSet>(Solved(equation, Domain.Complex)).Count);
+        }
+
+        /// <summary>
+        /// A number that is not real times a root is kept where the product is real somewhere:
+        /// <c>x^4 = -i (a + 1)</c> has the root 0 at <c>a = -1</c>, where each of <c>&#177;1</c> and
+        /// <c>&#177;i</c> times <c>(-i (a + 1))^(1/4)</c> is 0; and <c>x^6 - x^3 + a^2 + 1/4 = 0</c> has
+        /// the real cube root of <c>1/2</c> at <c>a = 0</c>. Of <c>x^3 = a^2 + 1 + i a</c>'s three roots the
+        /// one kept is 1 at <c>a = 0</c>; the other two are a cube root of 1 that is not real times it.
+        /// </summary>
+        [Theory]
+        [InlineData("x^4 = -i * (a + 1)", "-1", "0")]
+        [InlineData("x^6 - x^3 + a^2 + 1/4 = 0", "0", "0.7937005259840997")]
+        [InlineData("x^6 + x^3 + 1/4 + (a - 2)^2 = 0", "2", "-0.7937005259840997")]
+        [InlineData("x^3 = a^2 + 1 + i * a", "0", "1")]
+        [InlineData("x^5 = -(a^2 + 1) + i * a", "0", "-1")]
+        public void Issue2921_KeepsARootTurnedOffTheRealLineWhereItIsReal(string equation, string a, string root)
+        {
+            var expected = double.Parse(root, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
+                Assert.Contains(Assert.IsType<FiniteSet>(solved), member =>
+                    member.Substitute("a", a.ToEntity()).EvalNumerical() is Number.Complex { IsFinite: true } value
+                    && value.ImaginaryPart.IsZero && System.Math.Abs((double)value.RealPart - expected) < 1e-12);
+        }
+
+        /// <summary>
         /// The real members of each answer at real values of <c>a</c>, conditions decided there: the
         /// roots of <c>sinh(x)^2 = s</c> are <c>&#177;arsinh(sqrt(s))</c> for <c>s &gt;= 0</c>, and those of
         /// <c>cosh(x)^2 = s</c> <c>&#177;arcosh(sqrt(s))</c> for <c>s &gt;= 1</c>. Two of each answer's four

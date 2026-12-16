@@ -358,6 +358,34 @@ On master the conditions on the first three rows have the form `not S or ...`, w
 fails, and the root is not real there. The last two rows' kept roots are still not real where `a` is below their range, and are
 kept there with no condition (#2975).
 
+### Over the reals, a root turned off the real line by a root of unity is not answered
+
+**Silent: roots go, and an equation with none left is `{ }`.** The entries above drop a root not real at any real
+value of the equation's other symbols. Three more shapes are read as such. The first is a number `c` that is not real
+times `u^(1/q)` with `u` never 0, where `c` turns every angle the root takes off the real line. An odd root up to the
+ninth of a negative real is the real one, as the evaluator takes it, so `x^6 + x^3 + a^2 + 2 * a + 5/4 = 0` loses the
+four roots `(-1/2 ± i * sqrt(3) / 2) * (-1/2 ∓ i * (a + 1))^(1/3)`. At `a = -1` the cube root is `-(1/2)^(1/3)` and
+the product is not real. The second is any root of a radicand that is never real, as `(a + i)^(1/3)`. The third is
+`v + i * m` with `v` and `m` real, read as written or once expanded: it is never real where `m` has a sign, an even
+root of it is never real where `v` is negative, and a logarithm of it where `v` is not positive.
+A root real at some value of the symbols is kept, and the two roots that hold `x^6 + x^3 + a^2 + 2 * a + 5/4 = 0`'s
+real root at `a = -1` stay. The default codomain is unchanged. Measured on 2.10.0, on master `03e03cad1` and on this
+branch; 2.10.0 and master answer the same on every row.
+
+| Over the reals | Was | Now |
+|---|---|---|
+| `x^6 + x^3 + a^2 + 2 * a + 5/4 = 0` | `(-1/2 ∓ i * (a + 1)) ^ (1/3)`, each also times `-1/2 ± i * 1/2 * sqrt(3)`, six roots | `{ (-1/2 - i * (a + 1)) ^ (1/3), (-1/2 + i * (a + 1)) ^ (1/3) }` |
+| `x^6 - x^3 + a^2 + 1/4 = 0` | `(1/2 ∓ i * a) ^ (1/3)`, each also times `-1/2 ± i * 1/2 * sqrt(3)`, six roots | `{ (1/2 - i * a) ^ (1/3), (1/2 + i * a) ^ (1/3) }` |
+| `x^3 = a + i` | `(-(-a + -i)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ }` |
+| `x^5 = -(a^2 + 1) + i * (a^2 + 1)` | five roots, `(-(a ^ 2 + 1 + -i * (a ^ 2 + 1))) ^ (1/5)` times each fifth root of 1 | `{ }` |
+| `x^8 + x^4 + a^2 + 2 * a + 5/4 = 0` | `(-1/2 ∓ i * (a + 1)) ^ (1/4)` times `1`, `i`, `-1` and `-i`, eight roots | `{ }` |
+| `x^4 = -1/2 - i * (a + 1)` | `(-(1/2 + i * (a + 1))) ^ (1/4)` times `1`, `i`, `-1` and `-i` | `{ }` |
+| `e^x = -1 + i * a` | `{ ln(-(1 + -i * a)) }` | `{ }` |
+| `e^x = i * a` | `{ ln(i * a) }` | `{ }` |
+| `x^3 + 1 = (a^2 + 1/2 + i)^2` | `(-(1 + -(a ^ 2 + 1/2 + i) ^ 2)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ }` |
+| `x^3 = a^2 + 1 + i * a` | `(-(-a ^ 2 + -1 + -i * a)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ (-(-a ^ 2 + -1 + -i * a)) ^ (1/3) }` |
+| `(x + 1)^3 = a^2 + 1/2 + i * a` | three roots, through `(-27 + 27 * (1 + -a ^ 2 + -1/2 + -i * a)) ^ (1/3)` times `1` and `-1/2 ± i * sqrt(3) / 2` | the first, `{ -(3 + (-27 + 27 * (1 + -a ^ 2 + -1/2 + -i * a)) ^ (1/3)) / 3 }` |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,
