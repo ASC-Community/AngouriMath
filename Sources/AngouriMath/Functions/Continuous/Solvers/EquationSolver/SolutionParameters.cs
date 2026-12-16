@@ -1183,6 +1183,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             });
 
         /// <summary>
+        /// Whether each name in <paramref name="node"/> is real: one of <paramref name="symbols"/>, or a
+        /// parameter of this scope ranging over the reals or the whole numbers.
+        /// </summary>
+        internal static bool HasOnlyRealNames(Entity node, IReadOnlyCollection<Variable> symbols)
+            => node.Vars.All(symbol => IsARealSymbol(symbol, symbols));
+
+        /// <summary>
         /// Whether <paramref name="symbol"/> ranges over the reals or a part of them: one of
         /// <paramref name="symbols"/>, or a parameter of this scope over the reals or the whole numbers.
         /// </summary>

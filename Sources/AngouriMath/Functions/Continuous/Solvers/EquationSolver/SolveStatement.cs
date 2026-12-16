@@ -442,6 +442,33 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Over the reals, where <paramref name="entry"/>, an entry of a system's row whose every name is
+        /// real, is real, as <see cref="WhereTheRadicalRootsAreReal"/> reads a root: <see langword="true"/>
+        /// wherever it is defined, <see langword="false"/> nowhere, a condition on its names, or
+        /// <see langword="null"/> where it is not of a shape read there.
+        /// </summary>
+        /// <remarks>
+        /// A row of a system is a root of each equation in turn, so the same shapes come out of it:
+        /// <c>x + y = a</c>, <c>x y = b</c> has the rows <c>(a &#177; sqrt(a^2 - 4b)) / 2</c>, and
+        /// <c>x^2 + y^2 = 1</c> has <c>[t_1, &#177;sqrt(1 - t_1^2)]</c>, neither real where the radicand
+        /// is negative. https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        internal static Entity? WhereARowEntryIsReal(Entity entry)
+        {
+            if (!entry.Vars.Any())
+                return null;
+            // A quotient by something real wherever defined is real exactly where its numerator is, the
+            // denominator not being 0 where the entry is defined: the roots of a x^2 + b x + 1 = 0 are
+            // (-b -+ sqrt(b^2 - 4a)) / (2a).
+            while (entry is Divf(var numerator, var denominator) && RadicalRoot.IsRealWhereDefined(denominator))
+                entry = numerator;
+            var digits = IntervalDigits();
+            if (RadicalRoot.Of(entry, digits) is { } radical)
+                return radical.Condition;
+            return CardanoRoot.WhereReal(entry);
+        }
+
+        /// <summary>
         /// Where a root of a real cubic written by Cardano's formula is real.
         /// </summary>
         /// <remarks>

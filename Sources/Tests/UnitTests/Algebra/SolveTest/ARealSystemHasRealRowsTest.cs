@@ -198,16 +198,67 @@ namespace AngouriMath.Tests.Algebra
             Assert.NotNull(circle);
             Assert.Equal(2, circle!.RowCount);
             for (var row = 0; row < circle.RowCount; row++)
-                Assert.True("x^2 + y^2 - 1".ToEntity().Substitute("x", circle[row, 0]).Substitute("y", circle[row, 1]).Simplify() == 0);
+                Assert.True("x^2 + y^2 - 1".ToEntity().Substitute("x", Bare(circle[row, 0])).Substitute("y", Bare(circle[row, 1])).Simplify() == 0);
             var vieta = Solve("x + y - a", "x * y - b");
             Assert.NotNull(vieta);
             Assert.Equal(2, vieta!.RowCount);
             for (var row = 0; row < vieta.RowCount; row++)
             {
-                Assert.True("x + y - a".ToEntity().Substitute("x", vieta[row, 0]).Substitute("y", vieta[row, 1]).Simplify() == 0);
-                Assert.True("x * y - b".ToEntity().Substitute("x", vieta[row, 0]).Substitute("y", vieta[row, 1]).Simplify() == 0);
+                Assert.True("x + y - a".ToEntity().Substitute("x", Bare(vieta[row, 0])).Substitute("y", Bare(vieta[row, 1])).Simplify() == 0);
+                Assert.True("x * y - b".ToEntity().Substitute("x", Bare(vieta[row, 0])).Substitute("y", Bare(vieta[row, 1])).Simplify() == 0);
             }
             Assert.NotNull(MathS.Equations("x + y - z", "e^z - 1").Solve("x", "y", "z"));
+        }
+
+        private static Entity Bare(Entity entry) => entry is Entity.Providedf provided ? provided.Expression : entry;
+
+        /// <summary>
+        /// A row real for some values of its symbols only is provided where it is real, as a root of
+        /// one equation is: <c>[t_1, &#177;sqrt(1 - t_1^2)]</c> was answered for every real <c>t_1</c>,
+        /// and is not real at <c>t_1 = 2</c>; <c>(a &#177; sqrt(a^2 - 4b)) / 2</c> is not real at
+        /// <c>a = 0</c>, <c>b = 1</c>. At each point below, the row is a real solution where its
+        /// conditions hold, and they fail where it is not real.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + y^2 - 1", "", "t_1", "1/2", "2")]
+        [InlineData("x^2 + y^2 - 13", "", "t_1", "3", "4")]
+        [InlineData("x^2 + 2 * y^2 - 3", "", "t_1", "-1", "-2")]
+        [InlineData("x + y - a", "x * y - b", "a", "3", "0")]
+        [InlineData("y - x^2", "x + y - a", "a", "2", "-1")]
+        [InlineData("x^2 + y^2 - 1", "x + y - a", "a", "1", "2")]
+        [InlineData("a * x^2 + b * x + 1", "y - x", "a", "1/8", "1")]
+        public void Issue2908_ARowRealOnPartOfItsRangeIsProvidedWhereItIsReal(string first, string second, string symbol, string inside, string outside)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var equations = second.Length == 0 ? new[] { first } : new[] { first, second };
+            var solved = Solve(equations);
+            Assert.NotNull(solved);
+            foreach (var (value, real) in new[] { (inside, true), (outside, false) })
+            {
+                var provided = 0;
+                for (var row = 0; row < solved!.RowCount; row++)
+                {
+                    // b is 1 wherever it is left in.
+                    Entity At(Entity entry) => entry.Substitute(symbol, value.ToEntity()).Substitute("b", 1);
+                    var holds = Enumerable.Range(0, 2).All(column =>
+                        solved[row, column] is not Entity.Providedf { Predicate: var condition }
+                        || At(condition).Simplify() is Entity.Boolean { Value: true });
+                    if (!holds)
+                        continue;
+                    provided++;
+                    var entries = Enumerable.Range(0, 2).Select(column => At(Bare(solved[row, column])).EvalNumerical()).ToList();
+                    Assert.True(entries.All(entry => entry is Entity.Number.Real
+                        || entry is Entity.Number.Complex complex && System.Math.Abs((double)complex.ImaginaryPart) < 1e-12),
+                        $"row {row} at {symbol} = {value} is provided and not real: {solved[row, 0]}, {solved[row, 1]}");
+                    foreach (var equation in equations)
+                    {
+                        var residual = At(equation.ToEntity().Substitute("x", Bare(solved[row, 0])).Substitute("y", Bare(solved[row, 1]))).EvalNumerical();
+                        Assert.True(residual is Entity.Number.Complex c && c.Abs() < 1e-10, $"{equation} leaves {residual}");
+                    }
+                }
+                // Inside, a real solution exists and some row says so; outside, none is real and no row holds.
+                Assert.True(real ? provided > 0 : provided == 0, $"{provided} rows provided at {symbol} = {value}");
+            }
         }
 
         /// <summary>Over the complex numbers each row is answered, as before.</summary>
