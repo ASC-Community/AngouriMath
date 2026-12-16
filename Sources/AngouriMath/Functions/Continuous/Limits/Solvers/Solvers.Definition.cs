@@ -317,10 +317,10 @@ namespace AngouriMath.Functions.Algebra
                     node.ContainsNode(x)
                         ? node is Powf(var @base, var exponent)
                           && (@base.ContainsNode(x)
-                              ? readingQuotients && IsZeroThere(@base)
+                              ? readingQuotients && IsZeroThere(@base) || CancelsToZero(@base)
                               : @base.Evaled is Complex { IsZero: true })
                           && SignNear(exponent, x, dest, side) is not 1
-                          || readingQuotients && node is Divf(_, var divisor) && divisor.ContainsNode(x) && IsZeroThere(divisor)
+                          || node is Divf(_, var divisor) && divisor.ContainsNode(x) && (readingQuotients && IsZeroThere(divisor) || CancelsToZero(divisor))
                         : node.Evaled is Complex { IsNaN: true });
 
             // 0 on the whole of the interval: 0 to a power that stays positive there, or a product with such a factor.
@@ -330,8 +330,41 @@ namespace AngouriMath.Functions.Algebra
                     Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Complex { IsZero: true }
                                                      && SignNear(exponent, x, dest, side) is 1,
                     Mulf(var left, var right) => IsZeroThere(left) || IsZeroThere(right),
-                    _ => !reading.ContainsNode(x) && reading.Evaled is Complex { IsZero: true }
+                    _ => reading.ContainsNode(x) ? CancelsToZero(reading) : reading.Evaled is Complex { IsZero: true }
                 };
+
+            // 0 once its terms cancel, as the steps put in can leave it: frac(x + 1) - x, written (x + 1) - floor(x + 1) - x,
+            // is x + 1 - 1 - x at 0+, and raised to -x it has no value there, where it was +oo. So was
+            // (1/x + floor(1/x) - 1/x)^(-1/x) at +oo. The readings above take only a constant 0, and InnerSimplified does
+            // not cancel these. The expansion cancels most of them; what it leaves, as x / x - 1 from (x + floor(x)) / x - 1,
+            // is simplified, only where its value is 0 at two points on the way in, so that a sum with a value is not
+            // simplified at all. Where it is 0 only under a condition, the reading has no other value there, so it is 0
+            // or has none, and either way the power and the quotient have none. Each sum is read where it stands, since the
+            // expansion does not reach into a function: abs((x + 1) - floor(x + 1) - x)^(1/ln(x)) at 0+ was +oo.
+            // https://github.com/asc-community/AngouriMath/issues/2849
+            bool CancelsToZero(Entity reading)
+                => reading.Nodes.Any(static node => node is Sumf or Minusf)
+                   && reading.Replace(node => node is Sumf or Minusf && node.ContainsNode(x)
+                                              && (IsZero(node.Expand()) || IsZeroOnTheWayIn(node) && IsZero(node.Simplify()))
+                                              ? Integer.Zero : node)
+                       .Evaled is Complex { IsZero: true };
+
+            static bool IsZero(Entity reading)
+                => (reading is Providedf(var value, _) ? value : reading).Evaled is Complex { IsZero: true };
+
+            bool IsZeroOnTheWayIn(Entity reading)
+            {
+                var sign = dest.Evaled switch
+                {
+                    Real { IsFinite: false, IsNegative: true } => -1,
+                    Real { IsFinite: false } => 1,
+                    _ => side is ApproachFrom.Left ? -1 : 1
+                };
+                return dest.Evaled is Real { IsNaN: false } point
+                       && ValueAt(point.IsFinite ? point + Rational.Create(sign, 1_000_000) : Integer.Create(sign * 1_000_000))
+                       && ValueAt(point.IsFinite ? point + Rational.Create(sign, 1_000_000_000) : Integer.Create(sign * 1_000_000_000L));
+                bool ValueAt(Entity at) => reading.Substitute(x, at).Evaled is Complex { IsZero: true };
+            }
         }
 
         /// <summary>
