@@ -52,19 +52,47 @@ namespace AngouriMath.Functions.Algebra
         /// <c>((x^2 - 1)^2)^(1/4)</c> is <c>K sqrt(x^2 - 1)</c> with <c>K = -i</c> on <c>(-1, 1)</c>: the root's
         /// antiderivative for the reals, <c>ln(abs(2x + 2 sqrt(x^2 - 1)))</c> in it, was taken there, and its derivative
         /// was not the integrand. A rule asks the rest over the complex numbers where this says so, whose answer is an
-        /// antiderivative wherever the integrand has a value. A point missed by the samples leaves the answer as it was.
+        /// antiderivative wherever the integrand has a value. The samples are fixed points and points between the real roots
+        /// of the integrand's polynomials, where <c>K</c> can change; an interval missed by both leaves the answer as it was.
         /// https://github.com/asc-community/AngouriMath/issues/2902
         /// </remarks>
         internal static bool AFactorOffTheRealLineWhereTheIntegrandIsOnIt(Entity factor, Entity integrand, Entity.Variable x)
         {
-            if (MathS.Settings.Codomain.Value is not AngouriMath.Core.Domain.Real || factor.Vars.Any(symbol => symbol != x))
+            if (MathS.Settings.Codomain.Value is not AngouriMath.Core.Domain.Real)
                 return false;
-            foreach (var point in RealLineSamplePoints)
-                if (integrand.Substitute(x, point).Evaled is Entity.Number.Real { IsFinite: true }
-                    && factor.Substitute(x, point).Evaled is Entity.Number.Complex { IsFinite: true } value and not Entity.Number.Real)
-                    return true;
+            // Another symbol is pinned to real values of each sign in turn: ((x^2 - a^2)^2)^(1/4) has K = -i on
+            // (-|a|, |a|) for every real a, and ((x^2 - a)^2)^(1/4) for every positive one.
+            var symbols = factor.Vars.Concat(integrand.Vars).Where(symbol => symbol != x).Distinct().ToList();
+            foreach (var pattern in symbols.Count == 0 ? new[] { 0 } : new[] { 0, 1, 2 })
+            {
+                var (pinnedFactor, pinnedIntegrand) = (factor, integrand);
+                for (var k = 0; k < symbols.Count; k++)
+                {
+                    var magnitude = EDecimal.FromString(PinnedMagnitudes[k % PinnedMagnitudes.Length]).Add(EDecimal.FromInt32(k / PinnedMagnitudes.Length));
+                    var negative = pattern switch { 1 => true, 2 => k % 2 == 1, _ => false };
+                    Entity value = Entity.Number.Real.Create(negative ? magnitude.Negate() : magnitude);
+                    pinnedFactor = pinnedFactor.Substitute(symbols[k], value);
+                    pinnedIntegrand = pinnedIntegrand.Substitute(symbols[k], value);
+                }
+                foreach (var point in RealLineSamplePoints.Concat(BetweenTheRealRoots(pinnedIntegrand, x)))
+                    if (pinnedIntegrand.Substitute(x, point).Evaled is Entity.Number.Real { IsFinite: true }
+                        && pinnedFactor.Substitute(x, point).Evaled is Entity.Number.Complex { IsFinite: true } value and not Entity.Number.Real)
+                        return true;
+            }
             return false;
         }
+
+        /// <summary>The sizes another symbol is pinned to, none a small whole number or a simple fraction.</summary>
+        [ConstantField]
+        private static readonly string[] PinnedMagnitudes = { "1.37", "0.29", "2.71" };
+
+        /// <summary>
+        /// Points between the real roots of the polynomials under the integrand's roots, logarithms, moduli and signs:
+        /// <c>((x^2 - 1/400)^2)^(1/4)</c> has <c>K = -i</c> on <c>(-1/20, 1/20)</c> only, between the points below.
+        /// </summary>
+        private static System.Collections.Generic.IEnumerable<Entity> BetweenTheRealRoots(Entity integrand, Entity.Variable x)
+            => PointsBetweenTheRealRoots.With(System.Array.Empty<string>(), integrand, x)
+                .Select(at => (Entity)Entity.Number.Real.Create(EDecimal.FromString(at)));
 
         /// <summary>
         /// The points <see cref="AFactorOffTheRealLineWhereTheIntegrandIsOnIt"/> samples: both sides of 0 and of
