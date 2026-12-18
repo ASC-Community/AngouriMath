@@ -657,6 +657,29 @@ master (03e03cad1) and on this branch ([#2908](https://github.com/asc-community/
 | `sin(x) = a`, `x + y = b` | `[arcsin(a) + 2 pi n_1, b - arcsin(a) - 2 pi n_1]` and the row through `pi - arcsin(a)` | the same, `provided -1 <= a and a <= 1` |
 | `e^x = a y`, `y = b` | `[ln(b / (1 / a)), e^ln(b / (1 / a)) / a]` | `x` `provided b / (1 / a) > 0` |
 
+### Over the reals, a modulus or an exponential is read where the system wrote it, and `abs(x) = a` is `a` and `-a`
+
+**Silent: rows and roots lose a parameter, or split in two.** A system over the reals whose modulus or exponential
+had an argument real as written, but an unknown in it eliminated through a root, kept the circle or the whole turn:
+`x^2 + y^2 = 37/9`, `abs(x - y) = 7/3` put `y = ±sqrt(37/9 - x^2)` into the modulus, and its rows went through
+`7/3 e^(i r_1)`, real at two `r_1` only. Such an argument is now named as an unknown of its own, real wherever the
+others are, and solved for first; where that system has no real solution, none is answered, and where it is not
+solved, the system is declined. One equation over the reals, `abs(u) = a` with `u` real at every real `x`, is
+`u = a` or `u = -a`, provided `a >= 0`, whatever `a` is: `a e^(i r)` is real only at `a` and `-a`. The default
+codomain, `Domain.Complex`, is unchanged. Measured on master (2b83eeaec) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + y^2 = 37/9`, `abs(x - y) = 7/3` | four rows through `7/3 e^(i r_1)` | `[-1/3, 2]`, `[-2, 1/3]`, `[1/3, -2]`, `[2, -1/3]` |
+| `sqrt(x^2 + y^2) = sqrt(82) / 4`, `abs(x - y) = 2` | four rows through `2 e^(i r_1)` | `[1/4, 9/4]`, `[-9/4, -1/4]`, `[9/4, 1/4]`, `[-1/4, -9/4]` |
+| `sqrt(x) + y = 1`, `abs(x - y) = 1/3` | two rows through `1/3 e^(i r_1)` | `[(7/3 - sqrt(33)/3) / 2, ...]` and `[(11/3 - sqrt(57)/3) / 2, ...]` |
+| `sqrt(x) + y = sqrt(2) - 1/3`, `e^(x + y) = e^(5/3)` | two rows through `5/3 + 2 pi i n_1` | `[2, -1/3]` |
+| `sqrt(x^2 + y^2) = sqrt(2)`, `abs(x - y) = 7/3` | rows through `7/3 e^(i r_1)` | none (`null`): `|x - y| <= 2` on that circle |
+| `abs(x) = a` | `{ a e^(i r_1) provided r_1 in RR and a >= 0 }` | `{ a provided a >= 0, -a provided a >= 0 }` |
+| `abs(2 x + 1) = a` | `{ (a e^(i r_1) - 1) / 2 provided r_1 in RR and a >= 0 }` | `{ (a - 1) / 2 provided a >= 0, (-a - 1) / 2 provided a >= 0 }` |
+| `abs(x - y) = 2`, for `x` alone | `{ 2 e^(i r_1) + y provided r_1 in RR }` | unchanged: `y` is not known real |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as

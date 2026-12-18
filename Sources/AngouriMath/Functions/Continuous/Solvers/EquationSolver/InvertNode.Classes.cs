@@ -1834,14 +1834,15 @@ namespace AngouriMath
             // whose members have modulus 1 and solve nothing.
             // https://github.com/asc-community/AngouriMath/issues/812
             //
-            // Over the reals, where x is known real, as a system's unknowns are while it is solved, and
-            // f(x) is real wherever x is, f(x) is value or -value: abs(x) = a, y = x was answered
-            // [a e^(i r_1), a e^(i r_1)], real only where r_1 is a whole multiple of pi.
+            // Over the reals x is real, and where f(x) is real wherever x is, f(x) is value or -value:
+            // abs(x) = a, y = x was answered [a e^(i r_1), a e^(i r_1)], real only where r_1 is a whole
+            // multiple of pi, and abs(x) = a alone { a e^(i r_1) }. Whatever a is: a e^(i r) is real
+            // only at a and -a, and a modulus is real and not negative.
             // https://github.com/asc-community/AngouriMath/issues/2908
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && x is Variable real
-                    && TreeAnalyzer.IsKnownToBeReal(real) && SolutionParameters.IsRealWithItsParameters(Argument, real))
+                    && SolutionParameters.IsRealWithItsParameters(Argument, real))
                     return Argument.Invert(value, x) is { } positive && Argument.Invert(-value, x) is { } negative
                         ? positive.Concat(negative).Select(c => c.Provided(new GreaterOrEqualf(value, 0)))
                         : null;
