@@ -305,10 +305,67 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return overAtoms;
             if (ExpandedOverItsAtoms(discriminant, powersOfSums: true) is { } overPowers && Evaluable(overPowers))
                 return overPowers;
+            if (WithErrorFunctionsAsTails(discriminant) is { } tails && Evaluable(tails))
+                return tails;
             if (expanded == Integer.Zero)
                 return null;
             var simplified = Functions.PartialFractions.Bare(discriminant.Simplify());
             return Evaluable(simplified) ? simplified : null;
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, a number, with each error function of a real constant written as the limit it tends to
+        /// and the complementary function of the distance from it, <c>erf(a) = 1 - erfc(a)</c>, <c>erf(-a) = -1 + erfc(a)</c>
+        /// and <c>erfc(-a) = 2 - erfc(a)</c> for <c>a &gt;= 2</c>, then expanded with each <c>erfc(a)</c> a symbol, and over
+        /// its other atoms too where that does not evaluate to its value; null where it has none. The limits then cancel with the other terms before anything is evaluated: the
+        /// discriminant of <c>x^2 - 2 sqrt(2) x + 3 - erf(28)</c>, <c>8 - 4 (3 - erf(28))</c>, expanded is
+        /// <c>-4 + 4 erf(28)</c>, which evaluates to 0, and is <c>-4 erfc(28)</c>, near <c>-2.6 10^(-342)</c>, which evaluates
+        /// to its value. Read as 0, the equation, which has no real root, was answered <c>{ sqrt(2) }</c>. The argument of
+        /// Ferrari's square root for <c>4 x^4 - 4 sqrt(2) x + 4 - erf(25)</c> is a cubic in <c>erf(25)</c>, and is a cubic in
+        /// <c>erfc(25)</c> with no constant term.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        internal static Entity? WithErrorFunctionsAsTails(Entity value)
+        {
+            if (!value.Nodes.Any(static node => node is Erff or Erfcf) || value.Vars.Any())
+                return null;
+            var tails = new Dictionary<Entity, Variable>();
+            Variable TailOf(Entity argument)
+            {
+                argument = argument.InnerSimplified;
+                return tails.TryGetValue(argument, out var symbol) ? symbol : tails[argument] = Variable.CreateVariableUnchecked("%tail" + tails.Count);
+            }
+            var rewritten = value.Replace(node => node switch
+            {
+                Erff(var argument) when SignOf(argument) is { } sign
+                    => sign > 0 ? 1 - TailOf(argument) : -1 + TailOf(-argument),
+                Erfcf(var argument) when SignOf(argument) is { } sign
+                    => sign > 0 ? TailOf(argument) : 2 - TailOf(-argument),
+                _ => node
+            });
+            if (tails.Count == 0)
+                return null;
+            // Expanded as it is first, and then over its atoms: the argument of Cardano's square root for
+            // x^3 - 3/2 x + (1 + erf(30)) / (2 sqrt(2)) is (27 (2 - t) / (2 sqrt(2)))^2 - 729/2, which expands to
+            // -729/2 t + 729/8 t^2 as it is, and with sqrt(2) a symbol keeps powers of 1 / sqrt(2) that do not cancel.
+            using var _ = MathS.Settings.MaxExpansionTermCount.Value < NumberExpansionTermCount
+                ? (System.IDisposable?)MathS.Settings.MaxExpansionTermCount.Set(NumberExpansionTermCount) : null;
+            var expanded = WithTheTails(rewritten.Expand());
+            if (expanded.Evaled is Complex { IsZero: false } && EvaluatesToItsValue(expanded) || ExpandedOverItsAtoms(rewritten) is not { } overAtoms)
+                return expanded;
+            return WithTheTails(overAtoms);
+
+            Entity WithTheTails(Entity expression)
+            {
+                foreach (var pair in tails)
+                    expression = expression.Substitute(pair.Value, MathS.Erfc(pair.Key));
+                return expression.InnerSimplified;
+            }
+
+            // Only an argument at least 2 from 0, where erf is within 0.005 of its limit.
+            static int? SignOf(Entity argument)
+                => argument.Evaled is Real { IsFinite: true } real && real.EDecimal.Abs().CompareTo(EDecimal.FromInt32(2)) >= 0
+                    ? (real.IsNegative ? -1 : 1) : null;
         }
 
         /// <summary>
@@ -757,6 +814,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return inAtomsAndPowers;
             if (ExpandedOverItsAtoms(value, powersOfSums: true) is { } overPowers && Evaluable(overPowers))
                 return overPowers;
+            if (WithErrorFunctionsAsTails(value) is { } tails && Evaluable(tails))
+                return tails;
             if (simplifying && Functions.PartialFractions.Bare(value.Simplify()) is var simplified && Evaluable(simplified))
                 return simplified;
             // Zero only where nothing shows otherwise: a sum whose parts evaluate alike is read as 0 by

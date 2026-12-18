@@ -239,13 +239,126 @@ namespace AngouriMath
             return verdict;
         }
 
+        // Where error functions are read as tails, that reading alone: an enclosure of the node as written would be worked
+        // out to as many digits as the tails beside them are small, and erf to eight hundred digits takes a second.
         private static bool EnclosureExcludesUncached(Entity node, Complex exact)
+            => node.Nodes.Any(static part => part is Erff or Erfcf) && ErrorFunctionTails(node) is { } tails
+                ? TailsExclude(tails, exact)
+                : EnclosureExcludesUncached(RationalTermsApart(node), exact);
+
+        private static bool EnclosureExcludesUncached((Entity? NotRational, Complex Offset) parts, Complex exact)
         {
-            var (rest, offset) = RationalTermsApart(node);
+            var (rest, offset) = parts;
             if (rest is null || (exact - offset) is not Complex { RealPart: Rational re, ImaginaryPart: Rational im })
                 return false;
             return Numerics.PreciseEvaluation.Of(rest, DigitsToEnclose(rest)) is { } enclosure
                    && (Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im));
+        }
+
+        /// <summary>
+        /// <see cref="EnclosureExcludes"/> for a node with error functions in it, read by <see cref="ErrorFunctionTails"/>
+        /// into <paramref name="parts"/>. Where all that is left beside the rational terms is tails of one sign, the
+        /// value is not the rational terms, and no enclosure is needed: one of <c>erfc(60)</c>, near <c>10^(-1565)</c>,
+        /// is worked out to two thousand digits, which takes a second.
+        /// </summary>
+        private static bool TailsExclude((Entity? Others, Complex Offset, List<(Rational Coefficient, Entity Tail)> Tails) parts, Complex exact)
+        {
+            var (others, offset, tails) = parts;
+            if (others is null)
+                return exact == offset && (tails.All(static tail => tail.Coefficient.IsPositive) || tails.All(static tail => tail.Coefficient.IsNegative));
+            var rest = others;
+            foreach (var (coefficient, tail) in tails)
+                rest += coefficient * tail;
+            return EnclosureExcludesUncached((rest, offset), exact);
+        }
+
+        /// <summary>
+        /// <paramref name="node"/>, a number, read through sums, differences and rational multiples as its rational terms,
+        /// added up; the error functions of real constants in it, each written as the limit it tends to and the
+        /// complementary function of the distance from it, <c>erf(a) = 1 - erfc(a)</c>, <c>erf(-a) = -1 + erfc(a)</c> and
+        /// <c>erfc(-a) = 2 - erfc(a)</c> for <c>a &gt;= 2</c>, the limits taken with the rational terms and each tail
+        /// <c>erfc(a)</c> with its coefficient, added up by argument; and the sum of the other terms, null where there are
+        /// none. Null where there is no tail.
+        /// </summary>
+        /// <remarks>
+        /// <c>erf(28)</c>, <c>1 - 6.6 10^(-343)</c>, is within the rounding of 1, and an enclosure of it to the hundreds of
+        /// digits its size asks for holds 1; one of <c>erfc(28)</c> holds its value to as many digits relatively, and leaves
+        /// 0 out. So <c>erf(28)</c> was 1 and <c>2 + (1 - erf(28))</c> was 2, and <c>x^2 - 2 sqrt(2) x + 2 + (1 - erf(28)) = 0</c>,
+        /// whose roots are not real, was answered <c>{ sqrt(2) }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </remarks>
+        private static (Entity? Others, Complex Offset, List<(Rational Coefficient, Entity Tail)> Tails)? ErrorFunctionTails(Entity node)
+        {
+            Entity? others = null;
+            Complex offset = Integer.Zero;
+            var tails = new List<(Rational Coefficient, Entity Tail)>();
+            void Add(Entity term, Rational scale)
+            {
+                switch (term)
+                {
+                    case Sumf(var left, var right):
+                        Add(left, scale);
+                        Add(right, scale);
+                        break;
+                    case Minusf(var left, var right):
+                        Add(left, scale);
+                        Add(right, Times(scale, Integer.MinusOne));
+                        break;
+                    // The factor as written, before it is simplified: 4 * 1 * (3 - erf(28)).
+                    case Mulf(var left, var right) when IsRationalArithmetic(left) && left.InnerSimplified is Rational factor:
+                        Add(right, Times(scale, factor));
+                        break;
+                    case Mulf(var left, var right) when IsRationalArithmetic(right) && right.InnerSimplified is Rational factor:
+                        Add(left, Times(scale, factor));
+                        break;
+                    case Divf(var dividend, var divisor) when IsRationalArithmetic(divisor) && divisor.InnerSimplified is Rational { IsZero: false } by:
+                        Add(dividend, Rational.Create(scale.ERational / by.ERational));
+                        break;
+                    case Complex { RealPart: Rational, ImaginaryPart: Rational } number:
+                        offset += scale * number;
+                        break;
+                    case Erff(var argument) when SignOfARealConstant(argument) is { } sign:
+                        offset += scale * sign;
+                        Tail(sign > 0 ? argument : -argument, Times(scale, Integer.Create(-sign)));
+                        break;
+                    case Erfcf(var argument) when SignOfARealConstant(argument) is { } sign:
+                        if (sign > 0)
+                            Tail(argument, scale);
+                        else
+                        {
+                            offset += scale * 2;
+                            Tail(-argument, Times(scale, Integer.MinusOne));
+                        }
+                        break;
+                    default:
+                        var scaled = scale == Integer.One ? term : scale * term;
+                        others = others is null ? scaled : others + scaled;
+                        break;
+                }
+            }
+            void Tail(Entity argument, Rational coefficient)
+            {
+                argument = argument.InnerSimplified;
+                for (var i = 0; i < tails.Count; i++)
+                    if (tails[i].Tail is Erfcf(var known) && known == argument)
+                    {
+                        tails[i] = (Times(tails[i].Coefficient, Integer.One, coefficient), tails[i].Tail);
+                        return;
+                    }
+                tails.Add((coefficient, MathS.Erfc(argument)));
+            }
+            Add(node, Integer.One);
+            tails.RemoveAll(static tail => tail.Coefficient.IsZero);
+            return tails.Count == 0 ? null : (others, offset, tails);
+
+            static Rational Times(Rational scale, Rational factor, Rational? plus = null)
+                => Rational.Create(plus is null ? scale.ERational * factor.ERational : scale.ERational * factor.ERational + plus.ERational);
+
+            // Only an argument at least 2 from 0, where erf is within 0.005 of its limit: erf(10^-60), near 1.1 10^-60, is no
+            // tail of 1, and read as one it would be enclosed past sixty more digits than as written.
+            static int? SignOfARealConstant(Entity argument)
+                => !argument.Vars.Any() && argument.Evaled is Real { IsFinite: true } real && real.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromInt32(2)) >= 0
+                    ? (real.IsNegative ? -1 : 1) : null;
         }
 
         private static bool Excludes(Numerics.PreciseInterval interval, Rational value)
