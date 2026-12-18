@@ -313,5 +313,29 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(2, Solve("x^2 + a^2 + 1", "y - a")!.RowCount);
             Assert.NotNull(MathS.Equations("x + y - z", "e^z + 1").Solve("x", "y", "z"));
         }
+
+        /// <summary>
+        /// <c>sqrt(x) + y = 2</c> is <c>x = (2 - y)^2</c> where <c>2 - y = 0</c> or <c>arg(2 - y)</c> is in
+        /// <c>(-pi/2; pi/2]</c>, and that condition was read as having no value at <c>y = 2</c>, where
+        /// <c>arg(0)</c> has none, though its first half holds there. So <c>(0, 2)</c> was dropped as
+        /// outside the real domain.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3002">#3002</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x) + y - 2", "2^(x + y) - 4", "y", "x", "0", "2")]
+        [InlineData("sqrt(y) + x - 2", "2^(x + y) - 4", "x", "y", "2", "0")]
+        [InlineData("sqrt(x) + y - 2", "e^(x + y) - e^2", "y", "x", "0", "2")]
+        [InlineData("(x - 2)^(1/4) + 2*y - 6", "(x + y)^3 - 125", "y", "x", "2", "3")]
+        [InlineData("(x - 2)^(1/4) + 2*y - 6", "(x + y)^3 - 125", "x", "y", "2", "3")]
+        public void Issue3002_TheRowWhereTheRadicandIsZeroIsKept(string first, string second, string firstUnknown, string secondUnknown, string x, string y)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = MathS.Equations(first, second).Solve(firstUnknown, secondUnknown);
+            Assert.NotNull(solved);
+            var (xAt, yAt) = firstUnknown == "x" ? (0, 1) : (1, 0);
+            Assert.Equal(2, solved!.RowCount);
+            Assert.Contains(Enumerable.Range(0, solved.RowCount), row =>
+                (solved[row, xAt] - x.ToEntity()).Simplify() == 0 && (solved[row, yAt] - y.ToEntity()).Simplify() == 0);
+        }
     }
 }

@@ -43,6 +43,7 @@ namespace AngouriMath
         /// - Piecewise continuity (tracking where discontinuities occur)
         /// </remarks>
         public Entity DomainCondition => domainCondition.GetValue(static @this => (@this is Piecewise piecewise ? WhereTheCaseItTakesIsDefined(piecewise)
+            : WhereTheConnectiveIsDecided(@this, static entity => entity.DomainCondition) is { } decided ? decided
             : ScopedToItsBinder(@this, @this.DirectChildren.Aggregate(@this.IntrinsicCondition, (accum, curr) =>
             (accum, curr.DomainCondition) switch {
                 (Boolean(true), Boolean(true)) => Boolean.True,
@@ -88,6 +89,58 @@ namespace AngouriMath
                 noEarlierCase &= predicateDomain == Boolean.True ? !@case.Predicate : !@case.Predicate | !predicateDomain;
             }
             return defined;
+        }
+
+        /// <summary>
+        /// Where a connective of two statements has a truth value, with <paramref name="conditionOf"/>
+        /// for where each operand has one, or <see langword="null"/> where <paramref name="expr"/> is
+        /// not <c>and</c>, <c>or</c> or <c>implies</c>.
+        /// </summary>
+        /// <remarks>
+        /// Each is decided by one operand where that operand settles it, as the evaluator decides it:
+        /// <c>true or a</c> is true, <c>false and a</c> false and <c>false implies a</c> true where
+        /// <c>a</c> has no value. Conjoined, the operands' conditions asked both to have one, so
+        /// <c>y = 0 or arg(y) &lt;= 1</c>, which is true at <c>y = 0</c>, read as having no value
+        /// there, <c>arg(0)</c> having none. That is the condition the inversion of a square root
+        /// writes, <c>x = t^2</c> where <c>t = 0</c> or <c>arg(t)</c> is in <c>(-pi/2; pi/2]</c>, and
+        /// over the reals a root at <c>t = 0</c> was dropped as outside the equation's domain:
+        /// <c>sqrt(x) + y = 2</c>, <c>2^(x + y) = 4</c> lost <c>(0, 2)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3002
+        /// </remarks>
+        private static Entity? WhereTheConnectiveIsDecided(Entity expr, System.Func<Entity, Entity> conditionOf)
+        {
+            // Each operand, and the statement whose holding of it settles the connective.
+            Entity left, right, leftSettles, rightSettles;
+            switch (expr)
+            {
+                case Orf(var l, var r): (left, right, leftSettles, rightSettles) = (l, r, l, r); break;
+                case Andf(var l, var r): (left, right, leftSettles, rightSettles) = (l, r, Not(l), Not(r)); break;
+                case Impliesf(var l, var r): (left, right, leftSettles, rightSettles) = (l, r, Not(l), r); break;
+                default: return null;
+            }
+            var (leftDefined, rightDefined) = (conditionOf(left), conditionOf(right));
+            if (leftDefined is Boolean(true) && rightDefined is Boolean(true))
+                return Boolean.True;
+            // (dL and dR) or (dL and sL) or (dR and sR), written as a conjunction, one conjunct
+            // for each of dL's and dR's: (dL or dR and sR) and (dR or dL and sL), each distributed.
+            // So a requirement that one side settles nothing about is still a conjunct of its own,
+            // which is what a binder's scoping reads.
+            Entity result = Boolean.True;
+            foreach (var (defined, otherDefined, otherSettles) in new[] { (leftDefined, rightDefined, rightSettles), (rightDefined, leftDefined, leftSettles) })
+            {
+                var orSettled = otherDefined is Boolean(true) ? otherSettles : otherDefined & otherSettles;
+                foreach (var conjunct in Conjuncts(defined))
+                    // Not where the conjunct is the other side's settling denied, as arg(y)'s not y = 0
+                    // is in y = 0 or arg(y) <= 1: one of the two holds wherever both have a value.
+                    if (conjunct is not Boolean(true) && conjunct != Not(orSettled) && Not(conjunct) != orSettled)
+                    {
+                        var either = conjunct == orSettled ? conjunct : conjunct | orSettled;
+                        result = result is Boolean(true) ? either : result & either;
+                    }
+            }
+            return result.InnerSimplified;
+
+            static Entity Not(Entity statement) => statement is Notf(var denied) ? denied : !statement;
         }
 
         /// <summary>
@@ -164,12 +217,32 @@ namespace AngouriMath
             foreach (var conjunct in Conjuncts(condition))
             {
                 var scoped = !conjunct.FreeVariables.Any(names.Contains) ? conjunct
-                    : range is null ? null
+                    : range is null ? WithoutTheName(conjunct, names)
                     : OverTheRange(conjunct, bound, range);
                 if (scoped is not null)
                     kept = kept is Boolean(true) ? scoped : kept & scoped;
             }
             return kept;
+        }
+
+        /// <summary>
+        /// Of a disjunction, its disjuncts that do not mention <paramref name="names"/>, which hold
+        /// it whatever the bound name is; <see langword="null"/> where there are none.
+        /// </summary>
+        /// <remarks>
+        /// <c>{ w in ZZ : 1/w > a }</c> is defined where <c>a in RR or not w in ZZ</c>, since its
+        /// predicate is false, and so has a value, where <c>w</c> is not whole: that is a condition on
+        /// <c>a</c> at every whole <c>w</c>, and <c>a in RR</c> is what says so.
+        /// https://github.com/asc-community/AngouriMath/issues/3002
+        /// </remarks>
+        private static Entity? WithoutTheName(Entity conjunct, IReadOnlyCollection<Variable> names)
+        {
+            if (conjunct is not Orf)
+                return null;
+            static IEnumerable<Entity> Disjuncts(Entity condition)
+                => condition is Orf(var left, var right) ? Disjuncts(left).Concat(Disjuncts(right)) : new[] { condition };
+            return Disjuncts(conjunct).Where(disjunct => !disjunct.FreeVariables.Any(names.Contains))
+                .Aggregate((Entity?)null, (all, one) => all is null ? one : all | one);
         }
 
         /// <summary>
@@ -399,6 +472,8 @@ namespace AngouriMath
             // first case to be defined there. https://github.com/asc-community/AngouriMath/issues/2256
             if (this is Piecewise piecewise)
                 return WhereTheCaseItTakesIsDefined(piecewise, entity => entity.DomainConditionIn(reading)).InnerSimplified;
+            if (WhereTheConnectiveIsDecided(this, entity => entity.DomainConditionIn(reading)) is { } decided)
+                return decided;
             var read = Codomain > reading ? WithCodomain(reading) : this;
             var condition = read.IntrinsicCondition;
             foreach (var child in DirectChildren)
