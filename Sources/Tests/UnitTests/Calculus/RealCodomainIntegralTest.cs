@@ -126,6 +126,20 @@ namespace AngouriMath.Tests.Calculus
         public void Issue2902_RealOnAnIntervalBetweenTheSamplePoints(string integrand, string from, string to, string expected)
             => Issue2902_RealWhereTheIntegrandIsRealOnEveryInterval(integrand, from, to, expected);
 
+        // An interval that ends where a logarithm of the answer changes sign, not where a polynomial of the integrand
+        // does: the artanh piece ln((1 + u)/(1 - u)) is the logarithm of a negative number next to each end of the
+        // real domain of the root, on (2, 2.17) and (4.83, 5) for the first, short of every sample point, and the answer
+        // was off the real line there by 0.7215 i. The definite integrals are mpmath's quad, to fifty digits.
+        [Theory]
+        [InlineData("ln(sqrt(-2 * (x - 2) * (x - 5)) + 1)/x^2", "201/100", "21/10", "0.00920007645141870144635262885094100567549")]
+        [InlineData("ln(sqrt(-2 * (x - 2) * (x - 5)) + 1)/x^2", "97/20", "499/100", "0.00289009013354007970321580612499036625215")]
+        [InlineData("ln(sqrt(-3 * (x - 1) * (x - 4)) + 1)/x^2", "101/100", "11/10", "0.0408323608536822851328826988980949223476")]
+        [InlineData("ln(sqrt(-3 * (x - 1) * (x - 4)) + 1)/x^2", "39/10", "399/100", "0.00295345697286733736910845884149455584180")]
+        // Real on (3, 3.22) only, which holds one sample point, and the answer was off the real line there by 0.4877 i.
+        [InlineData("ln(x/3 - sqrt((x + 2) * (x - 3)))/x^2", "301/100", "16/5", "-0.0254691737487713338840797491663127694071")]
+        public void Issue2902_RealWhereTheAnswersLogarithmChangesSign(string integrand, string from, string to, string expected)
+            => Issue2902_RealWhereTheIntegrandIsRealOnEveryInterval(integrand, from, to, expected);
+
         // With a symbol in it, K = -i on (-|a|, |a|) went unmeasured, and the answer's derivative there was not the
         // integrand: 0.1443 at x = 1/4 for a = 1/2, where it is 0.4330. Asked over the complex numbers it is right, and
         // its real part is real. The answer is

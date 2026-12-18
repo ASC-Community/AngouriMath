@@ -1130,6 +1130,26 @@ real value of the symbols. The default codomain is unchanged. Measured on master
 | `sqrt((x + a)/x)` | `... + 1/2 * a * ln((1 + sqrt(x) / sqrt(x + a)) / (1 - sqrt(x) / sqrt(x + a)))`, off the real line below `-a` for `a > 0` | `Re(` the same `)` |
 | `ln((x - a)^2)` | `2 * ((x - a) * ln(x - a) - x) + x * (ln((x - a)^2) - 2 * ln(x - a))`, off the real line below `a` | `Re(` the same `)` |
 
+### Over the reals, an antiderivative is measured where its own logarithm changes sign
+
+**Silent: answers off the real line on a short interval are real there.** Under
+`MathS.Settings.Codomain = Domain.Real`, whether an answer is real where its integrand is was measured at fixed points
+and between the real roots of the integrand's polynomials. An interval that ends at a root of something the answer
+holds and the integrand does not went unmeasured: `ln(sqrt(-2 (x - 2)(x - 5)) + 1)/x^2` is answered with artanh
+pieces `ln((1 + u)/(1 - u))`, `u` a quotient by `sqrt(-2 (x - 2)(x - 5))`, which are logarithms of a negative number on
+`(2, 2.17)` and `(4.83, 5)`, short of every point measured, and the answer was off the real line there by `0.7215 i`.
+The answer is now also evaluated in doubles on a fine grid, closest next to the integrand's roots; a point where it
+looks off the real line and the integrand real is measured exactly, as the others are, and the logarithms take the
+modulus or the answer its real part as before. The default codomain is unchanged. Measured on master (03e03cad1) and
+on this branch ([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `ln(sqrt(-2 (x - 2)(x - 5)) + 1)/x^2` | `... ln((1 + 1/14 * sqrt(7) * (-14 + 4 * x) / sqrt((-2) * (x - 2) * (x - 5))) / (1 - ...)) ...`, off the real line on `(2, 2.17)` and `(4.83, 5)` | `... ln(abs((1 + ...) / (1 - ...))) ...`, real |
+| `ln(sqrt(-3 (x - 1)(x - 4)) + 1)/x^2` | the same shape, off the real line by `1.4081 i` on `(1, 1.11)` and `(3.89, 4)` | `... ln(abs(...)) ...`, real |
+| `ln(x/3 - sqrt((x + 2)(x - 3)))/x^2` | off the real line by `0.4877 i` on all of its integrand's real domain, `(3, 3.22)` | `... ln(abs(...)) ...`, real |
+
+
 ### A polynomial whose coefficients are complex and not exact has every root
 
 **Silent: answers that left roots out have all of them, or are left unsolved.** A polynomial with no
