@@ -515,6 +515,32 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
+
+**Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is
+within the rounding of either, as `erf(28)` is `1 - 6.6e-343`, it was simplified to it: an enclosure of `erf(28)` to
+the digits it is worked out to holds 1. Its distance from 1 is now read as `erfc(28)`, whose enclosure leaves 0 out,
+so `erf(28)`, `1 - erf(28)` and `erfc(-30) - 2` stay as written. A polynomial's discriminant, and the quantities
+Cardano's and Ferrari's formulas branch on, with an error function in them, are rewritten with each error function
+near its limit as that limit less the complementary function, `1 - erfc(a)`, and expanded, so the limits cancel
+before anything is evaluated, and the roots are written with `erfc`. A root off the real axis by such an amount is
+then told from it, over the reals, by enclosures in as many more digits as `erfc(a)` is small. A Ferrari quartic whose
+roots are written through a cancellation the formula does not rewrite is left unsolved where it was answered with
+a root it does not have. The default codomain keeps every root, as before. Measured on master (2b83eeaec) and on this
+branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `erf(28)`, simplified | `1` | `erf(28)` |
+| `1 - erf(28)`, simplified | `0` | `1 - erf(28)` |
+| `x^2 - 2 sqrt(2) x + 2 + (1 - erf(28)) = 0` | `{ sqrt(2) }` | `sqrt(2) -+ 8.1e-172 i`; over the reals `{ }` |
+| `x^2 - 2 sqrt(2) x + 2 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2) }` | the two roots `sqrt(2) -+ 8.1e-172` |
+| `x^3 - 3/2 x + (2 + (1 - erf(30))) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` |
+| `x^3 - 3/2 x + (2 + (erf(30) - 1)) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` and the two roots `0.7071... -+ 2.1e-197` |
+| `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` | `-sqrt(2)` and the two roots `0.7071... -+ 3.4e-274` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | unsolved; it has no real root |
+| `4 x^4 - 4 sqrt(2) x + 3 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.3e-172` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter
@@ -630,6 +656,29 @@ master (03e03cad1) and on this branch ([#2908](https://github.com/asc-community/
 | `abs(x - y) = 1`, `x + y = 3` | `[(e^(i r_1) + 3) / 2, ...] provided r_1 in RR` | `[1, 2]` and `[2, 1]` |
 | `sin(x) = a`, `x + y = b` | `[arcsin(a) + 2 pi n_1, b - arcsin(a) - 2 pi n_1]` and the row through `pi - arcsin(a)` | the same, `provided -1 <= a and a <= 1` |
 | `e^x = a y`, `y = b` | `[ln(b / (1 / a)), e^ln(b / (1 / a)) / a]` | `x` `provided b / (1 / a) > 0` |
+
+### Over the reals, a modulus or an exponential is read where the system wrote it, and `abs(x) = a` is `a` and `-a`
+
+**Silent: rows and roots lose a parameter, or split in two.** A system over the reals whose modulus or exponential
+had an argument real as written, but an unknown in it eliminated through a root, kept the circle or the whole turn:
+`x^2 + y^2 = 37/9`, `abs(x - y) = 7/3` put `y = ±sqrt(37/9 - x^2)` into the modulus, and its rows went through
+`7/3 e^(i r_1)`, real at two `r_1` only. Such an argument is now named as an unknown of its own, real wherever the
+others are, and solved for first; where that system has no real solution, none is answered, and where it is not
+solved, the system is declined. One equation over the reals, `abs(u) = a` with `u` real at every real `x`, is
+`u = a` or `u = -a`, provided `a >= 0`, whatever `a` is: `a e^(i r)` is real only at `a` and `-a`. The default
+codomain, `Domain.Complex`, is unchanged. Measured on master (2b83eeaec) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x^2 + y^2 = 37/9`, `abs(x - y) = 7/3` | four rows through `7/3 e^(i r_1)` | `[-1/3, 2]`, `[-2, 1/3]`, `[1/3, -2]`, `[2, -1/3]` |
+| `sqrt(x^2 + y^2) = sqrt(82) / 4`, `abs(x - y) = 2` | four rows through `2 e^(i r_1)` | `[1/4, 9/4]`, `[-9/4, -1/4]`, `[9/4, 1/4]`, `[-1/4, -9/4]` |
+| `sqrt(x) + y = 1`, `abs(x - y) = 1/3` | two rows through `1/3 e^(i r_1)` | `[(7/3 - sqrt(33)/3) / 2, ...]` and `[(11/3 - sqrt(57)/3) / 2, ...]` |
+| `sqrt(x) + y = sqrt(2) - 1/3`, `e^(x + y) = e^(5/3)` | two rows through `5/3 + 2 pi i n_1` | `[2, -1/3]` |
+| `sqrt(x^2 + y^2) = sqrt(2)`, `abs(x - y) = 7/3` | rows through `7/3 e^(i r_1)` | none (`null`): `|x - y| <= 2` on that circle |
+| `abs(x) = a` | `{ a e^(i r_1) provided r_1 in RR and a >= 0 }` | `{ a provided a >= 0, -a provided a >= 0 }` |
+| `abs(2 x + 1) = a` | `{ (a e^(i r_1) - 1) / 2 provided r_1 in RR and a >= 0 }` | `{ (a - 1) / 2 provided a >= 0, (-a - 1) / 2 provided a >= 0 }` |
+| `abs(x - y) = 2`, for `x` alone | `{ 2 e^(i r_1) + y provided r_1 in RR }` | unchanged: `y` is not known real |
 
 ### `and`, `or` and `implies` are defined where one side settles them
 

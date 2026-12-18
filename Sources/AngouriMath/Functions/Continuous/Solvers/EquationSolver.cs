@@ -145,10 +145,24 @@ namespace AngouriMath.Functions.Algebra
                 // while it is solved: e^(x + y) = e^3 is then x + y = 3 for x, not 3 + 2 pi i n_1 - y, real
                 // at n_1 = 0 only, and abs(x) = a is x = a or x = -a, not a e^(i r_1), real at two r_1.
                 // https://github.com/asc-community/AngouriMath/issues/2908
-                var real = written.SelectMany(equation => equation.Vars).Concat(variables).Distinct()
-                    .Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one);
-                return TreeAnalyzer.Assuming(real, () => AllRows(written, variables, out _)) is { } solved
-                    ? RealRows(solved, written, variables) : null;
+                var solved = TreeAnalyzer.Assuming(Real(written, variables), () => AllRows(written, variables, out _)) is { } all
+                    ? RealRows(all, written, variables) : null;
+                // A modulus or a power whose argument is real as the system wrote it need not be real once an
+                // unknown in it is eliminated through a root: x^2 + y^2 = 37/9, abs(x - y) = 7/3 put
+                // y = sqrt(37/9 - x^2) into the modulus, and its rows went through 7/3 e^(i r_1), real at
+                // two r_1 only. Named as a new unknown, the argument is read where it is real. Where the system
+                // so written is not solved, or still turns, its rows are not given back.
+                // https://github.com/asc-community/AngouriMath/issues/2908
+                if (solved is { } && ThroughATurnOffTheRealLine(solved, written, variables)
+                    && TreeAnalyzer.Assuming(Real(written, variables), () => WithItsArgumentsNamed(written, variables)) is var (named, names))
+                {
+                    var unknowns = variables.Concat(names).ToArray();
+                    return TreeAnalyzer.Assuming(Real(named, unknowns), () => AllRows(named, unknowns, out _)) is { } again
+                        && RealRows(Projected(again, variables.Length), written, variables) is { } rows
+                        && !ThroughATurnOffTheRealLine(rows, written, variables)
+                        ? rows : null;
+                }
+                return solved;
             }
             finally
             {
@@ -156,6 +170,110 @@ namespace AngouriMath.Functions.Algebra
                 if (opened)
                     parameters.Close();
             }
+        }
+
+        /// <summary>That each unknown in <paramref name="variables"/>, and each name in <paramref name="equations"/>, is real.</summary>
+        private static Entity Real(List<Entity> equations, Variable[] variables)
+            => equations.SelectMany(equation => equation.Vars).Concat(variables).Distinct()
+                .Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one);
+
+        /// <summary>The most arguments <see cref="WithItsArgumentsNamed"/> names, each an unknown more.</summary>
+        private const int MostNamedArguments = 4;
+
+        /// <summary>
+        /// <paramref name="written"/> with the argument <c>u</c> of each modulus <c>abs(u)</c> and the exponent
+        /// <c>u</c> of each power <c>b ^ u</c> of a positive real number <c>b</c> written as a new unknown
+        /// <c>w</c>, and <c>w - u</c> added to the equations, where <c>u</c> has an unknown in it and is real
+        /// wherever it is defined at real values of its names; or <see langword="null"/> where there is no
+        /// such argument, or more than <see cref="MostNamedArguments"/>.
+        /// </summary>
+        /// <remarks>
+        /// A real solution has <c>w</c> real, being <c>u</c> there, so the two systems have the same real
+        /// solutions. Solved for <c>w</c>, <c>abs(w) = c</c> is <c>w = c</c> or <c>w = -c</c>, and
+        /// <c>e ^ w = e ^ c</c> is <c>w = c</c>: the argument is read as written, and not after an unknown
+        /// in it is put in terms of the others, which can leave it real only where they are.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static (List<Entity> Equations, List<Variable> Names)? WithItsArgumentsNamed(List<Entity> written, Variable[] variables)
+        {
+            var equations = new List<Entity>(written);
+            var names = new List<Variable>();
+            // The definitions are appended, and their arguments are named in turn.
+            for (var index = 0; index < equations.Count; index++)
+                while (equations[index].Nodes.FirstOrDefault(node => ArgumentToName(node) is { } argument
+                           && !names.Contains(argument) && variables.Concat(names).Any(argument.ContainsNode)
+                           && IsReal(argument)) is { } found)
+                {
+                    if (names.Count == MostNamedArguments)
+                        return null;
+                    var argument = ArgumentToName(found)!;
+                    var name = Variable.CreateUnique(Sumf.Sum(equations), "w");
+                    names.Add(name);
+                    Entity Named(Entity node) => node == found ? found switch
+                    {
+                        Absf => new Absf(name),
+                        Powf(var @base, _) => new Powf(@base, name),
+                        _ => node
+                    } : node;
+                    var before = equations[index];
+                    for (var other = 0; other < equations.Count; other++)
+                        equations[other] = equations[other].Replace(Named);
+                    if (equations[index] == before)
+                        return null;
+                    equations.Add(name - argument);
+                }
+            return names.Count == 0 ? null : (equations, names);
+
+            // A name already given an argument is real as well.
+            bool IsReal(Entity argument)
+                => names.Count == 0 ? TreeAnalyzer.IsRealValued(argument, variables[0])
+                    : TreeAnalyzer.Assuming(names.Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one),
+                        () => TreeAnalyzer.IsRealValued(argument, variables[0]));
+
+            static Entity? ArgumentToName(Entity node) => node switch
+            {
+                Absf(var argument) => argument,
+                Powf(var @base, var exponent) when !@base.Vars.Any() && @base.Evaled is Complex { ImaginaryPart.IsZero: true } number
+                    && number.RealPart.IsPositive && number.RealPart != Integer.One => exponent,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// Whether an entry of <paramref name="solved"/> has a parameter of its own times a number off the real
+        /// line: <c>7/3 e^(i r_1)</c>, or <c>5/3 + 2 pi i n_1</c>. Not the <c>2 pi n_1</c> of a cosine beside a
+        /// logarithm over <c>i</c>, which can be real.
+        /// </summary>
+        private static bool ThroughATurnOffTheRealLine(Matrix solved, List<Entity> written, Variable[] variables)
+        {
+            var own = new HashSet<Variable>(written.SelectMany(equation => equation.Vars).Concat(variables));
+            for (var row = 0; row < solved.RowCount; row++)
+                for (var column = 0; column < solved.ColumnCount; column++)
+                    if (solved[row, column].Nodes.Any(node => node is Mulf && Mulf.LinearChildren(node).ToList() is var factors
+                            && factors.Any(factor => factor is Complex { ImaginaryPart.IsZero: false })
+                            && factors.Any(factor => factor is Variable name && !own.Contains(name))))
+                        return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The first <paramref name="columns"/> columns of <paramref name="solved"/>, with the condition of an
+        /// entry left out put on the first entry of its row.
+        /// </summary>
+        private static Matrix Projected(Matrix solved, int columns)
+        {
+            var rows = new List<List<Entity>>(solved.RowCount);
+            for (var index = 0; index < solved.RowCount; index++)
+            {
+                var row = Enumerable.Range(0, columns).Select(column => solved[index, column]).ToList();
+                for (var column = columns; column < solved.ColumnCount; column++)
+                    if (solved[index, column] is Providedf { Predicate: var condition }
+                        && !row.Any(entry => entry is Providedf { Predicate: var kept } && kept.ContainsNode(condition)))
+                        row[0] = row[0] is Providedf(var expression, var already)
+                            ? expression.Provided(already & condition) : row[0].Provided(condition);
+                rows.Add(row);
+            }
+            return new MatrixBuilder(rows, columns).ToMatrix()!;
         }
 
         /// <summary>Whether a system over the reals is being solved on this thread, and its rows are to be filtered on the way out.</summary>
