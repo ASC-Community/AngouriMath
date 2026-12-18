@@ -2070,9 +2070,12 @@ namespace AngouriMath.Functions.Algebra
             }
             // Written back, and a sum that the integrand already writes in some order is
             // written in that order: the factor `ln(x) + x` beside the root of `x + ln(x)` is
-            // not the substitution the root is, and the same sum is.
+            // not the substitution the root is, and the same sum is. The same terms each as many
+            // times: as a set of terms `x - 1 - 1` is `x - 1`, and the radicand of
+            // `1/(x^2 sqrt((x - 1)(x - 1 - 1)))` was written back as `(x - 1)^2`.
+            // https://github.com/asc-community/AngouriMath/issues/2996
             var writtenSums = writtenIn.Nodes.Where(node => node is Sumf or Minusf)
-                .Select(node => (Node: node, Terms: new HashSet<Entity>(Sumf.LinearChildren(node)))).ToList();
+                .Select(node => (Node: node, Terms: TermsCounted(node))).ToList();
             // Nothing cancelled and nothing factored: the quotient as it was, and not the
             // same quotient respelled, which a rule asking whether anything changed would take
             // for a change.
@@ -2093,12 +2096,19 @@ namespace AngouriMath.Functions.Algebra
                 {
                     if (node is not (Sumf or Minusf))
                         return node;
-                    var terms = new HashSet<Entity>(Sumf.LinearChildren(node));
+                    var terms = TermsCounted(node);
                     foreach (var (written, writtenTerms) in writtenSums)
-                        if (writtenTerms.SetEquals(terms))
+                        if (writtenTerms.Count == terms.Count && writtenTerms.All(pair => terms.TryGetValue(pair.Key, out var times) && times == pair.Value))
                             return written;
                     return node;
                 });
+            }
+            static Dictionary<Entity, int> TermsCounted(Entity sum)
+            {
+                var counted = new Dictionary<Entity, int>();
+                foreach (var term in Sumf.LinearChildren(sum))
+                    counted[term] = counted.TryGetValue(term, out var times) ? times + 1 : 1;
+                return counted;
             }
             Entity factoredBelow;
             if (factors.Count > 0)
