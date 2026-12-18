@@ -724,9 +724,9 @@ namespace AngouriMath.Numerics
                 // The special functions, each through its derivative, which is elementary; Ei, Ci
                 // and Chi jump across the real line left of 0, and li left of 1.
                 case Erff(var argument):
-                    return BySlope(Evaluate(argument), Number.Erf, z => Gaussian(z, negative: true), cutEnd: null);
+                    return BySlope(Evaluate(argument), Number.Erf, z => Gaussian(z, negative: true), cutEnd: null, remembered: true);
                 case Erfcf(var argument):
-                    return BySlope(Evaluate(argument), Number.Erfc, z => Gaussian(z, negative: true), cutEnd: null);
+                    return BySlope(Evaluate(argument), Number.Erfc, z => Gaussian(z, negative: true), cutEnd: null, relativeRightOfZero: true, remembered: true);
                 case Erfif(var argument):
                     return BySlope(Evaluate(argument), Number.Erfi, z => Gaussian(z, negative: false), cutEnd: null);
                 case Eif(var argument):
@@ -878,6 +878,31 @@ namespace AngouriMath.Numerics
             && a.Im.Low.CompareTo(b.Im.High) <= 0 && b.Im.Low.CompareTo(a.Im.High) <= 0;
 
         /// <summary>
+        /// <paramref name="function"/> at a point, in this evaluation's digits, remembered by function and point: a root with
+        /// <c>erfc(40)</c> in it, near <c>10^(-696)</c>, is enclosed in eight hundred digits and more each time it is asked
+        /// of, and the function was summed afresh each time, a second or more each. A value worked out to more digits
+        /// serves fewer, rounded. Cleared, rather than evicted, when full.
+        /// </summary>
+        private Number.Complex AtAPoint(Func<Number.Complex, Number.Complex> function, EDecimal re, EDecimal im)
+        {
+            var known = valuesAtPoints ??= new();
+            var key = (function.Method, re, im);
+            // One worked out to more digits serves, rounded: the digits rise by doubling, and fall back.
+            if (known.TryGetValue(key, out var found) && found.Digits >= digits)
+                return Number.Complex.Create(found.Value.RealPart.EDecimal.RoundToPrecision(near), found.Value.ImaginaryPart.EDecimal.RoundToPrecision(near));
+            var value = function(Number.Complex.Create(re, im));
+            if (known.Count >= MostValuesAtPoints)
+                known.Clear();
+            known[key] = (value, digits);
+            return value;
+        }
+
+        [ThreadStatic] private static Dictionary<(System.Reflection.MethodInfo Function, EDecimal Re, EDecimal Im), (Number.Complex Value, int Digits)>? valuesAtPoints;
+
+        /// <summary>The most values <see cref="valuesAtPoints"/> holds.</summary>
+        private const int MostValuesAtPoints = 64;
+
+        /// <summary>
         /// A special function over the rectangle: its value at the middle, which the library
         /// works out with ten digits to spare, widened by the most the function can move within
         /// the rectangle, and by a unit in the last place of the working precision for its own
@@ -891,8 +916,14 @@ namespace AngouriMath.Numerics
         /// segment crosses the jump. On the real line itself there is no jump to cross, and the
         /// value is the one the function takes on the cut.
         /// </summary>
+        /// <remarks>
+        /// With <paramref name="relativeRightOfZero"/>, the library works the function out to its working digits relatively,
+        /// not to a fixed number of decimal places, on the real line right of 0, as <c>erfc</c> is, so no error is
+        /// added there but the slope's and the last place's: <c>erfc(28)</c> is near <c>6.6 10^(-343)</c>, and its enclosure to a hundred digits held 0, as wide as the <c>10^(-105)</c> added for a function computed to fixed places.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </remarks>
         private PreciseComplexInterval BySlope(PreciseComplexInterval a, Func<Number.Complex, Number.Complex> function,
-            Func<PreciseComplexInterval, PreciseComplexInterval> derivative, EDecimal? cutEnd)
+            Func<PreciseComplexInterval, PreciseComplexInterval> derivative, EDecimal? cutEnd, bool relativeRightOfZero = false, bool remembered = false)
         {
             if (!a.IsFinite)
                 return undefined;
@@ -920,11 +951,11 @@ namespace AngouriMath.Numerics
             Number.Complex value;
             using (MathS.Settings.DecimalPrecisionContext.Set(near))
             using (MathS.Settings.DowncastingEnabled.Set(false))
-                value = function(Number.Complex.Create(middleRe, middleIm));
+                value = remembered && reach.IsZero ? AtAPoint(function, middleRe, middleIm) : function(Number.Complex.Create(middleRe, middleIm));
             var (re, im) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
             if (!re.IsFinite || !im.IsFinite)
                 return undefined;
-            var floor = moved.Add(EDecimal.Max(fixedPointError, least), up);
+            var floor = relativeRightOfZero && a.IsReal && a.Re.Low.Sign > 0 ? moved : moved.Add(EDecimal.Max(fixedPointError, least), up);
             var reReach = floor.Add(re.Abs().Multiply(unit, up), up);
             var imReach = floor.Add(im.Abs().Multiply(unit, up), up);
             // On the real line an imaginary part that is exactly zero at the middle is zero over

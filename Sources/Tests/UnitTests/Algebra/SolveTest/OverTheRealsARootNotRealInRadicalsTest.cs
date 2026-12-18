@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -100,6 +100,15 @@ namespace AngouriMath.Tests.Algebra
         // The two real roots sqrt(2) -+ 2.9e-137 are kept, and so is the double root of a sum that is 0.
         [InlineData("x^2 - 2 * sqrt(2) * x + 2 - (1 - erf(25)) = 0", new[] { "sqrt(2)", "sqrt(2)" })]
         [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (arctan(2) + arctan(1/2) - pi/2) = 0", new[] { "sqrt(2)" })]
+        // sqrt(2) -+ 8.1e-172 i: 1 - erf(28), near 6.6e-343, is past the digits an enclosure of erf(28) is
+        // worked out to, and erf(28) was simplified to 1, so the equation was x^2 - 2 sqrt(2) x + 2 = 0.
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (1 - erf(28)) = 0", new string[0])]
+        [InlineData("sqrt(x^2 + 2) = sqrt(2 * sqrt(2) * x - (1 - erf(28)))", new string[0])]
+        [InlineData("x^2 - 2 * sqrt(2) * x + 2 + (erf(28) - 1) = 0", new[] { "sqrt(2)", "sqrt(2)" })]
+        [InlineData("x^2 - 2 * sqrt(3) * x + 3 + (erfc(-30) - 2) = 0", new[] { "sqrt(3)", "sqrt(3)" })]
+        // -sqrt(2), and a pair 1/sqrt(2) -+ 2.1e-197 i; with the sign turned, three real roots.
+        [InlineData("x^3 - 3/2 * x + (2 + (1 - erf(30))) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
+        [InlineData("x^3 - 3/2 * x + (2 + (erf(30) - 1)) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)", "sqrt(2) / 2", "sqrt(2) / 2" })]
         public void Issue2891_ARootJustOffTheAxisIsNotReal(string equation, string[] expected)
         {
             var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));
@@ -108,6 +117,38 @@ namespace AngouriMath.Tests.Algebra
                 Assert.Contains(roots, found => found.Evaled is Number.Real value
                     && ((Entity)value - root).Evaled is Number.Real difference
                     && difference.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-50")) < 0);
+        }
+
+        /// <summary>
+        /// An error function of a real number is strictly between -1 and 1, and is not simplified onto either: <c>erf(28)</c>
+        /// is <c>1 - 6.6e-343</c>, which the enclosures of it to the digits they take could not tell from 1, where one of
+        /// <c>erfc(28)</c> tells its distance from 1 from 0.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [Theory]
+        [InlineData("erf(28)")]
+        [InlineData("1 - erf(28)")]
+        [InlineData("2 + (1 - erf(28))")]
+        [InlineData("4 * erf(40) - 4")]
+        [InlineData("erf(-33) + 1")]
+        [InlineData("erfc(-30) - 2")]
+        public void Issue2891_AnErrorFunctionIsNotSimplifiedOntoItsLimit(string expression)
+        {
+            var simplified = expression.ToEntity().InnerSimplified;
+            Assert.IsNotType<Number.Integer>(simplified);
+            Assert.Contains(simplified.Nodes, node => node is Erff or Erfcf);
+        }
+
+        /// <summary>
+        /// Wrong answers that are left unanswered rather than answered: the roots of Ferrari's formula for a quartic with
+        /// a pair <c>1/sqrt(2) -+ 8.3e-138 i</c> do not evaluate to their values, and it was answered <c>{ sqrt(2)/2 }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [Fact]
+        public void Issue2891_AQuarticWithAPairJustOffTheAxisIsNotAnsweredWithARealRoot()
+        {
+            var answer = OverTheReals("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25)) = 0");
+            Assert.False(answer is FiniteSet { Count: > 0 }, answer.ToString());
         }
     }
 }

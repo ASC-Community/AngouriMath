@@ -515,6 +515,32 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
+
+**Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is
+within the rounding of either, as `erf(28)` is `1 - 6.6e-343`, it was simplified to it: an enclosure of `erf(28)` to
+the digits it is worked out to holds 1. Its distance from 1 is now read as `erfc(28)`, whose enclosure leaves 0 out,
+so `erf(28)`, `1 - erf(28)` and `erfc(-30) - 2` stay as written. A polynomial's discriminant, and the quantities
+Cardano's and Ferrari's formulas branch on, with an error function in them, are rewritten with each error function
+near its limit as that limit less the complementary function, `1 - erfc(a)`, and expanded, so the limits cancel
+before anything is evaluated, and the roots are written with `erfc`. A root off the real axis by such an amount is
+then told from it, over the reals, by enclosures in as many more digits as `erfc(a)` is small. A Ferrari quartic whose
+roots are written through a cancellation the formula does not rewrite is left unsolved where it was answered with
+a root it does not have. The default codomain keeps every root, as before. Measured on master (2b83eeaec) and on this
+branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `erf(28)`, simplified | `1` | `erf(28)` |
+| `1 - erf(28)`, simplified | `0` | `1 - erf(28)` |
+| `x^2 - 2 sqrt(2) x + 2 + (1 - erf(28)) = 0` | `{ sqrt(2) }` | `sqrt(2) -+ 8.1e-172 i`; over the reals `{ }` |
+| `x^2 - 2 sqrt(2) x + 2 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2) }` | the two roots `sqrt(2) -+ 8.1e-172` |
+| `x^3 - 3/2 x + (2 + (1 - erf(30))) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` |
+| `x^3 - 3/2 x + (2 + (erf(30) - 1)) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` and the two roots `0.7071... -+ 2.1e-197` |
+| `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` | `-sqrt(2)` and the two roots `0.7071... -+ 3.4e-274` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | unsolved; it has no real root |
+| `4 x^4 - 4 sqrt(2) x + 3 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.3e-172` |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter

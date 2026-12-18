@@ -1542,6 +1542,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         else
                             below = System.Math.Max(below, orders);
                         break;
+                    // The distance of an error function from the limit it tends to, which a discriminant past its
+                    // cancellation is written with: erfc(28), near 10^-343, is written with two digits, and over the
+                    // reals the roots sqrt(2) -+ sqrt(erfc(28)) i of x^2 - 2 sqrt(2) x + 3 - erf(28) were kept.
+                    // https://github.com/asc-community/AngouriMath/issues/2891
+                    case Erfcf(var argument) when !argument.Vars.Any() && node.Evaled is Complex value && OrderOf(value.RealPart) is < 0 and var order:
+                        below = System.Math.Max(below, -order);
+                        break;
                 }
             var span = above + below;
             var reach = 2 * (above + System.Math.Max(above, below));
