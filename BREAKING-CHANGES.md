@@ -464,6 +464,33 @@ now. The default codomain, `Domain.Complex`, is unchanged. Measured on master (f
 | `e^(2x) + e^x + a^3 - 1 = 0`, `a^4`, `a^6`, `sqrt(a^2)`, `a^(1/3)` | the same, `provided not a = 0` | the same, without it |
 | `e^x + a^2 - 1 = 0`, `e^(2x) + e^x + a - 1 = 0`, `x^2 + x + a^2 - 1 = 0`, anything over the complex numbers | | unchanged |
 
+### Over the reals, an exponent with a root or a logarithm in it is solved for its real value
+
+**Silent: families over every whole `n` become their real roots.** Under `MathS.Settings.Codomain = Domain.Real`,
+`b ^ u = v` with `u` not real at every real `x`, such as `u = x + 1 - sqrt(x)`, was solved through
+`u = log(b, v) + 2 pi i n / ln(b)` for every whole `n`, and answered with a member at each `n`. Only one `n` gives a
+real `u`. Over the reals a root leaves every node a value, `sqrt(x)` a radicand of at least 0, so a `u` built of
+`x`, real numbers, arithmetic, rational powers, natural logarithms and moduli is real at every root, and the
+equation in `u` is solved over the reals. Where `u` has a number off the real line in it as well, its real and
+imaginary parts are read along the real line, and a root is kept where its `n` is whole. Where that is not
+decided, the equation is left unsolved. Systems follow, as they solve the same equation. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (e9104d3cb) and on this branch
+([#3003](https://github.com/asc-community/AngouriMath/issues/3003)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(x + 1 - sqrt(x)) = e^(5/3)` | `union({ ... -2 * pi * i * n ... }, n in ZZ)`, two members | `{ (7/3 + 1/3 * sqrt(33)) / 2 }` |
+| `2^(x - sqrt(x)) = 8` | `union({ ... 2 * pi * i * n / ln(2) ... }, n in ZZ)` | `{ (7 + sqrt(13)) / 2 }` |
+| `e^sqrt(x) = e^2` | `union({ (2 + 2 * pi * i * n) ^ 2 provided ... }, n in ZZ)` | `{ 4 }` |
+| `e^(sqrt(x) + 1 / sqrt(x)) = e^(5/2)` | `union({ ((-(-5/2 + -2 * pi * i * n) - ...) / 2) ^ 2 ... }, n in ZZ)` | `{ 1/4, 4 }` |
+| `3^(x^2 - sqrt(x)) = 9` | `union({ ... -2 * pi * i * n / ln(3) ... }, n in ZZ)`, four members | the one real root, `1.8311772...` |
+| `e^(x sqrt(x)) = 1` | `union({ ((-2 * pi * i * n) ^ 2) ^ (1/3) ... }, n in ZZ)`, three members | `{ 0 }` |
+| `e^(x + sqrt(x) + i) = e^(2 + i)` | `union({ ... }, n in ZZ)`, two members | `{ 1 }` |
+| `e^(x - sqrt(x)) = e^(-4 pi^2)` | `union({ ... }, n in ZZ)`, two members | `{ }`: `-4 pi^2` is a root through `sqrt(-4 pi^2) = 2 pi i`, which has no value over the reals |
+| `2^(x^2 + sqrt(x)) = 2^(-3)` | `union({ ... }, n in ZZ)`, four members | `{ }` |
+| `MathS.Equations("e^(x + 1 - sqrt(x)) - e^(5/3)", "y - x").Solve("x", "y")` | two rows through `n_1` | `[(7/3 + 1/3 * sqrt(33)) / 2, (7/3 + 1/3 * sqrt(33)) / 2]` |
+| `MathS.Equations("e^(x - sqrt(x)) - e^(-4 pi^2)", "y - x").Solve("x", "y")` | two rows through `n_1` | `null`, not solved, as `x - sqrt(x) + 4 = 0`, `y = x` is on master |
+
 ### Over the reals, a root just off the real axis is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root whose imaginary part is

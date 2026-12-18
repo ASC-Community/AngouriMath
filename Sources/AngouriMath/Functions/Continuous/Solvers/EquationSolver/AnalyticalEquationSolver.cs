@@ -518,8 +518,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // https://github.com/asc-community/AngouriMath/issues/2711
                     Entity solutionsSet;
                     var readOverTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                    // And so where the subtree is real wherever it has a value over the reals, as it has at a
+                    // root: e^(x + 1 - sqrt(x)) = e^(5/3) replaced x + 1 - sqrt(x), not real below 0, and was
+                    // answered at 5/3 + 2 pi i n for every whole n. https://github.com/asc-community/AngouriMath/issues/3003
                     var realReplacement = readOverTheReals && (TreeAnalyzer.IsRealValued(minimumSubtree, x)
-                        || TreeAnalyzer.IsKnownToBeReal(x) && SolutionParameters.IsRealWithItsParameters(minimumSubtree, x));
+                        || TreeAnalyzer.IsKnownToBeReal(x) && SolutionParameters.IsRealWithItsParameters(minimumSubtree, x)
+                        || SolutionParameters.IsRealWhereItHasAValue(minimumSubtree, x));
                     if (readOverTheReals && !realReplacement)
                         using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
                             solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
@@ -535,7 +539,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         noReplacementRoot = true;
                     if (solutionsSet is FiniteSet { IsSetEmpty: false } enums)
                     {
-                        var solutions = enums.Select(solution => Solve(minimumSubtree - solution, x, compensateSolving: true)).Unite().InnerSimplified;
+                        // Over the reals, a replacement solved over the complex numbers can be a line
+                        // L + c n in a whole n with c off the real line, of which the subtree is real
+                        // at some n alone: e^(x + 1 - sqrt(x)) = e^(5/3) was answered at every whole n,
+                        // and is real at n = 0 alone. Those roots are read where x is real, and where
+                        // they are not decided the equation is left unsolved rather than answered with
+                        // members that are not real. https://github.com/asc-community/AngouriMath/issues/3003
+                        var undecided = false;
+                        Set RootsOf(Entity solution)
+                        {
+                            if (readOverTheReals && !realReplacement)
+                            {
+                                if (SolutionParameters.RealRootsAlongALine(minimumSubtree, solution, x, out var notDecided) is { } real)
+                                    return real;
+                                undecided |= notDecided;
+                            }
+                            return Solve(minimumSubtree - solution, x, compensateSolving: true);
+                        }
+                        var solutions = enums.Select(RootsOf).ToList().Unite().InnerSimplified;
+                        if (undecided)
+                            return Unsolved(expr, x);
                         if (solutions is FiniteSet els)
                             return els.Select(ent => TryDowncast(expr, x, ent)).ToSet();
                         else if (solutions is Set { IsSetEmpty: false } set)
