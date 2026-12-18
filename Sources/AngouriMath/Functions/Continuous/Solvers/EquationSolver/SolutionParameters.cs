@@ -757,6 +757,190 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private const int MostRootsOnTheCut = 3;
 
         /// <summary>
+        /// Whether <paramref name="node"/> is real wherever it has a value over the reals, at real
+        /// <paramref name="x"/>: built of <paramref name="x"/>, names known real, real numbers, sums,
+        /// differences, products, quotients and whole powers, and of rational powers, natural
+        /// logarithms, moduli and powers of a positive number, of what is so in turn.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals a root leaves every node of the equation a value
+        /// (https://github.com/asc-community/AngouriMath/issues/2886): an even root a radicand of at
+        /// least 0, a logarithm a positive argument, and an odd root below the tenth any radicand,
+        /// whose root of a negative number is real here. So where such a node has a value it is real,
+        /// though <c>sqrt(x)</c> is not real at every real <c>x</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3003
+        /// </remarks>
+        internal static bool IsRealWhereItHasAValue(Entity node, Variable x)
+        {
+            if (!node.ContainsNode(x))
+                return !node.Vars.Any() ? node.Evaled is Real : node.Vars.All(TreeAnalyzer.IsKnownToBeReal) && IsRealWhereItHasAValue(node, node.Vars.First());
+            return node switch
+            {
+                Variable name => name == x || TreeAnalyzer.IsKnownToBeReal(name),
+                Sumf or Minusf or Mulf or Divf => node.DirectChildren.All(child => IsRealWhereItHasAValue(child, x)),
+                Powf(var @base, Rational) => IsRealWhereItHasAValue(@base, x),
+                Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(exponent, x),
+                Logf(var logBase, var antilogarithm) => !logBase.Vars.Any() && logBase.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(antilogarithm, x),
+                Absf(var argument) => IsRealWhereItHasAValue(argument, x),
+                _ => false,
+            };
+        }
+
+        /// <summary>
+        /// Over the reals, the real <c>x</c> with <paramref name="subtree"/> equal to
+        /// <paramref name="solution"/>, a line <c>L + c n</c> in a whole parameter <c>n</c> of this
+        /// scope with <c>c</c> off the real line; <see langword="null"/> where the question is not of
+        /// that shape, and also where <paramref name="undecided"/>, the shape being right but the
+        /// real roots not decided.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>e^(x + 1 - sqrt(x)) = e^(5/3)</c> is <c>x + 1 - sqrt(x) = 5/3 + 2 pi i n</c>, and was
+        /// answered with a member for every whole <c>n</c>, of which only the one at <c>n = 0</c> is
+        /// real.
+        /// </para>
+        /// <para>
+        /// The subtree is read where it has a value over the reals. Built by arithmetic of numbers and
+        /// of parts <see cref="IsRealWhereItHasAValue"/>, it has its real and imaginary parts there,
+        /// those parts being real: over the reals a root leaves every node a value, an
+        /// even root a radicand of at least 0 (https://github.com/asc-community/AngouriMath/issues/2886),
+        /// so <c>sqrt(x) = 2 i</c> has no root, and neither has <c>e^(x - sqrt(x)) = e^(-4 pi^2)</c> at
+        /// <c>-4 pi^2</c>, where <c>sqrt(x)</c> would be <c>2 pi i</c>. The subtree is <c>L + c n</c>
+        /// for a real <c>n</c> exactly where <c>(Re - Re L) Im c = (Im - Im L) Re c</c>, an equation in
+        /// <c>x</c> alone, at <c>n = (Im - Im L) / Im c</c>; a root of it is a root of the question
+        /// where the subtree has a value over the reals and that <c>n</c> is whole. Where that equation
+        /// is not solved, the real roots are not decided; where it holds at every <c>x</c>, the roots
+        /// are a family in <c>n</c>, and the question is left to the inversion.
+        /// https://github.com/asc-community/AngouriMath/issues/3003
+        /// </para>
+        /// </remarks>
+        internal static Set? RealRootsAlongALine(Entity subtree, Entity solution, Variable x, out bool undecided)
+        {
+            undecided = false;
+            if (current is not { } scope
+                || solution.Vars.Distinct().ToList() is not { Count: 1 } names
+                || scope.SetOf(names[0]) != MathS.Sets.Z
+                || subtree.Vars.Any(name => name != x))
+                return null;
+            var n = names[0];
+            var step = solution.Differentiate(n).InnerSimplified;
+            if (step.Vars.Any() || PartsOf(step) is not (var stepRe, var stepIm)
+                || Numerics.PreciseEvaluation.Of(stepIm, NeverRealDigits) is not { IsFinite: true, IsReal: true } turn
+                || turn.Re.Mignitude.Sign <= 0
+                || PartsOf(solution.Substitute(n, Integer.Zero).InnerSimplified) is not (var startRe, var startIm))
+                return null;
+            if (PartsAlong(subtree, x) is not (var re, var im))
+                return null;
+            var domain = subtree.DomainConditionIn(Core.Domain.Real);
+            var equation = ((re - startRe) * stepIm - (im - startIm) * stepRe).InnerSimplified;
+            var whole = (im - startIm) / stepIm;
+            // Where it holds at every x, n runs with x, and the roots are a family of their own:
+            // e^(i x) = -1 is pi + 2 pi n, which is left to the inversion as it was.
+            if (!equation.ContainsNode(x))
+                return Numerics.PreciseEvaluation.Of(equation, NeverRealDigits) is { IsFinite: true } constant
+                    && (constant.Re.Mignitude.Sign > 0 || constant.Im.Mignitude.Sign > 0)
+                    ? Set.Empty : null;
+            if (EquationSolver.SolveInTheCodomain(equation, x) is not FiniteSet candidates)
+            {
+                undecided = true;
+                return null;
+            }
+            var roots = new List<Entity>();
+            foreach (var candidate in candidates)
+            {
+                var root = candidate;
+                var holds = true;
+                while (root is Providedf(var expression, var predicate))
+                {
+                    if (predicate.Evaled is not Entity.Boolean decided)
+                    {
+                        undecided = true;
+                        return null;
+                    }
+                    holds &= decided == Entity.Boolean.True;
+                    root = expression;
+                }
+                if (!holds)
+                    continue;
+                if (root.Vars.Any() || Numerics.PreciseEvaluation.Of(root, NeverRealDigits) is not { } value)
+                {
+                    undecided = true;
+                    return null;
+                }
+                // Not a number, or shown off the real line: no real root.
+                if (!value.IsFinite || value.Im.Mignitude.Sign > 0)
+                    continue;
+                switch (IsARoot(root))
+                {
+                    case null:
+                        undecided = true;
+                        return null;
+                    case true when !roots.Contains(root.InnerSimplified):
+                        roots.Add(root.InnerSimplified);
+                        break;
+                }
+            }
+            return new FiniteSet(roots);
+
+            // Where the subtree is not shown to have no value over the reals, the equation is not shown
+            // other than 0, and the enclosure of n holds one whole number; false where one of those is
+            // shown otherwise.
+            bool? IsARoot(Entity root)
+            {
+                if (domain.Substitute(x, root).Evaled == Entity.Boolean.False)
+                    return false;
+                if (Numerics.PreciseEvaluation.Of(equation.Substitute(x, root), NeverRealDigits) is not { IsFinite: true } residual
+                    || Numerics.PreciseEvaluation.Of(whole.Substitute(x, root), NeverRealDigits) is not { IsFinite: true } parameter)
+                    return null;
+                if (residual.Re.Mignitude.Sign > 0 || residual.Im.Mignitude.Sign > 0 || parameter.Im.Mignitude.Sign > 0)
+                    return false;
+                var count = parameter.Re.High.RoundToExponent(0, ERounding.Floor)
+                    .Subtract(parameter.Re.Low.RoundToExponent(0, ERounding.Ceiling)).Sign;
+                return count < 0 ? false : count == 0 ? true : null;
+            }
+        }
+
+        /// <summary>
+        /// The real and imaginary parts of <paramref name="node"/> where it has a value over the reals,
+        /// at a real <paramref name="x"/>: a part <see cref="IsRealWhereItHasAValue"/> is its own real
+        /// part, and numbers, sums, differences, products, quotients and whole powers up to the ninth
+        /// are written out; <see langword="null"/> where it is written otherwise.
+        /// </summary>
+        private static (Entity Re, Entity Im)? PartsAlong(Entity node, Variable x)
+        {
+            if (!node.ContainsNode(x))
+                return PartsOf(node);
+            if (IsRealWhereItHasAValue(node, x))
+                return (node, Integer.Zero);
+            switch (node)
+            {
+                case Sumf or Minusf or Mulf or Divf:
+                    if (PartsAlong(node.DirectChildren[0], x) is not (var ar, var ai)
+                        || PartsAlong(node.DirectChildren[1], x) is not (var br, var bi))
+                        return null;
+                    return node switch
+                    {
+                        Sumf => (ar + br, ai + bi),
+                        Minusf => (ar - br, ai - bi),
+                        Mulf => (ar * br - ai * bi, ar * bi + ai * br),
+                        _ => ((ar * br + ai * bi) / (br.Pow(2) + bi.Pow(2)), (ai * br - ar * bi) / (br.Pow(2) + bi.Pow(2))),
+                    };
+                case Powf(var factor, Integer { EInteger: var power }) when !power.IsZero && power.Abs().CompareTo(9) <= 0:
+                    if (PartsAlong(factor, x) is not (var fr, var fi))
+                        return null;
+                    (Entity Re, Entity Im) product = (Integer.One, Integer.Zero);
+                    for (var k = 0; k < power.Abs().ToInt32Checked(); k++)
+                        product = ((product.Re * fr - product.Im * fi).InnerSimplified, (product.Re * fi + product.Im * fr).InnerSimplified);
+                    if (power.Sign > 0)
+                        return product;
+                    var size = product.Re.Pow(2) + product.Im.Pow(2);
+                    return (product.Re / size, -product.Im / size);
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
         /// Over the reals, <paramref name="root"/>, a family in one parameter, as its real members:
         /// for a whole parameter, the family with the parameter ranging only where its members are
         /// real, or none; for one over a part of the reals, <see cref="WhereRealOnAContinuum"/>; and
