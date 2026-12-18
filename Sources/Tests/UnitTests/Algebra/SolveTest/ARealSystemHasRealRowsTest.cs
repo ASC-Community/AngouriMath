@@ -302,6 +302,81 @@ namespace AngouriMath.Tests.Algebra
                 Assert.DoesNotContain(turns[row, 0].Vars, name => name.Name.StartsWith("r_"));
         }
 
+        /// <summary>
+        /// A modulus or an exponential whose argument is real as the system wrote it is read there, and
+        /// not after an unknown in it is eliminated through a root: <c>x^2 + y^2 = 37/9</c>,
+        /// <c>abs(x - y) = 7/3</c> put <c>y = &#177;sqrt(37/9 - x^2)</c> into the modulus, and its rows
+        /// went through <c>7/3 e^(i r_1)</c>, real at two <c>r_1</c> only; <c>sqrt(x) + y = sqrt(2) - 1/3</c>,
+        /// <c>e^(x + y) = e^(5/3)</c> went through <c>5/3 + 2 pi i n_1</c>, real at <c>n_1 = 0</c> only.
+        /// Each row is a real number, a solution, and the rows are all of them.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + y^2 - 37/9", "abs(x - y) - 7/3", 4)]
+        [InlineData("y^2 + x^2 - 37/9", "abs(y - x) - 7/3", 4)]
+        [InlineData("sqrt(x^2 + y^2) - sqrt(82) / 4", "abs(x - y) - 2", 4)]
+        [InlineData("sqrt(x) + y - 1", "abs(x - y) - 1/3", 2)]
+        [InlineData("sqrt(x) + y - (sqrt(2) - 1/3)", "e^(x + y) - e^(5/3)", 1)]
+        [InlineData("y^2 - x - 2", "e^(x - y) - 1", 2)]
+        public void Issue2908_AnArgumentRealAsWrittenIsReadWhereItIsReal(string first, string second, int rows)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = Solve(first, second);
+            Assert.NotNull(solved);
+            Assert.Equal(rows, solved!.RowCount);
+            for (var row = 0; row < solved.RowCount; row++)
+            {
+                Assert.Empty(solved[row, 0].Vars);
+                Assert.Empty(solved[row, 1].Vars);
+                Assert.IsAssignableFrom<Entity.Number.Real>(solved[row, 0].EvalNumerical());
+                Assert.IsAssignableFrom<Entity.Number.Real>(solved[row, 1].EvalNumerical());
+                foreach (var equation in new[] { first, second })
+                {
+                    var residual = equation.ToEntity().Substitute("x", solved[row, 0]).Substitute("y", solved[row, 1]).EvalNumerical();
+                    Assert.True(residual is Entity.Number.Complex c && c.Abs() < 1e-10, $"{equation} leaves {residual}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// And where the system so read has no real solution, none is answered: <c>|x - y|</c> is at most 2 on
+        /// the circle <c>x^2 + y^2 = 2</c>, and the rows went through <c>7/3 e^(i r_1)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x^2 + y^2) - sqrt(2)", "abs(x - y) - 7/3")]
+        [InlineData("x^2 + y^2 - 37/9", "abs(x * y) - 7/3")]
+        [InlineData("sqrt(x) + y - 2", "abs(x + y) - 1")]
+        public void Issue2908_AnArgumentRealAsWrittenWithNoRealSolutionHasNoRow(string first, string second)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(Solve(first, second));
+        }
+
+        /// <summary>
+        /// One equation over the reals: <c>abs(x) = a</c> was <c>{ a e^(i r_1) }</c>, whose real members
+        /// are <c>a</c> and <c>-a</c>, where <c>a &gt;= 0</c>. Whatever <c>a</c> is, a real <c>x</c>
+        /// with <c>|x| = a</c> is one of those two.
+        /// </summary>
+        [Theory]
+        [InlineData("abs(x) = a", "2", "2", "-2")]
+        [InlineData("abs(x) = a", "0", "0", "0")]
+        [InlineData("abs(x) = a", "-1", null, null)]
+        [InlineData("abs(2 * x + 1) = a", "3", "1", "-2")]
+        [InlineData("abs(2 * x + 1) = a", "-3", null, null)]
+        public void Issue2908_OneEquationInAModulusOverTheRealsIsItsTwoSides(string equation, string value, string? first, string? second)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.DoesNotContain(solved, root => root.Vars.Any(name => name.Name.StartsWith("r_")));
+            var members = solved.Select(root => root.Substitute("a", value.ToEntity()).Simplify())
+                // A member whose condition fails at the value has none there.
+                .Where(root => root is not Entity.Providedf && root.Evaled is Entity.Number.Complex { IsFinite: true })
+                .Distinct().ToList();
+            var expected = new[] { first, second }.OfType<string>().Distinct().Select(root => root.ToEntity()).ToList();
+            Assert.Equal(expected.Count, members.Count);
+            foreach (var root in expected)
+                Assert.Contains(members, member => (member - root).Simplify() == 0);
+        }
+
         /// <summary>Over the complex numbers each row is answered, as before.</summary>
         [Fact]
         public void Issue2908_OverTheComplexNumbersEveryRowIsKept()
