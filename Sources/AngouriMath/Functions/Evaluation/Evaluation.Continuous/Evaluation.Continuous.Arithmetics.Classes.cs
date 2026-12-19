@@ -1936,12 +1936,14 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => !isExact && (AnArgumentNearAPole(First, 1), AnArgumentNearAPole(Second, 1)) is var (a, b)
-                    && (a is not null || b is not null)
+                => !isExact && (AnArgumentNearAPole(First, 1), AnArgumentNearAPole(Second, 1), ASumNearAPole(First, Second)) is var (a, b, sum)
+                    && (a is not null || b is not null || sum is not null)
                     && (a ?? First.Evaled) is Complex x && (b ?? Second.Evaled) is Complex y
                 // Where beta cannot settle the value it is left as written: its arguments written out to the digits are
                 // what lost it. https://github.com/asc-community/AngouriMath/issues/2874
-                ? (Entity?)Number.Beta(x, y) ?? this
+                // a + b near a pole as well, which the sum of the decimals a and b is as near as their rounding:
+                // beta(pi, 10^(-60) - pi), about 2.3 10^(-60), was 0. https://github.com/asc-community/AngouriMath/issues/3016
+                ? (Entity?)Number.Beta(x, y, sum) ?? this
                 : ExpandOnTwoArguments(First, Second,
                     (a, b) => (a, b) switch
                     {
@@ -1957,6 +1959,13 @@ namespace AngouriMath
                         ? ((Betaf)@this).New(b, a) : ((Betaf)@this).New(a, b), isExact);
 
             private static bool IsAScalar(Entity x) => x is not (Matrix or Set or Piecewise or Providedf or Boolean);
+
+            // a + b with the digits a pole of Gamma(a + b) wants, where it is within a hundredth of one: elsewhere the sum
+            // of the decimals is what beta weighs its rounding against, and declines on.
+            // https://github.com/asc-community/AngouriMath/issues/3016
+            private static Complex? ASumNearAPole(Entity a, Entity b)
+                => AnArgumentNearAPole(a + b, 1) is { } sum
+                    && NearAPole(sum, MathS.Settings.DecimalPrecisionContext.Value, 0) is not null ? sum : null;
         }
 
         public partial record Normf
