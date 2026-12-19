@@ -79,6 +79,25 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("sin(x^3 - x) = 1 / y", "2", "1.19867241959248822099794277538459")]
         [InlineData("cosh(x / (x + 1)) = y + 1", "-13/10")]
         [InlineData("cosh(x / (x + 1)) = y + 1", "1", "ln(2 + sqrt(3)) / (1 - ln(2 + sqrt(3)))", "-ln(2 + sqrt(3)) / (1 + ln(2 + sqrt(3)))")]
+        // Through a subtree real at every real x, the replacement's root is real at a real root: x y, x^2 and
+        // x / (x + 1) are ln(w) / i + 2 pi n, real only where |w| = 1. And 1 / L - 1 is real where L is.
+        [InlineData("sin(x y) + cos(x y) = 2 y", "21/10")]
+        [InlineData("sin(x y) + cos(x y) = 2 y", "1/2", "0", "pi")]
+        [InlineData("sin(x^2) + cos(x^2) = y^2", "2")]
+        [InlineData("sin(x^2) + cos(x^2) = y^2", "1", "0", "sqrt(pi / 2)", "-sqrt(pi / 2)")]
+        [InlineData("sin(x / (x + 1)) + cos(x / (x + 1)) = 3 y", "1")]
+        [InlineData("sin(x^3 - x) + cos(x^3 - x) = 1 / y", "37/100")]
+        [InlineData("e^(1 / (x + 1)) = 1 / y", "-13/10")]
+        [InlineData("e^(1 / (x + 1)) = 1 / y", "1/2", "1 / ln(2) - 1")]
+        [InlineData("e^(1 / (x + 1)) = 3 y - 1", "-1")]
+        [InlineData("cosh(1 / (x + 1)) = y", "1/2")]
+        [InlineData("cosh(1 / (x + 1)) = y", "2", "1 / ln(2 + sqrt(3)) - 1", "-1 / ln(2 + sqrt(3)) - 1")]
+        // y^x is (e^x)^ln(y), and v^(1 / ln(y)) is a preimage of v only where it is positive and its power is v:
+        // ln((-2)^(1 / ln(y))) is not real at y = 37/100, and is ln(4), no root, at y = e^(1/2).
+        // https://github.com/asc-community/AngouriMath/issues/3008
+        [InlineData("y^x + y^(2 x) = 2", "37/100", "0")]
+        [InlineData("y^x + y^(2 x) = 2", "e^(1/2)", "0")]
+        [InlineData("y^x + y^(2 x) = 2", "-2", "0", "1")]
         public void Issue3010_AFamilyOverTheRealsIsItsRealMembers(string equation, string y, params string[] roots)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);

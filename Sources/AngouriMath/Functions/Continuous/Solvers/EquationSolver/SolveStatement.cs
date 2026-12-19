@@ -387,7 +387,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var changed = false;
             var result = new List<Entity>();
             Entity Within(int i, Entity condition)
-                => members[i] is Providedf(var expression, var already) ? expression.Provided(already & condition) : members[i].Provided(condition);
+                => members[i] is Providedf(var expression, var already)
+                    ? HasTheConjunct(already, condition) ? members[i] : expression.Provided(Conjoined(already, condition))
+                    : members[i].Provided(condition);
             for (var i = 0; i < members.Count; i++)
             {
                 // Read with its family's parameters, a root without one is left to InTheCodomain.
@@ -648,6 +650,54 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Whether <paramref name="condition"/> is <paramref name="conjunction"/> or one of its conjuncts, so that a root
+        /// provided it already is not provided it twice. Two spellings of one condition can be different trees that
+        /// print alike, and are the same statement.
+        /// </summary>
+        internal static bool HasTheConjunct(Entity conjunction, Entity condition)
+            => conjunction == condition || conjunction.Stringize() == condition.Stringize()
+               || conjunction is Andf(var left, var right) && (HasTheConjunct(left, condition) || HasTheConjunct(right, condition));
+
+        /// <summary>
+        /// <paramref name="already"/> and <paramref name="condition"/>, without the conjuncts of the condition that
+        /// <paramref name="already"/> has.
+        /// </summary>
+        internal static Entity Conjoined(Entity already, Entity condition)
+        {
+            if (HasTheConjunct(already, condition))
+                return already;
+            if (condition is Andf(var left, var right))
+                return Conjoined(Conjoined(already, left), right);
+            return already & condition;
+        }
+
+        /// <summary>
+        /// Exactly where <paramref name="root"/>, a root of an equation in a replacement for a subtree real at
+        /// every real value of the unknown, is real, as <see cref="WhereAnExpressionIsReal"/> reads it: over the
+        /// reals a root of the equation in the unknown is real only there. <see langword="null"/> where no shape
+        /// read there says.
+        /// </summary>
+        internal static Entity? WhereAReplacementRootIsReal(Entity root)
+        {
+            while (root is Providedf(var expression, _))
+                root = expression;
+            return WhereAnExpressionIsReal(root, IntervalDigits());
+        }
+
+        /// <summary>
+        /// Where <paramref name="root"/> has a real part of 0: the real part of <c>r + i m</c> with <c>r</c> and <c>m</c>
+        /// real wherever defined is <c>r</c>, and otherwise it is carried through what is real wherever defined.
+        /// </summary>
+        internal static Entity WhereAReplacementRootIsOnTheImaginaryAxis(Entity root)
+        {
+            while (root is Providedf(var expression, _))
+                root = expression;
+            var realPart = ImaginaryRoot.Of(root) is var (real, _) ? real : ByValue.Part(root, imaginary: false).InnerSimplified;
+            var condition = realPart.EqualTo(Integer.Zero).InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+        }
+
+        /// <summary>
         /// Exactly where <paramref name="expression"/> is real, as one of the shapes read here says: a radical
         /// root, one of Cardano's, a logarithm, an arcsine or arccosine, a logarithm whose modulus decides it,
         /// a real fractional linear function of one of these, or a sum whose imaginary part is written out.
@@ -801,6 +851,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             internal static Entity? WhereReal(Entity root, int digits)
             {
+                // A term real wherever defined, or a real factor other than 0, leaves where the rest is real as it
+                // was: 1 / ln(1 / y) - 1, answering e^(1 / (x + 1)) = 1 / y, is real exactly where ln(1 / y) is.
+                // https://github.com/asc-community/AngouriMath/issues/3010
+                while (true)
+                {
+                    if (root is Sumf(var addend, var augend) && RadicalRoot.IsRealWhereDefined(addend))
+                        root = augend;
+                    else if (root is Sumf(var summand, var real) && RadicalRoot.IsRealWhereDefined(real))
+                        root = summand;
+                    else if (root is Minusf(var minuend, var subtrahend) && RadicalRoot.IsRealWhereDefined(minuend))
+                        root = subtrahend;
+                    else if (root is Minusf(var reduced, var taken) && RadicalRoot.IsRealWhereDefined(taken))
+                        root = reduced;
+                    else if (root is Mulf(var left, var right) && IsANonzeroRealNumber(left))
+                        root = right;
+                    else if (root is Mulf(var first, var second) && IsANonzeroRealNumber(second))
+                        root = first;
+                    else
+                        break;
+                }
                 if (root is not Divf(var dividend, var divisor))
                     return null;
                 var candidates = new List<Entity> { dividend, divisor };
@@ -1130,6 +1200,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         whereTheRadicandIsReal = logarithm;
                     else if (decides && ByValue.WhereReal(radicand) is { } byValue)
                         (whereTheRadicandIsReal, compared) = (byValue, ByValue.Part(radicand, imaginary: false).InnerSimplified);
+                    // s + c ln(w) with c i real, real where |w| = 1, and its real part there: sin(x^2) + cos(x^2) = y^2
+                    // is answered -+ sqrt(ln(w) / i + 2 pi n), real where |w| = 1 and that is not negative.
+                    // https://github.com/asc-community/AngouriMath/issues/3010
+                    else if (decides && UnitLogarithmRoot.WhereReal(radicand, digits) is { } onTheUnitCircle)
+                        (whereTheRadicandIsReal, compared) = (onTheUnitCircle, ByValue.Part(radicand, imaginary: false).InnerSimplified);
                     // r + i m, real exactly where m = 0, and r there: x^2 = a - b + i a b is answered
                     // -+ sqrt(a - b + i a b), real where a b = 0 and a - b >= 0.
                     // https://github.com/asc-community/AngouriMath/issues/3008

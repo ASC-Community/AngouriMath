@@ -588,8 +588,50 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                                     return real;
                                 undecided |= notDecided;
                             }
-                            return Solve(minimumSubtree - solution, x, compensateSolving: true);
+                            var roots = Solve(minimumSubtree - solution, x, compensateSolving: true);
+                            // A subtree real at every real x is the replacement's root at a real root in x, so each root
+                            // in x is real only where that root is: sin(x y) + cos(x y) = 2 y has x y = ln(w) / i + 2 pi n,
+                            // real only where 4 y^2 - 2 <= 0, and its roots in x were answered at every y. A real multiple
+                            // of the square root of such a subtree is that or, where the subtree is negative, i times a
+                            // real: sqrt(x) = a - 1 + i a has the real root -1 at a = 1.
+                            // https://github.com/asc-community/AngouriMath/issues/3010
+                            if (realReplacement && !EquationSolver.IsSolvingASystem && !roots.IsSetEmpty
+                                && (IsRealAtEveryRealX(minimumSubtree) || IsARealMultipleOfASquareRoot(minimumSubtree))
+                                && StatementSolver.WhereAReplacementRootIsReal(solution) is { } whereReal
+                                && whereReal is not Entity.Boolean { Value: true })
+                            {
+                                if (!IsRealAtEveryRealX(minimumSubtree))
+                                {
+                                    var orOnTheImaginaryAxis = (whereReal | StatementSolver.WhereAReplacementRootIsOnTheImaginaryAxis(solution)).InnerSimplified;
+                                    whereReal = orOnTheImaginaryAxis as Entity.Boolean ?? orOnTheImaginaryAxis.Evaled as Entity.Boolean ?? orOnTheImaginaryAxis;
+                                    if (whereReal is Entity.Boolean { Value: true })
+                                        return roots;
+                                }
+                                return whereReal is Entity.Boolean { Value: false } ? Set.Empty : Within(roots, whereReal);
+                            }
+                            return roots;
                         }
+                        bool IsRealAtEveryRealX(Entity subtree)
+                            => TreeAnalyzer.IsRealValued(subtree, x) || TreeAnalyzer.IsKnownToBeReal(x) && SolutionParameters.IsRealWithItsParameters(subtree, x);
+                        bool IsARealMultipleOfASquareRoot(Entity subtree)
+                            => subtree switch
+                            {
+                                Mulf(var number, var rest) when !number.Vars.Any() && number.Evaled is Real { IsFinite: true, IsZero: false } => IsARealMultipleOfASquareRoot(rest),
+                                Mulf(var rest, var number) when !number.Vars.Any() && number.Evaled is Real { IsFinite: true, IsZero: false } => IsARealMultipleOfASquareRoot(rest),
+                                Powf(var radicand, Rational { ERational: var half }) => half.Numerator.Equals(EInteger.One) && half.Denominator.Equals(EInteger.FromInt32(2)) && IsRealAtEveryRealX(radicand),
+                                _ => false,
+                            };
+                        // Each listed root provided the condition as well, where it has not that condition already; a set
+                        // of another kind is kept as it is.
+                        static Set Within(Set roots, Entity condition)
+                            => roots switch
+                            {
+                                FiniteSet listed => listed.Select(root => root is Providedf(var expression, var already)
+                                    ? StatementSolver.HasTheConjunct(already, condition) ? root : expression.Provided(StatementSolver.Conjoined(already, condition))
+                                    : root.Provided(condition)).ToSet(),
+                                Unionf(Set left, Set right) => MathS.Union(Within(left, condition), Within(right, condition)),
+                                _ => roots,
+                            };
                         var solutions = enums.Select(RootsOf).ToList().Unite().InnerSimplified;
                         if (undecided)
                             return Unsolved(expr, x);

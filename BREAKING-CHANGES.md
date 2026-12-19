@@ -114,6 +114,31 @@ codomain, `Domain.Complex`, is unchanged. Measured on master (8f471db20) and on 
 | `x^3 = a^2 + b^2 + i (a - b)` | the three cube roots of `a^2 + b^2 + i (a - b)` | `{ (a ^ 2 + b ^ 2 + i (a - b)) ^ (1/3) provided a - b = 0 }` |
 | `x^2 = a - b + i a b` | `{ sqrt(a - b + i a b), -sqrt(a - b + i a b) }` | each `provided a * b = 0 and a - b >= 0` |
 
+### Over the reals, a root through a replacement is provided where the replacement's root is real
+
+**Silent: members that are not real are provided away or go.** Under `MathS.Settings.Codomain = Domain.Real`, an
+equation solved through a replacement for a subtree real at every real `x`, as `x y`, `x^2` or `x / (x + 1)` in
+`sin(u) + cos(u) = c`, kept its roots in `x` wherever the replacement's root was not real, where none is: a real
+`x` makes the subtree real. Each root in `x` is now provided where the replacement's root is real, as that root
+would be on its own; for a real multiple of `sqrt(h)` also where that root is on the imaginary axis. A square root
+of `s + ln(w) / i` is real where `|w| = 1` and its value is not negative. `1 / L - 1` is
+read as a fraction of `L`, real exactly where `L` is. And `v ^ (1 / ln(y))`, which `y^x = v` is solved with as a
+power of `e ^ x`, is answered only where it is positive and its power is `v`. A root provided a condition it
+has already is no longer provided it twice: `SolveEquation` of `abs((x - y)^2) = y` was `sqrt(y) + y provided y >= 0 and y >= 0`,
+and is `sqrt(y) + y provided y >= 0`. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (ff52323b2) and on this branch
+([#3008](https://github.com/asc-community/AngouriMath/issues/3008),
+[#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x y) + cos(x y) = 2 y` | `union({ (ln((2 * y -+ sqrt((-2 * y) ^ 2 - 2)) / (1 - i)) / i + 2 * pi * n) / y }, n in ZZ)` | each `provided (-2 * y) ^ 2 - 2 <= 0` |
+| `sin(x^2) + cos(x^2) = y^2` | `union({ -+sqrt(ln((y ^ 2 -+ sqrt((-y ^ 2) ^ 2 - 2)) / (1 - i)) / i + 2 * pi * n) }, n in ZZ)` | each `provided (-y ^ 2) ^ 2 - 2 <= 0 and Re(ln((y ^ 2 -+ sqrt((-y ^ 2) ^ 2 - 2)) / (1 - i)) / i) + 2 * pi * n >= 0` |
+| `sin(x / (x + 1)) + cos(x / (x + 1)) = 3` | two families through `ln((3 -+ sqrt(7)) / (1 - i))`, real at no `n` | `{ }` |
+| `e^(1 / (x + 1)) = 1 / y` | `{ 1 / ln(1 / y) - 1 }` | `{ 1 / ln(1 / y) - 1 provided 1 / y > 0 }` |
+| `cosh(1 / (x + 1)) = y` | `{ 1 / ln((y / (1/2) -+ sqrt((-y / (1/2)) ^ 2 - 4)) / 2) - 1 }` | each `provided (-y / (1/2)) ^ 2 - 4 >= 0` and the logarithm's argument `> 0` |
+| `y^x + y^(2x) = 2` | `{ 0 provided ..., ln((-2) ^ (1 / ln(y))) provided not y = 0 }` | the second also `provided Im((-2) ^ (1 / ln(y))) = 0 and Re((-2) ^ (1 / ln(y))) > 0 and (Im(ln(-2) / ln(y)) = 0 or ((-2) ^ (1 / ln(y))) ^ ln(y) = -2)` |
+
 ### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
 
 **Silent: non-real roots go.** `e ^ (a + k pi i)` with `k` a whole number is the real number `(-1)^k e^a`. Its

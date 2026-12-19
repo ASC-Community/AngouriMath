@@ -181,6 +181,21 @@ namespace AngouriMath
                         return !value.Vars.Any()
                             ? value.Evaled is Real { IsPositive: true } ? Base.Invert(MathS.Pow(value, 1 / Exponent), x) : Enumerable.Empty<Entity>()
                             : Base.Invert(MathS.Pow(value, 1 / Exponent), x)?.Select(root => root.Provided(new Greaterf(value, Integer.Zero)));
+                    // And to an exponent that is not real at every real value, as ln(y) for (e ^ x) ^ ln(y), which
+                    // y ^ x is written as, v ^ (1/p) is a positive preimage only where it is a positive real whose
+                    // power is v: y^x + y^(2x) = 2 had the root ln((-2) ^ (1 / ln(y))) at every y, not real at
+                    // y = 37/100, and real at y = e^(1/2), where it is ln(4) and y ^ ln(4) is 2. v ^ (1/p) is
+                    // e ^ (ln(v) / p), whose power is v where ln(v) / p is real: that disjunct decides the power
+                    // where comparing two values of it could not.
+                    // https://github.com/asc-community/AngouriMath/issues/3008
+                    if (Exponent.Evaled is not Number && MathS.Settings.Codomain.Value == Core.Domain.Real
+                        && TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)))
+                    {
+                        var candidate = MathS.Pow(value, 1 / Exponent);
+                        var positivePreimage = MathS.Im(candidate).EqualTo(Integer.Zero) & new Greaterf(MathS.Re(candidate), Integer.Zero)
+                                               & (MathS.Im(MathS.Ln(value) / Exponent).EqualTo(Integer.Zero) | MathS.Pow(candidate, Exponent).EqualTo(value));
+                        return Base.Invert(candidate, x)?.Select(root => root.Provided(positivePreimage));
+                    }
                     if (Exponent.Evaled is Real { IsNegative: true })
                         value = WhereAPowerCanBe(value, false);
                     if (PreimagesOfANumber(value) is { } preimages)
