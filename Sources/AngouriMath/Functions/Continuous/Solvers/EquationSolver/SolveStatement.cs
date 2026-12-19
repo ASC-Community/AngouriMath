@@ -186,6 +186,33 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Over the reals, <paramref name="roots"/> of <paramref name="equation"/>, as the scope open on this
+        /// thread has them, with each member of a family through a whole parameter of the whole numbers that
+        /// the equation minted provided where it is real, as <see cref="WhereTheRadicalRootsAreReal"/>
+        /// provides a root through the equation's names; and without it where it is real nowhere.
+        /// </summary>
+        /// <remarks>
+        /// The family is bound by an indexed union once solved, and InTheCodomain, which is asked after,
+        /// reads the members through the equation's names alone, so a family through one was kept whole:
+        /// <c>sin(x) = y</c> was answered <c>arcsin(y) + 2 pi n</c> at every real <c>y</c>,
+        /// <c>cos(x^2 + y^2) = y^2</c> <c>sqrt(arccos(y^2) + 2 pi n - y^2)</c> at every whole <c>n</c>, and
+        /// <c>sin(x^3 - x) = pi/4</c> with Cardano's roots of a line in <c>n</c>, which are real for
+        /// some <c>n</c> only. A family a step of a system mints is left to the system's rows.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </remarks>
+        internal static Set WhereTheFamiliesAreReal(Set roots, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite
+                || EquationSolver.IsSolvingASystem || SolutionParameters.Current is not { } scope)
+                return roots;
+            var parameters = finite.SelectMany(root => root.Vars).Distinct()
+                .Where(name => name != x && scope.IsOwnWholeParameter(name) && scope.SetOf(name) == MathS.Sets.Z).ToList();
+            if (parameters.Count == 0)
+                return roots;
+            return WhereTheRadicalRootsAreReal(finite, equation is Equalsf(var left, var right) ? left - right : equation, IntervalDigits(), parameters) ?? roots;
+        }
+
+        /// <summary>
         /// <paramref name="roots"/> without the ones shown not to be real where the codomain is
         /// <see cref="Core.Domain.Real"/>. Asked where an equation is answered to a caller; the
         /// library's own callers that need every root of a polynomial, a partial fraction
@@ -346,13 +373,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// numbers that are not, and it is kept. https://github.com/asc-community/AngouriMath/issues/2969
         /// </para>
         /// </remarks>
-        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits)
+        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits, IReadOnlyCollection<Variable>? parameters = null)
         {
             if (!roots.Any(root => root.Vars.Any()))
                 return null;
             var members = roots.ToList();
-            // A parameter a family minted is not real throughout, and the family carries where it is real.
-            var symbols = equation.Vars.ToList();
+            // A parameter a family minted is read with the family, by WhereTheFamiliesAreReal, which names it.
+            var symbols = parameters is null ? equation.Vars.ToList() : equation.Vars.Concat(parameters).ToList();
             // A root that has a condition already, as a quartic's with a name for its leading coefficient has
             // that it is not 0, is weighed without it, and keeps it.
             var bare = members.Select(root => root is Providedf(var expression, _) ? expression : root).ToList();
@@ -363,8 +390,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 => members[i] is Providedf(var expression, var already) ? expression.Provided(already & condition) : members[i].Provided(condition);
             for (var i = 0; i < members.Count; i++)
             {
+                // Read with its family's parameters, a root without one is left to InTheCodomain.
+                if (parameters is not null && !bare[i].Vars.Any(parameters.Contains))
+                {
+                    result.Add(members[i]);
+                    continue;
+                }
                 if (radicals[i] is not { } radical)
                 {
+                    // A member s + c f(u) of a family, f an arcsine, an arccosine or a logarithm, is real where f(u)
+                    // is, and so are its quotient by and its product with a factor real wherever defined, the product
+                    // where that factor is 0 as well: sin(x) = y is answered arcsin(y) + 2 pi n, real where
+                    // -1 <= y <= 1, and cos(x / y - 1) = y^2 (arccos(y^2) + 2 pi n + 1) y.
+                    // https://github.com/asc-community/AngouriMath/issues/3010
+                    if (parameters is not null && bare[i].Vars.All(symbols.Contains)
+                        && (WhereItsOneFunctionIsReal(bare[i]) ?? WhereRealThroughAFactor(bare[i], digits)) is { } whereItsFunctionIsReal)
+                    {
+                        changed = true;
+                        if (whereItsFunctionIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItsFunctionIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsFunctionIsReal));
+                        continue;
+                    }
                     if (bare[i].Vars.All(symbols.Contains)
                         && CardanoRoot.WhereReal(bare[i]) is { } whereReal)
                     {
@@ -385,6 +431,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         && ImaginaryRoot.Of(bare[i]) is var (realPart, imaginaryPart))
                     {
                         changed = true;
+                        // A member of a family is kept as it was written, where its imaginary part is 0, and not as
+                        // its real part, which can come out in decimals.
+                        if (parameters is not null)
+                        {
+                            // The member's own condition says where it is defined, and the part's is that one.
+                            var part = imaginaryPart;
+                            while (part is Providedf(var expression, _))
+                                part = expression;
+                            var whereItIsReal = part.EqualTo(Integer.Zero).InnerSimplified;
+                            var decided = whereItIsReal as Entity.Boolean ?? whereItIsReal.Evaled as Entity.Boolean ?? whereItIsReal;
+                            if (decided is not Entity.Boolean { Value: false })
+                                result.Add(decided is Entity.Boolean { Value: true } ? members[i] : Within(i, decided));
+                            continue;
+                        }
                         // Equal to its real part where its imaginary part is 0, and answered as that.
                         var equality = imaginaryPart.EqualTo(Integer.Zero).InnerSimplified;
                         var whereZero = equality as Entity.Boolean ?? equality.Evaled as Entity.Boolean ?? equality;
@@ -448,6 +508,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (radical.Condition is not Entity.Boolean { Value: false })
                     result.Add(Within(i, radical.Condition));
             }
+            // A family whose members are each kept as they were is left as it was.
+            if (parameters is not null && result.SequenceEqual(members))
+                return null;
             return changed ? result.ToSet() : null;
         }
 
@@ -486,7 +549,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             var whereReal = (RadicalRoot.Of(rest, digits) is { IsExact: true } radical ? radical.Condition : null)
                 ?? CardanoRoot.WhereReal(rest)
-                ?? LogarithmRoot.WhereReal(rest, digits, exactly: true);
+                ?? LogarithmRoot.WhereReal(rest, digits, exactly: true)
+                // (arccos(y^2) + 2 pi n + 1) y, answering cos(x / y - 1) = y^2.
+                // https://github.com/asc-community/AngouriMath/issues/3010
+                ?? WhereItsOneFunctionIsReal(rest);
             if (whereReal is null)
                 return null;
             var condition = (zero is null ? whereReal : whereReal | zero).InnerSimplified;
@@ -887,8 +953,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             /// <c>-sin(a)</c> or <c>1 - 4 e^a</c> is weighed as one polynomial in the names is.
             /// https://github.com/asc-community/AngouriMath/issues/2975
             /// </summary>
+            /// <remarks>
+            /// A number written with a function, as <c>arcsin(pi/4)</c>, is real where its enclosure is: the family
+            /// <c>x^3 - x = arcsin(pi/4) + 2 pi n</c> brings is through Cardano's roots of a real line in <c>n</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/3010
+            /// </remarks>
             internal static bool IsRealWhereDefined(Entity expression)
-                => expression.Nodes.All(IsRealWhereItsArgumentsAre);
+                => expression.Nodes.All(node => IsRealWhereItsArgumentsAre(node) || IsARealNumberWrittenWithAFunction(node));
+
+            private static bool IsARealNumberWrittenWithAFunction(Entity node)
+                => node is Function and not Powf && !node.Vars.Any()
+                   && Numerics.PreciseEvaluation.Of(node, IntervalDigits()) is { IsFinite: true, IsReal: true };
 
             /// <summary>A node whose value is real wherever those of its arguments are and it is defined.</summary>
             internal static bool IsRealWhereItsArgumentsAre(Entity node)
@@ -2995,8 +3070,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        InTheCodomain(SolutionParameters.WithoutRootsRealNowhere(
-                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x),
+                        InTheCodomain(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(
+                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,

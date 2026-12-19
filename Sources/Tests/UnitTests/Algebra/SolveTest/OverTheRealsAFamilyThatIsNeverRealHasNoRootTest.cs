@@ -63,7 +63,10 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(Empty, solved);
         }
 
-        /// <summary>A family whose members are real, or that depends on a parameter, is answered as over the complex numbers.</summary>
+        /// <summary>
+        /// A family whose members are real is answered as over the complex numbers. One through a name, as
+        /// <c>sin(x) = a</c>'s, is provided where it is real: see <see cref="OverTheRealsAFamilyThroughANameIsRealTest"/>.
+        /// </summary>
         [Theory]
         [InlineData("sin(x) = 1/2")]
         [InlineData("sin(x) = -1")]
@@ -71,7 +74,6 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("tan(x) = 2")]
         [InlineData("cotan(x) = -5")]
         [InlineData("sec(x) = 2")]
-        [InlineData("sin(x) = a")]
         public void AFamilyThatCanBeRealIsKept(string equation)
         {
             var overTheReals = OverTheReals(equation);

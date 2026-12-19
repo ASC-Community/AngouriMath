@@ -63,6 +63,34 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### Over the reals, a family of roots through a symbol is provided where its members are real
+
+**Silent: members that are not real are provided away or go.** Under `MathS.Settings.Codomain = Domain.Real`, a
+family of roots with another symbol in it, or whose members are real for some `n` only, was answered whole:
+`sin(x) = y` kept `arcsin(y) + 2 pi n` at `y = 2`, and `sin(x y) = 3` and `cos(sqrt(x) - y) = -3` were answered
+with families none of whose members is real. Each member is now provided where it is real, as a system's row
+already was (`arcsin(y) + 2 pi n_1 provided -1 <= y and y <= 1`), and one real at no value goes. A node real
+wherever it has a value no longer takes a value real nowhere, so `cos(sqrt(x)) = -3` is `{ }`; and a replacement
+real at every real `x` with no real root settles the equation, so `cosh(1/x) = -1`, which was left unsolved, is
+`{ }`. A number written with a function, `ln(3)` or `arcsin(pi/4)`, is read as real, so `Re(ln(3)) + y >= 0`
+is now written `ln(3) + y >= 0`. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(98eae9796) and on this branch ([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x) = y` | `union({ arcsin(y) + 2 * pi * n, pi - arcsin(y) + 2 * pi * n }, n in ZZ)` | `union({ arcsin(y) + 2 * pi * n provided -1 <= y and y <= 1, pi - arcsin(y) + 2 * pi * n provided -1 <= y and y <= 1 }, n in ZZ)` |
+| `sin(x y) = 3` | `union({ (arcsin(3) + 2 * pi * n) / y, (pi - arcsin(3) + 2 * pi * n) / y }, n in ZZ)` | `{ }` |
+| `cos(x / y - 1) = y^2` | `union({ (arccos(y ^ 2) + 2 * pi * n + 1) * y, (-arccos(y ^ 2) + 2 * pi * n + 1) * y }, n in ZZ)` | each `provided -1 <= y ^ 2 and y ^ 2 <= 1 or y = 0` |
+| `cos(sqrt(x) - y) = -3` | `union({ (arccos(-3) + 2 * pi * n + y) ^ 2 provided ... arg(arccos(-3) + 2 * pi * n + y) <= 1/2 * pi, ... }, n in ZZ)` | `{ }` |
+| `cos(sqrt(x)) = -3` | `union({ (arccos(-3) + 2 * pi * n) ^ 2 provided ..., ... }, n in ZZ)` | `{ }` |
+| `tan(x^2 + y^2) = y^2` | `union({ sqrt(arctan(y ^ 2) + pi * n - y ^ 2), -sqrt(arctan(y ^ 2) + pi * n - y ^ 2) }, n in ZZ)` | each `provided arctan(y ^ 2) + pi * n - y ^ 2 >= 0` |
+| `(y x + 1)^2 - 3 (y x + 1) = -3` | `{ 1/2 / y - sqrt(-3) * 1/2 / y, 1/2 / y + sqrt(-3) * 1/2 / y }` | `{ }` |
+| `cos(x^4 - 5 x^2) = 1` | `union({ sqrt((5 - sqrt(25 - 4 * -2 * pi * n)) / 2), ... }, n in ZZ)` | each `provided 25 - 4 * -2 * pi * n >= 0 and (5 - sqrt(25 - 4 * -2 * pi * n)) / 2 >= 0` |
+| `sin(x^3 - x) = pi/4` | Cardano's three roots of `x^3 - x = arcsin(pi/4) + 2 pi n` | the two through a cube root of unity `provided (27 * (-arcsin(pi / 4) + -2 * pi * n)) ^ 2 - 108 <= 0` |
+| `cosh(1/x) = -1` | `{ x : e ^ (1 / x) + e ^ ((-1) / x) = -2 }`, not solved | `{ }` |
+| `e^(x - sqrt(y)) = 3` | `{ ln(3) + sqrt(y) provided Im(sqrt(y)) = 0 }` | `{ ln(3) + sqrt(y) provided y >= 0 }` |
+| `e^(x^2 - y) = 3` | `{ sqrt(ln(3) + y) provided Re(ln(3)) + y >= 0, ... }` | `{ sqrt(ln(3) + y) provided ln(3) + y >= 0, ... }` |
+
 ### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
 
 **Silent: non-real roots go.** `e ^ (a + k pi i)` with `k` a whole number is the real number `(-1)^k e^a`. Its

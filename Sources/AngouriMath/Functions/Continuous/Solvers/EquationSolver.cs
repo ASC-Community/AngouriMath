@@ -33,7 +33,9 @@ namespace AngouriMath.Functions.Algebra
             => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
-                        SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x))),
+                        StatementSolver.WhereTheFamiliesAreReal(
+                            SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
+                            question.equation, question.x))),
                 equation is Equalsf(var left, var right) ? left - right : equation, x);
 
         /// <summary>
@@ -279,6 +281,9 @@ namespace AngouriMath.Functions.Algebra
 
         /// <summary>Whether a system over the reals is being solved on this thread, and its rows are to be filtered on the way out.</summary>
         [ThreadStatic] private static bool inRealRows;
+
+        /// <summary>Whether a system over the reals is being solved on this thread, its rows read on the way out.</summary>
+        internal static bool IsSolvingASystem => inRealRows;
 
         /// <summary>
         /// Over the reals, <paramref name="solved"/> without its rows that are not real, which is

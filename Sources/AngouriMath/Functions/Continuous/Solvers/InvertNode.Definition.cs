@@ -28,8 +28,13 @@ namespace AngouriMath
         {
             if (value.InnerSimplified is var simplified && this == x)
                 return new[] { simplified };
-            else
-                return InvertNode(simplified, x)?.Where(el => el.IsFinite);
+            // Over the reals a node real wherever it has a value takes no value that is real nowhere:
+            // cos(sqrt(x) - y) = -3 is sqrt(x) - y = arccos(-3) + 2 pi n, and was answered through it.
+            // https://github.com/asc-community/AngouriMath/issues/3010
+            if (MathS.Settings.Codomain.Value == Core.Domain.Real && x is Variable variable
+                && Functions.Algebra.AnalyticalSolving.SolutionParameters.TakesNoRealValueAt(this, simplified, variable))
+                return Enumerable.Empty<Entity>();
+            return InvertNode(simplified, x)?.Where(el => el.IsFinite);
         }
         /// <summary>
         /// The preimages of each of <paramref name="values"/>, united, or <see langword="null"/>

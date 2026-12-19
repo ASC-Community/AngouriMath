@@ -562,7 +562,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
                     if (solutionsSet is FiniteSet { IsSetEmpty: true })
+                    {
+                        // A real replacement with no real root settles it, and another spelling is not asked:
+                        // cos(sqrt(x) - y) = -3 has none for sqrt(x), and its spelling through cos(sqrt(x)) cos(y)
+                        // and sin(sqrt(x)) sin(y) was answered with logarithms that are real nowhere.
+                        // https://github.com/asc-community/AngouriMath/issues/3010
+                        if (realReplacement)
+                            return Set.Empty;
                         noReplacementRoot = true;
+                    }
                     if (solutionsSet is FiniteSet { IsSetEmpty: false } enums)
                     {
                         // Over the reals, a replacement solved over the complex numbers can be a line

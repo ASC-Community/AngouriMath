@@ -757,6 +757,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private const int MostRootsOnTheCut = 3;
 
         /// <summary>
+        /// Over the reals, whether <paramref name="node"/> is <see cref="IsRealWhereItHasAValue"/> at a real
+        /// <paramref name="x"/> and <paramref name="value"/> is real at no real value of its names, those
+        /// known real and the whole and real parameters of this scope: then <c>node = value</c> has no
+        /// real root.
+        /// </summary>
+        /// <remarks>
+        /// A value with no name in it asked of a node in <paramref name="x"/> alone is left to the numbers'
+        /// own reading, the codomain's, as it was.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </remarks>
+        internal static bool TakesNoRealValueAt(Entity node, Entity value, Variable x)
+        {
+            if (!value.Vars.Any() && node.Vars.All(name => name == x))
+                return false;
+            if (!IsRealWhereItHasAValue(node, x))
+                return false;
+            var symbols = value.Vars.Where(TreeAnalyzer.IsKnownToBeReal).Distinct().ToList();
+            return IsRealNowhere(WithoutWholeTurns(value), symbols);
+        }
+
+        /// <summary>
         /// Whether <paramref name="node"/> is real wherever it has a value over the reals, at real
         /// <paramref name="x"/>: built of <paramref name="x"/>, names known real, real numbers, sums,
         /// differences, products, quotients and whole powers, and of rational powers, natural
@@ -1140,9 +1161,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return IsANonzeroRealNumber(left) && IsRealNowhere(right, symbols)
                         || IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols)
                         || IsARootTurnedOffTheRealLine(left, right, symbols)
-                        || IsARootTurnedOffTheRealLine(right, left, symbols);
+                        || IsARootTurnedOffTheRealLine(right, left, symbols)
+                        // A factor real and not 0 everywhere leaves the other one's imaginary part a part of the
+                        // product's.
+                        || left.Vars.Any() && IsRealEverywhere(left, symbols) && IsNowhereZero(left, symbols) && IsRealNowhere(right, symbols)
+                        || right.Vars.Any() && IsRealEverywhere(right, symbols) && IsNowhereZero(right, symbols) && IsRealNowhere(left, symbols);
+                // A quotient is defined where its divisor is not 0, so a divisor real wherever it has a value
+                // leaves it real exactly where the dividend is: sin(x y) = 3 is answered (arcsin(3) + 2 pi n) / y,
+                // real at no real y and whole n. https://github.com/asc-community/AngouriMath/issues/3010
                 case Divf(var left, var right):
-                    return IsANonzeroRealNumber(right) && IsRealNowhere(left, symbols);
+                    return (IsANonzeroRealNumber(right) || right.Vars.Any() && IsRealEverywhere(right, symbols)) && IsRealNowhere(left, symbols);
                 case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
                     // ln(w p) = ln(p) + ln(w) for a positive p, whose imaginary part is arg(w).
                     return PhaseOf(antilogarithm, symbols) is { } of && IsShownNotReal(MathS.Ln(of))
@@ -1246,7 +1274,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     && (SignOf(parts.Re, symbols) is Sign.Positive or Sign.Negative || SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative
                         || HaveNoRealZeroInCommon(parts.Re, parts.Im, symbols))
                 // 0 is real, so a node real at a few points only is 0 at most there.
-                || AtTheOnlyPointsItCanBeReal(node, symbols) is { } values && values.All(IsShownNotZero);
+                || AtTheOnlyPointsItCanBeReal(node, symbols) is { } values && values.All(IsShownNotZero)
+                // A quotient is 0 only where its dividend is.
+                || node is Divf(var dividend, _) && IsNowhereZero(dividend, symbols);
 
         private static bool IsShownNotZero(Entity constant)
             => Numerics.PreciseEvaluation.Of(WrittenOut(constant), NeverRealDigits) is { IsFinite: true } value
