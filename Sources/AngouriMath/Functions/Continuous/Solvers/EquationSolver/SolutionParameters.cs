@@ -1126,6 +1126,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (node is Sumf or Minusf or Mulf or Divf && RealAndImaginaryParts(node, symbols) is { } parts
                 && SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative)
                 return true;
+            if (AtTheOnlyPointsItCanBeReal(node, symbols) is { } values && values.All(IsShownNotReal))
+                return true;
             switch (node)
             {
                 case Sumf(var left, var right):
@@ -1233,14 +1235,148 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// Whether <paramref name="node"/> is shown not 0 at any real value of its symbols: of a sign or a
-        /// phase, real nowhere, or with a real or an imaginary part of a sign.
+        /// phase, real nowhere, with a real or an imaginary part of a sign, or with real and imaginary
+        /// parts that are polynomials in one symbol with no real zero in common.
         /// </summary>
         private static bool IsNowhereZero(Entity node, IReadOnlyCollection<Variable> symbols)
             => SignOf(node, symbols) is Sign.Positive or Sign.Negative
                 || PhaseOf(node, symbols) is not null
                 || IsRealNowhere(node, symbols)
                 || RealAndImaginaryParts(node, symbols) is { } parts
-                    && (SignOf(parts.Re, symbols) is Sign.Positive or Sign.Negative || SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative);
+                    && (SignOf(parts.Re, symbols) is Sign.Positive or Sign.Negative || SignOf(parts.Im, symbols) is Sign.Positive or Sign.Negative
+                        || HaveNoRealZeroInCommon(parts.Re, parts.Im, symbols))
+                // 0 is real, so a node real at a few points only is 0 at most there.
+                || AtTheOnlyPointsItCanBeReal(node, symbols) is { } values && values.All(IsShownNotZero);
+
+        private static bool IsShownNotZero(Entity constant)
+            => Numerics.PreciseEvaluation.Of(WrittenOut(constant), NeverRealDigits) is { IsFinite: true } value
+                && (value.Re.Mignitude.Sign > 0 || value.Im.Mignitude.Sign > 0);
+
+        /// <summary>
+        /// <paramref name="node"/>, in one symbol, at each of the finitely many real values of it where it
+        /// can be real, or <see langword="null"/> where they are not found. A node <c>Re + i Im</c>
+        /// (<see cref="RealAndImaginaryParts"/>) with <c>Im</c> a polynomial that is not 0 is real only
+        /// at <c>Im</c>'s real zeros. Any root of a node and the logarithm of one are real only where
+        /// that node is, its power being real; and so are its sums with, and products with and quotients
+        /// by, a real number or a node real everywhere.
+        /// </summary>
+        /// <remarks>
+        /// <c>x^6 + x^3 = a^2 - 9/4 + i a</c> is answered with
+        /// <c>((-1 &#177; sqrt(1 - 4 (-a^2 + 2 - i a + 1/4))) / 2)^(1/3)</c>, each also times a cube root of 1.
+        /// The square root is real only at <c>a = 0</c>, where it is <c>sqrt(-8)</c>, so no root is real
+        /// at any <c>a</c>. <c>x^6 + x^3 = a^2 + 1/4 + i a</c> has the real roots
+        /// <c>((-1 &#177; sqrt(2)) / 2)^(1/3)</c> at <c>a = 0</c>, and its radicands are 0 nowhere, being
+        /// real at <c>a = 0</c> alone: <see cref="IsARootTurnedOffTheRealLine"/> drops the four roots a
+        /// cube root of 1 turns off the real line, and keeps those two.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        private static List<Entity>? AtTheOnlyPointsItCanBeReal(Entity node, IReadOnlyCollection<Variable> symbols)
+        {
+            if (node.Vars.Distinct().ToList() is not { Count: 1 } vars || !IsARealSymbol(vars[0], symbols))
+                return null;
+            var t = vars[0];
+            return PointsOf(node) is { } points
+                ? points.Select(point => node.Substitute(t, point).InnerSimplified).ToList()
+                : null;
+
+            List<Entity>? PointsOf(Entity form)
+            {
+                if (!form.ContainsNode(t))
+                    return null;
+                if (RealAndImaginaryParts(form, symbols) is { } parts && parts.Im.ContainsNode(t))
+                    return RealZerosOf(parts.Im, t);
+                switch (form)
+                {
+                    case Sumf(var left, var right):
+                        return OtherSide(left, right);
+                    case Minusf(var left, var right):
+                        return OtherSide(left, right);
+                    case Mulf(var left, var right) when IsANonzeroRealNumber(left) || IsANonzeroRealNumber(right):
+                        return PointsOf(IsANonzeroRealNumber(left) ? right : left);
+                    case Divf(var left, var right) when IsANonzeroRealNumber(right):
+                        return PointsOf(left);
+                    case Powf(var radicand, Rational { ERational: var exponent })
+                        when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0:
+                        return PointsOf(radicand);
+                    case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
+                        return PointsOf(antilogarithm);
+                    default:
+                        return null;
+                }
+            }
+
+            List<Entity>? OtherSide(Entity left, Entity right)
+                => IsRealEverywhere(left, symbols) ? PointsOf(right)
+                    : IsRealEverywhere(right, symbols) ? PointsOf(left)
+                    : null;
+        }
+
+        private const int MostSolvedZeroDegree = 4;
+
+        /// <summary>
+        /// The real zeros of <paramref name="polynomial"/>, one with rational coefficients in
+        /// <paramref name="t"/>, or <see langword="null"/> where they are not all found. Sturm's count
+        /// says how many there are; up to degree <see cref="MostSolvedZeroDegree"/> they are solved
+        /// for, and taken only where exactly that many of the roots found are not shown off the real line.
+        /// </summary>
+        private static List<Entity>? RealZerosOf(Entity polynomial, Variable t)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(polynomial, t, out var monomials))
+                return null;
+            var degree = 0;
+            foreach (var power in monomials.Keys)
+            {
+                if (power.Sign < 0 || power.CompareTo(IntegerPolynomial.MaxDegree) > 0)
+                    return null;
+                degree = Math.Max(degree, power.ToInt32Checked());
+            }
+            if (degree == 0)
+                return null;
+            var coefficients = new ERational[degree + 1];
+            for (var i = 0; i <= degree; i++)
+                coefficients[i] = ERational.Zero;
+            // .Key/.Value rather than deconstruction, which netstandard2.0 does not have.
+            foreach (var monomial in monomials)
+            {
+                if (monomial.Value.InnerSimplified is not Rational coefficient)
+                    return null;
+                coefficients[monomial.Key.ToInt32Checked()] = coefficient.ERational;
+            }
+            if (RationalPolynomial.Create(coefficients).DistinctRealRootCount() is not { } count)
+                return null;
+            if (count == 0)
+                return new List<Entity>();
+            if (degree > MostSolvedZeroDegree)
+                return null;
+            Set solved;
+            using (MathS.Settings.Codomain.Set(Domain.Complex))
+                solved = EquationSolver.SolveBound(polynomial, t);
+            if (solved is not FiniteSet roots || roots.Any(root => root.Vars.Any()))
+                return null;
+            var real = roots.Where(root => !IsShownNotReal(root)).ToList();
+            return real.Count == count ? real : null;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="re"/> and <paramref name="im"/>, polynomials in one symbol, are 0
+        /// together at no real value of it. Every common zero is a zero of their greatest common
+        /// divisor, so a divisor that is a number other than 0, or of a sign, leaves none.
+        /// </summary>
+        /// <remarks>
+        /// <c>x^3 + 1 = (a^2 + 1/2 + i a)^2</c> is answered with a cube root of unity times
+        /// <c>((a^2 + 1/2 + i a)^2 - 1)^(1/3)</c>, whose radicand is <c>a^4 - 3/4 + i (2 a^3 + a)</c>.
+        /// Neither part has a sign, but the imaginary part is 0 at <c>a = 0</c> alone, where the real part
+        /// is <c>-3/4</c>, and the two are coprime.
+        /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </remarks>
+        private static bool HaveNoRealZeroInCommon(Entity re, Entity im, IReadOnlyCollection<Variable> symbols)
+        {
+            if (re.Vars.Concat(im.Vars).Distinct().Count() != 1 || MathS.Polynomials.Gcd(re, im) is not { } divisor)
+                return false;
+            if (!divisor.Vars.Any())
+                return divisor.Evaled is Real { IsZero: false };
+            return SignOf(divisor, symbols) is Sign.Positive or Sign.Negative;
+        }
 
         /// <summary>
         /// Whether <paramref name="node"/> is shown not a positive real number at any real value of its
