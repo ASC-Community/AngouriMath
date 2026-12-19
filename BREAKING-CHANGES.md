@@ -886,6 +886,39 @@ below), 69 stay wrong, and none that was right is wrong or `NaN`. The node at a 
 | `ln(i x^2 - 2)`, 0 | `0` | the same |
 | `ln(i x - 2)`, symbolic and simplified | `i / (i x - 2)` | `i / (i x - 2) provided not Im(i x) = 0 or Re(i x) - 2 >= 0` |
 
+### A symbolic derivative through a branch cut is conditioned for arguments that are not polynomials too
+
+**Silent: wrong values become `NaN`, and more derivatives carry a condition.** The condition above was written only for
+a polynomial argument with a number off the real line in it, so `exp(arctan(ln(x)))` at -1, where `ln(x) = i pi` crosses
+arctan's cut, still gave `0.5131 + 0.1756i`, and `ln(e^(i pi x))` at 1 gave `pi i`. It is now written for an argument
+that is a rational function of real expressions, polynomials and functions of those, `ln(x)^2`, `x e^(i pi x)` or
+`u + sqrt(u + 1) sqrt(u - 1)` for a polynomial `u`, read to the second derivative of its coordinate normal to the cut, and
+healing where the expression and its far side agree in value and their difference's derivative is 0 there. An argument
+of `x` and real numbers alone is read only where a logarithm is in it and it can cross the cut: `ln(x)^2`, which is real
+at -1 alone, and `ln(x)`, on the imaginary axis at -1, under arctan, can; `ln(ln(x))` and `sqrt(ln(x))`, which leave the
+reals only above them or along an interval, cannot, and have no condition, nor have `arsinh(x)`, `arctan(sqrt(x))` or the
+roots an antiderivative is written in. An argument imaginary for every real `x`, `i x sin(x)`, has none either.
+Arguments nested deeper, `arctan(ln(ln(x)))` at `1/e` or arcosh of `e^(i pi x)`, are as before.
+Measured on master e8d93e9f2 and on this branch, judged by mpmath's one-sided difference quotients at 80 digits: of the
+5338 rows above, 77 more wrong answers are right, one becomes `NaN` where the derivative is the far branch's, and 5 stay
+wrong; of 2811 generated `w(f(u))` with `u` among 31 arguments that are not polynomials (`e^(i pi x)`, `i x sin(x) - 2`,
+`ln(x)^2`, `arcsin(x)^pi`, ...), 378 wrong answers are right, 4 become `NaN` where the far branch's derivative exists,
+and 16 stay wrong. None that was right is wrong or `NaN`, through `.Evaled` and `.Simplify()` alike
+([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `f.Differentiate(x)` put in at | Was | Now |
+|---|---|---|
+| `exp(arctan(ln(x)))`, -1 | `0.5131 + 0.1756i` | `NaN` |
+| `arcsin(ln(x)^2)`, -1 | `-0.6399` | `NaN` |
+| `ln(ln(x)^2)`, -1 | `0.6366i` | `NaN` |
+| `ln(e^(i pi x))`, 1 | `3.1416i` | `NaN` |
+| `sqrt(e^(i pi x))`, 1 | `-1.5708` | `NaN` |
+| `x ln(e^(i pi x))`, 1 | `6.2832i` | `NaN` |
+| `ln(i x - 2 + sqrt(i x - 1) sqrt(i x - 3))`, 0 | `-0.5774i` | `NaN` |
+| `ln(ln(x))`, 1/2 | `-2.8854` | the same, with no condition |
+| `cos(sqrt(e^(i pi x)))`, 1 | `1.8460i` | the same |
+| `exp(arctan(ln(x)))`, -3 | `0.0729 + 0.1191i` | the same |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is

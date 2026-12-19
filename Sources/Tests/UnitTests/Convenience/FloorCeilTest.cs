@@ -358,9 +358,8 @@ namespace AngouriMath.Tests.Convenience
         /// holds: off the cut, along it, touching it from the side the function takes its value
         /// from, or where the expression agrees with itself on the far side in value and
         /// derivative, as <c>cos(sqrt(i x - 2))</c> does everywhere and the two roots of arcosh do
-        /// together. An argument of the variable and real numbers alone, <c>ln(x)</c>, is not read: it
-        /// leaves the real line only where it leaves its domain. The expected values are mpmath's
-        /// one-sided difference quotients, which agree; NaN is no derivative.
+        /// together. The expected values are mpmath's one-sided difference quotients, which agree;
+        /// NaN is no derivative.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </summary>
         [Theory]
@@ -392,6 +391,52 @@ namespace AngouriMath.Tests.Convenience
         [InlineData("ln(x ^ 2 - 4 + sqrt(x ^ 2 - 3) * sqrt(x ^ 2 - 5))", "1/2", -0.27668578554643, 0.0)]
         public void Issue2819_TheSymbolicDerivativeWhereAComplexArgumentCrossesItsCut(string input, string at, double re, double im)
             => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        /// <summary>
+        /// An argument that is not a polynomial, or is built of the variable and real numbers alone, was not
+        /// read, and the derivative put in at a point where it crosses a cut was one side's:
+        /// <c>exp(arctan(ln(x)))</c> at -1, where <c>ln(x) = i pi</c> crosses arctan's cut, was
+        /// <c>0.5131 + 0.1756 i</c>; <c>arcsin(ln(x)^2)</c> at -1 was <c>-0.6399</c>; <c>ln(e^(i pi x))</c>
+        /// at 1 was <c>i pi</c>. An argument that leaves the reals only above them, or only along an
+        /// interval, keeps its derivative unconditioned, as arsinh's and <c>ln(ln(x))</c> do. The expected
+        /// values are mpmath's one-sided difference quotients, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("exp(arctan(ln(x)))", "-1", double.NaN, 0.0)]
+        [InlineData("arcsin(ln(x) ^ 2)", "-1", double.NaN, 0.0)]
+        [InlineData("ln(ln(x) ^ 2)", "-1", double.NaN, 0.0)]
+        [InlineData("ln(e ^ (i * pi * x))", "1", double.NaN, 0.0)]
+        [InlineData("sqrt(e ^ (i * pi * x))", "1", double.NaN, 0.0)]
+        [InlineData("x * ln(e ^ (i * pi * x))", "1", double.NaN, 0.0)]
+        [InlineData("ln(i * x - 2 + sqrt(i * x - 1) * sqrt(i * x - 3))", "0", double.NaN, 0.0)]
+        [InlineData("exp(arctan(ln(x)))", "-3", 0.0728943126012424, 0.119118404489259)]
+        [InlineData("ln(ln(x))", "1/2", -2.88539008177793, 0.0)]
+        [InlineData("arsinh(x)", "1", 0.707106781186548, 0.0)]
+        [InlineData("arctan(sqrt(x))", "-4", 0.0, 0.0833333333333333)]
+        [InlineData("ln(sqrt(x) - 1)", "-1", -0.25, 0.25)]
+        [InlineData("ln(x) ^ 2", "-1", 0.0, -6.28318530717959)]
+        [InlineData("ln(e ^ (i * pi * x))", "1/2", 0.0, 3.14159265358979)]
+        [InlineData("cos(sqrt(e ^ (i * pi * x)))", "1", 0.0, 1.84600171822066)]
+        [InlineData("exp(ln(e ^ (i * pi * x)))", "1", 0.0, -3.14159265358979)]
+        [InlineData("(x - 1) ^ 2 * ln(e ^ (i * pi * x))", "1", 0.0, 0.0)]
+        public void Issue2819_TheSymbolicDerivativeWhereAnyArgumentCrossesItsCut(string input, string at, double re, double im)
+            => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        // Where the argument leaves the reals only above them or along an interval, or through a root alone,
+        // the derivative is as it was, with no condition on where the argument is.
+        [Theory]
+        [InlineData("ln(ln(x))")]
+        [InlineData("sqrt(ln(x))")]
+        [InlineData("arsinh(x)")]
+        [InlineData("arcosh(x)")]
+        [InlineData("arcsin(arsinh(x))")]
+        [InlineData("arctan(sqrt(x))")]
+        [InlineData("ln(sqrt(x) - 1)")]
+        [InlineData("sqrt(i * x * sin(x))")]
+        [InlineData("ln((1 + sqrt(x)^5 / sqrt(1 + x^5)) / (1 - sqrt(x)^5 / sqrt(1 + x^5)))")]
+        public void Issue2819_AnArgumentThatCannotCrossItsCutIsNotConditioned(string input)
+            => Assert.DoesNotContain(input.ToEntity().Differentiate("x").Nodes, node => node is Entity.Imf or Entity.Ref);
 
         private static void AssertTheDerivative(Entity value, double re, double im)
         {
