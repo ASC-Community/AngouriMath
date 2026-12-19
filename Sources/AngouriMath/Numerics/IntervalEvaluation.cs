@@ -553,6 +553,18 @@ namespace AngouriMath.Numerics
                     return Special(Evaluate(argument), SpecialFunctions.Shi, static z => Sinh(z) / z, static _ => false, static _ => true);
                 case Chif(var argument):
                     return Special(Evaluate(argument), SpecialFunctions.Chi, static z => Cosh(z) / z, static z => StraddlesTheAxisLeftOf(z, 0), static x => x.Low > 0);
+                // The parts, which the conditions a derivative through a branch cut carries ask:
+                // https://github.com/asc-community/AngouriMath/issues/2819
+                case Ref(var argument):
+                {
+                    var inner = Evaluate(argument);
+                    return inner.IsFinite ? ComplexInterval.Real(inner.Re) : Undefined;
+                }
+                case Imf(var argument):
+                {
+                    var inner = Evaluate(argument);
+                    return inner.IsFinite ? ComplexInterval.Real(inner.Im) : Undefined;
+                }
                 case Absf(var argument):
                 {
                     var inner = Evaluate(argument);

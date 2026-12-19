@@ -98,11 +98,11 @@ namespace AngouriMath
             if (IsConstantIn(variable) && !Nodes.Any(SaysMoreThanAValue))
                 return Integer.Zero;
             if (beingDifferentiated is not null)
-                return InnerDifferentiate(variable);
+                return WhereItDoesNotJump(InnerDifferentiate(variable), variable);
             beingDifferentiated = this;
             try
             {
-                return InnerDifferentiate(variable);
+                return WhereItDoesNotJump(InnerDifferentiate(variable), variable);
             }
             finally
             {
@@ -136,6 +136,475 @@ namespace AngouriMath
             finally
             {
                 ruleOnly = saved;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="rule"/>, the derivative the rules write for this node, a function with a
+        /// branch cut, claimed only where the expression being differentiated does not jump or
+        /// have a corner as the argument crosses the cut.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The rules write the derivative of the branch the function takes at the point, and where
+        /// its argument crosses the cut that is one side's: <c>sqrt(i x - 2)</c> jumps from
+        /// <c>-1.4142 i</c> to <c>1.4142 i</c> at 0, and its derivative there was <c>0.3536</c>,
+        /// the right side's. <see cref="AtAPointOfACut"/> answers a derivative node put in at a
+        /// point; a derivative taken first and the point put in after no longer knows it was one,
+        /// so the condition goes on the derivative: for each cut, the argument is off it, or keeps
+        /// to the side the function takes its value from -- along it, or touching it from that
+        /// side, which the first derivative of the coordinate normal to the cut that is not 0
+        /// there, up to the fourth, says by being of even order and of that side's sign -- or the
+        /// expression being differentiated, <c>F</c>, agrees in value and in derivative with
+        /// <c>G</c>, <c>F</c> with this function on its far side. <c>cos(sqrt(i x - 2))</c> is
+        /// <c>G</c> for every <c>x</c> and has no condition; <c>x sqrt(i x - 2)</c> has a corner at
+        /// 0, where <c>F</c> and <c>G</c> agree in value only.
+        /// </para>
+        /// <para>
+        /// Read along the real line through the point, as <see cref="AtAPointOfACut"/> reads it.
+        /// Not where the argument is real for real <c>x</c>, where it can only move along a cut on
+        /// the reals and never meets one on the imaginary axis but arccot's, whose own rule says
+        /// where it jumps; and not where the argument has a name besides the variable in it, which
+        /// would condition the derivative of nearly every <c>ln(a x + b)</c> on what the name is;
+        /// and only where the argument is a polynomial with a number off the real line in it.
+        /// A real root of a negative base, Ei, and li on (0, 1) take neither side's value, and a
+        /// logarithm to a base that varies has two cuts: there the argument has to stay off the
+        /// cut or move along it.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </para>
+        /// </remarks>
+        private Entity WhereItDoesNotJump(Entity rule, Variable variable)
+        {
+            if (ruleOnly || rule.IsNaN || this is not (Logf or Powf or Eif or Cif or Chif or Arcsinf or Arccosf
+                    or Arcsecantf or Arccosecantf or Arctanf or Arccotanf or Lif or LambertWf))
+                return rule;
+            // Each cut is in an argument, a direct child. Only a polynomial argument with a number off
+            // the real line in it is read. One built from the variable and real numbers alone, ln(x)
+            // or arcsin(x), leaves the real line only where it leaves its domain, and reading those
+            // conditioned every derivative of a nested real function, which limits and integrals
+            // take by the hundred: ln(arcsin(x)^pi) / ln(x) at 0 went from 2 s to past 20 s. Any
+            // other argument, i x sin(x) or a quotient of roots, gave conditions that Simplify and
+            // the integrator's check of an antiderivative then took ten times as long over.
+            var children = DirectChildren;
+            var anyComplex = false;
+            for (var i = 0; i < children.Count && !anyComplex; i++)
+                anyComplex = children[i].ContainsNode(variable) && HasANumberOffTheRealLine(children[i])
+                    && IsWrittenAsAPolynomial(children[i], variable)
+                    && !Functions.TreeAnalyzer.IsRealValued(children[i], variable);
+            if (!anyComplex)
+                return rule;
+            // Simplify asks for the derivative of one node of one expression many times over.
+            var key = (this, beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this, variable);
+            var known = conditionsWritten ??= new();
+            if (!known.TryGetValue(key, out var where))
+            {
+                where = WhereItDoesNotJump(variable);
+                if (known.Count >= 256)
+                    known.Clear();
+                known[key] = where;
+            }
+            return where == Boolean.True ? rule : rule.Provided(where);
+        }
+
+        /// <summary>The conditions <see cref="WhereItDoesNotJump(Entity, Variable)"/> wrote, by node, expression and variable.</summary>
+        [System.ThreadStatic] private static Dictionary<(Entity Node, Entity Whole, Variable Variable), Entity>? conditionsWritten;
+
+        /// <summary>The condition of <see cref="WhereItDoesNotJump(Entity, Variable)"/>: true where there is none.</summary>
+        private Entity WhereItDoesNotJump(Variable variable)
+        {
+            Entity where = Boolean.True;
+            var index = -1;
+            foreach (var (argument, onTheCut, alongTheReals, fromAbove, fromBelow) in Functions.TreeAnalyzer.CutsOf(this, variable).ToList())
+            {
+                index++;
+                if (!argument.ContainsNode(variable) || argument.Vars.Any(name => name != variable)
+                    || !HasANumberOffTheRealLine(argument) || !IsWrittenAsAPolynomial(argument, variable)
+                    || Functions.TreeAnalyzer.IsRealValued(argument, variable))
+                    continue;
+                if (NeverMeetsItsCut(argument, alongTheReals, onTheCut, variable, out var crossing))
+                    continue;
+                var (re, im) = (new Ref(argument), new Imf(argument));
+                // arccot takes the value from the left on (0, i) and from the right on [0, -i), so
+                // an argument moving along the imaginary axis changes side at 0: arccot(i x).
+                var flat = this is Arccotanf
+                    ? Or(!im.EqualTo(Integer.Zero), KeepsToItsSide(argument, true, static (_, _) => Boolean.False, static (_, _) => Boolean.True, variable, Boolean.True))
+                    : Boolean.True;
+                var keeps = KeepsToItsSide(argument, alongTheReals, fromAbove, fromBelow, variable, flat);
+                // Along the cut's line on an open set of the real line, where the shapes say so:
+                // that reads by x alone, where the parts' derivatives are compared exactly, and a
+                // part that is 0 but not written so would not be read as 0.
+                if (this is not Arccotanf && (alongTheReals ? Functions.TreeAnalyzer.WhereReal(argument, variable)
+                        : Functions.TreeAnalyzer.WhereImaginary(argument, variable)) is var along && along != Boolean.False)
+                    keeps = Or(keeps, And(variable.In(Core.Domain.Real), along));
+                if (keeps == Boolean.True)
+                    continue;
+                var heals = Heals(index, variable, argument, alongTheReals, crossing);
+                if (heals == Boolean.True)
+                    continue;
+                where = And(where, Or(!onTheCut(re, im), Or(keeps, heals)));
+            }
+            return where;
+        }
+
+        // Walks the cached children rather than Nodes, whose iterator allocates on every
+        // derivative of an ordinary real function.
+        private static bool HasANumberOffTheRealLine(Entity argument)
+        {
+            if (argument is Complex number)
+                return number is not Real;
+            var children = argument.DirectChildren;
+            for (var i = 0; i < children.Count; i++)
+                if (HasANumberOffTheRealLine(children[i]))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="node"/> is written as a polynomial in <paramref name="variable"/>: sums, products,
+        /// quotients by constants and powers to 4 at most of the variable and of constants. Read before anything is
+        /// differentiated.
+        /// </summary>
+        private static bool IsWrittenAsAPolynomial(Entity node, Variable variable) => node switch
+        {
+            _ when !node.ContainsNode(variable) => true,
+            Variable => true,
+            Sumf(var left, var right) => IsWrittenAsAPolynomial(left, variable) && IsWrittenAsAPolynomial(right, variable),
+            Minusf(var left, var right) => IsWrittenAsAPolynomial(left, variable) && IsWrittenAsAPolynomial(right, variable),
+            Mulf(var left, var right) => IsWrittenAsAPolynomial(left, variable) && IsWrittenAsAPolynomial(right, variable),
+            Divf(var left, var right) => !right.ContainsNode(variable) && IsWrittenAsAPolynomial(left, variable),
+            Powf(var @base, Integer { EInteger: var power }) => power.Sign >= 0 && power.CompareTo(4) <= 0 && IsWrittenAsAPolynomial(@base, variable),
+            _ => false,
+        };
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, a polynomial in <paramref name="variable"/> of degree at most
+        /// four whose part normal to its cut's line has degree 0 or 1, is on that line at no real <c>x</c>, or
+        /// at one only, off the cut there: <c>ln(x - 1/2 - sqrt(3)/2 i)</c> from a partial fraction, or
+        /// <c>ln(x^2 + i)</c>, never meets the negative reals, and needs no condition. Not read for any other
+        /// argument, nor where a coefficient's sign is not settled. Where it is on the line once and on the cut there,
+        /// it crosses at that real <paramref name="crossing"/> and nowhere else.
+        /// </summary>
+        private static bool NeverMeetsItsCut(Entity argument, bool alongTheReals, System.Func<Entity, Entity, Entity> onTheCut, Variable variable,
+            out Entity? crossing)
+        {
+            crossing = null;
+            Entity Normal(Entity value) => alongTheReals ? new Imf(value) : new Ref(value);
+            Entity Along(Entity value) => alongTheReals ? new Ref(value) : new Imf(value);
+            int? SignOf(Entity value) => Functions.Algebra.AnalyticalSolving.StatementSolver.SignAsTheDigitsRise(value);
+            // The coefficients from the derivatives at 0, the k-th divided by k!, until one is constant.
+            var coefficients = new List<Entity> { argument.Substitute(variable, Integer.Zero).InnerSimplified };
+            var derivative = argument;
+            Entity factorial = Integer.One;
+            for (var order = 1; ; order++)
+            {
+                if (order > 4)
+                    return false;
+                var previous = derivative;
+                derivative = WithTheRulesOnly(() => previous.DerivativeOver(variable)).InnerSimplified;
+                factorial *= order;
+                coefficients.Add((derivative.Substitute(variable, Integer.Zero) / factorial).InnerSimplified);
+                if (!derivative.ContainsNode(variable))
+                    break;
+            }
+            if (coefficients.Any(coefficient => coefficient.ContainsNode(variable)))
+                return false;
+            for (var power = 2; power < coefficients.Count; power++)
+                if (SignOf(Normal(coefficients[power])) is not 0)
+                    return false;
+            if (SignOf(Normal(coefficients[1])) is not { } moves)
+                return false;
+            if (moves == 0)
+                return SignOf(Normal(coefficients[0])) is { } off && off != 0;
+            // On the line once, where the normal part a x + b is 0, at x = -b / a.
+            var point = (-Normal(coefficients[0]) / Normal(coefficients[1])).InnerSimplified;
+            if (Along(argument.Substitute(variable, point)).InnerSimplified is not Real at)
+                return false;
+            var on = (alongTheReals ? onTheCut(at, Integer.Zero) : onTheCut(Integer.Zero, at)).Evaled;
+            if (on == Boolean.True)
+                crossing = point;
+            return on == Boolean.False;
+
+        }
+
+        /// <summary>
+        /// Where <paramref name="argument"/>, on a cut, keeps to the side the function takes its
+        /// value from: the first derivative of the coordinate normal to the cut, its imaginary part
+        /// where <paramref name="imaginary"/> and its real part otherwise, that is not 0, up to the
+        /// fourth, is of even order and positive where <paramref name="above"/> holds or negative
+        /// where <paramref name="below"/> does. Where every derivative is 0 up to one that is 0
+        /// identically, the argument moves along the cut, and <paramref name="flat"/> says whether
+        /// that keeps it on its side. Where the first four are 0 it is claimed, as arccot's rule
+        /// claims it: <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = x^2 - 4</c> moves along the
+        /// negative reals for <c>x^2 &lt; 3</c>, though its imaginary part is not written as 0.
+        /// </summary>
+        private static Entity KeepsToItsSide(Entity argument, bool imaginary, System.Func<Entity, Entity, Entity>? above,
+            System.Func<Entity, Entity, Entity>? below, Variable variable, Entity flat)
+        {
+            var (re, im) = (new Ref(argument), new Imf(argument));
+            Entity answer = Boolean.False, zeroSoFar = Boolean.True;
+            var derivative = argument;
+            for (var order = 1; order <= 4; order++)
+            {
+                var previous = derivative;
+                derivative = Neat(WithTheRulesOnly(() => previous.DerivativeOver(variable)));
+                Entity normal = imaginary ? new Imf(derivative) : new Ref(derivative);
+                var sign = normal.ContainsNode(variable) ? null : Functions.Algebra.AnalyticalSolving.StatementSolver.SignAsTheDigitsRise(normal);
+                if (order % 2 == 0 && above is not null && below is not null)
+                    answer = Or(answer, And(zeroSoFar, Or(
+                        And(Compared(normal, sign, 1), above(re, im)), And(Compared(normal, sign, -1), below(re, im)))));
+                zeroSoFar = And(zeroSoFar, Compared(normal, sign, 0));
+                if (zeroSoFar == Boolean.False)
+                    return answer;
+                if (!derivative.ContainsNode(variable))
+                    break;
+            }
+            return Or(answer, And(zeroSoFar, flat));
+
+            // A part with no x in it is decided where its sign is settled exactly or by an enclosure,
+            // and otherwise, as one with x in it, compared exactly: a bound on what evaluation leaves
+            // of a 0 would make the derivative depend on the precision.
+            static Entity Compared(Entity normal, int? known, int wanted)
+                => known is { } settled ? (settled == wanted ? Boolean.True : Boolean.False)
+                : wanted == 0 ? normal.EqualTo(Integer.Zero)
+                : wanted > 0 ? new Greaterf(normal, Integer.Zero) : new Lessf(normal, Integer.Zero);
+        }
+
+        /// <summary>
+        /// Where the expression being differentiated, <c>F</c>, agrees in value and in derivative
+        /// with <c>G</c>, <c>F</c> with this function moved across its cut number
+        /// <paramref name="cut"/>: true where <c>F</c> is <c>G</c> for every <c>x</c>, read by value
+        /// at a few points as for arccot, and false where they differ by a number or the far side is
+        /// not written.
+        /// </summary>
+        /// <remarks>
+        /// Functions of one kind whose arguments are apart by a number on the cut's line meet the
+        /// cut together where the one whose argument is nearer 0 does, and cross it together:
+        /// <c>sqrt(u + 1) sqrt(u - 1)</c>, in arcosh, does not jump where <c>u + 1</c> crosses the
+        /// negative reals, though neither root alone heals. So where such partners are on their
+        /// cuts too, <c>G</c> is also written with them all moved across.
+        /// </remarks>
+        private Entity Heals(int cut, Variable variable, Entity argument, bool alongTheReals, Entity? crossing)
+        {
+            var whole = beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this;
+            var saved = (beingDifferentiated, ruleOnly);
+            (beingDifferentiated, ruleOnly) = (null, true);
+            try
+            {
+                var alone = Moved(new[] { this });
+                if (alone is null || alone == Boolean.True)
+                    return alone ?? Boolean.False;
+                var partners = whole.Nodes.Where(node => node != this && node.GetType() == GetType() && node.ContainsNode(variable)
+                        && Functions.TreeAnalyzer.CutsOf(node, variable).ElementAtOrDefault(cut) is { Argument: { } other } && ApartOnTheLine(other))
+                    .Distinct().ToList();
+                if (partners.Count is 0 || partners.Count > 3)
+                    return alone;
+                var together = Moved(partners.Prepend(this).ToArray());
+                if (together is null || together == Boolean.False)
+                    return alone;
+                var partnersOn = partners.Aggregate((Entity)Boolean.True, (on, node) =>
+                    And(on, Functions.TreeAnalyzer.CutsOf(node, variable).ElementAt(cut) is var c
+                        ? c.OnTheCut(new Ref(c.Argument), new Imf(c.Argument)) : Boolean.False));
+                return Or(alone, And(partnersOn, together));
+            }
+            finally
+            {
+                (beingDifferentiated, ruleOnly) = saved;
+            }
+
+            // The argument of another apart from this one's by a number on the cut's line.
+            bool ApartOnTheLine(Entity other)
+                => Functions.TreeAnalyzer.MayBeConstant(other - argument)
+                    && (other - argument).Simplify() is var simplified
+                    && (simplified is Providedf(var unconditional, _) ? unconditional : simplified).Evaled is Complex { IsNaN: false } apart
+                    && (alongTheReals ? apart.ImaginaryPart : apart.RealPart).IsZero;
+
+            // Where F agrees with F with these moved across, in value and derivative: true where
+            // it is the same for every x, false where it differs by a number or is not written,
+            // null where a far side is not written.
+            Entity? Moved(Entity[] nodes)
+            {
+                var (written, across) = (whole, whole);
+                var signs = new List<(Variable Stand, Entity Sign)>();
+                foreach (var node in nodes)
+                {
+                    var stand = Variable.CreateUnique(written, "s");
+                    if (node.AcrossItsCut(cut, variable, stand, out var sign) is not { } other)
+                        return null;
+                    written = written.Substitute(node, other);
+                    across = across.Substitute(node, sign is null ? other : other.Substitute(stand, sign));
+                    if (sign is not null)
+                        signs.Add((stand, sign));
+                }
+                var difference = (across - whole).InnerSimplified;
+                // Where the argument crosses at one point only, F heals where it does there, which is
+                // decided by its values at the point; F with no value there has no derivative there.
+                if (crossing is not null)
+                {
+                    var gap = IsZeroAt(difference);
+                    if (gap is false || whole.Substitute(variable, crossing).Evaled is not Complex { IsFinite: true, IsNaN: false })
+                        return Boolean.False;
+                    if (gap is true)
+                    {
+                        var acrossSlope = signs.Aggregate(written.DerivativeOver(variable), (it, pair) => it.Substitute(pair.Stand, pair.Sign));
+                        if (IsZeroAt(acrossSlope - WholeDerivative()) is { } slope)
+                            return slope ? Boolean.True : Boolean.False;
+                    }
+                }
+                // Read in double intervals first, then at fewer digits than the working ones: what is
+                // compared is whether the values agree to 20, and evaluating F and G in decimals at
+                // the points was nine tenths of the time a derivative through a cut took.
+                Complex? sampled = null;
+                if (!VariesAtTwoPoints(difference, variable))
+                    using (MathS.Settings.DecimalPrecisionContext.Set(SampledDigits))
+                        sampled = Sampled(difference, variable);
+                if (sampled is { IsZero: true })
+                    return Boolean.True;
+                if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
+                    return Boolean.False;
+                var acrossDerivative = signs.Aggregate(written.DerivativeOver(variable), (it, pair) => it.Substitute(pair.Stand, pair.Sign));
+                return And(difference.EqualTo(Integer.Zero),
+                    (acrossDerivative - WholeDerivative()).InnerSimplified.EqualTo(Integer.Zero));
+            }
+
+            Entity WholeDerivative()
+            {
+                if (wholeDerivative is not { } cached || !ReferenceEquals(cached.Whole, whole))
+                    wholeDerivative = cached = (whole, whole.DerivativeOver(variable));
+                return cached.Derivative;
+            }
+
+            // Whether the difference is 0 at the crossing: true where it simplifies to 0, false where
+            // an enclosure of it, in doubles or in the working digits, leaves 0 out, and null where
+            // neither settles it, for the points to be sampled as elsewhere.
+            bool? IsZeroAt(Entity difference)
+            {
+                var value = difference.Substitute(variable, crossing!).InnerSimplified;
+                if (value == Integer.Zero)
+                    return true;
+                if (Numerics.IntervalEvaluation.Of(value) is { } inDoubles)
+                    return inDoubles.Re.Mignitude > 0 || inDoubles.Im.Mignitude > 0 ? false : null;
+                return Numerics.PreciseEvaluation.Of(value, EnclosedDigits) is { IsFinite: true } enclosed
+                    && (enclosed.Re.Mignitude.Sign > 0 || enclosed.Im.Mignitude.Sign > 0) ? false : null;
+            }
+        }
+
+        // The value of the difference between F and G where it is the same at a few points, read
+        // by value, the names besides the variable given values too: 0 where F is G for every
+        // x, -pi for arccot(x) alone. Null where it varies or is not read. Where a value read so
+        // is wrong, the rule is kept, as it was before the condition, or the condition is
+        // claimed where F jumps by that constant, as it does.
+        private static Complex? Sampled(Entity difference, Variable variable)
+        {
+            if (difference.Evaled is Complex { IsNaN: false, IsFinite: true } constant)
+                return constant;
+            var names = difference.Vars.ToList();
+            if (!names.Contains(variable))
+                return null;
+            Complex? first = null;
+            var agreed = 0;
+            foreach (var sample in new[] { (Real)0.6180339887m, (Real)(-1.3247179572m), (Real)2.7182818284m, (Real)(-0.4142135623m) })
+            {
+                var at = names.Aggregate(difference, (e, name) => e.Substitute(name, name == variable ? sample : sample + Rational.Create(1, 7)));
+                if (at.Evaled is not Complex { IsNaN: false, IsFinite: true } value)
+                    continue;
+                if (first is null)
+                    first = value;
+                else if (!(Complex.Abs(value - first) < Real.Create(EDecimal.FromString("1e-20"))))
+                    return null;
+                agreed++;
+            }
+            if (agreed < 2 || first is null)
+                return null;
+            return Complex.Abs(first) < Real.Create(EDecimal.FromString("1e-20")) ? Integer.Zero : first;
+        }
+
+        // Simplified where that is cheap, which keeps the condition short: (x^3)' is 3 x^2.
+        private static Entity Neat(Entity derivative)
+            => derivative.Complexity < 40 ? derivative.Simplify() : derivative.InnerSimplified;
+
+        private static bool IsANonZeroNumber(Entity e)
+            => !e.Vars.Any() && e.Evaled is Real { IsZero: false };
+
+        private static Entity And(Entity a, Entity b)
+            => a == Boolean.False || b == Boolean.False ? Boolean.False
+            : a == Boolean.True ? b : b == Boolean.True ? a : a & b;
+
+        private static Entity Or(Entity a, Entity b)
+            => a == Boolean.True || b == Boolean.True ? Boolean.True
+            : a == Boolean.False ? b : b == Boolean.False ? a : a | b;
+
+        /// <summary>
+        /// Whether <paramref name="difference"/> is shown, by double intervals, not 0 at two points and
+        /// different there, so not a constant: where it is, <see cref="Sampled"/> has nothing to find.
+        /// </summary>
+        private static bool VariesAtTwoPoints(Entity difference, Variable variable)
+        {
+            if (!difference.ContainsNode(variable)
+                || Numerics.IntervalEvaluation.Over(difference, variable, Numerics.Interval.Exactly(0.6180339887)) is not { } first
+                || Numerics.IntervalEvaluation.Over(difference, variable, Numerics.Interval.Exactly(-1.3247179572)) is not { } second)
+                return false;
+            static bool Apart(Numerics.Interval a, Numerics.Interval b) => a.High < b.Low || b.High < a.Low;
+            return Apart(first.Re, second.Re) || Apart(first.Im, second.Im);
+        }
+
+        private const int EnclosedDigits = 100;
+
+        [AngouriMath.Core.ConstantField] private static readonly EContext SampledDigits = new(40, ERounding.HalfUp, -100000, 100000, false);
+
+        /// <summary>The derivative of the last expression <see cref="Heals"/> compared, by rules alone.</summary>
+        [System.ThreadStatic] private static (Entity Whole, Entity Derivative)? wholeDerivative;
+
+        /// <summary>
+        /// This function on the far side of its cut number <paramref name="cut"/>, written with
+        /// itself, as <see cref="Functions.TreeAnalyzer.TheOtherBranch"/> writes it at a point,
+        /// with <paramref name="stand"/> in place of the sign that picks the part of the cut,
+        /// which is <paramref name="sign"/>, constant along each part: <c>s pi - arcsin(t)</c> with
+        /// <c>s = sgn(re(t))</c>. <see langword="null"/> where no side's value is taken.
+        /// </summary>
+        private Entity? AcrossItsCut(int cut, Variable variable, Variable stand, out Entity? sign)
+        {
+            sign = null;
+            var twoPiI = 2 * MathS.pi * MathS.i;
+            switch (this)
+            {
+                case Logf(var @base, _) when cut == 0 && !@base.ContainsNode(variable):
+                    return this - twoPiI / MathS.Ln(@base);
+                case Powf(_, var exponent) when !exponent.ContainsNode(variable) && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is not null:
+                    return null;
+                case Powf(_, var exponent):
+                    return this * MathS.Pow(MathS.e, -twoPiI * exponent);
+                case Cif or Chif:
+                    return this - twoPiI;
+                case Arcsinf(var t):
+                    sign = MathS.Signum(new Ref(t));
+                    return stand * MathS.pi - this;
+                case Arccosecantf(var t):
+                    sign = MathS.Signum(new Ref(t));
+                    return stand * MathS.pi - this;
+                case Arccosf(var t):
+                    sign = MathS.Signum(new Ref(t));
+                    return (1 - stand) * MathS.pi - this;
+                case Arcsecantf(var t):
+                    sign = MathS.Signum(new Ref(t));
+                    return (1 - stand) * MathS.pi - this;
+                case Arctanf(var t):
+                    sign = MathS.Signum(new Imf(t));
+                    return this - stand * MathS.pi;
+                // pi above the real line, -pi at and below it: s + s^2 - 1 is 1 for s = 1, -1 for 0 and -1.
+                case Arccotanf(var t):
+                    sign = MathS.Signum(new Imf(t));
+                    return this + (stand + stand.Pow(2) - 1) * MathS.pi;
+                // li(t) is Ei(ln t), and below the negative reals ln t is 2 pi i less than its value.
+                case Lif(var t) when cut == 0:
+                    return MathS.Ei(MathS.Ln(t) - twoPiI);
+                // W_1 is W_(-1) below (-1/e, 0) and W_0 below (-oo, -1/e): -(s + s^2) / 2.
+                case LambertWf(Integer { EInteger: var k }, var t) when k.Equals(EInteger.One):
+                    sign = MathS.Signum(new Ref(t) + 1 / MathS.e);
+                    return MathS.LambertW(-(stand + stand.Pow(2)) / 2, t);
+                case LambertWf(Integer { EInteger: var k }, var t):
+                    return MathS.LambertW(Integer.Create(k - 1), t);
+                default:
+                    return null;
             }
         }
 
@@ -200,11 +669,12 @@ namespace AngouriMath
                 return null;
             var named = expression.Vars.Any(name => name != variable);
             // Where the rules' value is NaN, they say there is no derivative, as they did. Not
-            // where only arccot's condition says so, which is read again here, at the point: see
-            // Arccotanf's rule. Its value is the rules' alone then.
+            // where only the conditions a function with a cut writes say so, which are read again
+            // here, at the point: see Arccotanf's rule and WhereItDoesNotJump. Its value is the
+            // rules' alone then.
             var ruled = rules();
             var alone = false;
-            if (ruled.IsNaN && expression.AnyNode(node => node is Arccotanf)
+            if (ruled.IsNaN && expression.AnyNode(node => node is Arccotanf || Functions.TreeAnalyzer.HasACut(node, variable))
                 && WithTheRulesOnly(() => expression.InnerDifferentiate(variable, iterations).Substitute(variable, point).Evaled) is Complex { IsNaN: false } ruledAlone)
                 (ruled, alone) = (ruledAlone, true);
             if (ruled.IsNaN || ruled is not Complex && !named)
@@ -1293,36 +1763,6 @@ namespace AngouriMath
                 }
             }
 
-            // The value of the difference between F and G where it is the same at a few points, read
-            // by value, the names besides the variable given values too: 0 where F is G for every
-            // x, -pi for arccot(x) alone. Null where it varies or is not read. Where a value read so
-            // is wrong, the rule is kept, as it was before the condition, or the condition is
-            // claimed where F jumps by that constant, as it does.
-            private static Complex? Sampled(Entity difference, Variable variable)
-            {
-                if (difference.Evaled is Complex { IsNaN: false, IsFinite: true } constant)
-                    return constant;
-                var names = difference.Vars.ToList();
-                if (!names.Contains(variable))
-                    return null;
-                Complex? first = null;
-                var agreed = 0;
-                foreach (var sample in new[] { (Real)0.6180339887m, (Real)(-1.3247179572m), (Real)2.7182818284m, (Real)(-0.4142135623m) })
-                {
-                    var at = names.Aggregate(difference, (e, name) => e.Substitute(name, name == variable ? sample : sample + Rational.Create(1, 7)));
-                    if (at.Evaled is not Complex { IsNaN: false, IsFinite: true } value)
-                        continue;
-                    if (first is null)
-                        first = value;
-                    else if (!(Complex.Abs(value - first) < Real.Create(EDecimal.FromString("1e-20"))))
-                        return null;
-                    agreed++;
-                }
-                if (agreed < 2 || first is null)
-                    return null;
-                return Complex.Abs(first) < Real.Create(EDecimal.FromString("1e-20")) ? Integer.Zero : first;
-            }
-
             // Where the argument, 0 at the point, stays at or above 0 around it, read from its
             // derivatives there, the first of them being `first`: the first that is not 0 there, up
             // to the fourth, is of even order and positive. Where the first four are all 0 there it
@@ -1346,20 +1786,6 @@ namespace AngouriMath
                 return derivatives.Count < 4 ? answer : Or(answer, zeroSoFar);
             }
 
-            // Simplified where that is cheap, which keeps the condition short: (x^3)' is 3 x^2.
-            private static Entity Neat(Entity derivative)
-                => derivative.Complexity < 40 ? derivative.Simplify() : derivative.InnerSimplified;
-
-            private static bool IsANonZeroNumber(Entity e)
-                => !e.Vars.Any() && e.Evaled is Real { IsZero: false };
-
-            private static Entity And(Entity a, Entity b)
-                => a == Boolean.False || b == Boolean.False ? Boolean.False
-                : a == Boolean.True ? b : b == Boolean.True ? a : a & b;
-
-            private static Entity Or(Entity a, Entity b)
-                => a == Boolean.True || b == Boolean.True ? Boolean.True
-                : a == Boolean.False ? b : b == Boolean.False ? a : a | b;
         }
 
         partial record Factorialf

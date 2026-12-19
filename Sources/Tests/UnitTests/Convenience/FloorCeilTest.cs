@@ -350,6 +350,49 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2819_TheSymbolicDerivativeOfArccotAtAPointWhereItJumps(string input, string at, double re, double im)
             => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
 
+        /// <summary>
+        /// A derivative taken first and the point put in after no longer knows it was one, and
+        /// answered one side's derivative where a complex argument crosses a cut:
+        /// <c>sqrt(i x - 2)</c> at 0 was <c>0.3536</c>, <c>ln(i x - 2)</c> was <c>-0.5 i</c>,
+        /// <c>li(i x - 2)</c> was <c>0.3035 + 0.0670 i</c>. The symbolic derivative now says where it
+        /// holds: off the cut, along it, touching it from the side the function takes its value
+        /// from, or where the expression agrees with itself on the far side in value and
+        /// derivative, as <c>cos(sqrt(i x - 2))</c> does everywhere and the two roots of arcosh do
+        /// together. An argument of the variable and real numbers alone, <c>ln(x)</c>, is not read: it
+        /// leaves the real line only where it leaves its domain. The expected values are mpmath's
+        /// one-sided difference quotients, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-i * x ^ 2 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("arctan(x + 2 * i)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x + i / 2)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(i * x)", "0", double.NaN, 0.0)]
+        [InlineData("x * sqrt(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("(i * x - 2) ^ (1/3)", "0", double.NaN, 0.0)]
+        [InlineData("arcsin(i * x + 2)", "0", double.NaN, 0.0)]
+        [InlineData("arcsec(i * x + 1/2)", "0", double.NaN, 0.0)]
+        [InlineData("Ci(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("Ei(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("li(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("li(i * x + 1/2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(i * x - 2)", "0", double.NaN, 0.0)]
+        [InlineData("lambertw(1, i * x - 1/10)", "0", double.NaN, 0.0)]
+        [InlineData("ln(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("arcsin(-i * x ^ 2 + 2)", "0", 0.0, 0.0)]
+        [InlineData("lambertw(i * x ^ 2 - 2)", "0", 0.0, 0.0)]
+        [InlineData("ln(i * x - 2)", "1", 0.2, -0.4)]
+        [InlineData("arctan(ln(x))", "-3", 0.0240137744552882, 0.0216324371571158)]
+        [InlineData("cos(sqrt(i * x - 2))", "0", 0.0, -0.684149436004295)]
+        [InlineData("exp(ln(-i * x ^ 2 - 2))", "0", 0.0, 0.0)]
+        [InlineData("sqrt(i * x - 2) ^ 2", "0", 0.0, 1.0)]
+        [InlineData("exp(ln(x ^ 2 + i * x - 2 + sqrt(x ^ 2 + i * x - 1) * sqrt(x ^ 2 + i * x - 3)))", "0", 0.0, 2.15470053837925)]
+        [InlineData("ln(x ^ 2 - 4 + sqrt(x ^ 2 - 3) * sqrt(x ^ 2 - 5))", "1/2", -0.27668578554643, 0.0)]
+        public void Issue2819_TheSymbolicDerivativeWhereAComplexArgumentCrossesItsCut(string input, string at, double re, double im)
+            => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
         private static void AssertTheDerivative(Entity value, double re, double im)
         {
             if (double.IsNaN(re))

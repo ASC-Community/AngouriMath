@@ -2036,6 +2036,43 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
         }
 
+        /// <summary>
+        /// The sign of <paramref name="value"/>, a real number with no symbol in it: exactly where it simplifies to a
+        /// number, else from an enclosure in doubles that leaves 0 out, else 0 where it simplifies to 0, else from an
+        /// enclosure in decimals that leaves 0 out at as many digits as it takes, doubling from the working ones up to
+        /// <see cref="RisenDigitsForASign"/> more, as <see cref="OrderOfASumPastTheDigits"/> encloses a sum;
+        /// <see langword="null"/> where none of those settles it.
+        /// </summary>
+        /// <remarks>
+        /// For a condition that has to say the mathematics rather than the digits: a value read from a decimal
+        /// evaluation can miss an exact 0 by a residual, as the imaginary part of a derivative through
+        /// <c>(-3)^(-1/2)</c> does, and a bound on that residual makes the answer depend on the precision.
+        /// https://github.com/asc-community/AngouriMath/issues/2819
+        /// </remarks>
+        internal static int? SignAsTheDigitsRise(Entity value)
+        {
+            if (value.InnerSimplified is Real { EDecimal: var exact })
+                return exact.Sign;
+            if (Numerics.IntervalEvaluation.Of(value) is { IsReal: true, Re.Mignitude: > 0 } inDoubles)
+                return System.Math.Sign(inDoubles.Re.Low);
+            if (value.Simplify() == Integer.Zero)
+                return 0;
+            var start = IntervalDigits();
+            for (var digits = start; ; digits = System.Math.Min(2 * digits, start + RisenDigitsForASign))
+            {
+                if (Numerics.PreciseEvaluation.Of(value, digits) is not { IsFinite: true, IsReal: true } enclosure)
+                    break;
+                if (enclosure.Re.Mignitude.Sign > 0)
+                    return enclosure.Re.Low.Sign;
+                if (digits >= start + RisenDigitsForASign)
+                    break;
+            }
+            return null;
+        }
+
+        /// <summary>The digits past the working ones <see cref="SignAsTheDigitsRise"/> encloses a value to at most.</summary>
+        private const int RisenDigitsForASign = 300;
+
         [AngouriMath.Core.ConstantField] private static readonly EDecimal BelowFewWrittenDigits = EDecimal.FromString("1E-" + FewWrittenDigits);
 
         /// <summary>log10 of <paramref name="size"/>, a number not below 0, or <see langword="null"/> where it is 0 or not finite.</summary>

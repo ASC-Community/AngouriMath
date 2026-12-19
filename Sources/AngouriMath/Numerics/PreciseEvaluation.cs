@@ -685,6 +685,18 @@ namespace AngouriMath.Numerics
                     return RealOnly(Evaluate(argument), x => Acos(Divide(PreciseInterval.Exactly(EDecimal.One), x)));
                 case Arccosecantf(var argument):
                     return RealOnly(Evaluate(argument), x => Asin(Divide(PreciseInterval.Exactly(EDecimal.One), x)));
+                // The parts, which the conditions a derivative through a branch cut carries ask:
+                // https://github.com/asc-community/AngouriMath/issues/2819
+                case Ref(var argument):
+                {
+                    var inner = Evaluate(argument);
+                    return inner.IsFinite ? Real(inner.Re) : undefined;
+                }
+                case Imf(var argument):
+                {
+                    var inner = Evaluate(argument);
+                    return inner.IsFinite ? Real(inner.Im) : undefined;
+                }
                 case Absf(var argument):
                 {
                     var inner = Evaluate(argument);

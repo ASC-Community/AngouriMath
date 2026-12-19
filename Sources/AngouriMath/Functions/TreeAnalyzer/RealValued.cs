@@ -262,7 +262,7 @@ namespace AngouriMath.Functions
         /// line, <see cref="Entity.Boolean.False"/> where nothing is known. A bound is only written on
         /// what is continuous where it is real, so the set it holds on is open.
         /// </summary>
-        private static Entity WhereReal(Entity expr, Variable x)
+        internal static Entity WhereReal(Entity expr, Variable x)
         {
             if (IsRealValued(expr, x))
                 return Entity.Boolean.True;
@@ -323,7 +323,7 @@ namespace AngouriMath.Functions
         /// Where <paramref name="expr"/> is imaginary, its real part 0, on an open set around a
         /// real point of <paramref name="x"/>, as <see cref="WhereReal"/> says where it is real.
         /// </summary>
-        private static Entity WhereImaginary(Entity expr, Variable x)
+        internal static Entity WhereImaginary(Entity expr, Variable x)
         {
             if (!expr.ContainsNode(x))
                 return expr.Evaled is Complex { IsNaN: false } number && number.RealPart.IsZero ? Entity.Boolean.True : Entity.Boolean.False;
@@ -917,7 +917,7 @@ namespace AngouriMath.Functions
         // axis, and which side's value the node takes there: from above, where the coordinate
         // normal to the cut is positive, and from below, where it is negative; neither where both
         // are null. The cuts are those WhereContinuous lists.
-        private static IEnumerable<(Entity Argument, Func<Entity, Entity, Entity> OnTheCut, bool AlongTheReals,
+        internal static IEnumerable<(Entity Argument, Func<Entity, Entity, Entity> OnTheCut, bool AlongTheReals,
             Func<Entity, Entity, Entity>? FromAbove, Func<Entity, Entity, Entity>? FromBelow)> CutsOf(Entity node, Variable x)
         {
             static Entity NegativeReal(Entity re, Entity im)

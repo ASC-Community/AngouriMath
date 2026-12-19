@@ -768,6 +768,49 @@ Measured on master (d09a07a90) and on this branch
 | `sin(3 * x) + tan(x / pi) = 1/2` | 21 numbers, from `-9.562...` to `118.118...` | `{ x : sin(3 * x) + tan(1 / pi * x) = 1/2 }` |
 | `cos(3 * x / 2) + 1 / tan(2 * x / 3) = 2` | 8 families of period `12 * pi`, 4 of the 8 real roots in a period among them | 26 families, every root |
 
+### A symbolic derivative through a branch cut holds only where the function does not jump
+
+**Silent: wrong values become `NaN`, and the derivative carries a condition.** Where the argument of a function with a
+branch cut crosses the cut, the function jumps, and `f.Differentiate(x)` put in at that point answered one side's
+derivative: `sqrt(i x - 2)` at 0 gave `0.3536`, and `li(i x - 2)` at 0 gave `0.3035 + 0.0670i`. The node
+`derivative(f, x)` at a point already answered `NaN` there; the symbolic derivative, which no longer knows it was one,
+did not. The derivative of `ln`, a root or power, `arcsin`, `arccos`, `arcsec`, `arccsc`, `arctan`, `arccot`, `Ci`,
+`Chi`, `Ei`, `li` and `LambertW` whose argument is a polynomial in `x` with a number off the real line in it, is not
+real for real `x`, and can meet the cut at a real `x` now holds provided the argument is off the cut, moves along it, touches it from the side the
+function takes its value from (read from the first four derivatives of the coordinate normal to the cut, compared
+exactly with 0), or the expression being differentiated agrees in value and derivative with itself on the far side of
+the cut, with any functions of the same kind whose arguments are apart by a number on the cut's line moved across
+together. So `cos(sqrt(i x - 2))`, `exp(ln(i x - 2))` and `arcosh(i x - 2)`'s two roots keep their derivatives, and so
+does `ln(i x^2 - 2)` at 0, which touches the cut from above. A polynomial argument whose part normal to the cut is
+constant or linear and never on the cut, `ln(x^2 + i)` or a partial fraction's `ln(x - 1/2 - sqrt(3)/2 i)`, has no
+condition. An argument real for real `x`, which only moves along a cut, one of `x` and real numbers alone, such as
+`ln(x)`, which leaves the real line only where it leaves its domain, one that is not a polynomial, such as `e^(i pi x)`
+or a quotient of roots, whose conditions made `Simplify` and the integrator's checks many times slower, and one with a
+name besides `x` in it, are as before: `exp(arctan(ln(x)))` at -1 still gives `0.5131 + 0.1756i`. The interval and the decimal evaluations now read
+`re` and `im`, which the conditions ask, where they read no value before.
+Measured on master 03e03cad1 and on this branch over 5338 generated `w(f(u))` at points where `u` meets a cut and beside
+them: 21 outer functions `f`, 72 arguments `u` and 5 wrappers `w`, judged by mpmath's one-sided difference quotients at
+60 digits. Through `Differentiate` and `Substitute`, `.Evaled` and `.Simplify()` alike, 569 wrong answers are right, 11
+wrong ones become `NaN` where the derivative is the other branch's (`x ln(-i x^2 - 2)` at 0, which touches the cut from
+below), 69 stay wrong, and none that was right is wrong or `NaN`. The node at a point is identical
+([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `f.Differentiate(x)` put in at | Was | Now |
+|---|---|---|
+| `sqrt(i x - 2)`, 0 | `0.3536` | `NaN` |
+| `ln(i x - 2)`, 0 | `-0.5i` | `NaN` |
+| `x sqrt(i x - 2)`, 0 | `1.4142i` | `NaN`: continuous, with a corner |
+| `arccotan(x + i/2)`, 0 | `-1.3333` | `NaN` |
+| `arccotan(i x)`, 0 | `-i` | `NaN` |
+| `li(i x - 2)`, 0 | `0.3035 + 0.0670i` | `NaN` |
+| `lambertw(i x - 2)`, 0 | `0.2004 - 0.3596i` | `NaN` |
+| `Ei(i x - 2)`, 0 | `-0.0676i` | `NaN`: Ei takes neither side |
+| `(i x - 2)^(1/3)`, 0 | `0.2100i` | `NaN`: the real root takes neither side |
+| `x ln(-i x^2 - 2)`, 0 | `ln(2) + pi i` | `NaN`; the derivative is `ln(2) - pi i` |
+| `cos(sqrt(i x - 2))`, 0 | `-0.6841i` | the same |
+| `ln(i x^2 - 2)`, 0 | `0` | the same |
+| `ln(i x - 2)`, symbolic and simplified | `i / (i x - 2)` | `i / (i x - 2) provided not Im(i x) = 0 or Re(i x) - 2 >= 0` |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is
