@@ -377,6 +377,73 @@ namespace AngouriMath.Tests.Algebra
                 Assert.Contains(members, member => (member - root).Simplify() == 0);
         }
 
+        /// <summary>
+        /// Over the reals one equation's other names are real, as a system's are: <c>abs(x - y) = 2</c> was
+        /// <c>{ 2 e^(i r_1) + y }</c>, real at two <c>r_1</c> only, and <c>e^(x y) = 3</c> was
+        /// <c>(ln(3) + 2 pi i n) / y</c> for every whole <c>n</c>, real at <c>n = 0</c> only. And a root through
+        /// a logarithm divided by a name, <c>ln(y) / y</c> for <c>e^(x y) = y</c>, is real only where the
+        /// logarithm is. Each member left at the value of <c>y</c> is checked to be a real root, and the roots
+        /// listed to be all of them.
+        /// </summary>
+        [Theory]
+        [InlineData("abs(x - y) = 2", "1", "3", "-1")]
+        [InlineData("abs(x - 2 * y) = 3", "-1", "1", "-5")]
+        [InlineData("abs(x * y) = 2", "2", "1", "-1")]
+        [InlineData("abs(x / y - 1) = y^2", "2", "10", "-6")]
+        [InlineData("abs(x^2 - y) = 2", "1", "sqrt(3)", "-sqrt(3)")]
+        [InlineData("abs(x^2 - y) = 2", "3", "sqrt(5)", "-sqrt(5)", "1", "-1")]
+        [InlineData("e^(x + y) = e^2", "1", "1")]
+        [InlineData("e^(x * y) = 3", "2", "ln(3) / 2")]
+        [InlineData("e^(x * y) = y", "2", "ln(2) / 2")]
+        [InlineData("e^(x * y) = y", "-1")]
+        [InlineData("2^(x / y - 1) = y", "4", "12")]
+        [InlineData("2^(x / y - 1) = y", "-2")]
+        [InlineData("cosh(x - 2 * y) = 3", "1", "ln(3 + 2 sqrt(2)) + 2", "ln(3 - 2 sqrt(2)) + 2")]
+        [InlineData("sinh(y * x + 1) = y", "1", "ln(1 + sqrt(2)) - 1")]
+        [InlineData("e^(2 (y x + 1)) - 3 e^(y x + 1) = y^2", "1", "ln((3 + sqrt(13)) / 2) - 1")]
+        public void Issue2908_OneEquationOverTheRealsHasItsOtherNamesReal(string equation, string y, params string[] roots)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.DoesNotContain(solved, root => root.Vars.Any(name => name.Name.StartsWith("r_") || name.Name.StartsWith("n")));
+            var members = solved.Select(root => root.Substitute("y", y.ToEntity()).Simplify())
+                // A member whose condition fails at the value has none there.
+                .Where(root => root is not Entity.Providedf && root.Evaled is Entity.Number.Complex { IsFinite: true })
+                .Distinct().ToList();
+            var written = equation.ToEntity() is Entity.Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            foreach (var member in members)
+            {
+                Assert.True(member.Evaled is Entity.Number.Real, $"{member} is not real");
+                var residual = written.Substitute("y", y.ToEntity()).Substitute("x", member).EvalNumerical();
+                Assert.True(residual.Abs().EDecimal.ToDouble() < 1e-9, $"{member} leaves {residual}");
+            }
+            Assert.Equal(roots.Length, members.Count);
+            foreach (var root in roots)
+                Assert.Contains(members, member => (member - root.ToEntity()).EvalNumerical().Abs().EDecimal.ToDouble() < 1e-9);
+        }
+
+        /// <summary>
+        /// <c>cosh(x y) = -1</c> has no real root, since <c>cosh</c> is at least 1 over the reals. It was answered
+        /// <c>(i pi + 2 pi i n) / y</c>, and with <c>y</c> real <c>ln((-1)^(1/y))</c>, the preimage of <c>-1</c> under
+        /// <c>u^y</c> for a positive <c>u</c>, which has none.
+        /// </summary>
+        [Theory]
+        [InlineData("cosh(x * y) = -1")]
+        [InlineData("cosh(x * y) = -3")]
+        public void Issue2908_APowerOfAPositiveNumberIsNotNegative(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = equation.ToEntity().Solve("x");
+            if (solved is Entity.Set.FiniteSet finite)
+                Assert.Empty(finite.Select(root => root.Substitute("y", 2).Simplify())
+                    .Where(root => root is not Entity.Providedf && root.Evaled is Entity.Number.Complex { IsFinite: true }));
+        }
+
+        /// <summary>Over the complex numbers a modulus is a circle, as before.</summary>
+        [Fact]
+        public void Issue2908_OverTheComplexNumbersAModulusWithAnotherNameIsACircle()
+            => Assert.Contains(((Entity.Set.FiniteSet)"abs(x - y) = 2".ToEntity().Solve("x")).Single().Vars, name => name.Name.StartsWith("r_"));
+
         /// <summary>Over the complex numbers each row is answered, as before.</summary>
         [Fact]
         public void Issue2908_OverTheComplexNumbersEveryRowIsKept()

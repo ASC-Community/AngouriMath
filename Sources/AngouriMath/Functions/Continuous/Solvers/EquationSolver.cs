@@ -32,7 +32,8 @@ namespace AngouriMath.Functions.Algebra
         internal static Set SolveInTheCodomain(Entity equation, Variable x)
             => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
-                    => SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x)),
+                    => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
+                        SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x))),
                 equation is Equalsf(var left, var right) ? left - right : equation, x);
 
         /// <summary>
