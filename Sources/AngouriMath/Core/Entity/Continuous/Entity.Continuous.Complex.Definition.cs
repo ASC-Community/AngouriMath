@@ -129,6 +129,14 @@ namespace AngouriMath
                     => Create(real, imaginary, realScale, imaginaryScale, fromMachineNumbers: false);
 
                 /// <summary>
+                /// <see cref="CreateAtScales"/> with each part made by <see cref="Real.CreateAtScaleNotOntoARational"/>: for the
+                /// value of a function that is known not to be a rational at its argument.
+                /// https://github.com/asc-community/AngouriMath/issues/3016
+                /// </summary>
+                internal static Complex CreateAtScalesNotOntoARational(EDecimal real, EDecimal imaginary, EDecimal realScale, EDecimal imaginaryScale)
+                    => Create(real, imaginary, realScale, imaginaryScale, fromMachineNumbers: false, ontoARational: false);
+
+                /// <summary>
                 /// A number from a pair of <see cref="double"/>s, each part rounded as
                 /// <see cref="Real.FromMachineNumber(EDecimal)"/> rounds it.
                 /// </summary>
@@ -148,11 +156,12 @@ namespace AngouriMath
                     => Create(real, imaginary, EDecimal.One, EDecimal.One, fromMachineNumbers: true, realMachine, imaginaryMachine);
 
                 private static Complex Create(EDecimal real, EDecimal imaginary, EDecimal realScale, EDecimal imaginaryScale, bool fromMachineNumbers,
-                    double realMachine = double.NaN, double imaginaryMachine = double.NaN)
+                    double realMachine = double.NaN, double imaginaryMachine = double.NaN, bool ontoARational = true)
                 {
                     if (!MathS.Settings.DowncastingEnabled)
                         return new Complex(real, imaginary);
-                    Real Part(EDecimal part, EDecimal scale, double machine) => fromMachineNumbers ? Real.FromMachineNumber(part, machine) : Real.CreateAtScale(part, scale);
+                    Real Part(EDecimal part, EDecimal scale, double machine) => fromMachineNumbers ? Real.FromMachineNumber(part, machine)
+                        : ontoARational ? Real.CreateAtScale(part, scale) : Real.CreateAtScaleNotOntoARational(part, scale);
                     if (imaginary.IsZero)
                         return Part(real, realScale, realMachine);
                     if (real.IsNaN() || imaginary.IsNaN())

@@ -46,7 +46,10 @@ namespace AngouriMath
             {
                 // Off the real line only: on it a large argument is quick and its value, 1/x and its powers, is
                 // within the exponents. https://github.com/asc-community/AngouriMath/issues/2668
-                if (!z.ImaginaryPart.EDecimal.IsZero)
+                // And left of 1/2 only, where the reflection takes the cotangent of pi z: right of it the asymptotic series
+                // is as quick off the line as on it, and the real part read as +oo lost the value, digamma(10^1001 +
+                // 10^(-60) i), about 2304.9, being +oo. https://github.com/asc-community/AngouriMath/issues/3016
+                if (!z.ImaginaryPart.EDecimal.IsZero && !(z.RealPart.EDecimal.IsFinite && z.RealPart.EDecimal.CompareTo(aHalfForTheReflection) >= 0))
                     z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
