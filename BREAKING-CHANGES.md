@@ -434,6 +434,34 @@ over the complex numbers. Measured on master `e8d93e9f2` and on this branch.
 | `x^4 + x^2 = (a^2 - 2 + i * a) - 1/4` | four roots, `±sqrt((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + 2 + -i * a + 1/4))) / 2)` | `{ }` |
 | `e^x = -1/2 + sqrt(a^2 - 2 + i * a)` | `{ ln(-(1/2 + -sqrt(a ^ 2 - 2 + i * a))) }` | `{ }` |
 
+### Over the reals, a root real at a few values of a symbol only is answered at those values
+
+**Silent: a root that was answered for every value of a symbol is answered at the values where it is real.** The
+previous entry's root, real only at the real zeros of a polynomial `m` in the equation's one other symbol `a`, was kept
+with no condition where it is real at one of them, so at every other `a` the answer held a number off the real line:
+`x^3 = a^2 + 1/2 + i * a` was `{ (-(-a ^ 2 + -1/2 + -i * a)) ^ (1/3) }`, `0.9475 + 0.1881i` at `a = 1/2`. Such a root is
+now its value at each zero `p` of `m`, provided `a = p`, and a value not real there, or not defined there, is left
+out. Roots equal there
+are one member. A root of unity `c` times a root `u^(1/q)` is read the same way where `c^q` is a real number, since
+its `q`-th power `c^q u` is real only where `u` is. Where `m` has rational coefficients and its zeros are not written
+out (a factor of degree five or more, or three zeros Cardano's formula writes through `i`), the root is provided
+`m = 0` instead. Above degree four, `m`'s zeros are those of its irreducible factors. Nothing changes over the
+complex numbers. Measured on master `b909584af` and on this branch.
+
+| Over the reals | Was | Now |
+|---|---|---|
+| `x^3 = a^2 + 1/2 + i * a` | `{ (-(-a ^ 2 + -1/2 + -i * a)) ^ (1/3) }` | `{ 1/2 * 4 ^ (1/3) provided a = 0 }` |
+| `x^3 + 1 = (a^2 + 1/2 + i * a)^2` | `{ (-(1 + -(a ^ 2 + 1/2 + i * a) ^ 2)) ^ (1/3) }` | `{ (-3/4) ^ (1/3) provided a = 0 }` |
+| `x^3 = a^2 + 1/2 + i * (a^2 - 2)` | `{ (-(-a ^ 2 + -1/2 + -i * (a ^ 2 - 2))) ^ (1/3) }` | `{ 1/2 * 20 ^ (1/3) provided a = sqrt(2), 1/2 * 20 ^ (1/3) provided a = -sqrt(2) }` |
+| `x^2 = a^2 + 1 + i * a` | `{ sqrt(-(-a ^ 2 + -1 + -i * a)), -sqrt(-(-a ^ 2 + -1 + -i * a)) }` | `{ 1 provided a = 0, -1 provided a = 0 }` |
+| `x^3 = a + i * a` | `(-(-a + -i * a)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ 0 provided a = 0 }` |
+| `x^3 = a^2 - 1 + i * (a - 1)` | `(-(-a ^ 2 + 1 + -i * (a - 1))) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ 0 provided a = 1 }` |
+| `(x - 1)^3 = (a^2 - 2) * (a^2 - 2 + i * a)` | three roots, through `(27 + 27 * (-1 + -(a ^ 2 - 2) * (a ^ 2 - 2 + i * a))) ^ (1/3)` times `1` and `-1/2 ± i * sqrt(3) / 2` | `{ -(-3 + (-108) ^ (1/3)) / 3 provided a = 0, 1 provided a = sqrt(2), 1 provided a = -sqrt(2) }` |
+| `x^6 + x^3 + a^2 + 2 * a + 5/4 = 0` | `{ (-1/2 - i * (a + 1)) ^ (1/3), (-1/2 + i * (a + 1)) ^ (1/3) }` | `{ (-1/2) ^ (1/3) provided a = -1 }` |
+| `x^3 = a^2 + 1/2 + i * (a^5 - a - 1)` | `{ (-(-a ^ 2 + -1/2 + -i * (a ^ 5 - a - 1))) ^ (1/3) }` | the same, `provided a ^ 5 - a - 1 = 0` |
+| `e^x = a^3 - 2 * a + i * a` | `{ ln(-(-a ^ 3 + 2 * a + -i * a)) }` | `{ }`: real only at `a = 0`, where it is `ln(0)` |
+| `(x - 1)^2 + 2 = 2 - a^2` | `{ 1 provided -a = 0 }` | `{ 1 provided a = 0 }`, the same set |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,
