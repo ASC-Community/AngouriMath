@@ -109,6 +109,14 @@ namespace AngouriMath.Tests.Algebra
         // -sqrt(2), and a pair 1/sqrt(2) -+ 2.1e-197 i; with the sign turned, three real roots.
         [InlineData("x^3 - 3/2 * x + (2 + (1 - erf(30))) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)" })]
         [InlineData("x^3 - 3/2 * x + (2 + (erf(30) - 1)) / (2 * sqrt(2)) = 0", new[] { "-sqrt(2)", "sqrt(2) / 2", "sqrt(2) / 2" })]
+        // Ferrari's formula, 4 x^4 - 4 sqrt(2) x + 3 = 4 (x - 1/sqrt(2))^2 (x^2 + sqrt(2) x + 3/2) moved by d: a pair
+        // 1/sqrt(2) -+ sqrt(d / 12) i, 2.4e-274 i for d = (1 - erf(25))^2 and 8.3e-138 i for d = 1 - erf(25), and real
+        // for d below 0. The argument of the last square root was rounding, and each was answered { sqrt(2)/2 }.
+        [InlineData("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25))^2 = 0", new string[0])]
+        [InlineData("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(15)) * (sqrt(2) - 1) = 0", new string[0])]
+        [InlineData("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25)) * (sqrt(2) - 1) = 0", new string[0])]
+        [InlineData("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25)) = 0", new string[0])]
+        [InlineData("4 * x^4 - 4 * sqrt(2) * x + 3 - (1 - erf(25))^2 = 0", new[] { "sqrt(2) / 2", "sqrt(2) / 2" })]
         public void Issue2891_ARootJustOffTheAxisIsNotReal(string equation, string[] expected)
         {
             var roots = Assert.IsType<FiniteSet>(OverTheReals(equation));
@@ -118,6 +126,26 @@ namespace AngouriMath.Tests.Algebra
                     && ((Entity)value - root).Evaled is Number.Real difference
                     && difference.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-50")) < 0);
         }
+
+        /// <summary>
+        /// A quartic with a term whose coefficient is 0 only because rounding made it so is another quartic without that
+        /// term, and is left unsolved rather than answered as that other one, by whichever route reaches it.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [Theory]
+        // 4 (x - 1/sqrt(2)) (x - 1/sqrt(2) - (1 - erf(25))) (x^2 + sqrt(2) x + 3/2) written out: the coefficient of x^3,
+        // -4 (1 - erf(25)), was 0, and the quartic without it has no real root where this one has two.
+        [InlineData("4 * x^4 + (4 * sqrt(2) + (-(2 * (sqrt(2)/2) + (1 - erf(25)))) * 4) * x^3 + (6 + (-(2 * (sqrt(2)/2) + (1 - erf(25)))) * (4 * sqrt(2)) + ((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * 4) * x^2 + ((-(2 * (sqrt(2)/2) + (1 - erf(25)))) * (6) + ((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * (4 * sqrt(2))) * x + (((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * (6)) = 0")]
+        // 4 (x^2 + sqrt(2) x + 3/2) (x^2 - sqrt(2) x + 1/2 + c^2), c = (1 - erf(15)) (sqrt(2) - 1), written out: no real
+        // root, and the coefficient of x^2, 4 c^2, was 0.
+        [InlineData("4 * x^4 + (4 * sqrt(2) + (-2 * (sqrt(2)/2)) * 4) * x^3 + (6 + (-2 * (sqrt(2)/2)) * (4 * sqrt(2)) + (((sqrt(2)/2)^2 + ((1 - erf(15)) * (sqrt(2) - 1))^2)) * 4) * x^2 + ((-2 * (sqrt(2)/2)) * (6) + (((sqrt(2)/2)^2 + ((1 - erf(15)) * (sqrt(2) - 1))^2)) * (4 * sqrt(2))) * x + ((((sqrt(2)/2)^2 + ((1 - erf(15)) * (sqrt(2) - 1))^2)) * (6)) = 0")]
+        // (x - sqrt(3)) (x - sqrt(3) - (1 - erf(25))) (x^2 - 3) written out: real roots only, and the coefficient of x^2,
+        // sqrt(3) (1 - erf(25)), was 0, so that two roots were written sqrt(3) -+ 9.3 10^(-92) i and dropped.
+        [InlineData("1 * x^4 + (0 + (-(2 * (sqrt(3)) + (1 - erf(25)))) * 1) * x^3 + (-3 + (-(2 * (sqrt(3)) + (1 - erf(25)))) * (0) + ((sqrt(3)) * ((sqrt(3)) + (1 - erf(25)))) * 1) * x^2 + ((-(2 * (sqrt(3)) + (1 - erf(25)))) * (-3) + ((sqrt(3)) * ((sqrt(3)) + (1 - erf(25)))) * (0)) * x + (((sqrt(3)) * ((sqrt(3)) + (1 - erf(25)))) * (-3)) = 0")]
+        // x (x + 1 - erf(25)): 0 and erf(25) - 1, of which the second was dropped.
+        [InlineData("x^2 + (1 - erf(25)) * x = 0")]
+        public void Issue2891_ARoundedAwayTermIsNotAnswered(string equation)
+            => Assert.IsNotType<FiniteSet>(OverTheReals(equation));
 
         /// <summary>
         /// An error function of a real number is strictly between -1 and 1, and is not simplified onto either: <c>erf(28)</c>
@@ -140,15 +168,33 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
-        /// Wrong answers that are left unanswered rather than answered: the roots of Ferrari's formula for a quartic with
-        /// a pair <c>1/sqrt(2) -+ 8.3e-138 i</c> do not evaluate to their values, and it was answered <c>{ sqrt(2)/2 }</c>.
+        /// Over the complex numbers the four roots of a quartic with a pair <c>1/sqrt(2) -+ 2.4e-274 i</c>: the constant
+        /// term <c>(3 + (1 - erf(25))^2) / 4</c> was simplified to <c>3/4</c>, and the pair answered as the one root
+        /// <c>sqrt(2)/2</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2891
         /// </summary>
         [Fact]
-        public void Issue2891_AQuarticWithAPairJustOffTheAxisIsNotAnsweredWithARealRoot()
+        public void Issue2891_AQuarticWithAPairJustOffTheAxisHasFourRoots()
         {
-            var answer = OverTheReals("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25)) = 0");
-            Assert.False(answer is FiniteSet { Count: > 0 }, answer.ToString());
+            var roots = Assert.IsType<FiniteSet>("4 * x^4 - 4 * sqrt(2) * x + 3 + (1 - erf(25))^2 = 0".ToEntity().Solve("x"));
+            Assert.Equal(4, roots.Count);
+            var offTheAxis = roots.Select(root => Assert.IsType<Number.Complex>(root.Evaled))
+                .Where(value => value.RealPart.EDecimal.Sign > 0).ToList();
+            Assert.Equal(2, offTheAxis.Count);
+            foreach (var value in offTheAxis)
+                Assert.Equal("2.39605343415", value.ImaginaryPart.EDecimal.Abs().ToString().Substring(0, 13));
         }
+
+        /// <summary>
+        /// A number within a tail of an error function near its limit of a rational is not simplified onto the rational:
+        /// <c>(3 + (1 - erf(25))^2) / 4</c> is <c>3/4 + 1.7 10^(-547)</c>, and the root of Ferrari's resolvent for
+        /// <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) (sqrt(2) - 1) = 0</c>, below, is <c>1 + 3.8 10^(-275)</c>. Each was.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [Theory]
+        [InlineData("(3 + (1 - erf(25))^2) / 4")]
+        [InlineData("(1/8 + sqrt(1/64 - ((3 + (1 - erf(25)) * (sqrt(2) - 1)) / 4)^3 / 27))^(1/3) + (3 + (1 - erf(25)) * (sqrt(2) - 1)) / 4 / (3 * (1/8 + sqrt(1/64 - ((3 + (1 - erf(25)) * (sqrt(2) - 1)) / 4)^3 / 27))^(1/3))")]
+        public void Issue2891_ATailInAProductIsNotSimplifiedAway(string expression)
+            => Assert.IsNotType<Number.Rational>(expression.ToEntity().InnerSimplified);
     }
 }

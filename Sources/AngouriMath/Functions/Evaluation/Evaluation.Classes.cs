@@ -69,7 +69,28 @@ namespace AngouriMath
         private static bool IsAValueOnlyRoundingMade(Entity node, Entity value)
             => IsAZeroOnlyRoundingMade(node, value) || HasAPartRoundedPastTheRange(node)
                || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
-               || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value);
+               || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value)
+               || IsAProductOfARoundedZero(node, value);
+
+        /// <summary>
+        /// Whether <paramref name="value"/> is the 0 of a product or quotient with a variable in it that evaluates to 0
+        /// because a factor of it with none does, and that factor's 0 is one only rounding made: <c>1 - erf(25)</c> is
+        /// <c>8.3 10^(-274)</c> and is kept, but <c>(1 - erf(25)) x</c>, which an enclosure cannot read, was 0, and with it
+        /// a term of a polynomial, so that the polynomial solved was another.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        private static bool IsAProductOfARoundedZero(Entity node, Entity value)
+            => value is Integer { IsZero: true } && node switch
+            {
+                Mulf(var left, var right) => IsARoundedZeroFactor(left) || IsARoundedZeroFactor(right),
+                Divf(var dividend, _) => IsARoundedZeroFactor(dividend),
+                _ => false
+            };
+
+        private static bool IsARoundedZeroFactor(Entity factor)
+            => factor is not Number && factor.Vars.Count == 0
+                ? factor.Evaled is Integer { IsZero: true } zero && IsAValueOnlyRoundingMade(factor, zero)
+                : factor is Mulf or Divf && factor.Evaled is Integer { IsZero: true } && IsAProductOfARoundedZero(factor, Integer.Zero);
 
         /// <summary>
         /// Whether <paramref name="value"/>, the number a floor, a ceiling, a rounding or a remainder of a constant
@@ -292,6 +313,7 @@ namespace AngouriMath
             Entity? others = null;
             Complex offset = Integer.Zero;
             var tails = new List<(Rational Coefficient, Entity Tail)>();
+            var readThrough = false;
             void Add(Entity term, Rational scale)
             {
                 switch (term)
@@ -331,7 +353,9 @@ namespace AngouriMath
                         }
                         break;
                     default:
-                        var scaled = scale == Integer.One ? term : scale * term;
+                        var read = ThroughTheTails(term);
+                        readThrough |= !ReferenceEquals(read, term);
+                        var scaled = scale == Integer.One ? read : scale * read;
                         others = others is null ? scaled : others + scaled;
                         break;
                 }
@@ -349,7 +373,7 @@ namespace AngouriMath
             }
             Add(node, Integer.One);
             tails.RemoveAll(static tail => tail.Coefficient.IsZero);
-            return tails.Count == 0 ? null : (others, offset, tails);
+            return tails.Count == 0 && !readThrough ? null : (others, offset, tails);
 
             static Rational Times(Rational scale, Rational factor, Rational? plus = null)
                 => Rational.Create(plus is null ? scale.ERational * factor.ERational : scale.ERational * factor.ERational + plus.ERational);
@@ -359,6 +383,47 @@ namespace AngouriMath
             static int? SignOfARealConstant(Entity argument)
                 => !argument.Vars.Any() && argument.Evaled is Real { IsFinite: true } real && real.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromInt32(2)) >= 0
                     ? (real.IsNegative ? -1 : 1) : null;
+        }
+
+        /// <summary>
+        /// <paramref name="term"/>, a term of a sum <see cref="ErrorFunctionTails"/> reads, with each factor, quotient or
+        /// base of a power in it that is tails alone, its limits cancelling, written as those tails: <c>(1 - erf(25))^2</c>
+        /// as <c>erfc(25)^2</c>. As written, its enclosure holds 0 at the digits the tails ask for, and
+        /// <c>(3 + (1 - erf(25))^2) / 4</c>, which is <c>3/4 + 1.7 10^(-547)</c>, was simplified to <c>3/4</c>, so that
+        /// <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0</c>, which has no real root, was answered <c>{ sqrt(2)/2 }</c>.
+        /// <paramref name="term"/> itself where nothing in it is.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        private static Entity ThroughTheTails(Entity term)
+        {
+            if (!term.Nodes.Any(static part => part is Erff or Erfcf))
+                return term;
+            switch (term)
+            {
+                case Mulf(var left, var right) when (Factor(left), Factor(right)) is var (l, r) && !(ReferenceEquals(l, left) && ReferenceEquals(r, right)):
+                    return l * r;
+                case Divf(var left, var right) when (Factor(left), Factor(right)) is var (l, r) && !(ReferenceEquals(l, left) && ReferenceEquals(r, right)):
+                    return l / r;
+                case Powf(var @base, var exponent) when !exponent.Nodes.Any(static part => part is Erff or Erfcf) && Factor(@base) is var b && !ReferenceEquals(b, @base):
+                    return MathS.Pow(b, exponent);
+                default:
+                    return term;
+            }
+
+            static Entity Factor(Entity factor)
+            {
+                if (factor is Sumf or Minusf or Mulf or Divf && ErrorFunctionTails(factor) is { Others: null } parts && parts.Offset == Integer.Zero)
+                {
+                    Entity? sum = null;
+                    foreach (var (coefficient, tail) in parts.Tails)
+                    {
+                        var scaled = coefficient == Integer.One ? tail : coefficient * tail;
+                        sum = sum is null ? scaled : sum + scaled;
+                    }
+                    return sum ?? Integer.Zero;
+                }
+                return ThroughTheTails(factor);
+            }
         }
 
         private static bool Excludes(Numerics.PreciseInterval interval, Rational value)
@@ -412,11 +477,40 @@ namespace AngouriMath
             var working = WorkingDigits();
             var spread = 0.0;
             foreach (var part in expr.Nodes)
+            {
                 if (part.Evaled is Complex value)
                     spread = System.Math.Max(spread, System.Math.Max(DecimalExponent(value.RealPart.EDecimal), DecimalExponent(value.ImaginaryPart.EDecimal)));
+                if (TailOrder(part) is { } order)
+                    spread = System.Math.Max(spread, order);
+            }
             // Rounded up to a hundred, so that the contexts, and the constants cached by context, are shared.
             var digits = System.Math.Min(System.Math.Max(2.0 * working, 50) + 2 * spread, MaxEnclosureDigits);
             return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
+        }
+
+        /// <summary>
+        /// The decimal order of the distance of <paramref name="part"/>, an error function of a real constant at least 2 from
+        /// 0, from the limit it tends to, <c>erfc(|a|)</c>, near <c>e^(-a^2) / (|a| sqrt(pi))</c>; null for anything else.
+        /// Evaluated, <c>erf(25)</c> is 1, and a value it is part of can be <c>10^(-274)</c> from a rational with no part of it
+        /// evaluating to anything so small: the root of Ferrari's resolvent for <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))
+        /// (sqrt(2) - 1) = 0</c>, <c>1 + 3.8 10^(-275)</c>, was enclosed to two hundred digits and simplified to 1, and the
+        /// roots written with it were no roots.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        private static double? TailOrder(Entity part)
+        {
+            var argument = part switch
+            {
+                Erff(var inner) => inner,
+                Erfcf(var inner) => inner,
+                _ => null
+            };
+            if (argument is null || argument.Vars.Count > 0 || argument.Evaled is not Real { IsFinite: true } real)
+                return null;
+            var a = System.Math.Abs(real.EDecimal.ToDouble());
+            if (a < 2)
+                return null;
+            return a * a * 0.4342944819032518 + System.Math.Log10(a * 1.7724538509055159);
         }
 
         /// <summary>The digits of the decimal context in force, or 100 where it does not bound them.</summary>

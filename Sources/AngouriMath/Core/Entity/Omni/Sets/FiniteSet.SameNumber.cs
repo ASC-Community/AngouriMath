@@ -67,6 +67,11 @@ namespace AngouriMath
                     // https://github.com/asc-community/AngouriMath/issues/2913
                     if (ApartAsTheDigitsRise(left, right, onlyPastTheWorkingDigits: true))
                         return false;
+                    // Not simplified at length, as for members that evaluate alike: the difference of two roots of
+                    // 4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) (sqrt(2) - 1) = 0 in Ferrari's radicals took most of a minute.
+                    // https://github.com/asc-community/AngouriMath/issues/2891
+                    if ((left - right).Complexity > MostComplexityToSimplify)
+                        return (left - right).InnerSimplified is Integer { IsZero: true } ? true : null;
                     var difference = (left - right).Simplify();
                     if (difference is Integer { IsZero: true })
                         return true;
@@ -195,8 +200,11 @@ namespace AngouriMath
                 /// </summary>
                 private static bool ApartAsTheDigitsRise(Entity left, Entity right, bool onlyPastTheWorkingDigits)
                 {
-                    var written = System.Math.Max(Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(left),
-                        Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(right));
+                    // And the orders the numbers span, a tail erfc(a) counted by its size: the roots 1/sqrt(2) -+ 2.4 10^(-274) i
+                    // of 4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2, written with no number of more than three digits, come apart
+                    // past 274, and their difference was simplified, which took minutes.
+                    // https://github.com/asc-community/AngouriMath/issues/2891
+                    var written = System.Math.Max(WrittenSize(left), WrittenSize(right));
                     var start = System.Math.Min(MostEnclosureDigits, System.Math.Max(EnclosureDigits, EnclosureDigits / 2 + written));
                     if (onlyPastTheWorkingDigits && start <= EnclosureDigits)
                         return false;
@@ -212,6 +220,10 @@ namespace AngouriMath
                             return false;
                     }
                 }
+
+                private static int WrittenSize(Entity member)
+                    => System.Math.Max(Functions.Algebra.AnalyticalSolving.StatementSolver.MostDigitsWritten(member),
+                        Functions.Algebra.AnalyticalSolving.StatementSolver.OrdersSpanned(member));
 
                 /// <summary>The most digits two members that evaluate alike are enclosed to, to tell them apart.</summary>
                 private const int MostEnclosureDigits = 2000;
