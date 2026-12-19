@@ -415,6 +415,25 @@ branch; 2.10.0 and master answer the same on every row.
 | `x^3 = a^2 + 1 + i * a` | `(-(-a ^ 2 + -1 + -i * a)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | `{ (-(-a ^ 2 + -1 + -i * a)) ^ (1/3) }` |
 | `(x + 1)^3 = a^2 + 1/2 + i * a` | three roots, through `(-27 + 27 * (1 + -a ^ 2 + -1/2 + -i * a)) ^ (1/3)` times `1` and `-1/2 ± i * sqrt(3) / 2` | the first, `{ -(3 + (-27 + 27 * (1 + -a ^ 2 + -1/2 + -i * a)) ^ (1/3)) / 3 }` |
 
+### Over the reals, a root real at a few values of a symbol only is read at those values
+
+**Silent: roots go, and an equation with none left is `{ }`.** Two more readings drop a root real at no real value
+of the equation's one other symbol. A node `v + i * m`, with `v` and `m` real and `m` a polynomial in the symbol
+that is not 0, is real only at `m`'s real zeros, which are counted by Sturm's theorem and, up to degree four, solved
+for. A root or a logarithm of a node is real only where that node is, and so is its sum with or product with a real.
+So a root is not real anywhere where it is not real at each of those points, and a radicand is 0 nowhere where it is
+not 0 at each, which lets the previous entry's root of unity turn its root off the real line. A radicand `v + i * m`
+whose parts are coprime polynomials is 0 nowhere too. A root real at one of those points is kept. Nothing changes
+over the complex numbers. Measured on master `e8d93e9f2` and on this branch.
+
+| Over the reals | Was | Now |
+|---|---|---|
+| `x^3 + 1 = (a^2 + 1/2 + i * a)^2` | `(-(1 + -(a ^ 2 + 1/2 + i * a) ^ 2)) ^ (1/3)`, also times `-1/2 ± i * 1/2 * sqrt(3)`, three roots | the first, `{ (-(1 + -(a ^ 2 + 1/2 + i * a) ^ 2)) ^ (1/3) }`, real at `a = 0` |
+| `x^6 + x^3 = (a^2 - 2 + i * a) - 1/4` | six roots, `((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + 2 + -i * a + 1/4))) / 2) ^ (1/3)` times each cube root of 1 | `{ }` |
+| `x^6 + x^3 = (a^2 + 1/2 + i * a) - 1/4` | six roots, `((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + -1/2 + -i * a + 1/4))) / 2) ^ (1/3)` times each cube root of 1 | the two times 1, real at `a = 0` |
+| `x^4 + x^2 = (a^2 - 2 + i * a) - 1/4` | four roots, `±sqrt((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + 2 + -i * a + 1/4))) / 2)` | `{ }` |
+| `e^x = -1/2 + sqrt(a^2 - 2 + i * a)` | `{ ln(-(1/2 + -sqrt(a ^ 2 - 2 + i * a))) }` | `{ }` |
+
 ### Over the reals, a logarithm to a symbolic base is inverted only where the base has that logarithm
 
 **Silent: roots at a base that does not give them go.** Under `MathS.Settings.Codomain = Domain.Real`,

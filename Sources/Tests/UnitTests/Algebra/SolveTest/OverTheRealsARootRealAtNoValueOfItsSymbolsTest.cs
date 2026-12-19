@@ -119,7 +119,8 @@ namespace AngouriMath.Tests.Algebra
         /// and <c>(-(1 - (a^2 + 1/2 + i)^2))^(1/3)</c>, whose imaginary part is <c>2 a^2 + 1</c>; an even root
         /// of <c>v + i m</c> with <c>v</c> negative, real only where it is negative, as
         /// <c>(-1/2 - i (a + 1))^(1/4)</c>; or the logarithm of one with <c>v</c> not positive, as
-        /// <c>ln(-1 + i a)</c> and <c>ln(i a)</c>.
+        /// <c>ln(-1 + i a)</c> and <c>ln(i a)</c>. <c>x^6 + x^3 = a^2 - 9/4 + i a</c> is answered through
+        /// <c>sqrt(1 - 4 (-a^2 + 2 - i a + 1/4))</c>, real only at <c>a = 0</c>, where it is <c>sqrt(-8)</c>.
         /// </summary>
         [Theory]
         [InlineData("x^3 = a + i")]
@@ -129,6 +130,8 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^4 = -1/2 - i * (a + 1)")]
         [InlineData("e^x = -1 + i * a")]
         [InlineData("e^x = i * a")]
+        [InlineData("x^6 + x^3 = a^2 - 9/4 + i * a")]
+        [InlineData("x^6 + x^3 = a^3 - a - 1/4 + i * (2 * a - 1)")]
         public void Issue2921_HasNoRealRootWhereARadicandIsRealOnlyBelowZero(string equation) => HasNoRealRoot(equation);
 
         /// <summary>
@@ -176,6 +179,36 @@ namespace AngouriMath.Tests.Algebra
                 Assert.Contains(Assert.IsType<FiniteSet>(solved), member =>
                     member.Substitute("a", a.ToEntity()).EvalNumerical() is Number.Complex { IsFinite: true } value
                     && value.ImaginaryPart.IsZero && System.Math.Abs((double)value.RealPart - expected) < 1e-12);
+        }
+
+        /// <summary>
+        /// <c>x^3 + 1 = (a^2 + 1/2 + i a)^2</c> is <c>x^3 = a^4 - 3/4 + i (2 a^3 + a)</c>. Neither part of
+        /// the radicand has a sign, but they are coprime, so it is 0 nowhere: a cube root of 1 that is not
+        /// real turns its cube root off the real line, and only the cube root itself is kept, real at
+        /// <c>a = 0</c>. In <c>x^3 = a^2 - 1 + i (a - 1)</c> both parts are 0 at <c>a = 1</c>, where all
+        /// three roots are 0, and each is kept. <c>x^6 + x^3 = a^2 + 1/4 + i a</c> has the real roots
+        /// <c>((-1 &#177; sqrt(2)) / 2)^(1/3)</c> at <c>a = 0</c>, the one value of <c>a</c> where its radicands
+        /// are real, and they are 0 nowhere: the four roots a cube root of 1 turns off the real line go.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 + 1 = (a^2 + 1/2 + i * a)^2", "0", "-0.9085602964160698", 1, 3)]
+        [InlineData("x^3 + 1 = (a^2 + 1/2 + i * (a + 1))^2", "-1", "1.0772173450159419", 1, 3)]
+        [InlineData("x^3 + 1 = (-a^2 - 1 + i * (a + 1))^2", "-1", "1.4422495703074083", 1, 3)]
+        [InlineData("x^3 = a^2 - 1 + i * (a - 1)", "1", "0", 3, 3)]
+        [InlineData("x^6 + x^3 = a^2 + 1/4 + i * a", "0", "0.5916498694179722", 2, 6)]
+        [InlineData("x^6 + x^3 = a^2 + 1/4 + i * a", "0", "-1.0647522420095384", 2, 6)]
+        public void Issue2921_KeepsTheCubeRootOfARadicandWithCoprimeParts(string equation, string a, string root, int count, int complexCount)
+        {
+            var expected = double.Parse(root, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
+            {
+                var roots = Assert.IsType<FiniteSet>(solved);
+                Assert.Equal(count, roots.Count);
+                Assert.Contains(roots, member =>
+                    member.Substitute("a", a.ToEntity()).EvalNumerical() is Number.Complex { IsFinite: true } value
+                    && value.ImaginaryPart.IsZero && System.Math.Abs((double)value.RealPart - expected) < 1e-12);
+            }
+            Assert.Equal(complexCount, Assert.IsType<FiniteSet>(Solved(equation, Domain.Complex)).Count);
         }
 
         /// <summary>
