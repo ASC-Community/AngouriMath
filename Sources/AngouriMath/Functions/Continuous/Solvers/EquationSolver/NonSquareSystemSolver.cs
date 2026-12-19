@@ -478,7 +478,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// the three points are chosen to miss.
         /// https://github.com/asc-community/AngouriMath/issues/2825
         /// </remarks>
-        private static bool? ExactlyZero(Entity expression)
+        internal static bool? ExactlyZero(Entity expression)
         {
             if (!expression.Vars.Any() || !expression.Nodes.All(node => node is Rational or Variable or Sumf or Minusf or Mulf or Divf
                     || node is Powf(_, Integer)))

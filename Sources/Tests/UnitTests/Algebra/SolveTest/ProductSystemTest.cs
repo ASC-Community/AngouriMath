@@ -158,6 +158,65 @@ namespace AngouriMath.Tests.Algebra
             }
         }
 
+        /// <summary>
+        /// The branch <c>x = 0</c> of <c>x y z = 0</c> left <c>ln(y) + 2x + y - ln(2) - 4</c> to be
+        /// solved for <c>y</c> before <c>x</c> was 0, which is not solved, and the branch was
+        /// answered as having no solutions. It is <c>y + ln(y) = ln(2) + 4</c>, so
+        /// <c>y = W(2 e^4)</c> and <c>z = 3 - y</c> (mpmath, 40 digits). The branch <c>z = 0</c> is
+        /// <c>(1, 2, 0)</c> at <c>n_1 = -1</c> and <c>(2.5936.., 0.4063.., 0)</c> at <c>n_1 = 0</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3022">#3022</a>
+        /// </summary>
+        [Fact]
+        public void Issue3022_TheBranchOfAFactorInAnUnknownSolvedLaterIsKept()
+        {
+            var equations = new Entity[] { "x y z", "x + y + z - 3", "ln(y) + x - z - ln(2) - 1" };
+            var solutions = MathS.Equations(equations).Solve("x", "y", "z");
+            Assert.NotNull(solutions);
+            static double Part(Entity value) => ((Entity.Number.Complex)value.Evaled).RealPart.EDecimal.ToDouble();
+            var expected = new[]
+            {
+                new[] { 0, 3.4537008223267778779, -0.4537008223267778779 },
+                new[] { 1d, 2, 0 },
+                new[] { 2.5936242600400400923, 0.4063757399599599077, 0 },
+            };
+            foreach (var point in expected)
+                Assert.True(Enumerable.Range(0, solutions!.RowCount).Any(row => new[] { 0, -1 }.Any(n =>
+                    Enumerable.Range(0, 3).All(column =>
+                    {
+                        var value = solutions[row, column].Substitute("n_1", n);
+                        if (value is Entity.Providedf(var bare, var condition))
+                        {
+                            if (condition.Evaled is not Entity.Boolean { Value: true })
+                                return false;
+                            value = bare;
+                        }
+                        return value.Evaled is Entity.Number.Complex number && number.ImaginaryPart.EDecimal.ToDouble() == 0
+                            && System.Math.Abs(Part(value) - point[column]) < 1e-12;
+                    }))), $"({string.Join(", ", point)}) is not among {solutions}");
+        }
+
+        /// <summary>
+        /// Another unknown is eliminated first only where an equation holds it alone, which none
+        /// here does. Trying every unknown first gave, over the reals, seven rows each within
+        /// <c>2e-8</c> of the solution <c>(1/2, 2/3, -1)</c> and none of them it. Whatever is
+        /// answered holds; master declines it, and so does this.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3022">#3022</a>
+        /// </summary>
+        [Fact]
+        public void Issue3022_GuessesAtAMultipleRootInAnotherOrderAreNotAnswered()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solutions = MathS.Equations(new Entity[] { "ln(y) + x - z - (ln(2/3) + 3/2)", "x*y*z + 1/3", "sqrt(x) + y*z - (-2/3 + sqrt(2)/2)" }).Solve("x", "y", "z");
+            if (solutions is null)
+                return;
+            for (var row = 0; row < solutions.RowCount; row++)
+                foreach (var equation in new Entity[] { "ln(y) + x - z - (ln(2/3) + 3/2)", "x*y*z + 1/3", "sqrt(x) + y*z - (-2/3 + sqrt(2)/2)" })
+                {
+                    var residual = equation.Substitute("x", solutions[row, 0]).Substitute("y", solutions[row, 1]).Substitute("z", solutions[row, 2]);
+                    Assert.True(((Entity.Number.Real)((Entity.Number.Complex)residual.Evaled).Abs()).EDecimal.ToDouble() < 1e-20, $"{equation} at row {row}: {residual.Evaled}");
+                }
+        }
+
         /// <summary>Every order of <paramref name="count"/> indices.</summary>
         private static System.Collections.Generic.IEnumerable<int[]> Orders(int count)
             => count == 1
