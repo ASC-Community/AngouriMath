@@ -81,6 +81,7 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^5 = a + i * a", "0", "0")]
         [InlineData("(x - 1)^3 = (a^2 - 2) * (a^2 - 2 + i * a)", "sqrt(2)", "1")]
         [InlineData("(x - 1)^3 = (a^2 - 2) * (a^2 - 2 + i * a)", "0", "2.5874010519681994")]
+        [InlineData("x^3 - x = a^2 + 1/2 + i * a", "0", "1.1914878839531187")]
         public void Issue3008_IsAnsweredAtTheValuesWhereItIsReal(string equation, string at, string roots)
         {
             var expected = roots.Split(',').Select(root => double.Parse(root, System.Globalization.CultureInfo.InvariantCulture)).ToList();
@@ -92,6 +93,44 @@ namespace AngouriMath.Tests.Algebra
                     Assert.Contains(values, value => System.Math.Abs(value - root) < 1e-12);
                 foreach (var a in new[] { "-2", "-1/2", "1/2", "2", "3", "1/3" })
                     Assert.Empty(RealValuesAt(solved, a.ToEntity()));
+            }
+        }
+
+        /// <summary>
+        /// A root through <c>r + i m</c> in two names, with <c>m</c> 0 on a curve, is provided <c>m = 0</c> and
+        /// whatever the root needs of <c>r</c> there: <c>x^3 = a^2 + b^2 + i (a - b)</c> has the root
+        /// <c>(2 a^2)^(1/3)</c> where <c>a = b</c>, and <c>x^2 = a - b + i a b</c> the roots
+        /// <c>&#177;sqrt(a - b)</c> where <c>a b = 0</c> and <c>a &gt;= b</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 = a^2 + b^2 + i * (a - b)", "1", "1", "1.2599210498948732")]
+        [InlineData("x^3 = a^2 + b^2 + i * (a - b)", "-3/2", "-3/2", "1.6509636244473134")]
+        [InlineData("x^3 = a^2 + b^2 + i * (a - b)", "0", "1")]
+        [InlineData("x^3 = a^2 + b^2 + i * (a - b)", "1", "2")]
+        [InlineData("x^2 = a - b + i * a * b", "2", "0", "1.4142135623730951,-1.4142135623730951")]
+        [InlineData("x^2 = a - b + i * a * b", "0", "-3", "1.7320508075688772,-1.7320508075688772")]
+        [InlineData("x^2 = a - b + i * a * b", "0", "3")]
+        [InlineData("x^2 = a - b + i * a * b", "2", "1")]
+        public void Issue3008_ARootInTwoNamesIsProvidedItsImaginaryPartIsZero(string equation, string a, string b, params string[] roots)
+        {
+            var expected = roots.SelectMany(root => root.Split(',')).Select(root => double.Parse(root, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
+            {
+                var values = new List<double>();
+                foreach (var member in Assert.IsType<FiniteSet>(solved))
+                {
+                    var (body, condition) = member is Providedf(var expression, var predicate) ? (expression, predicate) : (member, (Entity)Boolean.True);
+                    var holds = condition.Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity()).Simplify().Evaled;
+                    Assert.True(holds is Boolean, $"{member} has the condition {holds} at a = {a}, b = {b}");
+                    if (holds == Boolean.False)
+                        continue;
+                    var value = Assert.IsAssignableFrom<Number.Complex>(body.Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity()).EvalNumerical());
+                    Assert.True(value.ImaginaryPart.IsZero, $"{member} is {value} at a = {a}, b = {b}");
+                    values.Add((double)value.RealPart);
+                }
+                Assert.Equal(expected.Count, values.Count);
+                foreach (var root in expected)
+                    Assert.Contains(values, value => System.Math.Abs(value - root) < 1e-12);
             }
         }
 

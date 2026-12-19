@@ -68,6 +68,17 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("(y x + 1)^2 - 3 (y x + 1) = -3", "37/100")]
         [InlineData("sin(x^3 - x) = pi / 4", "0", "1.30155520251867462823776522493861")]
         [InlineData("cos(x^4 - 5 x^2) = 1", "0", "0", "sqrt(5)", "-sqrt(5)")]
+        // ln(w) / i + 2 pi n is real where |w| = 1, here where |y^2 - 1| <= sqrt(2), and Cardano's roots of
+        // x^3 - x = v where v is real; L / (1 - L) where L is.
+        [InlineData("sin(x) + cos(x) = y^2 - 1", "21/10")]
+        [InlineData("sin(x) + cos(x) = y^2 - 1", "1/2", "arcsin(-3 / (4 sqrt(2))) - pi / 4", "3 pi / 4 - arcsin(-3 / (4 sqrt(2)))")]
+        [InlineData("2 sin(x) + cos(x) = y", "3")]
+        [InlineData("2 sin(x) + cos(x) = y", "1", "0")]
+        [InlineData("cos(x^3 - x) = -3", "0")]
+        [InlineData("sin(x^3 - x) = 1 / y", "1/2")]
+        [InlineData("sin(x^3 - x) = 1 / y", "2", "1.19867241959248822099794277538459")]
+        [InlineData("cosh(x / (x + 1)) = y + 1", "-13/10")]
+        [InlineData("cosh(x / (x + 1)) = y + 1", "1", "ln(2 + sqrt(3)) / (1 - ln(2 + sqrt(3)))", "-ln(2 + sqrt(3)) / (1 + ln(2 + sqrt(3)))")]
         public void Issue3010_AFamilyOverTheRealsIsItsRealMembers(string equation, string y, params string[] roots)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
