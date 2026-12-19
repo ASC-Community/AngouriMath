@@ -164,6 +164,17 @@ namespace AngouriMath
                     => Create(value, fromMachineNumber: false, cancelledScale);
 
                 /// <summary>
+                /// <see cref="CreateAtScale(EDecimal, EDecimal)"/>, a residual of cancellation zero as it reads one, but never
+                /// rounded onto a nonzero <see cref="Integer"/> or <see cref="Rational"/>: for the value of a function that is
+                /// known not to be one at its argument, so that a part of it within the tolerance of one is that part and no
+                /// rounding. <c>(10^(-50) sqrt(3))!</c>, about <c>1 - 10^(-50)</c>, was 1. To go with the downcasting in v3:
+                /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                /// https://github.com/asc-community/AngouriMath/issues/3016
+                /// </summary>
+                internal static Real CreateAtScaleNotOntoARational(EDecimal value, EDecimal cancelledScale)
+                    => Create(value, fromMachineNumber: false, cancelledScale, ontoARational: false);
+
+                /// <summary>
                 /// A number from a <see cref="float"/>, a <see cref="double"/> or a <see cref="decimal"/>, which carries
                 /// that type's digits and not the working precision's: it is the small rational it is near within
                 /// <see cref="MathS.Settings.PrecisionErrorZeroRange"/>, ten to the minus sixteen, so that <c>1m/3</c>
@@ -174,6 +185,9 @@ namespace AngouriMath
                 // The tolerance is made only past the cheap check below, which almost every value stops at: made at
                 // the call, it was 580 more bytes on each evaluation of a cubic at a hundred digits.
                 private static Real Create(EDecimal value, bool fromMachineNumber, EDecimal cancelledScale)
+                    => Create(value, fromMachineNumber, cancelledScale, ontoARational: true);
+
+                private static Real Create(EDecimal value, bool fromMachineNumber, EDecimal cancelledScale, bool ontoARational)
                 {
                     NoteAFlush(value);
                     if (!MathS.Settings.DowncastingEnabled)
@@ -181,6 +195,12 @@ namespace AngouriMath
 
                     if (!value.IsFinite)
                         return new Real(value);
+                    // A whole number to the working digits is that whole number, which is no rounding.
+                    if (!ontoARational)
+                        return value.IsZero || !cancelledScale.IsZero && value.Abs().LessThan(MathS.Settings.DowncastingTolerance.Multiply(cancelledScale.Abs()))
+                            ? Integer.Zero
+                            : value.IsInteger() && WorkingDigitsReachTheTolerance(value, MathS.Settings.DowncastingTolerance) ? Integer.Create(value.ToEInteger())
+                            : new Real(value);
                     // Decided cheaply before the hundred-digit splitting and the search below:
                     // a value that is not near any small rational -- which is what an
                     // evaluation produces at almost every node -- is a Real and nothing else.

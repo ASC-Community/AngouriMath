@@ -669,6 +669,36 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### factorial, gamma, beta, digamma and polygamma keep a part much smaller than the rest of the value
+
+**Silent: wrong numbers, `+oo` and `NaN` become right ones.** Under the default downcasting a value within about
+`10^(-50)` of a small rational was rounded onto it, so the factorial and gamma function near a whole number, and beta
+near a rational value, lost the part that makes them differ from it: `(10^(-50) sqrt(3))!` was 1. The factorial is a
+rational only at a whole number and beta only where its exact form answers, so their values are no longer rounded onto
+one elsewhere; a value that is whole to the working digits is still that whole number. Beta's smaller part was taken
+for a residual against the larger, although no cancellation made it: it is now a residual only against the products
+that cancelled to make it, so that `beta(x + i y, x - i y)` stays real. `a + b` near a pole of beta was the pole; it is
+evaluated again with more digits, as an argument near a pole already was. The factorial of a number with a tiny
+imaginary part kept about `2 precision` digits of the value beside it, and is now taken from the real line. And
+`polygamma` and `digamma` read a real part past `10^1000` as `+oo` off the real line, which only the reflection left of
+`1/2` needs. Measured on master (ff52323b2) and on this branch, against mpmath, over #2990's 6379 points: 25 wrong and
+43 wrong in one part are right, 3 `+oo` are right, 1 wrong is wrong in its imaginary part only, 44 right answers have
+more right digits, and no answer has fewer; over 1420 more points near `0, ..., 5`, near rational values of beta, near
+a pole of `a + b` and far right, 436 wrong are right and every answer that was right is unchanged or closer
+([#3016](https://github.com/asc-community/AngouriMath/issues/3016)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `(10^(-50) * sqrt(3))!` | `1` | `0.99999999999999999999999999999999999999999999999999000233` |
+| `(10^(-50) * (1 + i))!` | `1 - 5.772156649e-51 i` | `0.99999999999999999999999999999999999999999999999999422784 - 5.772156649e-51 i` |
+| `(10^(-300) * (-pi - i))!` | `1` | `1 + 5.772156649e-301 i` |
+| `beta(1 + 10^(-60) * i, 1/2)` | `2` | `2 - 1.227411278e-60 i` |
+| `beta(1 + 10^(-60), 1/2)` | `2` | `1.99999999999999999999999999999999999999999999999999999999999877` |
+| `beta(pi, 10^(-60) - pi)` | `0` | `2.323953455e-60` |
+| `polygamma(1, 10^3600 + 10^(-60) * i)` | `0` | `1e-3600 - 1e-7260 i` |
+| `digamma(10^1001 + 10^(-60) * i)` | `+oo` | `2304.887678 + 1e-1061 i` |
+| `digamma(10^1001 + i)` | `NaN` | `2304.887678 + 1e-1001 i` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is

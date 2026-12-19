@@ -1775,20 +1775,22 @@ namespace AngouriMath
                     // Its distance from the pole taken exactly, which its decimal loses: (-1 + 10^-101)! was NaN.
                     // https://github.com/asc-community/AngouriMath/issues/2874
                     case Rational { ERational: var value } and not Integer when value.IsNegative:
-                        return Real.CreateAtScale(InternalAMExtensions.FactorialOfANegativeFraction(value, mathContext), EDecimal.Zero);
+                        return Real.CreateAtScaleNotOntoARational(InternalAMExtensions.FactorialOfANegativeFraction(value, mathContext), EDecimal.Zero);
                     // The gamma function has no zero, so its value is never a residual of a cancellation: (-61.5)!,
                     // about -4.8e-83, was 0. https://github.com/asc-community/AngouriMath/issues/1944
-                    case Real { EDecimal: var value }:
-                        return Real.CreateAtScale(value.Factorial(mathContext), EDecimal.Zero);
+                    case Real { EDecimal: var value } real:
+                        return OfAReal(real, value.Factorial(mathContext));
                 }
 
                 if (!mathContext.Precision.CanFitInInt32())
                     throw new CannotEvalException($"The precision of the {nameof(mathContext)} is outside the int32 range");
                 // With no imaginary part it is a real number, and its poles are the real line's.
                 if (x.ImaginaryPart.EDecimal.IsZero)
-                    return Real.CreateAtScale(x.RealPart.EDecimal.Factorial(mathContext), EDecimal.Zero);
+                    return OfAReal(x.RealPart, x.RealPart.EDecimal.Factorial(mathContext));
 
                 var precision = mathContext.Precision.ToInt32Checked();
+                if (NearTheRealLine(x, precision, mathContext) is { } nearTheRealLine)
+                    return nearTheRealLine;
                 var working = InternalAMExtensions.FactorialWorkingContext(precision);
                 Complex result;
                 // Twice the digits, and no bound on the exponent, which the caller's context put on
@@ -1807,8 +1809,53 @@ namespace AngouriMath
                 // no zero: a part below the caller's exponents rounds to zero, which was kept as a decimal zero with
                 // its sign, and (-151.5 + i)!, about 1e-265 in each part, printed as "0 - -0i".
                 // https://github.com/asc-community/AngouriMath/issues/1944
-                return Complex.CreateAtScales(result.RealPart.EDecimal.RoundToPrecision(mathContext),
+                // Not onto a rational, which the factorial is only at a whole number: (10^(-50) (1 + i))!, about
+                // 1 - 5.8 10^(-51) (1 + i), had the real part 1. https://github.com/asc-community/AngouriMath/issues/3016
+                return Complex.CreateAtScalesNotOntoARational(result.RealPart.EDecimal.RoundToPrecision(mathContext),
                                         result.ImaginaryPart.EDecimal.RoundToPrecision(mathContext), EDecimal.Zero, EDecimal.Zero);
+
+                // The factorial is a rational at a whole number only, and nowhere else is its value rounded onto one: there
+                // its value is that part and no rounding, and (10^(-50) sqrt(3))!, about 1 - 10^(-50), was 1. A decimal
+                // argument is whole where it is written so. To go with the downcasting in v3:
+                // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3016
+                static Real OfAReal(Real argument, EDecimal value)
+                    => argument is Integer || argument is not Rational && argument.EDecimal.IsFinite && argument.EDecimal.IsInteger()
+                        ? Real.CreateAtScale(value, EDecimal.Zero)
+                        : Real.CreateAtScaleNotOntoARational(value, EDecimal.Zero);
+            }
+
+            /// <summary>
+            /// <c>x!</c> for an <c>x = a + i b</c> with <c>b</c> below <c>10^(20 - precision)</c>, from the real line:
+            /// <c>Gamma(1 + a) exp(i b psi(1 + a) - b^2 psi'(1 + a)/2 + ...)</c>, which is <c>a!</c> and
+            /// <c>a! b psi(1 + a)</c> where <c>b^2 (psi(1 + a)^2 + |psi'(1 + a)|)</c> is below the working digits;
+            /// otherwise, as near a pole, <see langword="null"/>.
+            /// </summary>
+            /// <remarks>
+            /// Spouge's sum leaves an error near <c>10^(-2 precision)</c> of the value, which was all of an imaginary
+            /// part's digits past it: <c>(10^(-150) (-pi - i))!</c>, about <c>1 + 5.8 10^(-151) i</c>, had forty of them.
+            /// https://github.com/asc-community/AngouriMath/issues/3016
+            /// </remarks>
+            private static Complex? NearTheRealLine(Complex x, int precision, EContext context)
+            {
+                var (a, b) = (x.RealPart.EDecimal, x.ImaginaryPart.EDecimal);
+                if (!a.IsFinite || !b.IsFinite || b.IsZero
+                    || b.Abs().CompareTo(EDecimal.Create(EInteger.One, EInteger.FromInt32(20 - precision))) >= 0)
+                    return null;
+                var work = EContext.ForPrecision(precision + 20).WithRounding(ERounding.HalfEven).WithUnlimitedExponents();
+                var factorial = a.Factorial(work);
+                if (!factorial.IsFinite || factorial.IsZero)
+                    return null;
+                var shifted = a.Add(EDecimal.One, work);
+                var psi = Polygamma(0, shifted, EDecimal.Zero, work).Re;
+                var psiPrime = Polygamma(1, shifted, EDecimal.Zero, work).Re;
+                if (!psi.IsFinite || !psiPrime.IsFinite)
+                    return null;
+                var rest = b.Multiply(b, work).Multiply(psi.Multiply(psi, work).Add(psiPrime.Abs(), work), work);
+                if (rest.CompareTo(EDecimal.Create(EInteger.One, EInteger.FromInt32(-precision - 10))) >= 0)
+                    return null;
+                return Complex.CreateAtScalesNotOntoARational(factorial.RoundToPrecision(context),
+                    factorial.Multiply(b, work).Multiply(psi, work).RoundToPrecision(context), EDecimal.Zero, EDecimal.Zero);
             }
 
             /// <summary>

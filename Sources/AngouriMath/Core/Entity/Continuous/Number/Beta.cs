@@ -88,7 +88,9 @@ namespace AngouriMath
 
             /// <summary>
             /// <c>B(a, b)</c> at the working precision, real or complex, as <see cref="ExactBeta"/> takes its poles;
-            /// <see langword="null"/> at an infinite argument.
+            /// <see langword="null"/> at an infinite argument. <paramref name="sumNearAPole"/>, where it is given, is <c>a + b</c>
+            /// with as many digits as the value wants near a pole of <c>Gamma(a + b)</c>, which the sum of the decimals
+            /// <paramref name="a"/> and <paramref name="b"/> does not have.
             /// </summary>
             /// <remarks>
             /// <c>Gamma(a) Gamma(b)/Gamma(a + b)</c>, each gamma at the working precision, so that the value is within a
@@ -96,7 +98,7 @@ namespace AngouriMath
             /// gamma function, which takes a large whole one by Spouge's approximation rather than as an exact factorial
             /// to be rounded. https://github.com/asc-community/AngouriMath/issues/2182
             /// </remarks>
-            internal static Complex? Beta(Complex a, Complex b)
+            internal static Complex? Beta(Complex a, Complex b, Complex? sumNearAPole = null)
             {
                 var parts = new[] { a.RealPart.EDecimal, a.ImaginaryPart.EDecimal, b.RealPart.EDecimal, b.ImaginaryPart.EDecimal };
                 foreach (var part in parts)
@@ -105,11 +107,11 @@ namespace AngouriMath
                 foreach (var part in parts)
                     if (!part.IsFinite)
                         return null;
-                var sum = a + b;
+                var sum = sumNearAPole ?? a + b;
                 // Without the downcasting, unless it is what makes the sum whole: it took 1/2 + 3 10^-60 (1 + i) for
                 // 1/2 + 3 10^-60 i, and then found a + b too far from that sum to settle the value.
                 // https://github.com/asc-community/AngouriMath/issues/2874
-                if (WholeOrNull(sum) is null)
+                if (sumNearAPole is null && WholeOrNull(sum) is null)
                     using (MathS.Settings.DowncastingEnabled.Set(false))
                         sum = a + b;
                 var (wholeA, wholeB, wholeSum) = (WholeOrNull(a), WholeOrNull(b), WholeOrNull(sum));
@@ -125,10 +127,12 @@ namespace AngouriMath
                 var working = BetaWorkingContext(context);
                 Complex value;
                 bool unsettled;
+                EDecimal reScale, imScale;
                 using (MathS.Settings.DowncastingEnabled.Set(false))
                 using (MathS.Settings.DecimalPrecisionContext.Set(working))
                 {
-                    var (numerator, denominator) = (GammaAt(a, working) * GammaAt(b, working), GammaAt(sum, working));
+                    var (gammaA, gammaB) = (GammaAt(a, working), GammaAt(b, working));
+                    var (numerator, denominator) = (gammaA * gammaB, GammaAt(sum, working));
                     // A quotient more than a million digits past 1 is not divided out to the working places, which takes
                     // longer than it is worth: it is past the range, and below it the value is 0.
                     // beta(-650000 - 4.3e23 i, -86000000 + 230.9 i) is about 3e1387460269, and did not finish.
@@ -139,6 +143,7 @@ namespace AngouriMath
                     if (gap.CompareTo(aMillion.Negate()) < 0)
                         return Integer.Zero;
                     value = numerator / denominator;
+                    (reScale, imScale) = ScalesOfTheParts(gammaA, gammaB, denominator, working);
                     // Each gamma function is asked at its argument less 1, exactly, but a + b is written out to the working
                     // digits. Far from 0 that loses the smaller term: beta(-10^100 - i pi, 1/2) asked
                     // gamma at a + b = a, and was sqrt(pi) where it is about 1.8e-50 i. Rounding an argument z by delta
@@ -149,18 +154,36 @@ namespace AngouriMath
                     unsettled = !value.RealPart.EDecimal.RoundToPrecision(context).IsZero || !value.ImaginaryPart.EDecimal.RoundToPrecision(context).IsZero
                         ? Log10OfTheError(Exact(a.RealPart).Subtract(ERational.One), Exact(a.ImaginaryPart), PlusAWholeNumberExactly(a, EInteger.FromInt32(-1))) > limit
                           || Log10OfTheError(Exact(b.RealPart).Subtract(ERational.One), Exact(b.ImaginaryPart), PlusAWholeNumberExactly(b, EInteger.FromInt32(-1))) > limit
-                          || Log10OfTheError(Exact(a.RealPart).Add(Exact(b.RealPart)).Subtract(ERational.One),
+                          || sumNearAPole is null && Log10OfTheError(Exact(a.RealPart).Add(Exact(b.RealPart)).Subtract(ERational.One),
                                  Exact(a.ImaginaryPart).Add(Exact(b.ImaginaryPart)), PlusAWholeNumberExactly(sum, EInteger.FromInt32(-1))) > limit
                         : false;
                 }
                 if (unsettled)
                     return null;
                 // The value of a product and a quotient, which is never a residual of cancellation, however small:
-                // B(100.5, 100.25) is 1.3e-61, and was 0. A part that is small beside the other is one, its scale the
-                // larger part's. https://github.com/asc-community/AngouriMath/issues/1944
+                // B(100.5, 100.25) is 1.3e-61, and was 0. https://github.com/asc-community/AngouriMath/issues/1944
+                // A part is one only against the products that cancelled to make it, and not against the other part:
+                // beta(1 + 10^(-60) i, 1/2), about 2 - 1.2 10^(-60) i, was 2. Nor is the value rounded onto a rational,
+                // which it is only at rational arguments the exact beta has answered, or at whole ones too long to take,
+                // where it is no small rational: beta(1 + 10^(-60), 1/2), about 2 - 1.4 10^(-60), was 2. To go with the
+                // downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3016
                 var (re, im) = (value.RealPart.EDecimal.RoundToPrecision(context), value.ImaginaryPart.EDecimal.RoundToPrecision(context));
-                var scale = EDecimal.Max(re.Abs(), im.Abs());
-                return Complex.CreateAtScales(re, im, im.IsZero ? EDecimal.Zero : scale, re.IsZero ? EDecimal.Zero : scale);
+                return Complex.CreateAtScalesNotOntoARational(re, im, reScale, imScale);
+
+                // For each part of Gamma(a) Gamma(b)/Gamma(a + b), the sum of the sizes of the products that were added
+                // to make it, each gamma function's part taken as good as its own size: what a cancellation in that part
+                // leaves its residual against. B(x + i y, x - i y) is real, and its imaginary part a residual.
+                static (EDecimal Re, EDecimal Im) ScalesOfTheParts(Complex gammaA, Complex gammaB, Complex gammaSum, EContext working)
+                {
+                    var (p, q) = (gammaA.RealPart.EDecimal.Abs(), gammaA.ImaginaryPart.EDecimal.Abs());
+                    var (r, t) = (gammaB.RealPart.EDecimal.Abs(), gammaB.ImaginaryPart.EDecimal.Abs());
+                    var (u, v) = (gammaSum.RealPart.EDecimal.Abs(), gammaSum.ImaginaryPart.EDecimal.Abs());
+                    var (productRe, productIm) = (p.Multiply(r, working).Add(q.Multiply(t, working), working), p.Multiply(t, working).Add(q.Multiply(r, working), working));
+                    var squared = u.Multiply(u, working).Add(v.Multiply(v, working), working);
+                    return (productRe.Multiply(u, working).Add(productIm.Multiply(v, working), working).Divide(squared, working),
+                            productIm.Multiply(u, working).Add(productRe.Multiply(v, working), working).Divide(squared, working));
+                }
 
                 // The decimal exponent past the leading digit of the larger part, or null for zero or a part not finite.
                 static EInteger? SizeOf(Complex z)
