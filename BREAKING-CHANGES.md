@@ -91,6 +91,29 @@ is now written `ln(3) + y >= 0`. The default codomain, `Domain.Complex`, is unch
 | `e^(x - sqrt(y)) = 3` | `{ ln(3) + sqrt(y) provided Im(sqrt(y)) = 0 }` | `{ ln(3) + sqrt(y) provided y >= 0 }` |
 | `e^(x^2 - y) = 3` | `{ sqrt(ln(3) + y) provided Re(ln(3)) + y >= 0, ... }` | `{ sqrt(ln(3) + y) provided ln(3) + y >= 0, ... }` |
 
+### Over the reals, a logarithm over `i`, Cardano's roots of a value not real, a fraction of a logarithm and a root in two names are provided where they are real
+
+**Silent: members that are not real are provided away or go.** Under `MathS.Settings.Codomain = Domain.Real`, four
+shapes of root were still answered at values of the other names where they are not real. `ln(w) / i + 2 pi n`,
+the roots of `a sin(x) + b cos(x) = c`, is real exactly where `|w| = 1`, and for those equations that is
+`c^2 <= a^2 + b^2`. Cardano's roots of a cubic whose constant `v` is not real wherever defined are real only
+where `v` is, as a real `x` makes `x^3 - x` real. `(a L + b) / (c L + d)` is real exactly where `L` is. A root of
+`r + i m` with `r` and `m` real is real only where `m = 0`, which in two names holds on a curve. The default
+codomain, `Domain.Complex`, is unchanged. Measured on master (8f471db20) and on this branch
+([#3008](https://github.com/asc-community/AngouriMath/issues/3008),
+[#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x) + cos(x) = y^2 - 1` | `union({ ln((-(-y ^ 2 + 1) -+ sqrt((-y ^ 2 + 1) ^ 2 - 2)) / (1 - i)) / i + 2 * pi * n }, n in ZZ)` | each `provided (-y ^ 2 + 1) ^ 2 - 2 <= 0` |
+| `2 sin(x) + cos(x) = y` | `union({ ln((y -+ sqrt((-y) ^ 2 - 5)) / (1 - 2i)) / i + 2 * pi * n }, n in ZZ)` | each `provided (-y) ^ 2 - 5 <= 0` |
+| `cos(x^3 - x) = -3` | Cardano's three roots of `x^3 - x = -arccos(-3) + 2 pi n` and of `x^3 - x = arccos(-3) + 2 pi n` | `{ }` |
+| `sin(x^3 - x) = 1/y` | Cardano's three roots of `x^3 - x = arcsin(1 / y) + 2 pi n` and of `x^3 - x = pi - arcsin(1 / y) + 2 pi n` | the real one `provided -1 <= 1 / y and 1 / y <= 1`, the two through a cube root of unity provided that and `(27 * (-arcsin(1 / y) + -2 * pi * n)) ^ 2 - 108 <= 0` |
+| `x^3 - x = a^2 + 1/2 + i a` | Cardano's three roots | the real one `provided a = 0` |
+| `cosh(x / (x + 1)) = y + 1` | `{ L / (1 + -L) provided not L / (1 + -L) + 1 = 0 }` for each `L = ln((2 (y + 1) -+ sqrt((2 (y + 1)) ^ 2 - 4)) / 2)` | each also `provided (2 (y + 1)) ^ 2 - 4 >= 0` and the argument of `L` `> 0` |
+| `x^3 = a^2 + b^2 + i (a - b)` | the three cube roots of `a^2 + b^2 + i (a - b)` | `{ (a ^ 2 + b ^ 2 + i (a - b)) ^ (1/3) provided a - b = 0 }` |
+| `x^2 = a - b + i a b` | `{ sqrt(a - b + i a b), -sqrt(a - b + i a b) }` | each `provided a * b = 0 and a - b >= 0` |
+
 ### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
 
 **Silent: non-real roots go.** `e ^ (a + k pi i)` with `k` a whole number is the real number `(-1)^k e^a`. Its

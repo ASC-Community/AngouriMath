@@ -791,7 +791,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// Whether <paramref name="constant"/>, with no symbol in it, is enclosed off the real line
         /// in each of its <see cref="Branches"/>.
         /// </summary>
-        private static bool IsShownNotReal(Entity constant)
+        internal static bool IsShownNotReal(Entity constant)
             => Branches(constant) is { } branches && branches.All(branch =>
                 Numerics.PreciseEvaluation.Of(WrittenOut(branch), NeverRealDigits) is { IsFinite: true } value
                 && value.Im.Mignitude.Sign > 0);
