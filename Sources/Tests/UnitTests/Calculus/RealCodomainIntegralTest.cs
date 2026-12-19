@@ -137,6 +137,13 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("ln(sqrt(-3 * (x - 1) * (x - 4)) + 1)/x^2", "39/10", "399/100", "0.00295345697286733736910845884149455584180")]
         // Real on (3, 3.22) only, which holds one sample point, and the answer was off the real line there by 0.4877 i.
         [InlineData("ln(x/3 - sqrt((x + 2) * (x - 3)))/x^2", "301/100", "16/5", "-0.0254691737487713338840797491663127694071")]
+        // Off the real line on two intervals: at -0.61, a fixed sample point, through one logarithm, and on
+        // (-0.565, -0.5) through two artanh pieces. The modulus of the first made the answer real at every point
+        // measured, and it was left off the real line by 2.1681 i on the second. The second answer was off by
+        // -2.7778 i on (4.5, 5.3) the same way.
+        [InlineData("ln(sqrt(2 * (x + 1/2) * (x - 2)) - x)/(x - 6)^2", "-14/25", "-51/100", "-0.0000727034649960716835469333794618324527630847")]
+        [InlineData("ln(sqrt(2 * (x + 1/2) * (x - 2)) - x)/(x - 6)^2", "-61/100", "-14/25", "0.000250986010588618534915739056111638311163297")]
+        [InlineData("ln(sqrt(2 * (x - 1/2) * (x - 9/2)) + x/2)/(x - 6)^2", "23/5", "26/5", "0.796622905565904754649809009064362278412378")]
         public void Issue2902_RealWhereTheAnswersLogarithmChangesSign(string integrand, string from, string to, string expected)
             => Issue2902_RealWhereTheIntegrandIsRealOnEveryInterval(integrand, from, to, expected);
 
