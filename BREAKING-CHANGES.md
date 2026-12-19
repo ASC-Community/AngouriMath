@@ -707,6 +707,26 @@ codomain, `Domain.Complex`, is unchanged. Measured on master (2b83eeaec) and on 
 | `abs(2 x + 1) = a` | `{ (a e^(i r_1) - 1) / 2 provided r_1 in RR and a >= 0 }` | `{ (a - 1) / 2 provided a >= 0, (-a - 1) / 2 provided a >= 0 }` |
 | `abs(x - y) = 2`, for `x` alone | `{ 2 e^(i r_1) + y provided r_1 in RR }` | unchanged: `y` is not known real |
 
+### `and`, `or` and `implies` are defined where one side settles them
+
+**Silent: a domain condition holds at more points, and a system over the reals keeps a row it dropped.**
+`DomainCondition` and `DomainConditionIn` of `a or b` asked both sides to have a value, where the evaluator
+answers `true or b` with `true` whatever `b` is; so with `false and b` and `false implies b`. `y = 0 or arg(y) <= 1`
+read as undefined at `y = 0`, where it is true. That is the condition the inversion of a square root or a fourth
+root writes, `x = t^2` where `t = 0` or `arg(t)` is in `(-pi/2; pi/2]`, and over the reals a root at `t = 0` was
+dropped as outside the equation's domain. Each connective is now defined where both sides are, or where one side is
+and settles it. Measured on master (e9104d3cb) and on this branch
+([#3002](https://github.com/asc-community/AngouriMath/issues/3002)).
+
+| | Was (master) | Now |
+|---|---|---|
+| over the reals, `sqrt(x) + y = 2`, `2^(x + y) = 4`, for `y, x` | `[[1, 1]]` | `[[1, 1], [2, 0]]` |
+| over the reals, `sqrt(y) + x = 2`, `2^(x + y) = 4`, for `x, y` | `[[1, 1]]` | `[[1, 1], [2, 0]]` |
+| over the reals, `(x - 2)^(1/4) + 2 y = 6`, `(x + y)^3 = 125`, for `y, x` | one row | `[3, 2]` and that row |
+| `(y = 0 or arg(y) <= 1).DomainCondition` | `arg(y) in RR and not y = 0` | `arg(y) in RR or y = 0` |
+| `(not y = 0 and arg(y) <= 1).DomainCondition` | `arg(y) in RR and not y = 0` | `arg(y) in RR or y = 0` |
+| `(x provided y = 0 or arg(y) <= 1).DomainCondition` | `... and arg(y) in RR and not y = 0` | `... and (arg(y) in RR or y = 0)` |
+
 ### An equation in sines and cosines of different periods has its roots at their period
 
 **Silent: families of roots move.** An equation in sines, cosines, tangents and cotangents of `a x + b` is solved as
