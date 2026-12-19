@@ -1516,6 +1516,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="solve"/> run, over the reals, with <paramref name="x"/> and each name in
+        /// <paramref name="statement"/> known real, other than a parameter of this scope that ranges off
+        /// the real line; as it is otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals a statement's names are real: <c>x^2 + y^2 + 1 = 0</c> has no root and
+        /// <c>x = i y</c> only <c>0</c>, at <c>y = 0</c>. A system has its unknowns and its symbols known
+        /// real while it is solved, and one statement did not, so a modulus or a power of a positive
+        /// number whose argument has another name in it was inverted over the complex numbers:
+        /// <c>abs(x - y) = 2</c> was <c>{ 2 e^(i r_1) + y }</c>, real at two <c>r_1</c> only, where it is
+        /// <c>{ y + 2, y - 2 }</c>, and <c>e^(x + y) = e^2</c> was <c>2 + 2 pi i n - y</c> for every
+        /// whole <c>n</c>, where it is <c>2 - y</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        internal static T WithItsNamesReal<T>(Entity statement, Variable x, Func<T> solve)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real)
+                return solve();
+            var real = statement.Vars.Append(x).Distinct()
+                .Where(name => current?.SetOf(name) is not { } set || IsWhole(set) || IsOfTheReals(set))
+                .Select(name => name.In(Core.Domain.Real)).ToList();
+            return TreeAnalyzer.Assuming(real.Aggregate((all, one) => all & one), solve);
+        }
+
+        /// <summary>
         /// Whether <paramref name="symbol"/> ranges over the reals or a part of them: one of
         /// <paramref name="symbols"/>, or a parameter of this scope over the reals or the whole numbers.
         /// </summary>

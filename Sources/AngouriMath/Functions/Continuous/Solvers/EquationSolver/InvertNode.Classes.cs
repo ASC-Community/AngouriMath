@@ -173,6 +173,14 @@ namespace AngouriMath
                     if (Exponent.Evaled is not Number && value.Evaled is not Complex { IsZero: true }
                         && !(MathS.Settings.Codomain.Value == Core.Domain.Real && TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero))))
                         return null;
+                    // There the power is positive, so only a positive value has that preimage: u^y + u^(-y) = -2,
+                    // for u = e^x, had the root (-1)^(1/y), and cosh(x y) = -1 the root ln((-1)^(1/y)), where it
+                    // has none over the reals. https://github.com/asc-community/AngouriMath/issues/2908
+                    if (Exponent.Evaled is not Number && MathS.Settings.Codomain.Value == Core.Domain.Real
+                        && TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)) && IsRealAtEveryRealValue(Exponent))
+                        return !value.Vars.Any()
+                            ? value.Evaled is Real { IsPositive: true } ? Base.Invert(MathS.Pow(value, 1 / Exponent), x) : Enumerable.Empty<Entity>()
+                            : Base.Invert(MathS.Pow(value, 1 / Exponent), x)?.Select(root => root.Provided(new Greaterf(value, Integer.Zero)));
                     if (Exponent.Evaled is Real { IsNegative: true })
                         value = WhereAPowerCanBe(value, false);
                     if (PreimagesOfANumber(value) is { } preimages)
@@ -314,6 +322,20 @@ namespace AngouriMath
                 var simplified = statement.InnerSimplified;
                 return simplified as Boolean ?? simplified.Evaled as Boolean;
             }
+
+            /// <summary>
+            /// Names known real and real numbers under arithmetic and whole powers: real at every real value of its
+            /// names, and not only where it has one, as <c>ln(a)</c>, which a rewrite of <c>a ^ x</c> as
+            /// <c>e ^ (x ln(a))</c> brings in and which has no real value where <c>a &lt; 0</c>.
+            /// </summary>
+            private static bool IsRealAtEveryRealValue(Entity expression)
+                => expression.Nodes.All(node => node switch
+                {
+                    Variable name => TreeAnalyzer.IsKnownToBeReal(name),
+                    Number => node.Evaled is Real,
+                    Sumf or Minusf or Mulf or Divf or Powf { Exponent: Integer } => true,
+                    _ => false,
+                });
 
             /// <summary>
             /// <c>t</c> where this is <c>e ^ (i t)</c>, whose preimages in <c>t</c> are a family

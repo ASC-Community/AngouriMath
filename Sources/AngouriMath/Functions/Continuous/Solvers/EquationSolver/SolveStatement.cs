@@ -414,6 +414,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereItsValueIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsValueIsReal));
                         continue;
                     }
+                    // A quotient by something real wherever defined, or a product with it, is real where the rest
+                    // is, or where that factor is 0: ln(y) / y answering e^(x y) = y is not real where y < 0, and was
+                    // kept there whole. https://github.com/asc-community/AngouriMath/issues/2908
+                    if (bare[i].Vars.All(symbols.Contains) && WhereRealThroughAFactor(bare[i], digits) is { } whereTheRestIsReal)
+                    {
+                        changed = true;
+                        if (whereTheRestIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereTheRestIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheRestIsReal));
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
@@ -439,6 +449,48 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     result.Add(Within(i, radical.Condition));
             }
             return changed ? result.ToSet() : null;
+        }
+
+        /// <summary>
+        /// Where <paramref name="root"/>, <c>r / d</c> or <c>r d</c> with <c>d</c> real wherever defined, is real:
+        /// where <c>r</c> is, as an exact radical root, one of Cardano's or a logarithm says, or for a product
+        /// where <c>d</c> is 0 as well. <see langword="null"/> for any other shape.
+        /// </summary>
+        /// <remarks>
+        /// The quotient is defined only where <c>d</c> is not 0, so it is real exactly where <c>r</c> is. The
+        /// product is 0 where <c>d</c> is, whatever <c>r</c> is there, and is kept there as it was.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static Entity? WhereRealThroughAFactor(Entity root, int digits)
+        {
+            Entity? zero = null;
+            var rest = root;
+            while (true)
+            {
+                if (rest is Divf(var numerator, var denominator) && denominator.Vars.Any() && RadicalRoot.IsRealWhereDefined(denominator))
+                    rest = numerator;
+                else if (rest is Mulf(var left, var right) && left.Vars.Any() && RadicalRoot.IsRealWhereDefined(left) && !RadicalRoot.IsRealWhereDefined(right))
+                {
+                    zero = zero is null ? left.EqualTo(Integer.Zero) : zero | left.EqualTo(Integer.Zero);
+                    rest = right;
+                }
+                else if (rest is Mulf(var first, var second) && second.Vars.Any() && RadicalRoot.IsRealWhereDefined(second) && !RadicalRoot.IsRealWhereDefined(first))
+                {
+                    zero = zero is null ? second.EqualTo(Integer.Zero) : zero | second.EqualTo(Integer.Zero);
+                    rest = first;
+                }
+                else
+                    break;
+            }
+            if (ReferenceEquals(rest, root) || RadicalRoot.IsRealWhereDefined(rest))
+                return null;
+            var whereReal = (RadicalRoot.Of(rest, digits) is { IsExact: true } radical ? radical.Condition : null)
+                ?? CardanoRoot.WhereReal(rest)
+                ?? LogarithmRoot.WhereReal(rest, digits, exactly: true);
+            if (whereReal is null)
+                return null;
+            var condition = (zero is null ? whereReal : whereReal | zero).InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
         }
 
         /// <summary>

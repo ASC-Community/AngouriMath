@@ -736,6 +736,33 @@ codomain, `Domain.Complex`, is unchanged. Measured on master (2b83eeaec) and on 
 | `abs(2 x + 1) = a` | `{ (a e^(i r_1) - 1) / 2 provided r_1 in RR and a >= 0 }` | `{ (a - 1) / 2 provided a >= 0, (-a - 1) / 2 provided a >= 0 }` |
 | `abs(x - y) = 2`, for `x` alone | `{ 2 e^(i r_1) + y provided r_1 in RR }` | unchanged: `y` is not known real |
 
+### Over the reals, one equation's other symbols are real, and a root through a logarithm over a symbol is provided where it is real
+
+**Silent: roots lose a parameter, split in two, gain a `provided` condition, or go.** One equation over the reals was
+solved as if its other symbols could be complex, though its roots were already read with them real (`x = i y` is
+`{ 0 provided y = 0 }`, and `x^2 + y^2 + 1 = 0` has none). So a modulus or a power of a positive number whose argument
+has another symbol in it was inverted over the complex numbers: `abs(x - y) = 2` was a circle, `2 e^(i r_1) + y`, real
+at two `r_1` only, and `e^(x y) = 3` a family over every whole `n`, real at `n = 0` only. Now `x` and each symbol of the
+equation are known real while it is solved, as a system's are (`SolveEquation` and `Solve` alike). Two shapes this
+reaches are read for where they are real too: a root `r / d` or `r d`, with `d` real wherever defined and `r` a
+logarithm, an exact radical root or one of Cardano's, is provided where `r` is real (or, for a product, `d` is 0); and
+`u^p = v` for a positive `u` and a real symbolic `p` has the preimage `v^(1/p)` only where `v > 0`. The default codomain,
+`Domain.Complex`, is unchanged. Measured on master (e8d93e9f2) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| Over the reals, solved for `x` | Was (master) | Now |
+|---|---|---|
+| `abs(x - y) = 2` | `{ 2 e^(i r_1) + y provided r_1 in RR }` | `{ -2 + y, 2 + y }` |
+| `abs(x - y) = a` | `{ a e^(i r_1) + y provided r_1 in RR and a >= 0 }` | `{ a + y provided a >= 0, -a + y provided a >= 0 }` |
+| `abs(x y) = 2` | `{ 2 e^(i r_1) / y provided r_1 in RR }` | `{ -2 / y, 2 / y }` |
+| `abs(x^2 - y) = 2` | `{ sqrt(2 e^(i r_1) + y), -sqrt(2 e^(i r_1) + y) }`, each `provided r_1 in RR` | `{ sqrt(-2 + y), -sqrt(-2 + y) }` `provided -2 + y >= 0`, and `{ sqrt(2 + y), -sqrt(2 + y) }` `provided 2 + y >= 0` |
+| `e^(x + y) = e^2` | `union({ 2 + 2 pi i n - y }, n in ZZ)` | `{ 2 - y }` |
+| `e^(x y) = 3` | `union({ (ln(3) + 2 pi i n) / y }, n in ZZ)` | `{ ln(3) / y }` |
+| `e^(x y) = y` | `union({ (ln(y) + 2 pi i n) / y }, n in ZZ)` | `{ ln(y) / y provided y > 0 }` |
+| `2^(x / y - 1) = y` | `union({ (log(2, y) + 2 pi i n / ln(2) + 1) y }, n in ZZ)` | `{ (log(2, y) + 1) y provided y > 0 or y = 0 }` |
+| `sinh(y x + 1) = y` | a family over `n` through both logarithms | `{ (ln(y + sqrt(y^2 + 1)) - 1) / y }` and the other logarithm, each provided where it is real, which it is nowhere |
+| `cosh(x y) = -1` | `union({ (i pi + 2 pi i n) / y }, n in ZZ)` | left unsolved: `{ x : e^(x y) + e^(-x y) = -2 }` |
+
 ### `and`, `or` and `implies` are defined where one side settles them
 
 **Silent: a domain condition holds at more points, and a system over the reals keeps a row it dropped.**
