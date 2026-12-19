@@ -369,6 +369,24 @@ Cardano's for `x^3 - 3x + b = 0`, and roots that carry a condition already, are 
 | `x^6 + x^3 + b = 0` | `((-1 -+ sqrt(1 - 4 * b)) / 2) ^ (1/3)` times each cube root of 1 | `{ ((-1 - sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0, ((-1 + sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0 }` |
 | `x^3 = -8`, `x^2 = -8`, `x^(2/3) = b`, `x^3 - 3x + b = 0`, anything over the complex numbers | | unchanged |
 
+### A cubic in a name whose depressed form has no linear term keeps its roots
+
+**Silent: roots that had a value nowhere become the roots.** A cubic with a name among its coefficients whose
+`D0 = b^2 - 3ac` is 0 for every value of the name, as every shifted cube `(x + u)^3 = v` is, was solved by
+Cardano's formula as though `D0` were not 0. For `(x + y^2)^3 = 1`, `D1 = -27`, so `C`, the cube root of
+`(D1 + sqrt(D1^2)) / 2`, was 0 and each member divided 0 by it: the three members had a value at no `y`, and the
+root `1 - y^2` was lost, over the complex numbers and the reals alike. `D0` is now read as a polynomial over the
+rationals in the names, and where it is the zero polynomial the roots are `-(b + u C) / (3a)` with `C` a cube root of
+`D1`, as they already were with numbers for coefficients. Measured on master (ff52323b2) and on this branch
+([#3017](https://github.com/asc-community/AngouriMath/issues/3017)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x + y^2)^3 = 1` | three members through `((... + sqrt(...)) / 2) ^ (1/3)`, each with `0 / 0` at every `y` | `{ -(3 y^2 - 3) / 3, ... }`, the roots `1 - y^2` and `1 - y^2` times a cube root of unity; over the reals `{ -(3 y^2 - 3) / 3 }` |
+| `(x - 2y)^3 = 2` | the same | `2y + 2^(1/3)` and the two through a cube root of unity; over the reals `{ -(-6 y - 3 2^(1/3)) / 3 }` |
+| `(x - y)^3 = y^2` | the same | `y - (-27 y^2)^(1/3) / 3` and the two through a cube root of unity, the two over the reals `provided -27 y^2 = 0` |
+| a cubic with numbers for coefficients, or whose `D0` is 0 at some values of the name only | | unchanged |
+
 ### Over the reals, Cardano's two roots through a cube root of unity are provided where all three are real
 
 **Silent: roots go where they are not real, and gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`,

@@ -698,7 +698,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // D0/C being 0; that is -b/(3a) three times where D1 is 0 as well. For a negative D1 the
             // cube root is written as the negative of the cube root of -D1, which is a cube root of
             // D1 whichever root of a negative number a power is read as.
-            var shifted = IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
+            // With a name in the coefficients D0 is not a number, and it is 0 for every value of the names where, read as
+            // a polynomial over the rationals in them, it is the zero polynomial: (x + y^2)^3 = 1 has D0 = (3 y^2)^2 -
+            // 9 (y^2)^2, and taken for not 0 its C was the cube root of (-27 + sqrt(27^2)) / 2, which is 0, and D0/C was
+            // 0/0 at every y, so the root 1 - y^2 was lost. D1 is then collected too, so that -27 is read as a number.
+            // https://github.com/asc-community/AngouriMath/issues/3017
+            var shifted = D0.Vars.Any()
+                ? IsZeroAsAPolynomial(D0)
+                : IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
+            if (shifted && D1.Vars.Any())
+                D1 = ExactlyExpanded(writtenD1) ?? D1;
             if (!shifted)
             {
                 D0 = EvaluableWhereSmall(D0, MathS.Sqr(b), 3 * a * c);
@@ -721,6 +730,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return new[] { u1, u2, u3 }.Select(uk =>
                 shifted ? -(b + uk * C) / 3 / a : -(b + uk * C + D0 / C / uk) / 3 / a);
         }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, a polynomial in the names in it, is 0 for every value of them: read as a
+        /// polynomial over the rationals, so that its terms cancel exactly, whatever expanding it would have been capped
+        /// at. Never where a number in it is not rational, which simplifying could have rounded.
+        /// </summary>
+        private static bool IsZeroAsAPolynomial(Entity value)
+            => AsAPolynomial(value, out _) is { IsZero: true };
+
+        /// <summary>
+        /// <paramref name="value"/> read as a polynomial over the rationals in the names in it, which are listed in
+        /// <paramref name="names"/>; null where it is not one.
+        /// </summary>
+        private static MultivariatePolynomial? AsAPolynomial(Entity value, out List<Variable> names)
+        {
+            names = value.Vars.ToList();
+            var indices = new Dictionary<Variable, int>();
+            for (var i = 0; i < names.Count; i++)
+                indices[names[i]] = i;
+            return names.Count == 0 ? null : MultivariatePolynomial.TryParse(value, indices);
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, a polynomial over the rationals in the names in it, with its terms collected; null
+        /// where it is not one.
+        /// </summary>
+        private static Entity? ExactlyExpanded(Entity value)
+            => AsAPolynomial(value, out var names) is { } polynomial ? polynomial.ToEntity(names) : null;
 
         /// <summary>
         /// Whether <paramref name="value"/>, which a formula below divides by or branches on, is zero: exactly where
