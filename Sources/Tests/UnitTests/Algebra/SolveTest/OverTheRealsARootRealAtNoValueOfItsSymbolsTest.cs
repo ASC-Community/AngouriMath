@@ -139,7 +139,8 @@ namespace AngouriMath.Tests.Algebra
         /// the real cube root of <c>-1/2</c>, at <c>a = -1</c> only. Its other four roots are
         /// <c>(-1/2 &#177; i sqrt(3)/2) (-1/2 &#8723; i (a + 1))^(1/3)</c>, real at no real <c>a</c>: at
         /// <c>a = -1</c> the cube root is the real one, as the evaluator takes it, and a cube root of 1 that
-        /// is not real times it is not real. They are left out, and the two that hold the real root are kept.
+        /// is not real times it is not real. They are left out, and the two that hold the real root are that
+        /// root at <c>a = -1</c>, one member (#3008).
         /// </summary>
         [Fact]
         public void Issue2921_KeepsOnlyTheCubeRootsThatAreRealSomewhere()
@@ -149,7 +150,7 @@ namespace AngouriMath.Tests.Algebra
             foreach (var solved in new[] { Solved(equation, Domain.Real), SolvedAsAnEquation(equation, Domain.Real) })
             {
                 var roots = Assert.IsType<FiniteSet>(solved);
-                Assert.Equal(2, roots.Count);
+                Assert.Single(roots);
                 foreach (var root in roots)
                 {
                     var value = Assert.IsAssignableFrom<Number.Complex>(root.Substitute("a", -1).EvalNumerical());
@@ -186,7 +187,7 @@ namespace AngouriMath.Tests.Algebra
         /// the radicand has a sign, but they are coprime, so it is 0 nowhere: a cube root of 1 that is not
         /// real turns its cube root off the real line, and only the cube root itself is kept, real at
         /// <c>a = 0</c>. In <c>x^3 = a^2 - 1 + i (a - 1)</c> both parts are 0 at <c>a = 1</c>, where all
-        /// three roots are 0, and each is kept. <c>x^6 + x^3 = a^2 + 1/4 + i a</c> has the real roots
+        /// three roots are 0, and the one root 0 is kept there (#3008). <c>x^6 + x^3 = a^2 + 1/4 + i a</c> has the real roots
         /// <c>((-1 &#177; sqrt(2)) / 2)^(1/3)</c> at <c>a = 0</c>, the one value of <c>a</c> where its radicands
         /// are real, and they are 0 nowhere: the four roots a cube root of 1 turns off the real line go.
         /// </summary>
@@ -194,7 +195,7 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^3 + 1 = (a^2 + 1/2 + i * a)^2", "0", "-0.9085602964160698", 1, 3)]
         [InlineData("x^3 + 1 = (a^2 + 1/2 + i * (a + 1))^2", "-1", "1.0772173450159419", 1, 3)]
         [InlineData("x^3 + 1 = (-a^2 - 1 + i * (a + 1))^2", "-1", "1.4422495703074083", 1, 3)]
-        [InlineData("x^3 = a^2 - 1 + i * (a - 1)", "1", "0", 3, 3)]
+        [InlineData("x^3 = a^2 - 1 + i * (a - 1)", "1", "0", 1, 3)]
         [InlineData("x^6 + x^3 = a^2 + 1/4 + i * a", "0", "0.5916498694179722", 2, 6)]
         [InlineData("x^6 + x^3 = a^2 + 1/4 + i * a", "0", "-1.0647522420095384", 2, 6)]
         public void Issue2921_KeepsTheCubeRootOfARadicandWithCoprimeParts(string equation, string a, string root, int count, int complexCount)

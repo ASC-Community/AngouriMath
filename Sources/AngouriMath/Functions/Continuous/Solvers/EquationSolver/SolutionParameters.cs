@@ -639,35 +639,113 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// Over the reals, <paramref name="roots"/> of <paramref name="equation"/> in <paramref name="x"/>
         /// without each root that <see cref="IsRealNowhere"/> shows is not real at any real value of the
-        /// equation's other symbols and of the parameters of this scope.
+        /// equation's other symbols and of the parameters of this scope, and with each root that can be
+        /// real at finitely many values of one of the equation's symbols only, as its values there.
         /// </summary>
         /// <remarks>
+        /// <para>
         /// The codomain decided a root with no symbol in it, and a family in one parameter, so
         /// <c>x^2 + a^2 + 1 = 0</c> was answered <c>{ sqrt(-(a^2 + 1)), -sqrt(-(a^2 + 1)) }</c> and
         /// <c>e^x = -(a^2 + 1)</c> <c>{ ln(-(a^2 + 1)) }</c>, neither real at any real <c>a</c>. Over
         /// the reals the symbols of the equation are real, as a system's are; a root real at some
         /// value of them, such as <c>sqrt(a)</c>, is kept.
         /// https://github.com/asc-community/AngouriMath/issues/2921
+        /// </para>
+        /// <para>
+        /// A root real only where a polynomial <c>m</c> in one symbol <c>a</c> is 0
+        /// (<see cref="WhereItCanBeReal"/>) was kept with no condition: <c>x^3 = a^2 + 1/2 + i a</c> was
+        /// answered <c>{ (a^2 + 1/2 + i a)^(1/3) }</c>, which is <c>0.9475 + 0.1881i</c> at <c>a = 1/2</c>.
+        /// It is answered at each real zero <c>p</c> of <c>m</c>, as its value there provided <c>a = p</c>,
+        /// <c>{ (1/2)^(1/3) provided a = 0 }</c>, as <see cref="WhereReal"/> answers a family at the one
+        /// value of its parameter where it is real; a value shown not real is left out. Where the zeros
+        /// are not found and <c>m</c> has rational coefficients, it is provided <c>m = 0</c>, which takes no real
+        /// member away.
+        /// https://github.com/asc-community/AngouriMath/issues/3008
+        /// </para>
         /// </remarks>
         internal static Set WithoutRootsRealNowhere(Set roots, Entity equation, Variable x)
         {
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite || !finite.Any(root => root.Vars.Any()))
                 return roots;
             var symbols = equation.Vars.Where(symbol => symbol != x).Distinct().ToList();
-            List<Entity>? kept = null;
-            var index = 0;
+            var kept = new List<Entity>();
+            var changed = false;
             foreach (var root in finite)
             {
                 var body = root;
                 while (body is Providedf(var expression, _))
                     body = expression;
                 if (body.Vars.Any() && IsRealNowhere(WithoutWholeTurns(body), symbols))
-                    kept ??= finite.Take(index).ToList();
+                    changed = true;
+                else if (body.Vars.Any() && AtTheOnlyValuesItCanBeReal(root, body, symbols) is { } members)
+                {
+                    changed = true;
+                    kept.AddRange(members);
+                }
                 else
-                    kept?.Add(root);
-                index++;
+                    kept.Add(root);
             }
-            return kept is null ? roots : new FiniteSet(kept);
+            return changed ? new FiniteSet(kept) : roots;
+        }
+
+        /// <summary>
+        /// <paramref name="root"/>, with the body <paramref name="body"/> in one of the equation's own
+        /// <paramref name="symbols"/>, as its members at the only values of that symbol where it can be
+        /// real, each provided the symbol is that value; or provided the imaginary part
+        /// <see cref="WhereItCanBeReal"/> reads is 0 where those values are not found.
+        /// <see langword="null"/> where <paramref name="body"/> is not of that shape.
+        /// </summary>
+        private static List<Entity>? AtTheOnlyValuesItCanBeReal(Entity root, Entity body, IReadOnlyCollection<Variable> symbols)
+        {
+            if (WhereItCanBeReal(body, symbols) is not var (t, imaginaryPart) || !symbols.Contains(t))
+                return null;
+            // A zero written through a number off the real line, as Cardano's formula writes the three of
+            // a^3 - 3a + 1, would be a condition no one could read: the polynomial is said to be 0 instead.
+            if (RealZerosOf(imaginaryPart, t) is not { } points || points.Any(IsWrittenOffTheRealLine))
+            {
+                if (!IsAPolynomialWithRationalCoefficients(imaginaryPart, t))
+                    return null;
+                // One condition, the root's own and this, as a root that has some keeps them.
+                Entity where = imaginaryPart.EqualTo(Integer.Zero);
+                for (var conditioned = root; conditioned is Providedf(var expression, var predicate); conditioned = expression)
+                    where = predicate & where;
+                return new List<Entity> { body.Provided(where) };
+            }
+            var members = new List<Entity>();
+            foreach (var point in points)
+            {
+                var at = body.Substitute(t, point);
+                var member = PartsOf(at) is (var re, var im) && im.InnerSimplified is Integer { IsZero: true } ? re.InnerSimplified : at.InnerSimplified;
+                // Not real there, or with no value there, as e^x = a^3 - 2a + i a's ln(0) at a = 0.
+                if (IsShownNotReal(member) || member.Evaled is not Complex { IsFinite: true })
+                    continue;
+                Entity condition = t.EqualTo(point);
+                var holds = true;
+                for (var conditioned = root; conditioned is Providedf(var expression, var predicate); conditioned = expression)
+                    switch (predicate.Substitute(t, point).InnerSimplified)
+                    {
+                        case Entity.Boolean { Value: false }:
+                            holds = false;
+                            break;
+                        case Entity.Boolean { Value: true }:
+                            break;
+                        case var there:
+                            condition &= there;
+                            break;
+                    }
+                if (holds)
+                    members.Add(member.Provided(condition));
+            }
+            return members;
+
+            static bool IsAPolynomialWithRationalCoefficients(Entity node, Variable t)
+                => TreeAnalyzer.TryGetPolynomial(node, t, out var monomials)
+                    && monomials.All(monomial => monomial.Key.Sign >= 0 && monomial.Value.InnerSimplified is Rational);
+
+            // i, or an even root of a negative number.
+            static bool IsWrittenOffTheRealLine(Entity point)
+                => point.Nodes.Any(node => node is Complex and not Real
+                    || node is Powf(Real { IsNegative: true }, Rational { ERational.Denominator: var denominator }) && denominator.IsEven);
         }
 
         /// <summary>
@@ -1271,20 +1349,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2921
         /// </remarks>
         private static List<Entity>? AtTheOnlyPointsItCanBeReal(Entity node, IReadOnlyCollection<Variable> symbols)
+            => WhereItCanBeReal(node, symbols) is var (t, imaginaryPart) && RealZerosOf(imaginaryPart, t) is { } points
+                ? points.Select(point => node.Substitute(t, point).InnerSimplified).ToList()
+                : null;
+
+        /// <summary>
+        /// For <paramref name="node"/> in one real symbol <c>t</c>, a polynomial in <c>t</c> that is not 0
+        /// and that is 0 wherever <paramref name="node"/> is real, as <see cref="AtTheOnlyPointsItCanBeReal"/>
+        /// reads it: the imaginary part of the <c>Re + i Im</c> that <paramref name="node"/> is a root, a
+        /// logarithm, a real multiple or a sum with a real function of, or whose root it is a number
+        /// <c>c</c> times, <c>c^q</c> being real. <see langword="null"/> where it is not of that shape.
+        /// </summary>
+        private static (Variable T, Entity ImaginaryPart)? WhereItCanBeReal(Entity node, IReadOnlyCollection<Variable> symbols)
         {
             if (node.Vars.Distinct().ToList() is not { Count: 1 } vars || !IsARealSymbol(vars[0], symbols))
                 return null;
             var t = vars[0];
-            return PointsOf(node) is { } points
-                ? points.Select(point => node.Substitute(t, point).InnerSimplified).ToList()
-                : null;
+            return ImaginaryPartOf(node) is { } imaginaryPart ? (t, imaginaryPart) : null;
 
-            List<Entity>? PointsOf(Entity form)
+            Entity? ImaginaryPartOf(Entity form)
             {
                 if (!form.ContainsNode(t))
                     return null;
                 if (RealAndImaginaryParts(form, symbols) is { } parts && parts.Im.ContainsNode(t))
-                    return RealZerosOf(parts.Im, t);
+                    return parts.Im;
                 switch (form)
                 {
                     case Sumf(var left, var right):
@@ -1292,22 +1380,32 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     case Minusf(var left, var right):
                         return OtherSide(left, right);
                     case Mulf(var left, var right) when IsANonzeroRealNumber(left) || IsANonzeroRealNumber(right):
-                        return PointsOf(IsANonzeroRealNumber(left) ? right : left);
+                        return ImaginaryPartOf(IsANonzeroRealNumber(left) ? right : left);
                     case Divf(var left, var right) when IsANonzeroRealNumber(right):
-                        return PointsOf(left);
+                        return ImaginaryPartOf(left);
                     case Powf(var radicand, Rational { ERational: var exponent })
                         when exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0:
-                        return PointsOf(radicand);
+                        return ImaginaryPartOf(radicand);
+                    // c u^(1/q), with c^q a real number other than 0, is real only where its q-th power c^q u is,
+                    // so where u is: x^3 = a + i a is answered (a + i a)^(1/3) times each cube root of 1.
+                    case Mulf(var left, var right) when (RadicandOfARootTimesAUnit(left, right) ?? RadicandOfARootTimesAUnit(right, left)) is { } radicand:
+                        return ImaginaryPartOf(radicand);
                     case Logf(var logBase, var antilogarithm) when logBase == MathS.e:
-                        return PointsOf(antilogarithm);
+                        return ImaginaryPartOf(antilogarithm);
                     default:
                         return null;
                 }
             }
 
-            List<Entity>? OtherSide(Entity left, Entity right)
-                => IsRealEverywhere(left, symbols) ? PointsOf(right)
-                    : IsRealEverywhere(right, symbols) ? PointsOf(left)
+            static Entity? RadicandOfARootTimesAUnit(Entity number, Entity root)
+                => !number.Vars.Any() && root is Powf(var radicand, Rational { ERational: var exponent })
+                    && exponent.Numerator.Equals(1) && exponent.Denominator.CompareTo(1) > 0 && exponent.Denominator.CompareTo(MostTurnedRootDegree) <= 0
+                    && MathS.Pow(number, Integer.Create(exponent.Denominator)).Simplify() is Real { IsZero: false }
+                    ? radicand : null;
+
+            Entity? OtherSide(Entity left, Entity right)
+                => IsRealEverywhere(left, symbols) ? ImaginaryPartOf(right)
+                    : IsRealEverywhere(right, symbols) ? ImaginaryPartOf(left)
                     : null;
         }
 
@@ -1318,6 +1416,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <paramref name="t"/>, or <see langword="null"/> where they are not all found. Sturm's count
         /// says how many there are; up to degree <see cref="MostSolvedZeroDegree"/> they are solved
         /// for, and taken only where exactly that many of the roots found are not shown off the real line.
+        /// Above it, so are those of each irreducible factor over the rationals, where every factor with a
+        /// real zero is of degree <see cref="MostSolvedZeroDegree"/> or less.
         /// </summary>
         private static List<Entity>? RealZerosOf(Entity polynomial, Variable t)
         {
@@ -1346,15 +1446,38 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             if (count == 0)
                 return new List<Entity>();
-            if (degree > MostSolvedZeroDegree)
+            if (degree <= MostSolvedZeroDegree)
+                return RealZerosSolvedFor(polynomial, count);
+            // Above it, each irreducible factor over the rationals with a real zero is solved for in turn:
+            // x^3 = (a^2 - 2)(a^2 - 2 + i (a^3 + a)) has the imaginary part a^5 - a^3 - 2a, a (a^2 - 2) (a^2 + 1).
+            // Irreducible factors have no zero in common, so the zeros found are distinct.
+            if (Functions.PolynomialFactorization.FactorComplete(polynomial, t) is not { } factorization)
                 return null;
-            Set solved;
-            using (MathS.Settings.Codomain.Set(Domain.Complex))
-                solved = EquationSolver.SolveBound(polynomial, t);
-            if (solved is not FiniteSet roots || roots.Any(root => root.Vars.Any()))
-                return null;
-            var real = roots.Where(root => !IsShownNotReal(root)).ToList();
-            return real.Count == count ? real : null;
+            var zeros = new List<Entity>();
+            foreach (var part in factorization.Parts)
+            {
+                if (part.Factor.Degree > MostSolvedZeroDegree)
+                {
+                    if (RationalPolynomial.FromInteger(part.Factor).DistinctRealRootCount() is not 0)
+                        return null;
+                    continue;
+                }
+                if (RealZerosOf(part.Factor.ToEntity(t), t) is not { } ofTheFactor)
+                    return null;
+                zeros.AddRange(ofTheFactor);
+            }
+            return zeros.Count == count ? zeros : null;
+
+            List<Entity>? RealZerosSolvedFor(Entity solvedFor, int howMany)
+            {
+                Set solved;
+                using (MathS.Settings.Codomain.Set(Domain.Complex))
+                    solved = EquationSolver.SolveBound(solvedFor, t);
+                if (solved is not FiniteSet roots || roots.Any(root => root.Vars.Any()))
+                    return null;
+                var real = roots.Where(root => !IsShownNotReal(root)).ToList();
+                return real.Count == howMany ? real : null;
+            }
         }
 
         /// <summary>
