@@ -186,6 +186,58 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
+        /// <c>(x - r)^2 (x^2 + x + 1) + t</c> written out, <c>r = sqrt(2)/2</c> and <c>t</c> a tail of an error function,
+        /// is positive at every real x. The pair <c>r -+ i sqrt(t / (r^2 + r + 1))</c> was answered as the real root
+        /// <c>sqrt(2)/2</c>: the quartic's discriminant, which decides whether the pair is real, passed the cap on
+        /// expansion before its terms near 1 cancelled, and evaluated to rounding.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        [Theory]
+        [InlineData("1 * x^4 + (1 - 2 * (sqrt(2)/2) * 1) * x^3 + (1 - 2 * (sqrt(2)/2) * (1) + (sqrt(2)/2)^2 * 1) * x^2 + ((sqrt(2)/2)^2 * (1) - 2 * (sqrt(2)/2) * (1)) * x + ((sqrt(2)/2)^2 * (1) + (1 - erf(15))) = 0")]
+        [InlineData("1 * x^4 + (1 - 2 * (sqrt(3)) * 1) * x^3 + (1 - 2 * (sqrt(3)) * (1) + (sqrt(3))^2 * 1) * x^2 + ((sqrt(3))^2 * (1) - 2 * (sqrt(3)) * (1)) * x + ((sqrt(3))^2 * (1) + (1 - erf(25))^2) = 0")]
+        public void Issue2891_APairJustOffTheAxisIsNotADoubleRoot(string equation)
+            => Assert.Equal(Empty, OverTheReals(equation));
+
+        /// <summary>
+        /// <c>(x - r)(x - r - d)(x^2 + x + 1)</c> written out, <c>r = sqrt(2)/2</c> and <c>d = 1 - erf(25)</c>, near
+        /// <c>8.3 10^(-274)</c>, has the two real roots <c>r</c> and <c>r + d</c>, and was answered with one: read past
+        /// its cancellation, the discriminant of the quartic tells them apart. Evaluated to 800 digits, the two answered
+        /// are <c>r</c> and <c>r + d</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        [Fact]
+        public void Issue2891_TwoRealRootsCloseTogetherAreBothAnswered()
+        {
+            var roots = Assert.IsType<FiniteSet>(OverTheReals("1 * x^4 + (1 + (-(2 * (sqrt(2)/2) + (1 - erf(25)))) * 1) * x^3 + (1 + (-(2 * (sqrt(2)/2) + (1 - erf(25)))) * (1) + ((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * 1) * x^2 + ((-(2 * (sqrt(2)/2) + (1 - erf(25)))) * (1) + ((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * (1)) * x + (((sqrt(2)/2) * ((sqrt(2)/2) + (1 - erf(25)))) * (1)) = 0"));
+            Assert.Equal(2, roots.Count);
+            // The roots are written with terms that cancel to d^2, near 10^(-547), so they are evaluated to 800 digits.
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(PeterO.Numbers.EContext.ForPrecision(800).WithExponentRange(-100000, 100000));
+            PeterO.Numbers.EDecimal Value(Entity number) => Assert.IsAssignableFrom<Number.Complex>(number.EvalNumerical()).RealPart.EDecimal;
+            var values = roots.Select(Value).OrderBy(value => value).ToList();
+            var (r, d) = (Value("sqrt(2) / 2"), Value("1 - erf(25)"));
+            var near = PeterO.Numbers.EDecimal.FromString("1E-600");
+            Assert.True(values[0].Subtract(r).Abs().CompareTo(near) < 0);
+            Assert.True(values[1].Subtract(r).Subtract(d).Abs().CompareTo(near) < 0);
+        }
+
+        /// <summary>
+        /// <c>(x - sqrt(3))^3 (x + sqrt(3)) - pi 10^(-200)</c> written out has two real roots, near <c>-sqrt(3)</c> and
+        /// <c>sqrt(3) + 2.1 10^(-67)</c>, and was answered <c>{ }</c>: with the three roots near <c>sqrt(3)</c> read
+        /// exactly, the sum of Ferrari's resolvent with the square root's sign taken cancelled to 0, and was divided by.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [Fact]
+        public void Issue2891_ATripleRootPerturbedKeepsItsRealRoots()
+        {
+            var roots = Assert.IsType<FiniteSet>(OverTheReals("1 * x^4 + (0 - 2 * (sqrt(3)) * 1) * x^3 + (-3 - 2 * (sqrt(3)) * (0) + (sqrt(3))^2 * 1) * x^2 + ((sqrt(3))^2 * (0) - 2 * (sqrt(3)) * (-3)) * x + ((sqrt(3))^2 * (-3) + -pi * 10^(-200)) = 0"));
+            Assert.Equal(2, roots.Count);
+            Assert.Contains(roots, root => root.EvalNumerical() is Number.Real value && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("-1.7320508075688772")) < 0);
+            Assert.Contains(roots, root => root.EvalNumerical() is Number.Real value && value.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1.7320508075688772")) > 0);
+        }
+
+        /// <summary>
         /// A number within a tail of an error function near its limit of a rational is not simplified onto the rational:
         /// <c>(3 + (1 - erf(25))^2) / 4</c> is <c>3/4 + 1.7 10^(-547)</c>, and the root of Ferrari's resolvent for
         /// <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) (sqrt(2) - 1) = 0</c>, below, is <c>1 + 3.8 10^(-275)</c>. Each was.

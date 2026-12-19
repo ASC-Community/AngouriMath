@@ -182,6 +182,30 @@ to the solver's other routes. The default codomain,
 | `abs(x) + sqrt(x - 5) = x + sqrt(x - 5)` | `[0; +oo)` | `[5; +oo)` |
 | `sqrt(x + 3) + abs(x^2 - 1) = sqrt(x + 3) + (x^2 - 1)` | `(-oo; -1] \/ [1; +oo)` | `[-3; -1] \/ [1; +oo)` |
 
+### A quartic perturbed by an error function's tail or `e^(-k)` keeps whether its close pair is real
+
+**Silent: roots change.** A quartic with a double root perturbed by less than the working digits, written out, decides
+whether the pair is real by its discriminant. Where the perturbation is the tail of an error function near its limit,
+`1 - erf(15)`, the discriminant passed the cap on expansion before its terms near 1 cancelled, and was read as rounding:
+a pair just off the axis was answered as one real root, and of two real roots `10^(-100)` to `10^(-347)` apart one was
+answered. The discriminant, and any quantity of the formulas read past its cancellation, is now also read as a
+polynomial over the rationals in its radicals and constants, with `erf(a)` written `1 - erfc(a)` and the tail and a
+constant's negative power, `e^(-100)`, as symbols of their own, so that the terms near 1 cancel exactly. With three
+roots in a cluster read that way, Ferrari's resolvent took the sign of its square root whose sum cancels, and divided
+by the 0 left: the other sign is taken there now. Such equations take longer: in a sweep of 1152 quartics the median is
+8% slower, a quartic answered rightly now where it was not takes up to 150 seconds, and one answered rightly before,
+`((x - sqrt(2)/2)^2 + ((1 - erf(25)) (sqrt(2) - 1))^2) (x^2 - 3) = 0` written out, takes 34 seconds where it took 5,
+run alone. Measured on master (ff52323b2) and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals, written out | Was (master) | Now |
+|---|---|---|
+| `(x - sqrt(2)/2)^2 (x^2 + x + 1) + (1 - erf(15)) = 0` | `{ 0.7071... }` | `{ }` |
+| `((x - sqrt(2)/2)^2 + ((1 - erf(12)) e^(-100))^2) (x^2 + x + 1) = 0` | `{ 0.7071... }` | `{ }` |
+| `(x - sqrt(2)/2) (x - sqrt(2)/2 - (1 - erf(25))) (x^2 + x + 1) = 0` | one root, `sqrt(2)/2` | the two roots `sqrt(2)/2` and `sqrt(2)/2 + 8.3e-274` |
+| `(x - sqrt(2)/2) (x - sqrt(2)/2 + (e^(-400))^2) (x^2 + x + 1) = 0` | one root | the two roots, `3.7e-348` apart |
+| `(x - sqrt(3))^3 (x + sqrt(3)) - pi 10^(-200) = 0` | `{ }` | the two real roots, `-sqrt(3) - 7.6e-202` and `sqrt(3) + 2.1e-67` |
+| `(x - sqrt(3))^3 (x + sqrt(3)) - e^(-150) = 0` | `-sqrt(3)` and `1.7320508075688772935273452`, which is no root | `-sqrt(3) - 1.7e-67` and `sqrt(3) + 1.27e-22` |
+
 ### A Ferrari quartic with two roots close together keeps them, and keeps whether they are real
 
 **Silent: roots change.** Where two roots of a quartic are within the rounding of each other, as the roots
