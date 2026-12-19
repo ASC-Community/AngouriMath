@@ -49,7 +49,11 @@ namespace AngouriMath
                 // And left of 1/2 only, where the reflection takes the cotangent of pi z: right of it the asymptotic series
                 // is as quick off the line as on it, and the real part read as +oo lost the value, digamma(10^1001 +
                 // 10^(-60) i), about 2304.9, being +oo. https://github.com/asc-community/AngouriMath/issues/3016
-                if (!z.ImaginaryPart.EDecimal.IsZero && !(z.RealPart.EDecimal.IsFinite && z.RealPart.EDecimal.CompareTo(aHalfForTheReflection) >= 0))
+                // Nor where the imaginary part is past the reach: there the reflection's cot(pi z) is -i sgn(Im z) to every
+                // digit there is, whatever the real part, and the value is reached without it. digamma(1/4 - 10^1001 i),
+                // about 2304.9 - pi/2 i, was NaN. https://github.com/asc-community/AngouriMath/issues/3016
+                if (!z.ImaginaryPart.EDecimal.IsZero && !(z.RealPart.EDecimal.IsFinite && z.RealPart.EDecimal.CompareTo(aHalfForTheReflection) >= 0)
+                    && !CotangentIsItsLimit(z.ImaginaryPart.EDecimal))
                     z = WithinTheSpecialFunctionsReach(z);
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var (re, im) = (z.RealPart.EDecimal, z.ImaginaryPart.EDecimal);
@@ -63,7 +67,7 @@ namespace AngouriMath
                 // Left of 1/2, the distance from the nearest whole number, for the reflection's cot(pi z); exactly for a
                 // rational, whose decimal near a pole can be the pole: polygamma(1, -1 + 10^-99) had 17 digits, and
                 // digamma(-3 + 10^-150) was NaN. https://github.com/asc-community/AngouriMath/issues/2874
-                EDecimal? fraction = re.CompareTo(aHalfForTheReflection) < 0 ? AWholeNumberApart(z.RealPart, work).Fraction : null;
+                EDecimal? fraction = re.CompareTo(aHalfForTheReflection) < 0 && !CotangentIsItsLimit(im) ? AWholeNumberApart(z.RealPart, work).Fraction : null;
                 if (im.IsZero && (fraction is { } f ? f.IsZero : re.Sign <= 0 && re.IsInteger()))
                     return Real.NaN;
                 var value = Polygamma(n, re, im, work, fraction);
@@ -196,6 +200,14 @@ namespace AngouriMath
                     if (n % 2 == 1)
                         reflected = (reflected.Re.Negate(), reflected.Im.Negate(), reflected.ReScale, reflected.ImScale);
                     var pi = EDecimal.PI(work);
+                    if (CotangentIsItsLimit(im))
+                    {
+                        // cot(pi z) = -i sgn(Im z) + O(e^(-2 pi |Im z|)), and Q_n has the factor 1 + c^2 for n >= 1, which is 0
+                        // at c = -i sgn(Im z). What is left out is below the working digits of every part of the value, which
+                        // is at least about |z|^(-n) where it is not ln |z|.
+                        var limit = n == 0 ? (im.IsNegative ? pi : pi.Negate()) : EDecimal.Zero;
+                        return (reflected.Re, reflected.Im.Subtract(limit, work), reflected.ReScale, reflected.ImScale.Add(limit.Abs(), work));
+                    }
                     // cot(pi z) has period 1 in z, so re's nearest whole number is dropped exactly before pi multiplies it:
                     // pi 10^60 to the working digits leaves only 50 of them in cot(pi (-10^60 + i/2)). The nearest, and not
                     // the whole part, which near -1 left a fraction near -1, and pi times it near -pi kept only the digits
@@ -237,6 +249,17 @@ namespace AngouriMath
             }
 
             [ConstantField] private static readonly EDecimal aHalfForTheReflection = EDecimal.FromString("0.5");
+
+            /// <summary>
+            /// Whether <c>|Im z|</c> is past <c>10^1000</c>, where <c>cot(pi z)</c> differs from <c>-i sgn(Im z)</c> by about
+            /// <c>e^(-2 pi |Im z|)</c>, below any working precision and any part of the value; the reflection takes the limit
+            /// there rather than <c>sinh</c> and <c>cosh</c> of <c>pi Im z</c>, whose work grows with the digits of
+            /// <c>Im z</c>. The same bound as <see cref="WithinTheSpecialFunctionsReach"/>, which made such a part an
+            /// infinity and the value <c>NaN</c>.
+            /// </summary>
+            private static bool CotangentIsItsLimit(EDecimal im)
+                => im.IsFinite && im.CompareToTotalMagnitude(cotangentsLimit) > 0;
+            [ConstantField] private static readonly EDecimal cotangentsLimit = EDecimal.FromString("1E+1000");
 
             /// <summary>
             /// Whether <c>w = <paramref name="fraction"/> + i <paramref name="im"/></c>, the argument less its nearest whole

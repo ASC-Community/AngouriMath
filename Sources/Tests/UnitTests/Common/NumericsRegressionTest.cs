@@ -1358,6 +1358,20 @@ namespace AngouriMath.Tests.Common
         public void Issue3016_APartMuchSmallerThanTheRestIsKept(string expression, string real, string imaginary)
             => AssertTheParts(expression, real, imaginary);
 
+        // Left of 1/2 an imaginary part past 10^1000 was read as an infinity, for the reflection's cot(pi z), and the value
+        // was NaN. cot(pi z) is -i sgn(Im z) to every digit there, and its derivatives 0. The true values are the asymptotic
+        // series' at up to 45000 digits, whose error there is below 10^(-2000).
+        // https://github.com/asc-community/AngouriMath/issues/3016
+        [Theory]
+        [InlineData("digamma(1/4 - 10^1001 * i)", "2304.88767808703972970200944613904857180870259011740174900936122886854018228702983271623320229468789664031", "-1.570796326794896619231321691639751442098584699687552910487472296153908203143104499314017412671058533991074")]
+        [InlineData("digamma(-5 + 10^5000 * i)", "11512.92546497022842008995727342182103800550744314386488016663950483786304838676240117998602544799149170984", "1.570796326794896619231321691639751442098584699687552910487472296153908203143104499314017412671058533991074")]
+        [InlineData("digamma(-10^1001 - 10^1001 * i)", "2305.234251677319702356718062199777660092740340184581876636421568873286879098014680074036133958186105984081", "-2.356194490192344928846982537459627163147877049531329365731208444230862304714656748971026119006587800986611")]
+        [InlineData("polygamma(1, -10^1001 * i)", "-5e-2003", "1e-1001")]
+        [InlineData("polygamma(2, 1/4 - 10^1001 * i)", "1e-2002", "5e-3004")]
+        [InlineData("polygamma(3, -7/2 + 10^1001 * i)", "2.4e-4003", "2e-3003")]
+        public void Issue3016_LeftOfAHalfAnImaginaryPartPastTheReachIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
