@@ -975,6 +975,35 @@ and 16 stay wrong. None that was right is wrong or `NaN`, through `.Evaled` and 
 | `cos(sqrt(e^(i pi x)))`, 1 | `1.8460i` | the same |
 | `exp(arctan(ln(x)))`, -3 | `0.0729 + 0.1191i` | the same |
 
+### A symbolic derivative through a branch cut is conditioned for nested arguments and for roots
+
+**Silent: wrong values become `NaN`, and some more derivatives carry a condition.** The condition above was not written
+for an argument nested deeper than a function of a polynomial or of a real expression, so `arctan(ln(ln(x)))` at `1/e`,
+where `ln(ln(x)) = i pi` crosses arctan's cut, gave `0.3065`, and `ln(e^(i pi sqrt(x)))` at 1 gave `pi/2 i`. Such an
+argument is now read to the first derivative of its coordinate normal to the cut, where the condition it writes is at
+most 256 nodes; past that it is not read, so arsinh of `sinh(sqrt(i x sin(x)))` keeps the derivative it had. An argument
+of `x` and real numbers that is real on intervals only, and arrives at them from off the reals where a root's base is 0,
+was taken to meet a cut only along it: `x^(3/2) - 1` arrives at -1 from below at 0, so `ln(x^(3/2) - 1)` jumps there,
+and its derivative was 0. It now carries a condition there alone, where the root arrives from the side the function
+does not take its value from: `ln(sqrt(x) - 2)`, arriving from above, has none. Measured on master 34af70d45 and on
+this branch, judged by mpmath's one-sided difference quotients at 80 digits: of 1756 generated `w(f(u))` with `u`
+among 26 nested and root arguments, 169 wrong answers are right and 5 stay wrong; of the 8149 rows of the two
+generated sets above, 9 more wrong answers are right. None that was right is wrong or `NaN`, through `.Evaled` and
+`.Simplify()` alike ([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `f.Differentiate(x)` put in at | Was | Now |
+|---|---|---|
+| `arctan(ln(ln(x)))`, `1/e` | `0.3065` | `NaN` |
+| `ln(e^(i pi sqrt(x)))`, 1 | `1.5708i` | `NaN` |
+| `arcsin(cos(ln(x)))`, -1 | `1` | `NaN` |
+| `arcosh(ln(x)^2)`, -1 | `0.6399i` | `NaN` |
+| `ln(sqrt(e^(i pi x)) - 2)`, 0 | `-1.5708i` | `NaN` |
+| `ln(x^(3/2) - 1)`, 0 | `0` | `NaN` |
+| `(-x^(3/2) - 1)^(1/3)`, 0 | `0` | `NaN` |
+| `arcosh(x^(3/2))`, 0 | `0` | `NaN` |
+| `ln(-x^(3/2) - 1)`, 0 | `0` | the same |
+| `arctan(ln(ln(x)))`, `1/2` | `0.3088 - 0.0814i` | the same |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is

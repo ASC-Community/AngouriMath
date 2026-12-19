@@ -166,11 +166,15 @@ namespace AngouriMath
         /// the reals and never meets one on the imaginary axis but arccot's, whose own rule says
         /// where it jumps; and not where the argument has a name besides the variable in it, which
         /// would condition the derivative of nearly every <c>ln(a x + b)</c> on what the name is.
-        /// A polynomial argument is read to the fourth derivative. Any other is read only where it is
-        /// a rational function of real expressions, polynomials and functions of those, to the
-        /// second, and where it is built of <c>x</c> and real numbers alone, only where a logarithm is
-        /// in it and it can cross the cut: <c>ln(x)^2</c> and <c>arctan(ln(x))</c> at -1 can,
-        /// <c>ln(ln(x))</c> cannot. A real root of a negative base, Ei, and li on (0, 1) take neither side's value, and a
+        /// A polynomial argument is read to the fourth derivative, a rational function of real
+        /// expressions, polynomials and functions of those to the second, and one nested deeper,
+        /// <c>ln(ln(x))</c> in <c>arctan(ln(ln(x)))</c> or <c>e^(i pi sqrt(x))</c> in ln, to the first,
+        /// and only where the condition is short (<see cref="NestedConditionSize"/>). Built of <c>x</c>
+        /// and real numbers alone, it is read where a logarithm is in it and it can cross the cut:
+        /// <c>ln(x)^2</c> and <c>arctan(ln(x))</c> at -1 can, <c>ln(ln(x))</c> cannot; and where it is
+        /// real on intervals only and arrives at them from off the reals at a point where it has a
+        /// value, there only: <c>x^(3/2) - 1</c> arrives at -1 from below at 0, so ln of it jumps there.
+        /// A real root of a negative base, Ei, and li on (0, 1) take neither side's value, and a
         /// logarithm to a base that varies has two cuts: there the argument has to stay off the
         /// cut or move along it.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
@@ -233,20 +237,37 @@ namespace AngouriMath
                 if (!argument.ContainsNode(variable) || argument.Vars.Any(name => name != variable)
                     || Functions.TreeAnalyzer.IsRealValued(argument, variable))
                     continue;
-                // One of x and real numbers leaves the reals through a root or a logarithm of a negative number. It
-                // is read only where there is a logarithm in it: reading roots, which antiderivatives are written in,
-                // made the integrator's check of sqrt(a x^13) / sqrt(1 + x^5)'s hold for x >= 0 alone.
-                if (!HasANumberOffTheRealLine(argument)
-                    && (!argument.Nodes.Any(static node => node is Logf)
-                        || this is not Arccotanf && MeetsItsCutOnlyWhereItHolds(index, argument, variable, alongTheReals)))
-                    continue;
+                // One of x and real numbers leaves the reals through a root or a logarithm of a negative number. Where
+                // it does so only on intervals, it meets a cut off their ends only along it, and at an end only where
+                // the end is a point it arrives at from off the reals, the 0 of a root's base: there alone a condition
+                // is written. Otherwise it is read only where there is a logarithm in it: reading the roots
+                // antiderivatives are written in wrote conditions on arsinh(x^(5/2))'s derivative, and made the
+                // integrator's check of sqrt(a x^13) / sqrt(1 + x^5)'s hold for x >= 0 alone.
+                if (!HasANumberOffTheRealLine(argument))
+                {
+                    List<Entity>? arrivals = alongTheReals && this is not Arccotanf ? new() : null;
+                    var kind = arrivals is null ? LeavesTheReals.Unknown : HowItLeavesTheReals(argument, variable, arrivals);
+                    if (this is not Arccotanf && MeetsItsCutOnlyWhereItHolds(index, argument, variable, alongTheReals, kind))
+                        continue;
+                    if (arrivals is not null && (kind & Arrives) == Arrives)
+                    {
+                        var (r, m) = (new Ref(argument), new Imf(argument));
+                        var holds = Or(FromItsSide(kind, fromAbove, fromBelow, r, m), NowhereItArrives(arrivals, variable));
+                        if (holds != Boolean.True)
+                            holds = Or(holds, Heals(index, variable, argument, alongTheReals, null, false));
+                        if (holds != Boolean.True)
+                            where = And(where, Or(!onTheCut(r, m), holds));
+                        continue;
+                    }
+                    if (!argument.Nodes.Any(static node => node is Logf))
+                        continue;
+                }
                 // Imaginary for every real x, i x sin(x) meets the reals at 0 alone, which is on no cut on them a
                 // function has a value at.
                 if (alongTheReals && Functions.TreeAnalyzer.WhereImaginary(argument, variable) == Boolean.True)
                     continue;
                 var polynomial = IsWrittenAsAPolynomial(argument, variable);
-                if (!polynomial && !IsRationalInSimpleParts(argument, variable))
-                    continue;
+                var nested = !polynomial && !IsRationalInSimpleParts(argument, variable);
                 Entity? crossing = null;
                 if (polynomial && NeverMeetsItsCut(argument, alongTheReals, onTheCut, variable, out crossing))
                     continue;
@@ -254,24 +275,36 @@ namespace AngouriMath
                 // arccot takes the value from the left on (0, i) and from the right on [0, -i), so
                 // an argument moving along the imaginary axis changes side at 0: arccot(i x).
                 var flat = this is Arccotanf
-                    ? Or(!im.EqualTo(Integer.Zero), KeepsToItsSide(argument, true, static (_, _) => Boolean.False, static (_, _) => Boolean.True, variable, Boolean.True, polynomial ? 4 : 2))
+                    ? Or(!im.EqualTo(Integer.Zero), KeepsToItsSide(argument, true, static (_, _) => Boolean.False, static (_, _) => Boolean.True, variable, Boolean.True, polynomial ? 4 : nested ? 1 : 2))
                     : Boolean.True;
-                var keeps = KeepsToItsSide(argument, alongTheReals, fromAbove, fromBelow, variable, flat, polynomial ? 4 : 2);
+                var keeps = KeepsToItsSide(argument, alongTheReals, fromAbove, fromBelow, variable, flat, polynomial ? 4 : nested ? 1 : 2);
                 // Along the cut's line on an open set of the real line, where the shapes say so:
                 // that reads by x alone, where the parts' derivatives are compared exactly, and a
                 // part that is 0 but not written so would not be read as 0.
                 if (this is not Arccotanf && (alongTheReals ? Functions.TreeAnalyzer.WhereReal(argument, variable)
                         : Functions.TreeAnalyzer.WhereImaginary(argument, variable)) is var along && along != Boolean.False)
                     keeps = Or(keeps, And(variable.In(Core.Domain.Real), along));
-                if (keeps == Boolean.True)
+                if (keeps == Boolean.True || nested && keeps.Complexity > NestedConditionSize)
                     continue;
                 var heals = Heals(index, variable, argument, alongTheReals, crossing, polynomial);
                 if (heals == Boolean.True)
                     continue;
-                where = And(where, Or(!onTheCut(re, im), Or(keeps, heals)));
+                var condition = Or(!onTheCut(re, im), Or(keeps, heals));
+                if (nested && condition.Complexity > NestedConditionSize)
+                    continue;
+                where = And(where, condition);
             }
             return where;
         }
+
+        /// <summary>
+        /// The most nodes a condition is written in for an argument nested deeper than <see cref="IsRationalInSimpleParts"/>
+        /// reads; past it the argument is not read. arsinh's of <c>sinh(sqrt(i x sin(x)))</c> has two such arguments,
+        /// whose conditions are 971 and 339 nodes: they took its derivative from 466 characters to 3140, and
+        /// <c>Simplify</c> of the derivative of <c>((x^2)^6)^(1/3)</c> minus it from 0.14 s to 1.6 s. <c>arctan(ln(ln(x)))</c>'s
+        /// is 123 and ln's of <c>e^(i pi sqrt(x))</c> 57.
+        /// </summary>
+        private const int NestedConditionSize = 256;
 
         // Walks the cached children rather than Nodes, whose iterator allocates on every
         // derivative of an ordinary real function.
@@ -289,9 +322,9 @@ namespace AngouriMath
         /// <summary>
         /// Whether <paramref name="argument"/> is a rational function of parts each real, a polynomial, or a function of
         /// one of those: <c>ln(x)^2</c>, <c>x e^(i pi x)</c>, <c>u + sqrt(u + 1) sqrt(u - 1)</c> for a polynomial
-        /// <c>u</c>. Only such an argument is read where it is not a polynomial: one nested deeper, as arsinh's of
-        /// <c>sinh(sqrt(x))</c>, wrote a condition many times the derivative's size, which <c>Simplify</c> took
-        /// seconds over, on derivatives that were right.
+        /// <c>u</c>. One nested deeper, as arsinh's of <c>sinh(sqrt(i x sin(x)))</c>, is read to the first derivative
+        /// only, and only where its condition is short: read as these are, it wrote a condition many times the
+        /// derivative's size, which <c>Simplify</c> took seconds over, on derivatives that were right.
         /// </summary>
         private static bool IsRationalInSimpleParts(Entity argument, Variable variable)
         {
@@ -326,17 +359,43 @@ namespace AngouriMath
         /// alone, crosses the negative reals there, and <c>ln(x)</c> crosses the imaginary axis there, where
         /// <c>arctan(ln(x))</c> jumps; <c>ln(x + sqrt(x^2 + 1))</c>, arsinh, never leaves the closed upper half-plane.
         /// </summary>
-        private bool MeetsItsCutOnlyWhereItHolds(int cut, Entity argument, Variable variable, bool alongTheReals)
+        private bool MeetsItsCutOnlyWhereItHolds(int cut, Entity argument, Variable variable, bool alongTheReals, LeavesTheReals kind)
         {
             if (!alongTheReals)
                 return OnTheImaginaryAxisOnlyOnAnOpenSet(argument, variable);
-            var kind = HowItLeavesTheReals(argument, variable);
-            if ((kind & LeavesTheReals.OnlyAlongAnInterval) != 0)
+            if ((kind & LeavesTheReals.OnlyAlongAnInterval) != 0 && (kind & LeavesTheReals.ArrivesWhereFinite) == 0)
                 return true;
             // Above the cut, where ln, a root, Ci, Chi, li and LambertW take their value from.
             return (kind & LeavesTheReals.Upwards) != 0 && (this is Logf or Cif or Chif or LambertWf || this is Lif && cut == 0
                 || this is Powf(_, var exponent) && (exponent.ContainsNode(variable) || Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is null));
         }
+
+        private const LeavesTheReals Arrives = LeavesTheReals.OnlyAlongAnInterval | LeavesTheReals.ArrivesWhereFinite;
+
+        /// <summary>
+        /// Where an argument real only on intervals, which arrives at the reals from off them where one of
+        /// <paramref name="arrivals"/> is 0, does not: each is not 0 there, or is 0 without crossing 0, its
+        /// derivative 0 too. <c>x^(3/2) - 1</c> arrives at the negative reals at 0 from below, where ln takes
+        /// its value from above.
+        /// </summary>
+        private static Entity NowhereItArrives(List<Entity> arrivals, Variable variable)
+        {
+            Entity where = Boolean.True;
+            foreach (var at in arrivals.Distinct())
+                where = And(where, Or(!at.EqualTo(Integer.Zero),
+                    Neat(WithTheRulesOnly(() => at.DerivativeOver(variable))).EqualTo(Integer.Zero)));
+            return where;
+        }
+
+        /// <summary>
+        /// Where an argument that leaves the reals on one side only, as <paramref name="kind"/> says, is on
+        /// the side the function takes its value from there.
+        /// </summary>
+        private static Entity FromItsSide(LeavesTheReals kind, System.Func<Entity, Entity, Entity>? fromAbove,
+            System.Func<Entity, Entity, Entity>? fromBelow, Entity re, Entity im)
+            => (kind & LeavesTheReals.Upwards) != 0 && fromAbove is not null ? fromAbove(re, im)
+            : (kind & LeavesTheReals.Downwards) != 0 && fromBelow is not null ? fromBelow(re, im)
+            : Boolean.False;
 
         /// <summary>How an expression of <c>x</c> and real numbers is off the reals, for real <c>x</c>.</summary>
         [System.Flags]
@@ -349,6 +408,11 @@ namespace AngouriMath
             Downwards = 2,
             /// <summary>It is real only on intervals, and on no point where it crosses the reals.</summary>
             OnlyAlongAnInterval = 4,
+            /// <summary>
+            /// It may arrive at the reals from off them where it has a value: <c>x^(3/2) - 1</c> at 0, from below. Where
+            /// this is not said, it is real only on intervals whose ends are where it has none, as <c>ln(x)</c>'s 0.
+            /// </summary>
+            ArrivesWhereFinite = 8,
             Never = Upwards | Downwards | OnlyAlongAnInterval,
         }
 
@@ -358,9 +422,11 @@ namespace AngouriMath
         /// <c>|t|^p e^(i pi p)</c>; a logarithm and a power to at most 1 of one never real but on intervals is one too,
         /// <c>arcsin</c>, <c>arccos</c> and <c>arctan</c> are real only where their argument is, and a sum with a real
         /// expression or a multiple keeps the side. <c>sqrt(t + 1) sqrt(t - 1)</c>, in arcosh, is a product of two in
-        /// the first quadrant, so above the reals.
+        /// the first quadrant, so above the reals. Where it arrives at the reals from off them at a point where it has a
+        /// value and a derivative, the expressions 0 there are added to <paramref name="arrivals"/>: the real base of a
+        /// power past 1.
         /// </summary>
-        private static LeavesTheReals HowItLeavesTheReals(Entity argument, Variable variable)
+        private static LeavesTheReals HowItLeavesTheReals(Entity argument, Variable variable, List<Entity> arrivals)
         {
             if (Functions.TreeAnalyzer.IsRealValued(argument, variable))
                 return LeavesTheReals.Never;
@@ -369,19 +435,23 @@ namespace AngouriMath
             {
                 case Logf(var @base, var antilogarithm) when !@base.ContainsNode(variable) && @base.Evaled is Real { IsPositive: true } b:
                 {
-                    var inner = HowItLeavesTheReals(antilogarithm, variable);
+                    var inner = HowItLeavesTheReals(antilogarithm, variable, arrivals);
                     if (b == Integer.One)
                         return none;
                     // ln|t| + i arg t: arg t is in (0, pi] above the reals and pi on the negative reals; a base
                     // below 1 divides by a negative ln b.
                     var up = b > Integer.One ? LeavesTheReals.Upwards : LeavesTheReals.Downwards;
-                    return ((inner & LeavesTheReals.Upwards) != 0 ? up : none) | (inner & LeavesTheReals.OnlyAlongAnInterval);
+                    return ((inner & LeavesTheReals.Upwards) != 0 ? up : none) | (inner & (LeavesTheReals.OnlyAlongAnInterval | LeavesTheReals.ArrivesWhereFinite));
                 }
+                // (t^p)^n is t^(p n) for a real t: |t|^(p n) e^(i pi p n) where t is negative.
+                case Powf(Powf(var @base, var inner), Integer whole) when !inner.ContainsNode(variable) && inner.Evaled is Real { IsNaN: false } p
+                        && Functions.TreeAnalyzer.IsRealValued(@base, variable):
+                    return (p * whole).Evaled is Integer ? LeavesTheReals.Never : HowItLeavesTheReals(@base.Pow((p * whole).Evaled), variable, arrivals);
                 case Powf(var @base, var exponent) when !exponent.ContainsNode(variable) && exponent.Evaled is Real { IsNaN: false } power:
                 {
                     if (power is Integer { EInteger: var whole })
-                        return whole.Equals(EInteger.FromInt32(-1)) ? Flipped(HowItLeavesTheReals(@base, variable)) : none;
-                    var inner = HowItLeavesTheReals(@base, variable);
+                        return whole.Equals(EInteger.FromInt32(-1)) ? Flipped(HowItLeavesTheReals(@base, variable, arrivals)) : none;
+                    var inner = HowItLeavesTheReals(@base, variable, arrivals);
                     if (inner == LeavesTheReals.Never)
                     {
                         if (Numerics.IntervalEvaluation.TheRealRootIsTaken(power) is not null)
@@ -389,35 +459,44 @@ namespace AngouriMath
                         // e^(i pi p) is above the reals for p in (0, 1) mod 2.
                         var turn = power.EDecimal.Remainder(EDecimal.FromInt32(2), EContext.Unlimited);
                         if (turn.IsNegative) turn = turn.Add(EDecimal.FromInt32(2));
-                        return LeavesTheReals.OnlyAlongAnInterval | (turn.CompareTo(EDecimal.One) < 0 ? LeavesTheReals.Upwards : LeavesTheReals.Downwards);
+                        // A power past 1 is 0 where the base is, and arrives there from its side with a derivative, 0,
+                        // where the base crosses 0. One below 1 arrives there with none, where the derivative is not
+                        // claimed, or where the base only touches 0, which is not read: sqrt(x^3) - 2.
+                        var arrives = power.EDecimal.CompareTo(EDecimal.One) > 0;
+                        if (arrives)
+                            arrivals.Add(@base);
+                        return LeavesTheReals.OnlyAlongAnInterval | (turn.CompareTo(EDecimal.One) < 0 ? LeavesTheReals.Upwards : LeavesTheReals.Downwards)
+                            | (arrives ? LeavesTheReals.ArrivesWhereFinite : none);
                     }
                     // p arg t, for arg t in (-pi, pi], is a multiple of pi only at arg t = 0 where |p| < 1.
                     if (power.EDecimal.Abs().CompareTo(EDecimal.One) >= 0)
                         return none;
-                    var kept = inner & LeavesTheReals.OnlyAlongAnInterval;
+                    var kept = inner & (LeavesTheReals.OnlyAlongAnInterval | LeavesTheReals.ArrivesWhereFinite);
                     return power.IsPositive ? kept | (inner & (LeavesTheReals.Upwards | LeavesTheReals.Downwards)) : kept | Flipped(inner & ~LeavesTheReals.OnlyAlongAnInterval);
                 }
+                // Of a real t, arcsin and arccos arrive at the reals where t passes 1 or -1, with no derivative
+                // there unless t touches it, which is not read: arcsin(1 + x^3) at 0.
                 case Arcsinf(var t):
-                    return HowItLeavesTheReals(t, variable) & LeavesTheReals.OnlyAlongAnInterval;
+                    return HowItLeavesTheReals(t, variable, arrivals) & Arrives;
                 case Arccosf(var t):
-                    return HowItLeavesTheReals(t, variable) & LeavesTheReals.OnlyAlongAnInterval;
+                    return HowItLeavesTheReals(t, variable, arrivals) & Arrives;
                 case Arctanf(var t):
-                    return HowItLeavesTheReals(t, variable) & LeavesTheReals.OnlyAlongAnInterval;
+                    return HowItLeavesTheReals(t, variable, arrivals) & Arrives;
                 case Mulf(var a, var b) when IsANonZeroConstant(a, variable):
-                    return Scaled(a, HowItLeavesTheReals(b, variable));
+                    return Scaled(a, HowItLeavesTheReals(b, variable, arrivals));
                 case Mulf(var a, var b) when IsANonZeroConstant(b, variable):
-                    return Scaled(b, HowItLeavesTheReals(a, variable));
+                    return Scaled(b, HowItLeavesTheReals(a, variable, arrivals));
                 case Mulf(var a, var b) when InTheFirstQuadrant(a, variable) && InTheFirstQuadrant(b, variable):
                     return LeavesTheReals.Upwards;
                 case Divf(var a, var b) when IsANonZeroConstant(b, variable):
-                    return Scaled(b, HowItLeavesTheReals(a, variable));
+                    return Scaled(b, HowItLeavesTheReals(a, variable, arrivals));
                 // The imaginary part of c / t is -c Im(t) / |t|^2.
                 case Divf(var a, var b) when IsANonZeroConstant(a, variable):
-                    return Flipped(Scaled(a, HowItLeavesTheReals(b, variable)));
+                    return Flipped(Scaled(a, HowItLeavesTheReals(b, variable, arrivals)));
                 case Sumf(var a, var b):
-                    return Summed(HowItLeavesTheReals(a, variable), HowItLeavesTheReals(b, variable));
+                    return Summed(HowItLeavesTheReals(a, variable, arrivals), HowItLeavesTheReals(b, variable, arrivals));
                 case Minusf(var a, var b):
-                    return Summed(HowItLeavesTheReals(a, variable), Flipped(HowItLeavesTheReals(b, variable)));
+                    return Summed(HowItLeavesTheReals(a, variable, arrivals), Flipped(HowItLeavesTheReals(b, variable, arrivals)));
                 default:
                     return none;
             }
@@ -426,7 +505,7 @@ namespace AngouriMath
             static LeavesTheReals Scaled(Entity constant, LeavesTheReals kind)
                 => constant.Evaled is Real { IsNegative: true } ? Flipped(kind) : kind;
             static LeavesTheReals Flipped(LeavesTheReals kind)
-                => (kind & LeavesTheReals.OnlyAlongAnInterval)
+                => (kind & (LeavesTheReals.OnlyAlongAnInterval | LeavesTheReals.ArrivesWhereFinite))
                     | ((kind & LeavesTheReals.Upwards) != 0 ? LeavesTheReals.Downwards : 0)
                     | ((kind & LeavesTheReals.Downwards) != 0 ? LeavesTheReals.Upwards : 0);
             // A real part keeps the other's side; two parts on one side stay on it.

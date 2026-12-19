@@ -438,6 +438,42 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2819_AnArgumentThatCannotCrossItsCutIsNotConditioned(string input)
             => Assert.DoesNotContain(input.ToEntity().Differentiate("x").Nodes, node => node is Entity.Imf or Entity.Ref);
 
+        /// <summary>
+        /// An argument nested deeper than a function of a polynomial or of a real expression was not read, nor one
+        /// of the variable and real numbers that meets the reals through a root, and the derivative put in where it
+        /// crosses a cut was one side's: <c>arctan(ln(ln(x)))</c> at <c>1/e</c>, where <c>ln(ln(x)) = i pi</c> crosses
+        /// arctan's cut, was <c>0.3065</c>; <c>ln(x^(3/2) - 1)</c> at 0, where <c>x^(3/2) - 1</c> arrives at -1 from
+        /// below, was 0. The expected values are mpmath's one-sided difference quotients, which agree; NaN is no
+        /// derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("arctan(ln(ln(x)))", "1/e", double.NaN, 0.0)]
+        [InlineData("ln(e ^ (i * pi * sqrt(x)))", "1", double.NaN, 0.0)]
+        [InlineData("arcsin(cos(ln(x)))", "-1", double.NaN, 0.0)]
+        [InlineData("arcosh(ln(x) ^ 2)", "-1", double.NaN, 0.0)]
+        [InlineData("ln(sqrt(e ^ (i * pi * x)) - 2)", "0", double.NaN, 0.0)]
+        [InlineData("ln(x ^ (3/2) - 1)", "0", double.NaN, 0.0)]
+        [InlineData("(-x ^ (3/2) - 1) ^ (1/3)", "0", double.NaN, 0.0)]
+        [InlineData("Ei(x ^ (5/2) - 1)", "0", double.NaN, 0.0)]
+        [InlineData("arcosh(x ^ (3/2))", "0", double.NaN, 0.0)]
+        [InlineData("ln(-x ^ (3/2) - 1)", "0", 0.0, 0.0)]
+        [InlineData("ln(x ^ (3/2) - 1)", "-1", -0.75, -0.75)]
+        [InlineData("arctan(ln(ln(x)))", "1/2", 0.308849741159838, -0.0814216563470675)]
+        [InlineData("sqrt(x ^ (3/2) - 1) ^ 2", "0", 0.0, 0.0)]
+        [InlineData("ln(e ^ (i * pi * sqrt(x)))", "1/4", 0.0, 3.14159265358979)]
+        public void Issue2819_TheSymbolicDerivativeWhereANestedOrRootArgumentCrossesItsCut(string input, string at, double re, double im)
+            => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
+
+        // A root's base, real, passes 0 where the root arrives at the reals from off them; where that is from
+        // above, ln takes its value from that side, and where the power is whole the root is gone.
+        [Theory]
+        [InlineData("ln(sqrt(x) - 2)")]
+        [InlineData("arsinh(x ^ (5/2))")]
+        [InlineData("ln((x ^ (5/2)) ^ 2 - 2)")]
+        public void Issue2819_ARootThatArrivesFromTheSideTheFunctionTakesIsNotConditioned(string input)
+            => Assert.DoesNotContain(input.ToEntity().Differentiate("x").Nodes, node => node is Entity.Imf or Entity.Ref);
+
         private static void AssertTheDerivative(Entity value, double re, double im)
         {
             if (double.IsNaN(re))
