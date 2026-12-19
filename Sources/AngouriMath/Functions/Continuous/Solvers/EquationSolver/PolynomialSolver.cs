@@ -1131,9 +1131,99 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var W = MathS.Sqrt(alpha + 2 * y)
                 .InnerSimplified;
 
+            // The argument of the last square root for a pair close together is read past its cancellation, which
+            // decides whether the pair is real.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            var close = numeric ? ClosePairPastTheCancellation(alpha, beta, gamma, y, W) : null;
+
             // Now we need to permutate all four combinations
             return sqrtsOf1.SelectMany(_ => sqrtsOf1,
-                (s, t) => -b / (4 * a) + (s * W + t * MathS.Sqrt(-(3 * alpha + 2 * y + s * 2 * beta / W))) / 2);
+                (s, t) => -b / (4 * a) + (s * W + t * (close is not { } pair ? MathS.Sqrt(-(3 * alpha + 2 * y + s * 2 * beta / W))
+                    : SquareRootPastTheCut(pair.Sign == s ? pair.Argument : -(3 * alpha + 2 * y + s * 2 * beta / W)))) / 2);
+        }
+
+        /// <summary>
+        /// The square root of <paramref name="radicand"/>, a real number, written <c>i sqrt(-radicand)</c> where an enclosure
+        /// shows it below 0: the same number, the principal root of a negative one.
+        /// </summary>
+        /// <remarks>
+        /// The last radicand of Ferrari's formula for a close pair is one read past its cancellation, and where it is negative,
+        /// an enclosure of it is an interval on the negative real axis, across the cut of the square root, and a root
+        /// written with it has none. Two such roots that evaluate alike were then told apart only by simplifying their
+        /// difference: <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0</c>, whose roots <c>1/sqrt(2) -+ 2.4 10^(-274) i</c>
+        /// are each written with thousands of nodes, took minutes. So is the argument of the other pair, which is real
+        /// where the close one is, and holds an imaginary part as wide as the root of the resolvent it is written with:
+        /// across the cut, the residual of each of <c>-1/sqrt(2) -+ i</c> was shown not 0, and the equation left unsolved.
+        /// The digits are downcasting's, which v3 removes, and the check with it.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        private static Entity SquareRootPastTheCut(Entity radicand)
+            => radicand.Evaled is Real { IsNegative: true }
+               && Numerics.PreciseEvaluation.Of(radicand, IntervalDigits()) is { IsFinite: true } enclosure
+               && enclosure.Re.High.Sign < 0 && enclosure.Im.ContainsZero
+                ? MathS.i * MathS.Sqrt(-radicand)
+                : MathS.Sqrt(radicand);
+
+        /// <summary>The digits an enclosure is first worked out to: as many as evaluation works to.</summary>
+        private static int IntervalDigits()
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            return precision.IsZero || !precision.CanFitInInt32() ? 100 : System.Math.Max(precision.ToInt32Unchecked(), 30);
+        }
+
+        /// <summary>
+        /// For a depressed quartic <c>u^4 + alpha u^2 + beta u + gamma</c> solved by Ferrari's formula through the root
+        /// <paramref name="y"/> of its resolvent and <c>W = sqrt(alpha + 2 y)</c>, the sign <c>s</c> of the pair of roots
+        /// <c>(s W -+ sqrt(A_s)) / 2</c> whose <c>A_s = -(3 alpha + 2 y + 2 s beta / W)</c> is small beside its terms, and
+        /// <c>A_s</c> written so that it evaluates to its value; <see langword="null"/> where neither or both are small, or
+        /// where no such form is found.
+        /// </summary>
+        /// <remarks>
+        /// <c>A_s</c> is the square of the difference of the pair, and two roots close together make it small: it is then
+        /// what is left of numbers near 1, one of them the root of the resolvent, a nested radical, and evaluated it is
+        /// rounding, of either sign, which no expansion reaches. Whether the pair is real is its sign.
+        /// <c>4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0</c>, with no real root, was answered <c>{ sqrt(2)/2 }</c>,
+        /// and so was the same equation less <c>(1 - erf(25))^2</c>, which has two real roots <c>1/sqrt(2) -+ 2.4 10^(-274)</c>.
+        /// The discriminant of the quartic, a polynomial in its coefficients, is the product of the squared differences
+        /// of its roots: <c>A_+ A_- R^2</c>, with <c>R = beta^2 / W^2 + 4 W^2 (alpha + y)</c> the resultant of the two
+        /// quadratic factors, whose roots are far apart where only one pair is close. So the small one is the
+        /// discriminant over the other two, and the discriminant is read past its cancellation as a quadratic's is.
+        /// </remarks>
+        private static (int Sign, Entity Argument)? ClosePairPastTheCancellation(Entity alpha, Entity beta, Entity gamma, Entity y, Entity W)
+        {
+            // Real quadratic factors, whose A_s are real. Read from the values of the parts, which the roots are evaluated
+            // with too: built and evaluated as entities, the two arguments were 3% more allocation on solving
+            // x^4 - sqrt(3) x + pi = 0.
+            if (W.Evaled is not Real { IsPositive: true } w || alpha.Evaled is not Real alphaValue || beta.Evaled is not Real betaValue
+                || gamma.Evaled is not Real || y.Evaled is not Complex { IsFinite: true } t)
+                return null;
+            var (outerValue, innerValue) = (Integer.Create(3) * alphaValue + Integer.Create(2) * t, Integer.Create(2) * betaValue / w);
+            var largest = EDecimal.Max(outerValue.Abs().EDecimal, innerValue.Abs().EDecimal);
+            bool IsSmall(Complex value) => value.Abs().EDecimal.CompareTo(largest.Multiply(EDecimal.Create(1, -30))) <= 0;
+            var smallPlus = IsSmall(outerValue + innerValue);
+            if (largest.IsZero || smallPlus == IsSmall(outerValue - innerValue))
+                return null;
+            var sign = smallPlus ? 1 : -1;
+            var other = -(3 * alpha + 2 * y + -sign * 2 * beta / W);
+            var (byW, byY) = (MathS.Sqr(beta) / MathS.Sqr(W), 4 * MathS.Sqr(W) * (alpha + y));
+            var resultant = byW + byY;
+            if (IsSmallBesideItsTerms(resultant, byW, byY))
+                return null;
+            var terms = new[]
+            {
+                256 * MathS.Pow(gamma, 3), 128 * MathS.Sqr(alpha) * MathS.Sqr(gamma), 144 * alpha * MathS.Sqr(beta) * gamma,
+                27 * MathS.Pow(beta, 4), 16 * MathS.Pow(alpha, 4) * gamma, 4 * MathS.Pow(alpha, 3) * MathS.Sqr(beta)
+            };
+            var discriminant = terms[0] - terms[1] + terms[2] - terms[3] + terms[4] - terms[5];
+            // Not simplified: for a pair pi 10^(-200) apart, simplifying it took the quartic from 3 seconds to 23, and gave
+            // nothing the expansions do not.
+            var evaluable = EvaluableWhereSmall(discriminant, simplifying: false, terms);
+            // A 0 is what each expansion reads of terms that evaluate alike, and no more than that: the pair is then left to
+            // the formula as written.
+            if (evaluable is Rational { IsZero: true } || ReferenceEquals(evaluable, discriminant) && IsSmallBesideItsTerms(discriminant, terms))
+                return null;
+            return (sign, evaluable / (other * MathS.Sqr(resultant)));
         }
 
         /// <summary>
@@ -1159,6 +1249,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             monomials = newDict;
             return commonPower > 0;
         }
+
+        /// <summary>
+        /// Whether a polynomial this thread's outermost solve met had a term whose coefficient is 0 only by rounding, so
+        /// that the equation is not to be answered: read and reset by <see cref="AnalyticalEquationSolver"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
+        /// </summary>
+        [System.ThreadStatic] internal static bool ATermWasRoundedAway;
 
         /// <summary>Tries to solve as polynomial</summary>
         /// <param name="expr">Polynomial of an expression</param>
@@ -1200,9 +1297,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // leaving it in makes the equation look as though it had a degree it does not.
             // x - x was read as one times x and answered with the root 0, when in fact
             // every x satisfies it -- https://github.com/asc-community/AngouriMath/issues/550.
+            // One whose 0 is only rounding is a term, and the polynomial without it is another, so it is not solved: the
+            // coefficient of x^3 in 4 (x - 1/sqrt(2)) (x - 1/sqrt(2) - (1 - erf(25))) (x^2 + sqrt(2) x + 3/2) is
+            // -4 erfc(25), and the quartic without it has no real root where this one has two.
+            // https://github.com/asc-community/AngouriMath/issues/2891
             foreach (var power in monomialsByPower.Keys.ToList())
                 if (monomialsByPower[power].Evaled is Complex { IsZero: true })
+                {
+                    if (Entity.RestsOnARounding(monomialsByPower[power]))
+                    {
+                        ATermWasRoundedAway = true;
+                        return null;
+                    }
                     monomialsByPower.Remove(power);
+                }
             if (monomialsByPower.Count == 0)
             {
                 isIdentity = true;

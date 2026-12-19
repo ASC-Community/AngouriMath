@@ -91,11 +91,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <param name="expr">Expression</param>
         /// <param name="x">Variable to solve over</param>
         internal static Set Solve(Entity expr, Variable x, bool compensateSolving = false)
+        {
             // An inversion that could not write its preimage leaves this equation unsolved, as
             // the set of x for which it holds. At this level and no further out, so the roots
             // found beside it stay: (x - 1) x! = 0 is { 1 } and the x with x! = 0.
-            => SolveInverting(expr, x, compensateSolving)
-               ?? new ConditionalSet(x, (compensateSolving ? expr : expr.InnerSimplified).Equalizes(0));
+            var outermost = questionsBeingAsked is not { Count: > 0 };
+            if (SolveInverting(expr, x, compensateSolving) is { } solved)
+                return solved;
+            // One left unsolved for a term rounded away is stated as asked: simplifying it would round the same
+            // numbers again, (L - F sqrt(5)) / 2 into L/2 - F/2 sqrt(5), with numbers it was not written with.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            if (outermost && PolynomialSolver.ATermWasRoundedAway)
+            {
+                PolynomialSolver.ATermWasRoundedAway = false;
+                return new ConditionalSet(x, expr.Equalizes(0));
+            }
+            return new ConditionalSet(x, (compensateSolving ? expr : expr.InnerSimplified).Equalizes(0));
+        }
 
         /// <summary>
         /// The roots, or <see langword="null"/> where an inversion on the way has no written
@@ -119,15 +131,29 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             foreach (var earlier in asked)
                 if (earlier.Equals(question))
                     return null;
+            // A polynomial on the way with a term whose coefficient is 0 only by rounding is another equation without it,
+            // and so is any spelling of this one that drops it: the outermost question is then left unsolved, whatever
+            // route answered. 4 (x - 1/sqrt(2)) (x - 1/sqrt(2) - (1 - erf(25))) (x^2 + sqrt(2) x + 3/2) = 0 written out,
+            // declined as a polynomial, was answered { } through a replacement that had lost its x^3 term.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            // Once one has been met, nothing asked inside is answered either, since the answer will not be used.
+            var outermost = asked.Count == 0;
+            if (outermost)
+                PolynomialSolver.ATermWasRoundedAway = false;
+            else if (PolynomialSolver.ATermWasRoundedAway)
+                return null;
             asked.Add(question);
+            Set? solved;
             try
             {
-                return SolveInvertingAsked(expr, x, compensateSolving);
+                solved = SolveInvertingAsked(expr, x, compensateSolving);
             }
             finally
             {
                 asked.RemoveAt(asked.Count - 1);
             }
+            // The flag is left set for Solve, which states the equation as asked.
+            return outermost && PolynomialSolver.ATermWasRoundedAway ? null : solved;
         }
 
         /// <summary>

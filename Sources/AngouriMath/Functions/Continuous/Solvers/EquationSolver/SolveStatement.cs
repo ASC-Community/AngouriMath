@@ -2661,10 +2661,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// The equation as it was written where the solver left the whole of it unsolved: the
         /// solver works on <c>left - right = 0</c>, and <c>{ x : x! = 6 }</c> reads better than
-        /// <c>{ x : x! - 6 = 0 }</c>, which says the same.
+        /// <c>{ x : x! - 6 = 0 }</c>, which says the same. The difference is either simplified or as
+        /// it was asked, which is how an equation left unsolved for a term rounded away is stated.
+        /// https://github.com/asc-community/AngouriMath/issues/2891
         /// </summary>
         private static Set AsWritten(Set solved, Entity difference, Entity equation, Variable x)
-            => solved is ConditionalSet { Predicate: Equalsf(var rearranged, Integer { IsZero: true }) } && rearranged == difference.InnerSimplified
+            => solved is ConditionalSet { Predicate: Equalsf(var rearranged, Integer { IsZero: true }) }
+               && (rearranged == difference || rearranged == difference.InnerSimplified)
                 ? new ConditionalSet(x, equation)
                 : solved;
 

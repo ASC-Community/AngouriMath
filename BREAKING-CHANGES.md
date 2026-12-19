@@ -131,6 +131,35 @@ to the solver's other routes. The default codomain,
 | `abs(x) + sqrt(x - 5) = x + sqrt(x - 5)` | `[0; +oo)` | `[5; +oo)` |
 | `sqrt(x + 3) + abs(x^2 - 1) = sqrt(x + 3) + (x^2 - 1)` | `(-oo; -1] \/ [1; +oo)` | `[-3; -1] \/ [1; +oo)` |
 
+### A Ferrari quartic with two roots close together keeps them, and keeps whether they are real
+
+**Silent: roots change.** Where two roots of a quartic are within the rounding of each other, as the roots
+`1/sqrt(2) -+ 2.4e-274 i` of `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0` are, the argument of the last square root
+of Ferrari's formula for that pair is a cancellation, and it was evaluated as rounding: the pair was answered as one
+real root, whether it was real or not, and over the complex numbers one root was missing. That argument is now read as
+the quartic's discriminant over the other factors of it, with the discriminant read past its cancellation, and a
+negative one is written `i sqrt(-A)`. A number with an error function near its limit inside a product or a power, as
+`(3 + (1 - erf(25))^2) / 4`, is not simplified onto the rational it is near, and a number in the root of the
+resolvent is enclosed in as many digits as such an error function asks for. Such equations take seconds, up to about
+fifteen, where they took one to four, and `(x - 1/sqrt(2))^2 (x^2 - 3) + (1 - tanh(120))^2 = 0` takes 54 seconds where
+it took 9. A polynomial with a coefficient that is 0 only because rounding made it so, as the `-4 (1 - erf(25))` of `x^3`
+in `4 (x - 1/sqrt(2)) (x - 1/sqrt(2) - (1 - erf(25))) (x^2 + sqrt(2) x + 3/2)` written out, was solved as the
+polynomial without that term, and its equation is now left unsolved, by whichever route reaches it. Measured on
+master (53f118bb5) and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `(3 + (1 - erf(25))^2) / 4`, inner-simplified | `3/4` | as written |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25))^2 = 0` | three roots, `sqrt(2)/2` once | four roots, `0.7071... -+ 2.4e-274 i` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(15)) (sqrt(2) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) (sqrt(2) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0` | unsolved | four roots, `0.7071... -+ 8.3e-138 i`; over the reals `{ }` |
+| `4 x^4 - 4 sqrt(2) x + 3 - (1 - erf(25))^2 = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.4e-274` |
+| `x^2 + (1 - erf(25)) x = 0` | `{ 0 }` | unsolved |
+| `x^3 + (1 - erf(25)) x^2 - x = 0` | `{ 0, 1, -1 }` | unsolved |
+| `x^2 + (sqrt(2) - (sqrt(2) + e^(-700))) x = 0` | `{ 0 }` | `{ 0, e^(-700) }` |
+
 ### Over the reals, a root in Ferrari's or Cardano's radicals that is not real is not answered
 
 **Silent: non-real roots go.** Under `MathS.Settings.Codomain = Domain.Real`, a root is dropped where an
@@ -565,7 +594,7 @@ branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
 | `x^3 - 3/2 x + (2 + (1 - erf(30))) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 + (erf(30) - 1)) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` and `0.7071...` | `-sqrt(2)` and the two roots `0.7071... -+ 2.1e-197` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` | `-sqrt(2)` and the two roots `0.7071... -+ 3.4e-274` |
-| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | unsolved; it has no real root |
+| `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
 | `4 x^4 - 4 sqrt(2) x + 3 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.3e-172` |
 
 ### Over the reals, a family over a continuous parameter keeps only its real members
