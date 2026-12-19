@@ -5,6 +5,8 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
+using AngouriMath.Core;
 using AngouriMath.Extensions;
 using Xunit;
 using static AngouriMath.Entity;
@@ -39,6 +41,45 @@ namespace AngouriMath.Tests.Algebra
                 var root = $"({shift}) + ({unity}) * sgn({cube}) * abs({cube})^(1/3)".ToEntity();
                 Assert.Contains(answer, found => Number.IsZero((found - root).EvalNumerical()));
             }
+        }
+
+        /// <summary>
+        /// With a name in the coefficients <c>D0</c> is not a number, and it was not read as 0 where it is 0 for every value
+        /// of the name: <c>(x + y^2)^3 = 1</c> has <c>D0 = (3 y^2)^2 - 9 (y^2)^2</c> and <c>D1 = -27</c>, so <c>C</c> was the
+        /// cube root of <c>(-27 + sqrt(27^2)) / 2</c>, which is 0, and each member divided 0 by it. Its three members had a
+        /// value at no <c>y</c>, and the real root <c>1 - y^2</c> was lost, over the complex numbers and the reals alike.
+        /// https://github.com/asc-community/AngouriMath/issues/3017
+        /// </summary>
+        [Theory]
+        [InlineData("(x + y^2)^3 = 1", "-y^2", "1")]
+        [InlineData("(x - 2 * y)^3 = 2", "2 * y", "2")]
+        [InlineData("(x - y)^3 = y^2", "y", "y^2")]
+        [InlineData("(2 * x + y)^3 = y", "-y / 2", "y / 8")]
+        [InlineData("x^3 + 3 * y * x^2 + 3 * y^2 * x + y^3 - y - 1 = 0", "-y", "y + 1")]
+        public void Issue3017_WithANameItsRootsAreTheCubeRootsShifted(string equation, string shift, string cube)
+        {
+            var answer = Assert.IsType<FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(3, answer.Count);
+            foreach (var at in new[] { "-5/2", "2/3", "3" })
+            {
+                var values = answer.Select(found => found.Substitute("y", at).EvalNumerical()).ToList();
+                foreach (var unity in new[] { "1", "-1/2 + sqrt(3) / 2 * i", "-1/2 - sqrt(3) / 2 * i" })
+                {
+                    var root = $"({shift}) + ({unity}) * sgn({cube}) * abs({cube})^(1/3)".ToEntity().Substitute("y", at).EvalNumerical();
+                    Assert.Contains(values, value => Number.IsZero((value - root).EvalNumerical()));
+                }
+            }
+        }
+
+        /// <summary>Over the reals the real root of <c>(x + y^2)^3 = 1</c> is answered, and it is <c>1 - y^2</c>.</summary>
+        [Fact]
+        public void Issue3017_OverTheRealsTheRealRootIsAnswered()
+        {
+            FiniteSet answer;
+            using (MathS.Settings.Codomain.Set(Domain.Real))
+                answer = Assert.IsType<FiniteSet>("(x + y^2)^3 = 1".ToEntity().Solve("x"));
+            var root = Assert.Single(answer);
+            Assert.Equal(Number.Integer.Zero, (root - (1 - MathS.Sqr(MathS.Var("y")))).Simplify());
         }
 
         [Fact]

@@ -329,6 +329,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (!value.Nodes.Any(static node => node is Erff or Erfcf) || value.Vars.Any())
                 return null;
+            // As a polynomial in its radicals, constants and tails, the terms that cancel are cancelled in rationals,
+            // whatever the expansion below is capped at: the discriminant of (x - r)^2 (x^2 + x + 1) + 1 - erf(15),
+            // expanded, r = sqrt(2)/2, passed the cap, and its pair, which is not real, was answered as r.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+            if (InItsAtoms(value, ERational.One) is { } inAtoms && inAtoms.Evaled is Complex { IsFinite: true, IsZero: false }
+                && IsEnclosedNearItsValue(inAtoms) is true)
+                return inAtoms;
             var tails = new Dictionary<Entity, Variable>();
             Variable TailOf(Entity argument)
             {
@@ -361,12 +369,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     expression = expression.Substitute(pair.Value, MathS.Erfc(pair.Key));
                 return expression.InnerSimplified;
             }
-
-            // Only an argument at least 2 from 0, where erf is within 0.005 of its limit.
-            static int? SignOf(Entity argument)
-                => argument.Evaled is Real { IsFinite: true } real && real.EDecimal.Abs().CompareTo(EDecimal.FromInt32(2)) >= 0
-                    ? (real.IsNegative ? -1 : 1) : null;
         }
+
+        /// <summary>
+        /// The sign of <paramref name="argument"/>, an argument of an error function read as its limit less a tail:
+        /// only one at least 2 from 0, where erf is within 0.005 of its limit; null elsewhere.
+        /// </summary>
+        private static int? SignOf(Entity argument)
+            => argument.Evaled is Real { IsFinite: true } real && real.EDecimal.Abs().CompareTo(EDecimal.FromInt32(2)) >= 0
+                ? (real.IsNegative ? -1 : 1) : null;
 
         /// <summary>
         /// Whether <paramref name="rewritten"/>, a rational that <paramref name="value"/>, which is not, was rewritten
@@ -698,7 +709,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // D0/C being 0; that is -b/(3a) three times where D1 is 0 as well. For a negative D1 the
             // cube root is written as the negative of the cube root of -D1, which is a cube root of
             // D1 whichever root of a negative number a power is read as.
-            var shifted = IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
+            // With a name in the coefficients D0 is not a number, and it is 0 for every value of the names where, read as
+            // a polynomial over the rationals in them, it is the zero polynomial: (x + y^2)^3 = 1 has D0 = (3 y^2)^2 -
+            // 9 (y^2)^2, and taken for not 0 its C was the cube root of (-27 + sqrt(27^2)) / 2, which is 0, and D0/C was
+            // 0/0 at every y, so the root 1 - y^2 was lost. D1 is then collected too, so that -27 is read as a number.
+            // https://github.com/asc-community/AngouriMath/issues/3017
+            var shifted = D0.Vars.Any()
+                ? IsZeroAsAPolynomial(D0)
+                : IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
+            if (shifted && D1.Vars.Any())
+                D1 = ExactlyExpanded(writtenD1) ?? D1;
             if (!shifted)
             {
                 D0 = EvaluableWhereSmall(D0, MathS.Sqr(b), 3 * a * c);
@@ -721,6 +741,34 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return new[] { u1, u2, u3 }.Select(uk =>
                 shifted ? -(b + uk * C) / 3 / a : -(b + uk * C + D0 / C / uk) / 3 / a);
         }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, a polynomial in the names in it, is 0 for every value of them: read as a
+        /// polynomial over the rationals, so that its terms cancel exactly, whatever expanding it would have been capped
+        /// at. Never where a number in it is not rational, which simplifying could have rounded.
+        /// </summary>
+        private static bool IsZeroAsAPolynomial(Entity value)
+            => AsAPolynomial(value, out _) is { IsZero: true };
+
+        /// <summary>
+        /// <paramref name="value"/> read as a polynomial over the rationals in the names in it, which are listed in
+        /// <paramref name="names"/>; null where it is not one.
+        /// </summary>
+        private static MultivariatePolynomial? AsAPolynomial(Entity value, out List<Variable> names)
+        {
+            names = value.Vars.ToList();
+            var indices = new Dictionary<Variable, int>();
+            for (var i = 0; i < names.Count; i++)
+                indices[names[i]] = i;
+            return names.Count == 0 ? null : MultivariatePolynomial.TryParse(value, indices);
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, a polynomial over the rationals in the names in it, with its terms collected; null
+        /// where it is not one.
+        /// </summary>
+        private static Entity? ExactlyExpanded(Entity value)
+            => AsAPolynomial(value, out var names) is { } polynomial ? polynomial.ToEntity(names) : null;
 
         /// <summary>
         /// Whether <paramref name="value"/>, which a formula below divides by or branches on, is zero: exactly where
@@ -816,6 +864,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return overPowers;
             if (WithErrorFunctionsAsTails(value) is { } tails && Evaluable(tails))
                 return tails;
+            // As a polynomial over the rationals in its radicals, constants and their negative powers, which no expansion
+            // cap stops before its terms cancel.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+            if (InItsAtoms(value, ERational.One) is { } inAtoms && Evaluable(inAtoms))
+                return inAtoms;
             if (simplifying && Functions.PartialFractions.Bare(value.Simplify()) is var simplified && Evaluable(simplified))
                 return simplified;
             // Zero only where nothing shows otherwise: a sum whose parts evaluate alike is read as 0 by
@@ -910,12 +964,28 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (atoms.Count == 0)
                     return null;
             }
+            // A constant to a negative power, e^(-100), is an atom of its own, not a polynomial in e: a perturbation
+            // (1 - erf(12)) e^(-100) of a double root was otherwise read as rounding.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+            foreach (var power in value.Nodes.Where(static node => node is Powf(Variable.Constant, Integer { EInteger.Sign: < 0 })).ToList())
+                if (symbolic.ContainsNode(power))
+                    symbolic = symbolic.Substitute(power, AtomOf(power, null));
             symbolic = symbolic.Replace(node =>
             {
                 switch (node)
                 {
                     case Variable.Constant:
                         return AtomOf(node, null);
+                    // An error function near its limit is the limit less its tail, erf(a) = 1 - erfc(a), and the tail is
+                    // the atom: so the limit cancels in rationals, where as an atom erf(15) left a sum of numbers near 1
+                    // that cancel to 10^(-100), which evaluates to rounding.
+                    // https://github.com/asc-community/AngouriMath/issues/2891
+                    // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                    case Erff(var argument) when SignOf(argument) is { } sign:
+                        return sign > 0 ? 1 - AtomOf(MathS.Erfc(argument.InnerSimplified), null) : -1 + AtomOf(MathS.Erfc((-argument).InnerSimplified), null);
+                    case Erfcf(var argument) when SignOf(argument) is { } sign:
+                        return sign > 0 ? AtomOf(MathS.Erfc(argument.InnerSimplified), null) : 2 - AtomOf(MathS.Erfc((-argument).InnerSimplified), null);
                     case Powf(Rational @base, var written) when FractionIn(written) is { ERational: var exponent }:
                         if (!exponent.Denominator.CanFitInInt32() || exponent.Denominator.ToInt32Checked() > MultivariatePolynomial.MaxDegree
                             || !exponent.Numerator.CanFitInInt32() || @base.ERational.IsZero)
@@ -1114,6 +1184,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? numeric ? EvaluableWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, simplifying: false, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27) : MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27
                 : ExactWhereSmall(MathS.Sqr(Q) / 4 + MathS.Pow(P, 3) / 27, MathS.Sqr(Q) / 4, MathS.Pow(P, 3) / 27));
             var R = -Q / 2 + S;
+            // Either sign of the square root gives a cube U^3 whose U - P/(3U) is a root of the resolvent, and the one
+            // whose sum cancels is the one not to take: with three roots of the quartic in a cluster read exactly, P is
+            // far smaller than Q, S is |Q|/2 to past the working digits, and for a positive Q the sum was 0, U was 0 and
+            // t was NaN. (x - sqrt(3))^3 (x + sqrt(3)) - (1 - erf(15)) = 0, written out, was answered { }.
+            // https://github.com/asc-community/AngouriMath/issues/2891
+            if (numeric && !(P is Rational && Q is Rational) && IsSmallBesideItsTerms(R, Q / 2, S)
+                && !IsSmallBesideItsTerms(-Q / 2 - S, Q / 2, S))
+                R = -Q / 2 - S;
             var U = MathS.Pow(R, oneThird)
                 .InnerSimplified;
             // R is 0 exactly where P is 0 and the square root of Q^2/4 is Q/2, Q not negative: decided on the rationals

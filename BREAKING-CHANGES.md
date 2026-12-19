@@ -182,6 +182,30 @@ to the solver's other routes. The default codomain,
 | `abs(x) + sqrt(x - 5) = x + sqrt(x - 5)` | `[0; +oo)` | `[5; +oo)` |
 | `sqrt(x + 3) + abs(x^2 - 1) = sqrt(x + 3) + (x^2 - 1)` | `(-oo; -1] \/ [1; +oo)` | `[-3; -1] \/ [1; +oo)` |
 
+### A quartic perturbed by an error function's tail or `e^(-k)` keeps whether its close pair is real
+
+**Silent: roots change.** A quartic with a double root perturbed by less than the working digits, written out, decides
+whether the pair is real by its discriminant. Where the perturbation is the tail of an error function near its limit,
+`1 - erf(15)`, the discriminant passed the cap on expansion before its terms near 1 cancelled, and was read as rounding:
+a pair just off the axis was answered as one real root, and of two real roots `10^(-100)` to `10^(-347)` apart one was
+answered. The discriminant, and any quantity of the formulas read past its cancellation, is now also read as a
+polynomial over the rationals in its radicals and constants, with `erf(a)` written `1 - erfc(a)` and the tail and a
+constant's negative power, `e^(-100)`, as symbols of their own, so that the terms near 1 cancel exactly. With three
+roots in a cluster read that way, Ferrari's resolvent took the sign of its square root whose sum cancels, and divided
+by the 0 left: the other sign is taken there now. Such equations take longer: in a sweep of 1152 quartics the median is
+8% slower, a quartic answered rightly now where it was not takes up to 150 seconds, and one answered rightly before,
+`((x - sqrt(2)/2)^2 + ((1 - erf(25)) (sqrt(2) - 1))^2) (x^2 - 3) = 0` written out, takes 34 seconds where it took 5,
+run alone. Measured on master (ff52323b2) and on this branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
+
+| Over the reals, written out | Was (master) | Now |
+|---|---|---|
+| `(x - sqrt(2)/2)^2 (x^2 + x + 1) + (1 - erf(15)) = 0` | `{ 0.7071... }` | `{ }` |
+| `((x - sqrt(2)/2)^2 + ((1 - erf(12)) e^(-100))^2) (x^2 + x + 1) = 0` | `{ 0.7071... }` | `{ }` |
+| `(x - sqrt(2)/2) (x - sqrt(2)/2 - (1 - erf(25))) (x^2 + x + 1) = 0` | one root, `sqrt(2)/2` | the two roots `sqrt(2)/2` and `sqrt(2)/2 + 8.3e-274` |
+| `(x - sqrt(2)/2) (x - sqrt(2)/2 + (e^(-400))^2) (x^2 + x + 1) = 0` | one root | the two roots, `3.7e-348` apart |
+| `(x - sqrt(3))^3 (x + sqrt(3)) - pi 10^(-200) = 0` | `{ }` | the two real roots, `-sqrt(3) - 7.6e-202` and `sqrt(3) + 2.1e-67` |
+| `(x - sqrt(3))^3 (x + sqrt(3)) - e^(-150) = 0` | `-sqrt(3)` and `1.7320508075688772935273452`, which is no root | `-sqrt(3) - 1.7e-67` and `sqrt(3) + 1.27e-22` |
+
 ### A Ferrari quartic with two roots close together keeps them, and keeps whether they are real
 
 **Silent: roots change.** Where two roots of a quartic are within the rounding of each other, as the roots
@@ -368,6 +392,24 @@ Cardano's for `x^3 - 3x + b = 0`, and roots that carry a condition already, are 
 | `x^4 + b x^2 + 1 = 0` | `{ sqrt((-b - sqrt(b ^ 2 - 4)) / 2), ... }` | each `provided b ^ 2 - 4 >= 0 and (-b - sqrt(b ^ 2 - 4)) / 2 >= 0`, and so on |
 | `x^6 + x^3 + b = 0` | `((-1 -+ sqrt(1 - 4 * b)) / 2) ^ (1/3)` times each cube root of 1 | `{ ((-1 - sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0, ((-1 + sqrt(1 - 4 * b)) / 2) ^ (1/3) provided 1 - 4 * b >= 0 }` |
 | `x^3 = -8`, `x^2 = -8`, `x^(2/3) = b`, `x^3 - 3x + b = 0`, anything over the complex numbers | | unchanged |
+
+### A cubic in a name whose depressed form has no linear term keeps its roots
+
+**Silent: roots that had a value nowhere become the roots.** A cubic with a name among its coefficients whose
+`D0 = b^2 - 3ac` is 0 for every value of the name, as every shifted cube `(x + u)^3 = v` is, was solved by
+Cardano's formula as though `D0` were not 0. For `(x + y^2)^3 = 1`, `D1 = -27`, so `C`, the cube root of
+`(D1 + sqrt(D1^2)) / 2`, was 0 and each member divided 0 by it: the three members had a value at no `y`, and the
+root `1 - y^2` was lost, over the complex numbers and the reals alike. `D0` is now read as a polynomial over the
+rationals in the names, and where it is the zero polynomial the roots are `-(b + u C) / (3a)` with `C` a cube root of
+`D1`, as they already were with numbers for coefficients. Measured on master (ff52323b2) and on this branch
+([#3017](https://github.com/asc-community/AngouriMath/issues/3017)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(x + y^2)^3 = 1` | three members through `((... + sqrt(...)) / 2) ^ (1/3)`, each with `0 / 0` at every `y` | `{ -(3 y^2 - 3) / 3, ... }`, the roots `1 - y^2` and `1 - y^2` times a cube root of unity; over the reals `{ -(3 y^2 - 3) / 3 }` |
+| `(x - 2y)^3 = 2` | the same | `2y + 2^(1/3)` and the two through a cube root of unity; over the reals `{ -(-6 y - 3 2^(1/3)) / 3 }` |
+| `(x - y)^3 = y^2` | the same | `y - (-27 y^2)^(1/3) / 3` and the two through a cube root of unity, the two over the reals `provided -27 y^2 = 0` |
+| a cubic with numbers for coefficients, or whose `D0` is 0 at some values of the name only | | unchanged |
 
 ### Over the reals, Cardano's two roots through a cube root of unity are provided where all three are real
 
