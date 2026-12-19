@@ -295,19 +295,20 @@ namespace AngouriMath.Tests.Algebra
             => Assert.Equal(2, Assert.IsType<FiniteSet>(Solved("x^4 - (a^2 + 1)", Domain.Real)).Count);
 
         /// <summary>
-        /// Each root here is real at some real value of the symbols, so the answer is the one over the
-        /// complex numbers. A root that is a power of a real, a logarithm, or a number off the real line
-        /// times a real is provided where it is real instead, as <c>x^2 + a x + e^a</c>'s where
-        /// <c>a^2 &gt;= 4 e^a</c>: see <see cref="OverTheRealsARadicalRootIsKeptWhereItIsRealTest"/> and
-        /// <see cref="OverTheRealsARootRealForSomeValuesIsProvidedTest"/>.
+        /// Each root here is real at some real value of the symbols, so it is kept, provided where it is
+        /// real, as <c>x^2 + a x + e^a</c>'s are where <c>a^2 &gt;= 4 e^a</c>: see
+        /// <see cref="OverTheRealsARadicalRootIsKeptWhereItIsRealTest"/>,
+        /// <see cref="OverTheRealsARootRealForSomeValuesIsProvidedTest"/> and
+        /// <see cref="OverTheRealsAFamilyThroughANameIsRealTest"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
         /// </summary>
         [Theory]
-        [InlineData("sin(x) - a")]
-        [InlineData("cos(x) - a^2")]
-        public void KeepsARootRealSomewhere(string equation)
+        [InlineData("sin(x) - a", "union({ arcsin(a) + 2 * pi * n provided -1 <= a and a <= 1, pi - arcsin(a) + 2 * pi * n provided -1 <= a and a <= 1 }, n in ZZ)")]
+        [InlineData("cos(x) - a^2", "union({ arccos(a ^ 2) + 2 * pi * n provided -1 <= a ^ 2 and a ^ 2 <= 1, -arccos(a ^ 2) + 2 * pi * n provided -1 <= a ^ 2 and a ^ 2 <= 1 }, n in ZZ)")]
+        public void KeepsARootRealSomewhere(string equation, string real)
         {
-            Assert.Equal(Solved(equation, Domain.Complex), Solved(equation, Domain.Real));
-            Assert.Equal(SolvedAsAnEquation(equation, Domain.Complex), SolvedAsAnEquation(equation, Domain.Real));
+            Assert.Equal(real.ToEntity(), Solved(equation, Domain.Real));
+            Assert.Equal(real.ToEntity(), SolvedAsAnEquation(equation, Domain.Real));
         }
     }
 }

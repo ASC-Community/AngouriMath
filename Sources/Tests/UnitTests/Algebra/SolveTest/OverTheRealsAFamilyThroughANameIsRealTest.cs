@@ -1,0 +1,100 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Collections.Generic;
+using System.Linq;
+using AngouriMath.Core;
+using AngouriMath.Extensions;
+using Xunit;
+using static AngouriMath.Entity;
+
+namespace AngouriMath.Tests.Algebra
+{
+    /// <summary>
+    /// Over the reals a family of roots through another name, or through a whole parameter alone, is its
+    /// real members: <c>sin(x) = y</c> was <c>arcsin(y) + 2 pi n</c> at every real <c>y</c>,
+    /// <c>sin(x y) = 3</c> and <c>cos(sqrt(x) - y) = -3</c> had families none of whose members is real,
+    /// <c>cos(x^2 + y^2) = y^2</c> kept the square roots of negative numbers, and <c>sin(x^3 - x) = pi/4</c>
+    /// Cardano's roots that are not real at any <c>n</c>.
+    /// https://github.com/asc-community/AngouriMath/issues/3010
+    /// </summary>
+    [Trait("Area", "Algebra")]
+    public sealed class OverTheRealsAFamilyThroughANameIsRealTest
+    {
+        private static readonly int[] Indices = { -3, -2, -1, 0, 1, 2, 3 };
+
+        /// <summary>
+        /// The members at <see cref="Indices"/> of <paramref name="roots"/> at <c>y</c>, each whose condition
+        /// holds there, checked to be real and a root of <paramref name="equation"/>.
+        /// </summary>
+        private static List<Number.Real> RealMembers(Entity roots, string equation, string y)
+        {
+            var written = equation.ToEntity() is Equalsf(var left, var right) ? left - right : equation.ToEntity();
+            var at = y.ToEntity();
+            var values = new List<Number.Real>();
+            foreach (var member in roots.Members(Indices))
+            {
+                var (body, condition) = member is Providedf(var expression, var predicate) ? (expression, predicate) : (member, (Entity)Boolean.True);
+                var holds = condition.Substitute("y", at).Simplify().Evaled;
+                Assert.True(holds is Boolean, $"{member} has the condition {holds} at y = {y}");
+                if (holds == Boolean.False)
+                    continue;
+                var value = body.Substitute("y", at).EvalNumerical();
+                Assert.True(value is Number.Real, $"{member} is {value} at y = {y}, not real");
+                var residual = written.Substitute("y", at).Substitute("x", value).EvalNumerical();
+                Assert.True(residual is Number.Complex { IsFinite: true } r && r.Abs().EDecimal.ToDouble() < 1e-9, $"{value} leaves {residual} at y = {y}");
+                values.Add((Number.Real)value);
+            }
+            return values;
+        }
+
+        [Theory]
+        [InlineData("sin(x) = y", "1/2", "pi / 6", "5 pi / 6")]
+        [InlineData("sin(x) = y", "-1", "-pi / 2")]
+        [InlineData("sin(x) = y", "2")]
+        [InlineData("sin(x) = y", "-37/10")]
+        [InlineData("sin(x y) = 3", "37/100")]
+        [InlineData("sin(x y) = 3", "-2")]
+        [InlineData("cos(x / y - 1) = y^2", "1/2", "(arccos(1/4) + 1) / 2", "(1 - arccos(1/4)) / 2")]
+        [InlineData("cos(x / y - 1) = y^2", "-13/10")]
+        [InlineData("cos(sqrt(x) - y) = -3", "37/100")]
+        [InlineData("cos(sqrt(x) + y) = -3", "-2")]
+        [InlineData("cos(x^2 + y^2) = y^2", "37/100", "1.13866810727959492768693262696", "-1.13866810727959492768693262696")]
+        [InlineData("cos(x^2 + y^2) = y^2", "21/10")]
+        [InlineData("(y x + 1)^2 - 3 (y x + 1) = -3", "37/100")]
+        [InlineData("sin(x^3 - x) = pi / 4", "0", "1.30155520251867462823776522493861")]
+        [InlineData("cos(x^4 - 5 x^2) = 1", "0", "0", "sqrt(5)", "-sqrt(5)")]
+        public void Issue3010_AFamilyOverTheRealsIsItsRealMembers(string equation, string y, params string[] roots)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            foreach (var solved in new Entity[] { MathS.SolveEquation(equation.ToEntity(), "x"), equation.ToEntity().Solve("x") })
+            {
+                var members = RealMembers(solved, equation, y);
+                foreach (var root in roots)
+                {
+                    var expected = (Number.Real)root.ToEntity().EvalNumerical();
+                    Assert.True(members.Any(member => ((Number.Real)(member - expected).EvalNumerical()).Abs().EDecimal.ToDouble() < 1e-9),
+                        $"{root} is missing from {solved.Stringize()} at y = {y}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// A member whose every value is real is answered as it was: <c>sin(x) = 1/2</c> and the square roots of
+        /// <c>sin(x^2) = 1/2</c>, which are real from <c>n = 0</c> on.
+        /// </summary>
+        [Theory]
+        [InlineData("sin(x) = 1/2", "union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)")]
+        [InlineData("sin(x^2) = 1/2", "union({ sqrt(pi / 6 + 2 * pi * n), -sqrt(pi / 6 + 2 * pi * n), sqrt(5/6 * pi + 2 * pi * n), -sqrt(5/6 * pi + 2 * pi * n) }, n in ZZ /\\ [0; +oo))")]
+        [InlineData("tan(x) = y", "union({ arctan(y) + pi * n }, n in ZZ)")]
+        public void Issue3010_AFamilyRealThroughoutIsKept(string equation, string expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Equal(expected.ToEntity(), MathS.SolveEquation(equation.ToEntity(), "x"));
+        }
+    }
+}
