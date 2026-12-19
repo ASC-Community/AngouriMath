@@ -708,7 +708,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // One condition, the root's own and this, as a root that has some keeps them.
                 Entity where = imaginaryPart.EqualTo(Integer.Zero);
                 for (var conditioned = root; conditioned is Providedf(var expression, var predicate); conditioned = expression)
-                    where = predicate & where;
+                    where = StatementSolver.Conjoined(predicate, where);
                 return new List<Entity> { body.Provided(where) };
             }
             var members = new List<Entity>();

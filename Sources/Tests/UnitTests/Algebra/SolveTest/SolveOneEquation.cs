@@ -9,6 +9,7 @@ using AngouriMath;
 using static AngouriMath.Entity.Number;
 using Xunit;
 using System.Collections.Generic;
+using System.Linq;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Set;
 
@@ -250,7 +251,18 @@ namespace AngouriMath.Tests.Algebra
         public void APolynomialInAPowerOfASymbolicBase()
         {
             using (MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real))
-                TestSolver("a^x + (a^2)^x - c", 2);
+            {
+                // At a = 3 and c = 4, a^x is (-1 + sqrt(17)) / 2, and not (-1 - sqrt(17)) / 2, which is negative: that
+                // root is not real there, and is provided away.
+                // https://github.com/asc-community/AngouriMath/issues/3008
+                Entity equation = "a^x + (a^2)^x - c";
+                var roots = ((Set)equation.SolveEquation(x).InnerSimplified).Members(0).ToList();
+                Assert.Equal(2, roots.Count);
+                var atTheSample = new Dictionary<Entity.Variable, Integer> { ["a"] = 3, ["c"] = 4 };
+                var real = roots.Where(root => root.Substitute(atTheSample).EvalNumerical() is Real { IsFinite: true }).ToList();
+                Assert.Single(real);
+                AssertRoots(equation, x, real[0]);
+            }
             Assert.IsType<ConditionalSet>(((Entity)"a^x + (a^2)^x - c").SolveEquation(x));
         }
 
