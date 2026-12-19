@@ -1504,6 +1504,23 @@ on this branch ([#2902](https://github.com/asc-community/AngouriMath/issues/2902
 | `ln(sqrt(-3 (x - 1)(x - 4)) + 1)/x^2` | the same shape, off the real line by `1.4081 i` on `(1, 1.11)` and `(3.89, 4)` | `... ln(abs(...)) ...`, real |
 | `ln(x/3 - sqrt((x + 2)(x - 3)))/x^2` | off the real line by `0.4877 i` on all of its integrand's real domain, `(3, 3.22)` | `... ln(abs(...)) ...`, real |
 
+### Over the reals, a repaired antiderivative is measured again
+
+**Silent: answers off the real line on a second interval are real there.** Under
+`MathS.Settings.Codomain = Domain.Real`, an answer found off the real line where its integrand is real was repaired,
+and the repair was measured only at the points that had found it. Another interval where the answer was off the real
+line, holding none of those points, was left as it was: `ln(sqrt(2 (x + 1/2)(x - 2)) - x)/(x - 6)^2` is off at
+`-0.61`, a fixed sample point, through one logarithm, and on `(-0.565, -0.5)` through two artanh pieces
+`ln((1 + u)/(1 - u))`. The modulus of the first made it real at every point measured, and the grid that finds the
+second was searched only where those points found nothing, so the answer was off by `2.1681 i` there. The repaired
+answer is now measured again, until a measurement leaves it as it is. The default codomain is unchanged. Measured on
+master (ff52323b2) and on this branch ([#2902](https://github.com/asc-community/AngouriMath/issues/2902)).
+
+| `Integrate(x)` over the reals | Was (master) | Now |
+|---|---|---|
+| `ln(sqrt(2 (x + 1/2)(x - 2)) - x)/(x - 6)^2` | `... ln((1 + 1/17 * sqrt(34) * (2 + 3/2 * x) / sqrt((x + 1/2) * (x - 2))) / (1 - ...)) ...`, off the real line by `2.1681 i` on `(-0.565, -0.5)`: `0.4324015 + 2.1680752 i` at `-0.554` | `... ln(abs((1 + ...) / (1 - ...))) ...`, real |
+| `ln(sqrt(2 (x - 1/2)(x - 9/2)) + x/2)/(x - 6)^2` | the same shape, off the real line by `-2.7778 i` on `(4.5, 5.3)`: `0.0765296 - 2.7777897 i` at `5` | `... ln(abs(...)) ...`, real |
+
 
 ### A polynomial whose coefficients are complex and not exact has every root
 

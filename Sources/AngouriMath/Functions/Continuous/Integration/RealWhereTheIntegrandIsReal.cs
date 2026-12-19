@@ -47,7 +47,9 @@ namespace AngouriMath.Functions.Algebra
     /// polynomials (<see cref="PointsBetweenTheRealRoots"/>), where an interval can be shorter than the gaps between
     /// the fixed ones. Where none of those finds the answer off the real line, it is looked for on a fine grid in
     /// doubles (<see cref="WhereItLooksOffTheRealLine"/>), since an interval can also end at a root of the answer's
-    /// own logarithm, and a point found there is measured as the others are.
+    /// own logarithm, and a point found there is measured as the others are. A repaired answer is measured again, since
+    /// a repair is measured only at the points that found the answer off the real line, and another interval where it
+    /// still is can hold none of them.
     /// https://github.com/asc-community/AngouriMath/issues/2902
     /// </para>
     /// </remarks>
@@ -59,6 +61,28 @@ namespace AngouriMath.Functions.Algebra
                 return antiderivative;
             if (antiderivative.Vars.Any(symbol => symbol != x) || integrand.Vars.Any(symbol => symbol != x))
                 return WithSymbols(antiderivative, integrand, x);
+            // A repair is measured at the points that found the answer off the real line, and another interval where it
+            // still is can hold none of them. ln(sqrt(2 (x + 1/2)(x - 2)) - x)/(x - 6)^2 is off at -0.61, a fixed point,
+            // through one logarithm, and on (-0.565, -0.5), short of every fixed point, through two artanh pieces
+            // ln((1 + u)/(1 - u)): the modulus of the first made the answer real at every point measured, and the grid
+            // that finds the second is only searched where those points find nothing. So the answer is measured again
+            // after each repair, until a pass leaves it as it is.
+            for (var pass = 0; pass < MostPasses; pass++)
+            {
+                var repaired = OnePass(antiderivative, integrand, x);
+                if (repaired == antiderivative)
+                    break;
+                antiderivative = repaired;
+            }
+            return antiderivative;
+        }
+
+        /// <summary>
+        /// One measurement of <see cref="Of"/> for an answer in the variable alone, and its repair: the answer as it was
+        /// where it is real at every point measured, or where neither repair holds.
+        /// </summary>
+        private static Entity OnePass(Entity antiderivative, Entity integrand, Variable x)
+        {
             var points = new List<Entity>();
             var written = new List<string>();
             foreach (var at in PointsBetweenTheRealRoots.With(SamplePoints, integrand, x))
@@ -336,6 +360,9 @@ namespace AngouriMath.Functions.Algebra
 
         /// <summary>How many times an inner logarithm's modulus is let make an outer one's argument real.</summary>
         private const int MostRounds = 3;
+
+        /// <summary>How many times <see cref="Of"/> measures an answer again after repairing it.</summary>
+        private const int MostPasses = 3;
 
         /// <summary>The size of an answer past which it is left as it is, rather than evaluated at every point.</summary>
         private const int LargestAnswerMeasured = 4000;
