@@ -766,6 +766,24 @@ a pole of `a + b` and far right, 436 wrong are right and every answer that was r
 | `digamma(10^1001 + 10^(-60) * i)` | `+oo` | `2304.887678 + 1e-1061 i` |
 | `digamma(10^1001 + i)` | `NaN` | `2304.887678 + 1e-1001 i` |
 
+### digamma and polygamma left of 1/2 with an imaginary part past 10^1000 have a value
+
+**Silent: `NaN` becomes a number.** Left of `Re z = 1/2` the polygamma functions are reflected through `cot(pi z)`,
+and an imaginary part past `10^1000` was read as an infinity for it, which made the value `NaN`. There `cot(pi z)` is
+`-i sgn(Im z)` to every digit and its derivatives are 0, so the reflection takes that limit. Measured on master
+(4d896183f) and on this branch, against the asymptotic series and mpmath, over 935 points with real parts from `-50`
+to `1/2` and imaginary parts from `10^2` to `10^5000`: 396 `NaN` are right and 4 are wrong in a part, whose real part
+`-1 - 10^(-60)` is rounded before the function sees it; the other 535 answers are unchanged
+([#3016](https://github.com/asc-community/AngouriMath/issues/3016)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `digamma(1/4 - 10^1001 * i)` | `NaN` | `2304.887678 - 1.570796327 i` |
+| `digamma(-5 + 10^5000 * i)` | `NaN` | `11512.92546 + 1.570796327 i` |
+| `digamma(-10^1001 - 10^1001 * i)` | `NaN` | `2305.234252 - 2.356194490 i` |
+| `polygamma(1, -10^1001 * i)` | `NaN` | `-5e-2003 + 1e-1001 i` |
+| `polygamma(3, -7/2 + 10^1001 * i)` | `NaN` | `2.4e-4003 + 2e-3003 i` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is
