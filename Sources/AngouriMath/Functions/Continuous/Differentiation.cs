@@ -169,7 +169,8 @@ namespace AngouriMath
         /// A polynomial argument is read to the fourth derivative, a rational function of real
         /// expressions, polynomials and functions of those to the second, and one nested deeper,
         /// <c>ln(ln(x))</c> in <c>arctan(ln(ln(x)))</c> or <c>e^(i pi sqrt(x))</c> in ln, to the first,
-        /// and only where the condition is short (<see cref="NestedConditionSize"/>). Built of <c>x</c>
+        /// and where the condition is long (<see cref="NestedConditionSize"/>), cut down to the parts that fit,
+        /// down to the argument being off the cut alone. Built of <c>x</c>
         /// and real numbers alone, it is read where a logarithm is in it and it can cross the cut:
         /// <c>ln(x)^2</c> and <c>arctan(ln(x))</c> at -1 can, <c>ln(ln(x))</c> cannot; and where it is
         /// real on intervals only and arrives at them from off the reals at a point where it has a
@@ -281,17 +282,23 @@ namespace AngouriMath
                 // Along the cut's line on an open set of the real line, where the shapes say so:
                 // that reads by x alone, where the parts' derivatives are compared exactly, and a
                 // part that is 0 but not written so would not be read as 0.
+                Entity alongIt = Boolean.False;
                 if (this is not Arccotanf && (alongTheReals ? Functions.TreeAnalyzer.WhereReal(argument, variable)
                         : Functions.TreeAnalyzer.WhereImaginary(argument, variable)) is var along && along != Boolean.False)
-                    keeps = Or(keeps, And(variable.In(Core.Domain.Real), along));
-                if (keeps == Boolean.True || nested && keeps.Complexity > NestedConditionSize)
+                    keeps = Or(keeps, alongIt = And(variable.In(Core.Domain.Real), along));
+                if (keeps == Boolean.True)
                     continue;
                 var heals = Heals(index, variable, argument, alongTheReals, crossing, polynomial);
                 if (heals == Boolean.True)
                     continue;
-                var condition = Or(!onTheCut(re, im), Or(keeps, heals));
+                var off = !onTheCut(re, im);
+                var condition = Or(off, Or(keeps, heals));
+                // For a nested argument the condition is cut down to what fits, rather than left out: each
+                // shorter one claims the rule on less, and the shortest, off the cut, still claims it only
+                // where the function has a derivative.
                 if (nested && condition.Complexity > NestedConditionSize)
-                    continue;
+                    condition = new[] { Or(off, keeps), Or(off, Or(alongIt, heals)), Or(off, alongIt), Or(off, heals) }
+                        .FirstOrDefault(static shorter => shorter.Complexity <= NestedConditionSize) ?? off;
                 where = And(where, condition);
             }
             return where;
@@ -299,11 +306,21 @@ namespace AngouriMath
 
         /// <summary>
         /// The most nodes a condition is written in for an argument nested deeper than <see cref="IsRationalInSimpleParts"/>
-        /// reads; past it the argument is not read. arsinh's of <c>sinh(sqrt(i x sin(x)))</c> has two such arguments,
-        /// whose conditions are 971 and 339 nodes: they took its derivative from 466 characters to 3140, and
-        /// <c>Simplify</c> of the derivative of <c>((x^2)^6)^(1/3)</c> minus it from 0.14 s to 1.6 s. <c>arctan(ln(ln(x)))</c>'s
-        /// is 123 and ln's of <c>e^(i pi sqrt(x))</c> 57.
+        /// reads. arsinh's of <c>sinh(sqrt(i x sin(x)))</c> has two such arguments, whose whole conditions are 971 and 339
+        /// nodes: they took its derivative from 466 characters to 3140, and <c>Simplify</c> of the derivative of
+        /// <c>((x^2)^6)^(1/3)</c> minus it from 0.14 s to 1.6 s. <c>arctan(ln(ln(x)))</c>'s is 123 and ln's of
+        /// <c>e^(i pi sqrt(x))</c> 57.
         /// </summary>
+        /// <remarks>
+        /// A longer condition is cut down rather than left out, which left the derivative one side's where the
+        /// function jumps: <c>x arcosh(ln(x)^2)</c> at -1 was <c>2.9800 + 2.5017 i</c>, where the whole condition of
+        /// arcosh's logarithm is 574 nodes, and <c>arcosh(2 e^(i pi x))^2</c> at 1 was <c>-22.7929 + 9.5548 i</c>. In
+        /// order, it keeps the argument keeping to its side, then moving along the cut or the expression healing, then
+        /// moving along the cut, then healing, and last the argument off the cut alone, the first that fits. Each holds
+        /// only where the whole condition does, so where the argument is on the cut the derivative is declined where the
+        /// part left out would have kept it: <c>cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))</c> at <c>pi</c>, which heals.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </remarks>
         private const int NestedConditionSize = 256;
 
         // Walks the cached children rather than Nodes, whose iterator allocates on every
@@ -619,9 +636,15 @@ namespace AngouriMath
         /// <paramref name="orders"/>-th, is of even order and positive where <paramref name="above"/> holds or negative
         /// where <paramref name="below"/> does. Where every derivative is 0 up to one that is 0
         /// identically, the argument moves along the cut, and <paramref name="flat"/> says whether
-        /// that keeps it on its side. Where all of those are 0 it is claimed, as arccot's rule
-        /// claims it: <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = x^2 - 4</c> moves along the
-        /// negative reals for <c>x^2 &lt; 3</c>, though its imaginary part is not written as 0.
+        /// that keeps it on its side. Where all of those are 0 and the last still varies, it is
+        /// claimed only where the argument may be on the cut's line for every real <c>x</c>, which
+        /// double intervals at a few points do not rule out: <c>e^(i x) + e^(-i x)</c> moves along
+        /// the reals, though its imaginary part is not written as 0, while <c>ln(1 + i x)^2</c>, whose
+        /// imaginary part is <c>x^3</c> to the third order at 0, and its first two derivatives there 0, crosses
+        /// them there. Where it is on the line on an open set only, the caller says so:
+        /// <c>ln(u + sqrt(u + 1) sqrt(u - 1))</c> with <c>u = x^2 - 4</c> moves along the negative
+        /// reals for <c>x^2 &lt; 3</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </summary>
         private static Entity KeepsToItsSide(Entity argument, bool imaginary, System.Func<Entity, Entity, Entity>? above,
             System.Func<Entity, Entity, Entity>? below, Variable variable, Entity flat, int orders)
@@ -642,9 +665,9 @@ namespace AngouriMath
                 if (zeroSoFar == Boolean.False)
                     return answer;
                 if (!derivative.ContainsNode(variable))
-                    break;
+                    return Or(answer, And(zeroSoFar, flat));
             }
-            return Or(answer, And(zeroSoFar, flat));
+            return OnItsLineAtThePoints(argument, imaginary, variable) ? Or(answer, And(zeroSoFar, flat)) : answer;
 
             // A part with no x in it is decided where its sign is settled exactly or by an enclosure,
             // and otherwise, as one with x in it, compared exactly: a bound on what evaluation leaves
@@ -654,6 +677,22 @@ namespace AngouriMath
                 : wanted == 0 ? normal.EqualTo(Integer.Zero)
                 : wanted > 0 ? new Greaterf(normal, Integer.Zero) : new Lessf(normal, Integer.Zero);
         }
+
+        /// <summary>
+        /// Whether <paramref name="argument"/> may be on its cut's line, the reals where
+        /// <paramref name="imaginary"/> and the imaginary axis otherwise, at every real
+        /// <paramref name="variable"/>: double intervals at none of a few points show it off the line.
+        /// </summary>
+        private static bool OnItsLineAtThePoints(Entity argument, bool imaginary, Variable variable)
+        {
+            foreach (var point in linePoints)
+                if (Numerics.IntervalEvaluation.Over(argument, variable, Numerics.Interval.Exactly(point)) is { } value
+                    && (imaginary ? value.Im : value.Re).Mignitude > 0)
+                    return false;
+            return true;
+        }
+
+        [ConstantField] private static readonly double[] linePoints = { 0.6180339887, -1.3247179572, 2.7182818284, -0.4142135623 };
 
         /// <summary>
         /// Where the expression being differentiated, <c>F</c>, agrees in value and in derivative

@@ -1270,6 +1270,38 @@ generated sets above, 9 more wrong answers are right. None that was right is wro
 | `ln(-x^(3/2) - 1)`, 0 | `0` | the same |
 | `arctan(ln(ln(x)))`, `1/2` | `0.3088 - 0.0814i` | the same |
 
+### A long condition for a nested argument is cut down, and a crossing past the orders read is not claimed away
+
+**Silent: wrong values become `NaN`.** Two ways the conditions above still let one side's derivative through where the
+function jumps. A nested argument whose whole condition was longer than 256 nodes was not read: `x arcosh(ln(x)^2)` at
+-1 gave `2.9800 + 2.5017i`, where the right-hand difference quotient is of order `1e20`. Such a condition is now cut down
+to its parts that fit, in order: the argument keeping to its side; moving along the cut or the expression healing;
+moving along the cut; healing; and last the argument off the cut alone. And where the derivatives of the coordinate
+normal to the cut were 0 up to the last order read and that one still had `x` in it, the argument was claimed to keep
+to its side, though it can cross at a higher order: `ln(1 + i x)^2` is `-x^2 + i x^3 + ...` near 0, so
+`arccos(2 ln(1 + i x)^2 + 2)` jumps at 0, and its derivative there was 0. That is now claimed only where double
+intervals at four points cannot show the argument off the cut's line, so `e^(i x) + e^(-i x)`, which moves along the
+reals, keeps its derivatives. Where the argument is on the cut and the part left out would have kept the derivative,
+it is now `NaN`: `cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))` at `pi` heals, and its derivative there, 0, is declined.
+Measured on master 63dc25f6b and on this branch over 3000 generated `w(f(a u + b))`, `u` among 18 nested and
+non-polynomial arguments at points where `a u + b` meets `f`'s cut and beside them, judged by mpmath's one-sided
+difference quotients at 50 digits, through `.Evaled` and `.Simplify()` alike: 217 wrong answers are right, none stays
+wrong, and 21 right answers become `NaN`: nested arguments on the cut where the expression heals, or the argument moves
+along it or touches it at an order not read, and the condition that says so is cut ([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+| `f.Differentiate(x)` put in at | Was | Now |
+|---|---|---|
+| `x arcosh(ln(x)^2)`, -1 | `2.9800 + 2.5017i` | `NaN` |
+| `arcosh(2 e^(i pi x))^2`, 1 | `-22.7929 + 9.5548i` | `NaN` |
+| `exp(lambertw(2 e^(i pi sqrt(x))))`, 1 | `-1.2589 - 0.8822i` | `NaN` |
+| `arcosh(ln(x^2 - 2)^2)`, 1 | `1.2798i` | `NaN` |
+| `arccos(2 ln(1 + i x)^2 + 2)`, 0 | `0` | `NaN` |
+| `x artanh(ln(1 + i x)^2 / 2 + 2)`, 0 | `0.5493 + 1.5708i` | `NaN` |
+| `x arcosh(ln(x)^2)`, -2 | `3.1652 + 2.0971i` | the same |
+| `arcosh(2 ln(x)^2 - 2) + x^2`, `1/2` | `20.6400` | the same |
+| `exp(arccos(e^(i x) + e^(-i x) + 1))`, 1 | `0.9024 - 0.1909i` | the same |
+| `cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))`, `pi` | `0` | `NaN`: it heals, and the condition that says so is cut |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is

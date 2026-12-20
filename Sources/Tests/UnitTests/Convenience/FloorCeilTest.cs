@@ -465,6 +465,31 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2819_TheSymbolicDerivativeWhereANestedOrRootArgumentCrossesItsCut(string input, string at, double re, double im)
             => AssertTheDerivative(input.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled, re, im);
 
+        /// <summary>
+        /// A nested argument whose whole condition was longer than the limit on one was not read, and the derivative
+        /// put in where it crosses a cut was one side's: <c>x arcosh(ln(x)^2)</c> at -1 was <c>2.9800 + 2.5017 i</c>,
+        /// where the right-hand difference quotient is of order 1e20. The condition is now cut down to what fits. The
+        /// expected values are mpmath's one-sided difference quotients at 50 digits, which agree; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("x arcosh(ln(x)^2)", "-1", double.NaN, 0.0)]
+        [InlineData("arcosh(2 e^(i pi x))^2", "1", double.NaN, 0.0)]
+        [InlineData("exp(lambertw(2 e^(i pi sqrt(x))))", "1", double.NaN, 0.0)]
+        [InlineData("arcosh(ln(x^2 - 2)^2)", "1", double.NaN, 0.0)]
+        [InlineData("arcosh(ln(x^2 - 2)^2)", "-1", double.NaN, 0.0)]
+        [InlineData("x arcosh(ln(x)^2)", "-2", 3.165159939179497837, 2.0970772036195162109)]
+        [InlineData("arcosh(2 e^(i pi x))^2", "1/3", -5.6156626719077746054, 8.9074237436248659181)]
+        [InlineData("exp(lambertw(2 e^(i pi sqrt(x))))", "1/4", -3.1233457619188612223, 1.3792565467552486099)]
+        [InlineData("arcosh(ln(x^2 - 2)^2)", "2", 0.0, -3.1613728791706230564)]
+        [InlineData("arcosh(2 ln(x)^2 - 2) + x^2", "1/2", 20.640020100811165923, 0.0)]
+        public void Issue2819_TheSymbolicDerivativeWhereANestedArgumentWithALongConditionCrossesItsCut(string input, string at, double re, double im)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            AssertTheDerivative(derivative.Substitute("x", at.ToEntity()).Evaled, re, im);
+            AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
+        }
+
         // A root's base, real, passes 0 where the root arrives at the reals from off them; where that is from
         // above, ln takes its value from that side, and where the power is whole the root is gone.
         [Theory]
