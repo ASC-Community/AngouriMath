@@ -106,6 +106,18 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("cos(x^3 - x)^2 = y^2 - 1", "6/5", "1.287200560549224166311309851322044354016603")]
         [InlineData("cos(x^3 - x) = sqrt(y^2 + 2)", "-13/10")]
         [InlineData("sin(x^3 - x) + cos(x^3 - x) = y^2 - 1", "37/100", "1.88794676271285415570202470223848817998769")]
+        // The roots of x + sqrt(x) = ln(w) / i + 2 pi n, read through a number off the real line, are provided where their
+        // imaginary part is 0: they solve it where they are not real as well.
+        [InlineData("sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1", "21/10")]
+        [InlineData("sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1", "0", "0", "(pi + 1 - sqrt(2 pi + 1)) / 2")]
+        [InlineData("sin(x + sqrt(x)) + cos(x + sqrt(x)) = -3", "0")]
+        [InlineData("sin(x + sqrt(x)) + cos(x + sqrt(x)) = 1/2", "0", "0.9965525696326208968434226521679943977959", "3.887483928082682803755532498258438432575")]
+        // -ln(sqrt(-i)) / i is pi / 4, a real number, |sqrt(-i)| being 1 exactly.
+        [InlineData("sin(x^4 - 5x^2) + cos(x^4 - 5x^2) = 0", "0", "sqrt((5 + sqrt(25 - pi)) / 2)", "-sqrt((5 + sqrt(25 - pi)) / 2)")]
+        [InlineData("sin(x^3 - x) + cos(x^3 - x) = 1/2", "0", "-1.167552718997989711305955130085636743365807", "1.520508865890035115123342965864172120600382")]
+        // sin(i y) is i sinh(y), real only at y = 0.
+        [InlineData("arcsin(x^3 - 3x + 1) = i y", "1/2")]
+        [InlineData("arcsin(x^3 - 3x + 1) = i y", "0", "2 cos(2 pi / 9)", "2 cos(4 pi / 9)", "2 cos(8 pi / 9)")]
         public void Issue3010_AFamilyOverTheRealsIsItsRealMembers(string equation, string y, params string[] roots)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);

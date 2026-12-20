@@ -174,6 +174,27 @@ Measured on master (4aa853bda) and on this branch
 | `cos(x^3 - x)^2 = y^2 + 2` | twelve families of Cardano's roots of `x^3 - x = -+arccos(-+sqrt(y^2 + 2)) + 2 pi n`, each `provided -(-y ^ 2 + -2) >= 0` | each also `provided -1 <= sqrt(-(-y ^ 2 + -2)) and sqrt(-(-y ^ 2 + -2)) <= 1` (with `-sqrt` for the other sign), which holds at no real `y`, and those through a cube root of unity also that `(27 * (...)) ^ 2 - 108 <= 0` |
 | `cos(x^3 - x) = sqrt(y^2 + 2)` | Cardano's roots of `x^3 - x = -+arccos(sqrt(y^2 + 2)) + 2 pi n`, each `provided y ^ 2 + 2 >= 0` | each also `provided -1 <= sqrt(y ^ 2 + 2) and sqrt(y ^ 2 + 2) <= 1` |
 
+### Over the reals, a logarithm of a number on the unit circle over `i` is real, and so are the roots it brings
+
+**Silent: members that are not real are provided away or go.** Under `MathS.Settings.Codomain = Domain.Real`,
+three shapes kept members that are not real. A number `s + c ln(w)` with `c i` real and `|w| = 1`, as the
+`-ln(sqrt(-i)) / i`, which is `pi / 4`, that `sin(u) + cos(u) = 0` brings, was not read as real, so a quartic's
+square roots through it were kept where their radicand is negative and Cardano's roots through a cube root of unity
+at every `n`; `|w|` is now worked out exactly, and the roots are provided as those of a real value are. The roots in
+`x` of a replacement whose root is written through a number off the real line, as `x + sqrt(x) = ln(w) / i + 2 pi n`,
+were provided only that they solve it, which a root that is not real does as well; each is now provided where its
+imaginary part is 0. And a sine, cosine or power of `e` of `r + i m` is real exactly where `m = 0` or the cosine,
+sine or `sin(m)` says: `sin(i y)` is `i sinh(y)`, real only at `y = 0`. The default codomain, `Domain.Complex`, is unchanged. Measured on master
+(526c6214f) and on this branch ([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `sin(x^4 - 5x^2) + cos(x^4 - 5x^2) = 0` | `-+sqrt((5 -+ sqrt(25 - 4 (-ln(-+sqrt(-i)) / i - 2 pi n))) / 2)`, each `provided not 25 - 4 * (...) >= 0 or (5 -+ sqrt(...)) / 2 >= 0`, which holds where the radicand is negative: at `n = -1` a member is `1.606 - 0.2817 i` | each `provided 25 - 4 * (...) >= 0 and (5 -+ sqrt(...)) / 2 >= 0` |
+| `sin(x^3 - x) + cos(x^3 - x) = 1/2` | Cardano's roots of `x^3 - x = ln((1/2 -+ sqrt(-7/4)) / (1 - i)) / i + 2 pi n`, with no condition | the two through a cube root of unity `provided (27 * (...)) ^ 2 - 108 <= 0` |
+| `sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1` | the roots of `x + sqrt(x) = ln(w) / i + 2 pi n`, each provided only that it solves it: at `y = 21/10`, `n = 0` a member is `0.1035 + 0.8201 i` | each also `provided` its imaginary part, `(2 Im(ln(w) / i) - Im(sqrt(...))) / 2`, `= 0` |
+| `sin(x + sqrt(x)) + cos(x + sqrt(x)) = -3` | four families, none of whose members is real | each also `provided` its imaginary part `= 0`, which holds at no `n` |
+| `arcsin(x^3 - 3x + 1) = i y` | Cardano's roots of `x^3 - 3x + 1 = sin(i y)`, provided only `arcsin`'s branch condition: not real at `y = 1/2` | each also `provided y = 0` |
+
 ### Over the reals, a root where the equation has no real value is not answered
 
 **Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,
