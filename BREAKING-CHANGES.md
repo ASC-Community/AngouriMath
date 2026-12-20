@@ -616,6 +616,28 @@ master (b84be06ba) and on this branch ([#2908](https://github.com/asc-community/
 | `a x^3 - y`, `y^2 - b x`, the rows `y = (-(-b w)^3 / a)^(1/5)` | `x` provided the residual is 0 | the same, `and Im((1 / a * b ^ 3) ^ (1/5)) / a = 0 and Re((1 / a * b ^ 3) ^ (1/5)) / a = 0`; the eight through a fifth root of unity other than 1 gain `1 / a * b ^ 3 = 0` on `y` |
 | `x^5 - a y`, `y^2 - b x`, the rows `y = (-(-b v)^5 a)^(1/9)`, `v` a fifth root of unity | `x` provided the residual is 0 | the same, `and a * Im((a * b ^ 5) ^ (1/9)) = 0 and a * Re((a * b ^ 5) ^ (1/9)) = 0`; those through a ninth root of unity other than 1 gain `a * b ^ 5 = 0` on `y` |
 
+### Over the reals, a system's row through Cardano's or Ferrari's roots of coefficients written with a root of unity gains a condition
+
+**Silent: rows gain a condition, or are dropped.** Under `MathS.Settings.Codomain = Domain.Real`, a
+system's row is read for where it is real with each part that has a name, no radical of one and a
+number off the real line written as it expands, where that leaves no such number: `(-b w)^3`, `w` a
+cube root of unity, is `-b^3`, and `3 w^4 (w^4 a)^2` is `3 a^2`. Cardano's and Ferrari's roots of a
+polynomial with such coefficients were not read, and their rows were kept with only the system's
+residual as a condition. A square root of a radicand that is real only somewhere is dropped where
+that radicand cannot be real, and a number off the real line times `s + c sqrt(v)` is real exactly
+where its imaginary part, taken from the exact parts of the numbers, is 0. At `a = 3/2`, `b = 7/5`,
+`x^3 + y^3 = a`, `y^3 = b x` over `y, x` held with `y = 1.0238 + 0.7227 i`, `x = -0.3795 + 1.3536 i`.
+Measured on master (bbb4265ad) and on this branch
+([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+
+| `MathS.Equations(...).Solve(...)`, over the reals | Was (master) | Now |
+|---|---|---|
+| `x^3 + y^3 - a`, `y^3 - b x`, over `y, x` | 27 rows; 12 hold with an entry not real at one of six sample points | the same 27 rows; the 18 through Cardano's roots of `u^3 + (-b w)^3 u + ...` gain `(27 a b^3)^2 + 108 b^9 <= 0` on `y`, so none of them holds with an entry not real |
+| `x^3 + y^3 - a`, `y^3 - b x^2`, over `y, x` | 27 rows; 12 hold not real | 18 gain the condition on their cubic's discriminant; none holds not real |
+| `x^3 + y^3 - a`, `y^4 - b x`, over `x, y` | 36 rows `x = w F`, `F` one of Ferrari's roots; 24 hold not real | each gains where its imaginary part is 0, where `F`'s parts are real; none holds not real |
+| `x^3 + y^3 - a`, `y^4 - b x`, over `y, x` | 36 rows; 24 hold not real | each gains where its radicand can be real; none holds not real |
+| `x^2 + y^2 - a`, `y^4 - b x`, over `y, x` | 16 rows `y = -+ sqrt(F)`; 16 hold not real | each gains that `F` can be real, `not Y >= 0 or Z >= 0` for `F = s -+ sqrt(Y)/2 -+ sqrt(Z)/2`; none holds not real |
+
 ### Over the reals, a root real at a few values of a symbol only is read at those values
 
 **Silent: roots go, and an equation with none left is `{ }`.** Two more readings drop a root real at no real value
