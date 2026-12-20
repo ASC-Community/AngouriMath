@@ -126,5 +126,39 @@ namespace AngouriMath.Tests.Algebra
             "y - 0",
             "x - y"
         }, new Entity.Variable[] { "x", "y" }, 1);
+
+        /// <summary>
+        /// <c>(0, 0)</c> solves <c>x^2 = a y</c>, <c>y^2 = b x</c> for every <c>a</c> and <c>b</c>,
+        /// and was answered <c>(0, 0 provided not a = 0)</c>, from <c>y = x^2/a</c>: at <c>a = 0</c>
+        /// the answer had no rows, every other row dividing by <c>a</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3023">#3023</a>
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 - a y", "y^2 - b x")]
+        [InlineData("x^2 - a y", "y - b x")]
+        [InlineData("x^2 - a y", "y^2 - a x")]
+        public void Issue3023_ARowThatHoldsForEveryValueCarriesNoCondition(string first, string second)
+        {
+            var solutions = MathS.Equations(first, second).Solve("x", "y");
+            Assert.NotNull(solutions);
+            Assert.Contains(System.Linq.Enumerable.Range(0, solutions!.RowCount),
+                row => solutions[row, 0] == Integer.Zero && solutions[row, 1] == Integer.Zero);
+            foreach (var a in new Entity[] { 0, "3/2" })
+                for (var row = 0; row < solutions.RowCount; row++)
+                {
+                    var x = solutions[row, 0].Substitute("a", a).Substitute("b", "7/5");
+                    var y = solutions[row, 1].Substitute("a", a).Substitute("b", "7/5");
+                    if (x.Evaled is not Complex { IsFinite: true } || y.Evaled is not Complex { IsFinite: true })
+                    {
+                        Assert.Equal(Integer.Zero, a);
+                        continue;
+                    }
+                    foreach (var equation in new[] { first, second })
+                    {
+                        var residual = ((Entity)equation).Substitute("a", a).Substitute("b", "7/5").Substitute("x", x).Substitute("y", y);
+                        Assert.True(((Real)((Complex)residual.Evaled).Abs()).EDecimal.ToDouble() < 1e-9, $"{equation} at row {row}, a = {a}: {residual.Evaled}");
+                    }
+                }
+        }
     }
 }

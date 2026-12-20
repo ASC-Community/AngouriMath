@@ -390,6 +390,29 @@ The default codomain, `Domain.Complex`, is unchanged. Measured on master (75508e
 | `x^2 = ln(a)` | `{ sqrt(ln(a)), -sqrt(ln(a)) }` | each `provided a > 0 and ln(a) >= 0` |
 | `ln(x) = a`, `x^2 = sqrt(a)`, anything over the complex numbers | | unchanged |
 
+### A system keeps a branch whose equation is solved only after another unknown, and a row that holds for every value of the symbols is not conditioned
+
+**Silent: rows are added, and a condition goes.** Eliminating the last unknown first can leave an
+equation that is not solved in it until an earlier unknown has its value: in the branch `x = 0` of
+`x y z = 0` beside `x + y + z = 3` and `ln(y) + x - z = ln(2) + 1`, `ln(y) + 2x + y - ln(2) - 4` is
+not solved for `y`. That candidate was passed over, and no candidate left said the branch had no
+solutions. Now only a candidate that was solved and left no rows says so. Where the others were
+left unsolved, an unknown that an equation holds alone (`x`, from `x = 0`) is eliminated first
+instead, and where that does not finish the system is declined. Separately, a row whose entries carry a condition on the symbols
+is answered without it where, without it, the row is a polynomial in the symbols that satisfies
+every equation for every value of them: `(0, 0)` solves `x^2 = a y`, `y^2 = b x` for every `a`, and
+was `0 provided not a = 0`, so that at `a = 0` the answer had no rows. Measured on master
+(4d896183f) and on this branch
+([#3022](https://github.com/asc-community/AngouriMath/issues/3022),
+[#3023](https://github.com/asc-community/AngouriMath/issues/3023)).
+
+| `MathS.Equations(...).Solve(...)` | Was (master) | Now |
+|---|---|---|
+| `x y z`, `x + y + z - 3`, `ln(y) + x - z - ln(2) - 1` over `x, y, z` | `[[lambertw(n_1, -e ^ (ln(2) - 2)) + 3 provided …, e ^ (…) provided …, 0]]`, the branch `z = 0` only | that row, and `[0, 3.45370082232677787789…, -(3.45370082232677787789… + -3)]`, the branch `x = 0` |
+| `x`, `x + y + z - 3`, `ln(y) + x - z - ln(2) - 1` over `x, y, z` | `null` | `[[0, 3.45370082232677787789…, -(3.45370082232677787789… + -3)]]` |
+| `x^2 - a y`, `y^2 - b x` over `x, y` | `[[0, 0 provided not a = 0], …three rows dividing by a…]` | `[[0, 0], …the same three…]` |
+| `x^2 - a y`, `y - b x` over `x, y` | `[[0, 0 provided not a = 0], [b / (1 / a), (b / (1 / a)) ^ 2 / a]]` | `[[0, 0], [b / (1 / a), (b / (1 / a)) ^ 2 / a]]` |
+
 ### Over the reals, a root that is a power of a symbol is provided where it is real
 
 **Silent: roots go, and others gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`, `Solve` and

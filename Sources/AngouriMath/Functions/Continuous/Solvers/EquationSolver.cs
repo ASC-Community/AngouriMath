@@ -659,9 +659,52 @@ namespace AngouriMath.Functions.Algebra
                 }
                 if (IsExact(row) && residuals.Any(residual => !residual.Vars.Any() && StatementSolver.IsShownNotZero(residual)))
                     return null;
-                kept.Add(row);
+                kept.Add(WithoutConditionsItHoldsWithout(row, equations, variables, own));
             }
             return WithoutDecimalCopies(kept);
+        }
+
+        /// <summary>
+        /// <paramref name="row"/> without the conditions on the symbols that its entries carry,
+        /// where without them it is a polynomial in the symbols that satisfies each of
+        /// <paramref name="equations"/> for every value of them; otherwise <paramref name="row"/>.
+        /// </summary>
+        /// <remarks>
+        /// A condition says where a row is a solution, and one that a root brought from a division
+        /// says too little: <c>x^2 = a y</c> for <c>y</c> is <c>x^2/a</c>, which at <c>x = 0</c> is
+        /// <c>0 provided not a = 0</c>. With <c>y^2 = b x</c> beside it, <c>(0, 0)</c> solves the
+        /// system for every <c>a</c>, and at <c>a = 0</c> the answer had no rows.
+        /// https://github.com/asc-community/AngouriMath/issues/3023
+        /// </remarks>
+        private static List<Entity> WithoutConditionsItHoldsWithout(List<Entity> row, List<Entity> equations, Variable[] variables, HashSet<Variable> own)
+        {
+            if (!row.Any(entry => entry is Providedf))
+                return row;
+            var bare = row.Select(entry => entry is Providedf(var value, var condition)
+                && condition.Vars.All(own.Contains) && !condition.Vars.Any(variables.Contains) ? value : entry).ToList();
+            if (bare.SequenceEqual(row) || !bare.All(HasAValueEverywhere))
+                return row;
+            var replacements = new Dictionary<Variable, Entity>();
+            for (var index = 0; index < variables.Length; index++)
+                replacements[variables[index]] = bare[index];
+            foreach (var equation in equations)
+            {
+                var residual = equation.Substitute(replacements);
+                if (!HasAValueEverywhere(residual))
+                    return row;
+                var zero = residual.Vars.Any()
+                    ? NonSquareSystemSolver.ExactlyZero(residual) is true
+                    : residual.Evaled is Rational { IsZero: true };
+                if (!zero)
+                    return row;
+            }
+            return bare;
+
+            // A polynomial over the rationals, which has a value wherever its symbols do.
+            static bool HasAValueEverywhere(Entity expression)
+                => expression.Nodes.All(node => node is Rational or Variable or Sumf or Minusf or Mulf
+                    || node is Powf(_, Integer { IsNegative: false })
+                    || node is Divf(_, Rational { IsZero: false }));
         }
 
         /// <summary>Whether no entry of <paramref name="row"/> has a number in it that is not exact.</summary>
@@ -845,6 +888,7 @@ namespace AngouriMath.Functions.Algebra
                     + "triangularising path declined it and eliminating in radicals has not "
                     + "finished. Raise MathS.Settings.Budget to allow more, or pass a "
                     + "cancellation token with MathS.Multithreading.SetLocalCancellationToken");
+            declinedAsUnsolved = false;
             // An equation that is zero for every value constrains nothing, and solving it for an
             // unknown it still mentions gives all of CC, which no candidate goes on from: with
             // z = 1 - x - y from x + y + z = 1, its copy 2x + 2y + 2z = 2 is 2x + 2y + 2(1 - x - y) - 2,
@@ -916,8 +960,13 @@ namespace AngouriMath.Functions.Algebra
                 // y^2 - 2, x^2 + (P - Q y) x - 3, with (1 + sqrt(2))^70 = P + Q sqrt(2), declines
                 // its equation in x at y = sqrt(2), and was answered with one row of four.
                 // https://github.com/asc-community/AngouriMath/issues/2448
-                if (solutions is ConditionalSet)
+                // So is one whose roots come as any other set than a list: only an empty list says
+                // there are none. https://github.com/asc-community/AngouriMath/issues/3022
+                if (solutions is not FiniteSet)
+                {
+                    declinedAsUnsolved = solutions is not ConditionalSet;
                     return null;
+                }
                 return new();
             }
             var replacements = new Dictionary<Variable, Entity>();
@@ -948,11 +997,28 @@ namespace AngouriMath.Functions.Algebra
             List<List<Entity>>? inDecimals = null;
             var firstUndecided = false;
             var decided = false;
+            // A candidate whose equation is left unsolved in `var` says nothing about the system,
+            // and no rows after it would say the system has none: x, x + y + z - 3 and
+            // ln(y) + x - z - ln(2) - 1 for x, y, z left ln(y) + 2x + y - ln(2) - 4 unsolved in y,
+            // since x was not yet 0, and the branch x = 0 of x y z = 0 was answered as having no
+            // solutions. https://github.com/asc-community/AngouriMath/issues/3022
+            // A candidate whose rest is declined that way is passed over as well, rather than read as
+            // undecided, which would leave no candidate after it to answer.
+            var unsolved = false;
+            var skippedUnsolved = false;
+            var toldNone = false;
             for (int i = 0; i < equations.Count; i++)
                 if (equations[i].ContainsNode(var))
                 {
-                    if (SolutionParameters.Each(SolveBound(equations[i], var).InnerSimplified, nameSource + equations[i]) is not { Count: > 0 } sols)
+                    var solved = SolveBound(equations[i], var).InnerSimplified;
+                    if (SolutionParameters.Each(solved, nameSource + equations[i]) is not { Count: > 0 } sols)
+                    {
+                        // An empty list is a root in no value, which is passed over as above; all
+                        // of CC is an equation `var` cancels from.
+                        if (solved is not FiniteSet && solved != MathS.Sets.C)
+                            unsolved = true;
                         continue;
+                    }
                     if (WithoutACancelledTerm(equations, i, sols, vars, nameSource, ledger, out var withoutIt))
                         return withoutIt;
 
@@ -961,6 +1027,7 @@ namespace AngouriMath.Functions.Algebra
 
                     var result = new List<List<Entity>>();
                     var told = true;
+                    var unsolvedBelow = false;
                     // The roots divide by the leading coefficient in `var`, and where it can be
                     // zero that case is solved apart, as NonSquareSystemSolver does; roots that
                     // cannot be told complete leave the candidate undecided.
@@ -984,6 +1051,8 @@ namespace AngouriMath.Functions.Algebra
                         if (InSolveSystem(below, remainingVars, nameSource, ledger) is not { } rows)
                         {
                             told = false;
+                            unsolvedBelow = declinedAsUnsolved;
+                            declinedAsUnsolved = false;
                             break;
                         }
                         foreach (var j in rows)
@@ -996,6 +1065,11 @@ namespace AngouriMath.Functions.Algebra
                         }
                     }
 
+                    if (!told && unsolvedBelow)
+                    {
+                        skippedUnsolved = true;
+                        continue;
+                    }
                     if (!told)
                     {
                         if (!exactSystem)
@@ -1005,7 +1079,10 @@ namespace AngouriMath.Functions.Algebra
                         continue;
                     }
                     if (result.Count == 0)
+                    {
+                        toldNone = true;
                         continue;
+                    }
                     if (!exactSystem || !result.Any(row => row.Any(value => value.Nodes.Any(node => node is Number { IsExact: false }))))
                         return result;
                     if (!decided)
@@ -1023,7 +1100,73 @@ namespace AngouriMath.Functions.Algebra
                 if (!cancelled.SequenceEqual(equations))
                     return InSolveSystem(cancelled, vars, nameSource, ledger);
             }
+            // Only a candidate that was told and left no rows says there are none. Where every
+            // other one was left unsolved, another unknown may be told first, from an equation
+            // `var` is not in, as x is 0 from x: then y + ln(y) = ln(2) + 4 has no other unknown
+            // in it, and is solved.
+            if (!firstUndecided && inDecimals is null && (unsolved || skippedUnsolved) && !toldNone)
+            {
+                var reordered = ledger is null ? null : WithAnotherUnknownFirst(equations, vars, nameSource, ledger);
+                declinedAsUnsolved = reordered is null;
+                return reordered;
+            }
             return firstUndecided ? null : inDecimals ?? new List<List<Entity>>();
+        }
+
+        [ThreadStatic] private static bool reordering;
+
+        /// <summary>
+        /// Whether the last <see langword="null"/> <see cref="InSolveSystem"/> answered was for an
+        /// equation it left unsolved with no candidate told, which a caller passes over as a
+        /// candidate that gave nothing, rather than as one that could not be told.
+        /// </summary>
+        [ThreadStatic] private static bool declinedAsUnsolved;
+
+        /// <summary>
+        /// <paramref name="equations"/> solved by <see cref="InSolveSystem"/> with each unknown but
+        /// the last of <paramref name="vars"/> in turn eliminated first, the rows in the order of
+        /// <paramref name="vars"/>; the first that is told, or <see langword="null"/> where none is.
+        /// </summary>
+        /// <remarks>
+        /// Only an unknown that an equation is in alone is eliminated first, since that equation
+        /// gives it without the others; and not within a reordering already, so that the unknowns
+        /// are tried in at most <c>n - 1</c> orders rather than in every one. Trying every unknown
+        /// first took 26 s to decline a system of three that is declined in a third of a second,
+        /// and over the reals answered it with seven decimal rows near <c>(1/2, 2/3, -1)</c>, a
+        /// root-finder's guesses at one multiple root, none of them that point.
+        /// https://github.com/asc-community/AngouriMath/issues/3022
+        /// </remarks>
+        private static List<List<Entity>>? WithAnotherUnknownFirst(List<Entity> equations, ReadOnlySpan<Variable> vars, Entity nameSource, BudgetLedger ledger)
+        {
+            if (reordering || vars.Length < 2)
+                return null;
+            var order = vars.ToArray();
+            reordering = true;
+            try
+            {
+                for (var first = 0; first < order.Length - 1; first++)
+                {
+                    var unknown = order[first];
+                    if (!equations.Any(equation => equation.ContainsNode(unknown)
+                            && order.All(other => other == unknown || !equation.ContainsNode(other))))
+                        continue;
+                    var reordered = order.Where((_, index) => index != first).Append(order[first]).ToArray();
+                    if (InSolveSystem(equations, reordered, nameSource, ledger) is not { } rows)
+                        continue;
+                    return rows.Select(row =>
+                    {
+                        var back = new Entity[order.Length];
+                        for (var index = 0; index < reordered.Length; index++)
+                            back[System.Array.IndexOf(order, reordered[index])] = row[index];
+                        return back.ToList();
+                    }).ToList();
+                }
+                return null;
+            }
+            finally
+            {
+                reordering = false;
+            }
         }
         /// <summary>
         /// <paramref name="roots"/> where <paramref name="predicate"/> holds, as
