@@ -489,7 +489,9 @@ namespace AngouriMath.Tests.Algebra
         /// <c>y = &#177;(a b^3)^(1/8)</c>, <c>x = y^3 / b</c>, where <c>a b^3 &gt; 0</c>. For <c>y^4 = b x</c>, a row is
         /// <c>y = e^(10 pi i / 11) (a b^3)^(1/11)</c>, a radical times a number off the real line, which is real where
         /// <c>a b^3 &lt;= 0</c> and was kept unconditioned too; the real solutions are <c>(0, 0)</c> and
-        /// <c>y</c> the real eleventh root of <c>a b^3</c>, <c>x = y^4 / b</c>.
+        /// <c>y</c> the real eleventh root of <c>a b^3</c>, <c>x = y^4 / b</c>. <c>a x^3 = y</c> brings a radicand
+        /// <c>-(-b w)^3 / a</c>, whose expansion holds only where <c>a</c> is not 0, and <c>x^5 = a y</c> a fifth root of
+        /// unity in radicals, whose expansion is not gathered and is simplified instead.
         /// </summary>
         [Theory]
         [InlineData("x^3 - a * y", "y^2 - b * x", "3/2", "7/5", 2)]
@@ -498,6 +500,10 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^3 - a * y", "y^3 - b * x", "-2", "1/3", 1)]
         [InlineData("x^3 - a * y", "y^4 - b * x", "3/2", "7/5", 2)]
         [InlineData("x^3 - a * y", "y^4 - b * x", "-2", "1/3", 2)]
+        [InlineData("a * x^3 - y", "y^2 - b * x", "3/2", "7/5", 2)]
+        [InlineData("a * x^3 - y", "y^2 - b * x", "-2", "1/3", 2)]
+        [InlineData("x^5 - a * y", "y^2 - b * x", "3/2", "7/5", 2)]
+        [InlineData("x^5 - a * y", "y^2 - b * x", "-2", "1/3", 2)]
         public void Issue2908_ARadicandWrittenWithARootOfUnityIsReadAsItExpands(string first, string second, string a, string b, int points)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);

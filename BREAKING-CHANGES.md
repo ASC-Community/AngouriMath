@@ -603,14 +603,18 @@ cube root of unity, which is `(a b^3)^(1/5)`, and `x = w (a y)^(1/3)`. They were
 condition, and at `a = 3/2`, `b = 7/5` one of them held with `y = 0.4101 + 1.2621 i`,
 `x = -1.0177 + 0.7394 i`. A radical times a number off the real line is read as one root the same way:
 `y^4 = b x` in place of `y^2 = b x` has a row `y = e^(10 pi i / 11) (a b^3)^(1/11)`, written with
-`cos(10/11 * pi) + i * sin(10/11 * pi)`, which is real where `a b^3 <= 0`. Measured on master
-(b84be06ba) and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
+`cos(10/11 * pi) + i * sin(10/11 * pi)`, which is real where `a b^3 <= 0`. A radicand that expands only
+where it is defined, as `-(-b w)^3 / a` to `b^3 / a`, and one through a fifth root of unity in radicals,
+whose expansion is not gathered and which is simplified instead, are read the same way. Measured on
+master (b84be06ba) and on this branch ([#2908](https://github.com/asc-community/AngouriMath/issues/2908)).
 
 | `MathS.Equations(...).Solve("y", "x")`, over the reals | Was (master) | Now |
 |---|---|---|
 | `x^3 - a y`, `y^2 - b x`, the rows `y = (-(-b w)^3 a)^(1/5)` | `x = w (a y)^(1/3) provided` the system's residual is 0 | the same, `and a * Im((a * b ^ 3) ^ (1/5)) = 0 and a * Re((a * b ^ 3) ^ (1/5)) = 0`, which is `a y = 0`; the eight through a fifth root of unity other than 1 gain `a * b ^ 3 = 0` on `y` |
 | `x^3 - a y`, `y^3 - b x`, the row `y = (-(-b w)^3 a)^(1/8)` | `y` provided the residual is 0 | the same, `and a * b ^ 3 >= 0`; its seven companions through an eighth root of unity, `and a * b ^ 3 = 0` |
 | `x^3 - a y`, `y^4 - b x`, the row `y = e^(10 pi i / 11) (-(-b w)^3 a)^(1/11)` | `y` provided the residual is 0 | the same, `and a * b ^ 3 <= 0`, and `x` gains `and (not a * b ^ 3 <= 0 or a * e^(10 pi i / 11) (a * b ^ 3) ^ (1/11) = 0)`; the row with no factor gains `a * b ^ 3 >= 0`, and the other nine, `a * b ^ 3 = 0` |
+| `a x^3 - y`, `y^2 - b x`, the rows `y = (-(-b w)^3 / a)^(1/5)` | `x` provided the residual is 0 | the same, `and Im((1 / a * b ^ 3) ^ (1/5)) / a = 0 and Re((1 / a * b ^ 3) ^ (1/5)) / a = 0`; the eight through a fifth root of unity other than 1 gain `1 / a * b ^ 3 = 0` on `y` |
+| `x^5 - a y`, `y^2 - b x`, the rows `y = (-(-b v)^5 a)^(1/9)`, `v` a fifth root of unity | `x` provided the residual is 0 | the same, `and a * Im((a * b ^ 5) ^ (1/9)) = 0 and a * Re((a * b ^ 5) ^ (1/9)) = 0`; those through a ninth root of unity other than 1 gain `a * b ^ 5 = 0` on `y` |
 
 ### Over the reals, a root real at a few values of a symbol only is read at those values
 
