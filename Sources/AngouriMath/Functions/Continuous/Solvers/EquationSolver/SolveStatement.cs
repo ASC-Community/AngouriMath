@@ -696,6 +696,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Where <paramref name="root"/> is real: where its imaginary part, carried through sums and through products and
+        /// quotients by what is real wherever defined, is 0.
+        /// </summary>
+        internal static Entity WhereItsImaginaryPartVanishes(Entity root)
+        {
+            while (root is Providedf(var expression, _))
+                root = expression;
+            var condition = ByValue.Part(root, imaginary: true).InnerSimplified.EqualTo(Integer.Zero).InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+        }
+
+        /// <summary>
         /// Where <paramref name="root"/> has a real part of 0: the real part of <c>r + i m</c> with <c>r</c> and <c>m</c>
         /// real wherever defined is <c>r</c>, and otherwise it is carried through what is real wherever defined.
         /// </summary>
@@ -758,6 +770,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 else
                     break;
             }
+            // A sine, cosine or power of a positive base of r + i m, with r and m real wherever defined:
+            // sin(r + i m) = sin(r) cosh(m) + i cos(r) sinh(m), cos(r + i m) = cos(r) cosh(m) - i sin(r) sinh(m) and
+            // b^(r + i m) = b^r e^(i m ln(b)), and sinh(m) is 0 exactly where m is. arcsin(x^3 - 3x + 1) = i y is
+            // answered with Cardano's roots of x^3 - 3x + 1 = sin(i y), which is i sinh(y), real only at y = 0.
+            // https://github.com/asc-community/AngouriMath/issues/3010
+            Entity? whereTheFunctionIsReal = expression switch
+            {
+                Sinf(var argument) when argument.Vars.Any() && ImaginaryRoot.Of(argument) is var (r, m)
+                    => m.EqualTo(Integer.Zero) | MathS.Cos(r).EqualTo(Integer.Zero),
+                Cosf(var argument) when argument.Vars.Any() && ImaginaryRoot.Of(argument) is var (r, m)
+                    => m.EqualTo(Integer.Zero) | MathS.Sin(r).EqualTo(Integer.Zero),
+                Powf(var @base, var argument) when argument.Vars.Any() && LogarithmRoot.IsABase(@base) && ImaginaryRoot.Of(argument) is var (_, m)
+                    => MathS.Sin(m * MathS.Ln(@base)).EqualTo(Integer.Zero),
+                _ => null,
+            };
+            if (whereTheFunctionIsReal is not null)
+            {
+                var decided = whereTheFunctionIsReal.InnerSimplified;
+                return decided as Entity.Boolean ?? decided.Evaled as Entity.Boolean ?? decided;
+            }
             // arccos(-3), which the enclosure does not reach, is written out as i ln(3 + sqrt(8)) first.
             if (!expression.Vars.Any())
                 return Numerics.PreciseEvaluation.Of(expression, digits) is { IsFinite: true, IsReal: true } ? Entity.Boolean.True
@@ -771,6 +803,79 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         private static bool IsANonzeroRealNumber(Entity node)
             => !node.Vars.Any() && node.Evaled is Real { IsFinite: true, IsZero: false };
+
+        /// <summary>
+        /// A number <c>s + c log(w)</c> with no name in it, for <c>s</c> real, <c>c i</c> a real other than 0 and a base
+        /// that is a positive number other than 1, shown exactly to have <c>|w| = 1</c>: real, its value being
+        /// <c>s + c i arg(w)</c> over <c>ln</c> of the base.
+        /// </summary>
+        /// <remarks>
+        /// <c>sin(x^4 - 5x^2) + cos(x^4 - 5x^2) = 0</c> brings <c>-ln(sqrt(-i)) / i</c>, which is <c>pi / 4</c>, and
+        /// <c>sin(x^3 - x) + cos(x^3 - x) = 1/2</c> brings <c>ln((1/2 - sqrt(-7/4)) / (1 - i)) / i</c>. Neither was read
+        /// as real, its enclosure holding 0 in its imaginary part without being 0, so the quartic's square roots
+        /// were kept where their radicand is negative and the cubic's roots through a cube root of unity at
+        /// every <c>n</c>. The modulus is worked out in exact arithmetic, never in decimals.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </remarks>
+        private static class UnitCircle
+        {
+            internal static bool IsARealLogarithmOfANumberOnIt(Entity number)
+            {
+                var logarithms = number.Nodes.OfType<Logf>().ToList();
+                if (logarithms.Count == 0)
+                    return false;
+                var outermost = logarithms.Where(node => !logarithms.Any(other => other != node && other.ContainsNode(node))).Distinct().ToList();
+                return outermost.Count == 1 && outermost[0] is { Base: var @base, Antilogarithm: var argument } logarithm
+                    && LogarithmRoot.IsABase(@base)
+                    && RadicalRoot.Linear(number, logarithm) is { Coefficient: var coefficient, Shift: var shift }
+                    && RadicalRoot.IsRealWhereDefined(shift.InnerSimplified)
+                    && Numerics.PreciseEvaluation.Of(coefficient * MathS.i, IntervalDigits()) is { IsFinite: true, IsReal: true } turned
+                    && turned.Re.Mignitude.Sign > 0
+                    && ModulusSquared(argument) is { } squared
+                    && CardanoRoot.VanishesIdentically(squared - Integer.One);
+            }
+
+            // |w|^2, exactly, for a number w of rationals, i and square roots of rationals under arithmetic, and
+            // powers of such to a rational exponent; null for any other.
+            private static Entity? ModulusSquared(Entity number)
+            {
+                switch (number)
+                {
+                    case Powf(var @base, Rational exponent) when ModulusSquared(@base) is { } baseSquared:
+                        return MathS.Pow(baseSquared, exponent).InnerSimplified;
+                    case Mulf(var left, var right) when ModulusSquared(left) is { } l && ModulusSquared(right) is { } r:
+                        return (l * r).InnerSimplified;
+                    case Divf(var left, var right) when ModulusSquared(left) is { } l && ModulusSquared(right) is { } r && !CardanoRoot.VanishesIdentically(r):
+                        return (l / r).InnerSimplified;
+                }
+                return Parts(number) is var (re, im) ? (MathS.Sqr(re) + MathS.Sqr(im)).InnerSimplified : null;
+            }
+
+            // The real and imaginary parts, exactly.
+            private static (Entity Re, Entity Im)? Parts(Entity number)
+            {
+                if (number.Vars.Any())
+                    return null;
+                if (number is Complex { RealPart: Rational re, ImaginaryPart: Rational im })
+                    return (re, im);
+                switch (number)
+                {
+                    case Powf(var radicand, Rational { ERational: var half }) when half.Equals(ERational.Create(1, 2))
+                        && radicand.InnerSimplified is Rational rational:
+                        return rational.IsNegative ? (Integer.Zero, MathS.Sqrt(-rational)) : (number, Integer.Zero);
+                    case Sumf(var left, var right) when Parts(left) is var (lr, li) && Parts(right) is var (rr, ri):
+                        return (lr + rr, li + ri);
+                    case Minusf(var left, var right) when Parts(left) is var (lr, li) && Parts(right) is var (rr, ri):
+                        return (lr - rr, li - ri);
+                    case Mulf(var left, var right) when Parts(left) is var (lr, li) && Parts(right) is var (rr, ri):
+                        return (lr * rr - li * ri, lr * ri + li * rr);
+                    case Divf(var left, var right) when Parts(left) is var (lr, li) && Parts(right) is var (rr, ri)
+                        && (MathS.Sqr(rr) + MathS.Sqr(ri)) is var squared && !CardanoRoot.VanishesIdentically(squared):
+                        return ((lr * rr + li * ri) / squared, (li * rr - lr * ri) / squared);
+                }
+                return number.Nodes.All(node => RadicalRoot.IsRealWhereItsArgumentsAre(node)) ? (number, Integer.Zero) : null;
+            }
+        }
 
         /// <summary>
         /// A root <c>s + c log(w)</c>, for a number <c>c</c> that is <c>i</c> times a real other than 0, a base
@@ -1293,10 +1398,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             /// <remarks>
             /// A number written with a function, as <c>arcsin(pi/4)</c>, is real where its enclosure is: the family
             /// <c>x^3 - x = arcsin(pi/4) + 2 pi n</c> brings is through Cardano's roots of a real line in <c>n</c>.
+            /// So is a logarithm over <c>i</c> of a number shown exactly to be on the unit circle, as <see cref="UnitCircle"/>
+            /// reads it, though its enclosure does not settle it: <c>-ln(sqrt(-i)) / i</c> is <c>pi / 4</c>.
             /// https://github.com/asc-community/AngouriMath/issues/3010
             /// </remarks>
             internal static bool IsRealWhereDefined(Entity expression)
-                => expression.Nodes.All(node => IsRealWhereItsArgumentsAre(node) || IsARealNumberWrittenWithAFunction(node));
+                => expression.Vars.Any()
+                    ? IsRealWhereItsArgumentsAre(expression) && expression.DirectChildren.All(IsRealWhereDefined)
+                    : expression.Nodes.All(node => IsRealWhereItsArgumentsAre(node) || IsARealNumberWrittenWithAFunction(node))
+                      || UnitCircle.IsARealLogarithmOfANumberOnIt(expression);
 
             private static bool IsARealNumberWrittenWithAFunction(Entity node)
                 => node is Function and not Powf && !node.Vars.Any()

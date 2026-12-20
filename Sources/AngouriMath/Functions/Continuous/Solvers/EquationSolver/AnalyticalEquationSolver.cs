@@ -609,6 +609,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                                 }
                                 return whereReal is Entity.Boolean { Value: false } ? Set.Empty : Within(roots, whereReal);
                             }
+                            // Any other subtree can take a value that is not real at a real root, as ln(x) is i pi at -1, so
+                            // its roots in x are not read through the replacement's root. Each is real where its imaginary
+                            // part is 0, and where the replacement's root is written through a number off the real line no
+                            // later shape reads it: sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1 has the roots of
+                            // x + sqrt(x) = ln(w) / i + 2 pi n, provided only that they solve it, and at y = 21/10 and n = 0
+                            // one is 0.1035 + 0.8201 i. https://github.com/asc-community/AngouriMath/issues/3010
+                            if (realReplacement && !EquationSolver.IsSolvingASystem && roots is FiniteSet { IsSetEmpty: false } listedRoots
+                                && solution.Nodes.Any(node => !node.Vars.Any() && node is Complex and not Real))
+                            {
+                                var real = new List<Entity>();
+                                foreach (var root in listedRoots)
+                                    switch (StatementSolver.WhereItsImaginaryPartVanishes(root))
+                                    {
+                                        case Entity.Boolean { Value: false }:
+                                            break;
+                                        case Entity.Boolean { Value: true }:
+                                            real.Add(root);
+                                            break;
+                                        case var whereZero:
+                                            real.AddRange((FiniteSet)Within(new[] { root }.ToSet(), whereZero));
+                                            break;
+                                    }
+                                return real.ToSet();
+                            }
                             return roots;
                         }
                         bool IsRealAtEveryRealX(Entity subtree)
