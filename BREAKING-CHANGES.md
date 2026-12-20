@@ -157,6 +157,23 @@ Measured on master (80daca152) and on this branch
 | `x^3 = sinh(2 + pi * i)` | the three cube roots of `(e ^ (2 + pi * i) - e ^ (-(2 + pi * i))) / 2` | the real one, `-sinh(2)^(1/3)` |
 | `ln(x^3) = 2 + pi * i` | `{ (e ^ (-(-2 + -pi * i))) ^ (1/3), (-1/2 + i * 1/2 * sqrt(3)) * (e ^ (-(-2 + -pi * i))) ^ (1/3), (-1/2 + i * -1/2 * sqrt(3)) * (e ^ (-(-2 + -pi * i))) ^ (1/3) }` | `{ }` |
 
+### Over the reals, an arcsine, arccosine or logarithm of an argument real only somewhere is provided where it is real
+
+**Silent: members that are not real are provided away.** Under `MathS.Settings.Codomain = Domain.Real`, a family
+through `arccos(u)`, `arcsin(u)` or `log(u)` was provided where it is real only when `u` was real wherever defined.
+Where `u` was itself real only somewhere, as `sqrt(y^2 + 2)` is in the `arccos(sqrt(y^2 + 2))` that
+`cos(x^3 - x)^2 = y^2 + 2` brings, the family kept only `u`'s own condition, and Cardano's roots through it were
+answered at every `y`, where the equation has no real root. Such a function is now real exactly where `u` is real
+and, for `arcsin` and `arccos`, in `[-1, 1]`, for `log` positive; Cardano's two roots through a cube root of unity
+gain that their cubic has three real roots, as before. The default codomain, `Domain.Complex`, is unchanged.
+Measured on master (4aa853bda) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `cos(x^3 - x)^2 = y^2 + 2` | twelve families of Cardano's roots of `x^3 - x = -+arccos(-+sqrt(y^2 + 2)) + 2 pi n`, each `provided -(-y ^ 2 + -2) >= 0` | each also `provided -1 <= sqrt(-(-y ^ 2 + -2)) and sqrt(-(-y ^ 2 + -2)) <= 1` (with `-sqrt` for the other sign), which holds at no real `y`, and those through a cube root of unity also that `(27 * (...)) ^ 2 - 108 <= 0` |
+| `cos(x^3 - x) = sqrt(y^2 + 2)` | Cardano's roots of `x^3 - x = -+arccos(sqrt(y^2 + 2)) + 2 pi n`, each `provided y ^ 2 + 2 >= 0` | each also `provided -1 <= sqrt(y ^ 2 + 2) and sqrt(y ^ 2 + 2) <= 1` |
+
 ### Over the reals, a root where the equation has no real value is not answered
 
 **Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,
