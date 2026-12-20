@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -478,6 +478,54 @@ namespace AngouriMath.Tests.Algebra
             Assert.Equal(2, solved!.RowCount);
             Assert.Contains(Enumerable.Range(0, solved.RowCount), row =>
                 (solved[row, xAt] - x.ToEntity()).Simplify() == 0 && (solved[row, yAt] - y.ToEntity()).Simplify() == 0);
+        }
+
+        /// <summary>
+        /// <c>x^3 = a y</c>, <c>y^2 = b x</c> has rows through <c>y = (-(-b w)^3 a)^(1/5)</c>, with <c>w</c> a cube
+        /// root of unity, and <c>x = w (a y)^(1/3)</c>. That radicand is <c>a b^3</c>, and read as written it was not
+        /// told real, so the rows were kept unconditioned over the reals: at <c>a = 3/2</c>, <c>b = 7/5</c> one held
+        /// with <c>y = 0.4101 + 1.2621 i</c>. The real solutions are <c>(0, 0)</c> and
+        /// <c>y = (a b^3)^(1/5)</c>, <c>x = y^2 / b</c>, and for <c>y^3 = b x</c> instead, <c>(0, 0)</c> and
+        /// <c>y = &#177;(a b^3)^(1/8)</c>, <c>x = y^3 / b</c>, where <c>a b^3 &gt; 0</c>. For <c>y^4 = b x</c>, a row is
+        /// <c>y = e^(10 pi i / 11) (a b^3)^(1/11)</c>, a radical times a number off the real line, which is real where
+        /// <c>a b^3 &lt;= 0</c> and was kept unconditioned too; the real solutions are <c>(0, 0)</c> and
+        /// <c>y</c> the real eleventh root of <c>a b^3</c>, <c>x = y^4 / b</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 - a * y", "y^2 - b * x", "3/2", "7/5", 2)]
+        [InlineData("x^3 - a * y", "y^2 - b * x", "-2", "1/3", 2)]
+        [InlineData("x^3 - a * y", "y^3 - b * x", "3/2", "7/5", 3)]
+        [InlineData("x^3 - a * y", "y^3 - b * x", "-2", "1/3", 1)]
+        [InlineData("x^3 - a * y", "y^4 - b * x", "3/2", "7/5", 2)]
+        [InlineData("x^3 - a * y", "y^4 - b * x", "-2", "1/3", 2)]
+        public void Issue2908_ARadicandWrittenWithARootOfUnityIsReadAsItExpands(string first, string second, string a, string b, int points)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = MathS.Equations(first, second).Solve("y", "x");
+            Assert.NotNull(solved);
+            Entity At(Entity entry) => entry.Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity());
+            var found = new System.Collections.Generic.List<(double Y, double X)>();
+            for (var row = 0; row < solved!.RowCount; row++)
+            {
+                var holds = Enumerable.Range(0, 2).All(column =>
+                    solved[row, column] is not Entity.Providedf { Predicate: var condition }
+                    || At(condition).Simplify() is Entity.Boolean { Value: true });
+                if (!holds)
+                    continue;
+                var entries = Enumerable.Range(0, 2).Select(column => At(Bare(solved[row, column])).EvalNumerical()).ToList();
+                Assert.True(entries.All(entry => entry is Entity.Number.Real
+                    || entry is Entity.Number.Complex complex && System.Math.Abs((double)complex.ImaginaryPart) < 1e-12),
+                    $"row {row} at a = {a}, b = {b} holds and is not real: {entries[0]}, {entries[1]}");
+                foreach (var equation in new[] { first, second })
+                {
+                    var residual = At(equation.ToEntity().Substitute("y", entries[0]).Substitute("x", entries[1])).EvalNumerical();
+                    Assert.True(residual is Entity.Number.Complex c && c.Abs() < 1e-10, $"{equation} leaves {residual}");
+                }
+                var point = ((double)((Entity.Number.Complex)entries[0]).RealPart, (double)((Entity.Number.Complex)entries[1]).RealPart);
+                if (!found.Any(other => System.Math.Abs(other.Y - point.Item1) < 1e-9 && System.Math.Abs(other.X - point.Item2) < 1e-9))
+                    found.Add(point);
+            }
+            Assert.Equal(points, found.Count);
         }
     }
 }
