@@ -1369,5 +1369,28 @@ namespace AngouriMath.Tests.Common
                     $"{expression} is {number}, where it is {real} + {imaginary}i");
             }
         }
+
+        // On the line Re z = 1/2 the part of polygamma(n, z) that alternates, the real part for an odd n and the imaginary
+        // part for an even one, is pi^(n + 1) Q_n(cot(pi z))/2 up to its sign, exponentially small, and every power of 1/z
+        // the asymptotic series has for it cancels there: it was 0. Off the line by d it is about d times a power of 1/Im z,
+        // which the series left below the terms that made it, and it was 0 as well, on either side. The true values are
+        // mpmath's at 700 digits, and pi^2/(2 cosh^2(10^4 pi)) for the last.
+        // https://github.com/asc-community/AngouriMath/issues/3024
+        [Theory]
+        [InlineData("polygamma(1, 1/2 + 100 * i)", "2.630625179245074609048499894810187327896670298444906396256738571202263410767780092246410007398054806653074e-272", "-0.01000008333625023068784238492081253010572200166267131657788166191015420857224410999789691585820314981605323")]
+        [InlineData("polygamma(2, 1/2 - 100 * i)", "0.0001000025001458494821440612014578839034525619675649836382766141293254302096585840429074150951849022141675184", "-1.652870547492931884374387774499089243786987123454343808224090257662967143036755522708443749800915255004501e-271")]
+        [InlineData("polygamma(1, 1/2 + 10^(-60) + 100 * i)", "1.000025001458494821440612014578839034525619675649836382766141293254302096585840429074150951849022141675184e-64", "-0.01000008333625023068784238492081253010572200166267131657788166191015420857224410999789691585820314981605323")]
+        [InlineData("polygamma(1, 1/2 - 10^(-60) + 100 * i)", "-1.000025001458494821440612014578839034525619675649836382766141293254302096585840429074150951849022141675184e-64", "-0.01000008333625023068784238492081253010572200166267131657788166191015420857224410999789691585820314981605323")]
+        [InlineData("polygamma(3, 1/2 + 10^(-60) / 3 + 30 * i)", "-2.471425157728739843466134713615306369008615092412872864608919029155356150767994799186409689365094086357201e-66", "0.00007411526641238562940054106705904221581062522608346762982217916758552944632404255241215490212691950423941622")]
+        public void Issue3024_ThePartThatAlternatesNearRealPartOneHalfIsKept(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        [Fact]
+        public void Issue3024_OnTheLineFarOutThePartIsOneOverCoshSquared()
+        {
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>("polygamma(1, 1/2 + 10^4 * i)".ToEntity().Evaled);
+            var expected = EDecimal.FromString("5.864795918049693135807036051606201336716985042881070330896028284594246632233194816706122587608601341348089e-27287");
+            Assert.True(number.RealPart.EDecimal.Subtract(expected).Abs().CompareTo(expected.Multiply(EDecimal.FromString("1E-95"))) <= 0, $"{number}");
+        }
     }
 }

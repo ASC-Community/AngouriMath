@@ -736,6 +736,29 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### polygamma on and near the line `Re z = 1/2` keeps the part that alternates
+
+**Silent: a part that was 0, or rounded onto a rational, becomes its value.** On `Re z = 1/2` the real part of
+`polygamma(n, z)` for an odd `n`, and the imaginary part for an even one, is `pi^(n + 1) Q_n(cot(pi z))/2` up to its
+sign, which is exponentially small in `Im z`; every term of the asymptotic series cancels there, and it was 0. Off the
+line by `d` that part is about `d` times a power of `1/Im z`, which the series left below the terms that made it, and
+it was 0 too, on either side. On `Re z = 1/2 + k` it is a rational and an exponentially small part, and it was
+rounded onto the rational. The part is now taken from the line, in closed form, with Taylor's series in `d` beside it,
+and a polygamma value is not rounded onto a rational it is near. Measured on master (4aa853bda) and on this branch
+against mpmath at 600 digits and the closed form, over 1080 points (orders 0 to 4, real parts on, near and a whole
+number from `1/2`, imaginary parts from 1 to `10^5000`): 186 wrong in a part are right, and no answer got worse
+([#3024](https://github.com/asc-community/AngouriMath/issues/3024)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `polygamma(1, 1/2 + 100 * i)` | `0 - 0.01000008334 i` | `2.630625179e-272 - 0.01000008334 i` |
+| `polygamma(2, 1/2 - 100 * i)` | `0.0001000025001 + 0 i` | `0.0001000025001 - 1.652870547e-271 i` |
+| `polygamma(1, 1/2 + 10^4 * i)` | `0 - 0.0001000000001 i` | `5.864795918e-27287 - 0.0001000000001 i` |
+| `polygamma(1, 1/2 + 10^(-60) + 100 * i)` | `0 - 0.01000008334 i` | `1.000025001e-64 - 0.01000008334 i` |
+| `polygamma(1, 1/2 - 10^(-60) + 100 * i)` | `0 - 0.01000008334 i` | `-1.000025001e-64 - 0.01000008334 i` |
+| `polygamma(1, 1/2 + 10^(-60) + 10^50 * i)` | `0 - 1e-50 i` | `1e-160 - 1e-50 i` |
+| `polygamma(1, 3/2 + 30 * i)` | `14396/12967201 - 0.03329940448 i` | `14396/12967201 + 2.708622680e-81 - 0.03329940448 i` |
+
 ### factorial, gamma, beta, digamma and polygamma keep a part much smaller than the rest of the value
 
 **Silent: wrong numbers, `+oo` and `NaN` become right ones.** Under the default downcasting a value within about
