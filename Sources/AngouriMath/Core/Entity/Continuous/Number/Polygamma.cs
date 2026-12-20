@@ -70,10 +70,13 @@ namespace AngouriMath
                 EDecimal? fraction = re.CompareTo(aHalfForTheReflection) < 0 && !CotangentIsItsLimit(im) ? AWholeNumberApart(z.RealPart, work).Fraction : null;
                 if (im.IsZero && (fraction is { } f ? f.IsZero : re.Sign <= 0 && re.IsInteger()))
                     return Real.NaN;
-                var value = Polygamma(n, re, im, work, fraction);
+                var value = Polygamma(n, re, im, work, fraction, OffsetFromAHalf(z.RealPart, work));
                 // A part is a residual only against the terms that were added to make it, not against 1:
                 // polygamma(1, 10^60) is 10^-60. https://github.com/asc-community/AngouriMath/issues/1944
-                return Complex.CreateAtScales(value.Re.RoundToPrecision(context), value.Im.RoundToPrecision(context), value.ReScale, value.ImScale);
+                // And a part is not rounded onto a rational it is near: on Re z = 1/2 + k it is a rational and an exponentially
+                // small part, and the real part of polygamma(1, 3/2 + 30 i), 14396/12967201 + 2.7e-81, was 14396/12967201.
+                // https://github.com/asc-community/AngouriMath/issues/3024
+                return Complex.CreateAtScalesNotOntoARational(value.Re.RoundToPrecision(context), value.Im.RoundToPrecision(context), value.ReScale, value.ImScale);
             }
 
             /// <summary>
@@ -191,12 +194,12 @@ namespace AngouriMath
             /// <c>psi^(n)(re + i im)</c>, and for each part the sum of the sizes of the terms added to make it, which
             /// is what a cancellation in that part leaves its residual against.
             /// </summary>
-            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Polygamma(int n, EDecimal re, EDecimal im, EContext work, EDecimal? exactFraction = null)
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) Polygamma(int n, EDecimal re, EDecimal im, EContext work, EDecimal? exactFraction = null, EDecimal? exactOffset = null)
             {
                 if (re.CompareTo(aHalfForTheReflection) < 0)
                 {
                     // psi^(n)(z) = (-1)^n psi^(n)(1 - z) - pi^(n + 1) Q_n(cot(pi z))
-                    var reflected = Polygamma(n, EDecimal.One.Subtract(re, work), im.Negate(), work);
+                    var reflected = Polygamma(n, EDecimal.One.Subtract(re, work), im.Negate(), work, exactOffset: exactOffset?.Negate());
                     if (n % 2 == 1)
                         reflected = (reflected.Re.Negate(), reflected.Im.Negate(), reflected.ReScale, reflected.ImScale);
                     var pi = EDecimal.PI(work);
@@ -220,7 +223,7 @@ namespace AngouriMath
                     else
                     {
                         var cot = Cot(pi.Multiply(fraction, work), pi.Multiply(im, work), work);
-                        var q = Evaluate(CotangentDerivative(n), cot, work);
+                        var q = CotangentDerivativeAt(n, cot, pi.Multiply(fraction, work), pi.Multiply(im, work), work);
                         var piPower = pi.Pow(n + 1, work);
                         fromCot = (piPower.Multiply(q.Re, work), piPower.Multiply(q.Im, work));
                     }
@@ -228,6 +231,27 @@ namespace AngouriMath
                     return (reflected.Re.Subtract(fromCotRe, work), reflected.Im.Subtract(fromCotIm, work),
                         reflected.ReScale.Add(fromCotRe.Abs(), work), reflected.ImScale.Add(fromCotIm.Abs(), work));
                 }
+                var value = RightOfAHalf(n, re, im, work);
+                // Near the line Re z = 1/2 the part that alternates, the real part for an odd n and the imaginary part for an
+                // even one, is far below the terms that make it: on the line it is exponentially small, and every power of
+                // 1/z the series has for it cancels. Where it has cancelled it is taken from the line instead.
+                // https://github.com/asc-community/AngouriMath/issues/3024
+                var offset = exactOffset ?? re.Subtract(aHalfForTheReflection);
+                if (!im.IsZero && offset.Abs().CompareTo(nearTheLine) <= 0)
+                {
+                    var (part, partScale) = n % 2 == 1 ? (value.Re, value.ReScale) : (value.Im, value.ImScale);
+                    if (part.Abs().CompareTo(partScale.Multiply(cancelledToTheLine, work)) < 0
+                        && AlternatingPartNearTheLine(n, offset, im, work) is var (across, acrossScale))
+                        value = n % 2 == 1 ? (across, value.Im, acrossScale, value.ImScale) : (value.Re, across, value.ReScale, acrossScale);
+                }
+                return value;
+            }
+
+            /// <summary>
+            /// <c>psi^(n)(re + i im)</c> for <c>re &gt;= 1/2</c> by the recurrence and the asymptotic series, with each part's scale.
+            /// </summary>
+            private static (EDecimal Re, EDecimal Im, EDecimal ReScale, EDecimal ImScale) RightOfAHalf(int n, EDecimal re, EDecimal im, EContext work)
+            {
                 var radius = work.Precision.ToInt32Checked() + n;
                 var shift = Math.Max(0, (int)Math.Ceiling(radius - re.ToDouble()));
                 // sum_(k < shift) 1/(z + k)^(n + 1)
@@ -324,6 +348,116 @@ namespace AngouriMath
                     falling = falling.Multiply(2 * k - n).Multiply(2 * k + 1 - n);
                 }
                 return (pole.Re.Multiply(factorial, work).Add(sum.Re, work), pole.Im.Multiply(factorial, work).Add(sum.Im, work));
+            }
+
+            /// <summary>
+            /// <c>re - 1/2</c> exactly for a rational, to the working digits: its decimal has only those digits the context
+            /// leaves below 1/2's, and near the line every one of them is in the part that alternates.
+            /// https://github.com/asc-community/AngouriMath/issues/3024
+            /// </summary>
+            private static EDecimal? OffsetFromAHalf(Real re, EContext work)
+                => re is Rational { ERational: var q } ? q.Subtract(ERational.Create(EInteger.One, EInteger.FromInt32(2))).ToEDecimal(work) : null;
+
+            /// <summary>
+            /// The part of <c>psi^(n)(1/2 + d + i y)</c> that alternates, the real part for an odd <c>n</c> and the imaginary
+            /// part for an even one, and the sum of the sizes of its terms, by Taylor's series about the line:
+            /// <c>sum_m d^m/m!</c> times that part of <c>psi^(n + m)(1/2 + i y)</c>. For an even <c>m</c> it is the part that
+            /// alternates at the order <c>n + m</c>, in closed form (<see cref="AlternatingPartOnTheLine"/>); for an odd one it
+            /// is the other part, which the series has to its digits. Null where the terms do not fall below the working
+            /// precision, which they do by a factor of about <c>|d|/|1/2 + i y|</c> each.
+            /// </summary>
+            /// <remarks>
+            /// The series and the recurrence cannot make the part themselves: on the line it is <c>pi^2/(2 cosh^2(pi y))</c>
+            /// for <c>n = 1</c>, below every power of <c>1/y</c>, each of which cancels there, and off it by <c>d</c> it is
+            /// about <c>d</c> times a power of <c>1/y</c>, which they leave below the terms they add by as many digits as
+            /// <c>d</c> has below 1. <c>polygamma(1, 1/2 + 100 i)</c> and <c>polygamma(1, 1/2 + 10^(-60) + 100 i)</c>, about
+            /// <c>2.6e-272</c> and <c>1.0e-64</c> in the real part, had the real part 0.
+            /// https://github.com/asc-community/AngouriMath/issues/3024
+            /// </remarks>
+            private static (EDecimal Part, EDecimal Scale)? AlternatingPartNearTheLine(int n, EDecimal d, EDecimal y, EContext work)
+            {
+                var epsilon = EDecimal.Create(EInteger.One, EInteger.FromInt32(-work.Precision.ToInt32Checked()));
+                var (sum, scale, power) = (EDecimal.Zero, EDecimal.Zero, EDecimal.One);
+                var previous = EDecimal.Zero;
+                for (var m = 0; m <= 4 * work.Precision.ToInt32Checked() + 16; m++)
+                {
+                    EDecimal atTheLine;
+                    if (m % 2 == 0)
+                        atTheLine = AlternatingPartOnTheLine(n + m, y, work);
+                    else
+                    {
+                        var other = RightOfAHalf(n + m, aHalfForTheReflection, y, work);
+                        atTheLine = n % 2 == 1 ? other.Re : other.Im;
+                    }
+                    var term = power.Multiply(atTheLine, work);
+                    sum = sum.Add(term, work);
+                    scale = scale.Add(term.Abs(), work);
+                    if (d.IsZero)
+                        return (sum, scale);
+                    // The terms of even and of odd m are of different sizes; both have to be below the sum.
+                    var bound = sum.Abs().Multiply(epsilon, work);
+                    if (m >= 1 && term.Abs().CompareTo(bound) <= 0 && previous.Abs().CompareTo(bound) <= 0)
+                        return (sum, scale);
+                    previous = term;
+                    power = power.Multiply(d, work).Divide(m + 1, work);
+                }
+                return null;
+            }
+            [ConstantField] private static readonly EDecimal nearTheLine = EDecimal.FromString("0.125");
+            [ConstantField] private static readonly EDecimal cancelledToTheLine = EDecimal.FromString("1E-10");
+
+            /// <summary>
+            /// The part of <c>psi^(k)(1/2 + i y)</c> that alternates, the real part for an odd <c>k</c> and the imaginary part
+            /// for an even one, from the reflection: there <c>1 - z</c> is the conjugate of <c>z</c>, so that it is
+            /// <c>-pi^(k + 1) Q_k(cot(pi z))/2</c>, or that over <c>i</c>, with <c>cot(pi z) = -i tanh(pi y)</c>. For
+            /// <c>k &gt;= 1</c> it is <c>Q_k(c) = -(1 + c^2) Q_(k - 1)'(c)</c>, taken with <c>1 + c^2 = 1/cosh^2(pi y)</c> made
+            /// as itself: as <c>1 - tanh^2</c> it is 0 to the working digits wherever <c>|y|</c> is past a few.
+            /// </summary>
+            private static EDecimal AlternatingPartOnTheLine(int k, EDecimal y, EContext work)
+            {
+                var (sechSquared, tanh) = HyperbolicsOnTheLine(k, y, work);
+                (EDecimal Re, EDecimal Im) q;
+                if (k == 0)
+                    q = (EDecimal.Zero, tanh.Negate());
+                else
+                {
+                    var p = Evaluate(CotangentDerivativeOverOnePlusSquare(k), (EDecimal.Zero, tanh.Negate()), work);
+                    q = (p.Re.Multiply(sechSquared, work), p.Im.Multiply(sechSquared, work));
+                }
+                var half = EDecimal.PI(work).Pow(k + 1, work).Divide(2, work);
+                return half.Multiply(k % 2 == 1 ? q.Re : q.Im, work).Negate();
+            }
+
+            /// <summary>
+            /// <c>1/cosh^2(pi y)</c> and <c>tanh(pi y)</c>, from <c>E = e^(-2 pi |y|)</c>: <c>4 E/(1 + E)^2</c> and
+            /// <c>sgn(y) (1 - E)/(1 + E)</c>. <c>E</c> is made as a power of ten, <c>2 pi |y|</c> being taken with as many more
+            /// digits as <c>y</c> has before its point. Where the part it makes for the order <paramref name="k"/> is below
+            /// the least exponent of the context, <c>E</c> is the zero an underflow leaves there, as
+            /// <see cref="InternalAMExtensions.PastTheExponents"/> leaves it, without the work of the digits of <c>y</c>.
+            /// </summary>
+            private static (EDecimal SechSquared, EDecimal Tanh) HyperbolicsOnTheLine(int k, EDecimal y, EContext work)
+            {
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                var size = y.Abs();
+                EDecimal e;
+                // The part is about 2 (2 pi)^k E: its decimal logarithm, with room for the polynomial's coefficients.
+                var bound = -2 * Math.PI * size.ToDouble() / Math.Log(10) + 3 + (k + 1) * Math.Log10(2 * Math.PI);
+                for (var j = 2; j <= k; j++)
+                    bound += Math.Log10(j);
+                if (context.HasExponentRange && bound < EDecimal.FromEInteger(context.EMin.Subtract(context.Precision).Subtract(2)).ToDouble())
+                    e = EDecimal.Create(EInteger.Zero, context.EMin.Subtract(context.Precision).Add(EInteger.One));
+                else
+                {
+                    var digits = size.Exponent.Add(size.UnsignedMantissa.GetDigitCountAsEInteger());
+                    var wide = EContext.ForPrecision(work.Precision.Add(digits.Sign > 0 ? digits : EInteger.Zero).Add(10).ToInt32Checked()).WithUnlimitedExponents();
+                    var x = EDecimal.PI(wide).Multiply(2).Multiply(size, wide);
+                    var lnTen = EDecimal.FromInt32(10).NaturalLogarithm(wide);
+                    var tens = x.Divide(lnTen, wide).ToEInteger();
+                    e = x.Subtract(EDecimal.FromEInteger(tens).Multiply(lnTen, wide), wide).Negate().Exponential(work).ScaleByPowerOfTen(tens.Negate());
+                }
+                var onePlus = EDecimal.One.Add(e, work);
+                var tanh = EDecimal.One.Subtract(e, work).Divide(onePlus, work);
+                return (e.Multiply(4).Divide(onePlus.Multiply(onePlus, work), work), y.IsNegative ? tanh.Negate() : tanh);
             }
 
             /// <summary>The asymptotic series of <c>psi^(n)(w)</c>, for <c>Re w</c> at least the working digits.</summary>
@@ -445,6 +579,49 @@ namespace AngouriMath
                 }
                 return q;
             }
+
+            /// <summary>
+            /// The coefficients, lowest first, of <c>P_n = -Q_(n - 1)'</c>, for <c>n &gt;= 1</c>: <c>Q_n(c) = (1 + c^2) P_n(c)</c>.
+            /// </summary>
+            private static EInteger[] CotangentDerivativeOverOnePlusSquare(int n)
+            {
+                var previous = CotangentDerivative(n - 1);
+                var p = new EInteger[previous.Length - 1];
+                for (var i = 1; i < previous.Length; i++)
+                    p[i - 1] = previous[i].Multiply(i).Negate();
+                return p;
+            }
+
+            /// <summary>
+            /// <c>Q_n(c)</c> at <c>c = cot(x + i y)</c>. Where <c>1 + c^2</c>, a factor of it for <c>n &gt;= 1</c>, is far below 1,
+            /// as wherever <c>|y|</c> is past a few, it is taken as <c>1/sin^2(x + i y)</c>, which it is, times <c>P_n(c)</c>:
+            /// the coefficients of <c>Q_n</c> leave it as the difference of numbers near 1, and the part of the reflection it
+            /// makes, about <c>e^(-2 pi |y|)</c>, to the working digits of 1. Next to <c>Re z = 1/2</c> that part is the
+            /// value's: <c>polygamma(1, 1/2 - 10^(-60) + 100 i)</c> has the real part about <c>-1.0e-64</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/3024
+            /// </summary>
+            private static (EDecimal Re, EDecimal Im) CotangentDerivativeAt(int n, (EDecimal Re, EDecimal Im) cot, EDecimal x, EDecimal y, EContext work)
+            {
+                if (n >= 1)
+                {
+                    var onePlusSquare = (Re: EDecimal.One.Add(cot.Re.Multiply(cot.Re, work), work).Subtract(cot.Im.Multiply(cot.Im, work), work),
+                                         Im: cot.Re.Multiply(cot.Im, work).Multiply(2));
+                    if (Magnitude(onePlusSquare).CompareTo(farBelowOne) < 0)
+                    {
+                        // 1/sin^2(w) = conj(sin w)^2/|sin w|^4, with sin(x + i y) = sin x cosh y + i cos x sinh y.
+                        var (sin, cos) = (x.Sin(work), x.Cos(work));
+                        var (sinh, cosh) = SinhAndCosh(y, work);
+                        var (a, b) = (sin.Multiply(cosh, work), cos.Multiply(sinh, work).Negate());
+                        var modulusSquared = sin.Multiply(sin, work).Add(sinh.Multiply(sinh, work), work);
+                        var denominator = modulusSquared.Multiply(modulusSquared, work);
+                        var cscSquared = (a.Multiply(a, work).Subtract(b.Multiply(b, work), work).Divide(denominator, work),
+                                          a.Multiply(b, work).Multiply(2).Divide(denominator, work));
+                        return Multiply(cscSquared, Evaluate(CotangentDerivativeOverOnePlusSquare(n), cot, work), work);
+                    }
+                }
+                return Evaluate(CotangentDerivative(n), cot, work);
+            }
+            [ConstantField] private static readonly EDecimal farBelowOne = EDecimal.FromString("1E-10");
 
             private static (EDecimal Re, EDecimal Im) Evaluate(EInteger[] coefficients, (EDecimal Re, EDecimal Im) x, EContext work)
             {
