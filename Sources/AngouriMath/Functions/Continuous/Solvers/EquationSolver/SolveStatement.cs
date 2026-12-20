@@ -594,10 +594,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // over the reals, with x = w (a y)^(1/3) not real at any a b other than 0. Each radicand is replaced by one
             // equal to it wherever it is defined, innermost first, so the entry's value is unchanged where it has one.
             // https://github.com/asc-community/AngouriMath/issues/2908
+            // So is the largest part with a name and no radical of one, as it expands: Cardano's and Ferrari's roots of a
+            // polynomial whose coefficients are written through a root of unity, as (-b w)^3 is -b^3 and
+            // 3 w^4 (w^4 a)^2 is 3 a^2, are read by CardanoRoot and RadicalRoot only with coefficients real wherever
+            // defined. x^3 + y^3 = a, y^3 = b x over y, x has rows through Cardano's roots of u^3 + (-b w)^3 u + ...,
+            // with u = y^3, and was kept over the reals with y and x not real.
+            // The largest first: a part can also stand inside a larger one elsewhere, and replacing it there first
+            // would leave the larger one unmatched.
+            var onTheLine = new Dictionary<Entity, Entity>();
+            WrittenOnTheRealLine(entry, onTheLine);
+            foreach (var part in onTheLine.OrderByDescending(pair => pair.Key.Complexity))
+                entry = entry.Replace(node => node == part.Key ? part.Value : node);
             entry = entry.Replace(node => node is Powf { Base: var radicand, Exponent: Rational and not Integer } power
                 && HasANumberOffTheRealLine(radicand)
                 && OnTheRealLine(radicand) is { } real
-                    ? MathS.Pow(real, power.Exponent) : node);
+                    ? MathS.Pow(real, power.Exponent)
+                : node);
             // A quotient by something real wherever defined is real exactly where its numerator is, the
             // denominator not being 0 where the entry is defined: the roots of a x^2 + b x + 1 = 0 are
             // (-b -+ sqrt(b^2 - 4a)) / (2a).
@@ -606,7 +618,61 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var digits = IntervalDigits();
             if (RadicalRoot.Of(entry, digits) is { } radical)
                 return radical.Condition;
-            return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry);
+            return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry) ?? WhereANumberTimesASquareRootIsReal(entry, digits);
+        }
+
+        /// <summary>
+        /// Where <paramref name="entry"/>, <c>k (s + c sqrt(v))</c> for numbers <c>k</c> off the real line and <c>c</c>,
+        /// is real: exactly, where <c>s</c> and <c>v</c> are shown real, and kept elsewhere. <see langword="null"/>
+        /// for any other shape.
+        /// </summary>
+        /// <remarks>
+        /// <c>x^3 + y^3 = a</c>, <c>y^4 = b x</c> over <c>x, y</c> has rows <c>x = w F</c>, with <c>w</c> a cube root
+        /// of unity and <c>F</c> one of Ferrari's roots <c>s -+ sqrt(y)/2 -+ sqrt(z)/2</c>. They were kept over the
+        /// reals, with <c>x</c> not real at <c>a = 3/2</c>, <c>b = 7/5</c>. Where <c>s</c> and <c>v</c> are real, the
+        /// imaginary part of the entry is <c>Im(k) s + Im(k c) sqrt(v)</c> where <c>v &gt;= 0</c>, and
+        /// <c>Im(k) s + Re(k c) sqrt(-v)</c> where <c>v &lt; 0</c>, <c>sqrt(v)</c> being <c>i sqrt(-v)</c> there; the
+        /// parts of the numbers are taken exactly. Elsewhere the entry may be real by way of numbers that are not, and
+        /// it is kept. https://github.com/asc-community/AngouriMath/issues/2908
+        /// </remarks>
+        private static Entity? WhereANumberTimesASquareRootIsReal(Entity entry, int digits)
+        {
+            Entity number = Integer.One;
+            var inner = entry;
+            while (true)
+            {
+                if (inner is Mulf(var left, var right) && !left.Vars.Any())
+                    (number, inner) = (number * left, right);
+                else if (inner is Mulf(var first, var second) && !second.Vars.Any())
+                    (number, inner) = (number * second, first);
+                else if (inner is Divf(var numerator, var denominator) && !denominator.Vars.Any())
+                    (number, inner) = (number / denominator, numerator);
+                else
+                    break;
+            }
+            if (ReferenceEquals(inner, entry) || number.Evaled is not Complex { IsFinite: true, IsZero: false } value || value is Real)
+                return null;
+            var powers = inner.Nodes.OfType<Powf>().Where(node => node.Exponent is Rational and not Integer && node.Base.Vars.Any()).ToList();
+            var outermost = powers.Where(node => !powers.Any(other => other.Base.ContainsNode(node))).Distinct().ToList();
+            if (outermost.Count != 1 || outermost[0] is not { Base: var radicand, Exponent: Rational { ERational: var half } } squareRoot
+                || !half.Equals(ERational.Create(1, 2))
+                || RadicalRoot.Linear(inner, squareRoot) is not { Coefficient: var coefficient, Shift: var shift }
+                || coefficient.Vars.Any() || coefficient.Evaled is not Complex { IsFinite: true, IsZero: false }
+                || RadicalRoot.WhereSurelyRealAt(shift, digits) is not { } whereTheShiftIsReal
+                || RadicalRoot.WhereSurelyRealAt(radicand, digits) is not { } whereTheRadicandIsReal)
+                return null;
+            // The parts of the numbers exactly, or not at all: one left as Re or Im of a number would be decided in
+            // decimals.
+            Entity Part(Entity of, bool imaginary) => ByValue.Part(of, imaginary).InnerSimplified;
+            var scaled = (number * coefficient).InnerSimplified;
+            var parts = new[] { Part(number, imaginary: true), Part(scaled, imaginary: true), Part(scaled, imaginary: false) };
+            if (parts.Any(part => part.Nodes.Any(node => node is Ref or Imf) || HasANumberOffTheRealLine(part)))
+                return null;
+            var shifted = parts[0] * shift;
+            var condition = (!(whereTheShiftIsReal & whereTheRadicandIsReal)
+                | new GreaterOrEqualf(radicand, Integer.Zero) & (shifted + parts[1] * squareRoot).EqualTo(Integer.Zero)
+                | new Lessf(radicand, Integer.Zero) & (shifted + parts[2] * MathS.Sqrt(-radicand)).EqualTo(Integer.Zero)).InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
         }
 
         /// <summary>
@@ -618,16 +684,65 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static Entity? OnTheRealLine(Entity radicand)
         {
-            static Entity Bare(Entity expression) => expression is Providedf { Expression: var bare } ? bare : expression;
             if (Bare(radicand.Expand()).InnerSimplified is var expanded && !HasANumberOffTheRealLine(expanded))
                 return expanded;
+            if (TheRealPartWhereTheImaginaryVanishes(expanded) is { } realPart)
+                return realPart;
             // Simplified only where no radical of a name is inside, which leaves out Cardano's roots: simplifying
             // those is slow, as for x^3 + y^3 = a, y^4 = b x, and does not take them onto the real line.
-            if (!radicand.Nodes.Any(node => node is Powf { Exponent: Rational and not Integer, Base.Vars.Count: > 0 })
+            if (!HasARadicalOfAName(radicand)
                 && Bare(radicand.Simplify()) is var simplified && !HasANumberOffTheRealLine(simplified))
                 return simplified;
             return null;
         }
+
+        /// <summary>
+        /// The real part of <paramref name="expanded"/>, written without a number off the real line, where its imaginary
+        /// part, carried through sums and through products with what is real wherever defined, vanishes identically;
+        /// otherwise null. An expansion leaves such terms ungathered: the coefficients of Ferrari's roots of a quartic
+        /// written through w^4, with w a cube root of unity, expand to terms in i sqrt(3) that cancel and are not
+        /// gathered. The imaginary part is shown 0 by expansion, or by simplification where no radical of a name is in it.
+        /// </summary>
+        private static Entity? TheRealPartWhereTheImaginaryVanishes(Entity expanded)
+        {
+            var imaginary = ByValue.Part(expanded, imaginary: true).InnerSimplified;
+            var real = ByValue.Part(expanded, imaginary: false).InnerSimplified;
+            if (imaginary.Nodes.Any(node => node is Ref or Imf) || real.Nodes.Any(node => node is Ref or Imf) || HasANumberOffTheRealLine(real))
+                return null;
+            static bool IsZero(Entity value) => value is Rational { IsZero: true } or Providedf(Rational { IsZero: true }, _);
+            return IsZero(imaginary) || IsZero(imaginary.Expand().InnerSimplified)
+                || !HasARadicalOfAName(imaginary) && IsZero(imaginary.Simplify())
+                ? real : null;
+        }
+
+        /// <summary>
+        /// Each largest part of <paramref name="expression"/> with a name in it, no radical of one and a number off the real
+        /// line, with what it expands to where that is written without such a number, into <paramref name="parts"/>; a
+        /// part that does not is looked into.
+        /// </summary>
+        private static void WrittenOnTheRealLine(Entity expression, Dictionary<Entity, Entity> parts)
+        {
+            if (!HasANumberOffTheRealLine(expression) || parts.ContainsKey(expression))
+                return;
+            if (expression.Vars.Any() && !HasARadicalOfAName(expression))
+            {
+                var expanded = Bare(expression.Expand()).InnerSimplified;
+                if ((HasANumberOffTheRealLine(expanded) ? TheRealPartWhereTheImaginaryVanishes(expanded) : expanded) is { } real)
+                {
+                    parts[expression] = real;
+                    return;
+                }
+            }
+            foreach (var child in expression.DirectChildren)
+                WrittenOnTheRealLine(child, parts);
+        }
+
+        /// <summary><paramref name="expression"/> without the condition an expansion attaches.</summary>
+        private static Entity Bare(Entity expression) => expression is Providedf { Expression: var bare } ? bare : expression;
+
+        /// <summary>Whether <paramref name="expression"/> has a power to a rational that is not whole of something with a name in it.</summary>
+        private static bool HasARadicalOfAName(Entity expression)
+            => expression.Nodes.Any(node => node is Powf { Exponent: Rational and not Integer, Base.Vars.Count: > 0 });
 
         /// <summary>Whether <paramref name="expression"/> has a number in it that is not real, as <c>i</c> or a root of unity.</summary>
         private static bool HasANumberOffTheRealLine(Entity expression)
@@ -1265,6 +1380,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             private bool WherePositive, WhereNegative, WhereZero;
             private Entity WhereTheRadicandIsReal = Entity.Boolean.True;
             private Entity WhereTheShiftIsReal = Entity.Boolean.True;
+            // Where the radicand may be real at all, as a root that is not exact says: a radicand off the real line
+            // makes the root not real where its coefficient to the q-th power is real, so the root is dropped there
+            // even where the conditions above are not settled.
+            private Entity WhereTheRadicandMayBeReal = Entity.Boolean.True;
             // Whether the root is not real where the radicand is not, so that it is dropped there. Otherwise the
             // two conditions are only enough for the radicand and the shift to be real, and outside them the
             // root is kept, as it may be real by way of numbers that are not.
@@ -1290,7 +1409,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         (false, false, true) => Compared.EqualTo(Integer.Zero),
                         (false, false, false) => Entity.Boolean.False,
                     };
-                    var simplified = (Exact ? WhereTheRadicandIsReal & condition : !(WhereTheShiftIsReal & WhereTheRadicandIsReal) | condition).InnerSimplified;
+                    var simplified = (Exact ? WhereTheRadicandIsReal & condition
+                        : WhereTheRadicandMayBeReal is Entity.Boolean { Value: true } ? !(WhereTheShiftIsReal & WhereTheRadicandIsReal) | condition
+                        : (!(WhereTheShiftIsReal & WhereTheRadicandIsReal) | condition) & WhereTheRadicandMayBeReal).InnerSimplified;
                     return simplified as Entity.Boolean ?? simplified.Evaled as Entity.Boolean ?? simplified;
                 }
             }
@@ -1335,6 +1456,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // of a root of a cubic in x^2 are real only where it is, as for x^6 + x^2 + b.
                 // https://github.com/asc-community/AngouriMath/issues/2969
                 Entity whereTheRadicandIsReal = Entity.Boolean.True;
+                Entity whereTheRadicandMayBeReal = Entity.Boolean.True;
                 // Signed where the radicand is real: its real part there, which rounding cannot leave off the line.
                 var compared = radicand;
                 if (!IsRealWhereDefined(radicand))
@@ -1363,6 +1485,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         var whereZero = imaginaryPart.EqualTo(Integer.Zero).InnerSimplified;
                         (whereTheRadicandIsReal, compared) = (whereZero as Entity.Boolean ?? whereZero.Evaled as Entity.Boolean ?? whereZero, realPart);
                     }
+                    // A radicand that is such a root but not exact, as one of Ferrari's roots s -+ sqrt(y)/2 -+ sqrt(z)/2
+                    // with y a root of the resolvent cubic, is surely real where it says, and may be real only where its
+                    // own condition holds: with y positive, not where z < 0. The square roots of a Ferrari root of
+                    // u^4 + b^2 u - a b^2, answering x^2 + y^2 = a, y^4 = b x over y, x, were kept there.
+                    // https://github.com/asc-community/AngouriMath/issues/2908
+                    else if (decides && Of(radicand, digits) is { Exact: false } mayBe && WhereSurelyRealAt(radicand, digits) is { } surely)
+                        (whereTheRadicandIsReal, whereTheRadicandMayBeReal, exact) = (surely, mayBe.Condition, false);
                     else if (WhereSurelyRealAt(radicand, digits) is { } radicandIsReal)
                         (whereTheRadicandIsReal, exact) = (radicandIsReal, false);
                     else
@@ -1383,6 +1512,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     WhereZero = exponent.Sign > 0,
                     WhereTheRadicandIsReal = whereTheRadicandIsReal,
                     WhereTheShiftIsReal = whereTheShiftIsReal,
+                    WhereTheRadicandMayBeReal = whereTheRadicandMayBeReal,
                     Exact = exact,
                 };
             }

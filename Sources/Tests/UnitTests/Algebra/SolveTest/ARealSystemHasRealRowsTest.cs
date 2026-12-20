@@ -533,5 +533,56 @@ namespace AngouriMath.Tests.Algebra
             }
             Assert.Equal(points, found.Count);
         }
+
+        /// <summary>
+        /// <c>x^3 + y^3 = a</c> with <c>y^3 = b x</c> over <c>y, x</c> has rows through Cardano's roots of
+        /// <c>u^3 + (-b w)^3 u + ...</c>, <c>u = y^3</c> and <c>w</c> a cube root of unity, whose coefficients are real
+        /// only as they expand; with <c>y^3 = b x^2</c> the same. With <c>y^4 = b x</c>, over <c>x, y</c>, the rows are
+        /// <c>x = w F</c> for Ferrari's roots <c>F</c> of a quartic whose coefficients are written through <c>w^4</c>, and
+        /// over <c>y, x</c> square roots of Ferrari's roots; <c>x^2 + y^2 = a</c>, <c>y^4 = b x</c> over <c>y, x</c> too.
+        /// Each was kept over the reals with rows not real: at <c>a = 3/2</c>, <c>b = 7/5</c>,
+        /// <c>y = 1.0238 + 0.7227 i</c>, <c>x = -0.3795 + 1.3536 i</c> for the first. The counts of real solutions are those of the polynomial the
+        /// system reduces to, at each point.
+        /// </summary>
+        [Theory]
+        [InlineData("x^3 + y^3 - a", "y^3 - b * x", "y", "x", "3/2", "7/5", 1)]
+        [InlineData("x^3 + y^3 - a", "y^3 - b * x", "y", "x", "1/2", "-3", 3)]
+        [InlineData("x^3 + y^3 - a", "y^3 - b * x^2", "y", "x", "3/2", "7/5", 1)]
+        [InlineData("x^3 + y^3 - a", "y^3 - b * x^2", "y", "x", "-1/2", "-3", 3)]
+        [InlineData("x^3 + y^3 - a", "y^4 - b * x", "y", "x", "3/2", "7/5", 2)]
+        [InlineData("x^3 + y^3 - a", "y^4 - b * x", "y", "x", "-2", "1/3", 0)]
+        [InlineData("x^3 + y^3 - a", "y^4 - b * x", "x", "y", "3/2", "7/5", 2)]
+        [InlineData("x^3 + y^3 - a", "y^4 - b * x", "x", "y", "-2", "1/3", 0)]
+        [InlineData("x^2 + y^2 - a", "y^4 - b * x", "y", "x", "3/2", "7/5", 2)]
+        [InlineData("x^2 + y^2 - a", "y^4 - b * x", "y", "x", "-2", "1/3", 0)]
+        public void Issue2908_CardanosAndFerrarisRootsThroughARootOfUnityAreReadAsTheyExpand(string first, string second, string u, string v, string a, string b, int points)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var solved = MathS.Equations(first, second).Solve(u, v);
+            Assert.NotNull(solved);
+            Entity At(Entity entry) => entry.Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity());
+            var found = new System.Collections.Generic.List<(double U, double V)>();
+            for (var row = 0; row < solved!.RowCount; row++)
+            {
+                var holds = Enumerable.Range(0, 2).All(column =>
+                    solved[row, column] is not Entity.Providedf { Predicate: var condition }
+                    || At(condition).Simplify() is Entity.Boolean { Value: true });
+                if (!holds)
+                    continue;
+                var entries = Enumerable.Range(0, 2).Select(column => At(Bare(solved[row, column])).EvalNumerical()).ToList();
+                Assert.True(entries.All(entry => entry is Entity.Number.Real
+                    || entry is Entity.Number.Complex complex && System.Math.Abs((double)complex.ImaginaryPart) < 1e-12),
+                    $"row {row} at a = {a}, b = {b} holds and is not real: {entries[0]}, {entries[1]}");
+                foreach (var equation in new[] { first, second })
+                {
+                    var residual = At(equation.ToEntity().Substitute(u, entries[0]).Substitute(v, entries[1])).EvalNumerical();
+                    Assert.True(residual is Entity.Number.Complex c && c.Abs() < 1e-10, $"{equation} leaves {residual}");
+                }
+                var point = ((double)((Entity.Number.Complex)entries[0]).RealPart, (double)((Entity.Number.Complex)entries[1]).RealPart);
+                if (!found.Any(other => System.Math.Abs(other.U - point.Item1) < 1e-9 && System.Math.Abs(other.V - point.Item2) < 1e-9))
+                    found.Add(point);
+            }
+            Assert.Equal(points, found.Count);
+        }
     }
 }
