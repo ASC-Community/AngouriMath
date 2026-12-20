@@ -588,6 +588,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (!entry.Vars.Any())
                 return null;
+            // A radicand written with a number off the real line that its arithmetic takes back onto it is read as
+            // it expands. x^3 = a y, y^2 = b x has rows through y = (-(-b w)^3 a)^(1/5), with w a cube root of unity,
+            // and that radicand is a b^3; read as written, it was not told real, and the rows were kept unconditioned
+            // over the reals, with x = w (a y)^(1/3) not real at any a b other than 0. Each radicand is replaced by one
+            // equal to it wherever it is defined, innermost first, so the entry's value is unchanged where it has one.
+            // https://github.com/asc-community/AngouriMath/issues/2908
+            entry = entry.Replace(node => node is Powf { Base: var radicand, Exponent: Rational and not Integer } power
+                && HasANumberOffTheRealLine(radicand)
+                && OnTheRealLine(radicand) is { } real
+                    ? MathS.Pow(real, power.Exponent) : node);
             // A quotient by something real wherever defined is real exactly where its numerator is, the
             // denominator not being 0 where the entry is defined: the roots of a x^2 + b x + 1 = 0 are
             // (-b -+ sqrt(b^2 - 4a)) / (2a).
@@ -598,6 +608,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return radical.Condition;
             return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry);
         }
+
+        /// <summary>
+        /// <paramref name="radicand"/> written without a number off the real line, equal to it wherever it is defined, or
+        /// null. Its expansion is tried first and its simplification after: (-(-b w)^5 a), with w the fifth root of
+        /// unity 1/4 (sqrt(5) - 1) + i/4 sqrt(10 + 2 sqrt(5)), expands to terms in a b^5 that the expansion does not
+        /// gather. The condition either attaches, as b^3 / a provided a is not 0 for (-(-b w)^3 / a), is dropped: the
+        /// radicand it replaces is not defined there either.
+        /// </summary>
+        private static Entity? OnTheRealLine(Entity radicand)
+        {
+            static Entity Bare(Entity expression) => expression is Providedf { Expression: var bare } ? bare : expression;
+            if (Bare(radicand.Expand()).InnerSimplified is var expanded && !HasANumberOffTheRealLine(expanded))
+                return expanded;
+            // Simplified only where no radical of a name is inside, which leaves out Cardano's roots: simplifying
+            // those is slow, as for x^3 + y^3 = a, y^4 = b x, and does not take them onto the real line.
+            if (!radicand.Nodes.Any(node => node is Powf { Exponent: Rational and not Integer, Base.Vars.Count: > 0 })
+                && Bare(radicand.Simplify()) is var simplified && !HasANumberOffTheRealLine(simplified))
+                return simplified;
+            return null;
+        }
+
+        /// <summary>Whether <paramref name="expression"/> has a number in it that is not real, as <c>i</c> or a root of unity.</summary>
+        private static bool HasANumberOffTheRealLine(Entity expression)
+            => expression.Nodes.Any(node => node is Complex and not Real);
 
         /// <summary>
         /// Where <paramref name="entry"/>, <c>s + c f(u)</c> with <c>s</c> and <c>u</c> real wherever defined,
@@ -1376,7 +1410,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 {
                     Sumf(var left, var right) => Both(left, right),
                     Minusf(var left, var right) => Both(left, right),
-                    Mulf(var left, var right) => Both(left, right),
+                    // A radical times a number off the real line, read as one root: e^(10 pi i / 11) (a b^3)^(1/11), a
+                    // root of x^3 = a y, y^4 = b x, is real where a b^3 <= 0, and its factors are not each real there.
+                    // https://github.com/asc-community/AngouriMath/issues/2908
+                    Mulf(var left, var right) => Both(left, right) ?? (Of(expression, digits) is { } scaled ? scaled.WhereSurelyReal : null),
                     Divf(var left, var right) => Both(left, right),
                     Powf(var @base, Integer) => WhereSurelyRealAt(@base, digits),
                     Logf(var @base, var antilogarithm) when LogarithmRoot.IsABase(@base)
