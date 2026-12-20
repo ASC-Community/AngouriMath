@@ -98,6 +98,14 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("y^x + y^(2 x) = 2", "37/100", "0")]
         [InlineData("y^x + y^(2 x) = 2", "e^(1/2)", "0")]
         [InlineData("y^x + y^(2 x) = 2", "-2", "0", "1")]
+        // arccos(sqrt(v)) is real where sqrt(v) is real and in [-1, 1]: cos(x^3 - x)^2 = y^2 + 2 has no real root,
+        // and Cardano's roots through it were answered at every y. Through ln(w) / i, real where |w| = 1, the
+        // real cube root of a negative shift is a real root.
+        [InlineData("cos(x^3 - x)^2 = y^2 + 2", "37/100")]
+        [InlineData("cos(x^3 - x)^2 = y^2 - 1", "37")]
+        [InlineData("cos(x^3 - x)^2 = y^2 - 1", "6/5", "1.287200560549224166311309851322044354016603")]
+        [InlineData("cos(x^3 - x) = sqrt(y^2 + 2)", "-13/10")]
+        [InlineData("sin(x^3 - x) + cos(x^3 - x) = y^2 - 1", "37/100", "1.88794676271285415570202470223848817998769")]
         public void Issue3010_AFamilyOverTheRealsIsItsRealMembers(string equation, string y, params string[] roots)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);

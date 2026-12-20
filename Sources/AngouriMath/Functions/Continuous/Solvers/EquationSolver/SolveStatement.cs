@@ -603,6 +603,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// Where <paramref name="entry"/>, <c>s + c f(u)</c> with <c>s</c> and <c>u</c> real wherever defined,
         /// <c>c</c> a real number other than 0 and <c>f</c> an arcsine, an arccosine or a logarithm to a positive
         /// base other than 1, is real: exactly where <c>f(u)</c> is, <c>-1 &lt;= u &lt;= 1</c> or <c>u &gt; 0</c>.
+        /// A <c>u</c> real only where <see cref="WhereAnExpressionIsReal"/> says is read there too.
         /// <see langword="null"/> for any other shape.
         /// </summary>
         /// <remarks>
@@ -635,6 +636,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return Decided(new LessOrEqualf(Integer.MinusOne, u) & new LessOrEqualf(u, Integer.One));
                 case Logf(var logBase, var u) when u.Vars.Any() && LogarithmRoot.IsABase(logBase) && RadicalRoot.IsRealWhereDefined(u):
                     return Decided(new Greaterf(u, Integer.Zero));
+                // An argument real only somewhere, as sqrt(y^2 + 2) is where cos(x^3 - x)^2 = y^2 + 2 brings
+                // arccos(sqrt(y^2 + 2)): sin, cos and e^ take a real value only at a real argument, so the
+                // function is real exactly where its argument is real and in its range.
+                // https://github.com/asc-community/AngouriMath/issues/3010
+                case Arcsinf(var u) when u.Vars.Any() && WhereAnExpressionIsReal(u, IntervalDigits()) is { } whereUIsReal:
+                    return Decided(whereUIsReal & new LessOrEqualf(Integer.MinusOne, u) & new LessOrEqualf(u, Integer.One));
+                case Arccosf(var u) when u.Vars.Any() && WhereAnExpressionIsReal(u, IntervalDigits()) is { } whereUIsReal:
+                    return Decided(whereUIsReal & new LessOrEqualf(Integer.MinusOne, u) & new LessOrEqualf(u, Integer.One));
+                case Logf(var logBase, var u) when u.Vars.Any() && LogarithmRoot.IsABase(logBase) && WhereAnExpressionIsReal(u, IntervalDigits()) is { } whereUIsReal:
+                    return Decided(whereUIsReal & new Greaterf(u, Integer.Zero));
                 default:
                     return null;
             }
