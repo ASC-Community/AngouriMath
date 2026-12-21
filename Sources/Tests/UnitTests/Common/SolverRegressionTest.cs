@@ -1799,6 +1799,54 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        // What #3035 left. Over the reals the linear and polynomial solvers answered x ln(b) = c with { c / ln(b) }, which
+        // is not real at b = -1 and c = 2, e ^ (x sqrt(b)) = c with { ln(c) / sqrt(b) } and x ^ 2 = b ^ c with
+        // { sqrt(b ^ c), -sqrt(b ^ c) }, 2i and -2i at b = -4 and c = 1. And a / x = v was a / v in both codomains, 1/0 at
+        // v = 0, where there is no root: 1/x = c was { 1 / c }, and b ^ (1/x) = c had 1 / log(b, c) at c = 1. At each point
+        // a member is either ruled out by its own condition or a root, and every root is a member.
+        [Theory]
+        [InlineData(true, "x ^ 2 = b ^ c", "-4, 1: ; 4, 1: 2, -2; -8, 1/3: ; -8, 2/3: 2, -2; 2, 0: 1, -1")]
+        [InlineData(true, "x * ln(b) = c", "-1, 2: ; -1, 0: 0; e, 3: 3; 1, 2: ")]
+        [InlineData(true, "e ^ (x * sqrt(b)) = c", "-4, 2: ; -4, 1: 0; 4, 1: 0")]
+        [InlineData(true, "1 / x = c", "0, 0: ; 0, 2: 1/2")]
+        [InlineData(false, "1 / x = c", "0, 0: ; 0, 2: 1/2")]
+        [InlineData(true, "b / x = c", "2, 0: ; 0, 1: ; 2, 4: 1/2")]
+        [InlineData(false, "b / x = c", "2, 0: ; 0, 1: ; 2, 4: 1/2")]
+        [InlineData(false, "1 / (x + 1) = c", "0, 0: ; 0, 1: 0")]
+        [InlineData(false, "(x + b) / x = c", "0, 2: ; 2, 1: ; 2, 3: 1")]
+        [InlineData(true, "b ^ (1 / x) = c", "2, 1: ; 2, 4: 1/2; 1/2, 2: -1")]
+        public void Issue2956_AMemberOutsideTheInversionIsARootOrRuledOut(bool overTheReals, string equation, string rootsAt)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            foreach (var point in rootsAt.Split("; "))
+            {
+                var names = point.Split(":")[0].Split(",", System.StringSplitOptions.TrimEntries);
+                Entity At(Entity expression) => expression.Substitute("b", names[0].ToEntity()).Substitute("c", names[1].ToEntity());
+                var expected = point.Split(":")[1].Split(",", System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries)
+                    .Select(root => (Entity.Number.Complex)root.ToEntity().Evaled).ToList();
+                bool Near(Entity.Number.Complex a, Entity.Number.Complex b)
+                    => ((Entity.Number.Real)Entity.Number.Abs(a - b)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0;
+                var eq = (Entity.Equalsf)At(equation.ToEntity());
+                foreach (var root in expected)
+                    Assert.True(Near((Entity.Number.Complex)eq.Right.Evaled, (Entity.Number.Complex)eq.Left.Substitute("x", root).Evaled), $"{root} is no root of {eq}");
+                var kept = new System.Collections.Generic.List<Entity.Number.Complex>();
+                foreach (var member in solved)
+                {
+                    var (expression, condition) = member is Entity.Providedf(var written, var provided) ? (written, provided) : (member, (Entity)Entity.Boolean.True);
+                    if (At(condition).Simplify().Evaled is Entity.Boolean { Value: false })
+                        continue;
+                    var value = At(expression).Simplify().Evaled;
+                    Assert.True(value is Entity.Number.Complex { IsFinite: true } number && expected.Any(root => Near(number, root)),
+                        $"{member} of {equation} at b, c = {point.Split(":")[0]} is {value}, no root; the roots are {string.Join(", ", expected)}");
+                    kept.Add((Entity.Number.Complex)value);
+                }
+                Assert.True(expected.All(root => kept.Any(value => Near(value, root))),
+                    $"{equation} at b, c = {point.Split(":")[0]}: kept {string.Join(", ", kept)}, expected {string.Join(", ", expected)}, from {solved}");
+            }
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

@@ -620,6 +620,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereTheFunctionIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheFunctionIsReal));
                         continue;
                     }
+                    // Last, one or two parts that need not be real, each of something real or of the other, as the
+                    // linear and polynomial solvers answer x ln(b) = c with c / ln(b), e^(x sqrt(b)) = c with
+                    // ln(c) / sqrt(b) and x^2 = b^c with sqrt(b^c): real where the imaginary part is 0, as the inversion
+                    // provides its roots through a logarithm.
+                    // https://github.com/asc-community/AngouriMath/issues/2956
+                    if (parameters is null && bare[i].Vars.All(symbols.Contains) && WhereItsFewPartsMakeItReal(bare[i]) is { } whereItsPartsMakeItReal)
+                    {
+                        changed = true;
+                        if (whereItsPartsMakeItReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItsPartsMakeItReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsPartsMakeItReal));
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
@@ -648,6 +660,37 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (parameters is not null && result.SequenceEqual(members))
                 return null;
             return changed ? result.ToSet() : null;
+        }
+
+        /// <summary>
+        /// Where <paramref name="root"/> is real and defined, read as its imaginary part being 0, where it has one or two
+        /// parts with a name in them that need not be real where their arguments are, as a logarithm or a power to an
+        /// exponent that is not whole, and is not real wherever it is defined. <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// More parts than two are left as they were: a root of a cubic or a quartic through radicals is real by way of
+        /// parts that are not, whose imaginary parts cancel only to the digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2956
+        /// </remarks>
+        private static Entity? WhereItsFewPartsMakeItReal(Entity root)
+        {
+            var parts = root.Nodes.Where(node => node.Vars.Any() && !RadicalRoot.IsRealWhereItsArgumentsAre(node)).Distinct().Take(3).Count();
+            if (parts is 0 or > 2 || RadicalRoot.IsRealWhereDefined(root) || !Powf.MayBeOffTheRealLineWhereDefined(root))
+                return null;
+            // Where it is defined as well, as a quotient and a logarithm say: c / ln(b) is 0 at b = 0. Not as a power's domain
+            // says, which leaves 0 ^ 0 out, where the evaluator takes it for 1 and x ^ 2 = b ^ c has the roots 1 and -1.
+            Entity condition = MathS.Im(root).EqualTo(Integer.Zero);
+            foreach (var node in root.Nodes.Distinct())
+                if (node is Divf(_, var divisor) && divisor.Vars.Any())
+                    condition &= !divisor.EqualTo(Integer.Zero);
+                else if (node is Logf(var @base, var antilogarithm) && node.Vars.Any())
+                {
+                    condition &= !antilogarithm.EqualTo(Integer.Zero);
+                    if (@base.Vars.Any())
+                        condition = condition & !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One);
+                }
+            condition = condition.InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
         }
 
         /// <summary>

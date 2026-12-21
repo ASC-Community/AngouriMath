@@ -1,4 +1,4 @@
-//
+﻿//
 // Copyright (c) 2019-2026 Angouri.
 // AngouriMath is licensed under MIT.
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
@@ -25,7 +25,8 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("a x = b", "x", "{ b / a }")]
         [InlineData("a x + b = 0", "x", "{ -b / a }")]
         [InlineData("c - 2 x = 0", "x", "{ c / 2 }")]
-        [InlineData("1/R = 1/a + 1/b", "R", "{ 1 / (1 / a + 1 / b) }")]
+        // Not a root where 1/a + 1/b is 0, at b = -a, or where a or b is 0: https://github.com/asc-community/AngouriMath/issues/2956
+        [InlineData("1/R = 1/a + 1/b", "R", "{ 1 / (1 / a + 1 / b) provided not 1 / a + 1 / b = 0 and not a = 0 and not b = 0 }")]
         public void TheRootHasOneSign(string equation, string variable, string expected)
             => Assert.Equal(expected, equation.Solve(variable).Stringize());
 
