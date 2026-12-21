@@ -1101,6 +1101,100 @@ rounded ([#3041](https://github.com/asc-community/AngouriMath/issues/3041)).
 | `sgn(3/4 + 10^(-30) * i * 7/3)` (imaginary part) | `3.1111...1111111111111e-30` | `3.1111...1111096054869684e-30` |
 | `(3 + 2 * i)^(3 + 2 * i)` (real part) | `-5.40973...45235856305` | `-5.40973...45235856299` |
 
+### A special function's value near a rational is not rounded onto it
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** Evaluation rounds a value within
+`10^(-50)` of a small rational onto it, and the value of a special function was rounded so wherever it came that
+near one: `zeta(10^(-60) sqrt(3))`, about `-1/2 - 1.6 10^(-60)`, was `-1/2`, and `Simplify` took `zeta(10^(-60))` for
+`-1/2`. The values of the Riemann and Hurwitz zeta functions, but at a whole `s <= 0`, where they are polynomials in
+`a`; of the error functions; of the Catalan and harmonic numbers off the whole numbers; and of a binomial, a falling or
+a rising factorial, but at whole and half-whole arguments, are not rounded onto a rational. A value that is a whole
+number to the working digits, as `erf(30)` is 1, is still that number, and `zeta(0)`, `zeta(-1, (1 + sqrt(5))/2)`,
+`binomial(1/2, -1/2)` and `harmonicnumber(3)` are still `-1/2`, `-7/12`, `1/2` and `11/6`. The shifted arguments a
+binomial, a falling or rising factorial and a Catalan number take their gamma functions at are added without
+rounding, so `catalannumber(10^(-60) sqrt(3))` is no longer `1` and `risingfactorial(10^(-60) sqrt(3), 1/2)` is
+evaluated; a harmonic number off the whole numbers is taken with as many more digits as its difference of digammas
+cancels; `erfc` keeps an imaginary part near the imaginary axis; and `zeta` left of 0 takes `sin(pi s/2)` near a
+whole multiple from the distance to it, which kept only 73 digits of `zeta(-10^(-60) sqrt(2))`. Measured on master
+(9141990eb) and on this branch, against mpmath at 320 digits, over 1199 points of
+the zeta functions, the error functions, the Catalan and harmonic numbers, binomials and falling and rising factorials,
+at `p + 10^(-k) r` for `p` where they are rational, `k = 30, 50, 60, 70, 80` and `r` among `sqrt(3), pi, -sqrt(2), 1,
+i sqrt(3)`, and at 39 points where they are rational: 296 values that were rounded onto a wrong rational, 85 that were
+wrong in their digits and 9 that were not evaluated are right, and `Simplify` keeps the function written in 281 answers
+it had given as a wrong rational. No value that was right is wrong or not evaluated, and no answer `Simplify` gave
+rightly is lost. Of the 49 values still wrong in their digits, 46 were as wrong before: an argument such as
+`-2 + 10^(-30) sqrt(3)` is a decimal of the working digits, which hold only seventy digits of its distance from the
+zero at `-2`. The other three were a wrong rational: `binomial(-1/2 - 10^(-50) sqrt(2), 3/2)` was 0 and has 49 of its
+digits, and `zeta(-1 + 10^(-80) sqrt(3) i, a)` loses its imaginary part to the rounding of its argument, as
+`zeta(-2 + 10^(-80) sqrt(3) i, 2)`, still `-1`, does
+([#3040](https://github.com/asc-community/AngouriMath/issues/3040)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `zeta(10^(-60) * sqrt(3))` | `-1/2` | `-0.50000000000000000000000000000000000000000000000000000000000159164822854` |
+| `zeta(-1 + 10^(-60))` | `-1/12` | `-0.083333333333333333333333333333333333333333333333333333333333498754477` |
+| `zeta(10^(-60) * sqrt(3), 2)` | `-3/2` | `-1.50000000000000000000000000000000000000000000000000000000000159164822854` |
+| `zeta(-10^(-60) * sqrt(2))` | `-1/2` | `-0.49999999999999999999999999999999999999999999999999999999999870042466335` |
+| `erfc(10^(-60) * sqrt(3))` | `1` | `0.99999999999999999999999999999999999999999999999999999999999804558995239` |
+| `erfc(10^(-60) * sqrt(3) * i)` | `1` | `1 - 1.954410048e-60 i` |
+| `erf(11)` | `1` | `0.99999999999999999999999999999999999999999999999999999855913386206` |
+| `catalannumber(10^(-60) * sqrt(3))` | `1` | `0.99999999999999999999999999999999999999999999999999999999999826794919243` |
+| `harmonicnumber(10^(-60) * sqrt(3))` | `0` | `2.849109379e-60` |
+| `harmonicnumber(1 + 10^(-60))` | `1` | `1.00000000000000000000000000000000000000000000000000000000000064493406685` |
+| `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `0.49999999999999999999999999999999999999999999999999999999999980685281944` |
+| `binomial(10^(-60) * sqrt(3), 1/2)` | `0.63661977...99066873976` | `0.63661977...99067090484` |
+| `risingfactorial(10^(-60) * sqrt(3), 1/2)` | not evaluated | `3.069980124e-60` |
+
+`10^60` below stands for the integer, and `999...999`, `1000...001` and `5000...001` for the 60- and 61-digit
+numerators, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `zeta(10^(-60))` | `-1/2` | `zeta(1/10^60)` |
+| `zeta(-1 + 10^(-60))` | `-1/12` | `zeta(-999...999/10^60)` |
+| `zeta(10^(-60), 2)` | `-3/2` | `zeta(1/10^60, 2)` |
+| `catalannumber(1 + 10^(-60))` | `1` | `catalannumber(1000...001/10^60)` |
+| `harmonicnumber(1 + 10^(-60))` | `1` | `harmonicnumber(1000...001/10^60)` |
+| `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `binomial(5000...001/10^60, -1/2)` |
+
+### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** The table of exact trigonometric values was
+read by the decimal of the argument, which agrees with a table angle to the working digits for an angle nearer it than
+that, and with almost any table angle for a multiple of `pi` too large for its hundred digits to be reduced by the period.
+A rational multiple of `pi` is now reduced by the period exactly, and is a table angle only where its denominator is
+one, so `sin(pi / 10^100)` stays written where it was 0, and `sin(10^100 pi + pi/6)` is `1/2` where it was `sin(pi/10)`.
+A rational value of a trigonometric function or its inverse at an exact argument is taken only where it can be
+rational, at the Niven angles and at the point an inverse function is 0 at, and a pole only at a multiple of `pi/2`, so
+`cos(pi / 10^1000)`, nearer 1 than an enclosure to two thousand digits tells, stays written, and `cot(pi + pi/10^100)`
+is no longer `NaN`. Measured on master (9141990eb) and on this branch against mpmath at 3100 digits, over 374
+generated arguments of the six functions and their inverses (table angles, offsets of `pi/10^20` to `pi/10^1000` from
+them, `10^30` to `10^300` times `pi` plus a table angle, rationals near 0 and 1, and four composites): master gave 96
+wrong answers, of which 76 now stay written and 20 are the right exact value; 10 more are answered exactly where they
+were written; no answer that was right is wrong or written. The constant near a rational that is not a trigonometric
+function of an exact argument, as `cosh(1/10^1000)` and `sqrt(1 + 10^(-2001))`, is still taken as the rational
+([#3039](https://github.com/asc-community/AngouriMath/issues/3039)).
+
+`10^100` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sin(pi / 10^100)` | `0` | `sin(pi / 10^100)` |
+| `tan(pi / 10^100)` | `0` | `tan(pi / 10^100)` |
+| `cos(pi / 10^100)` | `1` | `cos(pi / 10^100)` |
+| `cot(pi / 10^100)` | `NaN` | `cotan(pi / 10^100)` |
+| `sin(pi + pi / 10^60)` | `0` | `sin((10^60 + 1)/10^60 * pi)` |
+| `cos(pi/4 + pi / 10^150)` | `sqrt(2) / 2` | `cos(pi / 4 + pi / 10^150)` |
+| `cos(pi * 10^(-1000))` | `1` | `cos(pi / 10^1000)` |
+| `cos(1 / 10^1000)` | `1` | `cos(1/10^1000)` |
+| `arccos(1 - 10^(-2001))` | `0` | `arccos((10^2001 - 1)/10^2001)` |
+| `cot(pi + pi / 10^100)` | `NaN` | `cotan((10^100 + 1)/10^100 * pi)` |
+| `sin(10^100 * pi + pi/6)` | `(sqrt(5) - 1) / 4` | `1/2` |
+| `sin(10^95 * pi / 3)` | `0` | `-1/2 * sqrt(3)` |
+| `cos(10^100 * pi / 6)` | `-1` | `-1/2` |
+| `csc(10^100 * pi / 6)` | `NaN` | `2/3 * sqrt(3)` |
+| `sec(10^95 * pi / 7)` | `1` | `sec(10^95/7 * pi)` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is

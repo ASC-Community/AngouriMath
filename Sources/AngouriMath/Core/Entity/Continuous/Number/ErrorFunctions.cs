@@ -57,7 +57,11 @@ namespace AngouriMath
                 // Its residual is its argument's: erf(1e-60) is 1.13e-60 and no residual of anything.
                 // https://github.com/asc-community/AngouriMath/issues/2074
                 var scale = im.IsZero ? re : Magnitude((re, im));
-                return Complex.CreateAtScales(erfRe.RoundToPrecision(context), erfIm.RoundToPrecision(context), scale, scale);
+                // And it is a rational only at 0, so a value near one is that value and no rounding: erf(11), about
+                // 1 - 1.4 10^(-54), was 1. A value whole to the working digits is that whole number, as erf(30) is 1.
+                // To go with the downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                return Complex.CreateAtScalesNotOntoARational(erfRe.RoundToPrecision(context), erfIm.RoundToPrecision(context), scale, scale);
             }
 
             /// <summary>
@@ -88,7 +92,7 @@ namespace AngouriMath
                 // What is left of a cancellation is 0, below the working digits of what cancelled: nothing in the
                 // asymptotic series, 1 less erf(z) taken with the digits that loses on the right, 1 on the left.
                 // At 1 throughout, erfc(12), 1.36e-64, was 0.
-                EDecimal scale;
+                EDecimal scale, imaginaryScale;
                 // The asymptotic series is erfc itself and cancels nothing, so it does without the
                 // digits 1 - erf(z) would lose. Those grow as Re(z^2): 4343 of them at z = 100,
                 // where erfc(100) took over 20 s. https://github.com/asc-community/AngouriMath/issues/1606
@@ -98,7 +102,7 @@ namespace AngouriMath
                 if (!re.IsNegative && !re.IsZero && SquaredModulus(re, im).CompareTo(Reach(precision)) > 0)
                 {
                     erfc = ErfcByTheAsymptoticSeries(re, im, Working(context, GuardDigits(re, im, precision)));
-                    scale = EDecimal.Zero;
+                    scale = imaginaryScale = EDecimal.Zero;
                 }
                 else
                 {
@@ -107,8 +111,13 @@ namespace AngouriMath
                     var work = Working(context, GuardDigits(re, im, precision) + cancelled);
                     var (erfRe, erfIm) = Erf(re, im, work, extraDigits: 0);
                     erfc = (EDecimal.One.Subtract(erfRe, work), erfIm.Negate());
+                    // The imaginary part is erf's and cancels nothing, a residual only as erf's is, against the argument:
+                    // erfc(10^(-60) sqrt(3) i), about 1 - 1.95 10^(-60) i, was 1. https://github.com/asc-community/AngouriMath/issues/3040
+                    imaginaryScale = Magnitude((re, im));
                 }
-                return Complex.CreateAtScales(erfc.Re.RoundToPrecision(context), erfc.Im.RoundToPrecision(context), scale, scale);
+                // A rational only at 0, as erf is: erfc(10^(-60) sqrt(3)), about 1 - 2 10^(-60), was 1.
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                return Complex.CreateAtScalesNotOntoARational(erfc.Re.RoundToPrecision(context), erfc.Im.RoundToPrecision(context), scale, imaginaryScale);
             }
 
             /// <summary>
@@ -130,13 +139,14 @@ namespace AngouriMath
                     if (x.IsInfinity())
                         return x.IsNegative ? Real.NegativeInfinity : Real.PositiveInfinity;
                     var context = MathS.Settings.DecimalPrecisionContext.Value;
-                    return Real.CreateAtScale(ErfiOfAReal(x, context).RoundToPrecision(context), x);
+                    return Real.CreateAtScaleNotOntoARational(ErfiOfAReal(x, context).RoundToPrecision(context), x);
                 }
                 // i z and -i erf(i z) only exchange the parts, which were decided already: made again as residuals,
                 // erfi(1e-60 i) was 0.
                 var erf = Erf(Complex.CreateAtScales(z.ImaginaryPart.EDecimal.Negate(), z.RealPart.EDecimal, EDecimal.Zero, EDecimal.Zero));
                 // -i (a + i b) = b - i a
-                return Complex.CreateAtScales(erf.ImaginaryPart.EDecimal, erf.RealPart.EDecimal.Negate(), EDecimal.Zero, EDecimal.Zero);
+                // Nor onto a rational, as erf's were not. https://github.com/asc-community/AngouriMath/issues/3040
+                return Complex.CreateAtScalesNotOntoARational(erf.ImaginaryPart.EDecimal, erf.RealPart.EDecimal.Negate(), EDecimal.Zero, EDecimal.Zero);
             }
 
             /// <summary>

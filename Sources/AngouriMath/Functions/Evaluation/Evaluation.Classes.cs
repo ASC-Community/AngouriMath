@@ -70,7 +70,82 @@ namespace AngouriMath
             => IsAZeroOnlyRoundingMade(node, value) || HasAPartRoundedPastTheRange(node)
                || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
                || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value)
-               || IsAProductOfARoundedZero(node, value);
+               || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value);
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, the rational or the <c>NaN</c> a trigonometric function or its inverse
+        /// evaluates to at an exact argument, is one only rounding made: where the values that are rational, and the poles,
+        /// are is known, and no other value is near one. A function of a rational multiple of <c>pi</c> is rational only
+        /// where Niven's theorem says it is, at a multiple of <c>pi/6</c>, <c>pi/3</c> or <c>pi/4</c> for the sine, the
+        /// cosine and the tangent, and their reciprocals, and has a pole only at a multiple of <c>pi/2</c>; at any other
+        /// nonzero algebraic argument, of which a rational is one, it is transcendental, by the Lindemann-Weierstrass
+        /// theorem, as an inverse function is at any algebraic argument but the one its value is 0 at. A value nearer a
+        /// rational than an enclosure to two thousand digits tells was taken as that rational, and an argument nearer a
+        /// pole than the working digits as the pole: <c>cos(pi/10^1000)</c> was 1, <c>arccos(1 - 10^(-2001))</c> 0 and
+        /// <c>cot(pi + pi/10^100)</c> <c>NaN</c>. https://github.com/asc-community/AngouriMath/issues/3039
+        /// </summary>
+        private static bool IsATrigonometricValueOnlyRoundingMade(Entity node, Entity value)
+        {
+            // Read through the parts, of which the node is one: cot(x), as written, is cos(x) / sin(x), whose NaN is the 0
+            // of the sine, and sec(x) is 1 / cos(x).
+            return (value.IsNaN || value is Rational && node is not Number && !IsRationalArithmetic(node))
+                   && node.Nodes.Any(static part => part is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
+                       or Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf
+                       && part.Evaled is var evaluated
+                       && (evaluated is Rational && IsARationalOnlyRoundingMadeAt(part) || evaluated.IsNaN && IsNotAPole(part)));
+
+            static bool IsARationalOnlyRoundingMadeAt(Entity node) => node switch
+            {
+                Sinf(var argument) => IsNotRationalAt(argument, 6),
+                Cosecantf(var argument) => IsNotRationalAt(argument, 6),
+                Cosf(var argument) => IsNotRationalAt(argument, 3),
+                Secantf(var argument) => IsNotRationalAt(argument, 3),
+                Tanf(var argument) => IsNotRationalAt(argument, 4),
+                Cotanf(var argument) => IsNotRationalAt(argument, 4),
+                Arcsinf(var argument) => IsAnInverseNotRationalAt(argument, Integer.Zero),
+                Arctanf(var argument) => IsAnInverseNotRationalAt(argument, Integer.Zero),
+                Arccosf(var argument) => IsAnInverseNotRationalAt(argument, Integer.One),
+                Arcsecantf(var argument) => IsAnInverseNotRationalAt(argument, Integer.One),
+                Arccotanf(var argument) => IsAnInverseNotRationalAt(argument, null),
+                Arccosecantf(var argument) => IsAnInverseNotRationalAt(argument, null),
+                _ => false
+            };
+
+            // The tangent and the secant have their poles at an odd number of quarter turns, the cotangent and the
+            // cosecant at a whole number of half turns, 0 among them.
+            static bool IsNotAPole(Entity part)
+            {
+                var argument = part.DirectChildren[0];
+                if (part is not (Tanf or Cotanf or Secantf or Cosecantf))
+                    return false;
+                var atAWholeNumberOfHalfTurns = part is Cotanf or Cosecantf;
+                if (IsRationalArithmetic(argument))
+                    return !atAWholeNumberOfHalfTurns || argument.Evaled is not Integer { IsZero: true };
+                if (HalfTurnsDenominator(argument) is { } denominator)
+                    return denominator.CompareTo(atAWholeNumberOfHalfTurns ? 1 : 2) != 0;
+                return false;
+            }
+
+            static PeterO.Numbers.EInteger? HalfTurnsDenominator(Entity argument)
+                => MathS.UnsafeAndInternal.DivideByEntityStrict(argument, MathS.pi) is { } halfTurns && IsRationalArithmetic(halfTurns)
+                   && halfTurns.Evaled is Rational { ERational.Denominator: var denominator } ? denominator : null;
+
+            // Rational only at 0, and at a whole number of half turns over a divisor of `divisor` or 2. Both 6 and 4 have 2
+            // among their divisors, and 3 does not need it: the cosine of a half turn is -1.
+            static bool IsNotRationalAt(Entity argument, int divisor)
+            {
+                if (IsRationalArithmetic(argument))
+                    return argument.Evaled is not Integer { IsZero: true };
+                if (HalfTurnsDenominator(argument) is { } denominator)
+                    return !(denominator.CompareTo(2) <= 0 || denominator.CompareTo(divisor) == 0);
+                return false;
+            }
+
+            // An inverse function at a rational argument is rational only at the argument its value is 0 at, and some have
+            // none.
+            static bool IsAnInverseNotRationalAt(Entity argument, Integer? zeroAt)
+                => IsRationalArithmetic(argument) && (zeroAt is null || argument.Evaled != zeroAt);
+        }
 
         /// <summary>
         /// Whether <paramref name="value"/> is the 0 of a product or quotient with a variable in it that evaluates to 0
@@ -1414,7 +1489,7 @@ namespace AngouriMath
             static bool TakesItsArgumentsUnrounded(Entity node) => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
                 or Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf or Logf
                 or Factorialf or Betaf or Polygammaf or Zetaf or LambertWf or IncompleteGammaf
-                or Binomialf or FallingFactorialf or RisingFactorialf
+                or Binomialf or FallingFactorialf or RisingFactorialf or CatalanNumberf or HarmonicNumberf
                 or Erff or Erfcf or Erfif or Eif or Lif or Sif or Cif or Shif or Chif
                 || node is Powf(_, var exponent) && exponent is not Integer;
         }

@@ -1444,6 +1444,63 @@ namespace AngouriMath.Tests.Common
             Assert.True(number.ImaginaryPart.EDecimal.Subtract(expected).Abs().CompareTo(expected.Multiply(EDecimal.FromString("1E-95"))) <= 0, number.ToString());
         }
 
+        // The value of a special function within the downcasting's tolerance of a small rational was rounded onto it,
+        // where the function is that rational only at isolated arguments: zeta(10^(-60) sqrt(3)), about
+        // -1/2 - 1.6 10^(-60), was -1/2, and Simplify took it as exact. The true values are mpmath's at 400 digits.
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // https://github.com/asc-community/AngouriMath/issues/3040
+        [Theory]
+        [InlineData("zeta(10^(-60) * sqrt(3))", "-0.5000000000000000000000000000000000000000000000000000000000015916482285433129842590783483699065461708703597")]
+        [InlineData("zeta(-1 + 10^(-60))", "-0.08333333333333333333333333333333333333333333333333333333333349875447703378426254725299357611397609736971367")]
+        [InlineData("zeta(-3 + 10^(-60))", "0.008333333333333333333333333333333333333333333333333333333333338711909691107634477750307543747176228997773076")]
+        [InlineData("zeta(10^(-60) * sqrt(3), 2)", "-1.50000000000000000000000000000000000000000000000000000000000159164822854331298425907834836990654617087036")]
+        [InlineData("erfc(10^(-60) * sqrt(3))", "0.9999999999999999999999999999999999999999999999999999999999980455899523883203136544615086466119816964575672")]
+        [InlineData("erf(11)", "0.9999999999999999999999999999999999999999999999999999985591338620563053196601902971439172460356047690264196")]
+        [InlineData("erfc(-11)", "1.99999999999999999999999999999999999999999999999999999855913386205630531966019029714391724603560476902642")]
+        [InlineData("catalannumber(1 + 10^(-60))", "1.0000000000000000000000000000000000000000000000000000000000005")]
+        [InlineData("harmonicnumber(1 + 10^(-60))", "1.000000000000000000000000000000000000000000000000000000000000644934066848226436472415166646025189218949901")]
+        [InlineData("harmonicnumber(10^(-60) * sqrt(3))", "2.84910937888202818579049547523722454762095585272907883464274935693420610792352244596353587550453375554731e-60")]
+        [InlineData("harmonicnumber(10^(-60), 3)", "3.246969701133414574548011089623503708324252855756180723048922424765830988341348551477810165620091409213455e-60")]
+        [InlineData("zeta(-10^(-60) * sqrt(2))", "-0.4999999999999999999999999999999999999999999999999999999999987004246633547130699107840312124813063293921049")]
+        [InlineData("catalannumber(10^(-60) * sqrt(3))", "0.9999999999999999999999999999999999999999999999999999999999982679491924311227064725536584941276330571947462")]
+        [InlineData("binomial(10^(-60) * sqrt(3), 1/2)", "0.6366197723675813430755350534900574481378385829618257949906709048438648819133005516104532922650461529367656")]
+        [InlineData("binomial(1/2 + 10^(-60), -1/2)", "0.4999999999999999999999999999999999999999999999999999999999998068528194400546905827678785418234319244998656")]
+        [InlineData("fallingfactorial(10^(-60) * sqrt(3), 1/2)", "0.564189583547756286948079451560772585844050629328998856844087076404456628505741906250598867230015142156512")]
+        [InlineData("risingfactorial(10^(-60) * sqrt(3), 1/2)", "3.069980123839465465438654874667794582122129313252923453609200491965951175032346711920064948306876402901656e-60")]
+        public void Issue3040_ASpecialFunctionNearARationalIsNotRoundedOntoIt(string expression, string real)
+            => AssertTheParts(expression, real, "0");
+
+        [Fact]
+        public void Issue3040_TheImaginaryPartOfErfcNearZeroIsKept()
+            => AssertTheParts("erfc(10^(-60) * sqrt(3) * i)", "1", "-1.954410047611679686345538491353388018303542432776910808552972629783364001446546121622459274815880169663057e-60");
+
+        // Nor does Simplify take such a value as exact; and where the function is a rational, it stays exact.
+        // https://github.com/asc-community/AngouriMath/issues/3040
+        [Theory]
+        [InlineData("zeta(10^(-60))")]
+        [InlineData("zeta(10^(-60) * sqrt(3))")]
+        [InlineData("zeta(-1 + 10^(-60))")]
+        [InlineData("zeta(10^(-60), 2)")]
+        [InlineData("catalannumber(1 + 10^(-60))")]
+        [InlineData("harmonicnumber(1 + 10^(-60))")]
+        [InlineData("binomial(1/2 + 10^(-60), -1/2)")]
+        public void Issue3040_ASpecialFunctionNearARationalIsNotTakenAsExact(string expression)
+            => Assert.False(expression.ToEntity().Simplify() is Entity.Number, expression);
+
+        [Theory]
+        [InlineData("zeta(0)", "-1/2")]
+        [InlineData("zeta(-1)", "-1/12")]
+        [InlineData("zeta(-1.0)", "-1/12")]
+        [InlineData("zeta(-1, (1 + sqrt(5)) / 2)", "-7/12")]
+        [InlineData("zeta(0, 2)", "-3/2")]
+        [InlineData("erfc(0)", "1")]
+        [InlineData("erf(30)", "1")]
+        [InlineData("catalannumber(3)", "5")]
+        [InlineData("harmonicnumber(3)", "11/6")]
+        [InlineData("binomial(1/2, -1/2)", "1/2")]
+        public void Issue3040_ASpecialFunctionAtARationalValueStaysExact(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, expression.ToEntity().Evaled);
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);

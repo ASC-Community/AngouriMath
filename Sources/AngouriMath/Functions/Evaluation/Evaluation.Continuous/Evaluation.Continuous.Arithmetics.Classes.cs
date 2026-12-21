@@ -1580,11 +1580,11 @@ namespace AngouriMath
                         (Integer { EInteger.Sign: < 0 }, Complex bottom) when bottom is not Integer => MathS.NaN,
                         // And is 0 where n - k is a negative whole number, a pole of Γ(n - k + 1), where the
                         // reciprocal gamma is 0: binomial(1/2, 3/2) is 0.
-                        (Number top, Number bottom) when bottom is not Integer && (top - bottom).Evaled is Integer { EInteger.Sign: < 0 } => Integer.Zero,
+                        (Complex top, Complex bottom) when bottom is not Integer && FactorialPowers.Unrounded(top, (Complex)(-bottom)) is Integer { EInteger.Sign: < 0 } => Integer.Zero,
                         // Through the gamma function only numerically: there is no exact form. A whole n
                         // takes it too: binomial(3, 1/2) is 32/(5 pi).
                         (Complex top, Complex bottom) when !isExact
-                            && FactorialPowers.QuotientOfFactorials([top], [bottom, top - bottom]) is { } quotient
+                            && FactorialPowers.QuotientOfFactorials([top], [bottom, FactorialPowers.Unrounded(top, (Complex)(-bottom))]) is { } quotient
                             => quotient,
                         _ => null
                     },
@@ -1635,9 +1635,9 @@ namespace AngouriMath
                         // Γ(x + 1)/Γ(x - n + 1): no value at a pole of the numerator, and 0 at one of
                         // the denominator, whose reciprocal vanishes there.
                         (Integer { EInteger.Sign: < 0 }, Number) => MathS.NaN,
-                        (Number value, Number order) when (value - order).Evaled is Integer { EInteger.Sign: < 0 } => Integer.Zero,
+                        (Complex value, Complex order) when FactorialPowers.Unrounded(value, (Complex)(-order)) is Integer { EInteger.Sign: < 0 } => Integer.Zero,
                         (Complex value, Complex order) when !isExact
-                            && FactorialPowers.QuotientOfFactorials([value], [value - order]) is { } quotient
+                            && FactorialPowers.QuotientOfFactorials([value], [FactorialPowers.Unrounded(value, (Complex)(-order))]) is { } quotient
                             => quotient,
                         _ => null
                     },
@@ -1662,10 +1662,11 @@ namespace AngouriMath
                         (Number value, Integer order) => FactorialPowers.OfAWholeOrder(value, order, falling: false),
                         // Γ(x + n)/Γ(x): no value at a pole of the numerator, and 0 at one of the
                         // denominator.
-                        (Number value, Number order) when (value + order).Evaled is Integer { EInteger.Sign: <= 0 } => MathS.NaN,
+                        (Complex value, Complex order) when FactorialPowers.Unrounded(value, order) is Integer { EInteger.Sign: <= 0 } => MathS.NaN,
                         (Integer { EInteger.Sign: <= 0 }, Number) => Integer.Zero,
                         (Complex value, Complex order) when !isExact
-                            && FactorialPowers.QuotientOfFactorials([value + order - 1], [value - 1]) is { } quotient
+                            && FactorialPowers.QuotientOfFactorials([FactorialPowers.Unrounded(FactorialPowers.Unrounded(value, order), Integer.MinusOne)],
+                                [FactorialPowers.Unrounded(value, Integer.MinusOne)]) is { } quotient
                             => quotient,
                         _ => null
                     },
@@ -1724,6 +1725,11 @@ namespace AngouriMath
                         return null;
                 var context = MathS.Settings.DecimalPrecisionContext.Value;
                 var unbounded = InternalAMExtensions.WithUnboundedExponents(context);
+                // Onto a rational only where it can be one; elsewhere a value near one is that value and no rounding:
+                // binomial(1/2 + 10^(-60), -1/2), about 1/2 - 1.9 10^(-61), was 1/2. To go with the downcasting in v3:
+                // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                var ontoARational = over.All(IsWholeOrHalfWhole) && under.All(IsWholeOrHalfWhole);
                 if (over.All(static x => x is Real) && under.All(static x => x is Real))
                 {
                     var real = PeterO.Numbers.EDecimal.One;
@@ -1734,7 +1740,8 @@ namespace AngouriMath
                         foreach (var x in under)
                             if (((Real)x).EDecimal.Factorial(unbounded) is { IsFinite: true } factorial) real = real.Divide(factorial, unbounded); else return null;
                     }
-                    return Real.CreateAtScale(real.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero);
+                    return ontoARational ? Real.CreateAtScale(real.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero)
+                        : Real.CreateAtScaleNotOntoARational(real.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero);
                 }
                 Complex quotient = Integer.One;
                 using (MathS.Settings.DowncastingEnabled.Set(false))
@@ -1745,10 +1752,57 @@ namespace AngouriMath
                     foreach (var x in under)
                         if (FactorialOf(x, unbounded) is { } factorial) quotient /= factorial; else return null;
                 }
-                return Complex.CreateAtScales(quotient.RealPart.EDecimal.RoundToPrecision(context),
+                return ontoARational
+                    ? Complex.CreateAtScales(quotient.RealPart.EDecimal.RoundToPrecision(context),
+                                              quotient.ImaginaryPart.EDecimal.RoundToPrecision(context),
+                                              PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero)
+                    : Complex.CreateAtScalesNotOntoARational(quotient.RealPart.EDecimal.RoundToPrecision(context),
                                               quotient.ImaginaryPart.EDecimal.RoundToPrecision(context),
                                               PeterO.Numbers.EDecimal.Zero, PeterO.Numbers.EDecimal.Zero);
             }
+
+            /// <summary>
+            /// Whether <paramref name="x"/> is a whole or half-whole real number, where the factorial is a rational or a
+            /// rational times <c>sqrt(pi)</c>: a quotient of factorials is a rational only of such arguments, as
+            /// <c>binomial(1/2, -1/2)</c> is <c>1/2</c>, and is rounded onto one only there. A decimal is so where it is
+            /// written so. https://github.com/asc-community/AngouriMath/issues/3040
+            /// </summary>
+            private static bool IsWholeOrHalfWhole(Complex x)
+                => x is Rational { ERational.Denominator: var denominator } ? denominator.CompareTo(2) <= 0
+                 : x is Real { EDecimal: var value } && value.IsFinite && value.Multiply(2).IsInteger();
+
+            /// <summary>
+            /// <paramref name="a"/> + <paramref name="b"/>, an argument a quotient of factorials is taken at, not rounded
+            /// onto a rational: <c>10^(-60) sqrt(3) - 1/2</c> was <c>-1/2</c>, and <c>catalannumber(10^(-60) sqrt(3))</c>,
+            /// about <c>1 - 1.7 10^(-60)</c>, came out <c>1 + 2.4 10^(-60)</c>, the quotient's change lost and only that
+            /// of <c>4^n</c> kept; <c>risingfactorial(10^(-60) sqrt(3), 1/2)</c> was at a pole and not evaluated. Two real
+            /// decimals are added exactly, so that the factorial has every digit of the distance from a pole: at the working
+            /// digits <c>10^(-60) sqrt(3) - 1</c> kept forty of its sixty, and so did the value.
+            /// https://github.com/asc-community/AngouriMath/issues/3040
+            /// </summary>
+            internal static Complex Unrounded(Complex a, Complex b)
+            {
+                // Exact parts add exactly, and are not rounded: so they are added as ever, whole where the sum is whole.
+                if (HasExactParts(a) && HasExactParts(b))
+                    return (Complex)(a + b);
+                if (AsAnExactDecimal(a) is { } x && AsAnExactDecimal(b) is { } y
+                    && (x.IsZero || y.IsZero || x.Exponent.Subtract(y.Exponent).Abs().CompareTo(MostDigitsCancelled) <= 0))
+                    // A whole sum is that integer, which is no rounding: binomial(0.5, 2.5) is 0 there.
+                    return x.Add(y) is var sum && sum.IsInteger() ? Integer.Create(sum.ToEInteger()) : Real.CreateWithoutDowncasting(sum);
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                    return (Complex)(a + b);
+
+                static bool HasExactParts(Complex x) => x is Rational || x.RealPart is Rational && x.ImaginaryPart is Rational;
+
+                // A real number's decimal, where it is that number: a rational's only where it ends.
+                static PeterO.Numbers.EDecimal? AsAnExactDecimal(Complex x)
+                    => x is Rational { ERational: var q }
+                        ? PeterO.Numbers.EDecimal.FromEInteger(q.Numerator).Divide(PeterO.Numbers.EDecimal.FromEInteger(q.Denominator)) is { IsFinite: true } exact ? exact : null
+                        : x is Real { EDecimal: { IsFinite: true } value } ? value : null;
+            }
+
+            /// <summary>The largest difference of exponents <see cref="Unrounded"/> adds two decimals across exactly.</summary>
+            private const int MostDigitsCancelled = 2000;
 
             private static Complex? FactorialOf(Complex x, PeterO.Numbers.EContext context)
             {
@@ -1775,12 +1829,12 @@ namespace AngouriMath
                         // below -1, where its reciprocal vanishes, and at -1 the two poles cancel to -1/2.
                         Integer { EInteger: var n } when n.Equals(PeterO.Numbers.EInteger.FromInt32(-1)) => Rational.Create(-1, 2),
                         Integer => Integer.Zero,
-                        Number value when (value + Rational.Create(1, 2)).Evaled is Integer { EInteger.Sign: <= 0 } => MathS.NaN,
+                        Complex value when FactorialPowers.Unrounded(value, Rational.Create(1, 2)) is Integer { EInteger.Sign: <= 0 } => MathS.NaN,
                         // The two gammas as one quotient, and 4^n times it with no bound on the exponent:
                         // each gamma left the range from n near 450, where the number is near 1e267, and
                         // catalannumber(500.5) was +oo/+oo, which is NaN.
                         Complex value when !isExact
-                            && FactorialPowers.QuotientOfFactorials([(Complex)(value - Rational.Create(1, 2)).Evaled], [(Complex)(value + 1).Evaled]) is { } quotient
+                            && FactorialPowers.QuotientOfFactorials([FactorialPowers.Unrounded(value, Rational.Create(-1, 2))], [FactorialPowers.Unrounded(value, Integer.One)]) is { } quotient
                             => FourToThePowerTimes(value, quotient),
                         _ => null
                     },
@@ -1803,7 +1857,13 @@ namespace AngouriMath
                 var unbounded = InternalAMExtensions.WithUnboundedExponents(context);
                 var value = PeterO.Numbers.EDecimal.FromInt32(4).Pow(power, unbounded).Multiply(ratio, unbounded)
                     .Divide(PeterO.Numbers.EDecimal.PI(unbounded).Sqrt(unbounded), unbounded);
-                return Real.CreateAtScale(value.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero);
+                // Not onto a rational but at a whole n, the only real n where the number is one: catalannumber(1 + 10^(-60)),
+                // about 1 + 5 10^(-61), was 1. A decimal n is whole where it is written so. To go with the downcasting in v3:
+                // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                return n is Integer || n is not Rational && power.IsInteger()
+                    ? Real.CreateAtScale(value.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero)
+                    : Real.CreateAtScaleNotOntoARational(value.RoundToPrecision(context), PeterO.Numbers.EDecimal.Zero);
             }
         }
 
@@ -1841,8 +1901,79 @@ namespace AngouriMath
 
             // (-1)^m / (m - 1)! (ψ^(m - 1)(1) - ψ^(m - 1)(n + 1)), which is ψ(n + 1) - ψ(1) at m = 1.
             private static Entity Numerically(Complex n, int m)
-                => (MathS.Pow(-1, m) / MathS.Factorial(m - 1)
-                    * (MathS.Polygamma(m - 1, Integer.One) - MathS.Polygamma(m - 1, n + 1))).Evaled;
+                => (n is Integer || n is Real { EDecimal: var whole } and not Rational && whole.IsFinite && whole.IsInteger() ? null : OffAWholeNumber(n, m))
+                    ?? (MathS.Pow(-1, m) / MathS.Factorial(m - 1) * (MathS.Polygamma(m - 1, Integer.One) - MathS.Polygamma(m - 1, n + 1))).Evaled;
+
+            /// <summary>
+            /// <see cref="Numerically"/> at an <paramref name="n"/> that is not a whole number, with as many more digits as
+            /// the difference of the two polygamma values cancels, and the value not rounded onto a rational, which it is
+            /// only at a whole <paramref name="n"/>; <see langword="null"/> where that is not to be had. At the working
+            /// digits the difference kept none of <c>harmonicnumber(10^(-60) sqrt(3))</c>, about <c>2.8 10^(-60)</c>, and
+            /// it was 0; and <c>harmonicnumber(1 + 10^(-60))</c>, about <c>1 + 6.4 10^(-61)</c>, was 1, which Simplify
+            /// took as exact. To go with the downcasting in v3:
+            /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+            /// https://github.com/asc-community/AngouriMath/issues/3040
+            /// </summary>
+            private static Complex? OffAWholeNumber(Complex n, int m)
+            {
+                var context = MathS.Settings.DecimalPrecisionContext.Value;
+                if (!MathS.Settings.DowncastingEnabled || context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return null;
+                var working = context.Precision.ToInt32Unchecked();
+                var extra = 20L;
+                for (var attempt = 0; attempt < 3 && extra <= MostDigitsCancelled; attempt++)
+                {
+                    // Rounded up to twenty and made once for each: the constants are cached by context.
+                    var digits = (int)((working + extra + 19) / 20 * 20);
+                    var contexts = widerContexts ??= new();
+                    if (!contexts.TryGetValue((context, digits), out var wide))
+                    {
+                        if (contexts.Count >= 64)
+                            contexts.Clear();
+                        contexts[(context, digits)] = wide = context.WithPrecision(digits);
+                    }
+                    Entity atOne, atN;
+                    using (MathS.Settings.DowncastingEnabled.Set(false))
+                    using (MathS.Settings.DecimalPrecisionContext.Set(wide))
+                    {
+                        atOne = MathS.Polygamma(m - 1, Integer.One).Evaled;
+                        atN = MathS.Polygamma(m - 1, n + 1).Evaled;
+                    }
+                    if (atOne is not Complex a || atN is not Complex b)
+                        return null;
+                    var (are, aim, bre, bim) = (a.RealPart.EDecimal, a.ImaginaryPart.EDecimal, b.RealPart.EDecimal, b.ImaginaryPart.EDecimal);
+                    if (!are.IsFinite || !aim.IsFinite || !bre.IsFinite || !bim.IsFinite)
+                        return null;
+                    var (re, im) = (are.Subtract(bre, wide), aim.Subtract(bim, wide));
+                    var terms = Largest(Largest(are.Abs(), aim.Abs()), Largest(bre.Abs(), bim.Abs()));
+                    var difference = Largest(re.Abs(), im.Abs());
+                    // The digits the subtraction cancelled, all of them where nothing is left.
+                    var cancelled = terms.IsZero ? 0
+                        : difference.IsZero ? digits
+                        : System.Math.Max(0, Log10Of(terms) - Log10Of(difference));
+                    if (cancelled + 10 > digits - working)
+                    {
+                        extra = cancelled + 20;
+                        continue;
+                    }
+                    var factor = PeterO.Numbers.EDecimal.FromEInteger(PeterO.Numbers.EInteger.FromInt32(m - 1).Factorial());
+                    if (m % 2 == 1)
+                        factor = factor.Negate();
+                    var scale = terms.Divide(factor.Abs(), wide).ScaleByPowerOfTen(working - digits);
+                    return Complex.CreateAtScalesNotOntoARational(re.Divide(factor, wide).RoundToPrecision(context),
+                        im.Divide(factor, wide).RoundToPrecision(context), scale, scale);
+                }
+                return null;
+
+                static PeterO.Numbers.EDecimal Largest(PeterO.Numbers.EDecimal x, PeterO.Numbers.EDecimal y) => x.CompareTo(y) >= 0 ? x : y;
+                static long Log10Of(PeterO.Numbers.EDecimal x) => x.Exponent.Add(x.Mantissa.Abs().GetDigitCountAsEInteger()).ToInt64Checked();
+            }
+
+            /// <summary>The most digits <see cref="OffAWholeNumber"/> takes on beyond the working ones.</summary>
+            private const int MostDigitsCancelled = 2000;
+
+            /// <summary>The contexts <see cref="OffAWholeNumber"/> evaluates in, by the working context and the digits.</summary>
+            [System.ThreadStatic] private static System.Collections.Generic.Dictionary<(PeterO.Numbers.EContext Working, int Digits), PeterO.Numbers.EContext>? widerContexts;
 
             /// <summary>How long a sum is built before the node is left as written.</summary>
             private const int LongestSum = 10000;
