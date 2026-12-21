@@ -1068,6 +1068,39 @@ new evaluation costs time only where an argument was rounded: such a value takes
 | `arccos(1 + 10^(-60) * sqrt(3))` | `0` | `arccos(1 + sqrt(3) / 10^60)` |
 | `gamma(2 + 10^(-60) * e)` | `1` | `(1 + e / 10^60)!` |
 
+### The logarithm, a power and the argument of a number with a tiny part keep the square of that part
+
+**Silent: wrong digits become right ones, and an argument of 0 becomes the number it is.** The modulus of
+`a + b i` was taken as `abs` gives it, rounded onto a small rational within the downcasting's tolerance of one, so
+`|2 + 10^(-30) i|`, which is `2 + 2.5 10^(-61)`, was 2: the real part of `ln(2 + 10^(-30) i)` was `ln 2`, short of
+`1.25 10^(-61)`, and so were `log(b, .)` of it, `log(., b)` and a power of it by the polar form, `z^(1/3)` and `z^w`.
+Near a modulus of 1 the logarithm of the modulus at the working digits was short of as many digits as it is below
+1, and a power whose angle is near a multiple of `pi` kept only the digits of its sine above the angle's error. The
+logarithm of the modulus is now taken from the parts, with the digits it needs, the polar form carries guard digits
+and widens them where the angle cancels, `sgn` divides each part by the modulus as it is, and `arg` reads no angle as
+the residual of a cancellation, which took `arg(2 + 10^(-60) i)` for 0. Measured on master (8e98f3c31) and on this
+branch, against mpmath at 250 digits, over 3300 points of `ln`, `log(3, .)`, `log(., 5)`, `sqrt`, `z^(1/3)`,
+`z^(2/5 + i/7)`, `2^z`, `z^z`, `arg`, `abs` and `sgn` at `a + 10^(-k) i r` and `a i + 10^(-k) r`, for ten values of
+`a` from -3 to 3 with 1 and `1 + 10^(-20)` among them, at 30, 50, 100 and 200 digits: at 100 digits 666 wrong are
+right (1070 wrong before, 404 after), at 30 315, at 50 390 and at 200 645, and no answer that was right is wrong at any
+of them. What is still wrong is a value within the downcasting's tolerance of a small rational, which is rounded onto
+it as a value is anywhere -- `abs(2 + 10^(-30) i)` is 2, the real part of `2^(2 + 10^(-30) i)` is 4 -- or a part
+below that tolerance of the other, which is read as 0
+([#1019](https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225)). The four
+pinned digits of `(3 +- 2i)^(3 +- 2i)` in the tests were up to 6 units out in the last place and are now correctly
+rounded ([#3041](https://github.com/asc-community/AngouriMath/issues/3041)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `ln(2 + 10^(-30) * i * exp(10^(-30)))` | `0.69314...54120680009493...` | `0.69314...54120680134493...` |
+| `log(3, 1/2 + 10^(-30) * i)` | `-0.63092...42787065494383...` | `-0.63092...42787065312336...` |
+| `(2 + 10^(-30) * i)^(1/3)` | `1.25992...80081975094656... + 2.09986...` | `1.25992...80081975147153... + 2.09986...` |
+| `(1 + 10^(-45) * i)^(2/5 + 1/7 * i)` (imaginary part) | `3.9999999999999999999999999999999999999999999994286e-46` | `4.0000000000000000000000000000000000000000000001429e-46` |
+| `(-2 + 10^(-45) * i)^(-2 + 10^(-45) * i)` (imaginary part) | `4.23286...0322602691275177252...e-46` | `4.23286...0322602691275568211...e-46` |
+| `arg(2 + 10^(-60) * i)` | `0` | `5e-61` |
+| `sgn(3/4 + 10^(-30) * i * 7/3)` (imaginary part) | `3.1111...1111111111111e-30` | `3.1111...1111096054869684e-30` |
+| `(3 + 2 * i)^(3 + 2 * i)` (real part) | `-5.40973...45235856305` | `-5.40973...45235856299` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is

@@ -501,6 +501,15 @@ namespace AngouriMath
         [ConstantField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EContext, EContext> twelveMoreDigits = new();
 
         /// <summary>
+        /// <paramref name="context"/> at <paramref name="digits"/> rounded up to a multiple of sixteen, one
+        /// instance for each: the constants are cached by the context, and a new one computed them again.
+        /// </summary>
+        internal static EContext Wider(EContext context, int digits)
+            => widerContexts.GetOrAdd((context, (digits + 15) / 16 * 16),
+                static key => key.Context.WithBigPrecision(EInteger.FromInt32(key.Digits)));
+        [ConcurrentField] private static readonly System.Collections.Concurrent.ConcurrentDictionary<(EContext Context, int Digits), EContext> widerContexts = new();
+
+        /// <summary>
         /// <paramref name="context"/> with no bound on the exponent, one per context instance for the
         /// reason <see cref="WithGuardDigits"/> gives: for a quotient whose terms leave the caller's
         /// range when the quotient does not.

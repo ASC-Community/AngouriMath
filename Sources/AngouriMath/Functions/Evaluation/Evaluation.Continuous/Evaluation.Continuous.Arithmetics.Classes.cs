@@ -1429,14 +1429,9 @@ namespace AngouriMath
                 return System.Math.Min(System.Math.Max(precision + below, 2 * below + 10) + 10, 20 * precision);
             }
 
-            /// <summary>
-            /// <paramref name="context"/> at <paramref name="digits"/> rounded up to a multiple of sixteen, one
-            /// instance for each: the constants are cached by the context, and a new one computed them again.
-            /// </summary>
+            /// <inheritdoc cref="InternalAMExtensions.Wider"/>
             private static PeterO.Numbers.EContext Wider(PeterO.Numbers.EContext context, int digits)
-                => widerContexts.GetOrAdd((context, (digits + 15) / 16 * 16),
-                    static key => key.Context.WithBigPrecision(PeterO.Numbers.EInteger.FromInt32(key.Digits)));
-            [ConcurrentField] private static readonly System.Collections.Concurrent.ConcurrentDictionary<(PeterO.Numbers.EContext Context, int Digits), PeterO.Numbers.EContext> widerContexts = new();
+                => InternalAMExtensions.Wider(context, digits);
 
             /// <summary>
             /// <paramref name="number"/> with each rational part written at <paramref name="context"/>'s digits: a
