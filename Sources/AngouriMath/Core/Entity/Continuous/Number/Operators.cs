@@ -414,7 +414,12 @@ namespace AngouriMath
                 if (phi.IsNaN()) // (value / value.Abs()) is NaN when value is zero
                     phi = EDecimal.Zero;
 
-                EDecimal newMod = Pow(value.Abs(), CtxDivide(EDecimal.One, rootPower)).RealPart.EDecimal;
+                // The modulus as it is, not as Abs rounds it onto a rational it is not, and the exact one where it is that
+                // rational: the modulus of 2 + 10^(-30) i was 2. https://github.com/asc-community/AngouriMath/issues/3041
+                var abs = value.Abs();
+                var modulus = value.ModulusAtTheWorkingDigits();
+                EDecimal newMod = Pow(abs.EDecimal.CompareTo(modulus) == 0 ? abs : Real.CreateWithoutDowncasting(modulus),
+                    CtxDivide(EDecimal.One, rootPower)).RealPart.EDecimal;
 
                 var i = Complex.ImaginaryOne;
                 for (int n = 0; n < rootPower; n++)
@@ -757,7 +762,7 @@ namespace AngouriMath
                         var magnitude = PowerOfReals(realOfLarge.Abs(), EDecimal.FromEInteger(pow), largeContext);
                         return Real.CreateAtScale(realOfLarge.IsNegative && !pow.IsEven ? magnitude.Negate() : magnitude, EDecimal.Zero);
                     }
-                    return ByThePolarForm(@base.RealPart.EDecimal, @base.ImaginaryPart.EDecimal, @base.Abs().EDecimal,
+                    return ByThePolarForm(@base.RealPart.EDecimal, @base.ImaginaryPart.EDecimal,
                         EDecimal.FromEInteger(pow), EDecimal.Zero, largeContext);
                 }
                 if (@base.IsFinite && pow is { })
@@ -875,11 +880,74 @@ namespace AngouriMath
                 if (baseReal.IsZero && baseImaginary.IsZero)
                     return Integer.Zero;
 
-                return ByThePolarForm(baseReal, baseImaginary, @base.Abs().EDecimal, powerReal, powerImaginary, context);
+                return ByThePolarForm(baseReal, baseImaginary, powerReal, powerImaginary, context);
             }
 
-            /// <summary><c>base^power</c> by the polar form, for a base that is not 0 with modulus <paramref name="rho"/>.</summary>
-            private static Complex ByThePolarForm(EDecimal baseReal, EDecimal baseImaginary, EDecimal rho,
+            /// <summary>
+            /// <c>base^power</c> by the polar form, for a base that is not 0: <c>e^(p ln|b| - q theta)</c> times the cosine
+            /// and the sine of <c>p theta + q ln|b|</c>, for a power <c>p + q i</c> and a base <c>b</c> of argument
+            /// <c>theta</c>.
+            /// </summary>
+            /// <remarks>
+            /// The logarithm of the modulus is taken from the parts, not from the modulus as <see cref="Complex.Abs"/>
+            /// rounds it onto a rational: <c>(2 + 10^(-30) i)^(1/3)</c> was the cube root of a modulus of 2, short of
+            /// <c>10^(-61)</c> in each part. And the angle is taken with as many digits more as its sine or its cosine is
+            /// below it, up to half the working digits, past which a part is a residual of it: the angle of
+            /// <c>(-2 + 10^(-45) i)^(-2 + 10^(-45) i)</c> is <c>-4 pi</c> and <c>10^(-45)</c> more, and at the working
+            /// digits its sine kept fifty-five of them. https://github.com/asc-community/AngouriMath/issues/3041
+            /// </remarks>
+            private static Complex ByThePolarForm(EDecimal baseReal, EDecimal baseImaginary,
+                EDecimal powerReal, EDecimal powerImaginary, EContext context)
+            {
+                if (!baseReal.IsFinite || !baseImaginary.IsFinite || !powerReal.IsFinite || !powerImaginary.IsFinite
+                    || context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return ByThePolarFormOfAModulus(baseReal, baseImaginary, ModulusOf(baseReal, baseImaginary, context), powerReal, powerImaginary, context);
+                var precision = context.Precision.ToInt32Unchecked();
+                var work = InternalAMExtensions.WithGuardDigits(context, 8);
+                EDecimal t, cos, sin, fromTheBase, fromTheModulus;
+                var widened = false;
+                while (true)
+                {
+                    var theta = baseImaginary.Arctan2(baseReal, work);
+                    var lnRho = LnOfModulus(baseReal, baseImaginary, work);
+                    fromTheModulus = powerImaginary.Multiply(lnRho, work);
+                    fromTheBase = powerReal.Multiply(theta, work);
+                    var newRho = fromTheBase.Add(fromTheModulus, work);
+                    t = powerReal.Multiply(lnRho, work).Subtract(powerImaginary.Multiply(theta, work), work).Exponential(work);
+                    cos = newRho.Cos(work);
+                    sin = newRho.Sin(work);
+                    if (widened)
+                        break;
+                    // The digits the angle's error is above the smaller of the sine and the cosine: the angle is known to
+                    // its terms' size times the working digits. The guard digits cover a few.
+                    var size = EDecimal.Max(fromTheBase.Abs(), fromTheModulus.Abs());
+                    var smaller = EDecimal.Min(sin.Abs(), cos.Abs());
+                    var lost = size.IsZero || !size.IsFinite || !smaller.IsFinite ? 0
+                        : smaller.IsZero ? precision / 2 + 10
+                        : System.Math.Min(DecimalDigitsAbove(size, smaller), precision / 2 + 10);
+                    if (lost <= 6)
+                        break;
+                    work = InternalAMExtensions.Wider(context, precision + lost + 8);
+                    widened = true;
+                }
+                // The residual of a cosine or a sine is its argument's, as on the real line, and the argument is a
+                // sum that may itself cancel, so it is that of the larger term; times the modulus. At the modulus
+                // alone, e^(1e-60 i) was 1.
+                var magnitude = t.RoundToPrecision(context);
+                var scale = magnitude.Abs().Multiply(PeriodicResidualScale(fromTheBase.Abs().Add(fromTheModulus.Abs(), context), exact: false, context), context);
+                return Complex.CreateAtScales(t.Multiply(cos, context), t.Multiply(sin, context), scale, scale);
+            }
+
+            /// <summary>About how many decimal digits <paramref name="larger"/> is above <paramref name="smaller"/>, both nonzero and finite.</summary>
+            private static int DecimalDigitsAbove(EDecimal larger, EDecimal smaller)
+            {
+                static long Log10(EDecimal x) => x.Exponent.ToInt64Unchecked() + x.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked();
+                var above = Log10(larger) - Log10(smaller);
+                return above > int.MaxValue / 2 ? int.MaxValue / 2 : (int)System.Math.Max(above, 0);
+            }
+
+            /// <summary>The polar form from a modulus as it is given, for a base or a power with a part that is not finite.</summary>
+            private static Complex ByThePolarFormOfAModulus(EDecimal baseReal, EDecimal baseImaginary, EDecimal rho,
                 EDecimal powerReal, EDecimal powerImaginary, EContext context)
             {
                 var theta = baseImaginary.Arctan2(baseReal, context);
@@ -887,13 +955,46 @@ namespace AngouriMath
                 var newRho = powerReal.MultiplyAndAdd(theta, fromTheModulus, context);
                 var fromTheBase = powerReal.Multiply(theta, context);
                 var t = PowerOfReals(rho, powerReal, context).Multiply(powerImaginary.Multiply(-theta, context).Exponential(context), context);
-
-                // The residual of a cosine or a sine is its argument's, as on the real line, and the argument is a
-                // sum that may itself cancel, so it is that of the larger term; times the modulus. At the modulus
-                // alone, e^(1e-60 i) was 1.
                 var scale = t.Abs().Multiply(PeriodicResidualScale(fromTheBase.Abs().Add(fromTheModulus.Abs(), context), exact: false, context), context);
                 return Complex.CreateAtScales(t.Multiply(newRho.Cos(context), context), t.Multiply(newRho.Sin(context), context), scale, scale);
             }
+
+            /// <summary><c>sqrt(re^2 + im^2)</c> to the digits of <paramref name="context"/>, the squares and their sum exact.</summary>
+            private static EDecimal ModulusOf(EDecimal re, EDecimal im, EContext context)
+                => (re * re + im * im).SqrtByIntegerRoot(context);
+
+            /// <summary>
+            /// <c>ln sqrt(re^2 + im^2)</c> to the digits of <paramref name="context"/>, relative to itself, from the parts
+            /// as they are: not from the modulus rounded onto a rational, which <see cref="Complex.Abs"/> does within the
+            /// downcasting's tolerance of one, nor from the modulus rounded to the working digits, which near 1 leaves the
+            /// logarithm short of as many digits as it is below 1. Where the larger square is within a factor of 4 of 1,
+            /// as <c>ln(1 + d) / 2</c> with <c>d = (re^2 - 1) + im^2</c>, the first term exact, taken with as many digits
+            /// more as <c>d</c> is below 1. https://github.com/asc-community/AngouriMath/issues/3041
+            /// </summary>
+            internal static EDecimal LnOfModulus(EDecimal re, EDecimal im, EContext context)
+            {
+                if (!re.IsFinite || !im.IsFinite || context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                    return ModulusOf(re, im, context).NaturalLogarithm(context);
+                var precision = context.Precision.ToInt32Unchecked();
+                var (a, b) = (re * re, im * im);
+                if (a.CompareTo(b) < 0)
+                    (a, b) = (b, a);
+                var work = InternalAMExtensions.WithGuardDigits(context, 8);
+                if (a.CompareTo(quarter) < 0 || a.CompareTo(four) > 0)
+                    return a.Add(b, work).NaturalLogarithm(work).Divide(2, context);
+                // Rounded once, from the exact terms, to twenty digits more than asked for.
+                var d = a.Subtract(EDecimal.One).Add(b, InternalAMExtensions.Wider(context, precision + 20));
+                if (d.IsZero)
+                    return EDecimal.Zero;
+                var below = -(d.Exponent.ToInt64Unchecked() + d.UnsignedMantissa.GetDigitCountAsEInteger().ToInt64Unchecked());
+                // Past the working digits below 1, ln(1 + d) is d - d^2/2 to them.
+                if (below > precision + 10)
+                    return d.Subtract(d.Multiply(d).Divide(2, work), work).Divide(2, context);
+                var wide = InternalAMExtensions.Wider(context, precision + (int)System.Math.Max(below, 0) + 10);
+                return EDecimal.One.Add(d, wide).NaturalLogarithm(wide).Divide(2, context);
+            }
+            [ConstantField] private static readonly EDecimal quarter = EDecimal.FromString("0.25");
+            [ConstantField] private static readonly EDecimal four = EDecimal.FromInt32(4);
 
             /// <summary>
             /// The most bits an exact power is built to: <c>3^(10^7)</c>, at 15.8 million, takes three seconds,
@@ -1028,10 +1129,12 @@ namespace AngouriMath
                     return Real.CreateAtScale(real.NaturalLogarithm(context), real);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 // The real part is ln |x|, a residual of |x| as it is on the real line; the argument cancels
-                // nothing, and arg(1 + 1e-60 i) is 1e-60.
-                var modulus = x.Abs().EDecimal;
-                return Complex.CreateAtScales(modulus.NaturalLogarithm(context), x.ImaginaryPart.EDecimal.Arctan2(x.RealPart.EDecimal, context),
-                    modulus, EDecimal.Zero);
+                // nothing, and arg(1 + 1e-60 i) is 1e-60. The logarithm of the modulus from the parts, not from the modulus
+                // as Abs rounds it onto a rational: ln(2 + 10^(-30) i) had a real part of ln 2, short of 1.25 * 10^(-61).
+                // https://github.com/asc-community/AngouriMath/issues/3041
+                var (re, im) = (x.RealPart.EDecimal, x.ImaginaryPart.EDecimal);
+                return Complex.CreateAtScales(LnOfModulus(re, im, context), im.Arctan2(re, context),
+                    x.ModulusAtTheWorkingDigits(), EDecimal.Zero);
             }
 
             /// <summary>
@@ -1279,7 +1382,20 @@ namespace AngouriMath
             /// 0 otherwise
             /// </returns>
             public static Complex Signum(Complex num)
-                => num.IsZero ? Integer.Zero : num / num.Abs();
+            {
+                if (num.IsZero)
+                    return Integer.Zero;
+                // Each part over the modulus as it is where Abs rounds it onto a rational it is not, which a division by
+                // it would do again: sgn(3/4 + 10^(-30) i) had an imaginary part of 4/3 10^(-30), over a modulus of 3/4.
+                // https://github.com/asc-community/AngouriMath/issues/3041
+                var abs = num.Abs();
+                var modulus = num.ModulusAtTheWorkingDigits();
+                if (abs.EDecimal.CompareTo(modulus) == 0)
+                    return num / abs;
+                var context = MathS.Settings.DecimalPrecisionContext;
+                return Complex.CreateAtScales(num.RealPart.EDecimal.Divide(modulus, context), num.ImaginaryPart.EDecimal.Divide(modulus, context),
+                    EDecimal.Zero, EDecimal.Zero);
+            }
 
             /// <summary>
             /// Complex absolute value

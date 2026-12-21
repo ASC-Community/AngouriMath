@@ -194,13 +194,28 @@ namespace AngouriMath
                 public new virtual Real Abs()
                     // A modulus is never a residual of cancellation: the sum of two squares cancels nothing.
                     // https://github.com/asc-community/AngouriMath/issues/1944
-                    => Real.CreateAtScale((RealPart.EDecimal * RealPart.EDecimal + ImaginaryPart.EDecimal * ImaginaryPart.EDecimal)
-                        .SqrtByIntegerRoot(MathS.Settings.DecimalPrecisionContext), EDecimal.Zero);
+                    => Real.CreateAtScale(ModulusAtTheWorkingDigits(), EDecimal.Zero);
+
+                /// <summary>
+                /// The modulus as a decimal to the working digits, not rounded onto a rational as <see cref="Abs"/>
+                /// rounds it: for a function of the modulus, which the rounding is no part of. Within the downcasting's
+                /// tolerance of a small rational <see cref="Abs"/> is that rational, and <c>|2 + 10^(-30) i|</c>, which
+                /// is <c>2 + 2.5 * 10^(-61)</c>, was 2, so that the real part of <c>ln(2 + 10^(-30) i)</c> was
+                /// <c>ln 2</c> and a cube root of the number was short of the same part.
+                /// https://github.com/asc-community/AngouriMath/issues/3041
+                /// </summary>
+                internal EDecimal ModulusAtTheWorkingDigits()
+                    => (RealPart.EDecimal * RealPart.EDecimal + ImaginaryPart.EDecimal * ImaginaryPart.EDecimal)
+                        .SqrtByIntegerRoot(MathS.Settings.DecimalPrecisionContext);
 
                 /// <summary>
                 /// The phase of a complex number (aka angle)
                 /// </summary>
-                public Real Phase() => ImaginaryPart.EDecimal.Arctan2(RealPart.EDecimal, MathS.Settings.DecimalPrecisionContext);
+                /// <remarks>
+                /// An angle cancels nothing, and is no residual of a cancellation: written as a number at a scale of 1,
+                /// arg(2 + 10^(-60) i), which is 5 * 10^(-61), was 0. https://github.com/asc-community/AngouriMath/issues/3041
+                /// </remarks>
+                public Real Phase() => Real.CreateAtScale(ImaginaryPart.EDecimal.Arctan2(RealPart.EDecimal, MathS.Settings.DecimalPrecisionContext), EDecimal.Zero);
 
                 /// <summary>
                 /// Creates a normal complex from its polar representation
