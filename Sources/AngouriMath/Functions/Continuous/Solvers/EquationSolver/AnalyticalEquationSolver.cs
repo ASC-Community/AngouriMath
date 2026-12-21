@@ -591,22 +591,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             var roots = Solve(minimumSubtree - solution, x, compensateSolving: true);
                             // A subtree real at every real x is the replacement's root at a real root in x, so each root
                             // in x is real only where that root is: sin(x y) + cos(x y) = 2 y has x y = ln(w) / i + 2 pi n,
-                            // real only where 4 y^2 - 2 <= 0, and its roots in x were answered at every y. A real multiple
-                            // of the square root of such a subtree is that or, where the subtree is negative, i times a
-                            // real: sqrt(x) = a - 1 + i a has the real root -1 at a = 1.
+                            // real only where 4 y^2 - 2 <= 0, and its roots in x were answered at every y. So is a real
+                            // multiple of the square root of such a subtree, which over the reals is real at a real root:
+                            // sqrt(x) = a - 1 + i a has no real root, -1 being one only through sqrt(-1) = i.
                             // https://github.com/asc-community/AngouriMath/issues/3010
                             if (realReplacement && !EquationSolver.IsSolvingASystem && !roots.IsSetEmpty
                                 && (IsRealAtEveryRealX(minimumSubtree) || IsARealMultipleOfASquareRoot(minimumSubtree))
                                 && StatementSolver.WhereAReplacementRootIsReal(solution) is { } whereReal
                                 && whereReal is not Entity.Boolean { Value: true })
                             {
-                                if (!IsRealAtEveryRealX(minimumSubtree))
-                                {
-                                    var orOnTheImaginaryAxis = (whereReal | StatementSolver.WhereAReplacementRootIsOnTheImaginaryAxis(solution)).InnerSimplified;
-                                    whereReal = orOnTheImaginaryAxis as Entity.Boolean ?? orOnTheImaginaryAxis.Evaled as Entity.Boolean ?? orOnTheImaginaryAxis;
-                                    if (whereReal is Entity.Boolean { Value: true })
-                                        return roots;
-                                }
                                 return whereReal is Entity.Boolean { Value: false } ? Set.Empty : Within(roots, whereReal);
                             }
                             // Any other subtree can take a value that is not real at a real root, as ln(x) is i pi at -1, so

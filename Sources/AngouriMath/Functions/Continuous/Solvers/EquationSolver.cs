@@ -33,9 +33,9 @@ namespace AngouriMath.Functions.Algebra
             => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
-                        StatementSolver.WhereTheFamiliesAreReal(
+                        StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
                             SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
-                            question.equation, question.x))),
+                            question.equation, question.x), question.equation, question.x))),
                 equation is Equalsf(var left, var right) ? left - right : equation, x);
 
         /// <summary>
