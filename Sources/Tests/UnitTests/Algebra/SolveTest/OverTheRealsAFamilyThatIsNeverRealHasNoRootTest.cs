@@ -182,6 +182,53 @@ namespace AngouriMath.Tests.Algebra
                 Assert.True(System.Math.Abs(residual.ToEntity().Substitute("x", member).EvalNumerical().RealPart.EDecimal.ToDouble()) < 1e-9, $"{member}");
         }
 
+        /// <summary>
+        /// A family through the square root of a negative number: <c>e^(x sqrt(-2)) = 2</c> was answered
+        /// <c>(ln(2) + 2 pi i n) / sqrt(-2)</c>, whose every member has the imaginary part <c>-ln(2) / sqrt(2)</c>.
+        /// The slope <c>2 pi i / sqrt(-2)</c> is real, and was not read so.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </summary>
+        [Theory]
+        [InlineData("e^(x * sqrt(-2)) = 2")]
+        [InlineData("e^(x * sqrt(-2)) = -2")]
+        [InlineData("e^(x * sqrt(-2) + 1) = 2")]
+        [InlineData("2^(x * sqrt(-3)) = 5")]
+        [InlineData("sinh(x * sqrt(-2)) = 1/2")]
+        [InlineData("cos(x * sqrt(-2)) = 1/2")]
+        [InlineData("cosh(x * sqrt(-2)) = 3")]
+        // A line with a slope off the real line is real at one n, here not a whole one: e^(x + i) = (1 + sqrt(-3)) / 2 is
+        // i pi/3 + 2 pi i n - i, real at n = (1 - pi/3) / (2 pi). It was left unsolved, the argument of the logarithm being
+        // read through sqrt(-3).
+        [InlineData("e^(x + i) = (1 + sqrt(-3)) / 2")]
+        [InlineData("cosh(x * (1 + i)) = 1/2")]
+        [InlineData("cosh(x + i) = 1/2")]
+        public void Issue3010_ThroughTheRootOfANegativeNumberHasNoRealRoot(string equation)
+            => Assert.Equal(Empty, OverTheReals(equation));
+
+        /// <summary>
+        /// And one whose members are real keeps them: <c>e^(x sqrt(-2)) = 1</c> is <c>sqrt(2) pi n</c>, and
+        /// <c>cosh(x sqrt(-2)) = 1/2</c>, which is <c>cos(sqrt(2) x) = 1/2</c>, is <c>(&#177;pi/3 + 2 pi n) / sqrt(2)</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("e^(x * sqrt(-2)) = 1", "e^(x * sqrt(-2)) - 1", 10, 5)]
+        [InlineData("cosh(x * sqrt(-2)) = 1/2", "cosh(x * sqrt(-2)) - 1/2", 5, 4)]
+        public void Issue3010_ThroughTheRootOfANegativeNumberKeepsTheRealMembers(string equation, string residual, double bound, int count)
+        {
+            var members = RealMembers(OverTheReals(equation), bound);
+            Assert.Equal(count, members.Count);
+            foreach (var member in members)
+                Assert.True(residual.ToEntity().Substitute("x", member).EvalNumerical().Abs().EDecimal.ToDouble() < 1e-9, $"{member}");
+        }
+
+        /// <summary>And at a whole n, the one real member: e^(x + i pi/3) = (1 + sqrt(-3)) / 2 is 2 pi i n, real at n = 0.</summary>
+        [Fact]
+        public void Issue3010_TheOneRealMemberOfALineIsAnswered()
+            => Assert.Equal(new FiniteSet(0), OverTheReals("e^(x + i * pi / 3) = (1 + sqrt(-3)) / 2"));
+
+        [Fact]
+        public void Issue3010_OverTheComplexNumbersTheFamilyThroughTheRootOfANegativeNumberIsAnswered()
+            => Assert.IsType<IndexedUnionf>("e^(x * sqrt(-2)) = 2".ToEntity().Solve("x"));
+
         /// <summary>Over the complex numbers, the default, the family is still answered.</summary>
         [Fact]
         public void OverTheComplexNumbersTheFamilyIsAnswered()
