@@ -996,6 +996,46 @@ to `1/2` and imaginary parts from `10^2` to `10^5000`: 396 `NaN` are right and 4
 | `polygamma(1, -10^1001 * i)` | `NaN` | `-5e-2003 + 1e-1001 i` |
 | `polygamma(3, -7/2 + 10^1001 * i)` | `NaN` | `2.4e-4003 + 2e-3003 i` |
 
+### A function of an argument rounded onto a rational is asked at the argument
+
+**Silent: a value changes, and `Simplify` keeps a function it had evaluated.** Evaluation rounds a value within
+`10^(-50)` of a small rational onto it, and a function was then asked at that rational: `1 + 10^(-60) sqrt(3)`
+evaluates to 1, so `(1 + 10^(-60) sqrt(3))!` was 1, `ln(1 + 10^(-60) sqrt(3))` was 0, `arccos(1 + 10^(-60) pi)` was 0
+where it is about `2.5 10^(-30) i`, and `zeta(1 + 10^(-60) sqrt(3))` was `NaN` at its pole. `Simplify` took those
+values as exact. Where an enclosure shows that an argument of a trigonometric or inverse trigonometric function, a
+logarithm, the factorial, gamma, beta, polygamma, zeta, Lambert W, the incomplete gamma function, a binomial, a falling or
+rising factorial, an error function, an exponential integral or a power to an exponent that is not whole was rounded
+onto a rational, the function is evaluated again with as many more digits as the argument's distance from that rational
+needs, and its value is not rounded onto a rational. Arithmetic still rounds as before. Measured on master (63dc25f6b)
+and on this branch, against mpmath at 1000 digits, over 8320 points
+of 26 functions near `-1, -1/2, 0, 1/3, 1/2, 1, 2, 3` at distances `10^(-20)` to `10^(-300)`: 1051 wrong, 77 wrong in a
+part and 24 `NaN` or infinite are right, and `Simplify` keeps the function written in 258 answers it had given as exact,
+96 of them wrong and the rest not the exact value; over 2520 more points of 19 functions at composite and complex
+arguments, 555 wrong, 157 wrong in a part and 12 `NaN` are right, and 108 answers given as exact are kept written. No answer that was right is wrong or declined, in either evaluation or `Simplify`.
+An argument further from the rational than 2000 digits can tell, as `erf(100)` is from 1, is evaluated as before. The
+new evaluation costs time only where an argument was rounded: such a value takes about 0.2 s at a distance of
+`10^(-60)` and up to several seconds at `10^(-300)`, where 720 digits are needed
+([#3016](https://github.com/asc-community/AngouriMath/issues/3016)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `(1 + 10^(-60) * sqrt(3))!` | `1` | `1.000000000000000000000000000000000000000000000000000000000000732283949` |
+| `beta(1/2 + 10^(-60) * sqrt(3), 1/2)` | `3.14159...4944592` | `3.14159...4937048928` |
+| `ln(1 + 10^(-60) * sqrt(3))` | `0` | `1.732050808e-60` |
+| `ln(1 + 10^(-300) * pi)` | `0` | `3.141592654e-300` |
+| `arccos(1 + 10^(-60) * pi)` | `0` | `2.506628275e-30 i` |
+| `zeta(1 + 10^(-60) * sqrt(3))` | `NaN` | `5.773502692e59` |
+| `((pi + 10^(-60) * (1 + i)) / pi - 1)!` | `1 - 1.837334526e-61 i` | `0.99999999999999999999999999999999999999999999999999999999999981626655 - 1.837334526e-61 i` |
+
+`10^60` below stands for the integer, which is printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `(1 + 10^(-60) * sqrt(3))!` | `1` | `(1 + sqrt(3) / 10^60)!` |
+| `beta(1 + 10^(-60) * sqrt(3), 1/2)` | `2` | `beta(1/2, 1 + sqrt(3) / 10^60)` |
+| `arccos(1 + 10^(-60) * sqrt(3))` | `0` | `arccos(1 + sqrt(3) / 10^60)` |
+| `gamma(2 + 10^(-60) * e)` | `1` | `(1 + e / 10^60)!` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is
