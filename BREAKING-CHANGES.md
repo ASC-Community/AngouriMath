@@ -42,6 +42,41 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A root where an arccosine's argument is 1 is found, and over the reals a root through an arcsine that is not real is not kept
+
+**Silent: a lost root is answered, and roots that are not real go.** `arccos(x) + x = 1` was answered with two
+numbers near `-1.27 -+ 1.30i` and without its root 1, where `arccos(1) = 0`; over the reals with `{ }`. An arcsine's,
+arccosine's, arcsecant's or arccosecant's argument of 1 or -1 is the end of the interval where it is real, where its
+derivative is infinite and Newton's method does not converge, so each such point is now put into the equation and kept
+where it is exactly a root, as a radicand's zero is since #2495. An equation the search found nothing for and that has
+such a root is answered with it.
+
+Under `MathS.Settings.Codomain = Domain.Real`, the interval evaluator had no value for an arcsine or arccosine of a
+number outside `[-1, 1]` or off the real line, so a root through one was undecided and kept:
+`cos(arcsin(x)) = 137/100` was `{ sin(arccos(137/100)), sin(-arccos(137/100)) }`, about `+-0.94i`. It now encloses
+them as the library evaluates them, `arccos(a) = i arcosh(a)` for `a > 1` and the principal
+`-i ln(i z + sqrt(1 - z^2))` off the real line. And a root with a name in it whose realness none of the shapes read
+says, and that is not real wherever defined (written through `i`, a square root, a logarithm, an inverse sine or
+Lambert's W), is now also provided that its imaginary part is 0: an order on a number that is not real was its only
+condition, and it is not decided. The default codomain, `Domain.Complex`, is unchanged but for the found roots.
+Measured on master (8eadae349) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `arccos(x) + x = 1` | `{ -1.2704... - 1.3011...i, -1.2704... + 1.3011...i }`; over the reals `{ }` | `{ 1, -1.2704... - 1.3011...i, -1.2704... + 1.3011...i }`; over the reals `{ 1 }` |
+| `(arccos(x) + x)^2 = 1` | four non-real numbers; over the reals `{ }` | `1` as well; over the reals `{ 1 }` |
+| `arccos(2x - 1) + x = 1` | two non-real numbers; over the reals `{ }` | `1` as well; over the reals `{ 1 }` |
+| `arcsec(x) + x = 1` | `{ -1.3807... }` | `{ 1, -1.3807... }` |
+| `arcsin(x) + x = pi/2 + 1`, `arccos(x) - x = -1` | not solved, `{ x : ... }` | `{ 1 }` |
+| over the reals, `cos(arcsin(x)) = 137/100` | `{ sin(arccos(137/100)), sin(-arccos(137/100)) }` | `{ }` |
+| over the reals, `sin(arccos(x)) = 2` | `{ cos(arcsin(2)), cos(pi - arcsin(2)) }` | `{ }` |
+| over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
+| over the reals, `arcsin(x)^2 = y` | `sin(+-sqrt(y))` provided arcsin's branch and `abs(...) <= 1`: `+-0.767i` at `y = -1/2` | each also `provided Im(sin(+-sqrt(y))) = 0`: `{ }` at `y = -1/2` |
+| over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
+| over the reals, `arcsin(x)^2 = -y^2 + i y` | `sin(+-sqrt(-y^2 + i y))` provided arcsin's branch and `abs(...) <= 1`, kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2` |
+| over the reals, `e^x - x = -y^2 + i y` | Lambert W's two roots, `provided -e^(y^2 - i y) >= -1/e`: undecided at `y = -13/10`, where the root is `0.49 + 2.4i` | each also `provided` its imaginary part `= 0`: `{ }` at `y = -13/10` |
+
 ### Over the reals, a family of roots that is never real is not answered
 
 **Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was

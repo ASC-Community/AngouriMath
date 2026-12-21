@@ -620,6 +620,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereTheFunctionIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheFunctionIsReal));
                         continue;
                     }
+                    // Any other root that is not real wherever defined, which none of the shapes above reads, as one
+                    // written through a number off the real line or a square root of a name, is real where its imaginary
+                    // part is 0. Its conditions said nowhere where it is real, only an order on it, which on a number
+                    // that is not real is not decided: sin(arcsin(x)) = y + i y kept y + i y, arcsin(x)^2 = y
+                    // sin(sqrt(y)) at y < 0, and e^x - x = -y^2 + i y Lambert W's roots provided
+                    // -e^(y^2 - i y) >= -1/e, 0.49 + 2.4i at y = -13/10.
+                    // https://github.com/asc-community/AngouriMath/issues/3010
+                    if (bare[i].Vars.All(symbols.Contains) && (IsWrittenThroughANumberOffTheRealLine(bare[i]) || !RadicalRoot.IsRealWhereDefined(bare[i])))
+                    {
+                        var equality = MathS.Im(bare[i]).EqualTo(Integer.Zero).InnerSimplified;
+                        var whereItIsReal = equality as Entity.Boolean ?? equality.Evaled as Entity.Boolean ?? equality;
+                        changed = true;
+                        if (whereItIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItIsReal));
+                        continue;
+                    }
                     result.Add(members[i]);
                     continue;
                 }
@@ -649,6 +665,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             return changed ? result.ToSet() : null;
         }
+
+        /// <summary>Whether <paramref name="root"/> has a number in it that is not real, as <c>y + i y</c> has.</summary>
+        private static bool IsWrittenThroughANumberOffTheRealLine(Entity root)
+            => root.Nodes.Any(node => node is Number.Complex number and not Real && !number.ImaginaryPart.IsZero);
 
         /// <summary>
         /// Where <paramref name="root"/>, <c>r / d</c> or <c>r d</c> with <c>d</c> real wherever defined, is real:

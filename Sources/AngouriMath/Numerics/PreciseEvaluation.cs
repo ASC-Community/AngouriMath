@@ -676,15 +676,15 @@ namespace AngouriMath.Numerics
                 case Arctanf(var argument):
                     return RealOnly(Evaluate(argument), Atan);
                 case Arcsinf(var argument):
-                    return RealOnly(Evaluate(argument), Asin);
+                    return Arcsin(Evaluate(argument));
                 case Arccosf(var argument):
-                    return RealOnly(Evaluate(argument), Acos);
+                    return Arccos(Evaluate(argument));
                 case Arccotanf(var argument):
                     return RealOnly(Evaluate(argument), x => x.IsZero ? HalfPi() : Atan(Divide(PreciseInterval.Exactly(EDecimal.One), x)));
                 case Arcsecantf(var argument):
-                    return RealOnly(Evaluate(argument), x => Acos(Divide(PreciseInterval.Exactly(EDecimal.One), x)));
+                    return Arccos(Divide(Real(PreciseInterval.Exactly(EDecimal.One)), Evaluate(argument)));
                 case Arccosecantf(var argument):
-                    return RealOnly(Evaluate(argument), x => Asin(Divide(PreciseInterval.Exactly(EDecimal.One), x)));
+                    return Arcsin(Divide(Real(PreciseInterval.Exactly(EDecimal.One)), Evaluate(argument)));
                 // The parts, which the conditions a derivative through a branch cut carries ask:
                 // https://github.com/asc-community/AngouriMath/issues/2819
                 case Ref(var argument):
@@ -995,6 +995,67 @@ namespace AngouriMath.Numerics
 
         private PreciseComplexInterval RealOnly(PreciseComplexInterval argument, Func<PreciseInterval, PreciseInterval> function)
             => argument.IsReal && argument.Re.IsFinite ? Real(function(argument.Re)) : undefined;
+
+        /// <summary>
+        /// The arcsine as the library takes it. Of a real argument outside [-1, 1] it is <c>pi/2 - i arcosh(a)</c> for
+        /// <c>a &gt; 1</c> and <c>-pi/2 + i arcosh(-a)</c> for <c>a &lt; -1</c>: arcsin(2) is <c>pi/2 - 1.317i</c>. An
+        /// argument enclosed across 1 or -1 has none. Of one off the real line it is the principal
+        /// <c>-i ln(i z + sqrt(1 - z^2))</c>, whose logarithm and square root are off their cuts there: arcsin(2 + i) is
+        /// <c>1.0634 + 1.4694i</c>.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals a root through such a value was kept as undecided: <c>cos(arcsin(x)) = 137/100</c> was answered
+        /// <c>sin(arccos(137/100))</c> and <c>sin(-arccos(137/100))</c>, which are <c>+-0.94i</c>, and
+        /// <c>cos(arcsin(x)) = 37/100 i</c> with <c>+-sin(arccos(37/100 i))</c>, about <c>+-1.066</c>, where arcsin is not real.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </remarks>
+        private PreciseComplexInterval Arcsin(PreciseComplexInterval argument)
+        {
+            if (!argument.IsFinite)
+                return undefined;
+            if (!argument.IsReal)
+            {
+                var one = Real(PreciseInterval.Exactly(EDecimal.One));
+                var root = Exp(Half(Log(Subtract(one, Multiply(argument, argument)))));
+                var logarithm = Log(Add(new PreciseComplexInterval(argument.Im.Negate(), argument.Re), root));
+                // -i (a + i b) is b - i a.
+                return logarithm.IsFinite ? new(logarithm.Im, logarithm.Re.Negate()) : undefined;
+            }
+            var a = argument.Re;
+            if (WithinTheUnitInterval(a))
+                return Real(Asin(a));
+            if (a.Low.CompareTo(EDecimal.One) > 0)
+                return new(HalfPi(), Arcosh(a).Negate());
+            if (a.High.CompareTo(EDecimal.FromInt32(-1)) < 0)
+                return new(HalfPi().Negate(), Arcosh(a.Negate()));
+            return undefined;
+        }
+
+        /// <summary>
+        /// The arccosine as the library takes it. Of a real argument, off the real line where it is outside [-1, 1]:
+        /// <c>arccos(a) = i arcosh(a)</c> for <c>a &gt; 1</c> and <c>pi - i arcosh(-a)</c> for <c>a &lt; -1</c>;
+        /// arccos(2) is <c>1.317i</c>. Off the real line <c>pi/2 - arcsin(z)</c>. See <see cref="Arcsin(PreciseComplexInterval)"/>.
+        /// </summary>
+        private PreciseComplexInterval Arccos(PreciseComplexInterval argument)
+        {
+            if (!argument.IsFinite)
+                return undefined;
+            // pi/2 - arcsin(z), off the real line.
+            if (!argument.IsReal)
+                return Arcsin(argument) is { IsFinite: true } arcsine ? Subtract(Real(HalfPi()), arcsine) : undefined;
+            var a = argument.Re;
+            if (WithinTheUnitInterval(a))
+                return Real(Acos(a));
+            if (a.Low.CompareTo(EDecimal.One) > 0)
+                return new(PreciseInterval.Exactly(EDecimal.Zero), Arcosh(a));
+            if (a.High.CompareTo(EDecimal.FromInt32(-1)) < 0)
+                return new(Pi(), Arcosh(a.Negate()).Negate());
+            return undefined;
+        }
+
+        /// <summary><c>arcosh(a) = ln(a + sqrt(a^2 - 1))</c>, increasing, for <paramref name="a"/> above 1.</summary>
+        private PreciseInterval Arcosh(PreciseInterval a)
+            => Log(Add(a, Sqrt(Subtract(Square(a), PreciseInterval.Exactly(EDecimal.One)))));
 
         private bool? Decide(Entity predicate)
         {
