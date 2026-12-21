@@ -835,6 +835,35 @@ Measured on master (63dc25f6b) and on this branch ([#2956](https://github.com/as
 | `log(b, x ^ 2) = c`, over the reals | `{ sqrt(b ^ c), -sqrt(b ^ c) }`, each provided `not b = 0 and not b = 1 and (b > 0 or c = 0 or c = 1)` | the same, also provided `Im(b ^ c) = 0 and Re(b ^ c) >= 0` |
 | `log(b, x) = c`, `log(b, x) = 2`, `b ^ x = c` | | unchanged |
 
+### Outside the inversion, a root is kept only where it is real, and a root through x in a denominator only where it has a value
+
+**Silent: members that are not real, or are `1/0`, at some values of the names go there.** What the entry above left,
+on the routes it did not reach. Over the reals the linear and polynomial solvers answered `x ln(b) = c` with
+`{ c / ln(b) }`, not real at `b = -1, c = 2`, `e ^ (x sqrt(b)) = c` with `{ ln(c) / sqrt(b) }` and `x ^ 2 = b ^ c` with
+`{ sqrt(b ^ c), -sqrt(b ^ c) }`, `2i` and `-2i` at `b = -4, c = 1`. A root with one or two parts that need not be real
+(a logarithm, or a power to an exponent that is not whole) and no other reading of where it is real now carries
+`Im(root) = 0`, with its divisors and logarithms' arguments not 0. And in both codomains `1/x = a` was `{ 1 / a }`, no
+root at `a = 0`, and `b / x = c` `{ b / c }`, which is 0 at `b = 0`, where `b / x` has no value; a two-term polynomial in
+`x` with `x` in a denominator now carries that its constant term and its root's divisors are not 0, and an inverted
+`a / x = v` that `a` and `v` are not 0 where they have a name, so `b ^ (1/x) = c` no longer has `1 / log(b, c)` at
+`c = 1`. Of 14560 generated equations (28 shapes, `b` in 13 values and `c` in 10, both codomains, the names written in
+or substituted after solving, every member checked with mpmath at 50 digits), 864 wrong answers are right, 17
+undecided ones are right, 19 wrong ones are undecided (a condition that is NaN at `0 ^ 0` or `0 ^ (-1)`), and 17 wrong
+ones lose a member that was `0 / 0` (`b / x = b c` at `b = 0`, where every `x` other than 0 is a root); no answer got
+worse. Measured on master (8eadae349) and on this branch ([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `x ^ 2 = b ^ c`, over the reals | `{ sqrt(b ^ c), -sqrt(b ^ c) }` | `{ sqrt(b ^ c) provided Im(sqrt(b ^ c)) = 0, -sqrt(b ^ c) provided -Im(sqrt(b ^ c)) = 0 }` |
+| `x * ln(b) = c`, over the reals | `{ c / ln(b) }` | `{ c / ln(b) provided Im(c / ln(b)) = 0 and not ln(b) = 0 and not b = 0 }` |
+| `e ^ (x * sqrt(b)) = c`, over the reals | `{ ln(c) / sqrt(b) }` | `{ ln(c) / sqrt(b) provided Im(ln(c) / sqrt(b)) = 0 and not sqrt(b) = 0 and not c = 0 }` |
+| `1 / x = c` | `{ 1 / c }` | `{ 1 / c provided not c = 0 }` |
+| `b / x = c` | `{ b / c }` | `{ b / c provided not b = 0 and not c = 0 }` |
+| `1/R = 1/a + 1/b`, for `R` | `{ 1 / (1 / a + 1 / b) }` | `{ 1 / (1 / a + 1 / b) provided not 1 / a + 1 / b = 0 and not a = 0 and not b = 0 }` |
+| `e ^ (1/x) = c` | `union({ 1 / (ln(c) + 2 * pi * i * n) }, n in ZZ)` | each member also provided `not ln(c) + 2 * pi * i * n = 0` |
+| `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
+| `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
+
 ### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
 
 **Silent: a condition goes, and the roots it dropped come back.** Under `MathS.Settings.Codomain = Domain.Real`,

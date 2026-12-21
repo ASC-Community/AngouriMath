@@ -106,7 +106,39 @@ namespace AngouriMath
                 // a number a other than 0: tan(1/x) = 0 is 1/x = pi n, so x = 1/(pi k) for a whole
                 // k other than 0, and the family was dropped whole for its member 1/0.
                 // https://github.com/asc-community/AngouriMath/issues/2710
-                : Divisor.Invert(Dividend / (Dividend.Evaled is Complex { IsZero: false } ? Powf.WhereAPowerCanBe(value, false) : value), x);
+                // Nor is a / x ever 0 / 0: with a name in a or the value, a / value is a root only where neither is 0.
+                // 1/x = a was { 1/a }, no root at a = 0, and b^(1/x) = c had 1/log(b, c) at c = 1, which is 1/0.
+                // https://github.com/asc-community/AngouriMath/issues/2956
+                : WhereNeitherIsZero(Dividend, value, Divisor.Invert(Dividend / (Dividend.Evaled is Complex { IsZero: false } ? Powf.WhereAPowerCanBe(value, false) : value), x));
+
+            /// <summary>
+            /// <paramref name="roots"/> of <c>a / x = v</c>, for <paramref name="dividend"/> <c>a</c> and <paramref name="value"/>
+            /// <c>v</c>, each provided that <c>a</c> and <c>v</c> are not 0 where either has a name of the caller's in it, and
+            /// where that is not shown to hold. A whole parameter the solve minted is ranged by <see cref="Powf.WhereAPowerCanBe"/>.
+            /// </summary>
+            private static IEnumerable<Entity>? WhereNeitherIsZero(Entity dividend, Entity value, IEnumerable<Entity>? roots)
+            {
+                if (roots is null)
+                    return null;
+                Entity? condition = null;
+                foreach (var part in new[] { dividend, value })
+                {
+                    var bare = part;
+                    while (bare is Providedf(var expression, _))
+                        bare = expression;
+                    if (!bare.Vars.Any(name => SolutionParameters.Current?.SetOf(name) is null))
+                        continue;
+                    var notZero = !bare.EqualTo(Integer.Zero);
+                    condition = condition is null ? notZero : condition & notZero;
+                }
+                if (condition is null)
+                    return roots;
+                var simplified = condition.InnerSimplified;
+                var decided = simplified as Boolean ?? simplified.Evaled as Boolean;
+                return decided == Boolean.True ? roots
+                    : decided == Boolean.False ? Enumerable.Empty<Entity>()
+                    : roots.Select(root => root is Providedf(var expression, var already) ? expression.Provided(already & simplified) : root.Provided(simplified)).ToList();
+            }
         }
 
         partial record Modf
@@ -352,7 +384,7 @@ namespace AngouriMath
             /// Whether <paramref name="expression"/> may have a value off the real line at real values of its names: where
             /// it has a value is not where it has a real one. c / a is real wherever it is defined, and b ^ c and ln(b) are not.
             /// </summary>
-            private static bool MayBeOffTheRealLineWhereDefined(Entity expression)
+            internal static bool MayBeOffTheRealLineWhereDefined(Entity expression)
             {
                 var real = expression.DomainConditionIn(Core.Domain.Real).InnerSimplified;
                 return real is not Boolean { Value: true } && real != expression.DomainCondition.InnerSimplified;

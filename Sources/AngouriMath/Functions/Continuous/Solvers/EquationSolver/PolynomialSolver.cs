@@ -1396,6 +1396,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             monomials = monomialsByPower;
 
+            // A negative power of x is x in a denominator, which is not 0 at a root, and the root has a value: b/x = c was
+            // { b/c }, which is 0 at b = 0, where b/x has none, and 1/x = a { 1/a }, which is 1/0 at a = 0.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            var inADenominator = monomialsByPower.Keys.Min() is { Sign: < 0 } lowest ? monomialsByPower[lowest] : null;
             var res = ReduceCommonPower(ref monomialsByPower)
                 ? new Entity[] { 0 } // x5 + x3 + x2 - common power is 2, one root is 0, then x3 + x + 1
                 : Enumerable.Empty<Entity>();
@@ -1422,7 +1426,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             powers.Sort();
             if (!powers.Last().CanFitInInt32())
                 return null;
-            return (powers.Count, powers.Last().ToInt32Unchecked()) switch
+            IEnumerable<Entity>? found = (powers.Count, powers.Last().ToInt32Unchecked()) switch
             {
                 (0, _) => null,
                 (_, 0) => Enumerable.Empty<Entity>(),
@@ -1452,6 +1456,80 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                   : gcdPowerRoots.Select(coef => coef * MathS.Pow(root, Rational.Create(1, gcdPower))))
               : res.Concat(resConcat)
             : null;
+            // Read for two terms, a x^n + b with x in a denominator, whose roots are 0 only where b is and have no value only
+            // where a is 0. A polynomial of more terms in powers of x, as a sine and a cosine are in e^(i x), is not read: its
+            // roots, through radicals, are not 0 where its constant term is not, and reading their divisors cost SolveHard half
+            // again of its allocation.
+            return inADenominator is null || powers.Count != 2 ? found : AwayFromAPole(found, inADenominator);
+        }
+
+        /// <summary>
+        /// <paramref name="roots"/>, of a polynomial in powers of x some of them negative, each with a name of the caller's
+        /// in it provided that it is not 0 and has a value, where that is not shown: provided that <paramref name="lowest"/>,
+        /// the coefficient of the lowest power, the constant term once x is multiplied out of the denominators, is not 0,
+        /// and that no divisor in the root is.
+        /// </summary>
+        private static IEnumerable<Entity>? AwayFromAPole(IEnumerable<Entity>? roots, Entity lowest)
+        {
+            if (roots is null)
+                return null;
+            var result = new List<Entity>();
+            foreach (var root in roots)
+            {
+                var (bare, already) = root is Providedf(var expression, var condition) ? (expression, condition) : (root, null);
+                if (!HasANameOfTheCallers(bare))
+                {
+                    result.Add(root);
+                    continue;
+                }
+                var notZero = new List<Entity>();
+                NotZero(lowest, notZero);
+                foreach (var node in bare.Nodes)
+                    if (node is Divf(_, var divisor))
+                        NotZero(divisor, notZero);
+                if (notZero.Count == 0)
+                {
+                    result.Add(root);
+                    continue;
+                }
+                var where = notZero.Distinct().Aggregate((left, right) => left & right).InnerSimplified;
+                var decided = where as Entity.Boolean ?? where.Evaled as Entity.Boolean;
+                if (decided == Entity.Boolean.True)
+                    result.Add(root);
+                else if (decided != Entity.Boolean.False)
+                    result.Add(already is null ? bare.Provided(where) : bare.Provided(already & where));
+            }
+            return result;
+
+            static bool HasANameOfTheCallers(Entity value)
+                => value.Vars.Any(name => SolutionParameters.Current?.SetOf(name) is null);
+
+            // That value is not 0, as the conditions for it: a quotient is 0 where its dividend is and has none where its
+            // divisor is, a product is 0 where a factor is, a power to a positive exponent where its base is and one to a
+            // negative exponent has none there, and a number is never 0 where it is not 0 already.
+            static void NotZero(Entity value, List<Entity> conditions)
+            {
+                value = value.InnerSimplified;
+                switch (value)
+                {
+                    case var _ when !HasANameOfTheCallers(value):
+                        return;
+                    case Divf(var dividend, var divisor):
+                        NotZero(dividend, conditions);
+                        NotZero(divisor, conditions);
+                        return;
+                    case Mulf(var left, var right):
+                        NotZero(left, conditions);
+                        NotZero(right, conditions);
+                        return;
+                    case Powf(var @base, var exponent) when exponent.Evaled is Real { IsZero: false, IsFinite: true }:
+                        NotZero(@base, conditions);
+                        return;
+                    default:
+                        conditions.Add(!value.EqualTo(Integer.Zero));
+                        return;
+                }
+            }
         }
 
         /// <summary>Finds all terms of a polynomial</summary>

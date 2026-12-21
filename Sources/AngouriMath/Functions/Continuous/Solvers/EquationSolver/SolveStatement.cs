@@ -620,7 +620,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereTheFunctionIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheFunctionIsReal));
                         continue;
                     }
-                    // Any other root that is not real wherever defined, which none of the shapes above reads, as one
+                    // One or two parts that need not be real, each of something real or of the other, as the
+                    // linear and polynomial solvers answer x ln(b) = c with c / ln(b), e^(x sqrt(b)) = c with
+                    // ln(c) / sqrt(b) and x^2 = b^c with sqrt(b^c): real where the imaginary part is 0, as the inversion
+                    // provides its roots through a logarithm.
+                    // https://github.com/asc-community/AngouriMath/issues/2956
+                    if (parameters is null && bare[i].Vars.All(symbols.Contains) && WhereItsFewPartsMakeItReal(bare[i]) is { } whereItsPartsMakeItReal)
+                    {
+                        changed = true;
+                        if (whereItsPartsMakeItReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItsPartsMakeItReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsPartsMakeItReal));
+                        continue;
+                    }
+                    // Last, any other root that is not real wherever defined, which none of the shapes above reads, as one
                     // written through a number off the real line or a square root of a name, is real where its imaginary
                     // part is 0. Its conditions said nowhere where it is real, only an order on it, which on a number
                     // that is not real is not decided: sin(arcsin(x)) = y + i y kept y + i y, arcsin(x)^2 = y
@@ -669,6 +681,37 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>Whether <paramref name="root"/> has a number in it that is not real, as <c>y + i y</c> has.</summary>
         private static bool IsWrittenThroughANumberOffTheRealLine(Entity root)
             => root.Nodes.Any(node => node is Number.Complex number and not Real && !number.ImaginaryPart.IsZero);
+
+        /// <summary>
+        /// Where <paramref name="root"/> is real and defined, read as its imaginary part being 0, where it has one or two
+        /// parts with a name in them that need not be real where their arguments are, as a logarithm or a power to an
+        /// exponent that is not whole, and is not real wherever it is defined. <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// More parts than two are left as they were: a root of a cubic or a quartic through radicals is real by way of
+        /// parts that are not, whose imaginary parts cancel only to the digits.
+        /// https://github.com/asc-community/AngouriMath/issues/2956
+        /// </remarks>
+        private static Entity? WhereItsFewPartsMakeItReal(Entity root)
+        {
+            var parts = root.Nodes.Where(node => node.Vars.Any() && !RadicalRoot.IsRealWhereItsArgumentsAre(node)).Distinct().Take(3).Count();
+            if (parts is 0 or > 2 || RadicalRoot.IsRealWhereDefined(root) || !Powf.MayBeOffTheRealLineWhereDefined(root))
+                return null;
+            // Where it is defined as well, as a quotient and a logarithm say: c / ln(b) is 0 at b = 0. Not as a power's domain
+            // says, which leaves 0 ^ 0 out, where the evaluator takes it for 1 and x ^ 2 = b ^ c has the roots 1 and -1.
+            Entity condition = MathS.Im(root).EqualTo(Integer.Zero);
+            foreach (var node in root.Nodes.Distinct())
+                if (node is Divf(_, var divisor) && divisor.Vars.Any())
+                    condition &= !divisor.EqualTo(Integer.Zero);
+                else if (node is Logf(var @base, var antilogarithm) && node.Vars.Any())
+                {
+                    condition &= !antilogarithm.EqualTo(Integer.Zero);
+                    if (@base.Vars.Any())
+                        condition = condition & !@base.EqualTo(Integer.Zero) & !@base.EqualTo(Integer.One);
+                }
+            condition = condition.InnerSimplified;
+            return condition as Entity.Boolean ?? condition.Evaled as Entity.Boolean ?? condition;
+        }
 
         /// <summary>
         /// Where <paramref name="root"/>, <c>r / d</c> or <c>r d</c> with <c>d</c> real wherever defined, is real:
