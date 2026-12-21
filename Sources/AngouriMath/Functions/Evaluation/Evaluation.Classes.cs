@@ -427,8 +427,30 @@ namespace AngouriMath
         }
 
         private static bool Excludes(Numerics.PreciseInterval interval, Rational value)
-            => PeterO.Numbers.ERational.FromEDecimal(interval.Low).CompareTo(value.ERational) > 0
-               || PeterO.Numbers.ERational.FromEDecimal(interval.High).CompareTo(value.ERational) < 0;
+            => CompareToTheRational(interval.Low, value.ERational) > 0 || CompareToTheRational(interval.High, value.ERational) < 0;
+
+        /// <summary>
+        /// <paramref name="x"/> against <paramref name="r"/>, by their signs and then their decimal sizes where those
+        /// decide it, and exactly only where they do not: a bound of an enclosure past the exponents a value can have,
+        /// as of <c>sec(7 10^10 + 10^50 i)</c>, is written with an exponent of about <c>-10^50</c>, and made a rational it
+        /// asked for that power of ten.
+        /// </summary>
+        private static int CompareToTheRational(PeterO.Numbers.EDecimal x, PeterO.Numbers.ERational r)
+        {
+            if (x.IsFinite && r.IsFinite && x.Sign != r.Sign)
+                return x.Sign.CompareTo(r.Sign);
+            if (x.IsFinite && r.IsFinite && !x.IsZero)
+            {
+                // 10^(size - 1) <= |x| < 10^size, and 10^(digits - 1) < |r| < 10^(digits + 1).
+                var size = x.Exponent.Add(x.Mantissa.Abs().GetDigitCountAsEInteger());
+                var digits = r.Numerator.Abs().GetDigitCountAsEInteger().Subtract(r.Denominator.GetDigitCountAsEInteger());
+                if (size.CompareTo(digits.Subtract(1)) <= 0)
+                    return -x.Sign;
+                if (size.Subtract(1).CompareTo(digits.Add(1)) >= 0)
+                    return x.Sign;
+            }
+            return PeterO.Numbers.ERational.FromEDecimal(x).CompareTo(r);
+        }
 
         /// <summary>
         /// <paramref name="node"/> as the sum of its terms that are not rational, null where there are none, and of the
@@ -475,6 +497,14 @@ namespace AngouriMath
         private static int DigitsToEnclose(Entity expr)
         {
             var working = WorkingDigits();
+            // Rounded up to a hundred, so that the contexts, and the constants cached by context, are shared.
+            var digits = System.Math.Min(System.Math.Max(2.0 * working, 50) + 2 * Spread(expr), MaxEnclosureDigits);
+            return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
+        }
+
+        /// <summary>The largest decimal exponent, either way, of a value in <paramref name="expr"/>, as <see cref="DigitsToEnclose"/> reads it.</summary>
+        private static double Spread(Entity expr)
+        {
             var spread = 0.0;
             foreach (var part in expr.Nodes)
             {
@@ -483,9 +513,7 @@ namespace AngouriMath
                 if (TailOrder(part) is { } order)
                     spread = System.Math.Max(spread, order);
             }
-            // Rounded up to a hundred, so that the contexts, and the constants cached by context, are shared.
-            var digits = System.Math.Min(System.Math.Max(2.0 * working, 50) + 2 * spread, MaxEnclosureDigits);
-            return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
+            return spread;
         }
 
         /// <summary>
@@ -1250,6 +1278,160 @@ namespace AngouriMath
                 }
             }
         }
+
+        /// <summary>
+        /// The value of this function at its arguments as they are, where the evaluation rounded one of them onto a
+        /// rational that an enclosure shows it is not; otherwise <see langword="null"/>. The node is then evaluated
+        /// again with as many more digits as keep the argument's distance from that rational clear of the downcasting,
+        /// and its value is written out to the working digits and not rounded onto a rational. The enclosure decides only
+        /// whether to, and the digits only how many: the value is the function's at the argument either way.
+        /// </summary>
+        /// <remarks>
+        /// Evaluation rounds a value within <see cref="MathS.Settings.DowncastingTolerance"/> of a small rational onto
+        /// it, and a function was asked at that rational: <c>1 + 10^(-60) sqrt(3)</c> evaluates to 1, so
+        /// <c>(1 + 10^(-60) sqrt(3))!</c> was 1, <c>ln(1 + 10^(-60) sqrt(3))</c> was 0 where it is about
+        /// <c>1.7 10^(-60)</c>, and <c>arccos(1 + 10^(-60) sqrt(3))</c> was 0 where it is about <c>1.9 10^(-30) i</c>;
+        /// <c>Simplify</c> took the 1 and the 0 as exact. Only for the functions below and powers to an exponent that is
+        /// not a whole number: arithmetic rounds as the downcasting says, and so do the step functions. A workaround
+        /// for evaluating to fixed digits, to go when v3 evaluates exactly:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// https://github.com/asc-community/AngouriMath/issues/3016
+        /// </remarks>
+        private Number.Complex? ValueAtItsArgumentsUnrounded()
+        {
+            if (evaluatingUnrounded || !MathS.Settings.DowncastingEnabled || !TakesItsArgumentsUnrounded(this))
+                return null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                return null;
+            var working = context.Precision.ToInt32Unchecked();
+            var children = DirectChildren;
+            // The digits each rounded argument loses: as many as its distance from the rational it was rounded onto is
+            // below that rational, or 1, measured at the working digits. Where that distance is near or past them, as many
+            // as the largest decimal exponent in the arguments, 300 for 1 + 10^(-300) pi; where that is no larger, as for a
+            // distance a cancellation left, the enclosure's digits, which told the argument from the rational.
+            long? lost = null;
+            for (var i = 0; i < children.Count; i++)
+            {
+                if (children[i] is Number || children[i].Evaled is not Complex rounded || !APartIsARounding(children[i], rounded))
+                    continue;
+                Entity unrounded;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                    unrounded = children[i].Evaled;
+                if (unrounded is not Complex value)
+                    return null;
+                // Only a part rounded onto a rational has lost digits, as many as its distance from that rational is below
+                // it, or below 1: each part keeps its digits apart, and beta(1 + 10^(-60) i exp(10^(-60)), 1/2) had its
+                // imaginary part rounded onto 10^(-60), sixty digits below it and a hundred and twenty below the real part.
+                // A part that is the rational at the working digits tells nothing, as the real part 1 there does not, and
+                // when no part tells, the distance is past those digits.
+                long? measured = null;
+                foreach (var (was, now) in new[] { (rounded.RealPart, value.RealPart), (rounded.ImaginaryPart, value.ImaginaryPart) })
+                    if (was is Rational && now.EDecimal.Subtract(was.EDecimal, context).Abs() is { IsFinite: true, IsZero: false } apart)
+                    {
+                        var part = System.Math.Max(0, Log10Of(was.EDecimal) - Log10(apart));
+                        measured = measured is { } other ? System.Math.Max(other, part) : part;
+                    }
+                var these = measured ?? long.MaxValue;
+                // Within ten digits of the working digits the distance measured is mostly their rounding.
+                if (these >= working - 10)
+                    these = long.MaxValue;
+                lost = lost is { } before ? System.Math.Max(before, these) : these;
+            }
+            if (lost is not { } digitsLost)
+                return null;
+            // Evaluated as ever, downcasting and all, only to more digits: the downcasting's tolerance is half the digits,
+            // so twice the digits lost and the working ones again keep the argument's distance from the rational half the
+            // working digits clear of it. A residual imaginary part is rounded away as at the working digits, and an odd
+            // root of a negative is the real one, as it is there: with the downcasting off, (-1 + 10^(-80) pi)^(1/3) was
+            // the principal 1/2 + 0.866 i, and a real root of a polynomial in such roots came back complex.
+            var extra = digitsLost != long.MaxValue ? 20 + 2 * (int)digitsLost
+                : children.Max(Spread) is var spread && spread >= working - 10 ? 20 + 2 * (int)System.Math.Min(spread, MaxEnclosureDigits)
+                : 2 * children.Max(DigitsToEnclose);
+            var digits = working + extra;
+            var wide = context.WithPrecision(digits);
+            // Remembered by what the value depends on: the function, and its arguments to all but the last ten of those
+            // digits, which move it by less than the working digits show. Simplify asks it of the same argument written in
+            // several ways, and each was another evaluation at these digits: beta((-pi/2 + 10^(-60) sqrt(3)) / pi, 1/2)
+            // took more than twenty seconds.
+            var keyContext = PeterO.Numbers.EContext.ForPrecision(digits - 10);
+            var key = new System.Text.StringBuilder(GetType().Name).Append('|').Append(Codomain).Append('|').Append(digits);
+            using (MathS.Settings.DecimalPrecisionContext.Set(wide))
+                foreach (var child in children)
+                {
+                    if (child.Evaled is not Complex argument)
+                        return null;
+                    key.Append('|').Append(argument.RealPart.EDecimal.RoundToPrecision(keyContext)).Append(',').Append(argument.ImaginaryPart.EDecimal.RoundToPrecision(keyContext));
+                }
+            var known = valuesAtUnroundedArguments ??= new();
+            var cacheKey = (key.ToString(), (object?)Convenience.SettingsState.Current);
+            if (known.TryGetValue(cacheKey, out var remembered))
+                return remembered;
+            // Not asked again below: at these digits the downcasting's tolerance is already clear of the distance, and each
+            // function inside asking would enclose its arguments to these digits again; (1 + 10^(-60) sqrt(3))! took 6 s.
+            Entity wider;
+            evaluatingUnrounded = true;
+            try
+            {
+                using (MathS.Settings.DecimalPrecisionContext.Set(wide))
+                    wider = Evaled;
+            }
+            finally
+            {
+                evaluatingUnrounded = false;
+            }
+            var result = wider is Complex { RealPart.EDecimal: var widerRe, ImaginaryPart.EDecimal: var widerIm } && widerRe.IsFinite && widerIm.IsFinite
+                ? Complex.CreateUnrounded(widerRe.RoundToPrecision(context), widerIm.RoundToPrecision(context))
+                : null;
+            if (known.Count >= MaxEnclosureVerdicts)
+                known.Clear();
+            known[cacheKey] = result;
+            return result;
+
+            static long Log10Of(PeterO.Numbers.EDecimal x) => x.IsZero || !x.IsFinite ? 0 : Log10(x.Abs());
+
+            static bool TakesItsArgumentsUnrounded(Entity node) => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
+                or Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf or Logf
+                or Factorialf or Betaf or Polygammaf or Zetaf or LambertWf or IncompleteGammaf
+                or Binomialf or FallingFactorialf or RisingFactorialf
+                or Erff or Erfcf or Erfif or Eif or Lif or Sif or Cif or Shif or Chif
+                || node is Powf(_, var exponent) && exponent is not Integer;
+        }
+
+        /// <summary>
+        /// Whether a part of <paramref name="value"/>, the number <paramref name="node"/> evaluates to, is a rational that the
+        /// rounding onto one made: as <see cref="IsARationalOnlyRoundingMade"/> asks of both parts, and of a part alone where
+        /// the other is not rational. <c>(pi + 10^(-60) (1 + i)) / pi - 1</c> has its real part, <c>10^(-60) / pi</c>, taken
+        /// for the residual of the cancellation, and its imaginary part kept.
+        /// </summary>
+        private static bool APartIsARounding(Entity node, Complex value)
+        {
+            if (value.RealPart is Rational && value.ImaginaryPart is Rational)
+                return IsARationalOnlyRoundingMade(node, value);
+            if (value.RealPart is not Rational && value.ImaginaryPart is not Rational || IsRationalArithmetic(node) || !IsOfExactNumbers(node))
+                return false;
+            var key = (node, value, WorkingDigits());
+            var verdicts = enclosureVerdicts ??= new();
+            if (verdicts.TryGetValue(key, out var known))
+                return known;
+            var verdict = Numerics.PreciseEvaluation.Of(node, DigitsToEnclose(node)) is { } enclosure
+                && (value.RealPart is Rational re ? Excludes(enclosure.Re, re) : Excludes(enclosure.Im, (Rational)value.ImaginaryPart));
+            if (verdicts.Count >= MaxEnclosureVerdicts)
+                verdicts.Clear();
+            verdicts[key] = verdict;
+            return verdict;
+        }
+
+        /// <summary>
+        /// Values of <see cref="ValueAtItsArgumentsUnrounded"/> by function, arguments and the settings in force: a
+        /// simplification evaluates one such node in each of its candidates, and at 240 digits
+        /// <c>(1 + 10^(-60) sqrt(3))!</c> takes a fifth of a second. Cleared, rather than evicted, when full.
+        /// </summary>
+        [ThreadStatic] private static Dictionary<(string FunctionAndArguments, object? Settings), Complex?>? valuesAtUnroundedArguments;
+
+        /// <summary>Set while <see cref="ValueAtItsArgumentsUnrounded"/> evaluates its node to more digits, so that the
+        /// functions inside do not ask again.</summary>
+        [ThreadStatic] private static bool evaluatingUnrounded;
 
         /// <summary>
         /// The value of <paramref name="argument"/> with as many digits of its distance from a pole of the gamma function

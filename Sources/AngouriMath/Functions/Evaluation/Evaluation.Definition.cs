@@ -503,7 +503,7 @@ namespace AngouriMath
             double size;
             try
             {
-                innerSimplified = InnerSimplify(isExact);
+                innerSimplified = (isExact ? null : ValueAtItsArgumentsUnrounded()) ?? InnerSimplify(isExact);
                 (pastTheRange, size) = (Number.Real.ValuesPastTheRange, Number.Real.SizePastTheRange);
             }
             finally

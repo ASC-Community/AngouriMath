@@ -1372,6 +1372,38 @@ namespace AngouriMath.Tests.Common
         public void Issue3016_LeftOfAHalfAnImaginaryPartPastTheReachIsKept(string expression, string real, string imaginary)
             => AssertTheParts(expression, real, imaginary);
 
+        // An argument within the downcasting's tolerance of a small rational was rounded onto it before the function was
+        // asked: 1 + 10^(-60) sqrt(3) evaluates to 1, so its factorial was 1 and its logarithm 0. Where an enclosure shows
+        // the argument is not that rational, the function is evaluated at it as it is. The true values are mpmath's at 1000
+        // digits. The fix works around the downcasting, which v3 removes:
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // https://github.com/asc-community/AngouriMath/issues/3016
+        [Theory]
+        [InlineData("(1 + 10^(-60) * sqrt(3))!", "1.000000000000000000000000000000000000000000000000000000000000732283949034770841546089150418818516521250694", "0")]
+        [InlineData("beta(1/2 + 10^(-60) * sqrt(3), 1/2)", "3.141592653589793238462643383279502884197169399375105820974937048928323884069755767499904742590311302340097", "0")]
+        [InlineData("((pi + 10^(-60) * (1 + i)) / pi - 1)!", "0.9999999999999999999999999999999999999999999999999999999999998162665474016920192407155318562438171727414389", "-1.837334525983079807592844681437561828272585611212824247221742163244773683378837885135299303865482285276043e-61")]
+        [InlineData("(10^(-60) * i * exp(10^(-60)))!", "1", "-5.772156649015328606065120900824024310421593359399235988057678121005326283105252774490371456941777916739674e-61")]
+        [InlineData("digamma(1 + 10^(-60) * sqrt(3))", "-0.5772156649015328606065120900824024310421593359399235988057643857754888447494788804414718260671991285587787", "0")]
+        [InlineData("polygamma(1, 2 + 10^(-60) * pi)", "0.6449340668482264364724151666460251892189499012067984377355569598090423238318233921688089545398840971820575", "0")]
+        [InlineData("ln(1 + 10^(-60) * sqrt(3))", "1.732050807568877293527446341505872366942805253810380628055805479451933016908800037081146186757248575675626e-60", "0")]
+        [InlineData("ln(1 + 10^(-300) * pi)", "3.141592653589793238462643383279502884197169399375105820974944592307816406286208998628034825342117067982148e-300", "0")]
+        [InlineData("arccos(1 + 10^(-60) * pi)", "0", "2.506628274631000502415765284811045253006986740609938316629922920108545916173685962836346068911201336462452e-30")]
+        [InlineData("exp(1 + 10^(-60) * sqrt(3))", "2.718281828459045235360287471352662497757247093699959574966972335926312812647223568482053145818583995881855", "0")]
+        [InlineData("sqrt(1 + 10^(-60) * sqrt(3))", "1.000000000000000000000000000000000000000000000000000000000000866025403784438646763723170752936183471402627", "0")]
+        public void Issue3016_AnArgumentRoundedOntoARationalIsTakenAsItIs(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // Simplify took the value at the rounded argument as exact: (1 + 10^(-60) sqrt(3))! was 1. It stays written.
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // https://github.com/asc-community/AngouriMath/issues/3016
+        [Theory]
+        [InlineData("(1 + 10^(-60) * sqrt(3))!")]
+        [InlineData("gamma(2 + 10^(-60) * e)")]
+        [InlineData("beta(1 + 10^(-60) * sqrt(3), 1/2)")]
+        [InlineData("arccos(1 + 10^(-60) * sqrt(3))")]
+        public void Issue3016_AValueAtARoundedArgumentIsNotTakenAsExact(string expression)
+            => Assert.False(expression.ToEntity().Simplify() is Entity.Number, expression);
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);
