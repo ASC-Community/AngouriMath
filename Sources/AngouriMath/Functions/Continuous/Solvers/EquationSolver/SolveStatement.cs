@@ -620,7 +620,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             result.Add(whereTheFunctionIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereTheFunctionIsReal));
                         continue;
                     }
-                    // Last, one or two parts that need not be real, each of something real or of the other, as the
+                    // One or two parts that need not be real, each of something real or of the other, as the
                     // linear and polynomial solvers answer x ln(b) = c with c / ln(b), e^(x sqrt(b)) = c with
                     // ln(c) / sqrt(b) and x^2 = b^c with sqrt(b^c): real where the imaginary part is 0, as the inversion
                     // provides its roots through a logarithm.
@@ -630,6 +630,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         changed = true;
                         if (whereItsPartsMakeItReal is not Entity.Boolean { Value: false })
                             result.Add(whereItsPartsMakeItReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItsPartsMakeItReal));
+                        continue;
+                    }
+                    // Last, any other root that is not real wherever defined, which none of the shapes above reads, as one
+                    // written through a number off the real line or a square root of a name, is real where its imaginary
+                    // part is 0. Its conditions said nowhere where it is real, only an order on it, which on a number
+                    // that is not real is not decided: sin(arcsin(x)) = y + i y kept y + i y, arcsin(x)^2 = y
+                    // sin(sqrt(y)) at y < 0, and e^x - x = -y^2 + i y Lambert W's roots provided
+                    // -e^(y^2 - i y) >= -1/e, 0.49 + 2.4i at y = -13/10.
+                    // A family through no name but its own parameter, as e^(x sqrt(-1)) = -1 has (i pi + 2 pi i n) / i,
+                    // is a line of numbers the family's own readers weigh; asked here, its imaginary part is 0 at every n
+                    // and is not shown so, and was only a longer answer.
+                    // https://github.com/asc-community/AngouriMath/issues/3010
+                    if (bare[i].Vars.All(symbols.Contains) && bare[i].Vars.Any(name => parameters is null || !parameters.Contains(name))
+                        && (IsWrittenThroughANumberOffTheRealLine(bare[i]) || !RadicalRoot.IsRealWhereDefined(bare[i])))
+                    {
+                        var equality = MathS.Im(bare[i]).EqualTo(Integer.Zero).InnerSimplified;
+                        var whereItIsReal = equality as Entity.Boolean ?? equality.Evaled as Entity.Boolean ?? equality;
+                        changed = true;
+                        if (whereItIsReal is not Entity.Boolean { Value: false })
+                            result.Add(whereItIsReal is Entity.Boolean { Value: true } ? members[i] : Within(i, whereItIsReal));
                         continue;
                     }
                     result.Add(members[i]);
@@ -661,6 +681,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             return changed ? result.ToSet() : null;
         }
+
+        /// <summary>Whether <paramref name="root"/> has a number in it that is not real, as <c>y + i y</c> has.</summary>
+        private static bool IsWrittenThroughANumberOffTheRealLine(Entity root)
+            => root.Nodes.Any(node => node is Number.Complex number and not Real && !number.ImaginaryPart.IsZero);
 
         /// <summary>
         /// Where <paramref name="root"/> is real and defined, read as its imaginary part being 0, where it has one or two

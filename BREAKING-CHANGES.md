@@ -42,6 +42,38 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A root where an arccosine's argument is 1 is found, and over the reals a root through an arcsine that is not real is not kept
+
+**Silent: a lost root is answered, and roots that are not real go.** `arccos(x) + x = 1` was answered with two
+numbers near `-1.27 -+ 1.30i` and without its root 1, where `arccos(1) = 0`; over the reals with `{ }`. An arcsine's,
+arccosine's, arcsecant's or arccosecant's argument of 1 or -1 is the end of the interval where it is real, where its
+derivative is infinite and Newton's method does not converge, so each such point is now put into the equation and kept
+where it is exactly a root, as a radicand's zero is since #2495. An equation the search found nothing for and that has
+such a root is answered with it.
+
+Under `MathS.Settings.Codomain = Domain.Real`, the interval evaluator had no value for an arcsine or arccosine of a
+number outside `[-1, 1]` or off the real line, so a root through one was undecided and kept:
+`cos(arcsin(x)) = 137/100` was `{ sin(arccos(137/100)), sin(-arccos(137/100)) }`, about `+-0.94i`. It now encloses
+them as the library evaluates them, `arccos(a) = i arcosh(a)` for `a > 1` and the principal
+`-i ln(i z + sqrt(1 - z^2))` off the real line. And a root with a name in it whose realness none of the shapes read
+says, #3037's included, and that is not real wherever defined, as a member of a family written through `i`, is now
+also provided that its imaginary part is 0: an order on a number that is not real was its only condition, and it is
+not decided. The default codomain, `Domain.Complex`, is unchanged but for the found roots.
+Measured on master (a44635820) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `arccos(x) + x = 1` | `{ -1.2704... - 1.3011...i, -1.2704... + 1.3011...i }`; over the reals `{ }` | `{ 1, -1.2704... - 1.3011...i, -1.2704... + 1.3011...i }`; over the reals `{ 1 }` |
+| `(arccos(x) + x)^2 = 1` | four non-real numbers; over the reals `{ }` | `1` as well; over the reals `{ 1 }` |
+| `arccos(2x - 1) + x = 1` | two non-real numbers; over the reals `{ }` | `1` as well; over the reals `{ 1 }` |
+| `arcsec(x) + x = 1` | `{ -1.3807... }` | `{ 1, -1.3807... }` |
+| `arcsin(x) + x = pi/2 + 1`, `arccos(x) - x = -1` | not solved, `{ x : ... }` | `{ 1 }` |
+| over the reals, `cos(arcsin(x)) = 137/100` | `{ sin(arccos(137/100)), sin(-arccos(137/100)) }` | `{ }` |
+| over the reals, `sin(arccos(x)) = 2` | `{ cos(arcsin(2)), cos(pi - arcsin(2)) }` | `{ }` |
+| over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
+| over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
+
 ### Over the reals, a family of roots that is never real is not answered
 
 **Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
@@ -1091,6 +1123,44 @@ numerators, which are printed in full.
 | `catalannumber(1 + 10^(-60))` | `1` | `catalannumber(1000...001/10^60)` |
 | `harmonicnumber(1 + 10^(-60))` | `1` | `harmonicnumber(1000...001/10^60)` |
 | `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `binomial(5000...001/10^60, -1/2)` |
+
+### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** The table of exact trigonometric values was
+read by the decimal of the argument, which agrees with a table angle to the working digits for an angle nearer it than
+that, and with almost any table angle for a multiple of `pi` too large for its hundred digits to be reduced by the period.
+A rational multiple of `pi` is now reduced by the period exactly, and is a table angle only where its denominator is
+one, so `sin(pi / 10^100)` stays written where it was 0, and `sin(10^100 pi + pi/6)` is `1/2` where it was `sin(pi/10)`.
+A rational value of a trigonometric function or its inverse at an exact argument is taken only where it can be
+rational, at the Niven angles and at the point an inverse function is 0 at, and a pole only at a multiple of `pi/2`, so
+`cos(pi / 10^1000)`, nearer 1 than an enclosure to two thousand digits tells, stays written, and `cot(pi + pi/10^100)`
+is no longer `NaN`. Measured on master (9141990eb) and on this branch against mpmath at 3100 digits, over 374
+generated arguments of the six functions and their inverses (table angles, offsets of `pi/10^20` to `pi/10^1000` from
+them, `10^30` to `10^300` times `pi` plus a table angle, rationals near 0 and 1, and four composites): master gave 96
+wrong answers, of which 76 now stay written and 20 are the right exact value; 10 more are answered exactly where they
+were written; no answer that was right is wrong or written. The constant near a rational that is not a trigonometric
+function of an exact argument, as `cosh(1/10^1000)` and `sqrt(1 + 10^(-2001))`, is still taken as the rational
+([#3039](https://github.com/asc-community/AngouriMath/issues/3039)).
+
+`10^100` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sin(pi / 10^100)` | `0` | `sin(pi / 10^100)` |
+| `tan(pi / 10^100)` | `0` | `tan(pi / 10^100)` |
+| `cos(pi / 10^100)` | `1` | `cos(pi / 10^100)` |
+| `cot(pi / 10^100)` | `NaN` | `cotan(pi / 10^100)` |
+| `sin(pi + pi / 10^60)` | `0` | `sin((10^60 + 1)/10^60 * pi)` |
+| `cos(pi/4 + pi / 10^150)` | `sqrt(2) / 2` | `cos(pi / 4 + pi / 10^150)` |
+| `cos(pi * 10^(-1000))` | `1` | `cos(pi / 10^1000)` |
+| `cos(1 / 10^1000)` | `1` | `cos(1/10^1000)` |
+| `arccos(1 - 10^(-2001))` | `0` | `arccos((10^2001 - 1)/10^2001)` |
+| `cot(pi + pi / 10^100)` | `NaN` | `cotan((10^100 + 1)/10^100 * pi)` |
+| `sin(10^100 * pi + pi/6)` | `(sqrt(5) - 1) / 4` | `1/2` |
+| `sin(10^95 * pi / 3)` | `0` | `-1/2 * sqrt(3)` |
+| `cos(10^100 * pi / 6)` | `-1` | `-1/2` |
+| `csc(10^100 * pi / 6)` | `NaN` | `2/3 * sqrt(3)` |
+| `sec(10^95 * pi / 7)` | `1` | `sec(10^95/7 * pi)` |
 
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
