@@ -56,10 +56,10 @@ number outside `[-1, 1]` or off the real line, so a root through one was undecid
 `cos(arcsin(x)) = 137/100` was `{ sin(arccos(137/100)), sin(-arccos(137/100)) }`, about `+-0.94i`. It now encloses
 them as the library evaluates them, `arccos(a) = i arcosh(a)` for `a > 1` and the principal
 `-i ln(i z + sqrt(1 - z^2))` off the real line. And a root with a name in it whose realness none of the shapes read
-says, and that is not real wherever defined (written through `i`, a square root, a logarithm, an inverse sine or
-Lambert's W), is now also provided that its imaginary part is 0: an order on a number that is not real was its only
-condition, and it is not decided. The default codomain, `Domain.Complex`, is unchanged but for the found roots.
-Measured on master (8eadae349) and on this branch
+says, #3037's included, and that is not real wherever defined, as a member of a family written through `i`, is now
+also provided that its imaginary part is 0: an order on a number that is not real was its only condition, and it is
+not decided. The default codomain, `Domain.Complex`, is unchanged but for the found roots.
+Measured on master (a44635820) and on this branch
 ([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
 
 | Equation | Was (master) | Now |
@@ -72,10 +72,7 @@ Measured on master (8eadae349) and on this branch
 | over the reals, `cos(arcsin(x)) = 137/100` | `{ sin(arccos(137/100)), sin(-arccos(137/100)) }` | `{ }` |
 | over the reals, `sin(arccos(x)) = 2` | `{ cos(arcsin(2)), cos(pi - arcsin(2)) }` | `{ }` |
 | over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
-| over the reals, `arcsin(x)^2 = y` | `sin(+-sqrt(y))` provided arcsin's branch and `abs(...) <= 1`: `+-0.767i` at `y = -1/2` | each also `provided Im(sin(+-sqrt(y))) = 0`: `{ }` at `y = -1/2` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
-| over the reals, `arcsin(x)^2 = -y^2 + i y` | `sin(+-sqrt(-y^2 + i y))` provided arcsin's branch and `abs(...) <= 1`, kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2` |
-| over the reals, `e^x - x = -y^2 + i y` | Lambert W's two roots, `provided -e^(y^2 - i y) >= -1/e`: undecided at `y = -13/10`, where the root is `0.49 + 2.4i` | each also `provided` its imaginary part `= 0`: `{ }` at `y = -13/10` |
 
 ### Over the reals, a family of roots that is never real is not answered
 
