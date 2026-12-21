@@ -1068,6 +1068,44 @@ new evaluation costs time only where an argument was rounded: such a value takes
 | `arccos(1 + 10^(-60) * sqrt(3))` | `0` | `arccos(1 + sqrt(3) / 10^60)` |
 | `gamma(2 + 10^(-60) * e)` | `1` | `(1 + e / 10^60)!` |
 
+### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** The table of exact trigonometric values was
+read by the decimal of the argument, which agrees with a table angle to the working digits for an angle nearer it than
+that, and with almost any table angle for a multiple of `pi` too large for its hundred digits to be reduced by the period.
+A rational multiple of `pi` is now reduced by the period exactly, and is a table angle only where its denominator is
+one, so `sin(pi / 10^100)` stays written where it was 0, and `sin(10^100 pi + pi/6)` is `1/2` where it was `sin(pi/10)`.
+A rational value of a trigonometric function or its inverse at an exact argument is taken only where it can be
+rational, at the Niven angles and at the point an inverse function is 0 at, and a pole only at a multiple of `pi/2`, so
+`cos(pi / 10^1000)`, nearer 1 than an enclosure to two thousand digits tells, stays written, and `cot(pi + pi/10^100)`
+is no longer `NaN`. Measured on master (9141990eb) and on this branch against mpmath at 3100 digits, over 374
+generated arguments of the six functions and their inverses (table angles, offsets of `pi/10^20` to `pi/10^1000` from
+them, `10^30` to `10^300` times `pi` plus a table angle, rationals near 0 and 1, and four composites): master gave 96
+wrong answers, of which 76 now stay written and 20 are the right exact value; 10 more are answered exactly where they
+were written; no answer that was right is wrong or written. The constant near a rational that is not a trigonometric
+function of an exact argument, as `cosh(1/10^1000)` and `sqrt(1 + 10^(-2001))`, is still taken as the rational
+([#3039](https://github.com/asc-community/AngouriMath/issues/3039)).
+
+`10^100` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sin(pi / 10^100)` | `0` | `sin(pi / 10^100)` |
+| `tan(pi / 10^100)` | `0` | `tan(pi / 10^100)` |
+| `cos(pi / 10^100)` | `1` | `cos(pi / 10^100)` |
+| `cot(pi / 10^100)` | `NaN` | `cotan(pi / 10^100)` |
+| `sin(pi + pi / 10^60)` | `0` | `sin((10^60 + 1)/10^60 * pi)` |
+| `cos(pi/4 + pi / 10^150)` | `sqrt(2) / 2` | `cos(pi / 4 + pi / 10^150)` |
+| `cos(pi * 10^(-1000))` | `1` | `cos(pi / 10^1000)` |
+| `cos(1 / 10^1000)` | `1` | `cos(1/10^1000)` |
+| `arccos(1 - 10^(-2001))` | `0` | `arccos((10^2001 - 1)/10^2001)` |
+| `cot(pi + pi / 10^100)` | `NaN` | `cotan((10^100 + 1)/10^100 * pi)` |
+| `sin(10^100 * pi + pi/6)` | `(sqrt(5) - 1) / 4` | `1/2` |
+| `sin(10^95 * pi / 3)` | `0` | `-1/2 * sqrt(3)` |
+| `cos(10^100 * pi / 6)` | `-1` | `-1/2` |
+| `csc(10^100 * pi / 6)` | `NaN` | `2/3 * sqrt(3)` |
+| `sec(10^95 * pi / 7)` | `1` | `sec(10^95/7 * pi)` |
+
 ### An error function near 1 is not simplified to 1, and a polynomial with one in it keeps its near roots
 
 **Silent: values and roots change.** An error function of a real number is strictly between -1 and 1, but where it is
