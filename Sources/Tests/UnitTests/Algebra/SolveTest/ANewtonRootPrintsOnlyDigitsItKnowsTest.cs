@@ -120,5 +120,63 @@ namespace AngouriMath.Tests.Algebra.SolveTest
                     other.RealPart.EDecimal.Subtract(expected).Abs().CompareTo(expected.Abs().Multiply(EDecimal.FromString("1E-8"))) <= 0);
             }
         }
+
+        /// <summary>
+        /// sin(u) - 1 has a double root where u = pi/2, and Newton's steps go to a double root only linearly: the root
+        /// 0.8241... of sin(arcsin(x^2) + x) = 1 came back as thirty points around it, off the real line by up to
+        /// 3 10^-7, and over the reals every one was dropped and the answer was { }. A multiple root is carried to a
+        /// simple root of a derivative, and given to every digit.
+        /// https://github.com/asc-community/AngouriMath/issues/3042
+        /// </summary>
+        [Fact]
+        public void ADoubleRootOverTheReals()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var root = Assert.Single(Roots("sin(arcsin(x^2) + x) = 1"));
+            Assert.True(root.ImaginaryPart.IsZero);
+            EveryDigitIsRight(root.RealPart.EDecimal, "0.824132312302522422960956785771991108142689866748289991732617", 50);
+        }
+
+        /// <summary>Over the complex numbers the same root is answered once, and not as a cloud of points near it.</summary>
+        [Fact]
+        public void ADoubleRootIsAnsweredOnce()
+        {
+            var near = Roots("sin(arcsin(x^2) + x) = 1").Where(root => ((Complex)(root - 0.8241)).Abs().EDecimal.ToDouble() < 1e-3).ToArray();
+            var root = Assert.Single(near);
+            Assert.True(root.ImaginaryPart.IsZero);
+            EveryDigitIsRight(root.RealPart.EDecimal, "0.824132312302522422960956785771991108142689866748289991732617", 50);
+        }
+
+        /// <summary>
+        /// cos(u) - 1 is double at u = 0: cos(arcsin(x^2) + x) = 1 had -0.87672621235304, of which only eight digits are
+        /// the root's.
+        /// https://github.com/asc-community/AngouriMath/issues/3042
+        /// </summary>
+        [Fact]
+        public void ADoubleRootGivenOnlyTheDigitsItKnows()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var roots = Roots("cos(arcsin(x^2) + x) = 1");
+            Assert.Equal(2, roots.Length);
+            Assert.Contains(roots, root => root.IsZero);
+            var negative = Assert.Single(roots, root => !root.IsZero);
+            Assert.True(negative.ImaginaryPart.IsZero);
+            EveryDigitIsRight(negative.RealPart.EDecimal, "-0.876726215395062445972118643141928139971685451401304995589643", 50);
+        }
+
+        /// <summary>
+        /// A root where the expression touches 0 without changing sign is no sign change the real scan sees, and
+        /// sin(arcsin(x/2) + x^2) = -1, which touches at 1.8714..., where arcsin(x/2) + x^2 = 3 pi/2, was answered { }
+        /// over the reals: no point of the grid went there.
+        /// https://github.com/asc-community/AngouriMath/issues/3042
+        /// </summary>
+        [Fact]
+        public void ARootWhereTheExpressionTouchesZero()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var root = Assert.Single(Roots("sin(arcsin(x/2) + x^2) = -1"));
+            Assert.True(root.ImaginaryPart.IsZero);
+            EveryDigitIsRight(root.RealPart.EDecimal, "1.871402519826653475840905686253336601263959944448052641338", 50);
+        }
     }
 }

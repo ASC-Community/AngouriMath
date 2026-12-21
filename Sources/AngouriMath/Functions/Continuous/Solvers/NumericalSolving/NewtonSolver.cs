@@ -243,8 +243,55 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             foreach (var root in distinct)
                 if ((steps.Count == 0 ? root : OnItsPiece(unconditioned, v, steps, root)) is { } start
                     && Refined(function, derivative, v, start) is { } kept)
-                    refined.Add(kept);
+                    WithTheMostDigits(refined, kept);
+            // A root of even multiplicity on the real line is a sign change of the derivative and not of the
+            // expression, and the scan above sees only the latter: the grid is left to reach it, and Newton's
+            // method from the grid goes to a double root's neighbourhood only if it starts in its basin.
+            // sin(arcsin(x/2) + x^2) = -1 touches at 1.8714025198266534, where arcsin(x/2) + x^2 = 3 pi/2, and no
+            // point of the grid went there, so over the reals it was answered { }. So each sign change of the
+            // derivative along the real line where the expression is within the search's tolerance of 0 is a
+            // candidate as well, kept only where the derivative's root it is carried to is a root of the expression.
+            // https://github.com/asc-community/AngouriMath/issues/3042
+            if (steps.Count == 0)
+                foreach (var extremum in RealSignChanges(df, settings))
+                    if (f.Call(extremum).ToNumber().Abs() < MathS.Settings.PrecisionErrorCommon.Value
+                        && (Complex)extremum.ToNumber() is var candidate
+                        && !refined.Any(known => AreTheSameRoot(known, candidate)) && Satisfies(expr, v, candidate)
+                        && Refined(function, derivative, v, candidate, onlyWhereItIsZero: true) is { } touching)
+                        WithTheMostDigits(refined, touching);
             return refined;
+        }
+
+        /// <summary>
+        /// <paramref name="root"/> added to <paramref name="roots"/>, where none of them is the same root; and where one is,
+        /// whichever of the two is given to more digits kept. Candidates the search kept apart, near-copies of a root it
+        /// stopped short of, are carried to one root, each to the digits its own last step leaves: <c>(x - 1)^3 (2 + sin(x))
+        /// = 10^-12</c> had 1.0000706019963592... three times, at three lengths.
+        /// https://github.com/asc-community/AngouriMath/issues/3042
+        /// </summary>
+        private static void WithTheMostDigits(HashSet<Complex> roots, Complex root)
+        {
+            if (roots.FirstOrDefault(known => AreTheSameRoot(known, root)) is not { } same)
+            {
+                roots.Add(root);
+                return;
+            }
+            if (LastPlace(root).CompareTo(LastPlace(same)) < 0)
+            {
+                roots.Remove(same);
+                roots.Add(root);
+            }
+
+            // The place of the last digit given, the lower of the two parts' where both are written.
+            static EInteger LastPlace(Complex number)
+            {
+                var (re, im) = (number.RealPart.EDecimal, number.ImaginaryPart.EDecimal);
+                if (re.IsZero)
+                    return im.Exponent;
+                if (im.IsZero)
+                    return re.Exponent;
+                return re.Exponent.CompareTo(im.Exponent) <= 0 ? re.Exponent : im.Exponent;
+            }
         }
 
         /// <summary>
@@ -276,66 +323,151 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// on: with it off, an odd root of a negative number is the principal one and not the real one, so
         /// <c>(3 - t)^(1/3)</c> at <c>t = 33.5</c> is <c>1.562 + 2.706i</c> and not <c>-3.124</c>, and the steps
         /// went to another root. The last step measures the error that is left, and the root is given to the
-        /// digits that error leaves, at most all but eight of the working digits. A multiple root, which
-        /// converges only linearly, keeps fewer. A refinement that fails gives the root to the
-        /// <see cref="DoubleDigits"/> a <c>double</c> is sure of.
+        /// digits that error leaves, at most all but eight of the working digits. A multiple root, to which
+        /// these steps converge only linearly, is carried to a simple root of a derivative instead, below. A
+        /// refinement that fails gives the root to the <see cref="DoubleDigits"/> a <c>double</c> is sure of,
+        /// or with <paramref name="onlyWhereItIsZero"/>, for a point that is a candidate only for being near
+        /// 0, gives <see langword="null"/>.
         /// </para>
         /// </remarks>
-        private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root)
+        private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root, bool onlyWhereItIsZero = false)
         {
             var context = MathS.Settings.DecimalPrecisionContext.Value;
             if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
-                return RoundedTo(root, DoubleDigits);
+                return onlyWhereItIsZero ? null : RoundedTo(root, DoubleDigits);
             var precision = context.Precision.ToInt32Checked();
             if (root.IsZero)
-                return root;
+                return !onlyWhereItIsZero || function.Substitute(v, root).Evaled is Complex { IsZero: true } ? root : null;
             var digits = 2 * precision + 20;
             var enough = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(precision - 6)));
-            var current = root;
-            Complex? last = null;
+            switch (Converged((at, working) => NewtonStep(function, derivative, at, working), out var current, out var last))
+            {
+                case Outcome.NoRootNear:
+                    return null;
+                // The steps are to make the root the search found more precise, not to go to another, which
+                // the compiled form the search iterates on and the evaluation may differ on. A root that moves
+                // further than its double could have been off by is kept as the search gave it, to the digits a
+                // double holds. Further relative to the root, at every size: against max(1, |root|) the allowance
+                // would be 10^-10 outright for a root of 10^-30, room to go to another root of a rescaled equation.
+                case Outcome.Converged when IsNear(current):
+                    return RoundedTo(current, KnownDigits(current, last!));
+            }
+            // Newton's steps go to a multiple root only linearly, a half of the error at a time at a double root,
+            // and a double stops about the square root of its precision short of one, so they neither settle in the
+            // steps given nor stay within the drift of a simple root. sin(arcsin(x^2) + x) = 1 has its root
+            // 0.8241323123025224 double, where sin(u) - 1 does, and came back as thirty points around it, each off the
+            // real line by up to 3 10^-7 and given to fourteen digits of which as few as seven were right; over the reals
+            // every one was dropped and the equation answered { }. cos(arcsin(x^2) + x) = 1 had -0.87672621235304 for
+            // -0.8767262153950624. A root of multiplicity m is a simple root of the (m - 1)-th derivative, and that is
+            // what the point is carried to, where the function is then read as 0 too. The multiplicity is read at the
+            // point, where f'^2 / (f'^2 - f f'') is m for f = c (x - r)^m, to within the point's distance from r.
+            // Where it is 1, or where the function is not 0 at the root of the derivative -- two roots close together,
+            // or a pair off the real line beside a near touch -- the point is carried by Schroeder's steps, Newton's on
+            // f / f', which has a simple root at each root of f. A root of multiplicity m found in double is off by up
+            // to about the m-th root of 10^-16, inside the thousandth the first step is allowed.
+            // https://github.com/asc-community/AngouriMath/issues/3042
+            var derivatives = new List<Entity> { function, derivative, derivative.Differentiate(v) };
+            if (Multiplicity() is { } multiplicity)
+            {
+                while (derivatives.Count <= multiplicity)
+                    derivatives.Add(derivatives[derivatives.Count - 1].Differentiate(v));
+                var (lower, upper) = (derivatives[multiplicity - 1], derivatives[multiplicity]);
+                if (Converged((at, working) => NewtonStep(lower, upper, at, working), out var multiple, out var itsLast) is Outcome.Converged
+                    && IsWithinAThousandth(multiple) && ReadsZero(multiple))
+                    return RoundedTo(multiple, KnownDigits(multiple, itsLast!));
+            }
+            // Schroeder's steps settle at a point where f' is 0 as well, which is no root unless f is 0 there too.
+            if (Converged(SchroederStep, out var near, out var lastNear, aZeroStepIsUnmeasured: true) is Outcome.Converged && IsWithinAThousandth(near) && ReadsZero(near))
+                return RoundedTo(near, KnownDigits(near, lastNear!));
+            // A point that is a candidate only for being near 0 where the slope is is a root only where shown to be one.
+            if (onlyWhereItIsZero)
+                return null;
+            // Where those do not settle either, the Newton steps that stayed near are given to the digits they leave.
+            return last is { } lastNewton && IsNear(current) ? RoundedTo(current, KnownDigits(current, lastNewton)) : RoundedTo(root, DoubleDigits);
+
+            bool IsWithinAThousandth(Complex at)
+                => (at - root).Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -3))) <= 0;
+
+            // The function is 0 at the point at all the digits the steps are taken in.
+            bool ReadsZero(Complex at)
+            {
+                using var _ = MathS.Settings.DecimalPrecisionContext.Set(At(digits));
+                return function.Substitute(v, at).Evaled is Complex { IsZero: true };
+            }
+
+            // The multiplicity, from 2 to 6, that f'^2 / (f'^2 - f f'') reads at the found point to within a quarter,
+            // or null. Read at all the digits, where f at a double root found in double, about 10^-32, is not taken for 0.
+            int? Multiplicity()
+            {
+                using var _ = MathS.Settings.DecimalPrecisionContext.Set(At(digits));
+                if (function.Substitute(v, root).Evaled is not Complex { IsFinite: true } value
+                    || derivative.Substitute(v, root).Evaled is not Complex { IsFinite: true } slope
+                    || derivatives[2].Substitute(v, root).Evaled is not Complex { IsFinite: true } bend)
+                    return null;
+                var denominator = (Complex)(slope * slope - value * bend);
+                if (denominator.IsZero || (Complex)(slope * slope / denominator) is not { IsFinite: true } ratio)
+                    return null;
+                var re = ratio.RealPart.EDecimal.ToDouble();
+                var nearest = (int)System.Math.Round(re);
+                return nearest is >= 2 and <= 6 && System.Math.Abs(re - nearest) < 0.25 && System.Math.Abs(ratio.ImaginaryPart.EDecimal.ToDouble()) < 0.25
+                    ? nearest : null;
+            }
+
+            bool IsNear(Complex at) => (at - root).Abs().EDecimal.CompareTo(EDecimal.Create(1, -10).Multiply(root.Abs().EDecimal)) <= 0;
+
             // Each step at about twice the digits of the last, since that is what each makes right, up to
             // the digits above. A step is taken in the digits it is computed at, so the
             // point is not rounded back to the working precision between steps. The last step is the
-            // error left in the point it started from, at a simple root that error itself and at a root
-            // of multiplicity m about a 1/m of it, and the point it leads to has no more.
-            for (int count = 0, working = 40; count < 16; count++, working *= 2)
+            // error left in the point it started from, and the point it leads to has no more.
+            // With aZeroStepIsUnmeasured, a step of 0 is the value read as 0 below the downcasting floor, which at a
+            // multiple root is a long way short of it: f = c (x - r)^2 reads 0 at 220 digits from |x - r| of 10^-55.
+            // The last step that was not 0 then measures what is known.
+            Outcome Converged(Func<Complex, int, (Complex Next, Complex Step)?> stepOf, out Complex at, out Complex? lastStep, bool aZeroStepIsUnmeasured = false)
             {
-                if (Step(current, System.Math.Min(digits, working)) is not var (next, step))
-                    return RoundedTo(root, DoubleDigits);
-                // A root is where the Newton step from it is short, and not only where the value is small: a
-                // function that tends to 0 far out is under any tolerance there, and the step from such a point
-                // is as long as the point. x - i cos(arcsin(x)) is 1 / (2x) for large x, and points of size 10^8
-                // were answered as roots of it; in double it is 0 there outright. At a root found in double the
-                // first step is the error left, about 10^-16 of its size, and at a root of order m about the m-th
-                // root of that over m, inside a thousandth up to m = 6. A first step of 0 can be the value read as 0
-                // below the downcasting floor at these digits, as 1 / (2x) is at 10^31, and is taken again at all
-                // of them. https://github.com/asc-community/AngouriMath/issues/2763
-                if (count == 0 && (step.IsZero && working < digits && Step(current, digits) is var (_, again) ? again : step) is var first
-                    && first.Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -3))) > 0)
-                    return null;
-                current = next;
-                last = step;
-                if (working >= digits && step.Abs().EDecimal.CompareTo(current.Abs().EDecimal.Multiply(enough)) <= 0)
-                    break;
+                at = root;
+                lastStep = null;
+                for (int count = 0, working = 40; count < 16; count++, working *= 2)
+                {
+                    if (stepOf(at, System.Math.Min(digits, working)) is not var (next, step))
+                        return Outcome.Failed;
+                    // A root is where the Newton step from it is short, and not only where the value is small: a
+                    // function that tends to 0 far out is under any tolerance there, and the step from such a point
+                    // is as long as the point. x - i cos(arcsin(x)) is 1 / (2x) for large x, and points of size 10^8
+                    // were answered as roots of it; in double it is 0 there outright. At a root found in double the
+                    // first step is the error left, about 10^-16 of its size, and at a root of order m about the m-th
+                    // root of that over m, inside a thousandth up to m = 6. A first step of 0 can be the value read as 0
+                    // below the downcasting floor at these digits, as 1 / (2x) is at 10^31, and is taken again at all
+                    // of them. https://github.com/asc-community/AngouriMath/issues/2763
+                    if (count == 0 && (step.IsZero && working < digits && stepOf(at, digits) is var (_, again) ? again : step) is var first
+                        && first.Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, root.Abs().EDecimal).Multiply(EDecimal.Create(1, -3))) > 0)
+                        return Outcome.NoRootNear;
+                    // A step not much shorter than the one before is the linear approach to a multiple root, which
+                    // these steps will not finish; a simple root's is about the square of the one before.
+                    if (count >= 2 && lastStep is { } before && !before.IsZero
+                        && step.Abs().EDecimal.CompareTo(before.Abs().EDecimal.Divide(EDecimal.FromInt32(10), EContext.ForPrecision(20))) > 0)
+                        return Outcome.Failed;
+                    at = next;
+                    if (!(aZeroStepIsUnmeasured && step.IsZero))
+                        lastStep = step;
+                    if (working >= digits && step.Abs().EDecimal.CompareTo(at.Abs().EDecimal.Multiply(enough)) <= 0)
+                        return lastStep is null ? Outcome.Failed : Outcome.Converged;
+                }
+                return Outcome.Failed;
             }
-            // The steps are to make the root the search found more precise, not to go to another, which
-            // the compiled form the search iterates on and the evaluation may differ on. A root that moves
-            // further than its double could have been off by is kept as the search gave it, to the digits a
-            // double holds. Further relative to the root, at every size: against max(1, |root|) the allowance
-            // would be 10^-10 outright for a root of 10^-30, room to go to another root of a rescaled equation.
-            var drift = (current - root).Abs().EDecimal;
-            var allowed = EDecimal.Create(1, -10).Multiply(root.Abs().EDecimal);
-            if (drift.CompareTo(allowed) > 0)
-                return RoundedTo(root, DoubleDigits);
-            var known = precision - 8;
-            var scale = current.Abs().EDecimal;
-            var moved = last!.Abs().EDecimal;
-            if (!scale.IsZero && !moved.IsZero)
+
+            // The digits the last step leaves known, at most all but eight of the working digits.
+            int KnownDigits(Complex at, Complex lastStep)
             {
-                var place = (int)System.Math.Floor(-moved.Divide(scale, EContext.ForPrecision(20)).Log10(EContext.ForPrecision(20)).ToDouble()) - 2;
-                known = System.Math.Min(known, System.Math.Max(place, 1));
+                var known = precision - 8;
+                var scale = at.Abs().EDecimal;
+                var moved = lastStep.Abs().EDecimal;
+                if (!scale.IsZero && !moved.IsZero)
+                {
+                    var place = (int)System.Math.Floor(-moved.Divide(scale, EContext.ForPrecision(20)).Log10(EContext.ForPrecision(20)).ToDouble()) - 2;
+                    known = System.Math.Min(known, System.Math.Max(place, 1));
+                }
+                return known;
             }
-            return RoundedTo(current, known);
 
             EContext At(int digits)
             {
@@ -344,20 +476,43 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 return context.WithPrecision(digits).WithExponentRange(-2 * digits, largest);
             }
 
-            // The Newton step at a point, f / f', and the point it leads to, at the given digits, or null
+            // The Newton step at a point, g / g', and the point it leads to, at the given digits, or null
             // where it has no value.
-            (Complex Next, Complex Step)? Step(Complex at, int digits)
+            (Complex Next, Complex Step)? NewtonStep(Entity g, Entity slopeOfG, Complex at, int digits)
             {
                 using var _ = MathS.Settings.DecimalPrecisionContext.Set(At(digits));
-                if (function.Substitute(v, at).Evaled is not Complex value
-                    || derivative.Substitute(v, at).Evaled is not Complex slope
+                if (g.Substitute(v, at).Evaled is not Complex value
+                    || slopeOfG.Substitute(v, at).Evaled is not Complex slope
                     || !value.IsFinite || !slope.IsFinite || slope.IsZero)
                     return null;
                 var step = value / slope;
                 var next = at - step;
                 return step.IsFinite && next.IsFinite ? (next, step) : null;
             }
+
+            // Schroeder's step at a point, f f' / (f'^2 - f f''), and the point it leads to, at the given digits, or
+            // null where it has no value. A value of 0 is a root, and its step is 0.
+            (Complex Next, Complex Step)? SchroederStep(Complex at, int digits)
+            {
+                using var _ = MathS.Settings.DecimalPrecisionContext.Set(At(digits));
+                if (function.Substitute(v, at).Evaled is not Complex { IsFinite: true } value)
+                    return null;
+                if (value.IsZero)
+                    return (at, value);
+                if (derivative.Substitute(v, at).Evaled is not Complex { IsFinite: true } slope
+                    || derivatives[2].Substitute(v, at).Evaled is not Complex { IsFinite: true } bend)
+                    return null;
+                var denominator = (Complex)(slope * slope - value * bend);
+                if (denominator.IsZero)
+                    return null;
+                var step = (Complex)(value * slope / denominator);
+                var next = (Complex)(at - step);
+                return step.IsFinite && next.IsFinite ? (next, step) : null;
+            }
         }
+
+        /// <summary>How the steps that refine a root ended.</summary>
+        private enum Outcome { Converged, Failed, NoRootNear }
 
         /// <summary>
         /// The outermost floors, ceilings, roundings and signs in <paramref name="expr"/> whose argument holds
