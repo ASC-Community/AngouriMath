@@ -348,7 +348,7 @@ namespace AngouriMath
             if (rest is null || (exact - offset) is not Complex { RealPart: Rational re, ImaginaryPart: Rational im })
                 return false;
             return Numerics.PreciseEvaluation.Of(rest, DigitsToEnclose(rest)) is { } enclosure
-                   && (Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im));
+                   && (Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im) || IsPastTheEnclosure(rest));
         }
 
         /// <summary>
@@ -577,6 +577,17 @@ namespace AngouriMath
             return (int)System.Math.Min(System.Math.Ceiling(digits / 100) * 100, MaxEnclosureDigits);
         }
 
+        /// <summary>
+        /// Whether the digits <see cref="DigitsToEnclose"/> would give <paramref name="expr"/> are more than
+        /// <see cref="MaxEnclosureDigits"/>, so that its enclosure is narrower than a cancellation of its parts' sizes can
+        /// leave it from a rational, and holding the rational is no evidence that the value is it. Such a value is not taken
+        /// as the rational: <c>cosh(1/10^1000)</c>, <c>1 + 5 10^(-2001)</c>, was simplified to 1, and so were
+        /// <c>sqrt(1 + 10^(-2001))</c> and <c>cos(sqrt(2)/10^1000)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3044
+        /// </summary>
+        private static bool IsPastTheEnclosure(Entity expr)
+            => System.Math.Max(2.0 * WorkingDigits(), 50) + 2 * Spread(expr) > MaxEnclosureDigits;
+
         /// <summary>The largest decimal exponent, either way, of a value in <paramref name="expr"/>, as <see cref="DigitsToEnclose"/> reads it.</summary>
         private static double Spread(Entity expr)
         {
@@ -584,12 +595,26 @@ namespace AngouriMath
             foreach (var part in expr.Nodes)
             {
                 if (part.Evaled is Complex value)
-                    spread = System.Math.Max(spread, System.Math.Max(DecimalExponent(value.RealPart.EDecimal), DecimalExponent(value.ImaginaryPart.EDecimal)));
+                    spread = System.Math.Max(spread, System.Math.Max(
+                        System.Math.Max(DecimalExponent(value.RealPart.EDecimal), DecimalExponent(value.ImaginaryPart.EDecimal)),
+                        System.Math.Max(DenominatorDigits(value.RealPart), DenominatorDigits(value.ImaginaryPart))));
                 if (TailOrder(part) is { } order)
                     spread = System.Math.Max(spread, order);
             }
             return spread;
         }
+
+        /// <summary>
+        /// The digits of the denominator of <paramref name="value"/>, where it is a rational; 0 otherwise. A rational is as
+        /// far from a simpler rational as its denominator is large, and a value of it is told from that rational by as many
+        /// digits, whatever its size: <c>sqrt(1 + 10^(-800))</c> is <c>5 10^(-801)</c> from 1, and was enclosed to two
+        /// hundred digits, the parts' sizes being near 1, and simplified to 1.
+        /// https://github.com/asc-community/AngouriMath/issues/3044
+        /// </summary>
+        private static double DenominatorDigits(Real value)
+            => value is Rational { ERational.Denominator: var denominator } && !denominator.IsZero && !denominator.Equals(PeterO.Numbers.EInteger.One)
+                ? denominator.GetUnsignedBitLengthAsInt64() * 0.30103
+                : 0;
 
         /// <summary>
         /// The decimal order of the distance of <paramref name="part"/>, an error function of a real constant at least 2 from
@@ -663,6 +688,15 @@ namespace AngouriMath
             return evaluation.ValueOf(expr) is { } left && evaluation.ValueOf(value) is { } right
                    && (Apart(left.Re, right.Re) || Apart(left.Im, right.Im));
         }
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, an exact value a table holds for <paramref name="expr"/>, is not shown apart
+        /// from it in digits that would show it: not by <see cref="IsShownNotToBe"/>, in digits not cut short by
+        /// <see cref="MaxEnclosureDigits"/>. <c>cos(sqrt(2)/10^1000)</c> is <c>10^(-2000)</c> from 1, and was read as it.
+        /// https://github.com/asc-community/AngouriMath/issues/3044
+        /// </summary>
+        internal static bool IsNotShownApart(Entity expr, Entity value)
+            => !IsShownNotToBe(expr, value) && !IsPastTheEnclosure(expr);
 
         private static bool Apart(Numerics.PreciseInterval left, Numerics.PreciseInterval right)
             => left.High.CompareTo(right.Low) < 0 || right.High.CompareTo(left.Low) < 0;
@@ -1511,7 +1545,8 @@ namespace AngouriMath
             if (verdicts.TryGetValue(key, out var known))
                 return known;
             var verdict = Numerics.PreciseEvaluation.Of(node, DigitsToEnclose(node)) is { } enclosure
-                && (value.RealPart is Rational re ? Excludes(enclosure.Re, re) : Excludes(enclosure.Im, (Rational)value.ImaginaryPart));
+                && ((value.RealPart is Rational re ? Excludes(enclosure.Re, re) : Excludes(enclosure.Im, (Rational)value.ImaginaryPart))
+                    || IsPastTheEnclosure(node));
             if (verdicts.Count >= MaxEnclosureVerdicts)
                 verdicts.Clear();
             verdicts[key] = verdict;
