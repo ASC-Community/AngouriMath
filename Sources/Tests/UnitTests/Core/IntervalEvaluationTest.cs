@@ -131,7 +131,8 @@ namespace AngouriMath.Tests.Core
         [InlineData("1/0")]
         [InlineData("ln(0)")]
         [InlineData("tan(pi/2)")]
-        [InlineData("arcsec(1/2)")]
+        [InlineData("arcsec(1 + sin(pi))")]
+        [InlineData("arcsin(-1 + sin(pi))")]
         [InlineData("3!")]
         [InlineData("1 provided 3 < 2")]
         [InlineData("1 provided sqrt(-2) in RR")]
@@ -144,6 +145,41 @@ namespace AngouriMath.Tests.Core
         {
             Assert.Null(IntervalEvaluation.Of(expression.ToEntity()));
             Assert.Null(PreciseEvaluation.Of(expression.ToEntity(), 40));
+        }
+
+        /// <summary>
+        /// An arcsine, arccosine, arcsecant or arccosecant off the real line is enclosed in decimals as the library
+        /// evaluates it: of a real argument outside [-1, 1] through arcosh, and of one off the real line by the
+        /// principal -i ln(i z + sqrt(1 - z^2)). It was undecided, and over the reals a root through one was kept:
+        /// cos(arcsin(x)) = 137/100 was answered +-0.94i. https://github.com/asc-community/AngouriMath/issues/3010
+        /// </summary>
+        [Theory]
+        [InlineData("arcsin(2)")]
+        [InlineData("arcsin(-137/100)")]
+        [InlineData("arccos(137/100)")]
+        [InlineData("arccos(-2)")]
+        [InlineData("arcsec(1/2)")]
+        [InlineData("arccosec(-1/2)")]
+        [InlineData("sin(arccos(137/100))")]
+        [InlineData("arcsin(37/100 + 37/100 * i)")]
+        [InlineData("arcsin(-2 - i)")]
+        [InlineData("arccos(-2 + i)")]
+        [InlineData("arccos(37/100 * i)")]
+        [InlineData("arcsec(2 + i)")]
+        public void AnInverseSineOffTheRealLineIsEnclosedInDecimals(string expression)
+        {
+            var expr = expression.ToEntity();
+            var interval = PreciseEvaluation.Of(expr, 40);
+            Assert.True(interval.HasValue, $"{expression} was not evaluated");
+            var value = expr.EvalNumerical();
+            foreach (var (part, exact) in new[] { (interval!.Value.Re, value.RealPart.EDecimal), (interval.Value.Im, value.ImaginaryPart.EDecimal) })
+            {
+                Assert.True(part.Low.CompareTo(exact.Add(EDecimal.FromString("1e-35"))) <= 0
+                    && part.High.CompareTo(exact.Subtract(EDecimal.FromString("1e-35"))) >= 0,
+                    $"{expression} is {value}, outside [{part.Low}, {part.High}]");
+                Assert.True(part.High.Subtract(part.Low).CompareTo(EDecimal.FromString("1e-30")) < 0,
+                    $"{expression} is enclosed in [{part.Low}, {part.High}], wider than it has to be");
+            }
         }
 
         /// <summary>

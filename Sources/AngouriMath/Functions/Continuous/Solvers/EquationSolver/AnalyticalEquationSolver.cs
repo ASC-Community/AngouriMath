@@ -1286,15 +1286,24 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// cos(1 - sqrt(x)) - x = cos(1) { 0.3900… } without 0. Those points are finitely many and exact,
         /// so each is put into the equation, and kept only where it simplifies to 0.
         /// https://github.com/asc-community/AngouriMath/issues/2495
+        /// So is an arcsine's, an arccosine's, an arcsecant's or an arccosecant's where its argument is 1 or -1,
+        /// the ends of the real interval where it is real: arccos(x) + x = 1 was answered with two numbers near
+        /// -1.27 -+ 1.30i without its root 1, and over the reals with { }.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
         /// </remarks>
         private static IEnumerable<Entity> WithRootsAtRadicandZeros(Entity expr, Variable x, List<Entity> found)
         {
             var atZeros = new List<Entity>();
-            foreach (var radicand in expr.Nodes
-                         .OfType<Powf>()
-                         .Where(power => power.Base.ContainsNode(x) && power.Exponent.InnerSimplified is Rational and not Integer)
-                         .Select(power => power.Base)
-                         .Distinct())
+            var radicands = expr.Nodes
+                .OfType<Powf>()
+                .Where(power => power.Base.ContainsNode(x) && power.Exponent.InnerSimplified is Rational and not Integer)
+                .Select(power => power.Base);
+            var atTheEnds = expr.Nodes
+                .Where(node => node is Arcsinf or Arccosf or Arcsecantf or Arccosecantf)
+                .Select(node => ((IUnaryNode)node).NodeChild)
+                .Where(argument => argument.ContainsNode(x))
+                .SelectMany(argument => new[] { argument - 1, argument + 1 });
+            foreach (var radicand in radicands.Concat(atTheEnds).Distinct())
             {
                 if (!TreeAnalyzer.TryGetPolynomial(radicand, x, out _)
                     || PolynomialSolver.SolveAsPolynomial(radicand, x, out _) is not { } zeros)
