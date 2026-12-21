@@ -1404,6 +1404,17 @@ namespace AngouriMath.Tests.Common
         public void Issue3016_AValueAtARoundedArgumentIsNotTakenAsExact(string expression)
             => Assert.False(expression.ToEntity().Simplify() is Entity.Number, expression);
 
+        /// <summary>
+        /// An argument further from the rational it was rounded onto than an enclosure's digits reach is left to the
+        /// evaluation as it was: erf(100) is 1 less about 10^(-4345), and asking ln of it at 4000 digits, at each point a
+        /// limit sampled, kept these two limits from finishing.
+        /// </summary>
+        [Theory]
+        [InlineData("tanh(ln(erf(x)))", "0")]
+        [InlineData("tanh(erf(x - sin(x)))", "(e ^ 2 - 1) / (e ^ 2 + 1)")]
+        public void Issue3016_AnArgumentPastTheDigitsIsLeftAsItWas(string expression, string expected)
+            => Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", "+oo", AngouriMath.Core.ApproachFrom.BothSides));
+
         private static void AssertTheParts(string expression, string real, string imaginary)
         {
             var number = Assert.IsAssignableFrom<Entity.Number.Complex>(expression.ToEntity().Evaled);

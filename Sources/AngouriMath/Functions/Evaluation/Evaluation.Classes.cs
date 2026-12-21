@@ -1313,7 +1313,14 @@ namespace AngouriMath
             long? lost = null;
             for (var i = 0; i < children.Count; i++)
             {
-                if (children[i] is Number || children[i].Evaled is not Complex rounded || !APartIsARounding(children[i], rounded))
+                // An argument whose sizes would need more digits than an enclosure is given is not enclosed: erf(100)
+                // is 1 less a tail of 10^(-4345) or so, and enclosing it to 2000 digits, to find a distance no evaluation
+                // here could keep, took a limit sampling ln(erf(x)) from 23 ms to two seconds.
+                if (children[i] is Number || children[i].Evaled is not Complex rounded
+                    || rounded.RealPart is not Rational && rounded.ImaginaryPart is not Rational
+                    || IsRationalArithmetic(children[i]) || !IsOfExactNumbers(children[i])
+                    || working + 20 + 2 * Spread(children[i]) > MaxEnclosureDigits
+                    || !APartIsARounding(children[i], rounded))
                     continue;
                 Entity unrounded;
                 using (MathS.Settings.DowncastingEnabled.Set(false))
@@ -1345,11 +1352,25 @@ namespace AngouriMath
             // working digits clear of it. A residual imaginary part is rounded away as at the working digits, and an odd
             // root of a negative is the real one, as it is there: with the downcasting off, (-1 + 10^(-80) pi)^(1/3) was
             // the principal 1/2 + 0.866 i, and a real root of a polynomial in such roots came back complex.
-            var extra = digitsLost != long.MaxValue ? 20 + 2 * (int)digitsLost
-                : children.Max(Spread) is var spread && spread >= working - 10 ? 20 + 2 * (int)System.Math.Min(spread, MaxEnclosureDigits)
-                : 2 * children.Max(DigitsToEnclose);
-            var digits = working + extra;
-            var wide = context.WithPrecision(digits);
+            var extra = digitsLost != long.MaxValue ? 20 + 2 * digitsLost
+                : children.Max(Spread) is var spread && spread >= working - 10 ? 20 + 2 * (long)System.Math.Min(spread, 10 * MaxEnclosureDigits)
+                : 2L * children.Max(DigitsToEnclose);
+            var needed = working + extra;
+            // No more digits than an enclosure is given: a distance further below is left to the evaluation as it was.
+            // erf(100) is 1 - 10^(-4345) or so, and ln(erf(100)) took eighteen seconds at 4000 digits to be 0 again; a
+            // limit samples such points.
+            if (needed > MaxEnclosureDigits)
+                return null;
+            // Rounded up to twenty, and the context made once for each: the constants are cached by context, and a context
+            // made for each value had e^(2 e^(-1000) - 1000) compute pi, e and their logarithms to 1000 digits each time.
+            var digits = (int)((needed + 19) / 20 * 20);
+            var contexts = unroundedContexts ??= new();
+            if (!contexts.TryGetValue((context, digits), out var wide))
+            {
+                if (contexts.Count >= 256)
+                    contexts.Clear();
+                contexts[(context, digits)] = wide = context.WithPrecision(digits);
+            }
             // Remembered by what the value depends on: the function, and its arguments to all but the last ten of those
             // digits, which move it by less than the working digits show. Simplify asks it of the same argument written in
             // several ways, and each was another evaluation at these digits: beta((-pi/2 + 10^(-60) sqrt(3)) / pi, 1/2)
@@ -1432,6 +1453,9 @@ namespace AngouriMath
         /// <summary>Set while <see cref="ValueAtItsArgumentsUnrounded"/> evaluates its node to more digits, so that the
         /// functions inside do not ask again.</summary>
         [ThreadStatic] private static bool evaluatingUnrounded;
+
+        /// <summary>The contexts <see cref="ValueAtItsArgumentsUnrounded"/> evaluates in, by the working context and the digits.</summary>
+        [ThreadStatic] private static Dictionary<(PeterO.Numbers.EContext Working, int Digits), PeterO.Numbers.EContext>? unroundedContexts;
 
         /// <summary>
         /// The value of <paramref name="argument"/> with as many digits of its distance from a pole of the gamma function

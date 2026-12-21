@@ -983,7 +983,8 @@ of 26 functions near `-1, -1/2, 0, 1/3, 1/2, 1, 2, 3` at distances `10^(-20)` to
 part and 24 `NaN` or infinite are right, and `Simplify` keeps the function written in 258 answers it had given as exact,
 96 of them wrong and the rest not the exact value; over 2520 more points of 19 functions at composite and complex
 arguments, 555 wrong, 157 wrong in a part and 12 `NaN` are right, and 108 answers given as exact are kept written. No answer that was right is wrong or declined, in either evaluation or `Simplify`.
-The new evaluation costs time only where an argument was rounded: such a value takes about 0.2 s at a distance of
+An argument further from the rational than 2000 digits can tell, as `erf(100)` is from 1, is evaluated as before. The
+new evaluation costs time only where an argument was rounded: such a value takes about 0.2 s at a distance of
 `10^(-60)` and up to several seconds at `10^(-300)`, where 720 digits are needed
 ([#3016](https://github.com/asc-community/AngouriMath/issues/3016)).
 
