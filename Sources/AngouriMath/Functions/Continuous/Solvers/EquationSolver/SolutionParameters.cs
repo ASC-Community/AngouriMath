@@ -2014,6 +2014,29 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Whether <paramref name="order"/>, a comparison, is shown to hold at every real value of its names where
+        /// both sides have a value, by the sign of their difference: <c>y^2 &gt;= 0</c> and <c>4 + y - y &gt;= 0</c> do.
+        /// </summary>
+        internal static bool IsShownToHoldWhereDefined(Entity order)
+        {
+            var (difference, strictly) = order switch
+            {
+                GreaterOrEqualf(var left, var right) => (new Minusf(left, right), false),
+                Greaterf(var left, var right) => (new Minusf(left, right), true),
+                LessOrEqualf(var left, var right) => (new Minusf(right, left), false),
+                Lessf(var left, var right) => (new Minusf(right, left), true),
+                _ => ((Entity?)null, false),
+            };
+            if (difference is null)
+                return false;
+            var names = difference.Vars.ToList();
+            var sign = SignOf(difference, names);
+            // An end of 0 is a sign when the order is not strict: 1 - abs(sin(y)) is in [0, 1].
+            return sign is Sign.Positive || !strictly && (sign is Sign.NotNegative
+                || RangeOf(difference, names, 0) is ({ } low, _) && low.Sign >= 0);
+        }
+
+        /// <summary>
         /// The sign of <paramref name="node"/> at every real value of its symbols where it has a
         /// value, or <see langword="null"/> where it is not shown: from the signs of numbers, even
         /// powers and moduli of real nodes and powers of <c>e</c>, through sums, products and

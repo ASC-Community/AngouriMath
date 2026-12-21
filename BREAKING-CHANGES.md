@@ -195,6 +195,35 @@ sine or `sin(m)` says: `sin(i y)` is `i sinh(y)`, real only at `y = 0`. The defa
 | `sin(x + sqrt(x)) + cos(x + sqrt(x)) = -3` | four families, none of whose members is real | each also `provided` its imaginary part `= 0`, which holds at no `n` |
 | `arcsin(x^3 - 3x + 1) = i y` | Cardano's roots of `x^3 - 3x + 1 = sin(i y)`, provided only `arcsin`'s branch condition: not real at `y = 1/2` | each also `provided y = 0` |
 
+### Over the reals, a root with a name in it is provided where the equation has a real value at it
+
+**Silent: roots real only through a value that is not real are provided away or go.** Under
+`MathS.Settings.Codomain = Domain.Real`, a root that is a number is dropped where the equation has no real value at
+it (#2886, below), but a root with a name in it was only put back into the equation over the complex numbers. So
+`x + sqrt(x) = -y^2 + i y` kept `-y^2` at every `y > 0`, where `sqrt(-y^2)` is `i y`, while the same equation at
+`y = 1` is `{ }`. Each such root is now also provided the orders that the equation's condition over the reals
+(`DomainConditionIn(Domain.Real)`) sets on `x`, put at the root: a radicand of at least 0, an arcsine's argument
+within `[-1, 1]`. A logarithm's own orders are left to #2956, since `log(-2, -2)` is 1 over the reals. An order shown
+to hold at every real value of the names is not added, and a root at which one is shown false goes. A root provided a
+name equal to a number is read at that number, and a sine, cosine or power of `e` of `r + i m` is read as #3029 reads it
+inside Cardano's roots. A root through a square root `sqrt(h) = c` with `c` on the imaginary axis
+is no longer kept: `sqrt(x) = a - 1 + i a` was `{ -1 provided a = 1 }`, as `sqrt(x) = i` was `{ -1 }` before #2886.
+The default codomain, `Domain.Complex`, is unchanged. Measured on master (63dc25f6b) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `x + sqrt(x) = -y^2 + i y` | two roots, each provided it solves the equation and its imaginary part is 0: `-y^2` at every `y > 0` | each also `provided` the root `>= 0`: `{ }` at `y = 1` and `y = 2` |
+| `sqrt(x)^2 = y` | `(sqrt(y)) ^ 2` and `(-sqrt(y)) ^ 2`, provided `... and (y >= 0 or Re(sqrt(y)) = 0)`: `{ -1 }` at `y = -1` | each also `provided (sqrt(y)) ^ 2 >= 0`: `{ }` at `y = -1` |
+| `sqrt(x) sqrt(x - 1) = y` | `(1 - sqrt(1 + 4 y^2)) / 2` among the roots: `{ (1 - sqrt(5)) / 2 }` at `y = -1` | it is also `provided` it and it minus 1 are `>= 0`: `{ }` at `y = -1` |
+| `sqrt(x) = y i` | `(y i) ^ 2 provided y i = 0 or -pi/2 < arg(y i) <= pi/2`: `{ -1 }` at `y = 1` | also `provided (y i) ^ 2 >= 0`: `{ }` at `y = 1` |
+| `sqrt(x) = ln(a)` | `ln(a) ^ 2 provided ... and (a > 0 or Re(ln(a)) = 0) and ...`: `{ -pi^2 }` at `a = -1`, through `sqrt(-pi^2) = pi i` | `... and a > 0 and ln(a) ^ 2 >= 0 and ...`: `{ }` at `a = -1` |
+| `arcsin(x) = -y^2 + i y` | `sin(-y^2 + i y)` provided arcsin's branch condition: `-0.2790 + 0.5049 i` at `y = 1/2` | also `provided abs(...) <= 1 and (y = 0 or cos(-y ^ 2) = 0)`: `{ }` at `y = 1/2` |
+| `sin(x^2 - 2x) = y + i y` | `1 -+ sqrt(1 + arcsin(y + i y) + 2 pi n)` and the like, provided `y = 0`: not real at `n < 0` | each also `provided` its radicand at `y = 0` `>= 0`, as `4 - 4 * -2 * pi * n >= 0` |
+| `sqrt(x) = a - 1 + i a` | `{ -1 provided a = 1 }` | `{ }` |
+| `sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1` | the roots `X` of `x + sqrt(x) = ln(w) / i + 2 pi n`, provided they solve it and are real | each also `provided X >= 0` |
+| `arccos(x) = y`, `sqrt(x - y) = 2` | `{ cos(y) provided 0 <= y and y <= pi }`, `{ 4 + y }` | unchanged |
+
 ### Over the reals, a root where the equation has no real value is not answered
 
 **Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,

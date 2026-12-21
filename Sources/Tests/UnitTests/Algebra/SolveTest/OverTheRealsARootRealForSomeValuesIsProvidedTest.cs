@@ -111,16 +111,20 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
-        /// <c>sqrt(x) = ln(a)</c> is answered with <c>ln(a)^2</c>, which is not real at <c>a = -2</c> and is
-        /// <c>-pi^2</c> at <c>a = -1</c>, a real root: <c>sqrt(-pi^2) = pi i = ln(-1)</c>.
+        /// <c>sqrt(x) = ln(a)</c> is answered with <c>ln(a)^2</c>, which is not real at <c>a = -2</c>. At <c>a = -1</c> it is
+        /// <c>-pi^2</c>, which solves the equation only through <c>sqrt(-pi^2) = pi i</c>, a value that is not real, so
+        /// over the reals it is no root, as <c>sqrt(x) = pi i</c> has none
+        /// (https://github.com/asc-community/AngouriMath/issues/2886, https://github.com/asc-community/AngouriMath/issues/3010).
+        /// At <c>a = e</c> the root is 1.
         /// </summary>
         [Fact]
         public void Issue2975_AWholePowerOfALogarithmWhereItIsReal()
         {
             var roots = Solved("sqrt(x) = ln(a)", Domain.Real);
             Assert.Empty(Members(roots, new Dictionary<string, Entity> { ["a"] = -2 }));
-            var root = Assert.Single(Members(roots, new Dictionary<string, Entity> { ["a"] = -1 }));
-            Assert.True(System.Math.Abs((double)root.RealPart + System.Math.PI * System.Math.PI) < 1e-12 && IsReal(root), $"{root}");
+            Assert.Empty(Members(roots, new Dictionary<string, Entity> { ["a"] = -1 }));
+            var root = Assert.Single(Members(roots, new Dictionary<string, Entity> { ["a"] = MathS.e }));
+            Assert.True(System.Math.Abs((double)root.RealPart - 1) < 1e-12 && IsReal(root), $"{root}");
         }
 
         /// <summary>
