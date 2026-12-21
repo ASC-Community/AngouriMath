@@ -69,7 +69,15 @@ namespace AngouriMath
                     return null;
                 // A part is a residual only against what the value is known to, not against 1: zeta(-2 + 10^(-60) i)
                 // is about -3 * 10^(-62) i. https://github.com/asc-community/AngouriMath/issues/1944
-                return Complex.CreateAtScales(re.RoundToPrecision(context), im.RoundToPrecision(context), scale, scale);
+                // Nor is the value rounded onto a rational except at a whole s <= 0, where it is the polynomial
+                // -B_(1 - s)(a)/(1 - s) in a, rational at a rational a and at some others, as zeta(-1, (1 + sqrt(5))/2)
+                // is -7/12. Elsewhere a value near a rational is that value and no rounding: zeta(10^(-60) sqrt(3)),
+                // about -1/2 - 1.6 10^(-60), was -1/2. A decimal s is whole where it is written so. To go with the
+                // downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                return si.IsZero && sr.Sign <= 0 && sr.IsInteger()
+                    ? Complex.CreateAtScales(re.RoundToPrecision(context), im.RoundToPrecision(context), scale, scale)
+                    : Complex.CreateAtScalesNotOntoARational(re.RoundToPrecision(context), im.RoundToPrecision(context), scale, scale);
             }
 
             /// <summary>
@@ -199,7 +207,10 @@ namespace AngouriMath
             {
                 var guard = 20 + (int)(2 * Math.Log10(2 + Math.Abs(s.Re.ToDouble()) + Math.Abs(s.Im.ToDouble())));
                 var work = Working(context, guard);
-                var reflected = (Re: EDecimal.One.Subtract(s.Re, work), Im: s.Im.Negate());
+                // 1 - s with every digit of s: near 0, 1 - s at the working digits kept only as many of s as it is above
+                // 10^(-working), and zeta(-10^(-60) sqrt(2)) was right to 73 digits.
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                var reflected = (Re: EDecimal.One.Subtract(s.Re, Working(context, guard + HowFarBelowOne(s.Re))), Im: s.Im.Negate());
                 if (ZetaBySummation(reflected, (EDecimal.One, EDecimal.Zero), work, work.Precision.ToInt32Checked()) is not var (zeta, _))
                     return null;
                 var pi = InternalAMExtensions.ConstantCache.Lookup(work).Pi;
@@ -219,6 +230,15 @@ namespace AngouriMath
                 var gamma = GammaOf(reflected, work);
                 var value = Multiply(Multiply(Multiply(twoToTheS, piToTheSLessOne, work), Multiply(sine, gamma, work), work), zeta, work);
                 return (value, Magnitude(value).ScaleByPowerOfTen(digits - work.Precision.ToInt32Checked()));
+            }
+
+            /// <summary>How many digits <paramref name="x"/> is below 1, up to 2000, and 0 where it is not below.</summary>
+            private static int HowFarBelowOne(EDecimal x)
+            {
+                if (x.IsZero || !x.IsFinite)
+                    return 0;
+                var size = x.Exponent.Add(x.Mantissa.Abs().GetDigitCountAsEInteger());
+                return size.Sign >= 0 ? 0 : size.CompareTo(-2000) < 0 ? 2000 : -size.ToInt32Unchecked();
             }
 
             /// <summary>

@@ -1489,7 +1489,7 @@ namespace AngouriMath
             static bool TakesItsArgumentsUnrounded(Entity node) => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
                 or Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf or Logf
                 or Factorialf or Betaf or Polygammaf or Zetaf or LambertWf or IncompleteGammaf
-                or Binomialf or FallingFactorialf or RisingFactorialf
+                or Binomialf or FallingFactorialf or RisingFactorialf or CatalanNumberf or HarmonicNumberf
                 or Erff or Erfcf or Erfif or Eif or Lif or Sif or Cif or Shif or Chif
                 || node is Powf(_, var exponent) && exponent is not Integer;
         }

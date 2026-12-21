@@ -389,6 +389,14 @@ namespace AngouriMath
                 var sign = n.ToEInteger().IsEven ? EDecimal.One : EDecimal.One.Negate();
                 if (s.IsZero)
                     return (EDecimal.Zero, offset.Sign > 0 ? sign : sign.Negate());
+                // Near a whole t, from the offset itself: cos(pi (1/2 - |offset|)) keeps the sine only to the working digits
+                // of 1, and zeta(-10^(-60) sqrt(2)), reflected through sin(pi s/2), was right to 73 digits.
+                // https://github.com/asc-community/AngouriMath/issues/3040
+                if (offset.Abs().CompareTo(EDecimal.Create(25, -2)) <= 0)
+                {
+                    var near = InternalAMExtensions.ConstantCache.Lookup(work).Pi.Multiply(offset, work);
+                    return (near.Cos(work).Multiply(sign, work), offset.IsZero ? EDecimal.Zero : near.Sin(work).Multiply(sign, work));
+                }
                 var angle = InternalAMExtensions.ConstantCache.Lookup(work).Pi.Multiply(s, work);
                 var cos = angle.Sin(work).Multiply(sign, work);
                 var sin = offset.IsZero ? EDecimal.Zero : angle.Cos(work).Multiply(offset.Sign > 0 ? sign : sign.Negate(), work);
