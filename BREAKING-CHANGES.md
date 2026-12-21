@@ -774,6 +774,32 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### An inverted logarithm keeps a root only where its value is defined, and over the reals only where the root is real
+
+**Silent: members that are NaN, infinite or not real at some values of the names go there.** What the two entries
+above left. A logarithm equal to a value with no value has no root, and a logarithm to a base other than 1 is never 0,
+but the inversion did not ask: `ln(x) = c ln(b)` was `{ e ^ (c ln(b)) }` at `b = 0`, which is 0 or `+oo`;
+`log(b, x) = log(b, c)` was `{ c }` at `c = 0`; and `log(x, b) = c` was `{ b ^ (1 / c) }` at `c = 0`, NaN. Each root
+now carries the value's domain, and with `x` in the base `not c = 0`. Over the reals `e ^ (x ln(b)) = c` was
+`{ ln(c) / ln(b) }`, not real at `b = -1, c = 2`; a root through a logarithm of a name that need not be real now
+carries `Im(root) = 0` with its domain, which keeps 1 at `b = -1, c = -1`. And `log(b, x ^ 2) = c` was
+`{ sqrt(b ^ c), -sqrt(b ^ c) }`, `2i` and `-2i` at `b = -4, c = 1`: a whole power of the unknown equal to a value that
+need not be real now carries `Im(v) = 0`, and `Re(v) >= 0` for an even power. Of 15600 generated equations (30 shapes
+of a logarithm or a power to a symbolic base, `b` in 13 values and `c` in 10, both codomains, the names written in
+or substituted after solving, every member checked with mpmath at 50 digits), 108 wrong answers are right, 148
+undecided ones are right, and 4 wrong ones lose their member without gaining the root it missed; no answer got worse.
+Measured on master (63dc25f6b) and on this branch ([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `ln(x) = c ln(b)` | `{ e ^ (c * ln(b)) provided ... }`: 0 at `b = 0, c = 1` | the same, also provided `not b = 0` |
+| `ln(x) / ln(b) = c` | `{ e ^ (c / (1 / ln(b))) provided ... }` | the same, also provided `not ln(b) = 0 and not b = 0` |
+| `log(b, x) = log(b, c)` | `{ b ^ log(b, c) provided ... }`: 0 at `c = 0` | the same, also provided `not c = 0` |
+| `log(x, b) = c` | `{ b ^ (1 / c) provided ... }`: NaN at `c = 0` | the same, also provided `not c = 0` |
+| `e ^ (x ln(b)) = c`, over the reals | `{ ln(c) / ln(b) }` | `{ ln(c) / ln(b) provided Im(ln(c) / ln(b)) = 0 and not ln(b) = 0 and not c = 0 and not b = 0 }` |
+| `log(b, x ^ 2) = c`, over the reals | `{ sqrt(b ^ c), -sqrt(b ^ c) }`, each provided `not b = 0 and not b = 1 and (b > 0 or c = 0 or c = 1)` | the same, also provided `Im(b ^ c) = 0 and Re(b ^ c) >= 0` |
+| `log(b, x) = c`, `log(b, x) = 2`, `b ^ x = c` | | unchanged |
+
 ### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
 
 **Silent: a condition goes, and the roots it dropped come back.** Under `MathS.Settings.Codomain = Domain.Real`,
