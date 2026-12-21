@@ -1762,6 +1762,43 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(root.ToEntity().Evaled, Assert.Single(kept));
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        // What #2958 and #2959 left: a member that is undefined or off the real line at some values of the names.
+        // ln(x) = c ln(b) was { e ^ (c ln(b)) } at b = 0, which is 0 or oo, and log(x, b) = c was { b ^ (1 / c) } at
+        // c = 0, NaN. Over the reals e ^ (x ln(b)) = c was { ln(c) / ln(b) }, not real at b = -1 and c = 2, and
+        // log(b, x ^ 2) = 1 was { sqrt(b), -sqrt(b) }, 2i and -2i at b = -4. Each answer is substituted at the names, and
+        // what is kept is compared with the roots, each checked by substituting it into the equation.
+        [Theory]
+        [InlineData(true, "ln(x) = c * ln(b)", "0, 1: ; 0, -1: ; -1, 1: -1; 2, 2: 4")]
+        [InlineData(false, "ln(x) = c * ln(b)", "0, 1: ; 0, -1: ; 2, 2: 4")]
+        [InlineData(true, "log(b, x) = log(b, c)", "2, 0: ; 2, 3: 3; 1/2, 3: 3")]
+        [InlineData(false, "log(b, x) = log(b, c)", "2, 0: ; 2, 3: 3")]
+        [InlineData(true, "log(x, b) = c", "2, 0: ; 4, 2: 2; 1/4, -1: 4")]
+        [InlineData(true, "log(x, b ^ 2) = c", "-2, 0: ; -2, 2: 2")]
+        [InlineData(true, "e ^ (x * ln(b)) = c", "-1, 2: ; -1, -1: 1; 2, 4: 2; 0, 2: ")]
+        [InlineData(true, "log(b, x ^ 2) = c", "-4, 1: ; 2, 2: 2, -2; -1, 0: 1, -1")]
+        public void Issue2956_AnInvertedMemberIsKeptWhereItIsDefinedAndReal(bool overTheReals, string equation, string rootsAt)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            foreach (var point in rootsAt.Split("; "))
+            {
+                var names = point.Split(":")[0].Split(",", System.StringSplitOptions.TrimEntries);
+                Entity At(Entity expression) => expression.Substitute("b", names[0].ToEntity()).Substitute("c", names[1].ToEntity());
+                var expected = point.Split(":")[1].Split(",", System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries)
+                    .Select(root => (Entity.Number.Complex)root.ToEntity().Evaled).ToList();
+                bool Near(Entity.Number.Complex a, Entity.Number.Complex b)
+                    => ((Entity.Number.Real)Entity.Number.Abs(a - b)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-30")) < 0;
+                var eq = (Entity.Equalsf)At(equation.ToEntity());
+                foreach (var root in expected)
+                    Assert.True(Near((Entity.Number.Complex)eq.Right.Evaled, (Entity.Number.Complex)eq.Left.Substitute("x", root).Evaled), $"{root} is no root of {eq}");
+                var kept = solved.Select(member => At(member).Simplify().Evaled)
+                    .OfType<Entity.Number.Complex>().Where(number => !number.RealPart.IsNaN).ToList();
+                Assert.True(kept.All(value => expected.Any(root => Near(value, root))) && expected.All(root => kept.Any(value => Near(value, root))),
+                    $"{equation} at b, c = {point.Split(":")[0]}: kept {string.Join(", ", kept)}, expected {string.Join(", ", expected)}, from {solved}");
+            }
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

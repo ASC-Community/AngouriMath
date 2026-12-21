@@ -87,18 +87,21 @@ namespace AngouriMath
         partial record Mulf
         {
             // x * a = value => x = value / a, with a minus sign in front of a moved onto value
+            // Over the reals, a factor that need not be real, as ln(b), makes a root that need not be either: e ^ (x ln(b)) = c,
+            // solved as x ln(b) = ln(c), was { ln(c) / ln(b) }, which is not real at b = -1 and c = 2.
+            // https://github.com/asc-community/AngouriMath/issues/2956
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 Multiplier.ContainsNode(x)
-                ? Multiplier.Invert(PolynomialSolver.Quotient(value, Multiplicand), x)
-                : Multiplicand.Invert(PolynomialSolver.Quotient(value, Multiplier), x);
+                ? Powf.OnlyTheRealOnesBy(Multiplicand, Multiplier.Invert(PolynomialSolver.Quotient(value, Multiplicand), x), x)
+                : Powf.OnlyTheRealOnesBy(Multiplier, Multiplicand.Invert(PolynomialSolver.Quotient(value, Multiplier), x), x);
         }
 
         partial record Divf
         {
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 Dividend.ContainsNode(x)
-                // x / a = value => x = a * value
-                ? Dividend.Invert(value * Divisor, x)
+                // x / a = value => x = a * value, real over the reals only where it is, as for a product
+                ? Powf.OnlyTheRealOnesBy(Divisor, Dividend.Invert(value * Divisor, x), x)
                 // a / x = value => x = a / value, where value is not 0, which a / x never is for
                 // a number a other than 0: tan(1/x) = 0 is 1/x = pi n, so x = 1/(pi k) for a whole
                 // k other than 0, and the family was dropped whole for its member 1/0.
@@ -157,6 +160,21 @@ namespace AngouriMath
                         // https://github.com/asc-community/AngouriMath/issues/2710
                         if (pow.Sign < 0)
                             value = WhereAPowerCanBe(value, false);
+                        // Over the reals a whole power of a real x is real, and an even one not negative, so a value
+                        // with a name that need not be real has a real preimage only where it is real, and not
+                        // negative for an even power: log(b, x^2) = 1 was { sqrt(b), -sqrt(b) } at b = -4, which are
+                        // 2i and -2i. A value real wherever it is defined is left to the check of the roots.
+                        // https://github.com/asc-community/AngouriMath/issues/2956
+                        if (Base == x && pow.Abs() > 1 && value.Vars.Any() && IsTheUnknownOverTheReals(x) && MayBeOffTheRealLineWhereDefined(value))
+                        {
+                            var isReal = MathS.Im(value).EqualTo(Integer.Zero);
+                            var where = (pow.IsEven ? isReal & new GreaterOrEqualf(MathS.Re(value), Integer.Zero) : isReal).InnerSimplified;
+                            var decided = where as Boolean ?? where.Evaled as Boolean;
+                            if (decided == Boolean.False)
+                                return Enumerable.Empty<Entity>();
+                            if (decided != Boolean.True)
+                                return Number.GetAllRootsOf1(pow.Abs()).Select(root => (root * MathS.Pow(value, 1 / Exponent)).Provided(where)).ToList();
+                        }
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
                     // A symbolic exponent p leaves the equation unsolved, but for a value of 0. The
@@ -317,6 +335,53 @@ namespace AngouriMath
                 return Roots(candidate, !modulus.EqualTo(Integer.Zero) & !modulus.EqualTo(Integer.One) & !value.EqualTo(Integer.Zero) & isARoot, x)
                     ?.Concat(Roots(principal, modulus.EqualTo(Integer.One) & !Base.EqualTo(Integer.One) & MathS.Im(principal).EqualTo(Integer.Zero), x)
                              ?? Enumerable.Empty<Entity>());
+            }
+
+            /// <summary>
+            /// <paramref name="roots"/>, roots in <paramref name="x"/> of an equation with <paramref name="factor"/> for a
+            /// factor or a divisor, each where it is real if the factor is a logarithm of a name, which need not be real.
+            /// </summary>
+            internal static IEnumerable<Entity>? OnlyTheRealOnesBy(Entity factor, IEnumerable<Entity>? roots, Entity x)
+                => MathS.Settings.Codomain.Value == Core.Domain.Real && !factor.ContainsNode(x)
+                   && factor.Nodes.Any(node => node is Logf && node.Vars.Any())
+                   && MayBeOffTheRealLineWhereDefined(factor)
+                    ? OnlyTheRealOnes(roots, x)
+                    : roots;
+
+            /// <summary>
+            /// Whether <paramref name="expression"/> may have a value off the real line at real values of its names: where
+            /// it has a value is not where it has a real one. c / a is real wherever it is defined, and b ^ c and ln(b) are not.
+            /// </summary>
+            private static bool MayBeOffTheRealLineWhereDefined(Entity expression)
+            {
+                var real = expression.DomainConditionIn(Core.Domain.Real).InnerSimplified;
+                return real is not Boolean { Value: true } && real != expression.DomainCondition.InnerSimplified;
+            }
+
+            /// <summary>Over the reals, whether <paramref name="x"/> is an unknown the caller asked for, and not a name the solver put for a subtree.</summary>
+            private static bool IsTheUnknownOverTheReals(Entity x)
+                => MathS.Settings.Codomain.Value == Core.Domain.Real && x is Variable { Name: var name } && !name.StartsWith("%");
+
+            /// <summary>
+            /// Over the reals, each of <paramref name="roots"/> with a name in it, roots in <paramref name="x"/>, where it
+            /// is real. Only for an unknown the caller asked for: a name the solver substituted for a subtree, as
+            /// <c>%1</c> for ln(x), need not be real where x is.
+            /// </summary>
+            internal static IEnumerable<Entity>? OnlyTheRealOnes(IEnumerable<Entity>? roots, Entity x)
+                => !IsTheUnknownOverTheReals(x)
+                    ? roots
+                    : roots?.SelectMany(root => !root.Vars.Any() ? new[] { root } : WhereItIsReal(root));
+
+            /// <summary><paramref name="root"/> where it is real and defined, decided where it can be.</summary>
+            private static IEnumerable<Entity> WhereItIsReal(Entity root)
+            {
+                var (expression, already) = root is Providedf(var written, var condition) ? (written, condition) : (root, (Entity)Boolean.True);
+                // Where it is defined as well: e ^ (x ln(b)) = c is ln(c) / ln(b), which is 0 at b = 0 and c = 2.
+                var real = (MathS.Im(expression).EqualTo(Integer.Zero) & expression.DomainCondition).InnerSimplified;
+                var decided = real as Boolean ?? real.Evaled as Boolean;
+                return decided == Boolean.False ? Enumerable.Empty<Entity>()
+                    : decided == Boolean.True ? new[] { root }
+                    : new[] { expression.Provided(already is Boolean { Value: true } ? real : already & real) };
             }
 
             /// <summary>Each root of the exponent at <paramref name="value"/>, where <paramref name="condition"/> holds.</summary>
@@ -1250,14 +1315,42 @@ namespace AngouriMath
                 if (Base.ContainsNode(x))
                     // log_x(a) = value => a = x ^ value => x = a ^ (1 / value), a base that is 0 or 1
                     // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
-                    return Within(Base.Invert(overTheReals ? MathS.Pow(Antilogarithm, 1 / value) : PrincipalPower(Antilogarithm, 1 / value, MathS.Ln(Antilogarithm) / value), x), overTheReals
+                    return Within(Base.Invert(overTheReals ? MathS.Pow(Antilogarithm, 1 / value) : PrincipalPower(Antilogarithm, 1 / value, MathS.Ln(Antilogarithm) / value), x), Both(Defined(value, true), overTheReals
                         ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
-                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value)));
+                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value))));
                 // log_a(x) = value => x = a ^ value
-                return Within(Antilogarithm.Invert(overTheReals ? MathS.Pow(Base, value) : PrincipalPower(Base, value, value * MathS.Ln(Base)), x), overTheReals
+                return Within(Antilogarithm.Invert(overTheReals ? MathS.Pow(Base, value) : PrincipalPower(Base, value, value * MathS.Ln(Base)), x), Both(Defined(value, false), overTheReals
                     ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
-                    : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base))));
+                    : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)))));
             }
+
+            /// <summary>
+            /// Where <paramref name="value"/> has a value, and with <paramref name="inTheBase"/> is not 0, which no
+            /// logarithm to a base other than 1 is: a logarithm equal to something undefined has no root, and
+            /// ln(x) = c ln(b) was { e ^ (c ln(b)) } at b = 0, which is 0 or oo, log(b, x) = log(b, c) { c } at
+            /// c = 0, and log(x, a) = c { a ^ (1 / c) } at c = 0, which is NaN. A value with no name in it is left
+            /// to the check of the roots.
+            /// https://github.com/asc-community/AngouriMath/issues/2956
+            /// </summary>
+            private static Entity Defined(Entity value, bool inTheBase)
+            {
+                // The value's own condition is the inversion's to weigh, and a domain would carry it whole.
+                while (value is Providedf(var expression, _))
+                    value = expression;
+                if (!value.Vars.Any())
+                    return Boolean.True;
+                var condition = inTheBase ? value.DomainCondition & !value.EqualTo(Integer.Zero) : value.DomainCondition;
+                var simplified = condition.InnerSimplified;
+                return simplified as Boolean ?? simplified.Evaled as Boolean ?? simplified;
+            }
+
+            // A condition that carries a condition of its own keeps it outside, as it was without the left one.
+            private static Entity Both(Entity left, Entity right)
+                => right is Providedf(var condition, var itsOwn) ? Both(left, condition).Provided(itsOwn)
+                    : left is Boolean { Value: true } ? right
+                    : right is Boolean { Value: true } ? left
+                    : left is Boolean { Value: false } || right is Boolean { Value: false } ? Boolean.False
+                    : left & right;
 
             /// <summary>
             /// The principal power <c>a ^ p</c>, which is <c>e ^ w</c> for <paramref name="logarithm"/>
