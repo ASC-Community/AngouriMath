@@ -2509,7 +2509,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (Numerics.PreciseEvaluation.Of(step, NeverRealDigits) is not { IsFinite: true } slope)
                     return null;
                 var constant = node.Substitute(t, Integer.Zero).InnerSimplified;
-                if (slope.IsReal)
+                // A slope written through numbers off the real line, as 2 pi i / sqrt(-2), is enclosed with an
+                // imaginary part that holds 0 without being 0; its parts say exactly whether it is real.
+                // https://github.com/asc-community/AngouriMath/issues/3010
+                if (slope.IsReal || slope.Im.Mignitude.Sign <= 0 && PartsOf(step) is (_, var stepImaginary) && stepImaginary.InnerSimplified is Integer { IsZero: true })
                     return slope.Re.Mignitude.Sign <= 0 ? null
                         : IsShownNotReal(constant) ? OnTheReals.Nowhere
                         : IsShownReal(constant) ? OnTheReals.Everywhere with { Slope = step, Constant = constant, Zero = (-constant / step).InnerSimplified }
@@ -2650,6 +2653,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static (Entity Re, Entity Im)? PartsOf(Entity constant) => Parts(WrittenOut(constant));
 
+        /// <summary>
+        /// The argument of <c>re + i im</c>, both real, through the arctangent, which is enclosed where an argument is
+        /// not: <c>ln((1 + sqrt(-3)) / 2)</c> has the imaginary part <c>arctan(sqrt(3))</c>, which is <c>pi/3</c>. Or
+        /// <see langword="null"/> where the signs it needs are not shown.
+        /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// </summary>
+        private static Entity? ArgumentOf(Entity re, Entity im)
+        {
+            if (Numerics.PreciseEvaluation.Of(re, NeverRealDigits) is not { IsFinite: true, IsReal: true } real)
+                return null;
+            var imaginary = im.InnerSimplified is Integer { IsZero: true } ? 0
+                : Numerics.PreciseEvaluation.Of(im, NeverRealDigits) is { IsFinite: true, IsReal: true } value && value.Re.Mignitude.Sign > 0 ? value.Re.Low.Sign
+                : (int?)null;
+            if (real.Re.Mignitude.Sign > 0)
+                return real.Re.Low.Sign > 0 ? MathS.Arctan(im / re)
+                    : imaginary is { } sign ? MathS.Arctan(im / re) + (sign < 0 ? -MathS.pi : MathS.pi) : null;
+            return re.InnerSimplified is Integer { IsZero: true } && imaginary is { } side and not 0 ? side * MathS.pi / 2 : null;
+        }
+
         private static (Entity Re, Entity Im)? Parts(Entity constant)
         {
             if (constant.Vars.Any())
@@ -2684,7 +2706,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return product;
             }
             if (constant is Logf(var logBase, var antilogarithm) && logBase == MathS.e && Parts(antilogarithm) is (var lr, var li))
-                return (MathS.Ln(MathS.Sqrt(lr.Pow(2) + li.Pow(2))), MathS.Arg(antilogarithm));
+                return (MathS.Ln(MathS.Sqrt(lr.Pow(2) + li.Pow(2))), ArgumentOf(lr, li) ?? MathS.Arg(antilogarithm));
             if (constant is Powf(var @base, var exponent) && @base == MathS.e)
                 return Parts(exponent) is (var er, var ei) ? (MathS.Pow(MathS.e, er) * MathS.Cos(ei), MathS.Pow(MathS.e, er) * MathS.Sin(ei)) : null;
             if (constant is Powf(var radicand, Rational { ERational: var half }) && half.Numerator.Equals(1) && half.Denominator.Equals(2)
@@ -2695,6 +2717,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var im = MathS.Sqrt((modulus - a) / 2);
                 return (MathS.Sqrt((modulus + a) / 2), sign.Re.Low.Sign > 0 ? im : -im);
             }
+            // A radicand that is exactly real has a real root where it is positive, and is on the cut where it is
+            // negative, the principal root there being i sqrt(-a): e^(x sqrt(-2)) = 2 is answered
+            // (ln(2) + 2 pi i n) / sqrt(-2), a line of slope sqrt(2) pi and imaginary part -ln(2) / sqrt(2), and the
+            // parts are what show that no member is real; arcsin(i), written out, is -i ln(i^2 + sqrt(1 - i^2)).
+            // https://github.com/asc-community/AngouriMath/issues/3010
+            if (constant is Powf(var onTheLine, Rational { ERational: var exponentOnTheLine })
+                && exponentOnTheLine.Numerator.Equals(1) && exponentOnTheLine.Denominator.Equals(2)
+                && Parts(onTheLine) is (var real, var zero) && zero.InnerSimplified is Integer { IsZero: true }
+                && Numerics.PreciseEvaluation.Of(real, NeverRealDigits) is { IsFinite: true, IsReal: true } value && value.Re.Mignitude.Sign > 0)
+                return value.Re.Low.Sign > 0 ? (MathS.Sqrt(real), Integer.Zero) : (Integer.Zero, MathS.Sqrt(-real));
             return null;
         }
 

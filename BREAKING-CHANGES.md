@@ -116,6 +116,29 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
 
+### Over the reals, a family of numbers through the square root of a negative number keeps only its real members
+
+**Silent: members that are not real go, and equations left unsolved are answered.** Under
+`MathS.Settings.Codomain = Domain.Real`, a family `c + k n` in a whole `n` whose numbers are written through the square
+root of a negative number, as `sqrt(-2)`, was kept whole. Its slope and its constant were read by enclosure, and the
+enclosure of `2 pi i / sqrt(-2)` holds 0 in its imaginary part without being 0, so whether the members are real was
+not decided: `e^(x sqrt(-2)) = 2` was answered with `(ln(2) + 2 pi i n) / sqrt(-2)`, each member with the imaginary
+part `-ln(2) / sqrt(2)`. The parts of a square root of an exactly real number are now written out, `i sqrt(a)` for
+`sqrt(-a)`, and the argument of a logarithm through its parts and an arctangent, so a slope is shown real exactly, and
+a line with a slope off the real line keeps its one member at the whole `n` where it is real, or none. The default
+codomain, `Domain.Complex`, is unchanged. Measured on master (ade195d9f) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(x * sqrt(-2)) = 2` | `union({ (ln(2) + 2 * pi * i * n) / sqrt(-2) }, n in ZZ)` | `{ }` |
+| `2^(x * sqrt(-3)) = 5` | `union({ (log(2, 5) + 2 * pi * i * n / ln(2)) / sqrt(-3) }, n in ZZ)` | `{ }` |
+| `tan(x * sqrt(-2) + i) = 1 + i` | `union({ (arctan(1 + i) + pi * n - i) / sqrt(-2) }, n in ZZ)` | `{ }` |
+| `sin(x * sqrt(-2)) = i` | `union({ (arcsin(i) + 2 * pi * n) / sqrt(-2) }, n in ZZ)`, real at `n = 0` alone | `{ -ln(sqrt((-1 + sqrt(2)) ^ 2)) * sqrt(2) / 2 }`, which is `arsinh(1) / sqrt(2)` |
+| `e^(x * (1 - i) + 1) = -2` | not solved, `{ x : e ^ (x * (1 - i) + 1) = -2 }` | `{ }` |
+| `sinh(x * (1 + i) + i) = 2` | not solved | `{ }` |
+| `e^(x * sqrt(-2)) = 1` | `union({ 2 * pi * i * n / sqrt(-2) }, n in ZZ)` | the same: every member is real |
+
 ### Over the reals, a family of roots through a symbol is provided where its members are real
 
 **Silent: members that are not real are provided away or go.** Under `MathS.Settings.Codomain = Domain.Real`, a
