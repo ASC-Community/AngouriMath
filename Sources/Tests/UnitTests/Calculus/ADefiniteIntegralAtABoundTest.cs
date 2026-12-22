@@ -90,5 +90,46 @@ namespace AngouriMath.Tests.Calculus
             Is(positive, Integral(integrand, from, to).Substitute("a", 2), $"{integrand} from {from} to {to} at 2");
             Is(negative, Integral(integrand, from, to).Substitute("a", -2), $"{integrand} from {from} to {to} at -2");
         }
+
+        /// <summary>
+        /// With no order between the bounds, the limit at a singular one is taken from both sides.
+        /// https://github.com/asc-community/AngouriMath/issues/3075
+        /// </summary>
+        [Theory]
+        [InlineData("ln(x)", "0", "a", "2", "2 ln(2) - 2")]
+        [InlineData("ln(x)", "0", "a", "-2", "-2 ln(2) + 2 - 2 * pi * i")]
+        [InlineData("ln(x)", "a", "0", "2", "2 - 2 ln(2)")]
+        [InlineData("x ln(x)", "0", "a", "2", "2 ln(2) - 1")]
+        [InlineData("ln(x)^2", "0", "a", "2", "2 ln(2)^2 - 4 ln(2) + 4")]
+        [InlineData("ln(x^2)", "0", "a", "2", "4 ln(2) - 4")]
+        [InlineData("ln(x^2)", "0", "a", "-2", "4 - 4 ln(2)")]
+        [InlineData("ln(a x)", "0", "a", "2", "4 ln(2) - 2")]
+        [InlineData("arctan(1/x)", "0", "a", "2", "2 arctan(1/2) + ln(5)/2")]
+        [InlineData("arctan(1/x)", "0", "a", "-2", "2 arctan(1/2) + ln(5)/2")]
+        [InlineData("x arctan(1/x)", "0", "a", "2", "5/2 arctan(1/2) + 1 - pi/4")]
+        [InlineData("x arctan(1/x)", "0", "a", "-2", "-5/2 arctan(1/2) - 1 + pi/4")]
+        [InlineData("ln(x + a)", "-a", "a", "2", "4 ln(4) - 4")]
+        [InlineData("ln(x - a)", "a", "a + 1", "2", "-1")]
+        [InlineData("sqrt(1 - cos(x))", "0", "a", "2", "2 sqrt(2) (1 - cos(1))")]
+        [InlineData("sqrt(1 - cos(x))", "0", "a", "6", "2 sqrt(2) (1 - cos(3))")]
+        [InlineData("sqrt(1 - cos(x))", "0", "a", "-2", "-2 sqrt(2) (1 - cos(1))")]
+        [InlineData("1/x^2", "0", "a", "2", "+oo")]
+        [InlineData("1/x^2", "0", "a", "-2", "-oo")]
+        [InlineData("1/(x - a)^2", "0", "a", "2", "+oo")]
+        [InlineData("e^(1/x)/x^2", "0", "a", "2", "+oo")]
+        [InlineData("e^(1/x)/x^2", "0", "a", "-2", "-e^(-1/2)")]
+        [InlineData("cos(x) ln(sin(x))", "0", "a", "2", "sin(2) (ln(sin(2)) - 1)")]
+        // Of the cases of its antiderivative one alone is singular at 0; right before as well.
+        [InlineData("1/(a + cos(x))", "0", "a", "2", "2 arctan(tan(1)/sqrt(3))/sqrt(3)")]
+        public void Issue3075_ASingularBoundBesideASymbolicOne(string integrand, string from, string to, string at, string expected)
+            => Is(expected, Integral(integrand, from, to).Substitute("a", at.ToEntity()), $"{integrand} from {from} to {to} at {at}");
+
+        /// <summary>
+        /// The antiderivative of <c>sqrt(1 - cos(x))</c> steps again at <c>2 pi</c>, so what is read from its limit at 0 is
+        /// not the integral past it, and is not claimed there.
+        /// </summary>
+        [Fact]
+        public void Issue3075_NotPastTheNextBreak()
+            => Assert.True(Integral("sqrt(1 - cos(x))", "0", "a").Substitute("a", 7).Evaled.IsNaN);
     }
 }

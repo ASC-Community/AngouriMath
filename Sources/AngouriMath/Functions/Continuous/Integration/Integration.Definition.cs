@@ -972,8 +972,8 @@ namespace AngouriMath
         /// at 0 is <c>0 * -oo</c>, so the integral of <c>ln(x)</c> from 0 to 1 was <c>NaN</c> where it
         /// is -1. The limit is taken only where the value is undefined, so a bound the substitution
         /// answered is answered as before. Its side is known at an infinity, and at a finite bound
-        /// from the other bound where both have numeric values. Elsewhere, and where the limit is
-        /// undefined, the value stays undefined, as it is for <c>sin(x)</c> from 0 to <c>+oo</c>,
+        /// from the other bound where both have numeric values, or it is not needed (see
+        /// <see cref="BesideASymbolicBound"/>). Where the limit is undefined, the value stays undefined, as it is for <c>sin(x)</c> from 0 to <c>+oo</c>,
         /// whose antiderivative has no limit there. Where the limit is not decided there is no value,
         /// <see langword="null"/>, and the integral is left as written.
         /// <para>
@@ -993,6 +993,12 @@ namespace AngouriMath
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
             var value = antiderivative.Substitute(x, bound);
+            // -a + a is not folded, so an antiderivative undefined at a bound that holds a symbol is not seen to be from its
+            // value there: that of ln(x + a), (x + a) ln(x + a) - x, at -a. Where it can be settled no other way, it is
+            // answered as it is where its value is only infinite.
+            if (bound.Evaled is not Number.Real && IsSingularAt(antiderivative, x, bound))
+                return BesideASymbolicBound(antiderivative, x, bound, otherBound, value) is { IsNaN: false } beside ? beside
+                    : value.Simplify().IsNaN ? null : value;
             if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
                 return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity
                     : AnInfinityInTwoDirections(antiderivative, x, bound, value) ?? value;
@@ -1006,7 +1012,8 @@ namespace AngouriMath
                 _ => null
             };
             if (side is not { } inside)
-                return value;
+                return bound.Evaled is Number.Real && otherBound.Evaled is Number.Real ? value
+                    : BesideASymbolicBound(antiderivative, x, bound, otherBound, value);
             // An antiderivative in the incomplete gamma function undefined at a bound is left as written rather than
             // taken to its limit there: x^3 (-x^4)^(-3/4) gamma(3/4, -x^4), the integral of x^2 e^(x^4), is 0 times an
             // infinity at 0, and its limit went through l'Hopital's rule on the whole product, differentiating the function
@@ -1023,6 +1030,151 @@ namespace AngouriMath
                 return null;
             return limit.IsNaN ? value : limit;
         }
+
+        /// <summary>
+        /// The limit of an <paramref name="antiderivative"/> undefined at a finite <paramref name="bound"/>, where the bounds
+        /// have no order that is known because one holds a symbol: the limit from both sides where they agree, and each on
+        /// the condition that the range is on its side where they do not; <see langword="null"/> where it is not decided,
+        /// or the antiderivative may break elsewhere between the bounds.
+        /// </summary>
+        /// <remarks>
+        /// The value there is undefined, which says that the integral has none, and that of <c>ln(x)</c> over
+        /// <c>[0, a]</c> was <c>NaN</c> where it is <c>a ln(a) - a</c>. The antiderivative's other breaks bound what
+        /// <c>F(b) - F(a)</c> answers: that of <c>sqrt(1 - cos(x))</c>, <c>-2 sin(x)/sqrt(1 - cos(x))</c>, steps at 0 and
+        /// at each whole turn, and the answer over <c>[0, a]</c> is through it only for <c>a</c> up to the next one.
+        /// https://github.com/asc-community/AngouriMath/issues/3075
+        /// </remarks>
+        private static Entity? BesideASymbolicBound(Entity antiderivative, Variable x, Entity bound, Entity otherBound, Entity value)
+        {
+            // A condition on the symbols alone is not the limit's to take.
+            if (antiderivative is Providedf(var body, var condition) && !condition.ContainsNode(x))
+                return BesideASymbolicBound(body, x, bound, otherBound, value) is { } underTheCondition ? new Providedf(underTheCondition, condition) : null;
+            if (HoldsAnIncompleteGammaFunction(antiderivative) || antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x))
+                || NearestBreaksBeside(antiderivative, x, bound) is not var (below, above))
+                return null;
+            var fromAbove = LimitAtTheBound(antiderivative, x, bound, ApproachFrom.Right);
+            if (fromAbove.Nodes.Any(node => node is Limitf))
+                return null;
+            var fromBelow = LimitAtTheBound(antiderivative, x, bound, ApproachFrom.Left);
+            var belowIsDecided = !fromBelow.Nodes.Any(node => node is Limitf);
+            if (fromAbove.IsNaN && fromBelow.IsNaN)
+                return value;
+            if (belowIsDecided && !fromAbove.IsNaN && !fromBelow.IsNaN
+                && (fromAbove == fromBelow || (fromAbove - fromBelow).Simplify() is Number.Complex { IsZero: true }))
+                return (below, above) switch
+                {
+                    (null, null) => fromAbove,
+                    ({ } least, null) => new Providedf(fromAbove, otherBound > least),
+                    (null, { } most) => new Providedf(fromAbove, otherBound < most),
+                    ({ } least, { } most) => new Providedf(fromAbove, (otherBound > least) & (otherBound < most))
+                };
+            var whereAbove = new Providedf(fromAbove, above is { } next ? (otherBound > bound) & (otherBound < next) : otherBound > bound);
+            return belowIsDecided
+                ? new Piecewise(new[] { whereAbove, new Providedf(fromBelow, below is { } last ? (otherBound < bound) & (otherBound > last) : otherBound < bound) })
+                : whereAbove;
+        }
+
+        /// <summary>
+        /// The breaks of <paramref name="antiderivative"/> nearest to <paramref name="bound"/>, below it and above it, each
+        /// <see langword="null"/> where there is none on that side; and <see langword="null"/> as a whole where they cannot
+        /// be listed.
+        /// </summary>
+        private static (Entity? Below, Entity? Above)? NearestBreaksBeside(Entity antiderivative, Variable x, Entity bound)
+        {
+            var at = bound.Evaled as Number.Real;
+            (Entity At, Number.Real Value)? below = null, above = null;
+            return Read(antiderivative) ? (below?.At, above?.At) : null;
+
+            bool Read(Entity node)
+            {
+                if (!node.ContainsNode(x))
+                    return true;
+                if (at is { IsFinite: true } && node.Vars.All(variable => variable == x))
+                    return ReadBeside(node, at);
+                var argument = node switch
+                {
+                    Divf(_, var denominator) => denominator,
+                    Powf(_, Number.Real { IsNegative: false }) => null,
+                    Powf(var @base, _) => @base,
+                    Logf(_, var antilogarithm) => antilogarithm,
+                    Signumf(var signed) => signed,
+                    Arccotanf(var inner) => inner,
+                    Eif(var inner) => inner,
+                    Cif(var inner) => inner,
+                    Chif(var inner) => inner,
+                    _ => null
+                };
+                return node is not (Tanf or Cotanf or Secantf or Cosecantf or Argf or Lif or Arcsecantf or Arccosecantf)
+                    && (argument is null || !argument.ContainsNode(x) || BreaksOnlyAtTheBound(argument)) && node.DirectChildren.All(Read);
+            }
+
+            // Two periods of the common functions are enough for the nearest breaks where they cannot all be listed.
+            bool ReadBeside(Entity node, Number.Real point)
+            {
+                var span = Integer.Create(13);
+                var breaksAbove = AntiderivativeBreaks.Inside(node, x, point, Number.Real.PositiveInfinity)
+                    ?? (AntiderivativeBreaks.Inside(node, x, point, (Number.Real)(point + span)) is { Count: > 0 } nearAbove ? nearAbove : null);
+                var breaksBelow = AntiderivativeBreaks.Inside(node, x, Number.Real.NegativeInfinity, point)
+                    ?? (AntiderivativeBreaks.Inside(node, x, (Number.Real)(point - span), point) is { Count: > 0 } nearBelow ? nearBelow : null);
+                if (breaksAbove is null || breaksBelow is null)
+                    return false;
+                if (breaksAbove.Count > 0 && (above is not { } nearestAbove || breaksAbove[0].Value < nearestAbove.Value))
+                    above = breaksAbove[0];
+                if (breaksBelow.Count > 0 && (below is not { } nearestBelow || breaksBelow[breaksBelow.Count - 1].Value > nearestBelow.Value))
+                    below = breaksBelow[breaksBelow.Count - 1];
+                return true;
+            }
+
+            // With a symbol in the way, only an argument that is linear in x and 0 at the bound, or never 0 beside it; a
+            // factor of one with no symbol in it is read as above.
+            bool BreaksOnlyAtTheBound(Entity argument)
+            {
+                while (argument is Powf(var inner, Number.Real { IsPositive: true }))
+                    argument = inner;
+                if (argument is Divf(var numerator, _))
+                {
+                    if (!numerator.ContainsNode(x))
+                        return true;
+                    argument = numerator;
+                }
+                if (argument is Mulf(var left, var right))
+                    return (!left.ContainsNode(x) || BreaksOnlyAtTheBound(left)) && (!right.ContainsNode(x) || BreaksOnlyAtTheBound(right));
+                if (at is { IsFinite: true } && argument.Vars.All(variable => variable == x))
+                    return ReadBeside(MathS.Ln(argument), at);
+                return IsASumOfEvenPowers(argument, x)
+                    || TreeAnalyzer.TryGetPolyLinear(argument, x, out _, out _) && IsZeroAt(argument, x, bound);
+            }
+        }
+
+        /// <summary>
+        /// Whether <paramref name="argument"/> is a sum of even powers and positive numbers with one of them free of
+        /// <paramref name="x"/>, such as <c>x^2 + a^2</c>, which for real values of its symbols is 0 at no <paramref name="x"/>
+        /// but where that one is 0.
+        /// </summary>
+        private static bool IsASumOfEvenPowers(Entity argument, Variable x)
+            => argument is Sumf && Sumf.LinearChildren(argument).ToList() is var terms && terms.All(IsNotNegative)
+                && terms.Any(term => !term.ContainsNode(x) && term.Evaled is not Number.Complex { IsZero: true })
+                && argument.Nodes.All(node => node is Variable or Number.Real or Sumf or Minusf or Mulf or Powf(_, Integer));
+
+        private static bool IsNotNegative(Entity term) => term switch
+        {
+            Number.Real { IsNegative: false } => true,
+            Powf(_, Integer { EInteger: { IsEven: true, Sign: > 0 } }) => true,
+            Mulf(var left, var right) => IsNotNegative(left) && IsNotNegative(right),
+            _ => false
+        };
+
+        /// <summary>
+        /// Whether a logarithm's argument, a denominator or the base of a negative power in
+        /// <paramref name="antiderivative"/> is 0 at <paramref name="bound"/>.
+        /// </summary>
+        private static bool IsSingularAt(Entity antiderivative, Variable x, Entity bound)
+            => antiderivative.Nodes.Any(node => (node switch
+                {
+                    Divf(_, var denominator) => denominator,
+                    Powf(var @base, Number.Real { IsNegative: true }) => @base,
+                    _ => LogarithmicArgument(node)
+                }) is { } argument && argument.ContainsNode(x) && IsZeroAt(argument, x, bound));
 
         /// <summary>Whether <paramref name="argument"/> is seen to be 0 at <paramref name="at"/>, which can hold symbols.</summary>
         private static bool IsZeroAt(Entity argument, Variable x, Entity at)

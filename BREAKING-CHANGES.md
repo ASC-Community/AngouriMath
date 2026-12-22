@@ -5889,6 +5889,27 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### A definite integral singular at one bound is not NaN because the other holds a symbol
+
+**Silent: `NaN` becomes a value, or the integral as written.** Where an antiderivative is undefined at a bound, its limit
+from inside the range is taken, and between a number and a symbol it is not known which side that is. The value was left
+`NaN`, which says that there is no integral, and that of `ln(x)` over `[0, a]` is `a ln(a) - a`. The limit is now taken
+from both sides. Where they agree it is the value, where they do not each is answered on the condition that the other bound is on
+its side, and where the antiderivative breaks again further on, only up to there. An integral whose limits are not
+decided is left as written. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3075](https://github.com/asc-community/AngouriMath/issues/3075)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `ln(x)` over `[0, a]` | `NaN` | `a (ln(a) - 1)` |
+| `ln(x)^2` over `[0, a]` | `NaN` | `a ln(a)^2 - 2 a (ln(a) - 1)` |
+| `arctan(1/x)` over `[0, a]` | `NaN` | `a arctan(1/a) + ln(a^2 + 1)/2` |
+| `ln(x + a)` over `[-a, a]` | `NaN` | `2 a ln(2 a) - 2 a` |
+| `sqrt(1 - cos(x))` over `[0, a]` | `NaN` | `2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `0 < a < 2 pi`, and `-2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `-2 pi < a < 0` |
+| `1/x^2` over `[0, a]` | `NaN` | `+oo - 1/a` for `a > 0`, `-1/a - +oo` for `a < 0` |
+| `e^(1/x)/x^2` over `[0, a]` | `NaN` | `+oo - e^(1/a)` for `a > 0`, `-e^(1/a)` for `a < 0` |
+| `x^a ln(x)`, `ln(x)/x^a` and `arctan(a/x)` over `[0, a]` | `NaN` | as written |
+
 ### A definite integral through the modulus or the sign of a number off the real line is not answered
 
 **Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
