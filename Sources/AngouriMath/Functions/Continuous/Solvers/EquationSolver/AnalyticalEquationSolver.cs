@@ -117,6 +117,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (!compensateSolving) expr = expr.InnerSimplified; // don't simplify away the 0 on the right hand side of the subtraction
 
+            var outermost = questionsBeingAsked is not { Count: > 0 };
+            if (outermost)
+                PolynomialSolver.ATermWasRoundedAway = false;
+            // A factor that is 0 for every value of the names is 0, as x * 0 = 0 is read: x (a - a) = 0 was { 0 }, the root of the
+            // other factor, and x / (a - a) = 0, which has a value nowhere, too.
+            // https://github.com/asc-community/AngouriMath/issues/3088
+            if (outermost && PolynomialSolver.WithItsIdenticalZerosWritten(expr, x) is var written
+                && !ReferenceEquals(written, expr))
+                expr = written.InnerSimplified;
+
             // A question this thread is already in the middle of asking is not asked again inside
             // itself: the answer to it is whatever the call asking it first settles, and asking it
             // again only asks it again. Two spellings that undo each other made that a cycle --
@@ -137,10 +147,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // declined as a polynomial, was answered { } through a replacement that had lost its x^3 term.
             // https://github.com/asc-community/AngouriMath/issues/2891
             // Once one has been met, nothing asked inside is answered either, since the answer will not be used.
-            var outermost = asked.Count == 0;
-            if (outermost)
-                PolynomialSolver.ATermWasRoundedAway = false;
-            else if (PolynomialSolver.ATermWasRoundedAway)
+            if (PolynomialSolver.ATermWasRoundedAway)
                 return null;
             asked.Add(question);
             Set? solved;
@@ -561,6 +568,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             () => Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified);
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
+                    // An equation every value of the replacement satisfies is one that every x does: a sin(x) = a sin(x) is
+                    // a t = a t. https://github.com/asc-community/AngouriMath/issues/3088
+                    if (solutionsSet == MathS.Sets.C)
+                        return MathS.Sets.C;
                     if (solutionsSet is FiniteSet { IsSetEmpty: true })
                     {
                         // A real replacement with no real root settles it, and another spelling is not asked:
@@ -568,6 +579,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         // and sin(sqrt(x)) sin(y) was answered with logarithms that are real nowhere.
                         // https://github.com/asc-community/AngouriMath/issues/3010
                         if (realReplacement)
+                            return Set.Empty;
+                        // Nor where x cancels, and what is left is not 0: (a tan(x) + b) / (tan(x) - c) = a is
+                        // (a c + b) / (tan(x) - c) = 0, which the spellings in e^(i x) took seconds not to find a root of.
+                        // https://github.com/asc-community/AngouriMath/issues/3088
+                        if (alt.Vars.Any(name => name != x) && IdenticalZero.LeavesNoRootIn(alt, x))
                             return Set.Empty;
                         noReplacementRoot = true;
                     }

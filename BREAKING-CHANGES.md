@@ -646,6 +646,39 @@ rationals in the names, and where it is the zero polynomial the roots are `-(b +
 | `(x - y)^3 = y^2` | the same | `y - (-27 y^2)^(1/3) / 3` and the two through a cube root of unity, the two over the reals `provided -27 y^2 = 0` |
 | a cubic with numbers for coefficients, or whose `D0` is 0 at some values of the name only | | unchanged |
 
+### An equation with a name in it, where a coefficient or what a formula divides by is 0 for every value of the name, keeps its roots
+
+**Silent: roots that had a value nowhere, or not at some values of the name, become the roots; one shape no longer throws.**
+A coefficient that is 0 for every value of the names in it was a term of the polynomial, so `a x = a x` had the root 0
+alone and `(a + b) x^2 = a x^2 + b x^2 + x - 3` two members over 0. It is now decided whether such a coefficient is 0 for
+every value: by collecting its terms, over a common denominator and with a function or a radical in it read as a name, or by
+simplifying it. So is what the formulas for a cubic and a quartic divide by, where only a polynomial was read before: a cube
+shifted by `1/a` lost a root to `0 / 0`, and a quartic that is biquadratic in a shifted `x`, or whose resolvent has no linear
+term, had `0 / 0` for every member, at each value of the name or at a range of them. Where a coefficient is 0 at each value
+tried and is not shown to be 0 at every one, the equation is left unsolved. A coefficient that is 0 at some values of the
+names only, as the `a` of `a x = b` is, is a term as before. Where `x` cancels from a quotient and what is left is not 0
+for every value of the names, no `x` is a root; a factor that is 0 so is read as 0, and a divisor that is leaves no `x`. Measured on master (7e7da478f) and on this branch
+([#3088](https://github.com/asc-community/AngouriMath/issues/3088),
+[#3089](https://github.com/asc-community/AngouriMath/issues/3089),
+[#3090](https://github.com/asc-community/AngouriMath/issues/3090)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `a x = a x` | `{ 0 }` | `CC` |
+| `a x + 1 = a x` | `{ (-1) / (a + -a) }` | `{ }` |
+| `a sin(x) = a sin(x)` | the multiples of `pi` | `CC` |
+| `x (a - a) = 0`, `(x - 1) (a - a) = 0` | `{ 0 }`, `{ 1 }` | `CC` |
+| `(a - a) / x = 0` | `{ }` | `{ x : not x = 0 and x in CC }`, as `0 / x = 0` is |
+| `x / (a - a) = 0` | `{ 0 }` | `{ }`, as `x / 0 = 0` is |
+| `(a tan(x) + b) / (tan(x) - c) = a` | a family through `arctan(-(-c * -a + b) / (a + -a))` | `{ }` |
+| `(a + b) x^2 = a x^2 + b x^2 + x - 3` | two members over `2 * (a + b + -a + -b)` | `{ 3 }` |
+| `(sin(a)^2 + cos(a)^2 - 1) x^2 + x = 3` | two members over `2 * (sin(a)^2 + cos(a)^2 + -1)` | `{ 3 }` |
+| `(a x + 1)^2 = a^2 x^2 + x` | `InvalidOperationException` | `{ (-1) / (2 * a + -1) }` |
+| `(x + a)^4 = 2` | four members, each `0 / 0` at every `a` tried | `{ -4 * a / 4 + -sqrt(-2 * sqrt(2) / 2), ... }`, the four roots |
+| `x^4 - 6 a x^2 + x - 3 a^2 = 0` | four members, each `0 / 0` at a real `a` above 1/4 | four roots through `(8 * a^3 - 1/8) ^ (1/3)` |
+| `(x + 1/a)^3 = 2` | three members, each `0 / 0` at every `a` tried | `{ -(3 * 1 / a + -3 * 2 ^ (1/3)) / 3, ... }`, the three roots |
+| `a x = b`, `a x^2 + b x + c = 0`, a cubic or a quartic in general coefficients | | unchanged |
+
 ### Over the reals, Cardano's two roots through a cube root of unity are provided where all three are real
 
 **Silent: roots go where they are not real, and gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`,
