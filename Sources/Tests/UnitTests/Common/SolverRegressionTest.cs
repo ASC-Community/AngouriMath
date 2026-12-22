@@ -291,6 +291,54 @@ namespace AngouriMath.Tests.Common
             Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", 2).InnerSimplified));
             Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", "i").InnerSimplified));
         }
+        // The family of a sign holds the points with that sign and no others: sgn(x) = 1 was { r_1 }, which holds -3
+        // at r_1 = -3. Each member is a root at a positive value of its parameter, and there is none at another.
+        // https://github.com/asc-community/AngouriMath/issues/3084
+        [Theory]
+        [InlineData("sgn(x) = 1", false)]
+        [InlineData("sgn(x) = 1", true)]
+        [InlineData("sgn(x) = -1", false)]
+        [InlineData("sgn(x) = -1", true)]
+        [InlineData("sgn(x) = i", false)]
+        [InlineData("sgn(2x + 1) = 1", false)]
+        [InlineData("sgn(2x + 1) = -1", true)]
+        [InlineData("sgn(x - i) = (3 + 4i)/5", false)]
+        [InlineData("sgn(x^2 + x) = 1", false)]
+        [InlineData("sgn(abs(x)) = 1", true)]
+        [InlineData("sgn(ln(x)) = 1", false)]
+        [InlineData("sgn(ln(x)) = 1", true)]
+        [InlineData("3 sgn(e^x) - 3 = 0", true)]
+        public void Issue3084_AFamilyOfASignHasNoOtherSign(string equation, bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.NotEmpty(solutions);
+            var difference = ((Entity.Equalsf)equation.ToEntity()) is var (left, right) ? left - right : throw new Xunit.Sdk.XunitException();
+            foreach (var solution in solutions)
+            {
+                var parameter = Assert.Single(solution.Vars.Where(name => name.Name != "x"));
+                foreach (var point in new[] { "1/3", "2" })
+                    Assert.Equal(0d, difference.Substitute("x", solution.Substitute(parameter, point).InnerSimplified).EvalNumerical().Abs().EDecimal.ToDouble(), 12);
+                foreach (var point in new[] { "0", "-1/3", "-3" })
+                    Assert.True(solution.Substitute(parameter, point).Evaled.IsNaN);
+            }
+        }
+
+        // A modulus is not negative, so its sign is never -1; the family was stated under r_1 > 0 and -r_1 >= 0.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Issue3084_TheSignOfAModulusIsNotNegative(bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>("sgn(abs(x)) = -1".ToEntity().Solve("x")));
+        }
+
+        // A sign of 0 has the one preimage 0, with no parameter to state.
+        [Fact]
+        public void Issue3084_ASignOfZeroHasNoParameter()
+            => Assert.Equal(new Entity.Set.FiniteSet("1"), "sgn(x - 1) = 0".ToEntity().Solve("x"));
+
         // https://github.com/asc-community/AngouriMath/issues/2425
         // Over the reals a positive base to a real power is positive, so e^x = t has a real
         // root only for a positive t. e^x + 1 = 0 was answered { ln(-1) }, which is i pi, and

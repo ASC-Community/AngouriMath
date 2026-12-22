@@ -953,6 +953,29 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### An equation between sets is solved by its members, or left unsolved, and not answered `{ }`
+
+**Silent: lost roots are answered.** An equation between two sets in which `x` is not an operand of one side was
+answered `{ }`: `{ x + 1 } = { 2 }`, whose root is 1, and `[1; 2] = [1; 2]`, which holds at every `x`. Two sets of one
+member are now solved as the equation of the members, an interval against one with constant ends as the equations of the
+ends, a set alone as its value, and an equation without `x` is decided. Any other is the set of its roots,
+`{ x : ... }`. The roots of `x \/ A = B` are listed only for a listed `A` and `B` that are known to have them: a part of
+an interval was one root of many. Measured on master (7e7da478f) and on this branch
+([#3081](https://github.com/asc-community/AngouriMath/issues/3081)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `{ x + 1 } = { 2 }` | `{ }` | `{ 1 }` |
+| `{ x } = { 2 }` | `{ x : { x } = { 2 } }` | `{ 2 }` |
+| `[1; x^2] = [1; 4]` | `{ }` | `{ 2, -2 }` |
+| `[x; 2] = [1; 2]` | `{ x : [x; 2] = [1; 2] }` | `{ 1 }` |
+| `x = { 1, 2 }` | `{ }` | `{ { 1, 2 } }` |
+| `[1; 2] = [1; 2]` | `{ }` | `CC` |
+| `{ x } \/ { 1 } = { 1, 2 }` | `{ }` | `{ x : { x, 1 } = { 1, 2 } }` |
+| `{ 1, 2 } \ { x } = { 1 }` | `{ }` | `{ x : { 1, 2 } \ { x } = { 1 } }` |
+| `x \/ [1; 2] = [1; 3]` | `{ (2; 3] }` | `{ x : x \/ [1; 2] = [1; 3] }` |
+| `x \/ { a } = { 1 }` | `{ }` | `{ x : x \/ { a } = { 1 } }` |
+
 ### An inverted logarithm keeps a root only where its value is defined, and over the reals only where the root is real
 
 **Silent: members that are NaN, infinite or not real at some values of the names go there.** What the two entries
@@ -2509,6 +2532,61 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
+### floor, ceil and round take the whole numbers off the real line as well
+
+**Silent: an equation answered `{ }` gets its roots.** Over the complex numbers `floor`, `ceil` and `round` are taken
+componentwise, `floor(5/2 + 3/2 i) = 2 + i`, and an equation with a value `m + n i`, for whole `m` and `n` other than
+0, was answered `{ }`, the value not being in `ZZ`. It is now answered with a parameter for each part. A real value
+and a symbolic one are answered as before, with the real parameter alone, and nothing changes under
+`MathS.Settings.Codomain = Domain.Real`. Measured on master (7e7da478f) and on this branch
+([#3085](https://github.com/asc-community/AngouriMath/issues/3085)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `floor(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 and s_1 in RR and s_1 >= 0 and s_1 < 1 }` |
+| `ceil(x) = 2 + i` | `{ }` | `{ 2 + i - (t_1 + i * s_1) provided ... }`, the same conditions |
+| `round(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 > -1/2 and t_1 < 1/2 and s_1 in RR and s_1 > -1/2 and s_1 < 1/2 }` |
+| `floor(x)^2 = -1` | `{ }` | the families of `i` and of `-i` |
+| `floor(x) = 2` | `{ 2 + t_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` | the same |
+
+### The family of a sign is provided its parameter is positive
+
+**Silent: conditions are added, and families with contradictory conditions become `{ }`.** `sgn(f(x)) = c` is
+`f(x) = c r` for `r = |f(x)| > 0`, and the answer did not state `r > 0`: `sgn(x) = 1` was `{ r_1 }`, which holds
+`-3` at `r_1 = -3`. It is now stated, as `abs` and `floor` state the range of theirs. A modulus is not negative, so
+`sgn(abs(x)) = -1` is `{ }`, over the reals too. And where a parameter is known to range over a real interval, a
+root through a logarithm, an arcsine or an arccosine is no longer provided what holds at every value of it.
+The entries above that show a family over `r_1` show it as it was before this.
+Measured on master (7e7da478f) and on this branch ([#3084](https://github.com/asc-community/AngouriMath/issues/3084)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = 1` | `{ r_1 }` | `{ r_1 provided r_1 > 0 }` |
+| `sgn(x) = -1` | `{ -r_1 }` | `{ -r_1 provided r_1 > 0 }` |
+| `sgn(x) = a` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` | `{ a * r_1 provided (a = 0 or abs(a) = 1) and r_1 > 0 }` |
+| `sgn(ln(x)) = 1` | `{ e ^ r_1 }` | `{ e ^ r_1 provided r_1 > 0 }` |
+| `sgn(arcsin(x)) = 1` | `{ sin(r_1) provided ... }`, in `Re(r_1)` and `Im(r_1)` | `{ sin(r_1) provided r_1 > 0 and r_1 <= 1/2 * pi }` |
+| `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
+| over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }` | `{ }` |
+
+### Over the reals a family over whole numbers and an interval says where it is real
+
+**Silent: conditions are added, and families with no real member become `{ }`.** Over the reals `floor(sin(x)) = 1` is
+`arcsin(1 + t_1) + 2 pi n` for `0 <= t_1 < 1`, and `arcsin(3/2)`, at `t_1 = 1/2`, is not real. A family over a whole
+number and such a parameter now states where its members are real, as a family over one of them did. What holds at every
+value of the parameter is not said, so `floor(cos(x)) = 0` is answered as before. Nothing changes over the complex
+numbers. Measured with `MathS.Settings.Codomain = Domain.Real` on master (7e7da478f) and on this branch
+([#3095](https://github.com/asc-community/AngouriMath/issues/3095)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `floor(sin(x)) = 1` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 1 + t_1 <= 1` |
+| `ceil(sin(x)) = 2` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 2 - t_1 <= 1` |
+| `floor(ln(sin(x))) = 0` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and e ^ t_1 <= 1` |
+| `sgn(sin(x)) = 1` | `arcsin(r_1) + 2 * pi * n` and `pi - arcsin(r_1) + 2 * pi * n`, with no condition | each `provided r_1 > 0 and r_1 <= 1` |
+| `round(sin(x + 1) + 1/2) = 3` | a family with no member, `provided ... and 3 + t_1 - 1/2 <= 1` | `{ }` |
+| `floor(cos(x)) = 0` | `arccos(t_1) + 2 * pi * n` and `-arccos(t_1) + 2 * pi * n`, each `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same |
 
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
@@ -4621,6 +4699,27 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A set operation is decided by its ends and members as written, evaluated too
+
+**Silent: a decision changes.** Two spellings of one number evaluate to decimals that differ in the last digit, and an
+operation between sets, a subset, an equality of sets and a membership in an operation were decided by those decimals
+once the sets were evaluated, which `Simplify` of a count or a statement does as well. A number written two ways at the
+ends or among the members of the two operands is now given one spelling before they are evaluated. That is done only
+where the difference of the two is shown to be 0 exactly, so `pi` and `pi + 10^(-95)` stay two numbers.
+Measured on master (7e7da478f) and on this branch ([#3083](https://github.com/asc-community/AngouriMath/issues/3083)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `card({ sqrt(8) } /\ (0; 2 * sqrt(2)))`, simplified | `1` | `0` |
+| `({ sqrt(8) } /\ (0; 2 * sqrt(2))) = { }`, simplified | `False` | `True` |
+| `sqrt(8) in (0; sqrt(8)] /\ [2 * sqrt(2); 5)`, simplified | `False` | `True` |
+| `(0; sqrt(8)] subset (0; 2 * sqrt(2))`, simplified | `True` | `False` |
+| `(0; sqrt(8)] = (0; 2 * sqrt(2)]`, simplified | `False` | `True` |
+| `card({ sqrt(8), 1 } \/ { 2 * sqrt(2) })`, simplified | `3` | `2` |
+| `(0; sqrt(8)] /\ [2 * sqrt(2); 5)`, evaluated | `{ }` | `{ 2.828... }` |
+| `[0; 1/sqrt(3)] \/ (-1/2; sqrt(3)/3)`, evaluated | `(-1/2; 0.577...)` | `(-1/2; 0.577...]` |
+| `[sqrt(8); 2 * sqrt(2)]`, evaluated | an interval | `{ 2.828... }` |
+
 ### A listed set less a listed set keeps a member that may equal one taken out
 
 **Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
@@ -6225,6 +6324,47 @@ split at 0. A pole on the line still leaves the integral without a finite value
 | `integral(1/(x^3 + 3x - 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.21006…` |
 | `integral(1/(x^3 + x + 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.45528…` |
 | `integral(1/(x^4 + x + 1), x, -oo, +oo)` | `NaN` | a sum over roots = `2.68354…` |
+
+### An inequality holds only where both of its sides are real
+
+**Silent: points are taken out of an answer.** A comparison has a truth value only between real numbers, and an
+inequality is solved through the difference of its sides, in which a part that is real on some of the line only can
+cancel. The answer kept the points where that part is not real: `sqrt(x) + 1 > sqrt(x)` was `RR`, and at -1 it compares
+`1 + i` with `i`. It is now met with where both sides are real. Where that is not found, as where the terms not real
+could cancel within one side, the answer is `{ x : ... }` with the inequality itself. An inequality whose sides are made
+of `x`, names and real numbers by arithmetic, or by functions real on the whole line, is answered as before.
+Measured on master (7e7da478f) and on this branch, the same over the complex numbers and over the reals
+([#3082](https://github.com/asc-community/AngouriMath/issues/3082)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x) + 1 > sqrt(x)` | `RR` | `[0; +oo)` |
+| `x^2 + sqrt(x) <= sqrt(x) + 4` | `[-2; 2]` | `[0; 2]` |
+| `x + sqrt(x) <= sqrt(x)` | `(-oo; 0]` | `{ 0 }` |
+| `x + sqrt(x^2 - 4) > sqrt(x^2 - 4)` | `(0; +oo)` | `[2; +oo)` |
+| `x + sqrt(-x^2 - 1) > sqrt(-x^2 - 1)` | `(0; +oo)` | `{ }` |
+| `arcsin(x) >= arcsin(x)` | `RR` | `[-1; 1]` |
+| `x + arcsin(x) > arcsin(x)` | `(0; +oo)` | `(0; 1]` |
+| `1/sqrt(x) >= 1/sqrt(x)` | `{ x : True } /\ RR \ { 0 }` | `[0; +oo) \ { 0 }` |
+| `sqrt(x)/sqrt(x) + x > 0` | `(-oo; -1) \/ (0; +oo)` | `{ x : sqrt(x) / sqrt(x) + x > 0 }` |
+| `x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1)` | `(0; +oo)` | `{ x : x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1) }` |
+
+### An inequality that is not strict has its ends where a part that is not polynomial cancels
+
+**Silent: ends are added, and decimals leave an answer.** The ends of `<=` and `>=` are the roots of the equation. Where
+a part that is not polynomial cancels, as `sin(x)` in `x^2 + sin(x) <= sin(x) + 2`, the equation was answered with
+decimals, which are not `-sqrt(2)` and `sqrt(2)`: the ends were left out, or the decimals were listed beside the open
+interval. The equation is now that of the polynomial left, and an end is included only where both sides are real.
+Measured on master (7e7da478f) and on this branch ([#3094](https://github.com/asc-community/AngouriMath/issues/3094)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^2 + sin(x) <= sin(x) + 2` | `(-sqrt(2); sqrt(2))` | `[-sqrt(2); sqrt(2)]` |
+| `x^2 - 3 + 2^x <= 2^x + 2 * x + 2` | `(1 - sqrt(6); sqrt(6) + 1)` | `[1 - sqrt(6); sqrt(6) + 1]` |
+| `3 - x^2 + e^(-x) <= e^(-x) - 2` | `(-oo; -sqrt(5)) \/ (sqrt(5); +oo)` | `(-oo; -sqrt(5)] \/ [sqrt(5); +oo)` |
+| `sin(x) + x <= sin(x) + pi` | `{ 3.14159… } \/ (-oo; pi)` | `(-oo; pi]` |
+| `2 * (sin(x) + x^2) <= 2 * sin(x) + 5` | `{ -1.58113…, 1.58113… } \/ (-1/2 * sqrt(10); sqrt(10) / 2)` | `[-1/2 * sqrt(10); sqrt(10) / 2]` |
+| `x^2 + sqrt(x) <= sqrt(x) + 2` | `[-sqrt(2); sqrt(2)]` | `[0; sqrt(2)]` |
 
 ### An inequality with abs of x is solved
 
