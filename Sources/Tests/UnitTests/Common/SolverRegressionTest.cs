@@ -2231,6 +2231,56 @@ namespace AngouriMath.Tests.Common
             Assert.True(isMember == members.Any(member => member.IsFinite && Entity.Number.Abs(member - at) < 1e-40), $"{point} in {solved}");
         }
 
+        private static void AssertMembership(Entity.Set solved, string point, bool isMember)
+        {
+            Assert.True(solved.TryContains(point, out var contains), $"{point} in {solved} is not decided");
+            Assert.True(contains == isMember, $"{point} in {solved}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3097
+        // For v3, which removes the rounding: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // 1 - erf(20) is 5.395865611607900928934999167905345604088 10^(-176) and evaluates to 0. The ends, by mpmath:
+        // 2 / erfc(20) = 3.706541533757778008250785950068434657088 10^175, sqrt(2 / erfc(20)) = 6.088137263365353861222098406618534401223 10^87
+        // and ln(erfc(20)) = -403.5693433341042349629687923481554222175
+        [Theory]
+        [InlineData("x * (1 - erf(20)) > 2", "3706541533757778 * 10 ^ 160", false)]
+        [InlineData("x * (1 - erf(20)) > 2", "3706541533757779 * 10 ^ 160", true)]
+        [InlineData("x * (1 - erf(20)) > 2", "-10 ^ 176", false)]
+        [InlineData("x * (1 - erf(20)) >= 2", "2 / erfc(20)", true)]
+        [InlineData("x * (1 - erf(20)) >= 2", "3706541533757778 * 10 ^ 160", false)]
+        [InlineData("x * (1 - erf(20)) < 2", "3706541533757778 * 10 ^ 160", true)]
+        [InlineData("x * (1 - erf(20)) < 2", "3706541533757779 * 10 ^ 160", false)]
+        [InlineData("x * (1 - erf(20)) <= 2", "10 ^ 176", false)]
+        [InlineData("x * (1 - erf(20)) > 0", "1 / 10 ^ 9", true)]
+        [InlineData("x * (1 - erf(20)) > 0", "-1 / 10 ^ 9", false)]
+        [InlineData("x * (erf(20) - 1) > 2", "-3706541533757778 * 10 ^ 160", false)]
+        [InlineData("x * (erf(20) - 1) > 2", "-3706541533757779 * 10 ^ 160", true)]
+        [InlineData("x - x * erf(20) > 2", "10 ^ 176", true)]
+        [InlineData("x - x * erf(20) > 2", "10 ^ 175", false)]
+        [InlineData("x ^ 2 * (1 - erf(20)) > 2", "6088137263365353 * 10 ^ 72", false)]
+        [InlineData("x ^ 2 * (1 - erf(20)) > 2", "6088137263365354 * 10 ^ 72", true)]
+        [InlineData("x ^ 2 * (1 - erf(20)) > 2", "-6088137263365354 * 10 ^ 72", true)]
+        [InlineData("x ^ 3 * (1 - erf(20)) > 2", "10 ^ 58", false)]
+        [InlineData("x ^ 3 * (1 - erf(20)) > 2", "10 ^ 59", true)]
+        [InlineData("abs(x) * (1 - erf(20)) > 2", "-10 ^ 176", true)]
+        [InlineData("e ^ (x * (1 - erf(20))) > 2", "10 ^ 176", true)]
+        [InlineData("e ^ (x * (1 - erf(20))) > 2", "1", false)]
+        [InlineData("x / (1 - erf(20)) > 2", "1", true)]
+        [InlineData("x / (1 - erf(20)) > 2", "1 / 10 ^ 175", false)]
+        [InlineData("1 - erf(20) > x", "1 / 10 ^ 176", true)]
+        [InlineData("1 - erf(20) > x", "1 / 10 ^ 175", false)]
+        [InlineData("e ^ x > 1 - erf(20)", "-404", false)]
+        [InlineData("e ^ x > 1 - erf(20)", "-403", true)]
+        [InlineData("e ^ x < 1 - erf(20)", "-404", true)]
+        [InlineData("sqrt(x) > erf(20) - 1", "0", true)]
+        [InlineData("x * (sqrt(2) - sqrt(2 + 1 / 10 ^ 60)) > 2", "-10 ^ 61", true)]
+        [InlineData("x * (sqrt(2) - sqrt(2 + 1 / 10 ^ 60)) > 2", "10 ^ 61", false)]
+        // One that cancels as it is written is 0.
+        [InlineData("x * (sqrt(6) - sqrt(2) * sqrt(3)) < 2", "10 ^ 300", true)]
+        [InlineData("x * (sqrt(6) - sqrt(2) * sqrt(3)) > 2", "10 ^ 300", false)]
+        public void Issue3097_AnInequalityWithACoefficientRoundedToZeroHoldsWhereItDoes(string inequality, string point, bool holds)
+            => AssertMembership(inequality.ToEntity().Solve("x"), point, holds);
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

@@ -6756,6 +6756,32 @@ equation `abs(x - 1) = 2` is solved over `CC` as before
 | `abs(1/x) > 1` | throws | `(0; 1) \/ (-1; 0)` |
 | `abs(sqrt(x)) > 1` | throws | unchanged |
 
+### An inequality with a coefficient rounded to 0 is not answered as if it were 0
+
+**Silent: an answer changes, and an inequality that was answered can be left as a set given by its condition.**
+`1 - erf(20)` is `5.4e-176` and evaluates to 0, so `x (1 - erf(20)) > 2` was read as `0 > 2` and answered `{ }`, and `< 2`
+was answered `RR`. A side, a coefficient, a divisor or a bound that only rounding makes 0 is no longer taken for 0. Where it
+is the tail of an error function, it is written as that tail, `erfc(20)`, which evaluates to its value, and the inequality
+is solved; elsewhere the answer is `{ x : ... }` with the inequality itself, whose membership is decided where enclosures settle it. The
+modulus and the sign of an expression whose value only rounding made, as `x (1 - erf(20)) + 2`, are not read off that value.
+This is for 2.x: v3 removes the rounding. Measured on master (119ac5680) and on this branch
+([#3097](https://github.com/asc-community/AngouriMath/issues/3097)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `x (1 - erf(20)) > 2` | `{ }` | `x in (2 / erfc(20); +oo)` |
+| `x (1 - erf(20)) < 2` | `RR` | `x in (-oo; 2 / erfc(20))` |
+| `x (1 - erf(20)) > 0` | `{ }` | `x in (0; +oo)` |
+| `x / (1 - erf(20)) > 2` | `{ }` | `x in (2 / (1 / erfc(20)); +oo)` |
+| `1 - erf(20) > x` | `(-oo; 0)` | `(-oo; erfc(20))` |
+| `e^x > 1 - erf(20)` | `RR` | `(ln(erfc(20)); +oo)` |
+| `x^3 (1 - erf(20)) > 2` | `{ }` | `{ x : x ^ 3 * (1 - erf(20)) > 2 }` |
+| `x (sqrt(2) - sqrt(2 + 10^(-60))) > 2` | `{ }` | `{ x : ... }` with the inequality |
+| `abs(x (1 - erf(20)) + 2)`, simplified | `2` | `abs(x * (1 - erf(20)) + 2)` |
+| `sgn(x (1 - erf(20)) + 2)`, simplified | `1` | `sgn(x * (1 - erf(20)) + 2)` |
+| `abs(erf(20) - 1)`, simplified | `erf(20) - 1`, which is negative | `1 - erf(20)` |
+| `x (1 - erf(10)) > 2`, `x (sqrt(6) - sqrt(2) sqrt(3)) < 2` | | unchanged |
+
 ### A limit under a condition that holds near the point is the expression's limit
 
 **An answer where there was none.** The limit of an expression under a condition, `f provided c`, was not asked of

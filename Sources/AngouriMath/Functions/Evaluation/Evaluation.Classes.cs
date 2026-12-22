@@ -622,6 +622,23 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// <paramref name="constant"/> with the limits its error functions tend to added up and their tails written:
+        /// <c>1 - erf(20)</c>, which evaluates to 0, as <c>erfc(20)</c>, which evaluates to <c>5.4 10^(-176)</c>. Itself where
+        /// there is no tail in it. https://github.com/asc-community/AngouriMath/issues/3097
+        /// </summary>
+        internal static Entity WithErrorFunctionTailsWritten(Entity constant)
+        {
+            if (!constant.Nodes.Any(static part => part is Erff or Erfcf) || ErrorFunctionTails(constant) is not var (others, offset, tails))
+                return constant;
+            Entity written = offset;
+            if (others is not null)
+                written += others;
+            foreach (var (coefficient, tail) in tails)
+                written += coefficient * tail;
+            return written.InnerSimplified;
+        }
+
+        /// <summary>
         /// <paramref name="term"/>, a term of a sum <see cref="ErrorFunctionTails"/> reads, with each factor, quotient or
         /// base of a power in it that is tails alone, its limits cancelling, written as those tails: <c>(1 - erf(25))^2</c>
         /// as <c>erfc(25)^2</c>. As written, its enclosure holds 0 at the digits the tails ask for, and
@@ -1070,7 +1087,10 @@ namespace AngouriMath
             // power that cannot be 0, and was taken for the 0 it evaluated to. The quartic formula takes such a square
             // root of its coefficients for a quartic whose roots are near 10^-30, and wrote the roots of another quartic.
             // https://github.com/asc-community/AngouriMath/issues/2650
-            => SignByTheParts(expr) ?? (expr is Sumf or Minusf or Mulf or Divf or Powf && expr.Evaled is Rational { ERational: { IsZero: false } exactly } ? exactly.Sign : null);
+            => SignByTheParts(expr) ?? (expr is Sumf or Minusf or Mulf or Divf or Powf && expr.Evaled is Rational { ERational: { IsZero: false } exactly }
+                // x (1 - erf(20)) + 2 evaluates to 2, and is negative for x below -2 / (1 - erf(20)).
+                // https://github.com/asc-community/AngouriMath/issues/3097
+                && !(expr.Vars.Count > 0 && HasAPartRoundedPastTheRange(expr)) ? exactly.Sign : null);
 
         /// <summary><see cref="SignOfANonzero"/> as the parts decide it.</summary>
         private static int? SignByTheParts(Entity expr) => expr switch

@@ -1128,5 +1128,25 @@ namespace AngouriMath.Tests.Common
             }
             Assert.Equal(-2, "x * (sqrt(6) - sqrt(2) * sqrt(3)) - 2".ToEntity().InnerSimplified);
         }
+
+        // https://github.com/asc-community/AngouriMath/issues/3097
+        // For v3, which removes the rounding: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // x (1 - erf(20)) + 2 evaluates to 2 whatever x is, and is 0 at x = -2 / (1 - erf(20)), near -3.7 10^175, and negative
+        // below it: its modulus and its sign are not read off that 2. A constant's are, by its enclosure.
+        [Theory]
+        [InlineData("abs(x * (1 - erf(20)) + 2)", "-10 ^ 176", 1)]
+        [InlineData("abs(x * (1 - erf(20)) + 2)", "-10 ^ 175", 1)]
+        [InlineData("abs(x * (1 - erf(20)) - 2)", "10 ^ 176", 1)]
+        [InlineData("abs(x * (1 - erf(20)))", "-1", 1)]
+        [InlineData("sgn(x * (1 - erf(20)) + 2)", "-10 ^ 176", -1)]
+        [InlineData("sgn(x * (1 - erf(20)) + 2)", "-10 ^ 175", 1)]
+        [InlineData("abs(erf(20) - 1)", "0", 1)]
+        [InlineData("abs(1 - erf(20))", "0", 1)]
+        public void Issue3097_AModulusAndASignAreNotReadOffARounding(string expr, string x, int sign)
+        {
+            var there = expr.ToEntity().Simplify().Substitute("x", x);
+            Assert.Equal(sign > 0, (there > 0).Simplify().EvalBoolean());
+            Assert.Equal(sign < 0, (there < 0).Simplify().EvalBoolean());
+        }
     }
 }

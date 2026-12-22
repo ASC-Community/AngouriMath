@@ -2889,10 +2889,22 @@ namespace AngouriMath
                         // is assumed about the sign of a symbol either -- there the value cannot
                         // be read at all and the node is left alone.
                         // https://github.com/asc-community/AngouriMath/issues/881
+                        //
+                        // Nor of an argument whose value only rounding made: x (1 - erf(20)) + 2 evaluates to 2 and is
+                        // negative for x below -2 / (1 - erf(20)). A constant's sign is read from its enclosure instead,
+                        // where it has one: erf(20) - 1 evaluates to 0, and abs(erf(20) - 1) was erf(20) - 1.
+                        // https://github.com/asc-community/AngouriMath/issues/3097
+                        // For v3, which removes the rounding, to take out:
+                        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
                         var argument when argument.Evaled is Real { EDecimal.IsFinite: true } value
-                            => value.EDecimal.IsNegative
-                                ? (-argument).InnerSimplified(isExact)
-                                : argument,
+                            => (RestsOnARounding(argument)
+                                    ? argument.Vars.Count > 0 ? null : OrderByEnclosures(argument, Integer.Zero)
+                                    : value.EDecimal.IsNegative ? -1 : 1) switch
+                                {
+                                    null => null,
+                                    < 0 => (-argument).InnerSimplified(isExact),
+                                    _ => argument
+                                },
 
                         _ => null
                     },
