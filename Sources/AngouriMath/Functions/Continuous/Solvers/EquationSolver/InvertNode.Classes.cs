@@ -2041,6 +2041,8 @@ namespace AngouriMath
             // their own many-to-one inverses.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (IsAWholeNumberOffTheRealLine(value))
+                    return InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value + t, x)
                     ?.Select(c => c.Provided(
@@ -2048,6 +2050,34 @@ namespace AngouriMath
                         & t.In(MathS.Sets.R)
                         & new GreaterOrEqualf(t, 0)
                         & new Lessf(t, 1)));
+            }
+
+            /// <summary>
+            /// Whether <paramref name="value"/> is a number <c>m + n i</c> for whole <c>m</c> and <c>n</c>
+            /// with <c>n</c> not 0, solved for over the complex numbers. floor, ceil and round are taken
+            /// componentwise, floor(5/2 + 3/2 i) = 2 + i, so each takes these values as well as the whole
+            /// numbers: floor(x) = 2 + i was { }, the value not being in ZZ.
+            /// https://github.com/asc-community/AngouriMath/issues/3085
+            /// </summary>
+            internal static bool IsAWholeNumberOffTheRealLine(Entity value)
+                => !SolutionParameters.AskedOverTheReals
+                    && value.Evaled is Complex { RealPart: Integer, ImaginaryPart: Integer { IsZero: false } };
+
+            /// <summary>
+            /// The preimages of <paramref name="value"/>, one that <see cref="IsAWholeNumberOffTheRealLine"/>:
+            /// where <paramref name="argument"/> is <c>value</c> moved by <c>t + i s</c>, for <c>t</c> and
+            /// <c>s</c> each in <paramref name="offsets"/>.
+            /// </summary>
+            internal static IEnumerable<Entity>? InvertInASquare(
+                Entity argument, Entity value, Entity x, System.Func<Entity, Entity, Entity> move, Set.Interval offsets)
+            {
+                var t = SolutionParameters.Mint(value + argument, "t", offsets);
+                var s = SolutionParameters.Mint(value + argument + t, "s", offsets);
+                Entity Within(Entity offset)
+                    => offset.In(MathS.Sets.R)
+                        & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
+                        & new Lessf(offset, offsets.Right);
+                return argument.Invert(move(value, t + MathS.i * s), x)?.Select(c => c.Provided(Within(t) & Within(s)));
             }
         }
 
@@ -2058,6 +2088,8 @@ namespace AngouriMath
             // is subtracted rather than added.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (Floorf.IsAWholeNumberOffTheRealLine(value))
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part - offset, MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value - t, x)
                     ?.Select(c => c.Provided(
@@ -2077,6 +2109,8 @@ namespace AngouriMath
             // out: every point named is a solution, which is the direction that matters.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (Floorf.IsAWholeNumberOffTheRealLine(value))
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
                 return Argument.Invert(value + t, x)
                     ?.Select(c => c.Provided(

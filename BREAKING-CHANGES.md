@@ -2350,6 +2350,23 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### floor, ceil and round take the whole numbers off the real line as well
+
+**Silent: an equation answered `{ }` gets its roots.** Over the complex numbers `floor`, `ceil` and `round` are taken
+componentwise, `floor(5/2 + 3/2 i) = 2 + i`, and an equation with a value `m + n i`, for whole `m` and `n` other than
+0, was answered `{ }`, the value not being in `ZZ`. It is now answered with a parameter for each part. A real value
+and a symbolic one are answered as before, with the real parameter alone, and nothing changes under
+`MathS.Settings.Codomain = Domain.Real`. Measured on master (7e7da478f) and on this branch
+([#3085](https://github.com/asc-community/AngouriMath/issues/3085)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `floor(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 and s_1 in RR and s_1 >= 0 and s_1 < 1 }` |
+| `ceil(x) = 2 + i` | `{ }` | `{ 2 + i - (t_1 + i * s_1) provided ... }`, the same conditions |
+| `round(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 > -1/2 and t_1 < 1/2 and s_1 in RR and s_1 > -1/2 and s_1 < 1/2 }` |
+| `floor(x)^2 = -1` | `{ }` | the families of `i` and of `-i` |
+| `floor(x) = 2` | `{ 2 + t_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` | the same |
+
 ### The family of a sign is provided its parameter is positive
 
 **Silent: conditions are added, and families with contradictory conditions become `{ }`.** `sgn(f(x)) = c` is

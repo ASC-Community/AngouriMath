@@ -63,6 +63,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return current ??= new SolutionParameters();
         }
 
+        /// <summary>
+        /// Whether what is being solved was asked over the reals, which a step of it that is solved over
+        /// the complex numbers, as a replacement for ln(x) is, does not change.
+        /// </summary>
+        internal static bool AskedOverTheReals
+            => MathS.Settings.Codomain.Value == Core.Domain.Real || current is { overTheReals: true };
+
+        private readonly bool overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+
         /// <summary>The scope open on this thread, or <see langword="null"/>.</summary>
         internal static SolutionParameters? Current => current;
 
