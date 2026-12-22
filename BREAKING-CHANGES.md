@@ -1178,6 +1178,41 @@ numerators, which are printed in full.
 | `harmonicnumber(1 + 10^(-60))` | `1` | `harmonicnumber(1000...001/10^60)` |
 | `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `binomial(5000...001/10^60, -1/2)` |
 
+### A constant nearer a rational than an enclosure to two thousand digits tells is not that rational
+
+**Silent: `Simplify` keeps a constant it had replaced by a rational, and some answers that were wrong numbers become the
+right ones.** Evaluation rounds a value within `10^(-50)` of a small rational onto it, and the rational is taken only
+where an enclosure of the constant holds it. The enclosure is worked out to as many digits as the sizes of the constant's
+parts suggest, up to two thousand, and where those sizes asked for more than two thousand, an enclosure holding the
+rational was still taken as showing it: `cosh(1/10^1000)`, `1 + 5 10^(-2001)`, was 1, and so was `tanh(3000)`. Such an
+enclosure now shows nothing, and the constant stays written. The trigonometric table is read the same way, so
+`cos(sqrt(2)/10^1000)` is no longer 1. And the digits now count a rational's denominator as well as its size, since a
+root of `1 + 10^(-800)` is `10^(-800)` from 1 whatever the size of its parts: `sqrt(1 + 10^(-800))` was 1 and
+`sqrt(4 + 10^(-800))` 2 ([#3044](https://github.com/asc-community/AngouriMath/issues/3044)).
+
+Measured on master (ade195d9f) and on this branch against mpmath at 9000 digits, over 333 generated constants (17 shapes
+near a rational and 12 identities whose value is a rational, at `10^(-300)` to `10^(-3000)`, and `tanh`, `1 - 2 e^(-n)`
+and `erf` at large arguments): master gave 120 wrong answers, of which 94 now stay written and 23 are the right rational;
+3 are still wrong, all below the cap (`sinh(1/10^300) 10^300` is 1). 9 answers that were right by the same rounding,
+`2 cos(a)^2 - cos(2 a)` at `a = sqrt(2)/10^900` and smaller, now stay written.
+
+`10^1000` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `cosh(1/10^1000)` | `1` | `(e ^ (1/10^1000) + e ^ (-1/10^1000)) / 2` |
+| `sqrt(1 + 10^(-2001))` | `1` | `sqrt((10^2001 + 1)/10^2001)` |
+| `cos(sqrt(2)/10^1000)` | `1` | `cos(sqrt(2) / 10^1000)` |
+| `tanh(3000)` | `1` | `(e ^ 6000 - 1) / (e ^ 6000 + 1)` |
+| `sqrt(1 + 10^(-800))` | `1` | `sqrt((10^800 + 1)/10^800)` |
+| `sqrt(4 + 10^(-800))` | `2` | `sqrt((4 10^800 + 1)/10^800)` |
+| `ln(erf(100))` | `0` | `ln(erf(100))` |
+| `cosh(1/10^1000) > 1` | `False` | the inequality, written |
+| `cosh(3000)^2 - sinh(3000)^2` | `0` | `1` |
+| `sqrt(1 + 10^(-3000))^2 - 10^(-3000)` | `(10^3000 - 1)/10^3000` | `1` |
+| `ln(e^(1/10^3000)) * 10^3000` | `0` | `1` |
+| `2 cos(sqrt(2)/10^1000)^2 - cos(2 sqrt(2)/10^1000)` | `1` | written |
+
 ### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
 
 **Silent: values change, and `Simplify` keeps a function it had evaluated.** The table of exact trigonometric values was
