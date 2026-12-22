@@ -355,7 +355,8 @@ namespace AngouriMath
         /// value: true where one does; false where one in the digits <see cref="DigitsToEnclose"/> gives holds it and is as
         /// narrow as <see cref="DigitsToResolve"/> asks, or where there is no enclosure; null where every one up to
         /// <see cref="MaxEnclosureDigits"/> holds it and is wider, which decides nothing. One that came out wider, digits
-        /// having been lost to a cancellation, is worked out again in as many more digits as it lost.
+        /// having been lost to a cancellation, is worked out again in as many more digits as it lost, and so is one that a
+        /// part evaluated to a rational asks to be narrower, as <see cref="PartsEvaluatedToARational"/> reads.
         /// </summary>
         /// <remarks>
         /// The digits of <see cref="DigitsToEnclose"/> are those a cancellation of the parts' sizes takes, and a value can
@@ -372,7 +373,8 @@ namespace AngouriMath
             var resolve = DigitsToResolve(expr);
             while (true)
             {
-                if (Numerics.PreciseEvaluation.Of(expr, digits) is not { } enclosure)
+                var evaluation = Numerics.PreciseEvaluation.In(digits);
+                if (evaluation.ValueOf(expr) is not { } enclosure)
                     return false;
                 if (excludes(enclosure, digits))
                     return true;
@@ -380,12 +382,91 @@ namespace AngouriMath
                 // Not more than nothing, NaN included: an enclosure whose size and width are both past the exponents a
                 // double holds is read as it always was.
                 if (!(lost > 0))
-                    return false;
+                {
+                    var (apart, unresolved) = (0.0, 0.0);
+                    if (!PartsEvaluatedToARational(expr, evaluation, digits, resolve, ref apart, ref unresolved))
+                        return null;
+                    // A function flat to the fourth order at the rational a part was rounded onto takes the part's
+                    // distance from it to the fourth power.
+                    resolve = System.Math.Max(resolve, 4 * apart + System.Math.Max(WorkingDigits(), 25));
+                    lost = System.Math.Max(resolve - DigitsResolved(enclosure), unresolved);
+                    if (!(lost > 0))
+                        return false;
+                }
                 if (digits >= MaxEnclosureDigits)
                     return null;
                 // Rounded up to a hundred, as in DigitsToEnclose.
                 digits = (int)System.Math.Min(System.Math.Ceiling((digits + lost) / 100) * 100, MaxEnclosureDigits);
             }
+        }
+
+        /// <summary>
+        /// Reads the parts of <paramref name="expr"/> other than itself that evaluate to a rational, by their enclosures in
+        /// <paramref name="evaluation"/>, in <paramref name="digits"/> digits: <paramref name="apart"/> becomes the most
+        /// digits, relative to the larger of 1 and the rational, at which one is shown apart from its rational, a value only
+        /// rounding made, and <paramref name="unresolved"/> the most digits one that holds its rational falls short of
+        /// <paramref name="resolve"/> by. False where one is apart from its rational by more than the rounding onto a
+        /// rational reaches, <see cref="MathS.Settings.DowncastingTolerance"/>: its value was lost to a cancellation past
+        /// the working digits, and how far the whole is from what was computed from it is not read from any part.
+        /// </summary>
+        /// <remarks>
+        /// The digits <see cref="DigitsToResolve"/> asks for are gauged by the sizes of the parts' values, and a value is no
+        /// nearer a rational than they make it only where it moves as fast as its parts do. A function flat at a point
+        /// squares the distance of its argument from it, and the argument's distance was not read at all where the argument
+        /// evaluated to a rational: <c>sinh(1/10^300) 10^300 - 1</c> evaluates to 0 and is <c>1.7 10^(-601)</c>, and
+        /// <c>cos</c> of it, <c>1 - 1.4 10^(-1202)</c>, was enclosed to seven hundred digits, held 1 and was simplified to
+        /// 1; so were <c>cosh</c> of it, <c>e</c> to it less it, and the sine of a quarter turn more. The argument's own
+        /// enclosure in those digits held 0 as well, having lost three hundred of them, and a part's enclosure is evidence
+        /// only where it is as narrow as the whole's has to be. The whole's is now asked to be narrow to four times the
+        /// digits of a part's distance, which a function flat to the fourth order takes: <c>t - sin(t)</c> is flat to the
+        /// third, and <c>cos(t) - 1 + t^2/2</c> to the fourth, which <c>Simplify</c> writes with <c>t^2/2</c> multiplied
+        /// out, so that no part of it is <c>t^2/2</c>. One flat to a higher order mostly has a part of its own evaluated to
+        /// a rational the further distance is read from, as <c>cos(t) cosh(t)</c> has <c>cos(t)</c>. And a part far from the
+        /// rational it evaluated to is read as no evidence at all: <c>10^300/2 (e^t - e^(-t))</c> at <c>t = 10^(-300)</c> is
+        /// 1 and evaluates to 0, the difference having been rounded onto 0, and <c>cos(1) cos(a) + sin(1) sin(a)</c> of
+        /// it, which is how <c>Simplify</c> writes <c>cos(a - 1)</c>, is as near 1 as <c>cos</c> of the residual.
+        /// https://github.com/asc-community/AngouriMath/issues/3051
+        /// </remarks>
+        private static bool PartsEvaluatedToARational(Entity expr, Numerics.PreciseEvaluation evaluation, int digits, double resolve,
+            ref double apart, ref double unresolved)
+        {
+            foreach (var part in expr.DirectChildren)
+            {
+                if (part is Number)
+                    continue;
+                // The evaluation that enclosed the whole has enclosed its parts on the way, and remembers them.
+                if (part.Evaled is Complex { RealPart: Rational re, ImaginaryPart: Rational im } && evaluation.ValueOf(part) is { } enclosure)
+                {
+                    var digitsApart = System.Math.Min(DigitsApart(enclosure.Re, re, digits), DigitsApart(enclosure.Im, im, digits));
+                    if (digitsApart < -OrderOfTen(MathS.Settings.DowncastingTolerance))
+                        return false;
+                    if (digitsApart < double.PositiveInfinity)
+                        apart = System.Math.Max(apart, digitsApart);
+                    else
+                        unresolved = System.Math.Max(unresolved, resolve - DigitsResolved(enclosure));
+                }
+                if (!PartsEvaluatedToARational(part, evaluation, digits, resolve, ref apart, ref unresolved))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// The digits, relative to the larger of 1 and <paramref name="value"/>, at which <paramref name="interval"/>, worked
+        /// out in <paramref name="digits"/> digits, is apart from <paramref name="value"/>; infinity where it holds it. The
+        /// rational is taken in more digits than the interval, and a gap finer than that is read as more digits still.
+        /// </summary>
+        private static double DigitsApart(Numerics.PreciseInterval interval, Rational value, int digits)
+        {
+            if (!Excludes(interval, value))
+                return double.PositiveInfinity;
+            var rational = PeterO.Numbers.EDecimal.FromEInteger(value.ERational.Numerator)
+                .Divide(PeterO.Numbers.EDecimal.FromEInteger(value.ERational.Denominator), PeterO.Numbers.EContext.ForPrecision(digits + 50));
+            var below = PeterO.Numbers.EContext.ForPrecisionAndRounding(8, PeterO.Numbers.ERounding.Down);
+            var gap = interval.Low.CompareTo(rational) > 0 ? interval.Low.Subtract(rational, below) : rational.Subtract(interval.High, below);
+            if (gap.Sign <= 0)
+                return digits + 50;
+            return System.Math.Max(0, OrderOfTen(rational.Abs())) - OrderOfTen(gap);
         }
 
         /// <summary>

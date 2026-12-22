@@ -1094,6 +1094,38 @@ to `1/2` and imaginary parts from `10^2` to `10^5000`: 396 `NaN` are right and 4
 | `polygamma(1, -10^1001 * i)` | `NaN` | `-5e-2003 + 1e-1001 i` |
 | `polygamma(3, -7/2 + 10^1001 * i)` | `NaN` | `2.4e-4003 + 2e-3003 i` |
 
+### A flat function of a part evaluated to a rational is not the rational an enclosure holds
+
+**Silent: `Simplify` keeps a constant it had replaced by a rational, and some answers that were wrong become the right
+ones.** A constant whose value is near a rational is taken as that rational where an enclosure of it, narrow to the
+digits its parts' sizes ask for, holds it. A function flat at a point squares its argument's distance from the point,
+and an argument that evaluates to the point was not counted among those sizes: `sinh(1/10^300) 10^300 - 1` evaluates to
+0 and is `1.7 10^(-601)`, and `cos` of it, `1 - 1.4 10^(-1202)`, was enclosed to seven hundred digits, held 1, and was
+simplified to 1. Where a part of a constant evaluates to a rational and its enclosure shows it apart, the constant's
+enclosure is now asked to be narrow to four times the digits of that distance, up to two thousand, and every part that
+holds its rational to be as narrow as the whole; a part as far from its rational as the rounding onto one cannot reach,
+whose value was lost to a cancellation, leaves the constant written. The trigonometric table is read the same way
+([#3051](https://github.com/asc-community/AngouriMath/issues/3051)).
+
+Measured on master (6a272d9ae) and on this branch against mpmath at up to 10400 digits, over 805 generated constants
+(23 shapes: 13 of a function flat to the second or fourth order at a point, 4 near a table angle, 3 controls and 3
+identities, each of 5 residuals that evaluate to 0, at 7 sizes from `10^(-51)` to `10^(-2001)`): master gave 187 wrong
+answers, of which 175 now stay written and 12 are the right rational; no answer that was right changed. Such constants take longer to simplify, a second rather than
+a tenth for most: the 115 at `10^300` took 28 s on master and 145 s here.
+
+`10^300` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `cos(sinh(1/10^300) * 10^300 - 1)` | `1` | `cos(10^300/2 * (e ^ (1/10^300) - e ^ (-1/10^300)) - 1)` |
+| `cos(sinh(1/10^500) * 10^500 - 1)` | `1` | `cos(10^500/2 * (e ^ (1/10^500) - e ^ (-1/10^500)) - 1)` |
+| `cosh(sinh(1/10^300) * 10^300 - 1)` | `1` | written |
+| `e^(sinh(1/10^300) * 10^300 - 1) - (sinh(1/10^300) * 10^300 - 1)` | `1` | written |
+| `sin(pi/2 + sinh(1/10^300) * 10^300 - 1)` | `1` | `sin(10^300/2 * (e ^ (1/10^300) - e ^ (-1/10^300)) - 1 + pi / 2)` |
+| `cos(tan(1/10^100) * 10^100 - 1) - 1 + (tan(1/10^100) * 10^100 - 1)^2/2` | `0` | written |
+| `sinh(pi/10^300) - pi/10^300` | `0` | `(e ^ (pi / 10^300) - e ^ (-pi / 10^300)) / 2 - pi / 10^300` |
+| `sin(tan(1/10^700) * 10^700 - 1)^2 + cos(tan(1/10^700) * 10^700 - 1)^2` | `cos(10^700 * tan(1/10^700) - 1) ^ 2` | `1` |
+
 ### A function of an argument rounded onto a rational is asked at the argument
 
 **Silent: a value changes, and `Simplify` keeps a function it had evaluated.** Evaluation rounds a value within
