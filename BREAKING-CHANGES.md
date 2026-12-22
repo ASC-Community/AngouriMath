@@ -6126,6 +6126,30 @@ split at 0. A pole on the line still leaves the integral without a finite value
 | `integral(1/(x^3 + x + 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.45528…` |
 | `integral(1/(x^4 + x + 1), x, -oo, +oo)` | `NaN` | a sum over roots = `2.68354…` |
 
+### An inequality holds only where both of its sides are real
+
+**Silent: points are taken out of an answer.** A comparison has a truth value only between real numbers, and an
+inequality is solved through the difference of its sides, in which a part that is real on some of the line only can
+cancel. The answer kept the points where that part is not real: `sqrt(x) + 1 > sqrt(x)` was `RR`, and at -1 it compares
+`1 + i` with `i`. It is now met with where both sides are real. Where that is not found, as where the terms not real
+could cancel within one side, the answer is `{ x : ... }` with the inequality itself. An inequality whose sides are made
+of `x`, names and real numbers by arithmetic, or by functions real on the whole line, is answered as before.
+Measured on master (7e7da478f) and on this branch, the same over the complex numbers and over the reals
+([#3082](https://github.com/asc-community/AngouriMath/issues/3082)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x) + 1 > sqrt(x)` | `RR` | `[0; +oo)` |
+| `x^2 + sqrt(x) <= sqrt(x) + 4` | `[-2; 2]` | `[0; 2]` |
+| `x + sqrt(x) <= sqrt(x)` | `(-oo; 0]` | `{ 0 }` |
+| `x + sqrt(x^2 - 4) > sqrt(x^2 - 4)` | `(0; +oo)` | `[2; +oo)` |
+| `x + sqrt(-x^2 - 1) > sqrt(-x^2 - 1)` | `(0; +oo)` | `{ }` |
+| `arcsin(x) >= arcsin(x)` | `RR` | `[-1; 1]` |
+| `x + arcsin(x) > arcsin(x)` | `(0; +oo)` | `(0; 1]` |
+| `1/sqrt(x) >= 1/sqrt(x)` | `{ x : True } /\ RR \ { 0 }` | `[0; +oo) \ { 0 }` |
+| `sqrt(x)/sqrt(x) + x > 0` | `(-oo; -1) \/ (0; +oo)` | `{ x : sqrt(x) / sqrt(x) + x > 0 }` |
+| `x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1)` | `(0; +oo)` | `{ x : x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1) }` |
+
 ### An inequality with abs of x is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException`, *"Only

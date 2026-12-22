@@ -2189,6 +2189,188 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="answer"/>, to the inequality <paramref name="inequality"/> between
+        /// <paramref name="left"/> and <paramref name="right"/>, where both sides are real; the set of
+        /// <c>x</c> with the inequality where that is not found.
+        /// </summary>
+        /// <remarks>
+        /// An inequality has a truth value only between real numbers, and it is solved through the difference of its
+        /// sides, in which a part that is real on some of the line only can cancel: sqrt(x) + 1 > sqrt(x) was RR, and at
+        /// -1 it compares 1 + i with i. A side built of x and real numbers by arithmetic is real wherever it has a value,
+        /// and its answer is returned as it is. Over the complex numbers a side is read by its value, so that
+        /// sqrt(x)^2 > -5 holds at -1, and over the reals every part of it has to be real.
+        /// https://github.com/asc-community/AngouriMath/issues/3082
+        /// </remarks>
+        private static Set? WhereBothSidesAreReal(Set? answer, Entity left, Entity right, Entity inequality, Variable x)
+        {
+            if (answer is null || IsArithmetic(left, x) && IsArithmetic(right, x) || answer is FiniteSet { IsSetEmpty: true })
+                return answer;
+            if (WhereItIsReal(left, x) is { } conditions && WhereItIsReal(right, x) is { } ofTheRight)
+            {
+                conditions.UnionWith(ofTheRight);
+                if (conditions.Count == 0)
+                    return answer;
+                if (Meet(answer, conditions, x) is { } met)
+                    return (Set)met.InnerSimplified;
+            }
+            // Not found, it does not matter to an answer inside the part of the line on which every part of both sides is real.
+            var everyPart = new HashSet<Entity>();
+            AddConjuncts(left.DomainConditionIn(Core.Domain.Real), x, everyPart);
+            AddConjuncts(right.DomainConditionIn(Core.Domain.Real), x, everyPart);
+            return answer.InnerSimplified is Set { IsSetEmpty: true }
+                || !HasANumberOffTheRealLine(left) && !HasANumberOffTheRealLine(right)
+                    && Meet(MathS.Sets.R, everyPart, x) is { } line
+                    && Core.Sets.SetOperators.Subset(answer, line.InnerSimplified, isExact: true) == Entity.Boolean.True
+                ? answer
+                : new ConditionalSet(x, inequality);
+        }
+
+        /// <summary>The part of <paramref name="set"/> on which every one of <paramref name="conditions"/> holds, or <see langword="null"/> where one is not solved.</summary>
+        private static Set? Meet(Set set, HashSet<Entity> conditions, Variable x)
+        {
+            foreach (var condition in conditions)
+                if (condition is Notf(Equalsf(var one, var another)))
+                {
+                    if (AnalyticalEquationSolver.Solve(one - another, x).InnerSimplified is not FiniteSet zeros || zeros.Any(zero => zero.Vars.Any()))
+                        return null;
+                    set = MathS.SetSubtraction(set, zeros);
+                }
+                else if (Solved(condition, x) is { } holds && !holds.Nodes.Any(node => node is ConditionalSet))
+                    set = MathS.Intersection(set, holds);
+                else
+                    return null;
+            return set;
+        }
+
+        /// <summary>
+        /// Adds the parts of the conjunction <paramref name="condition"/> with <paramref name="x"/> in them, or false where
+        /// one with no name in it does not hold.
+        /// </summary>
+        private static void AddConjuncts(Entity condition, Variable x, HashSet<Entity> conditions)
+        {
+            if (condition is Andf(var one, var another))
+            {
+                AddConjuncts(one, x, conditions);
+                AddConjuncts(another, x, conditions);
+            }
+            else if (condition.ContainsNode(x) || condition.Evaled is Entity.Boolean { Value: false })
+                conditions.Add(condition);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="side"/> is built by sums, differences, products, quotients, whole powers and
+        /// choices of <paramref name="x"/> and of parts without <paramref name="x"/>, each a real number or with a name in it.
+        /// </summary>
+        private static bool IsArithmetic(Entity side, Variable x)
+            => side switch
+            {
+                Variable => true,
+                Number number => number is Real,
+                Sumf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Minusf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Mulf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Divf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Powf(var @base, Integer) => IsArithmetic(@base, x),
+                Providedf(var value, _) => IsArithmetic(value, x),
+                Piecewise cases => cases.Cases.All(one => IsArithmetic(one.Expression, x)),
+                _ => !side.ContainsNode(x) && (side.Vars.Any() || side.Evaled is Real),
+            };
+
+        /// <summary>
+        /// Conditions on <paramref name="x"/>, all of which hold exactly where <paramref name="side"/> is real, for a
+        /// real <paramref name="x"/> and real names; <see langword="null"/> where they are not found.
+        /// </summary>
+        private static HashSet<Entity>? WhereItIsReal(Entity side, Variable x)
+        {
+            var conditions = new HashSet<Entity>();
+            var (numbers, partial) = Terms(side.InnerSimplified);
+            // x + i is real nowhere.
+            if (numbers.Evaled is Complex and not Real)
+                return partial.Count == 0 ? new() { Entity.Boolean.False } : null;
+            if (MathS.Settings.Codomain.Value == Core.Domain.Real)
+                return HasANumberOffTheRealLine(side) ? null : Conjuncts(side.DomainConditionIn(Core.Domain.Real));
+            if (partial.Count == 0)
+                return conditions;
+            // Terms real only somewhere can be real together where none is, as sqrt(x) - sqrt(x - 1) could be for x < 0,
+            // unless there is one, or each is a square root under a factor of one sign: i a + i b is not real for a and
+            // b that are not negative, and not both 0.
+            if (partial.Count == 1 && WhereTheTermIsReal(partial[0], x) is { } whereReal)
+                return Conjuncts(whereReal);
+            if (partial.Count > 1 && (partial.All(term => IsASquareRoot(term, x, 1)) || partial.All(term => IsASquareRoot(term, x, -1))))
+                return Conjuncts(partial.Select(term => term.DomainConditionIn(Core.Domain.Real)).Aggregate((all, one) => all & one));
+            // sqrt(x)^2 is x. A quotient by a part that is not real, sqrt(x)/sqrt(x), is 1 only on a condition, and the
+            // solver reads its sign from the product of its two parts, which at -1 is that of i * i.
+            return side.Simplify() is var simplified && !simplified.Nodes.Any(static part => part is Providedf or Piecewise)
+                && IsArithmetic(simplified, x) ? conditions : null;
+
+            // The sum of the terms that are numbers, and the terms with x in them that may be off the real line.
+            (Entity Numbers, List<Entity> Partial) Terms(Entity sum)
+            {
+                Entity numbers = Integer.Zero;
+                var partial = new List<Entity>();
+                foreach (var term in Sumf.LinearChildren(sum))
+                    if (!term.ContainsNode(x))
+                    {
+                        if (!term.Vars.Any())
+                            numbers += term;
+                    }
+                    else if (!IsArithmetic(term, x) && !IsRealWhereverDefined(term, x))
+                        partial.Add(term);
+                return (numbers, partial);
+            }
+
+            HashSet<Entity> Conjuncts(Entity condition)
+            {
+                AddConjuncts(condition, x, conditions);
+                return conditions;
+            }
+        }
+
+        /// <summary>Whether <paramref name="part"/> is real wherever it has a value, for a real <paramref name="x"/> and real names.</summary>
+        private static bool IsRealWhereverDefined(Entity part, Variable x)
+            => TreeAnalyzer.Assuming(part.Vars.Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one),
+                () => TreeAnalyzer.IsRealValued(part, x));
+
+        /// <summary>
+        /// Where <paramref name="term"/> is real, for a power with a constant exponent, a logarithm to a positive base, an
+        /// arcsine or an arccosine of something real, each real only where its condition over the reals holds, and for one
+        /// times or over a factor built by arithmetic, which is real where the factor is 0 too; otherwise <see langword="null"/>.
+        /// </summary>
+        private static Entity? WhereTheTermIsReal(Entity term, Variable x)
+        {
+            return term switch
+            {
+                Mulf(var factor, var rest) when IsArithmetic(factor, x) => Times(factor, rest),
+                Mulf(var rest, var factor) when IsArithmetic(factor, x) => Times(factor, rest),
+                Divf(var rest, var factor) when IsArithmetic(factor, x) => Times(factor, rest),
+                Divf(var factor, var rest) when IsArithmetic(factor, x) => Times(factor, rest),
+                Powf(var @base, var exponent) when exponent.Evaled is Real { IsFinite: true } => IfReal(@base),
+                Logf(var @base, var argument) when @base.Evaled is Real { IsPositive: true } => IfReal(argument),
+                Arcsinf(var argument) => IfReal(argument),
+                Arccosf(var argument) => IfReal(argument),
+                _ => null,
+            };
+
+            Entity? IfReal(Entity argument) => IsRealWhereverDefined(argument, x) ? term.DomainConditionIn(Core.Domain.Real) : null;
+
+            Entity? Times(Entity factor, Entity rest)
+                => WhereTheTermIsReal(rest, x) is not { } where ? null
+                    : RealConstant(factor, x) is { IsZero: false } ? where
+                    : where | factor.EqualTo(Integer.Zero) & rest.DomainCondition;
+        }
+
+        /// <summary>Whether <paramref name="term"/> is a square root of something real, times a factor of the sign <paramref name="sign"/>.</summary>
+        private static bool IsASquareRoot(Entity term, Variable x, int sign)
+            => term switch
+            {
+                Mulf(var factor, var rest) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Mulf(var rest, var factor) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Divf(var rest, var factor) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Powf(var @base, Rational { ERational: var half }) => sign > 0 && half.CompareTo(PeterO.Numbers.ERational.Create(1, 2)) == 0 && IsRealWhereverDefined(@base, x),
+                _ => false,
+            };
+
+        /// <summary>
         /// Whether a root demonstrably fails the equation. Anything that cannot be
         /// evaluated to a number -- a root still carrying a symbol of the equation's, or one
         /// whose residual is not finite -- is kept, so that a root is only ever dropped on
@@ -3834,6 +4016,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return undecided is null ? kept : MathS.Union(kept, MathS.Intersection(new FiniteSet(undecided), MathS.Sets.R));
                 case Unionf(Set left, Set right):
                     return MathS.Union(RealRoots(left), RealRoots(right));
+                // An equation that holds everywhere: its two sides are one.
+                case ConditionalSet { Predicate: var predicate } when predicate.InnerSimplified is Entity.Boolean { Value: true }:
+                    return MathS.Sets.R;
                 default:
                     return roots.IsSetEmpty ? roots : MathS.Intersection(roots, MathS.Sets.R);
             }
@@ -3893,19 +4078,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2585
                 ComparisonSign comparison when MonotoneInverted(comparison, x) is { } inverted => inverted,
 
-                Greaterf(var left, var right) =>
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x),
+                Greaterf(var left, var right) => WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x), left, right, expr, x),
                 // An inequality is over the reals, so of the equation's roots only the real ones
                 // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
-                LessOrEqualf(var left, var right) =>
+                LessOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x),
-                GreaterOrEqualf(var left, var right) =>
+                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x), left, right, expr, x),
+                GreaterOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x),
+                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x), left, right, expr, x),
 
-                Lessf(var left, var right) =>
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x),
+                Lessf(var left, var right) => WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x), left, right, expr, x),
 
                 Variable when expr == x => new FiniteSet(true),
 
