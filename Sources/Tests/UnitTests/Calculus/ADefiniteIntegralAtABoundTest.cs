@@ -131,5 +131,84 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void Issue3075_NotPastTheNextBreak()
             => Assert.True(Integral("sqrt(1 - cos(x))", "0", "a").Substitute("a", 7).Evaled.IsNaN);
+
+        /// <summary>
+        /// The limit at an infinite bound is taken with the parameter a finite number, on the condition that the integrand
+        /// has no pole between the bounds. https://github.com/asc-community/AngouriMath/issues/3076
+        /// </summary>
+        [Theory]
+        [InlineData("e^x/(a + e^x)^2", "0", "3", "1/4")]
+        [InlineData("e^x/(a + e^x)^2", "0", "-1/2", "2")]
+        [InlineData("x/(x + a)^3", "0", "3", "1/6")]
+        [InlineData("1/(x + a)^2", "0", "3", "1/3")]
+        [InlineData("1/(x + a)^2", "0", "-3", "+oo")]
+        [InlineData("1/(x + a)^2", "b", "3", "1/(3 + b)")]
+        [InlineData("x/(a + x^2)^2", "0", "3", "1/6")]
+        [InlineData("x/(a + x^2)^2", "1", "3", "1/8")]
+        [InlineData("x/(a + x^2)^2", "1", "-1/2", "1")]
+        [InlineData("1/(x^2 + a)^(3/2)", "0", "3", "1/3")]
+        [InlineData("x e^(-a x)", "0", "3", "1/9")]
+        [InlineData("x e^(-a x)", "0", "-3", "+oo")]
+        [InlineData("x^2 e^(-a x)", "0", "3", "2/27")]
+        [InlineData("x^2 e^(-a x^2)", "0", "3", "sqrt(pi)/(12 sqrt(3))")]
+        [InlineData("x^2 e^(-a x^2)", "-oo", "3", "sqrt(pi)/(6 sqrt(3))")]
+        [InlineData("1/cosh(a x)^2", "0", "3", "1/3")]
+        [InlineData("1/cosh(a x)^2", "0", "-3", "1/3")]
+        [InlineData("1/cosh(a x)^2", "-oo", "-3", "2/3")]
+        [InlineData("e^x/(a + e^x)^2", "-oo", "3", "1/3")]
+        [InlineData("1/((x + 1) (x + a))", "0", "3", "ln(3)/2")]
+        [InlineData("1/((x + 1) (x + a))", "0", "1", "1")]
+        [InlineData("1/((x + 1) (x + a))", "0", "1/2", "2 ln(2)")]
+        [InlineData("1/(x^2 + a x + 1)", "0", "3", "ln((3 + sqrt(5))/(3 - sqrt(5)))/sqrt(5)")]
+        [InlineData("1/(x^2 + a x + 1)", "0", "2", "1")]
+        [InlineData("1/(x^4 + a^4)", "0", "3", "pi/(54 sqrt(2))")]
+        [InlineData("1/(x^4 + a^4)", "0", "-3", "pi/(54 sqrt(2))")]
+        [InlineData("1/(x^2 + a^2)^2", "0", "3", "pi/108")]
+        [InlineData("1/(1 + a x)^2", "0", "3", "1/3")]
+        [InlineData("1/(x (x + a))", "1", "3", "ln(4)/3")]
+        [InlineData("1/(x^2 + a)^2", "0", "3", "pi/(12 sqrt(3))")]
+        [InlineData("1/(x^3 + a^3)", "0", "3", "2 pi/(27 sqrt(3))")]
+        // Right before as well.
+        [InlineData("e^(-a x)", "0", "3", "1/3")]
+        [InlineData("1/(x^2 + a)", "0", "3", "pi/(2 sqrt(3))")]
+        [InlineData("e^(-(x - a)^2)", "-oo", "3", "sqrt(pi)")]
+        [InlineData("e^x/(a + e^(2 x))", "-oo", "3", "pi/(2 sqrt(3))")]
+        public void Issue3076_AParameterAtAnInfiniteBound(string integrand, string from, string at, string expected)
+            => Is(expected.Replace("b", "2"), Integral(integrand, from, "+oo").Substitute("a", at.ToEntity()).Substitute("b", 2),
+                $"{integrand} from {from} at {at}");
+
+        /// <summary>Where the pole is in the range the integral diverges, and no finite value is claimed.</summary>
+        [Theory]
+        [InlineData("e^x/(a + e^x)^2", "0", "-3")]
+        [InlineData("x/(x + a)^3", "0", "-3")]
+        [InlineData("x/(a + x^2)^2", "0", "-3")]
+        [InlineData("1/(x^2 + a)^(3/2)", "0", "-3")]
+        [InlineData("1/((x + 1) (x + a))", "0", "-1/2")]
+        [InlineData("1/((x + 1) (x + a))", "0", "-3")]
+        [InlineData("1/(x^2 + a x + 1)", "0", "-3")]
+        [InlineData("1/(x (x + a))", "1", "-3")]
+        [InlineData("1/(x + a)^2", "b", "-3")]
+        public void Issue3076_NothingFiniteWhereThePoleIsInTheRange(string integrand, string from, string at)
+            => Assert.False(Integral(integrand, from, "+oo").Substitute("a", at.ToEntity()).Substitute("b", 2).EvalNumerical().IsFinite);
+
+        /// <summary>
+        /// The two ends of the line are gone to independently, so an infinity that a parameter leaves standing at one does not
+        /// cancel the same expression at the other. https://github.com/asc-community/AngouriMath/issues/3077
+        /// </summary>
+        [Theory]
+        [InlineData("x/(x^2 + a)", "NaN", "NaN")]
+        [InlineData("sgn(a x)", "NaN", "NaN")]
+        [InlineData("tanh(a x)", "NaN", "NaN")]
+        [InlineData("tan(a x)", "NaN", "NaN")]
+        [InlineData("sin(a x)", "NaN", "NaN")]
+        [InlineData("x e^(-a x^2)", "0", "NaN")]
+        [InlineData("x/(x^2 + 1)^a", "0", "NaN")]
+        [InlineData("x/(x^2 + a)^2", "0", "NaN")]
+        public void Issue3077_TwoInfinitiesWithAParameterDoNotCancel(string integrand, string atThree, string atMinusHalf)
+        {
+            var integral = Integral(integrand, "-oo", "+oo");
+            Is(atThree, integral.Substitute("a", 3), $"{integrand} at 3");
+            Is(atMinusHalf, integral.Substitute("a", "-1/2".ToEntity()), $"{integrand} at -1/2");
+        }
     }
 }

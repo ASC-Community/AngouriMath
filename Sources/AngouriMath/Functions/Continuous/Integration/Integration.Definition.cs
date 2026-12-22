@@ -78,7 +78,7 @@ namespace AngouriMath
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
             : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
                 && !IsConditionedAwayInside(antiderivative, this, x, from, to)
-                ? AcrossTheRange(antiderivative, x, from, to)
+                ? WithAParameterAtAnInfiniteBound(this, antiderivative, x, from, to, AcrossTheRange(antiderivative, x, from, to))
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
                 // changes sign. https://github.com/asc-community/AngouriMath/issues/2605
@@ -118,7 +118,7 @@ namespace AngouriMath
             {
                 var left = mirrored.Integrate(x, Integer.Zero, to);
                 var right = expr.Integrate(x, Integer.Zero, to);
-                return left.Nodes.Any(node => node is Integralf) || right.Nodes.Any(node => node is Integralf)
+                return left.Nodes.Any(node => node is Integralf) || right.Nodes.Any(node => node is Integralf) || TheirInfinitiesCancel(left, right)
                     ? null
                     : InOneDirection(left, right) ?? left + right;
             }

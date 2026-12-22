@@ -5996,6 +5996,33 @@ rightly is lost. Of the 780 indefinite integrals of the same integrands, differe
 answered 90 wrongly and this branch none, answering 52 rightly as master did and conditioning 4. The sweeps of #2791,
 #2797 and #2751 are unchanged.
 
+### A definite integral with a parameter over an infinite range has its value, on the condition that it converges
+
+**Silent: values that were wrong or undefined are right, some with a condition.** An infinite bound was substituted into the
+antiderivative beside the parameter and left standing: `1/(x + a)^2` over `[0, +oo)` was `+oo/(a (+oo + a))`, which is
+`NaN` at every `a`. And at two infinite bounds two such expressions that print alike cancelled, although the bounds go
+to infinity independently: `x/(x^2 + a)` over the line was 0, and diverges for every `a`. An answer holding an infinity is
+now compared, at a few values of the parameter, with the integral taken there, and kept where they agree. Where they do
+not it is taken again, with the condition on the parameter under which the integrand has no pole in the range, `+oo` or `-oo`
+where it diverges to one, and `NaN` where it has no value for any parameter; and it is left as written where that is not
+found. A single value of the parameter that such an answer has no value at, as `sin(a x)` over the line at `a = 0`, is as it
+was. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3076](https://github.com/asc-community/AngouriMath/issues/3076),
+[#3077](https://github.com/asc-community/AngouriMath/issues/3077)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(x + a)^2` over `[0, +oo)` | `+oo/(a (+oo + a))`, `NaN` at each `a` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `e^x/(a + e^x)^2` over `[0, +oo)` | `NaN` | `1/(1 + a)`, provided `1 + a > 0` and `a` is not 0 |
+| `x e^(-a x)` over `[0, +oo)` | `(1 + (-oo a - 1) e^(-oo a))/a^2`, `NaN` at each `a > 0` | `1/a^2` for `a > 0`, `+oo` for `a < 0` |
+| `1/cosh(a x)^2` over `[0, +oo)` | `(e^(+oo a) - 1)/(a (e^(+oo a) + 1))`, `NaN` at each `a > 0` | `1/abs(a)`, provided `a` is not 0 |
+| `1/(x^4 + a^4)` over `[0, +oo)` | arctangents of `+oo/sqrt(...)`, `NaN` at `a = 3` | `sqrt(2) pi/(4 abs(a)^3)`, provided `a` is not 0 |
+| `1/(1 + a x)^2` over `[0, +oo)` | `+oo/(+oo a + 2)` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `ln(x)/(x + a)^2` over `[0, +oo)` | `NaN` at each `a` | as written |
+| `x/(x^2 + a)`, `sgn(a x)`, `tanh(a x)`, `sin(a x)` over `(-oo, +oo)` | `0`, provided `a` is not 0 or the like | `NaN` |
+| `x e^(-a x^2)` over `(-oo, +oo)` | `0`, provided `a` is not 0 | `0`, provided `a > 0` |
+| `x/(x^2 + 1)^a` over `(-oo, +oo)` | `0`, provided `1 - a` is not 0 | `0`, provided `1 - a < 0` |
+
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
 **An answer where there was none.** `ln(x)/(1 + x^2)` has no elementary antiderivative, and its integral over
