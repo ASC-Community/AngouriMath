@@ -74,6 +74,27 @@ Measured on master (a44635820) and on this branch
 | over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
 
+### A root where the equation touches 0, a multiple root, is found to every digit and answered once
+
+**Silent: a lost root is answered, and digits that were wrong are right.** Newton's method goes to a root of
+multiplicity two or more only linearly, and in `double` stops about the square root of its precision short of one.
+`sin(arcsin(x^2) + x) = 1` has its root `0.8241323123025224...` double, where `sin(u) - 1` does: the search came
+back with thirty points around it and twenty-three around a complex pair, each given to fourteen digits of which as few as seven were
+the root's and each off the real line by up to `3 10^-7`, and under `MathS.Settings.Codomain = Domain.Real` every one
+was dropped and the answer was `{ }`. A root of multiplicity `m` is a simple root of the `(m - 1)`-th derivative,
+which is what such a point is now carried to, and kept where the equation is 0 there; the copies are one root. And a
+root where the expression touches 0 on the real line without changing sign, which no point of the grid may reach, is
+now also looked for where the derivative changes sign. Measured on master (8e98f3c31) and on this branch
+([#3042](https://github.com/asc-community/AngouriMath/issues/3042)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `sin(arcsin(x^2) + x) = 1` | 53 numbers near `0.8241...` and `-4.7857... -+ 4.4470...i`, to 14 digits, as few as 7 right; over the reals `{ }` | `{ -4.7857120652884451... -+ 4.4469828052473580...i, 0.8241323123025224... }`; over the reals `{ 0.8241323123025224... }` |
+| `cos(arcsin(x^2) + x) = 1` | 21 numbers near `-6.5725 -+ 4.9011i`, `-0.8767` and `0`, among them `-0.87672621235304`; over the reals `{ -0.87672621235304, 0 }` | `{ -6.5724525871945149... -+ 4.9011389802715382...i, -0.8767262153950624..., 0 }`; over the reals `{ -0.8767262153950624..., 0 }` |
+| over the reals, `sin(arcsin(x/2) + x^2) = -1` | `{ }` | `{ 1.8714025198266534... }` |
+| over the reals, `cos(x + cos(x)/3) = 1` | `{ }` | `union({ ln(0.9502524863136635... - 0.3114806771770934...i) / i + 2 pi n }, n in ZZ)`, which is `-0.3167508287712211... + 2 pi n` |
+| `(x - 1)^3 (2 + sin(x)) - 10^-12 = 0` | `1.0000706019963592...`, `1.0000706097896` and `1.0000706106431` among its roots | `1.0000706019963592...` once |
+
 ### Over the reals, a family of roots that is never real is not answered
 
 **Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
