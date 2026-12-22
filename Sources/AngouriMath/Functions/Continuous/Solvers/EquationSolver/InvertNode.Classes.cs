@@ -2350,13 +2350,17 @@ namespace AngouriMath
             partial record Unionf
             {
                 // f(x) \/ A = value
-                // f(x) = (value \ A) \/ PowerSet(A)
+                // f(x) = (value \ A) \/ PowerSet(A), for a listed value and a listed A. A set that is not
+                // listed has more parts than can be, and whether A is in the value may not be decided: neither
+                // is an equation with no root. https://github.com/asc-community/AngouriMath/issues/3081
                 private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
                 {
                     var (withX, withoutX) = Left.ContainsNode(x) ? (Left, Right) : (Right, Left);
                     if (value is FiniteSet valueFiniteSet && withoutX is FiniteSet A)
                     {
-                        if (A.TryIsSubsetOf(valueFiniteSet, out var isSub) && isSub)
+                        if (!A.TryIsSubsetOf(valueFiniteSet, out var isSub))
+                            return null;
+                        if (isSub)
                         {
                             // What is left of the value is a listed set only where each of its
                             // members is decided to be in A or not; otherwise the preimages are
@@ -2376,7 +2380,7 @@ namespace AngouriMath
                         }
                         else return Empty;
                     }
-                    return withX.InvertNode(value.SetSubtract(withoutX), x);
+                    return null;
                 }
             }
 

@@ -894,6 +894,29 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### An equation between sets is solved by its members, or left unsolved, and not answered `{ }`
+
+**Silent: lost roots are answered.** An equation between two sets in which `x` is not an operand of one side was
+answered `{ }`: `{ x + 1 } = { 2 }`, whose root is 1, and `[1; 2] = [1; 2]`, which holds at every `x`. Two sets of one
+member are now solved as the equation of the members, an interval against one with constant ends as the equations of the
+ends, a set alone as its value, and an equation without `x` is decided. Any other is the set of its roots,
+`{ x : ... }`. The roots of `x \/ A = B` are listed only for a listed `A` and `B` that are known to have them: a part of
+an interval was one root of many. Measured on master (7e7da478f) and on this branch
+([#3081](https://github.com/asc-community/AngouriMath/issues/3081)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `{ x + 1 } = { 2 }` | `{ }` | `{ 1 }` |
+| `{ x } = { 2 }` | `{ x : { x } = { 2 } }` | `{ 2 }` |
+| `[1; x^2] = [1; 4]` | `{ }` | `{ 2, -2 }` |
+| `[x; 2] = [1; 2]` | `{ x : [x; 2] = [1; 2] }` | `{ 1 }` |
+| `x = { 1, 2 }` | `{ }` | `{ { 1, 2 } }` |
+| `[1; 2] = [1; 2]` | `{ }` | `CC` |
+| `{ x } \/ { 1 } = { 1, 2 }` | `{ }` | `{ x : { x, 1 } = { 1, 2 } }` |
+| `{ 1, 2 } \ { x } = { 1 }` | `{ }` | `{ x : { 1, 2 } \ { x } = { 1 } }` |
+| `x \/ [1; 2] = [1; 3]` | `{ (2; 3] }` | `{ x : x \/ [1; 2] = [1; 3] }` |
+| `x \/ { a } = { 1 }` | `{ }` | `{ x : x \/ { a } = { 1 } }` |
+
 ### An inverted logarithm keeps a root only where its value is defined, and over the reals only where the root is real
 
 **Silent: members that are NaN, infinite or not real at some values of the names go there.** What the two entries

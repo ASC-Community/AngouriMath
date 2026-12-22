@@ -77,5 +77,58 @@ namespace AngouriMath.Tests.Algebra
         {
             Assert.Equal(expected.ToEntity(), eq.Solve("x"));
         }
+
+        /// <summary>
+        /// Two sets of one member are equal where the members are, and two intervals where their ends are:
+        /// <c>{ x + 1 } = { 2 }</c> was <c>{ }</c>, where 1 is a root.
+        /// https://github.com/asc-community/AngouriMath/issues/3081
+        /// </summary>
+        [Theory]
+        [InlineData("{ x + 1 } = { 2 }", "{ 1 }")]
+        [InlineData("{ 2 } = { x }", "{ 2 }")]
+        [InlineData("{ x^2 } = { 4 }", "{ 2, -2 }")]
+        [InlineData("{ x } = { a }", "{ a }")]
+        [InlineData("{ sqrt(x) } = { -1 }", "{ }")]
+        [InlineData("[1; x^2] = [1; 4]", "{ 2, -2 }")]
+        [InlineData("[x; x + 1] = [1; 2]", "{ 1 }")]
+        [InlineData("[x; x + 1] = [1; 3]", "{ }")]
+        [InlineData("[x; 2] = (1; 2)", "{ }")]
+        [InlineData("(1; +oo) = (2x; +oo)", "{ 1/2 }")]
+        [InlineData("x = { 1, 2 }", "{ { 1, 2 } }")]
+        [InlineData("[1; 2] = [1; 3]", "{ }")]
+        [InlineData("[1; 2] = [1; 2]", "CC")]
+        public void Issue3081_AnEquationBetweenSetsIsSolvedByItsMembers(string eq, string expected)
+            => Assert.Equal(expected.ToEntity().InnerSimplified, eq.Solve("x").InnerSimplified);
+
+        /// <summary>
+        /// An equation between sets that is not solved is the set of its roots, and not <c>{ }</c>:
+        /// what is listed is in it and what is not is not.
+        /// https://github.com/asc-community/AngouriMath/issues/3081
+        /// </summary>
+        [Theory]
+        [InlineData("{ x } \\/ { 1 } = { 1, 2 }", "2", "1")]
+        [InlineData("{ x + 1, 2 } \\/ { 3 } = { 2, 3 }", "1", "0")]
+        [InlineData("{ 1, 2 } \\ { x } = { 1 }", "2", "3")]
+        [InlineData("{ 1, 2 } \\ { x } = { 1, 2 }", "3", "2")]
+        [InlineData("{ x } /\\ { 1, 2 } = { 1 }", "1", "2")]
+        [InlineData("{ 2x } \\/ [1; 2] = [1; 2]", "3/4", "2")]
+        public void Issue3081_AnUnsolvedEquationBetweenSetsKeepsItsRoots(string eq, string root, string notARoot)
+        {
+            var answer = eq.Solve("x");
+            Assert.True(answer.TryContains(root, out var contains) && contains);
+            Assert.True(answer.TryContains(notARoot, out contains) && !contains);
+        }
+
+        /// <summary>
+        /// The parts of a set that is not listed are not listed as roots, and a value whose membership is not
+        /// decided is no reason for none: <c>x \/ [1; 2] = [1; 3]</c> was <c>(2; 3]</c> alone, where
+        /// <c>[1; 3]</c> is a root, and <c>x \/ { a } = { 1 }</c> was <c>{ }</c>, where <c>{ 1 }</c> is one at <c>a = 1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3081
+        /// </summary>
+        [Theory]
+        [InlineData("x \\/ [1; 2] = [1; 3]")]
+        [InlineData("x \\/ { a } = { 1 }")]
+        public void Issue3081_AUnionWithRootsNotListedIsLeftUnsolved(string eq)
+            => Assert.IsType<ConditionalSet>(eq.Solve("x"));
     }
 }
