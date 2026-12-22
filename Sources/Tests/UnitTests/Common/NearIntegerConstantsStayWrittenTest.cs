@@ -99,6 +99,28 @@ namespace AngouriMath.Tests.Common
             Assert.True(difference is Number.Real real && real.EDecimal.Sign == side, $"{expression} - {near} is {difference}");
         }
 
+        /// <summary>
+        /// A function flat at a point, of an argument that evaluates to that point and is not it, is not taken as its value
+        /// there: <c>sinh(1/10^300) 10^300 - 1</c> evaluates to 0 and is 1.7e-601, and the values are 3.2e-805 to
+        /// 1.4e-2002 from the rational. https://github.com/asc-community/AngouriMath/issues/3051
+        /// </summary>
+        [Theory]
+        [InlineData("cos(sinh(1/10^300) * 10^300 - 1)", "1", -1, 2500)]
+        [InlineData("cos(sinh(1/10^500) * 10^500 - 1)", "1", -1, 4500)]
+        [InlineData("cosh(sinh(1/10^300) * 10^300 - 1)", "1", 1, 2500)]
+        [InlineData("e^(sinh(1/10^300) * 10^300 - 1) - (sinh(1/10^300) * 10^300 - 1)", "1", 1, 2500)]
+        [InlineData("sin(pi/2 + sinh(1/10^300) * 10^300 - 1)", "1", -1, 2500)]
+        [InlineData("cos(sinh(1/10^100) * 10^100 - 1) - 1 + (sinh(1/10^100) * 10^100 - 1)^2 / 2", "0", 1, 2500)]
+        public void AFlatFunctionOfAnArgumentRoundedOntoItsPointIsNotItsValue(string expression, string near, int side, int digits)
+        {
+            var simplified = expression.ToEntity().Simplify();
+            Assert.False(simplified is Number, $"{expression} simplified to the number {simplified}");
+            // Digits enough for the difference not to be rounded onto 0 in turn.
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(digits));
+            var difference = (simplified - near.ToEntity()).EvalNumerical();
+            Assert.True(difference is Number.Real real && real.EDecimal.Sign == side, $"{expression} - {near} is {difference}");
+        }
+
         /// <summary>Identities whose parts are as far apart in size still simplify to their rational.</summary>
         [Theory]
         [InlineData("cosh(1/10^300)^2 - sinh(1/10^300)^2", "1")]
