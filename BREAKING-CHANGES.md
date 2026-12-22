@@ -1939,6 +1939,44 @@ being dropped. Measured on master (f0bd49b1b) and on this branch
 
 Rows that were already right are unchanged, though some answers also keep points that lie on the new family.
 
+### A limit does not read 0 times a part that may be infinite as 0
+
+**Silent: wrong limits become right ones, or unevaluated.** `0 * (+oo)` has no value, and `0 * (+oo + a)`,
+`0 * (+oo) ^ a` and `0 * lambertw(+oo)` evaluated to 0 for the symbol or the function in them. A limit put together from
+the limits of its parts took that 0 for its answer: a term or a factor with a symbol in it was dropped, and a power of a
+base tending to 1 was 1. Such a product is now the indeterminate form it is, and the limit is found by the other rules or
+left unevaluated. A product of powers with a symbol in the exponents is read through its logarithm, and `digamma`,
+`polygamma` and `lambertw` have limits where they are continuous. Values are checked against mpmath.
+([#3061](https://github.com/asc-community/AngouriMath/issues/3061),
+[#3062](https://github.com/asc-community/AngouriMath/issues/3062),
+[#3063](https://github.com/asc-community/AngouriMath/issues/3063))
+
+| Limit | Was | Now |
+| --- | --- | --- |
+| `(x + a) * (1/x)` at `+oo` | `0` | `1` |
+| `(a x) * (1/x)` at `+oo` | `0` | `a` |
+| `(e^x + a) * e^(-x)` at `+oo` | `0` | `1` |
+| `(a/x^2) * (1 - cos(x))` at `0` from the right | `0` | `a * 1/2` |
+| `x^a / x` at `+oo` | `0` | `+oo ^ (a - 1)` |
+| `x^a / x` at `0` from the right | `0 provided Re(a) > 0` | `+oo ^ (1 - a)` |
+| `(1 + 1/x)^(x + a)` at `+oo` | `1` | `e` |
+| `cos(x)^(a/x^2)` at `0` from the right | `1` | `e ^ (a * -1/2)` |
+| `(a tan(x) + x) / x` at `0` | `1` | `1 + a` |
+| `(a sin(x) + x e^x) / x` at `0` | `1` | `a + 1` |
+| `a (digamma(1 + x) - digamma(1)) / x` at `0` from the left | `0` | `a * 1/6 * pi ^ 2` |
+| `(1 + a sin(x))^(1/x)` at `0` from the right | `1` | `e ^ a` |
+| `(1 + a sin(x))^(1/x)` at `0` | `1` | unevaluated; `e ^ a` from each side |
+| `(1 + a ln(1 + x) + lambertw(x))^(1/x)` at `0` | `NaN` | unevaluated |
+| `lambertw(e^x) * (1/x)` at `+oo` | `0` | `1` |
+| `(x lambertw(x)) * (1/x)` at `+oo` | `0` | `+oo` |
+| `binomial(2x, x) * (1/x)` at `+oo` | `0` | unevaluated; it is `+oo` |
+| `sin(x)^a / x` at `0` from the right | `0 provided Re(a) > 0` | unevaluated; it is 0 where `a > 1` |
+| `x^a x^b` at `+oo` | unevaluated | `+oo ^ (a + b)` |
+| `ln(x)^a / x` at `+oo` | unevaluated | `0` |
+| `digamma(1 + x)` at `0` | unevaluated | `-eulergamma` |
+| `lambertw(x)` at `+oo` | unevaluated | `+oo` |
+| `lambertw(x) / ln(x)` at `+oo` | unevaluated | `1` |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number

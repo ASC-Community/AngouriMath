@@ -99,6 +99,9 @@ namespace AngouriMath.Functions.Algebra
                 // lim x->+oo (x!)^(1/x) came back 1 where it is +oo.
                 // https://github.com/asc-community/AngouriMath/issues/754
                 if (LimitFunctional.HoldsAnIndeterminatePowerForm(res)) return null;
+                // Nor 0 times what may be infinite and has no number for its value, which evaluates to 0: (x + a) * (1/x)
+                // is (+oo + a) * 0 here, and is 1. https://github.com/asc-community/AngouriMath/issues/3061
+                if (LimitFunctional.HoldsZeroTimesWhatMayBeInfinite(res)) return null;
                 // Nor an infinity whose direction the values on the way do not point in: the value at the destination drops
                 // the bounded part an infinity there has, and a function of it turns that part into a direction.
                 // sin(arctan(-i + x^2)) at 0 is sin(arctan(-i)) here, sin(-ooi), which is -ooi, where it grows along
@@ -537,6 +540,82 @@ namespace AngouriMath.Functions.Algebra
                     return limit;
             }
             return null;
+        }
+
+        [System.ThreadStatic] private static bool readingTheLogarithmOfAProduct;
+
+        /// <summary>
+        /// A product or a quotient of powers with a symbol in them, <c>c f^p g^q</c>, as <c>c e^(p ln f + q ln g)</c>, by the
+        /// limit of that exponent; or, where the powers are of one base, as <c>c f^(p + q)</c>. So is one the simplification
+        /// has gathered into a single power, as <c>e^(a ln(x)) e^(-x)</c> into <c>e^(a ln(x) - x)</c>.
+        /// </summary>
+        /// <remarks>
+        /// Where the exponent tends to -oo the product tends to 0 whatever the bases, since its modulus is e to the
+        /// exponent's real part. Anything else is read only where each base is positive on the way: a^x / 2^x is 0 at
+        /// a = -1, where e^(x (ln(a) - ln(2))) at +oo has no value. x^a / x at +oo is x^(a - 1), +oo ^ (a - 1), and
+        /// x^a e^(-x) is 0 for every a, a ln(x) - x being -oo: taken a factor at a time, both are +oo ^ a * 0. Without a
+        /// symbol the simplification gathers the powers.
+        /// https://github.com/asc-community/AngouriMath/issues/3061
+        /// </remarks>
+        internal static Entity? SolveByTheLogarithmOfAProductOfPowers(Entity expr, Variable x, bool isAGatheredProduct)
+        {
+            if (readingTheLogarithmOfAProduct || LimitFunctional.IsDifferentiatingAQuotient
+                || expr is not (Mulf or Divf) && !isAGatheredProduct || !expr.Vars.Any(variable => variable != x))
+                return null;
+            Entity coefficient = Integer.One, exponent = Integer.Zero, powers = Integer.Zero;
+            Entity? sharedBase = null;
+            var (count, ofOneBase, arePositive, hasASymbol) = (0, true, true, false);
+            foreach (var factor in Mulf.LinearChildren(expr))
+            {
+                if (!factor.ContainsNode(x))
+                {
+                    coefficient *= factor;
+                    continue;
+                }
+                var (@base, power) = AsAPower(LimitFunctional.AsAPowerOfTheVariable(factor, x));
+                if (@base.ContainsNode(x))
+                {
+                    if (@base != x && !LimitFunctional.IsEventuallyPositive(@base, x, Infinity))
+                        return null;
+                }
+                else
+                    arePositive &= @base.Evaled is Real { IsPositive: true };
+                count++;
+                // A symbol added to the base, as in (x! + a) / e^x, leaves the product as it is without one.
+                hasASymbol |= power.Vars.Any(variable => variable != x) || !@base.ContainsNode(x) && @base.Evaled is not Number;
+                ofOneBase &= sharedBase is null || sharedBase == @base;
+                sharedBase = @base;
+                powers += power;
+                exponent += @base == MathS.e ? power : power * MathS.Ln(@base);
+            }
+            if (count < 2 && !isAGatheredProduct || !hasASymbol || sharedBase is null)
+                return null;
+            readingTheLogarithmOfAProduct = true;
+            try
+            {
+                if (LimitFunctional.ComputeLimit(exponent.InnerSimplified, x, Infinity) is not { } limit
+                    || limit.ContainsNode(x) || limit.Evaled is Number { IsNaN: true } || limit.Nodes.Any(static node => node is Limitf))
+                    return null;
+                if (limit.Evaled == Real.NegativeInfinity)
+                    return Integer.Zero;
+                if (!arePositive)
+                    return null;
+                if (limit.Evaled == Real.PositiveInfinity)
+                    return coefficient == Integer.One ? limit : (Infinity * coefficient).InnerSimplified;
+                return (ofOneBase
+                    ? LimitFunctional.ComputeLimit(coefficient * MathS.Pow(sharedBase, powers.InnerSimplified), x, Infinity)
+                    : coefficient * MathS.Pow(MathS.e, limit))?.InnerSimplified;
+            }
+            finally { readingTheLogarithmOfAProduct = false; }
+
+            static (Entity Base, Entity Power) AsAPower(Entity factor)
+            {
+                Entity power = Integer.One;
+                // (f^p)^n is f^(p n) for a whole n.
+                while (factor is Powf(var inner, var exponent) && (power == Integer.One || power is Integer))
+                    (factor, power) = (inner, (exponent * power).InnerSimplified);
+                return (factor, power);
+            }
         }
 
         private static bool VanishesAtInfinity(Entity expr, Variable x)
