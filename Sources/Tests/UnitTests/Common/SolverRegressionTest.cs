@@ -2162,6 +2162,75 @@ namespace AngouriMath.Tests.Common
             Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>("x * (sqrt(6) - sqrt(2) * sqrt(3)) = 2".ToEntity().Solve("x")));
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3096
+        // A member of a family is a root only where every factor has a value, whatever name stands in the family's step or
+        // offset: ln(0), cot(0) and 1/0 have none, and sin(a x) ln(x) = 0 held 0. A member where they do is kept.
+        [Theory]
+        [InlineData("sin(a * x) * ln(x) = 0", "0", false)]
+        [InlineData("sin(a * x) * ln(x) = 0", "2 * pi / ln(5)", true)]
+        [InlineData("sin(a * x) * ln(x) = 0", "-pi / ln(5)", true)]
+        [InlineData("sin(a * x) * ln(x) = 0", "1", true)]
+        [InlineData("tan(a * x) * ln(x) = 0", "0", false)]
+        [InlineData("tan(a * x) * ln(x) = 0", "-3 * pi / ln(5)", true)]
+        [InlineData("(e ^ (a * x) - 1) * ln(x) = 0", "0", false)]
+        [InlineData("(e ^ (a * x) - 1) * ln(x) = 0", "2 * pi * i / ln(5)", true)]
+        [InlineData("sin(a * x) * (1 / x) = 0", "0", false)]
+        [InlineData("sin(a * x) / x = 0", "0", false)]
+        [InlineData("sin(a * x) / x = 0", "pi / ln(5)", true)]
+        [InlineData("sin(a * x) * gamma(x) = 0", "0", false)]
+        [InlineData("sin(a * x) * sqrt(x) = 0", "0", true)]
+        [InlineData("sin(a * x) * ln(x - 1) = 0", "0", true)]
+        [InlineData("sin(a * x) * ln(x - 1) = 0", "2 * pi / ln(5)", true)]
+        [InlineData("sin(a * (x - 1)) * ln(x - 1) = 0", "1", false)]
+        [InlineData("sin(a * (x - 1)) * ln(x - 1) = 0", "1 + 2 * pi / ln(5)", true)]
+        [InlineData("sin(x + a) * ln(x + a) = 0", "-ln(5)", false)]
+        [InlineData("sin(x + a) * ln(x + a) = 0", "pi - ln(5)", true)]
+        // Every zero of the sine is a pole of the cotangent, and the zeros left are those of the cosine.
+        [InlineData("sin(a * x) * cotan(a * x) = 0", "0", false)]
+        [InlineData("sin(a * x) * cotan(a * x) = 0", "pi / ln(5)", false)]
+        [InlineData("sin(a * x) * cotan(a * x) = 0", "pi / 2 / ln(5)", true)]
+        [InlineData("cos(a * x) * tan(a * x) = 0", "pi / 2 / ln(5)", false)]
+        [InlineData("cos(a * x) * tan(a * x) = 0", "pi / ln(5)", true)]
+        // The poles have the name and the family has none: only the member at 0 is one.
+        [InlineData("sin(2 * x) * cotan(a * x) = 0", "0", false)]
+        [InlineData("sin(2 * x) * cotan(a * x) = 0", "pi", true)]
+        public void Issue3096_AMemberWhereAnotherFactorHasNoValueIsNoRoot(string equation, string point, bool isRoot)
+            => AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "ln(5)"), point, isRoot);
+
+        // https://github.com/asc-community/AngouriMath/issues/3096
+        // x^b has a value at 0 where Re(b) > 0, and is 0 there: the member 0 is a root of the product for those b, and of the
+        // quotient for none.
+        [Theory]
+        [InlineData("sin(2 * x) * x ^ b = 0", "1/2", "0", true)]
+        [InlineData("sin(2 * x) * x ^ b = 0", "-1/2", "0", false)]
+        [InlineData("sin(2 * x) * x ^ b = 0", "-1/2", "pi / 2", true)]
+        [InlineData("sin(2 * x) / x ^ b = 0", "1/2", "0", false)]
+        [InlineData("sin(2 * x) / x ^ b = 0", "1/2", "pi", true)]
+        public void Issue3096_AMemberIsARootWhereThePowerHasAValue(string equation, string b, string point, bool isRoot)
+            => AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("b", b), point, isRoot);
+
+        // https://github.com/asc-community/AngouriMath/issues/3096
+        // The family without its member keeps the condition that says where it is real.
+        [Theory]
+        [InlineData("1/2", "pi / 6", false)]
+        [InlineData("1/2", "pi / 6 + 2 * pi", true)]
+        [InlineData("1/2", "5 * pi / 6", true)]
+        [InlineData("2", "arcsin(2) + 2 * pi", false)]
+        public void Issue3096_AFamilyWithoutAMemberIsRealWhereItWas(string y, string point, bool isRoot)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAmongTheMembers("(sin(x) - y) * (1 / (x - arcsin(y))) = 0".ToEntity().Solve("x").Substitute("y", y), point, isRoot);
+        }
+
+        // The members at the whole numbers nearest 0, as values, since membership in a family with a quotient for its step is
+        // not decided for most numbers outside it. A member whose condition fails has none.
+        private static void AssertAmongTheMembers(Entity solved, string point, bool isMember)
+        {
+            var at = point.ToEntity().EvalNumerical();
+            var members = solved.Members(-4, -3, -2, -1, 0, 1, 2, 3, 4).Select(member => member.Evaled).OfType<Entity.Number.Complex>();
+            Assert.True(isMember == members.Any(member => member.IsFinite && Entity.Number.Abs(member - at) < 1e-40), $"{point} in {solved}");
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

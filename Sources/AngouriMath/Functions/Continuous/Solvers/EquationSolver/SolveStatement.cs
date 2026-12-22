@@ -72,7 +72,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2852
                 IReadOnlyList<Entity> pieces = written.Vars.Any()
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
-                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false })
+                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
+                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member))
                     : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
@@ -209,8 +210,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite
                 || EquationSolver.IsSolvingASystem || SolutionParameters.Current is not { } scope)
                 return roots;
+            // One over a part of the whole numbers was cut where its members are real already, unless a name stands beside it:
+            // then only the members the equation has no value at were left out.
             var parameters = finite.SelectMany(root => root.Vars).Distinct()
-                .Where(name => name != x && scope.IsOwnWholeParameter(name) && scope.SetOf(name) == MathS.Sets.Z).ToList();
+                .Where(name => name != x && scope.IsOwnWholeParameter(name)
+                    && (scope.SetOf(name) == MathS.Sets.Z
+                        || finite.Any(root => root.ContainsNode(name) && root.Vars.Any(other => scope.SetOf(other) is null)))).ToList();
             if (parameters.Count == 0)
                 return roots;
             var continua = finite.SelectMany(root => root.Vars).Distinct().Where(name => name != x && scope.IsOwnRealParameter(name)).ToList();

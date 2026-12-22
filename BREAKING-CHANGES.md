@@ -1099,6 +1099,29 @@ now. The default codomain, `Domain.Complex`, is unchanged. Measured on master (f
 | `e^(2x) + e^x + a^3 - 1 = 0`, `a^4`, `a^6`, `sqrt(a^2)`, `a^(1/3)` | the same, `provided not a = 0` | the same, without it |
 | `e^x + a^2 - 1 = 0`, `e^(2x) + e^x + a - 1 = 0`, `x^2 + x + a^2 - 1 = 0`, anything over the complex numbers | | unchanged |
 
+### A member of a family of roots with a name in its step or offset goes where another factor has no value
+
+**Silent: a root goes, a family comes back, or a member gains a condition.** `sin(a x) ln(x) = 0` held 0, the member
+`n = 0` of `2 pi n / a`, where `ln(0)` has no value; `sin(2 x) ln(x) = 0` already left it out. Members were compared with
+the poles only where the family's parameter was the one variable in it. They are now compared with the equation's names in
+them too, and a member goes where the equation has no value whatever the names are. One that has a value for a range of
+names is written beside the family with that condition, and one that is a pole at single values of a name, as `2 pi / a` is
+for `ln(x - 1)` at `a = 2 pi`, is kept, as before. A family of poles with a name in it, as those of `tan(a x)`, no longer
+takes a whole family without one. Measured on master (119ac5680) and on this branch
+([#3096](https://github.com/asc-community/AngouriMath/issues/3096)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sin(a x) ln(x) = 0`, `sin(a x) (1/x) = 0` | `2 pi n / a` for every whole `n`, 0 among them | for every whole `n` but 0 |
+| `(e^(a x) - 1) ln(x) = 0` | `{ 1 } \/ union({ 2 * pi * i * n / a }, n in ZZ)` | `{ 1 } \/ union({ 2 * pi * i * n / a }, n in ZZ \ { 0 })` |
+| `sin(x + a) ln(x + a) = 0` | `-a` among the roots | not among them |
+| `sin(a x) cotan(a x) = 0` | the zeros of the sine and of the cosine | `union({ (pi / 2 + pi * n) / a }, n in ZZ)` |
+| `cos(a x) tan(a x) = 0` | the zeros of the cosine and of the sine | `union({ pi * n / a }, n in ZZ)` |
+| `sin(2 x) x^b = 0` | 0 for every `b` | 0 provided `Re(b) > 0` |
+| `sin(2 x) / x^b = 0` | 0 among the roots | not among them |
+| `sin(2 x) / tan(a x) = 0` | `union({ (pi + 2 * pi * n) / 2 }, n in ZZ)` | the multiples of `pi` but 0 as well |
+| `sin(a x) / x = 0`, `sin(a x) ln(x - 1) = 0`, `sin(a x + b) ln(x) = 0` | | unchanged |
+
 ### Over the reals, an exponent with a root or a logarithm in it is solved for its real value
 
 **Silent: families over every whole `n` become their real roots.** Under `MathS.Settings.Codomain = Domain.Real`,

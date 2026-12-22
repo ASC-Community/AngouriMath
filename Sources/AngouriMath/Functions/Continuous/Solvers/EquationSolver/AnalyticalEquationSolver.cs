@@ -417,7 +417,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         }
                         else
                             kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
-                                member => !IsAZeroOfTheQuotient(member) || WhereItHasAValue(quotient, x, member) is null));
+                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null));
                     return kept.ToSet();
                 }
                 // A product is zero exactly where one of its factors is. Without this the
@@ -483,7 +483,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             }
                             else
                                 kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
-                                    member => !ProductIsDefinedAt(member)));
+                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null));
                         return kept.ToSet();
                     }
                 }
@@ -937,7 +937,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </para>
         /// https://github.com/asc-community/AngouriMath/issues/3091
         /// </remarks>
-        private static Entity? WhereItHasAValue(Entity expr, Variable x, Entity root)
+        internal static Entity? WhereItHasAValue(Entity expr, Variable x, Entity root)
         {
             if (!expr.Vars.Any(name => name != x))
                 return root;
@@ -970,7 +970,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                                : second == Entity.Boolean.True || first == Entity.Boolean.False ? second
                                : first | second;
                     case Notf(Equalsf(var left, var right)):
-                        var difference = (left - right).Substitute(x, bare);
+                        // 0^b is 0 wherever it has a value, which its own condition says: sin(x) / x^b has none at 0.
+                        // https://github.com/asc-community/AngouriMath/issues/3096
+                        var difference = (left - right).Substitute(x, bare).Replace(static node
+                            => node is Powf(var @base, var exponent) && exponent.Vars.Any() && !@base.Vars.Any()
+                               && @base.Evaled is Complex { IsZero: true } && !Entity.RestsOnARounding(@base) ? Integer.Zero : node);
                         return difference.Vars.Any() ? IdenticalZero.Of(difference) != IdenticalZero.Verdict.Yes
                                : difference.Evaled is not Complex { IsZero: true } || Entity.RestsOnARounding(difference);
                     default:
@@ -1006,6 +1010,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     case Notf(Equalsf(var left, var right)) when left.ContainsNode(x) || right.ContainsNode(x):
                         if (Solve(left - right, x, compensateSolving).InnerSimplified is FiniteSet zeros)
                             poles.AddRange(zeros);
+                        break;
+                    // x^b has a value where not x = 0 or Re(b) > 0: 0 is where it may have none.
+                    // https://github.com/asc-community/AngouriMath/issues/3096
+                    case Orf(Notf(Equalsf(var left, var right)), _) when left.ContainsNode(x) || right.ContainsNode(x):
+                        pending.Push(!left.EqualTo(right));
                         break;
                     case Impliesf(Inf(var argument, var integers), GreaterOrEqualf(var bounded, Integer { IsZero: true }))
                         when integers == MathS.Sets.Z && bounded == argument && argument.ContainsNode(x):

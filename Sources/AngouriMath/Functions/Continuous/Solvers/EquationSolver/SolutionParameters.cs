@@ -346,16 +346,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// single members dropped from it, or over the whole numbers on one side of the first pole.
         /// </para>
         /// <para>
+        /// <c>a</c>, <c>b</c>, <c>c</c> and <c>d</c> can have the equation's own names in them:
+        /// <c>sin(a x) ln(x) = 0</c> loses <c>2 pi n / a</c> at <c>n = 0</c>, which is 0 whatever
+        /// <c>a</c> is. Each name is put at one number to read the ratios off, and
+        /// <paramref name="whereItHasAValue"/> is asked of the member as it is written, so what is
+        /// dropped is no root at any value of the names. A member that is a pole at single values of a
+        /// name, as <c>2 pi / a</c> is one of <c>ln(x - 1)</c> at <c>a = 2 pi</c>, is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/3096
+        /// </para>
+        /// <para>
         /// The ratios are read off values to a hundred digits, a <c>q</c> up to
         /// <see cref="MostPoleClasses"/>, and the one meeting of a ratio that is not rational is
         /// looked for among <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/>; a member is dropped only
-        /// where <paramref name="isPole"/> says so of it, and a class or a run of one only where it says
-        /// so of two of its members, so a coincidence in the digits keeps a member rather than dropping
-        /// one.
+        /// where <paramref name="whereItHasAValue"/> gives null for it, and a class or a run of one only where it
+        /// does for two of its members, so a coincidence in the digits keeps a member rather than dropping
+        /// one. A member it gives with a condition is taken out of the family and written beside it with that
+        /// condition: <c>sin(x) x^b = 0</c> has the root 0 provided <c>Re(b) &gt; 0</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </para>
         /// </remarks>
-        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, bool> isPole)
+        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, Entity?> whereItHasAValue)
         {
             var unchanged = new[] { root };
             // A root with a condition is read by its value; a member its condition leaves out is no
@@ -363,33 +373,76 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
             if (poles.Count == 0
                 || current is not { } scope
-                || root.Vars.Distinct().ToList() is not { Count: 1 } vars
-                || vars[0] is not Variable n
+                || root.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList() is not { Count: 1 } parameters
+                || parameters[0] is not Variable n
                 || !scope.IsOwnWholeParameter(n)
-                || scope.SetOf(n) != MathS.Sets.Z
-                || Line(value, n) is not var (a, b))
+                || scope.SetOf(n) != MathS.Sets.Z)
+                return unchanged;
+            var names = new List<Variable>();
+            if (Line(AtANumber(value, n), n) is not var (a, b))
                 return unchanged;
             var classes = new List<(int Modulus, int Residue)>();
             // The members n = Residue modulo Modulus from From on, upwards or downwards, are poles.
             var runs = new List<(int Modulus, int Residue, EInteger From, bool Upwards)>();
             var points = new List<EInteger>();
-            bool IsPoleAt(EInteger index)
-                => (condition is null || condition.Substitute(n, Integer.Create(index)).Evaled != Entity.Boolean.False)
-                   && isPole(value.Substitute(n, Integer.Create(index)));
+            // The members with a value under a condition on the names alone, with that condition.
+            var conditioned = new Dictionary<EInteger, Entity>();
+            Entity MemberAt(EInteger index)
+                => value.Substitute(n, Integer.Create(index)) is var member && member.Vars.Any() ? member.InnerSimplified : member;
+            // Whether the root's condition leaves the member out: sin(a x)/x = 0 is 2 pi n / a provided not 2 pi n / a = 0.
+            bool IsLeftOutAt(EInteger index)
+                => condition is not null
+                   && (condition.Substitute(n, Integer.Create(index)).Evaled == Entity.Boolean.False || Fails(condition, Integer.Create(index)));
+            bool Fails(Entity statement, Integer index)
+                => statement switch
+                {
+                    Andf(var left, var right) => Fails(left, index) || Fails(right, index),
+                    Notf(Equalsf(var left, var right)) => IdenticalZero.Of((left - right).Substitute(n, index)) == IdenticalZero.Verdict.Yes,
+                    _ => false,
+                };
+            bool IsPoleAt(EInteger index) => !IsLeftOutAt(index) && whereItHasAValue(MemberAt(index)) is null;
+            bool IsPoleOrConditionedAt(EInteger index)
+            {
+                if (IsLeftOutAt(index))
+                    return false;
+                var member = MemberAt(index);
+                switch (whereItHasAValue(member))
+                {
+                    case null:
+                        return true;
+                    case Providedf(var there, var where) when !(member is Providedf(_, var already) && already == where):
+                        conditioned[index] = there.Provided(condition is null ? where : condition.Substitute(n, Integer.Create(index)) & where);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+            // An expression with each of the equation's names in it put at the number that stands for it.
+            Entity AtANumber(Entity expression, Variable parameter)
+            {
+                foreach (var name in expression.Vars.Distinct().ToList())
+                    if (name != parameter && scope.SetOf(name) is null)
+                    {
+                        if (!names.Contains(name))
+                            names.Add(name);
+                        expression = expression.Substitute(name, ForAName(names.IndexOf(name)));
+                    }
+                return expression;
+            }
             foreach (var pole in poles)
             {
-                var poleVars = pole.Vars.Distinct().ToList();
+                var poleVars = pole.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList();
                 if (poleVars.Count == 0)
                 {
-                    if (pole.Evaled is not Complex point)
+                    if (AtANumber(pole, n).Evaled is not Complex point)
                         continue;
-                    if (WholeNear(Divide(Subtract(Parts(point), Parts(b)), Parts(a))) is { } index && IsPoleAt(index))
+                    if (WholeNear(Divide(Subtract(Parts(point), Parts(b)), Parts(a))) is { } index && IsPoleOrConditionedAt(index))
                         points.Add(index);
                     continue;
                 }
                 if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) is not { } over
                     || WholeRange(over) is not var (low, high)
-                    || Line(pole, k) is not var (c, d))
+                    || Line(AtANumber(pole, k), k) is not var (c, d))
                     continue;
                 bool Within(EInteger at) => (low is null || at.CompareTo(low) >= 0) && (high is null || at.CompareTo(high) <= 0);
                 var ratio = Divide(Parts(a), Parts(c));
@@ -457,7 +510,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var period = runs.Count > 0 ? modulus : Enumerable.Range(1, modulus).First(d => modulus % d == 0
                 && Enumerable.Range(0, modulus).All(residue => IsKept(residue) == IsKept(residue % d)));
             var step0 = value.Differentiate(n).InnerSimplified;
-            var kept = new List<Entity>();
+            var kept = new List<Entity>(conditioned.Where(member => !classes.Any(@class => Mod(member.Key, @class.Modulus) == @class.Residue)).Select(member => member.Value));
             for (var residue = 0; residue < period; residue++)
             {
                 if (!IsKept(residue))
@@ -597,6 +650,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && value.Substitute(n, Integer.Zero).Evaled is Complex { IsFinite: true } b
                 ? (a, b) : null;
         }
+
+        /// <summary>
+        /// The number <see cref="AwayFromPoles"/> puts the name at <paramref name="index"/> at: positive, and a
+        /// multiple by a logarithm of a prime of the number that is its own cosine, so that no ratio of the names, or of
+        /// one and pi, is a fraction it reads.
+        /// </summary>
+        private static Real ForAName(int index)
+        {
+            var prime = 2;
+            for (; index > 0; index--)
+                do
+                    prime++;
+                while (Enumerable.Range(2, prime - 2).Any(divisor => prime % divisor == 0));
+            return Real.Create(EDecimal.FromString(ItsOwnCosine).Multiply(EDecimal.FromInt32(prime).Log(Context), Context));
+        }
+
+        private const string ItsOwnCosine = "0.7390851332151606416553120876738734040134117589007574649656806357732846548835475945993761069317665318";
 
         /// <summary>The largest modulus <see cref="AwayFromPoles"/> splits a family over.</summary>
         private const int MostPoleClasses = 24;
