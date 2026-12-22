@@ -192,6 +192,28 @@ and is `sqrt(y) + y provided y >= 0`. The default codomain,
 | `cosh(1 / (x + 1)) = y` | `{ 1 / ln((y / (1/2) -+ sqrt((-y / (1/2)) ^ 2 - 4)) / 2) - 1 }` | each `provided (-y / (1/2)) ^ 2 - 4 >= 0` and the logarithm's argument `> 0` |
 | `y^x + y^(2x) = 2` | `{ 0 provided ..., ln((-2) ^ (1 / ln(y))) provided not y = 0 }` | the second also `provided Im((-2) ^ (1 / ln(y))) = 0 and Re((-2) ^ (1 / ln(y))) > 0 and (Im(ln(-2) / ln(y)) = 0 or ((-2) ^ (1 / ln(y))) ^ ln(y) = -2)` |
 
+### Over the reals, a polynomial in `e ^ (i c x)` is answered with its families of roots
+
+**Silent: lost roots are answered.** Under `MathS.Settings.Codomain = Domain.Real`, an equation that is a polynomial,
+or a quotient of polynomials, in powers `a ^ (p x + q)` whose rates `p ln(a)` are all imaginary, `e ^ (2 i x)` and
+`e ^ (-i x)` and `2 ^ (i x)` among them, was written through `e ^ x` as a polynomial in `(e ^ x) ^ i` and left to
+the numerical search, which answered the members it found, or none. It is now solved as over the complex numbers, in
+one power `t = e ^ (i c x)`, and each root `t` is the family `(ln(t) + 2 pi i n) / (i c)`, real where `t` is on the
+unit circle and kept or dropped where the roots are read over the reals. The default codomain, `Domain.Complex`, is
+unchanged. Measured on master (c8645cac0) and on this branch
+([#3055](https://github.com/asc-community/AngouriMath/issues/3055)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(2 i x) - 2 e^(i x) + 1 = 0` | `{ 0 }` | `union({ 2 pi i n / i }, n in ZZ)` |
+| `e^(2 i x) - (1 + i) e^(i x) + i = 0` | `{ 0, ln(4.8104...), ln(535.49...), ... }`, seven members | `union({ (i pi / 2 + 2 pi i n) / i, 2 pi i n / i }, n in ZZ)` |
+| `e^(2 i x) - 2 (3/5 + 4/5 i) e^(i x) + (3/5 + 4/5 i)^2 = 0` | `{ ln(2.5276...) }` | `union({ (ln(3/5 + 4/5 i) + 2 pi i n) / i }, n in ZZ)` |
+| `e^(2 i x) - 3 e^(i x) + 2 = 0` | `{ 0, ln(535.49...), ln(286751.31...) }` | `union({ 2 pi i n / i }, n in ZZ)` |
+| `e^(i x) + e^(-i x) = 1` | `{ ln(0.3509...), ln(2.8496...), ln(187.91...), ln(1525.96...) }` | `union({ (ln((1 - sqrt(-3)) / 2) + 2 pi i n) / i, (ln((1 + sqrt(-3)) / 2) + 2 pi i n) / i }, n in ZZ)` |
+| `(e^(i x) - e^(-i x)) / (2 i) = 1/2` | `{ ln(1.6880...), ln(13.708...) }` | `union({ (ln((i - sqrt(3)) / 2) + 2 pi i n) / i, (ln((i + sqrt(3)) / 2) + 2 pi i n) / i }, n in ZZ)` |
+| `2^(i x) + 2^(-i x) = 1` | `{ ln(0.2207...), ln(4.5302...), ln(1908.23...) }` | the two families `(log(2, (1 -+ sqrt(-3)) / 2) + 2 pi i n / ln(2)) / i` |
+| `e^(2 i x) - a e^(i x) + 1 = 0` | not solved, `{ x : ... }` | the two families `(ln((a -+ sqrt(a^2 - 4)) / 2) + 2 pi i n) / i`, each provided its imaginary part is 0 |
+
 ### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
 
 **Silent: non-real roots go.** `e ^ (a + k pi i)` with `k` a whole number is the real number `(-1)^k e^a`. Its

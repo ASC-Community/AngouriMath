@@ -20,6 +20,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (MathS.Settings.Codomain.Value != Core.Domain.Real)
                 return SolveLinearOverTheComplexNumbers(expr, x);
+            // Over the reals, powers whose rates are all imaginary are a polynomial in t = e ^ (i r x),
+            // which is on the unit circle at a real x and runs round it once for each 2 pi / r: each
+            // root t is a family of real roots or none. Written through e ^ x below, e ^ (i x) is
+            // (e ^ x) ^ i, and the polynomial in it was left to the numerical search, which answered
+            // the members it found: e ^ (2 i x) - 2 e ^ (i x) + 1 = 0 was answered { 0 } for 2 pi n.
+            // So it is solved as over the complex numbers, and the families are read over the reals
+            // where the equation is answered. https://github.com/asc-community/AngouriMath/issues/3055
+            if (HasOnlyImaginaryRates(expr, x))
+                using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
+                    if (SolveLinearOverTheComplexNumbers(expr, x) is { } families)
+                        return families;
             var replacement = Variable.CreateTemp(expr.Vars);
             static Entity NonZeroPow(Entity @base, Entity exponent) => exponent == Integer.Zero ? Integer.One : MathS.Pow(@base, exponent);
             // Only a power whose exponent is in x is rewritten. A constant exponent is linear in x
@@ -66,6 +77,32 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return MathS.Pow(MathS.e, x).InvertEach(els, x);
             else
                 return null;
+        }
+
+        /// <summary>
+        /// Whether every power of <paramref name="expr"/> whose exponent is in <paramref name="x"/> is
+        /// <c>a ^ (p x + q)</c> for a constant <c>a</c> other than 0 and a rate <c>p ln(a)</c> that is
+        /// <c>i</c> times a real number other than 0, so that the power is on a circle about 0 at
+        /// every real <c>x</c>. Decided by the type of the rate over <c>i</c>, never to a precision.
+        /// </summary>
+        private static bool HasOnlyImaginaryRates(Entity expr, Variable x)
+        {
+            var any = false;
+            var all = true;
+            expr.Replace(e =>
+            {
+                if (all && e is Powf(var @base, var arg) && arg.ContainsNode(x))
+                {
+                    if (@base.ContainsNode(x) || @base.Vars.Any() || !TreeAnalyzer.TryGetPolyLinear(arg, x, out var a, out _)
+                        || a.Vars.Any() || @base.Evaled is not Complex { IsZero: false }
+                        || (MathS.Ln(@base) * a / MathS.i).InnerSimplified.Evaled is not Real { IsZero: false, IsFinite: true })
+                        all = false;
+                    else
+                        any = true;
+                }
+                return e;
+            });
+            return any && all;
         }
 
         /// <summary>
