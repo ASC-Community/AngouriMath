@@ -42,12 +42,13 @@ namespace AngouriMath.Functions
     /// the piecewise <see cref="PolynomialSummation"/> attaches.
     /// </para>
     /// <para>
-    /// <b>Vandermonde</b> holds as an identity in <c>a</c> and <c>b</c> for whole <c>a, b &gt;= 0</c>
-    /// and a whole <c>k >= 0</c>, the terms outside <c>0 &lt;= i &lt;= min(a, k)</c> being zero, so the
-    /// range may be written to <c>k</c>, to <c>a</c>, or to <c>b</c> where the second coefficient
-    /// is <c>binomial(b, k - i)</c>. The square is the case <c>a = b = k = n</c> with
-    /// <c>binomial(n, k) = binomial(n, n - k)</c>. The summation identity is Pascal's rule
-    /// telescoped. Part of <a href="https://github.com/asc-community/AngouriMath/issues/1409">#1409</a>.
+    /// <b>Vandermonde</b> summed to a whole <c>k &gt;= 0</c> is an identity of polynomials in <c>a</c>
+    /// and <c>b</c>. Summed to a whole <c>a &gt;= 0</c> it is Pascal's rule applied <c>a</c> times. Summed to
+    /// <c>b</c>, the upper index of the coefficient that is <c>binomial(b, k - i)</c>, it holds only
+    /// where the terms past <c>b</c> are zero, which a whole <c>k &lt;= b</c> or a whole
+    /// <c>0 &lt;= a &lt;= b</c> gives (https://github.com/asc-community/AngouriMath/issues/3069). The square
+    /// is the case <c>a = b = k = n</c> with <c>binomial(n, k) = binomial(n, n - k)</c>. The summation
+    /// identity is Pascal's rule telescoped. Part of <a href="https://github.com/asc-community/AngouriMath/issues/1409">#1409</a>.
     /// </para>
     /// </remarks>
     internal static class BinomialIdentities
@@ -424,13 +425,70 @@ namespace AngouriMath.Functions
             }
             if (a is null || b is null || c is null)
                 return null;
-            if (upper != c && upper != a && upper != b)
-                return null;
-            return Ranged((constant * MathS.Binomial((a == b ? Integer.Create(2) * a : a + b).InnerSimplified, c)).InnerSimplified, upper);
+            var closed = (constant * MathS.Binomial((a == b ? Integer.Create(2) * a : a + b).InnerSimplified, c)).InnerSimplified;
+            if (upper == c)
+                return Ranged(closed, upper);
+            // Past a the terms are zero for any c. A c that is not whole has no binomial(b, c) at a
+            // negative whole b, though a + b may not be negative.
+            if (upper == a)
+                return Ranged(closed.Provided(MathS.Binomial(b, c).DomainCondition), upper);
+            return upper == b ? VandermondeToTheSecondUpperIndex(summand, index, constant, a, b, c, closed) : null;
+        }
+
+        /// <summary>
+        /// <c>binomial(a, i) binomial(b, c - i)</c> summed from zero to <c>b</c>. The terms that may
+        /// not be zero are at <c>c - b &lt;= i &lt;= c</c>, so the range leaves out those at
+        /// <c>i = b + 1, ..., c</c> where <c>c &gt; b</c>, each zero only where <c>a</c> is whole with
+        /// <c>0 &lt;= a &lt; i</c>. Where <c>c - b</c> is a known number, they are taken off the closed
+        /// form; where <c>c</c> or <c>a</c> is, the few <c>b</c> below it are given their sums; and
+        /// otherwise the closed form carries its condition.
+        /// https://github.com/asc-community/AngouriMath/issues/3069
+        /// </summary>
+        private static Entity? VandermondeToTheSecondUpperIndex(Entity summand, Variable index, Entity constant, Entity a, Entity b, Entity c, Entity closed)
+        {
+            if (c.Evaled is Integer { IsNegative: true }
+                || a.Evaled is Integer { IsNegative: false } wholeA && b.Evaled is Integer wholeB && wholeA.EInteger.CompareTo(wholeB.EInteger) <= 0)
+                return Ranged(closed, b);
+            if (Tidy(c - b) is Integer gap)
+            {
+                if (gap.EInteger.Sign <= 0)
+                    return Ranged(closed, b);
+                // The terms past b, at i = b + j, which are zero where i < c - b or i > a.
+                var (first, last, most) = (EInteger.One, gap.EInteger, MaxTermsWritten);
+                if (b.Evaled is Integer { EInteger: var end })
+                {
+                    first = EInteger.Max(first, last.Subtract(end));
+                    if (a.Evaled is Integer { IsNegative: false } top)
+                        last = EInteger.Min(last, top.EInteger.Subtract(end));
+                    most = a.Evaled is Integer ? MaxNumbersAdded : Summationf.MaxExpandedTerms;
+                }
+                if (last.Subtract(first).CompareTo(EInteger.FromInt32(most)) >= 0)
+                    return null;
+                Entity past = Integer.Zero;
+                for (var j = first; j.CompareTo(last) <= 0; j = j.Add(1))
+                    past += (MathS.Binomial(a, (b + Integer.Create(j)).InnerSimplified) * MathS.Binomial(b, gap - Integer.Create(j))).InnerSimplified;
+                return Ranged((closed - constant * past).InnerSimplified, b);
+            }
+            if (FewestTerms(a, c) is { } few)
+            {
+                var atSmall = new List<Entity>();
+                for (var m = 0; m < few; m++)
+                {
+                    Entity sum = Integer.Zero;
+                    for (var i = 0; i <= m; i++)
+                        sum += MathS.Binomial(a, i) * MathS.Binomial(m, c - i);
+                    atSmall.Add((constant * sum).InnerSimplified);
+                }
+                return BinomialSum.Ranged(closed, b, atSmall);
+            }
+            return Where(closed, a.Evaled is Integer { IsNegative: false } ? a <= b : c.In(MathS.Sets.Z) & c <= b, summand, index, Integer.Zero, b);
         }
 
         /// <summary>The largest number of terms written beside a closed form that has a symbolic bound.</summary>
         private const int MaxTermsWritten = 6;
+
+        /// <summary>The largest number of whole numbers added up to correct a closed form that is a number.</summary>
+        private const int MaxNumbersAdded = 1000;
 
         /// <summary>The smaller of the two that is a whole number from 0 to <see cref="MaxTermsWritten"/>, or <see langword="null"/>.</summary>
         private static int? FewestTerms(Entity left, Entity right)

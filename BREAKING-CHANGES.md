@@ -2371,6 +2371,23 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### Vandermonde's sum to the second upper index leaves out the terms past it
+
+**Silent: wrong values become right ones.** `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` was answered
+`binomial(a + b, c)`, which is the sum to `c` or to `a`. The range to `b` leaves out the terms from `b + 1` to `c`,
+which are 0 only where `c <= b` or `a` is a whole number with `0 <= a <= b`. The missing terms are now taken off where
+`c - b` is a known number, and the closed form carries the condition otherwise. The sums to `c` and to `a` are as they
+were, but for `a`'s at a fractional `c` and a negative whole `b`, where each term has no value and now neither has the
+sum. Every value checked against the terms added as whole numbers. Measured on master (7e7da478f) and on this branch
+([#3069](https://github.com/asc-community/AngouriMath/issues/3069)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(300, k) * binomial(200, 250 - k), k, 0, 200)` | `1167443157882776829209347...`, which is `binomial(500, 250)` | `1167443157882776829205660...` |
+| `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` | `binomial(a + b, c)` for `b >= 0` | the same for `b >= 0`, `c in ZZ` and `c <= b`; otherwise `binomial(b, c)` and the sum from 1 |
+| `sum(binomial(a, k) * binomial(b, b + 1 - k), k, 0, b)`, for `b >= 0` | `binomial(a + b, b + 1)` | `binomial(a + b, b + 1) - binomial(a, b + 1)` |
+| `sum(binomial(a, k) * binomial(b, 2 - k), k, 0, b)` | `binomial(a + b, 2)` for `b >= 0` | 0 at `b = 0`, `binomial(a, 1)` at `b = 1`, and the same above |
+
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
 **Silent: answers without a value get one.** `sum(binomial(n, k) x^k, k, 0, n)` is `(1 + x)^n` by the binomial
