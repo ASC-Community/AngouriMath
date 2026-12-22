@@ -83,7 +83,7 @@ namespace AngouriMath.Tests.Calculus
         [Theory]
         [InlineData("forall n in ZZ+ : sum(k * binomial(n, k), k, 0, n) = n * 2^(n - 1)")]
         [InlineData("forall n in ZZ* : sum(binomial(n, k)^2, k, 0, n) = binomial(2 n, n)")]
-        [InlineData("forall n in ZZ* : sum(binomial(i, k), i, 0, n) = binomial(n + 1, k + 1)")]
+        [InlineData("forall k in ZZ* : forall n in ZZ* : sum(binomial(i, k), i, 0, n) = binomial(n + 1, k + 1)")]
         [InlineData("forall n in ZZ* : forall k in ZZ* : sum(binomial(n, i) * binomial(n - i, k - i), i, 0, k) = binomial(n, k) * 2^k")]
         [InlineData("forall n in ZZ* : forall k in ZZ* : binomial(n, k) * 2^(n - k) = sum(binomial(n, i) * binomial(i, k), i, k, n)")]
         [InlineData("forall n in ZZ* : forall r in ZZ* : sum(binomial(r + i, i), i, 0, n) = binomial(r + n + 1, n)")]
@@ -126,5 +126,67 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("sum(binomial(n, i) * binomial(i, 2), i, 1, n)")]
         public void ARangeTheIdentityDoesNotCoverIsLeft(string sum)
             => Assert.IsType<Summationf>(sum.ToEntity().Simplify());
+
+        private static readonly string[] Names = { "n", "m", "a", "b", "c" };
+
+        /// <summary>
+        /// The simplified sum against the sum written out, at each point: a whole number or a fraction for each of
+        /// <see cref="Names"/>. Compared as numbers, and as having no value.
+        /// </summary>
+        private static void AgreesWithTheTermsWrittenOut(string sum, params string[] points)
+        {
+            Entity written = sum;
+            var simplified = written.Simplify();
+            foreach (var point in points)
+            {
+                Entity At(Entity of)
+                {
+                    var values = point.Split(' ');
+                    for (var i = 0; i < values.Length; i++)
+                        of = of.Substitute(Names[i], values[i]);
+                    return of.Evaled;
+                }
+                var (want, got) = (At(written), At(simplified));
+                if (want.IsNaN)
+                    Assert.True(got.IsNaN, $"{sum} at {point} is {got}, not NaN");
+                else
+                    Assert.True(AreEqual(want, got), $"{sum} at {point} is {got}, not {want}");
+            }
+
+            static bool AreEqual(Entity want, Entity got)
+                => want == got || (want - got).EvalNumerical() is Number.Real difference
+                    && (difference.EDecimal.Abs().CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) < 0);
+        }
+
+        /// <summary>
+        /// A column summed is a difference of the next one: <c>binomial(n + 1, m + 1) - binomial(0, m + 1)</c>, whose
+        /// second term is 1 at <c>m = -1</c>. The parallel and the upper-index sums lose terms the same way, and the
+        /// trinomial revision is of whole indices.
+        /// https://github.com/asc-community/AngouriMath/issues/3070
+        /// </summary>
+        [Theory]
+        [InlineData("sum(binomial(k, m), k, 0, n)")]
+        [InlineData("sum(k * binomial(k - 1, m), k, 0, n + 1)")]
+        [InlineData("sum(binomial(k + m, m), k, 0, n)")]
+        [InlineData("sum(binomial(k + m, k), k, 0, n)")]
+        [InlineData("sum(binomial(k, m) * binomial(n - k, a), k, 0, n)")]
+        [InlineData("sum(binomial(k, m) * binomial(n - k, 2), k, 0, n)")]
+        [InlineData("sum(binomial(k - 1, m) * binomial(n - k, 2), k, 1, n)")]
+        [InlineData("sum(binomial(n, k) * binomial(k, m), k, 0, n)")]
+        [InlineData("sum(binomial(n, k) * binomial(n - k, m - k), k, 0, n)")]
+        public void Issue3070_AColumnSumAtALowerIndexThatIsNegativeOrNotWhole(string sum)
+            => AgreesWithTheTermsWrittenOut(sum,
+                "5 -1 2", "5 -2 3", "5 -3 -1", "5 0 2", "5 2 1", "4 3 -1", "0 -1 -1", "0 0 0", "-1 -1 2", "-1 2 1", "-3 -2 0", "3 2 -2", "3 1/2 2", "4 -7/3 1");
+
+        /// <summary>The trinomial revision to <c>m</c> with its second coefficient turned over is 0 at a negative whole upper index.</summary>
+        [Fact]
+        public void Issue3070_TheTrinomialRevisionAtANegativeUpperIndex()
+            => AgreesWithTheTermsWrittenOut("sum(binomial(a, k) * binomial(a - k, a - m), k, 0, m)",
+                "0 2 5", "0 2 -1", "0 0 -3", "0 5 2", "0 -1 3", "0 -1 -3", "0 3 1/2");
+
+        /// <summary>An identity that fails at a negative lower index is not decided true over the whole numbers.</summary>
+        [Fact]
+        public void Issue3070_TheColumnSumIsNotDecidedOverTheNegativeWholeNumbers()
+            => Assert.NotEqual(Boolean.True, "forall m in ZZ : forall n in ZZ* : sum(binomial(k, m), k, 0, n) = binomial(n + 1, m + 1)".ToEntity().Evaled);
     }
 }

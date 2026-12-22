@@ -2112,6 +2112,27 @@ at `10^(-300)` from a pole with an irrational in it, up to 4 seconds, where it w
 | `beta(-1 + (exp(10^(-100) * i) - 1), 1/2)` | `0.1931471806 - 5e99 i` | `-0.05685281944 - 5e99 i` |
 | `beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)` | `1.386294361 - 3.141592654e60 i` | `1.570796327e60 - 1.570796327e60 i` |
 
+### A column of binomial coefficients summed keeps its value at a negative or fractional lower index
+
+**Silent: a closed form gains a term or a condition.** `sum(binomial(k, m), k, 0, n)` is
+`binomial(n + 1, m + 1) - binomial(0, m + 1)`, and was answered without the second term, which is 1 at `m = -1`, where
+every coefficient summed is 0, and is not 0 at a fractional `m`. The shifted sums lose a term in the same way. The
+sums that rest on the trinomial revision, and the convolution of two columns with neither index known, hold for whole
+indices or whole indices not negative only, and are now answered where that is so, and elsewhere as the sum's first
+term and the sum of the rest. Where the indices are known not to be negative, as numbers or by a quantifier over
+`ZZ*`, the closed forms are as they were. Every value checked against the terms added. Measured on master
+(7e7da478f) and on this branch ([#3070](https://github.com/asc-community/AngouriMath/issues/3070)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(k, m), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 1)`: 1 at `m = -1`, `n = 5` | `binomial(n + 1, m + 1) - binomial(0, m + 1)`: 0 |
+| `sum(binomial(k + m, m), k, 0, n)`, for `n >= 0` | `binomial(m + n + 1, m + 1)` | `binomial(m + n + 1, m + 1) - binomial(m, m + 1)` |
+| `sum(binomial(k, m) * binomial(n - k, 1), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 2)` | `binomial(n + 1, m + 2) - binomial(0, m + 2) - binomial(0, m + 1) * binomial(n + 1, 1)` |
+| `sum(binomial(k, m) * binomial(n - k, p), k, 0, n)` | `binomial(n + 1, m + p + 1)` for `n >= 0` | the same for `n >= 0`, `m in ZZ*` and `p in ZZ*`; otherwise `binomial(0, m) * binomial(n, p)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, m), k, 0, n)` | `2 ^ (n - m) * binomial(n, m)` for `n >= 0` | the same for `n >= 0` and `m in ZZ`; otherwise `binomial(0, m)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, 1/2), k, 0, n)` | `binomial(n, 1/2) * 2 ^ (n - 1/2)` for `n >= 0` | not closed |
+| `forall m in ZZ : forall n in ZZ* : sum(binomial(k, m), k, 0, n) = binomial(n + 1, m + 1)` | `True` | not decided; `True` over `m in ZZ*` as before |
+
 ### A geometric sum keeps its value where its base is 0
 
 **Silent: NaN becomes the sum's value, and closed forms change shape.** A geometric sum with a shifted exponent was
