@@ -6171,6 +6171,23 @@ Measured on master (7e7da478f) and on this branch, the same over the complex num
 | `sqrt(x)/sqrt(x) + x > 0` | `(-oo; -1) \/ (0; +oo)` | `{ x : sqrt(x) / sqrt(x) + x > 0 }` |
 | `x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1)` | `(0; +oo)` | `{ x : x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1) }` |
 
+### An inequality that is not strict has its ends where a part that is not polynomial cancels
+
+**Silent: ends are added, and decimals leave an answer.** The ends of `<=` and `>=` are the roots of the equation. Where
+a part that is not polynomial cancels, as `sin(x)` in `x^2 + sin(x) <= sin(x) + 2`, the equation was answered with
+decimals, which are not `-sqrt(2)` and `sqrt(2)`: the ends were left out, or the decimals were listed beside the open
+interval. The equation is now that of the polynomial left, and an end is included only where both sides are real.
+Measured on master (7e7da478f) and on this branch ([#3094](https://github.com/asc-community/AngouriMath/issues/3094)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^2 + sin(x) <= sin(x) + 2` | `(-sqrt(2); sqrt(2))` | `[-sqrt(2); sqrt(2)]` |
+| `x^2 - 3 + 2^x <= 2^x + 2 * x + 2` | `(1 - sqrt(6); sqrt(6) + 1)` | `[1 - sqrt(6); sqrt(6) + 1]` |
+| `3 - x^2 + e^(-x) <= e^(-x) - 2` | `(-oo; -sqrt(5)) \/ (sqrt(5); +oo)` | `(-oo; -sqrt(5)] \/ [sqrt(5); +oo)` |
+| `sin(x) + x <= sin(x) + pi` | `{ 3.14159… } \/ (-oo; pi)` | `(-oo; pi]` |
+| `2 * (sin(x) + x^2) <= 2 * sin(x) + 5` | `{ -1.58113…, 1.58113… } \/ (-1/2 * sqrt(10); sqrt(10) / 2)` | `[-1/2 * sqrt(10); sqrt(10) / 2]` |
+| `x^2 + sqrt(x) <= sqrt(x) + 2` | `[-sqrt(2); sqrt(2)]` | `[0; sqrt(2)]` |
+
 ### An inequality with abs of x is solved
 
 **Not silent: an inequality that threw has an answer.** `Solve` threw `NotSufficientlySupportedException`, *"Only

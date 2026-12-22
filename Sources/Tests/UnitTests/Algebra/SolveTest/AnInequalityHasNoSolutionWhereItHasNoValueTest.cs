@@ -134,5 +134,37 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("piecewise(-x + 5 provided x >= -4, 2 * x + 1) > 0", "[-4; 5)")]
         public void Issue3082_AnInequalityBetweenRealSidesIsAnsweredAsBefore(string inequality, string expected)
             => Assert.Equal(expected.ToEntity().InnerSimplified, inequality.ToEntity().Solve("x").InnerSimplified);
+
+        /// <summary>
+        /// Where a part that is not polynomial cancels, an inequality that is not strict includes the roots of what is
+        /// left, exactly. The equation's roots were decimals of <c>-+sqrt(2)</c>, inside the open interval or beside it.
+        /// https://github.com/asc-community/AngouriMath/issues/3094
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + sin(x) <= sin(x) + 2", "[-sqrt(2); sqrt(2)]")]
+        [InlineData("2 <= x^2 + sin(x) - sin(x)", "(-oo; -sqrt(2)] \\/ [sqrt(2); +oo)")]
+        [InlineData("x^2 - 3 + 2^x <= 2^x + 2 * x + 2", "[1 - sqrt(6); sqrt(6) + 1]")]
+        [InlineData("3 - x^2 + e^(-x) <= e^(-x) - 2", "(-oo; -sqrt(5)] \\/ [sqrt(5); +oo)")]
+        [InlineData("cos(x) - (x^2 - 2) >= cos(x)", "[-sqrt(2); sqrt(2)]")]
+        [InlineData("x^2 + sin(x)^2 <= sin(x)^2 + 2", "[-sqrt(2); sqrt(2)]")]
+        [InlineData("sin(x) + x <= sin(x) + pi", "(-oo; pi]")]
+        // The end -sqrt(3) holds, and at -2 the arcsine's argument is 1.
+        [InlineData("x^2 - 6 + arcsin(-2 * x - 3) >= arcsin(-2 * x - 3) - 3", "[-2; -sqrt(3)]")]
+        // -sqrt(2) is a root of what is left, and sqrt(x) is not real there.
+        [InlineData("x^2 + sqrt(x) <= sqrt(x) + 2", "[0; sqrt(2)]")]
+        // A strict inequality keeps its open ends.
+        [InlineData("x^2 + sin(x) < sin(x) + 2", "(-sqrt(2); sqrt(2))")]
+        [InlineData("x^2 + sin(x) <= sin(x) + 4", "[-2; 2]")]
+        [InlineData("x^2 + sin(x) <= sin(x)", "{ 0 }")]
+        [InlineData("x^2 + sin(x) <= sin(x) - 1", "{ }")]
+        [InlineData("sin(x) <= sin(x)", "RR")]
+        public void Issue3094_TheEndsOfWhatIsLeftAreIncluded(string inequality, string expected)
+        {
+            foreach (var codomain in new[] { Domain.Complex, Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                Assert.Equal(expected.ToEntity().InnerSimplified, inequality.ToEntity().Solve("x").InnerSimplified);
+            }
+        }
     }
 }

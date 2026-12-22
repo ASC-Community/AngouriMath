@@ -3992,6 +3992,44 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// The real roots of <c>difference = 0</c>, the ends an inequality that is not strict includes. Where parts
+        /// that are not polynomial cancel in <paramref name="difference"/>, they are the roots of the polynomial left,
+        /// which is what the strict inequality is solved as.
+        /// </summary>
+        /// <remarks>
+        /// The equation solver does not cancel them: <c>x^2 + sin(x) - (sin(x) + 2) = 0</c> was answered with the
+        /// decimals of <c>-+sqrt(2)</c>, which are rounded and not those numbers, so <c>x^2 + sin(x) &lt;= sin(x) + 2</c>
+        /// was <c>(-sqrt(2); sqrt(2))</c>. A root where a side has no value or is not real is left out after, by
+        /// <see cref="WithoutPoles"/> and <see cref="WhereBothSidesAreReal"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3094
+        /// </remarks>
+        private static Set EndsOf(Entity difference, Variable x)
+        {
+            if (!IsWrittenAsAPolynomial(difference, x)
+                && TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials)
+                && monomials.All(monomial => monomial.Key.Sign >= 0 && !monomial.Value.ContainsNode(x)))
+            {
+                Entity polynomial = Integer.Zero;
+                foreach (var monomial in monomials.OrderByDescending(monomial => monomial.Key))
+                    polynomial += monomial.Key.IsZero ? monomial.Value : monomial.Value * MathS.Pow(x, Integer.Create(monomial.Key));
+                polynomial = polynomial.InnerSimplified;
+                if (polynomial.ContainsNode(x))
+                    difference = polynomial;
+            }
+            return RealRoots(AnalyticalEquationSolver.Solve(difference, x));
+
+            static bool IsWrittenAsAPolynomial(Entity node, Variable x)
+                => !node.ContainsNode(x) || node switch
+                {
+                    Variable => true,
+                    Sumf or Minusf or Mulf => node.DirectChildren.All(child => IsWrittenAsAPolynomial(child, x)),
+                    Divf(var dividend, var divisor) => !divisor.ContainsNode(x) && IsWrittenAsAPolynomial(dividend, x),
+                    Powf(var @base, Integer { IsNegative: false }) => IsWrittenAsAPolynomial(@base, x),
+                    _ => false,
+                };
+        }
+
+        /// <summary>
         /// The real members of an equation's roots: a listed root kept where it is a real number, left
         /// out where an enclosure shows its imaginary part is not zero, and left intersected with the
         /// reals where neither is decided, as <c>sqrt(a)</c> is. Roots that are not listed are
@@ -4084,10 +4122,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
                 LessOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x), left, right, expr, x),
+                        ?.Unite(EndsOf(Minus(left, right), x)), Minus(left, right), x), left, right, expr, x),
                 GreaterOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x), left, right, expr, x),
+                        ? (Set)MathS.Union(above, EndsOf(Minus(left, right), x)) : null, Minus(left, right), x), left, right, expr, x),
 
                 Lessf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x), left, right, expr, x),
