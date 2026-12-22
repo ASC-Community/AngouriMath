@@ -1988,6 +1988,26 @@ Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/as
 | `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
 | `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
 
+### A two-sided limit of a function of a quotient 0/0 with a symbol in it takes the quotient's limit
+
+**Silent: NaN becomes a value or unevaluated.** `sin(a x)/x` at 0 is `a`, and a function of it was NaN from both sides
+together, the claim that there is no limit: the quotient's own limit was asked for and passed over because it is not a
+number, and the function was read with the form `0/0` in its place. A limit with another symbol in it now counts as the
+value it is. Where the quotient's limit is not found, as at `zeta(2 + x)`, whose derivative at 2 is not read, a function
+of it is left unevaluated, as the quotient itself was. Measured on master `7e7da478f` and on this branch
+([#3064](https://github.com/asc-community/AngouriMath/issues/3064)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sin(a x)/x)^2` at `0` | `NaN` | `a^2` |
+| `e^(sin(a x)/x)`, `(1 + a x)^(1/sin(x))`, `(1 + sin(a x))^(1/x)` at `0` | `NaN` | `e^a` |
+| `sqrt(sin(a x)/x)` at `0` | `NaN` | `sqrt(a)` |
+| `((1 - cos(a x))/x^2)^2` at `0` | `NaN` | `(a^2/2)^2` |
+| `cos(a x)^(1/x^2)` at `0` | `NaN` | `e^(-1/2 a^2)` |
+| `((sin(x) - sin(a))/(x - a))^2` at `a` | `NaN` | `cos(a)^2` |
+| `((zeta(2 + x) - pi^2/6)/x)^2`, `e^((zeta(2 + x) - pi^2/6)/x)` at `0` | `NaN` | unevaluated |
+| `sgn(x) sin(a x)/x` at `0` | `NaN` | `NaN` |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
