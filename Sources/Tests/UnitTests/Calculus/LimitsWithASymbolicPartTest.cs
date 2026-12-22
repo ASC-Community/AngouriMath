@@ -126,11 +126,41 @@ namespace AngouriMath.Tests.Calculus
             Assert.Equal(Entity.Number.Real.NegativeInfinity, limit.Substitute("a", 1).Evaled);
         }
 
+        /// <summary>
+        /// Each side is +oo for every real a other than 0, or a^2, and the library reads neither.
+        /// https://github.com/asc-community/AngouriMath/issues/3093
+        /// </summary>
+        [Theory]
+        [InlineData("abs(a*x)/x^2", "0")]
+        [InlineData("abs(sin(a*x))/x^2", "0")]
+        [InlineData("abs(a*x)/sin(x)^2", "0")]
+        [InlineData("(abs(a*x)/x)^2", "0")]
+        [InlineData("arctan(abs(a*x)/x^2)", "0")]
+        [InlineData("abs(x^2 - a^2)/(x - a)^2", "a")]
+        public void Issue3093_SidesThatAreNotKnownAreNotADisagreement(string expression, string destination)
+            => AssertIsUnevaluated(At(expression, destination, ApproachFrom.BothSides));
+
+        /// <summary>
+        /// The sides are 0 for a negative a and 2 a and -2 a for a positive one, and, with two symbols, for a product of
+        /// either sign. https://github.com/asc-community/AngouriMath/issues/3093
+        /// </summary>
+        [Theory]
+        [InlineData("(abs(a*x) + a*abs(x))/x")]
+        [InlineData("(abs(a*b*x) + a*b*abs(x))/x")]
+        public void Issue3093_SidesThatDifferForSomeValuesOnlyAreUndecided(string expression)
+            => AssertIsUnevaluated(At(expression, "0", ApproachFrom.BothSides));
+
         /// <summary>Where the sides differ for every value of the symbol, or no value is there, NaN stands.</summary>
         [Theory]
         [InlineData("sgn(x)*(sin(a*x)/x)", "0")]
         [InlineData("(x - x)/(x - x)", "0")]
         [InlineData("((x - x)/(x - x))^2", "0")]
+        [InlineData("1/x", "0")]
+        [InlineData("abs(a*x)/x", "0")]
+        [InlineData("abs(a*x)/x*b", "0")]
+        [InlineData("abs(a*x)/x^3", "0")]
+        [InlineData("e^(abs(a*x)/x)", "0")]
+        [InlineData("(gamma(a + x) - gamma(a))/x^2", "0")]
         [InlineData("abs(x - a)/(x - a)", "a")]
         [InlineData("sin(1/(x - a))", "a")]
         public void ALimitThatIsNotThereIsNaN(string expression, string destination)

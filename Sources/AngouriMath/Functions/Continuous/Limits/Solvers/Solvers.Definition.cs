@@ -557,17 +557,22 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2807
             // So is x arcsin(-Ei(x)) at 0, which stops at 0 (pi/2 - ooi) from each side and tends to 0 from each.
             // https://github.com/asc-community/AngouriMath/issues/2762
+            // On the real functions an expression with another symbol in it has no value to read until the symbol has one:
+            // abs(a x) / x^2 at 0 stops at abs(0) / 0 from each side, and is +oo from each for every real a other than 0. Its
+            // side is undecided too, unless the values say the sides differ, as those of abs(a x) / x do.
+            // https://github.com/asc-community/AngouriMath/issues/3093
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
+                             || expr.Vars.Any(symbol => symbol != x) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
                            : limit.Nodes.Any(static node => node is Divf(var above, var below)
                                                             && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
                                                             || node is Powf(var @base, var exponent)
                                                             && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true })
-                             && HasAValueBeside(expr, x, dest, side)
+                             && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole)))
                     ? null : limit;
 

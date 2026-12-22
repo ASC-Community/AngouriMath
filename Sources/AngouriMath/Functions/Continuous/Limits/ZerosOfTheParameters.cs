@@ -174,5 +174,61 @@ namespace AngouriMath.Functions.Algebra
         private static bool AgreeForSomeParameters(Entity fromLeft, Entity fromRight)
             => (fromLeft.Vars.Any() || fromRight.Vars.Any())
                && WhereItVanishes(fromLeft - fromRight) is not Vanishes.Never;
+
+        /// <summary>
+        /// Whether the values of <paramref name="expr"/> 10^-6 and 10^-9 away from <paramref name="dest"/> tend to different
+        /// limits on its two sides, at each real value the other symbols are read at: to two numbers, to infinities in two
+        /// directions, or to a number and an infinity.
+        /// </summary>
+        /// <remarks>
+        /// A witness, asked only where neither side's own limit is found: abs(a x) / x at 0 is abs(a) and -abs(a) there, and
+        /// has no limit. Sides that differ at some of the values and not at others, or whose values do not settle, are not
+        /// known to. https://github.com/asc-community/AngouriMath/issues/3093
+        /// </remarks>
+        private static bool SidesDifferByValue(Entity expr, Variable x, Entity dest)
+        {
+            var symbols = expr.Vars.Concat(dest.Vars).Where(symbol => symbol != x).Distinct().ToList();
+            if (symbols.Count is 0)
+                return false;
+            var values = ParameterValues.OfType<Real>().ToList();
+            var read = false;
+            for (var pass = 0; pass < (symbols.Count > 1 ? 2 : 1) * values.Count; pass++)
+            {
+                var (reading, at) = (expr, dest);
+                for (var i = 0; i < symbols.Count; i++)
+                {
+                    // All of one sign at first, and then of both.
+                    var value = values[(pass < values.Count ? pass : pass + i) % values.Count] * Rational.Create(17 + i, 17);
+                    (reading, at) = (reading.Substitute(symbols[i], value), at.Substitute(symbols[i], value));
+                }
+                if (at.Evaled is not Complex { IsFinite: true } point
+                    || Tendency(-1) is not var (fromLeft, isInfiniteOnTheLeft) || Tendency(1) is not var (fromRight, isInfiniteOnTheRight))
+                    continue;
+                if (isInfiniteOnTheLeft == isInfiniteOnTheRight && !AreApart(fromLeft, fromRight))
+                    return false;
+                read = true;
+
+                // The number the values settle at, or the direction they grow in.
+                (Complex Value, bool IsInfinite)? Tendency(int sign)
+                {
+                    if (ValueAt(Rational.Create(sign, 1_000_000)) is not { } far || ValueAt(Rational.Create(sign, 1_000_000_000)) is not { } near)
+                        return null;
+                    if (!AreApart(far, near))
+                        return (near, false);
+                    if (near.Abs() <= 10 * far.Abs() || far.IsZero)
+                        return null;
+                    var (before, after) = ((Complex)(far / far.Abs()).Evaled, (Complex)(near / near.Abs()).Evaled);
+                    return AreApart(before, after) ? null : (after, true);
+                }
+
+                Complex? ValueAt(Rational offset)
+                    => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false } value ? value : null;
+            }
+            return read;
+
+            // By more than a thousandth of the larger, or of 1.
+            static bool AreApart(Complex one, Complex other)
+                => 1000 * (one - other).Abs() > one.Abs() + other.Abs() + 1;
+        }
     }
 }

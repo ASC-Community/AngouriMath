@@ -2048,6 +2048,22 @@ Measured on master `7e7da478f` and on this branch ([#3068](https://github.com/as
 | `x/(ln(e^a + x) - a)` at `0` from the right | `0 provided not ln(e^a) - a = 0` | unevaluated |
 | `x/((sqrt(a^2) - abs(a)) x^2 + x)` at `+oo` | `0` | unevaluated |
 
+### A two-sided limit of a real function with a symbol in it is not NaN where neither side is known
+
+**Silent: NaN becomes unevaluated.** `abs(a x)/x^2` at 0 was NaN, the claim that there is no limit, while the limit from
+each side was unevaluated; it is `+oo` from each for every real `a` other than 0. Each side stops at `0/0`, and that was
+taken as a side without a limit because the function has no real value beside the point, which it cannot have while `a`
+has none. Such a side is now undecided. NaN stands where the values say that the sides differ at each real value the
+symbols are read at, as for `abs(a x)/x`, whose sides are `abs(a)` and `-abs(a)`. Measured on master `119ac5680` and on
+this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `abs(a x)/x^2`, `abs(a x)/x^4`, `abs(sin(a x))/x^2`, `abs(a x)/sin(x)^2` | `NaN` | unevaluated; each side is `+oo` |
+| `(abs(a x)/x)^2` | `NaN` | unevaluated; each side is `a^2` |
+| `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
+| `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
