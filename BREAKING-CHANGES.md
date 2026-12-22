@@ -82,7 +82,11 @@ multiple root to a simple root of a derivative, where the equation must then rea
 the search gave it, to fourteen digits and up to `6 10^-7` off the root, beside the root itself to every digit. Such a
 candidate whose steps settled at a root another candidate was carried to, or where another such candidate's steps
 settled, is now a copy of that root and not answered again. Under `MathS.Settings.Codomain = Domain.Real` the copies
-were already dropped for being off the real line, and nothing changes. Measured on master (c8645cac0) and on this branch
+were already dropped for being off the real line, and nothing changes. Which of these equations' infinitely many roots off
+the real line the search reaches is as before, and depends on the last digits of `double` arithmetic: the first family of
+`sin(x + sin(x)/2) = 1`, `w` about `-16.6 - 61.8i`, is outside the grid the search starts from, is reached from one start,
+and is lost to a few units in the last place, on master as here; on Windows the answer is the other two.
+Measured on master (c8645cac0) and on this branch
 ([#3046](https://github.com/asc-community/AngouriMath/issues/3046)).
 
 | Equation | Was (master) | Now |

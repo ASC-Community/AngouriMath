@@ -187,13 +187,22 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         /// whose steps settle at a root another candidate was carried to is a copy of it.
         /// https://github.com/asc-community/AngouriMath/issues/3046
         /// </summary>
+        /// <remarks>
+        /// The number of families is not asserted. The equation has infinitely many roots off the real line, and which of
+        /// them the search reaches depends on the last digits of double arithmetic: the one at t = -16.6 - 61.8i, outside the
+        /// grid it starts from, is reached from a single start, and a few units in the last place of the values the search
+        /// computes are enough to lose it, as Windows' runtime does.
+        /// </remarks>
         [Fact]
         public void ACandidateCarriedToARootAlreadyFoundIsACopyOfIt()
         {
             var family = Assert.IsType<Set.IndexedUnionf>("sin(x + sin(x)/2) = 1".ToEntity().Solve("x"));
             var members = Assert.IsType<Set.FiniteSet>(family.Body.Substitute(family.Var, 0)).Elements
                 .Select(member => (Complex)member.Evaled).ToArray();
-            Assert.Equal(3, members.Length);
+            // Every member is a root, which the near-copy, with a residual of about 10^-15, was not.
+            foreach (var member in members)
+                Assert.True(((Complex)"sin(x + sin(x)/2) - 1".ToEntity().Substitute("x", member).Evaled).Abs().EDecimal
+                    .CompareTo(EDecimal.Create(1, -40)) < 0, $"{member} is not a root");
             var root = Assert.Single(members, member => ((Complex)(member - 1.1206)).Abs().EDecimal.ToDouble() < 1e-3);
             Assert.True(((Complex)root).ImaginaryPart.EDecimal.Abs().CompareTo(EDecimal.FromString("1E-80")) < 0);
             EveryDigitIsRight(root.RealPart.EDecimal, "1.1206127155000230461947829948770696147784481979644974764724138", 50);
