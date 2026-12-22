@@ -170,5 +170,51 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("abs(x + i) = 2", "{ 2 * e ^ (i * r_1) - i provided r_1 in RR }")]
         public void Issue2843_OverTheComplexNumbersTheFamilyIsAnswered(string equation, string answer)
             => Assert.Equal(answer, equation.ToEntity().Solve("x").Stringize());
+
+        /// <summary>
+        /// A family through a whole number and a parameter over an interval is provided where its members are real:
+        /// <c>floor(sin(x)) = 1</c> is <c>arcsin(1 + t_1) + 2 pi n</c>, and <c>arcsin(3/2)</c> is not real.
+        /// https://github.com/asc-community/AngouriMath/issues/3095
+        /// </summary>
+        [Theory]
+        [InlineData("floor(sin(x)) = 1", "t_1", "0", "1/2")]
+        [InlineData("floor(cos(x)) = 1", "t_1", "0", "1/2")]
+        [InlineData("round(sin(x)) = 1", "t_1", "-1/4", "1/4")]
+        [InlineData("round(2 * cos(x)) = 2", "t_1", "-1/4", "1/4")]
+        [InlineData("floor(3/2 + sin(x)) = 2", "t_1", "1/4", "3/4")]
+        [InlineData("floor(sin(x)^2) = 1", "t_1", "0", "1/2")]
+        [InlineData("round(1 / cos(x)) = 1", "t_1", "1/4", "-1/4")]
+        [InlineData("sgn(sin(x)) = 1", "r_1", "1/2", "2")]
+        [InlineData("sgn(cos(x)) = -1", "r_1", "1/2", "2")]
+        public void Issue3095_AFamilyOverBothIsProvidedWhereItIsReal(string equation, string parameter, string real, string notReal)
+        {
+            var family = Assert.IsType<IndexedUnionf>(OverTheReals(equation));
+            foreach (var member in Assert.IsType<FiniteSet>(family.Body))
+            {
+                var provided = Assert.IsType<Providedf>(member);
+                Entity At(Entity part, string value) => part.Substitute(parameter, value.ToEntity()).Substitute("n", 1);
+                Assert.Equal(Entity.Boolean.True, At(provided.Predicate, real).Evaled);
+                Assert.IsAssignableFrom<Number.Real>(At(provided.Expression, real).Evaled);
+                Assert.Equal(Entity.Boolean.False, At(provided.Predicate, notReal).Evaled);
+                Assert.False(At(provided.Expression, notReal).Evaled is Number.Real);
+            }
+        }
+
+        /// <summary>What holds wherever the parameter ranges is not said, so these families are as they were.</summary>
+        [Theory]
+        [InlineData("floor(cos(x)) = 0", "union({ arccos(t_1) + 2 * pi * n provided t_1 in RR and t_1 >= 0 and t_1 < 1, -arccos(t_1) + 2 * pi * n provided t_1 in RR and t_1 >= 0 and t_1 < 1 }, n in ZZ)")]
+        [InlineData("floor(sin(x)) = -1", "union({ arcsin(-1 + t_1) + 2 * pi * n provided t_1 in RR and t_1 >= 0 and t_1 < 1, pi - arcsin(-1 + t_1) + 2 * pi * n provided t_1 in RR and t_1 >= 0 and t_1 < 1 }, n in ZZ)")]
+        [InlineData("floor(tan(x)) = 2", "union({ arctan(2 + t_1) + pi * n provided t_1 in RR and t_1 >= 0 and t_1 < 1 }, n in ZZ)")]
+        [InlineData("floor(sin(1 / x)) = 0", "union({ 1 / (arcsin(t_1) + 2 * pi * n) provided t_1 in RR and t_1 >= 0 and t_1 < 1, 1 / (pi - arcsin(t_1) + 2 * pi * n) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }, n in ZZ)")]
+        public void Issue3095_AFamilyRealEverywhereIsKept(string equation, string answer)
+            => Assert.Equal(answer, OverTheReals(equation).Stringize());
+
+        /// <summary>The bounds of a sine and a cosine leave these no root.</summary>
+        [Theory]
+        [InlineData("floor(sin(x)) = 2")]
+        [InlineData("floor(2 * sin(x)) = 3")]
+        [InlineData("round(cos(x / 2) + 1) = -2")]
+        public void Issue3095_AFamilyRealNowhereIsEmpty(string equation)
+            => Assert.Equal(Empty, OverTheReals(equation));
     }
 }

@@ -2410,6 +2410,24 @@ Measured on master (7e7da478f) and on this branch ([#3084](https://github.com/as
 | `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
 | over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }` | `{ }` |
 
+### Over the reals a family over whole numbers and an interval says where it is real
+
+**Silent: conditions are added, and families with no real member become `{ }`.** Over the reals `floor(sin(x)) = 1` is
+`arcsin(1 + t_1) + 2 pi n` for `0 <= t_1 < 1`, and `arcsin(3/2)`, at `t_1 = 1/2`, is not real. A family over a whole
+number and such a parameter now states where its members are real, as a family over one of them did. What holds at every
+value of the parameter is not said, so `floor(cos(x)) = 0` is answered as before. Nothing changes over the complex
+numbers. Measured with `MathS.Settings.Codomain = Domain.Real` on master (7e7da478f) and on this branch
+([#3095](https://github.com/asc-community/AngouriMath/issues/3095)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `floor(sin(x)) = 1` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 1 + t_1 <= 1` |
+| `ceil(sin(x)) = 2` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 2 - t_1 <= 1` |
+| `floor(ln(sin(x))) = 0` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and e ^ t_1 <= 1` |
+| `sgn(sin(x)) = 1` | `arcsin(r_1) + 2 * pi * n` and `pi - arcsin(r_1) + 2 * pi * n`, with no condition | each `provided r_1 > 0 and r_1 <= 1` |
+| `round(sin(x + 1) + 1/2) = 3` | a family with no member, `provided ... and 3 + t_1 - 1/2 <= 1` | `{ }` |
+| `floor(cos(x)) = 0` | `arccos(t_1) + 2 * pi * n` and `-arccos(t_1) + 2 * pi * n`, each `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same |
+
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
 **Silent: answers without a value get one.** `sum(binomial(n, k) x^k, k, 0, n)` is `(1 + x)^n` by the binomial

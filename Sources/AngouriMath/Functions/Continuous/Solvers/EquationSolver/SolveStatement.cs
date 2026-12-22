@@ -199,6 +199,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>sin(x^3 - x) = pi/4</c> with Cardano's roots of a line in <c>n</c>, which are real for
         /// some <c>n</c> only. A family a step of a system mints is left to the system's rows.
         /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// A member can be through a parameter over a part of the reals as well: <c>floor(sin(x)) = 1</c> is
+        /// <c>arcsin(1 + t_1) + 2 pi n</c> for <c>0 &lt;= t_1 &lt; 1</c>, real where <c>1 + t_1 &lt;= 1</c>. That parameter
+        /// is a real name to the shapes read here, and what holds wherever it ranges is not said.
+        /// https://github.com/asc-community/AngouriMath/issues/3095
         /// </remarks>
         internal static Set WhereTheFamiliesAreReal(Set roots, Entity equation, Variable x)
         {
@@ -209,7 +213,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .Where(name => name != x && scope.IsOwnWholeParameter(name) && scope.SetOf(name) == MathS.Sets.Z).ToList();
             if (parameters.Count == 0)
                 return roots;
-            return WhereTheRadicalRootsAreReal(finite, equation is Equalsf(var left, var right) ? left - right : equation, IntervalDigits(), parameters) ?? roots;
+            var continua = finite.SelectMany(root => root.Vars).Distinct().Where(name => name != x && scope.IsOwnRealParameter(name)).ToList();
+            return WhereTheRadicalRootsAreReal(finite, equation is Equalsf(var left, var right) ? left - right : equation, IntervalDigits(), parameters, continua) ?? roots;
         }
 
         /// <summary>
@@ -483,26 +488,69 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// numbers that are not, and it is kept. https://github.com/asc-community/AngouriMath/issues/2969
         /// </para>
         /// </remarks>
-        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits, IReadOnlyCollection<Variable>? parameters = null)
+        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits, IReadOnlyCollection<Variable>? parameters = null, IReadOnlyCollection<Variable>? continua = null)
         {
             if (!roots.Any(root => root.Vars.Any()))
                 return null;
             var members = roots.ToList();
+            var overAContinuum = members.Select(root => continua is not null && root.Vars.Any(continua.Contains)).ToList();
+            // One condition for the conditions inside conditions a replacement and its inversion each gave.
+            for (var i = 0; i < members.Count; i++)
+                while (overAContinuum[i] && members[i] is Providedf(Providedf(var expression, var inner), var outer))
+                    members[i] = expression.Provided(Conjoined(inner, outer));
             // A parameter a family minted is read with the family, by WhereTheFamiliesAreReal, which names it.
-            var symbols = parameters is null ? equation.Vars.ToList() : equation.Vars.Concat(parameters).ToList();
+            var symbols = parameters is null ? equation.Vars.ToList() : equation.Vars.Concat(parameters).Concat(continua ?? Enumerable.Empty<Variable>()).ToList();
             // A root that has a condition already, as a quartic's with a name for its leading coefficient has
             // that it is not 0, is weighed without it, and keeps it.
             // A root provided a name equal to a number is that root at the number, wherever it is in the set, and is read
             // there: sin(x^2 - 2x) = y + i y has 1 -+ sqrt(1 + arcsin(y + i y) + 2 pi n) provided y = 0, read at y = 0
             // as the square roots of 1 + 2 pi n, not real at n < 0. https://github.com/asc-community/AngouriMath/issues/3010
             var bare = members.Select(root => root is Providedf(var expression, var condition) ? AtItsPinnedNames(expression, condition) : root).ToList();
+            // arcsin(t_1) with t_1 in [0, 1) is real at each of them, and is read as a real name.
+            var written = new Dictionary<Variable, Entity>();
+            if (continua is { Count: > 0 })
+                for (var i = 0; i < bare.Count; i++)
+                    if (overAContinuum[i])
+                        bare[i] = bare[i].Replace(node =>
+                        {
+                            if (!(node is Arcsinf(var u) ? u.Vars.Any(continua.Contains) && SolutionParameters.IsShownWithinOne(u)
+                                : node is Arccosf(var v) && v.Vars.Any(continua.Contains) && SolutionParameters.IsShownWithinOne(v)))
+                                return node;
+                            var name = written.FirstOrDefault(pair => pair.Value == node).Key;
+                            if (name is null)
+                            {
+                                name = Variable.CreateUnique(new FiniteSet(symbols.Concat(members.SelectMany(root => root.Vars))), "u");
+                                written[name] = node;
+                                symbols.Add(name);
+                            }
+                            return name;
+                        }).InnerSimplified is var simplified and not Providedf ? simplified : bare[i];
             var radicals = bare.Select(root => root.Vars.All(symbols.Contains) ? RadicalRoot.Of(root, digits) : null).ToList();
             var changed = false;
             var result = new List<Entity>();
             Entity Within(int i, Entity condition)
-                => members[i] is Providedf(var expression, var already)
+            {
+                if (overAContinuum[i])
+                {
+                    foreach (var pair in written)
+                        condition = condition.Substitute(pair.Key, pair.Value);
+                    if (WhatIsNotShownToHold(condition) is not { } rest)
+                        return members[i];
+                    condition = rest;
+                }
+                return members[i] is Providedf(var expression, var already)
                     ? HasTheConjunct(already, condition) ? members[i] : expression.Provided(Conjoined(already, condition))
                     : members[i].Provided(condition);
+            }
+            // -1 <= 1 + t_1 holds at every t_1 from 0 up to 1.
+            static Entity? WhatIsNotShownToHold(Entity condition)
+                => condition is Andf(var left, var right)
+                    ? (WhatIsNotShownToHold(left), WhatIsNotShownToHold(right)) switch
+                    {
+                        ({ } first, { } second) => first & second,
+                        var (first, second) => first ?? second,
+                    }
+                    : SolutionParameters.IsShownToHoldWhereDefined(condition) ? null : condition;
             for (var i = 0; i < members.Count; i++)
             {
                 // Read with its family's parameters, a root without one is left to InTheCodomain.

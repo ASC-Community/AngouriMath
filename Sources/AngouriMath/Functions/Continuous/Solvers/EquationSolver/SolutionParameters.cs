@@ -163,6 +163,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private bool IsOwnParameter(Variable parameter)
             => minted is not null && minted.IndexOf(parameter) >= ownFrom;
 
+        /// <summary>Whether <paramref name="parameter"/> is one over the reals or an interval of them that the equation being solved now minted.</summary>
+        internal bool IsOwnRealParameter(Variable parameter)
+            => IsOwnParameter(parameter) && IsOfTheReals(sets![parameter]);
+
         /// <summary>Whether <paramref name="set"/> is the whole numbers or a part of them this class writes.</summary>
         private static bool IsWhole(Set set)
             => set == MathS.Sets.Z || set is SetMinusf(var from, _) && from == MathS.Sets.Z || set is Intersectionf(var of, _) && of == MathS.Sets.Z;
@@ -2046,6 +2050,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// Whether <paramref name="node"/> is shown real and within <c>[-1, 1]</c> at every real value of its names,
+        /// a parameter of the scope open within its interval.
+        /// </summary>
+        internal static bool IsShownWithinOne(Entity node)
+            => RangeOf(node, node.Vars.ToList(), 0) is ({ } low, { } high)
+                && low.CompareTo(EDecimal.FromInt32(-1)) >= 0 && high.CompareTo(EDecimal.One) <= 0;
+
+        /// <summary>
         /// The sign of <paramref name="node"/> at every real value of its symbols where it has a
         /// value, or <see langword="null"/> where it is not shown: from the signs of numbers, even
         /// powers and moduli of real nodes and powers of <c>e</c>, through sums, products and
@@ -2242,7 +2254,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// An interval, its ends possibly infinite, that holds every value <paramref name="node"/>
         /// takes at a real value of its symbols where it has one: a real number is enclosed, a real
-        /// symbol is the whole line, a sine or cosine of a real argument is in <c>[-1, 1]</c>, an
+        /// symbol is the whole line, a parameter its interval, a sine or cosine of a real argument is in <c>[-1, 1]</c>, an
         /// arctangent in <c>[-2, 2]</c>, a power of a positive number and a square root in
         /// <c>[0, oo]</c>, and sums, products, quotients by what is not 0, whole powers and moduli
         /// follow interval arithmetic, rounded outwards. <see langword="null"/> where a part is not
@@ -2263,6 +2275,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     ? (value.Re.Low, value.Re.High) : null;
             switch (node)
             {
+                // A parameter over an interval is within its ends.
+                case Variable parameter when current?.SetOf(parameter) is Interval interval && IsOfTheReals(interval):
+                    return Ends(interval);
                 case Variable symbol:
                     return IsARealSymbol(symbol, symbols) ? everything : null;
                 case Providedf(var expression, _):
@@ -2344,12 +2359,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (u is not ({ } ul, { } uh) || v is not ({ } vl, { } vh))
                     return null;
-                var lows = new[] { ul.Multiply(vl, RoundingDown), ul.Multiply(vh, RoundingDown), uh.Multiply(vl, RoundingDown), uh.Multiply(vh, RoundingDown) };
-                var highs = new[] { ul.Multiply(vl, RoundingUp), ul.Multiply(vh, RoundingUp), uh.Multiply(vl, RoundingUp), uh.Multiply(vh, RoundingUp) };
-                // 0 times an infinite end: the interval is not bounded there.
-                if (lows.Any(end => end.IsNaN()) || highs.Any(end => end.IsNaN()))
-                    return null;
+                var lows = new[] { Times(ul, vl, RoundingDown), Times(ul, vh, RoundingDown), Times(uh, vl, RoundingDown), Times(uh, vh, RoundingDown) };
+                var highs = new[] { Times(ul, vl, RoundingUp), Times(ul, vh, RoundingUp), Times(uh, vl, RoundingUp), Times(uh, vh, RoundingUp) };
                 return (lows.Min()!, highs.Max()!);
+
+                // Every value is finite, so an end of 0 times an infinite one is 0.
+                static EDecimal Times(EDecimal a, EDecimal b, EContext rounding) => a.IsZero || b.IsZero ? EDecimal.Zero : a.Multiply(b, rounding);
+            }
+
+            static (EDecimal Low, EDecimal High) Ends(Interval interval)
+            {
+                var (low, high) = (EDecimal.NegativeInfinity, EDecimal.PositiveInfinity);
+                if (interval.Left != Real.NegativeInfinity && Numerics.PreciseEvaluation.Of(interval.Left, NeverRealDigits) is { IsFinite: true, IsReal: true } left)
+                    low = left.Re.Low;
+                if (interval.Right != Real.PositiveInfinity && Numerics.PreciseEvaluation.Of(interval.Right, NeverRealDigits) is { IsFinite: true, IsReal: true } right)
+                    high = right.Re.High;
+                return (low, high);
             }
         }
 
