@@ -1847,6 +1847,74 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // L f(x) with an infinite L is infinite or has no value, 0 ln(0), and is never a number. Dividing by L asked f(x) = 0:
+        // ln(x) ln(0) = 2 was { 1 }, sin(x) ln(0) = 2 the family pi n, and sec(x) = ln(0) the poles of the secant.
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        [Theory]
+        [InlineData("ln(x) * ln(0) = 2")]
+        [InlineData("ln(x - 3) * ln(0) = 2")]
+        [InlineData("log(2, x) * (ln(0) + 1) = 2")]
+        [InlineData("sqrt(x) * ln(0) = 2")]
+        [InlineData("sin(x) * ln(0) = 2")]
+        [InlineData("tan(x) * ln(0) = 2")]
+        [InlineData("arccos(x) * ln(0) = 2")]
+        [InlineData("floor(x) * ln(0) = 2")]
+        [InlineData("erf(x) * ln(0) = 2")]
+        [InlineData("x * ln(0) = 2")]
+        [InlineData("x ^ 2 * ln(0) = y")]
+        [InlineData("x * (+oo) = 2")]
+        [InlineData("x * (-oo) = 2")]
+        [InlineData("ln(x) * artanh(-1) = 2")]
+        [InlineData("ln(x) * ln(sin(pi)) = 2")]
+        [InlineData("ln(x) * ln(sqrt(6) - sqrt(2) * sqrt(3)) = 2")]
+        [InlineData("ln(x) * integral(1 / t, t, 1, +oo) = 2")]
+        [InlineData("ln(x) * ln(0) + ln(x) = 2")]
+        [InlineData("(ln(x) * ln(0)) ^ 2 = 4")]
+        [InlineData("sqrt(ln(x) * ln(0)) = 2")]
+        [InlineData("ln(ln(x) * ln(0)) = 2")]
+        [InlineData("e ^ (ln(x) * ln(0)) = 2")]
+        [InlineData("sec(x) = ln(0)")]
+        [InlineData("csc(x) = ln(0)")]
+        public void Issue2956_AnInfiniteCoefficientLeavesNoRoot(string equation)
+        {
+            foreach (var codomain in new[] { AngouriMath.Core.Domain.Complex, AngouriMath.Core.Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+            }
+        }
+
+        // An inequality takes the roots of its equation: x ln(0) >= 2 was (-oo; 0], and 0 ln(0) has no value.
+        [Theory]
+        [InlineData("x * ln(0) >= 2")]
+        [InlineData("x * ln(0) <= 2")]
+        public void Issue2956_AnInequalityWithAnInfiniteCoefficientIsWithoutZero(string inequality)
+        {
+            Assert.True(inequality.ToEntity().Solve("x").TryContains(0, out var contains));
+            Assert.False(contains);
+        }
+
+        // A coefficient that is finite has its root, however near ln(0) it is written.
+        [Theory]
+        [InlineData("x * ln(10 ^ (-300)) = 2", "2 / ln(10 ^ (-300))")]
+        [InlineData("ln(x) * ln(1/2) = 2", "e ^ (2 / ln(1/2))")]
+        public void Issue2956_AFiniteCoefficientKeepsItsRoot(string equation, string root)
+        {
+            var solved = Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+            var distance = Assert.IsAssignableFrom<Entity.Number.Real>(MathS.Abs(solved - root.ToEntity()).Evaled);
+            Assert.True(distance.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) < 0, solved.Stringize());
+        }
+
+        // ln(1 - erf(250)) is near -62506 and evaluates to -oo, so these have a root, and are left unsolved: the first was
+        // { 1 }. The rounding is downcasting's, which v3 removes, and the check with it:
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        [Theory]
+        [InlineData("ln(x) * ln(1 - erf(250)) = 2")]
+        [InlineData("x * ln(1 - erf(250)) = 2")]
+        [InlineData("(x - 1) * ln(1 - erf(250)) = 0")]
+        public void Issue2956_ACoefficientInfiniteOnlyByRoundingIsNotReadAsInfinite(string equation)
+            => Assert.IsType<Entity.Set.ConditionalSet>(equation.ToEntity().Solve("x"));
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

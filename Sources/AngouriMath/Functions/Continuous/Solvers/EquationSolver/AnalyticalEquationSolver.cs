@@ -96,6 +96,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // the set of x for which it holds. At this level and no further out, so the roots
             // found beside it stay: (x - 1) x! = 0 is { 1 } and the x with x! = 0.
             var outermost = questionsBeingAsked is not { Count: > 0 };
+            // Asked of the equation as it was written, since simplified it has -oo for ln(0) and for ln(1 - erf(250)) alike.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            if (outermost && !compensateSolving && InfiniteTerms.HasOneOnlyRoundingMade(expr))
+                return new ConditionalSet(x, expr.Equalizes(0));
             if (SolveInverting(expr, x, compensateSolving) is { } solved)
                 return solved;
             // One left unsolved for a term rounded away is stated as asked: simplifying it would round the same
@@ -169,6 +173,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (expr == x)
                 return new Entity[] { 0 }.ToSet();
+
+            // ln(x) ln(0) - 2 is infinite or has no value at every x, and 0 at none.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            if (InfiniteTerms.IsNeverFinite(expr))
+                return Set.Empty;
 
             // An equation that does not mention x at all has either no solutions or every
             // solution, and which of the two is decided by whether what is left is zero.

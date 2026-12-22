@@ -90,8 +90,11 @@ namespace AngouriMath
             // Over the reals, a factor that need not be real, as ln(b), makes a root that need not be either: e ^ (x ln(b)) = c,
             // solved as x ln(b) = ln(c), was { ln(c) / ln(b) }, which is not real at b = -1 and c = 2.
             // https://github.com/asc-community/AngouriMath/issues/2956
+            // An infinite factor leaves no x, where the quotient by it is 0: ln(ln(x) ln(0)) = 2 was solved as ln(x) = e ^ 2 / (-oo)
+            // and was { 1 }.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Multiplier.ContainsNode(x)
+                InfiniteTerms.IsNeverFinite(Multiplier.ContainsNode(x) ? Multiplicand : Multiplier) ? Enumerable.Empty<Entity>()
+                : Multiplier.ContainsNode(x)
                 ? Powf.OnlyTheRealOnesBy(Multiplicand, Multiplier.Invert(PolynomialSolver.Quotient(value, Multiplicand), x), x)
                 : Powf.OnlyTheRealOnesBy(Multiplier, Multiplicand.Invert(PolynomialSolver.Quotient(value, Multiplier), x), x);
         }
@@ -209,6 +212,11 @@ namespace AngouriMath
                         }
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
+                    // A power to an infinite real exponent is 0, infinite or without a value, and the preimage v ^ (1 / (-oo)) is 1:
+                    // e ^ (ln(x) ln(0)) = 2 is x ^ (-oo) = 2, and was { 1 }.
+                    // https://github.com/asc-community/AngouriMath/issues/2956
+                    if (Exponent is Real { IsFinite: false } && value.Evaled is not Complex { IsZero: true })
+                        return value.Evaled is Complex ? Enumerable.Empty<Entity>() : null;
                     // A symbolic exponent p leaves the equation unsolved, but for a value of 0. The
                     // preimages of v are e^((ln(v) + 2 pi i k)/p) for each whole k whose
                     // (ln(v) + 2 pi i k)/p is a principal logarithm, as many as p's size allows, and
