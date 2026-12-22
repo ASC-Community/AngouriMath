@@ -74,6 +74,24 @@ Measured on master (a44635820) and on this branch
 | over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
 
+### A near-copy of a multiple root that its refinement carried to the root is not answered beside it
+
+**Silent: numbers that were no roots go.** A root the search finds in `double` is carried to every digit, and a
+multiple root to a simple root of a derivative, where the equation must then read 0. Where it came out a little above
+0 instead, `1.9 10^-111` at 220 digits for `sin(x + sin(x)/2) = 1` in `t = e^(i x)`, the candidate was answered as
+the search gave it, to fourteen digits and up to `6 10^-7` off the root, beside the root itself to every digit. Such a
+candidate whose steps settled at a root another candidate was carried to, or where another such candidate's steps
+settled, is now a copy of that root and not answered again. Under `MathS.Settings.Codomain = Domain.Real` the copies
+were already dropped for being off the real line, and nothing changes. Measured on master (c8645cac0) and on this branch
+([#3046](https://github.com/asc-community/AngouriMath/issues/3046)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `sin(x + sin(x)/2) = 1` | four families `ln(w) / i + 2 pi n`, the fourth `w = 0.43513088001432 + 0.90036730014279i`, 8 `10^-8` off the third, `0.4351308590367094... + 0.9003672225897471...i` | the three |
+| `sin(x + 1/5 sin(x)) = 1` | three families, the third `w = 0.19490871067669 + 0.98082144956086i` beside `0.1949086187202350... + 0.9808214059392107...i` | the two |
+| `sin(x + 3/4 cos(x)) = 1` | ten families, eight of them `w` within `6 10^-7` of `i`, such as `-4.976132E-7 + 1.000000611416i`, beside `pi / 2 + 2 pi n` | `union({ ln(3.8622487836959275...i) / i + 2 pi n, pi / 2 + 2 pi n }, n in ZZ)` |
+| `sin(x + 1/2 sin(x)) = -1`, `sin(x + 1/2 cos(x)) = 1`, `sin(x - 1/2 cos(x)) = -1` | a 14-digit near-copy beside each double root | the double roots once |
+
 ### A root where the equation touches 0, a multiple root, is found to every digit and answered once
 
 **Silent: a lost root is answered, and digits that were wrong are right.** Newton's method goes to a root of
