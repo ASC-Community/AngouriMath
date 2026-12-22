@@ -46,7 +46,7 @@ namespace AngouriMath.Functions.Algebra
         /// differentiating it sixteen deep, and lim x->0+ ln(x) / ln(sqrt(x)) asked it eight
         /// times on the way to 2 and took 16 s.
         /// </remarks>
-        private static Entity AsAPowerOfTheVariable(Entity node, Variable x)
+        internal static Entity AsAPowerOfTheVariable(Entity node, Variable x)
             => node switch
             {
                 Powf(Divf(Integer one, var v), var p) when one == 1 && v == x && !p.ContainsNode(x) => MathS.Pow(x, -p),
@@ -158,7 +158,17 @@ namespace AngouriMath.Functions.Algebra
             var stepResult = LimitSolvers.SolveAsAStepOfAnUnboundedArgument(expr, x);
             if (stepResult is { }) return stepResult;
 
-            return null;
+            // A product the simplification gathered into one power, as x^a / x into x^(a - 1), is that power's limit, which
+            // is read by its own override and not here: left undecided, its factors were taken one at a time.
+            // https://github.com/asc-community/AngouriMath/issues/3061
+            var isAGatheredProduct = written is Mulf or Divf && expr is Powf;
+            if (isAGatheredProduct && expr.Vars.Any(variable => variable != x)
+                && expr.ComputeLimitDivideEtImpera(x, Real.PositiveInfinity, ApproachFrom.Left) is { } ofThePower
+                && ofThePower.Evaled != MathS.NaN)
+                return ofThePower;
+
+            // Last: a product of powers with a symbol in them, which nothing above gathers.
+            return LimitSolvers.SolveByTheLogarithmOfAProductOfPowers(expr, x, isAGatheredProduct);
         }
 
         /// <summary>
@@ -521,7 +531,9 @@ namespace AngouriMath.Functions.Algebra
                 // https://github.com/asc-community/AngouriMath/issues/2804
                 // So are sides that agree on an infinity: sqrt(1 / (-x^2)) at 0 is +ooi from each side, and was NaN.
                 // https://github.com/asc-community/AngouriMath/issues/2807
-                if (!promoting && agree && fromLeft.Evaled is Complex { IsNaN: false })
+                // Nor is it absent where the value they agree on has a symbol in it: (1 + a sin(x))^(1/x) at 0 is e^a from
+                // each side. https://github.com/asc-community/AngouriMath/issues/3063
+                if (!promoting && agree && fromLeft.Evaled is not Number { IsNaN: true })
                 {
                     aSideIsUndecided = true;
                     return null;
@@ -1225,6 +1237,33 @@ namespace AngouriMath.Functions.Algebra
                 (comparingSides, descentRoot, comparedRoot) = (outerComparing, outerRoot, outerCompared);
                 LeaveApproach(enclosingApproach);
             }
+        }
+
+        /// <summary>
+        /// The limit of <c>c f</c> as <c>c</c> times the limit of <c>f</c>, for the factors <c>c</c> of a product or a quotient
+        /// that hold a symbol and not <paramref name="x"/>; or <see langword="null"/> where there are none, that of <c>f</c>
+        /// is not found or <c>f</c> has a symbol in it too.
+        /// </summary>
+        /// <remarks>
+        /// Asked before a quotient is differentiated. The rules read a number off a part's limit, and with a symbol beside
+        /// it there is none: a x^3 (1/x!) at +oo is 0, and was that only for reading 0 (+oo a) as 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3062
+        /// </remarks>
+        private static Entity? WithTheSymbolsTakenOut(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (expr is not (Mulf or Divf))
+                return null;
+            Entity symbols = Integer.One, rest = Integer.One;
+            foreach (var factor in Mulf.LinearChildren(expr))
+                if (!factor.ContainsNode(x) && factor.Evaled is not Number)
+                    symbols *= factor;
+                else
+                    rest *= factor;
+            if (symbols == Integer.One || !rest.ContainsNode(x) || rest.Vars.Any(variable => variable != x)
+                || ComputeLimit(rest.InnerSimplified, x, dest, side) is not { } limit
+                || limit.Evaled is Number { IsNaN: true } || limit.Nodes.Any(static node => node is Limitf))
+                return null;
+            return (symbols * limit).InnerSimplified;
         }
 
         /// <summary>

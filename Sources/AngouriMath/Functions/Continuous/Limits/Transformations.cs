@@ -248,7 +248,7 @@ namespace AngouriMath.Functions.Algebra
         /// is not sound in general: two positive bases have argument zero apiece, so their
         /// quotient's argument cannot leave the principal branch.
         /// </summary>
-        private static bool IsEventuallyPositive(Entity expr, Variable x, Entity dest)
+        internal static bool IsEventuallyPositive(Entity expr, Variable x, Entity dest)
         {
             var limit = EvalAssumingContinuous(expr.Limit(x, dest));
             return limit == Real.PositiveInfinity || limit is Real { IsPositive: true };
@@ -1525,7 +1525,68 @@ namespace AngouriMath.Functions.Algebra
         /// tends to e -- so a power settled this way would be settled wrongly.
         /// </remarks>
         internal static bool IsDeterminate(Entity combined, Variable x)
-            => !combined.ContainsNode(x) && combined.Evaled is Number { IsNaN: false };
+            => !combined.ContainsNode(x) && combined.Evaled is Number { IsNaN: false }
+               && !HoldsZeroTimesWhatMayBeInfinite(combined);
+
+        /// <summary>
+        /// Whether <paramref name="limits"/>, assembled out of the limits of parts, has in it a product of 0 and a factor
+        /// that may be infinite: <c>(+oo + a) * 0</c>, <c>0 * (+oo) ^ a</c>, <c>0 * lambertw(+oo)</c>, or 0 over what may be
+        /// 0, <c>0 / (+oo) ^ a</c>. It evaluates to 0, as 0 times a symbol does, and as a limit it is the form 0 * oo.
+        /// </summary>
+        /// <remarks>
+        /// Only a factor with no number for its value is asked, since the arithmetic answers <c>0 * +oo</c> with NaN. So
+        /// (x + 2) * (1/x) at +oo was read past the form and was 1, where (x + a) * (1/x) was 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3061
+        /// </remarks>
+        internal static bool HoldsZeroTimesWhatMayBeInfinite(Entity limits)
+        {
+            foreach (var node in limits.Nodes)
+                if (node is Mulf(var left, var right)
+                        && (IsZero(left) && MayBeInfinite(right) || IsZero(right) && MayBeInfinite(left))
+                    || node is Divf(var dividend, var divisor) && IsZero(dividend) && MayBeZero(divisor))
+                    return true;
+            return false;
+            static bool IsZero(Entity part) => EvalAssumingContinuous(part) is Complex { IsZero: true };
+        }
+
+        /// <summary>
+        /// Whether a value with no number for it may be an infinity: one with an infinity or an undecided limit in it, but
+        /// not where that is under a bounded function or in a divisor alone, as in <c>a / (+oo)</c>, which is 0.
+        /// </summary>
+        internal static bool MayBeInfinite(Entity value)
+            => value.Evaled is Number { IsFinite: var isFinite, IsNaN: false }
+                ? !isFinite
+                : value switch
+                {
+                    Limitf => true,
+                    Sinf or Cosf or Signumf or Arctanf or Arccotanf or Erff => false,
+                    // zeta(s) tends to 1 as s does to +oo, and is not evaluated there.
+                    Zetaf(var argument, Integer(1)) when argument.Evaled == Real.PositiveInfinity => false,
+                    Sumf or Minusf or Mulf => value.DirectChildren.Any(MayBeInfinite),
+                    Divf(var dividend, var divisor) => MayBeInfinite(dividend) || MayBeZero(divisor),
+                    Providedf(var under, _) => MayBeInfinite(under),
+                    _ => HoldsAnUndecidedLimit(value) || IsInfiniteNode(value)
+                };
+
+        /// <summary>
+        /// Whether a value with no number for it may be 0 for the infinity in it, as <c>(+oo) ^ a</c> is where a is negative
+        /// and <c>1 / (+oo * a)</c> is for every a.
+        /// </summary>
+        private static bool MayBeZero(Entity value)
+            => value.Evaled is not Number
+               && (value is Divf(_, var divisor) && MayBeInfinite(divisor) || MayBeInfinite(value) && !DivergesByItsForm(value));
+
+        /// <summary>Whether a value is an infinity beside or times what is finite: <c>+oo + a</c>, <c>+oo * a</c>.</summary>
+        private static bool DivergesByItsForm(Entity value)
+            => value switch
+            {
+                Real { IsFinite: false, IsNaN: false } => true,
+                Sumf(var left, var right) => DivergesByItsForm(left) && !MayBeInfinite(right) || DivergesByItsForm(right) && !MayBeInfinite(left),
+                Minusf(var left, var right) => DivergesByItsForm(left) && !MayBeInfinite(right) || DivergesByItsForm(right) && !MayBeInfinite(left),
+                // A symbol times an infinity is one for every value of the symbol but 0.
+                Mulf(var left, var right) => DivergesByItsForm(left) && !MayBeInfinite(right) || DivergesByItsForm(right) && !MayBeInfinite(left),
+                _ => false
+            };
 
         /// <summary>
         /// How many derivatives of the divisor to take looking for the order at which it
@@ -2248,6 +2309,12 @@ namespace AngouriMath.Functions.Algebra
         [ThreadStatic] private static int lHopitalDepth;
 
         /// <summary>
+        /// Whether the limit being taken is one l'Hopital's rule asks for. A rule asked last, of what nothing else answers, is
+        /// not asked of every quotient that rule writes on the way to declining.
+        /// </summary>
+        internal static bool IsDifferentiatingAQuotient => lHopitalDepth > 0;
+
+        /// <summary>
         /// How many times in all the rule may differentiate a quotient while one limit is being
         /// computed. Bounding the depth alone does not bound the work: each step asks what the
         /// two parts of its quotient tend to, and those are limits the rule may be applied to
@@ -2738,6 +2805,11 @@ namespace AngouriMath.Functions.Algebra
                 lHopitalApplications = 0;
             if (lHopitalDepth >= MaxlHopitalDepth || lHopitalApplications >= MaxlHopitalApplications || suppresslHopital)
                 return null;
+            // A factor with a symbol in it and not the variable is taken out, and what is left is asked whole: with it in, no
+            // limit of a part is a number, and the rule differentiated a e^(e^x) sin(1/x) at +oo without an end.
+            // https://github.com/asc-community/AngouriMath/issues/3061
+            if (WithTheSymbolsTakenOut(expr, x, dest, side) is { } withoutTheSymbols)
+                return withoutTheSymbols;
             // Held for the whole of the rule and not just for the recursive call below, since
             // asking what the two parts tend to is itself a limit that the rule may be applied
             // to, and counting only the recursion left those two free to nest without a bound.
@@ -2942,6 +3014,27 @@ namespace AngouriMath.Functions.Algebra
                    && polynomial.Substitute(x, Rational.Create(-11, 5)).Evaled == Integer.Zero;
         }
 
+        /// <summary>
+        /// <c>u e^(-W(u))</c> as <c>W(u)</c>, which is the definition of W. The derivative of W(x) is e^(-W(x)) / (1 + W(x)), and
+        /// left written so W(x) / ln(x) at +oo, which is 1, was differentiated until the rule gave up.
+        /// https://github.com/asc-community/AngouriMath/issues/3061
+        /// </summary>
+        private static Entity AsTheProductLogarithm(Entity node)
+            => node switch
+            {
+                Mulf(var factor, Powf(var @base, Mulf(Integer(-1), LambertWf(_, var of) w))) when @base == MathS.e => TimesTheExponentialOfMinus(w, factor, of) ?? node,
+                Mulf(Powf(var @base, Mulf(Integer(-1), LambertWf(_, var of) w)), var factor) when @base == MathS.e => TimesTheExponentialOfMinus(w, factor, of) ?? node,
+                Powf(var @base, Minusf(var exponent, LambertWf(_, Powf(var ofBase, var of)) w))
+                    when exponent == of && @base == MathS.e && ofBase == MathS.e => w,
+                _ => node
+            };
+
+        /// <summary>A factor times e^(-W(u)): W(u) for u, and W(u) (u + c) / u for u + c.</summary>
+        private static Entity? TimesTheExponentialOfMinus(LambertWf logarithm, Entity factor, Entity argument)
+            => factor == argument ? logarithm
+                : factor is Sumf && Sumf.LinearChildren(factor).Contains(argument) ? logarithm * (factor / argument)
+                : null;
+
         private static Entity? ApplylHopitalRuleImpl(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (expr is not Divf && AsQuotient(expr, x, dest, side) is { } quotient)
@@ -3013,6 +3106,8 @@ namespace AngouriMath.Functions.Algebra
                                 // unread. Limits already treat the expression as continuous, as
                                 // SimplifyAndComputeLimitToInfinity does with the same shape.
                                 while (applied is Providedf(var body, _)) applied = body;
+                                if (expr.Nodes.Any(static node => node is LambertWf))
+                                    applied = applied.Replace(AsTheProductLogarithm);
                                 // And a factor written on both sides of it is divided out, as it is from the quotient
                                 // above, since simplification leaves a power of the variable on both sides beside a root
                                 // of something in it: arccsc(-x) / (1 / x^3) at +oo differentiates into
