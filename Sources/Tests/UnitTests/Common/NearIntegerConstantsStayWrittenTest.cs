@@ -60,6 +60,28 @@ namespace AngouriMath.Tests.Common
         }
 
         /// <summary>
+        /// A value nearer the rational than an enclosure to two thousand digits tells is not taken as the rational either:
+        /// the values are 1e-800 to 2e-2606 from it, and a root of a rational is told from the rational by its denominator's digits. https://github.com/asc-community/AngouriMath/issues/3044
+        /// </summary>
+        [Theory]
+        [InlineData("cosh(1/10^1000)", "1", 1)]
+        [InlineData("sqrt(1 + 10^(-2001))", "1", 1)]
+        [InlineData("cos(sqrt(2)/10^1000)", "1", -1)]
+        [InlineData("e^(1/10^2500)", "1", 1)]
+        [InlineData("tanh(3000)", "1", -1)]
+        [InlineData("sqrt(1 + 10^(-800))", "1", 1)]
+        [InlineData("sqrt(4 + 10^(-800))", "2", 1)]
+        [InlineData("(1 - 10^(-800))^(1/3)", "1", -1)]
+        public void AConstantNearerTheRationalThanAnEnclosureTellsIsNotTheRational(string expression, string near, int side)
+        {
+            var simplified = expression.ToEntity().Simplify();
+            Assert.False(simplified is Number, $"{expression} simplified to the number {simplified}");
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(7000));
+            var difference = (simplified - near.ToEntity()).EvalNumerical();
+            Assert.True(difference is Number.Real real && real.EDecimal.Sign == side, $"{expression} - {near} is {difference}");
+        }
+
+        /// <summary>
         /// A trigonometric function of an argument the working digits cannot place within its period has a value all the
         /// same, and is left written rather than <c>NaN</c>.
         /// </summary>

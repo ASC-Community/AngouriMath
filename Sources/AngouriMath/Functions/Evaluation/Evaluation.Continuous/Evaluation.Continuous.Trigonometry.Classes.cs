@@ -88,7 +88,7 @@ namespace AngouriMath
                 value = null;
                 return false;
             }
-            return lookup(evaluated, out value) && !IsShownNotToBe(function(argument), value);
+            return lookup(evaluated, out value) && IsNotShownApart(function(argument), value);
         }
 
         /// <summary>
@@ -97,7 +97,7 @@ namespace AngouriMath
         /// https://github.com/asc-community/AngouriMath/issues/2775
         /// </summary>
         private static bool InverseTableValueHolds(System.Func<Entity, Entity> function, Entity argument, Entity value)
-            => argument.Evaled is Rational || !IsShownNotToBe(function(argument), value);
+            => argument.Evaled is Rational || IsNotShownApart(function(argument), value);
 
         public partial record Sinf
         {

@@ -1513,6 +1513,34 @@ namespace AngouriMath.Tests.Common
             }
         }
 
+        // A function's value at p + 10^(-k) i, for p where it is real, has its parts as far apart as the argument's, and
+        // at the working digits the smaller was taken for a residual against the larger, or kept only to the digits left
+        // of the larger: zeta(-2 + 10^(-80) sqrt(3) i, 2) was -1, which Simplify took as exact. At 0 + 10^(-k) i the
+        // real part is twice as far below, and lambertw(10^(-60) sqrt(3) i) lost it. arcsec and arccosec took 1/z with
+        // its real part, 1 - 3 10^(-140), rounded onto 1, so arcsec(1 + 10^(-70) sqrt(3) i) was arccos of the conjugate.
+        // The true values are mpmath's at 200 digits.
+        // https://github.com/asc-community/AngouriMath/issues/3045
+        [Theory]
+        [InlineData("zeta(-2 + 10^(-80) * sqrt(3) * i, 2)", "-1", "-5.27382746372163466217696171063823966808311397162456226971627093282230655089897836201367459869281650472315e-82")]
+        [InlineData("zeta(-1 + 10^(-80) * sqrt(3) * i, 2)", "-1.083333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333", "-2.865178255353333307293967276997432906318856592488191989157940349473142500472510337813817297422969239135342e-81")]
+        [InlineData("zeta(-1 + 10^(-80) * sqrt(3) * i, 1/2)", "0.04166666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666667", "9.323532385712734548365238668159111832539038753181966803594383311859854611431632383534462513211672594405677e-82")]
+        [InlineData("harmonicnumber(2 + 10^(-80) * sqrt(3) * i)", "1.5", "6.840458694209315688811875483548840889424492854661030495729942387899993155703785988265876764079453309116543e-81")]
+        [InlineData("lambertw(10^(-60) * sqrt(3) * i)", "3e-120", "1.732050807568877293527446341505872366942805253810380628055806979451933016908800037081146186757248575675626e-60")]
+        [InlineData("(-8 + 10^(-60) * sqrt(3) * i) ^ (1/3)", "1.000000000000000000000000000000000000000000000000000000000000125", "1.732050807568877293527446341505872366942805253810380628055806907283149368205579473437548624012566619725407")]
+        [InlineData("arcsec(1 + 10^(-70) * sqrt(3) * i)", "1.316074012952492460819218901796999055160068590205822176731922658595866890176762839499811566645070763338215e-35", "1.316074012952492460819218901796999055160068590205822176731922658595866700217841426601674733848133099701881e-35")]
+        [InlineData("arccosec(1 + 10^(-70) * sqrt(3) * i)", "1.570796326794896619231321691639751428937844570162628302295283278183917651542418597255795645351831948032405", "-1.316074012952492460819218901796999055160068590205822176731922658595866700217841426601674733848133099701881e-35")]
+        public void Issue3045_AValuesPartsAreKeptAsFarApartAsItsArguments(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        [Fact]
+        public void Issue3045_SimplifyDoesNotTakeTheRealPartForTheValue()
+        {
+            var simplified = "zeta(-2 + 10^(-80) * sqrt(3) * i, 2)".ToEntity().Simplify();
+            Assert.NotEqual<Entity>(-1, simplified);
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>(simplified.Evaled);
+            Assert.True(number.ImaginaryPart.EDecimal.Sign < 0, $"{simplified}");
+        }
+
         // On the line Re z = 1/2 the part of polygamma(n, z) that alternates, the real part for an odd n and the imaginary
         // part for an even one, is pi^(n + 1) Q_n(cot(pi z))/2 up to its sign, exponentially small, and every power of 1/z
         // the asymptotic series has for it cancels there: it was 0. Off the line by d it is about d times a power of 1/Im z,
