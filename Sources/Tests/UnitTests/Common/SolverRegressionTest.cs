@@ -1976,6 +1976,47 @@ namespace AngouriMath.Tests.Common
         public void Issue3090_EveryMemberForACubeShiftedByAFunctionOfANameIsARoot(string equation, string names)
             => Assert.Equal(3, MembersThatAreRootsAt(equation, names).Count);
 
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // A root of one factor where another has no value is no root of the product, with a name in it as without: 0 times
+        // ln(0) - a evaluates to 0, and x (ln(x) - a) = 0 kept 0.
+        [Theory]
+        [InlineData("x * (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("x ^ 2 * (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("(x ^ 2 - 1) * (ln(x - 1) - a) = 0", "1", "a = 2")]
+        [InlineData("(x - a) * (ln(x - a) - 2) = 0", "a", "a = 2")]
+        [InlineData("(x - b) * (1 / (x - b) - 2) = 0", "b", "b = 3")]
+        [InlineData("x / (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("x * (x - 1) / (ln(x) - a) = 0", "0", "a = 2")]
+        public void Issue3091_ARootWhereAnotherFactorHasNoValueIsNotKept(string equation, string excluded, string names)
+        {
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.DoesNotContain(solved, member => (member - excluded.ToEntity()).Simplify().Evaled == 0);
+            foreach (var root in MembersThatAreRootsAt(equation, names))
+                Assert.NotEqual(excluded.ToEntity().Substitute("a", 2).Substitute("b", 3).Evaled, root);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // A family loses the member where the other factor has no value, and a factor left unsolved does not keep the other's root.
+        [Fact]
+        public void Issue3091_AFamilyLosesTheMemberWhereAnotherFactorHasNoValue()
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>("sin(x) * (ln(x) - a) = 0".ToEntity().Solve("x").Substitute("a", 2).InnerSimplified);
+            Assert.True(solved.TryContains(0, out var zero) && !zero, solved.Stringize());
+            Assert.True(solved.TryContains(MathS.pi, out var pi) && pi, solved.Stringize());
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // 0^a has a value where Re(a) > 0, and x (x^a - b) = 0 has the root 0 there and only there.
+        [Fact]
+        public void Issue3091_ARootIsProvidedWhereThePowerOfZeroHasAValue()
+        {
+            var solved = Assert.IsType<Entity.Set.FiniteSet>("x / (x ^ a - b) = 0".ToEntity().Solve("x"));
+            var (root, condition) = Assert.IsType<Entity.Providedf>(Assert.Single(solved));
+            Assert.Equal(0, root.Evaled);
+            Assert.Equal(Entity.Boolean.True, condition.Substitute("a", 2).Evaled);
+            Assert.Equal(Entity.Boolean.False, condition.Substitute("a", -1).Evaled);
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

@@ -982,6 +982,25 @@ worse. Measured on master (8eadae349) and on this branch ([#2956](https://github
 | `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
 | `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
 
+### A product or a quotient with a name in it is not 0 where another factor has no value
+
+**Silent: a root goes, or gains a condition.** A root of one factor where another has no value is no root of the product:
+`x (ln(x) - 2) = 0` is `{ e^2 }`. With a name in the other factor it was kept, since 0 times a number evaluates to 0 with
+a name in it whatever the rest is. The product's domain condition at the root now decides: a root where it fails for every
+value of the names goes, a family loses that member, and one where it holds for a range of values is provided there. A
+condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before.
+Measured on master (7e7da478f) and on this branch ([#3091](https://github.com/asc-community/AngouriMath/issues/3091)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x (ln(x) - a) = 0` | `{ 0, e ^ a provided ... }` | `{ e ^ a provided ... }` |
+| `(x - a) (ln(x - a) - 2) = 0` | `{ a, e ^ 2 + a }` | `{ e ^ 2 + a }` |
+| `(x - b) (1/(x - b) - 2) = 0` | `{ b, 1/2 + b }` | `{ 1/2 + b }` |
+| `x / (ln(x) - a) = 0` | `{ 0 }` | `{ }` |
+| `sin(x) (ln(x) - a) = 0` | every multiple of `pi`, and `e ^ a` | every multiple of `pi` but 0, and `e ^ a` |
+| `x / (x^a - b) = 0` | `{ 0 }` | `{ 0 provided Re(a) > 0 }` |
+| `x (x^a - b) = 0` | `{ 0 } \/ { x : x ^ a - b = 0 }` | `{ 0 provided Re(a) > 0 } \/ { x : x ^ a - b = 0 }` |
+
 ### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
 
 **Silent: a condition goes, and the roots it dropped come back.** Under `MathS.Settings.Codomain = Domain.Real`,
