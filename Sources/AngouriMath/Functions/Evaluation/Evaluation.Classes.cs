@@ -1390,7 +1390,8 @@ namespace AngouriMath
 
         /// <summary>
         /// The value of this function at its arguments as they are, where the evaluation rounded one of them onto a
-        /// rational that an enclosure shows it is not; otherwise <see langword="null"/>. The node is then evaluated
+        /// rational that an enclosure shows it is not, or where one is not real and its parts are as far apart as the
+        /// downcasting's tolerance; otherwise <see langword="null"/>. The node is then evaluated
         /// again with as many more digits as keep the argument's distance from that rational clear of the downcasting,
         /// and its value is written out to the working digits and not rounded onto a rational. The enclosure decides only
         /// whether to, and the digits only how many: the value is the function's at the argument either way.
@@ -1420,8 +1421,13 @@ namespace AngouriMath
             // as the largest decimal exponent in the arguments, 300 for 1 + 10^(-300) pi; where that is no larger, as for a
             // distance a cancellation left, the enclosure's digits, which told the argument from the rational.
             long? lost = null;
+            // The digits the parts of an argument that is not real are apart, where the value's parts are as far apart
+            // and the smaller one is lost at the working digits; see PartsApart.
+            var partsApart = 0L;
             for (var i = 0; i < children.Count; i++)
             {
+                if (children[i].Evaled is Complex and not Real and var argument && PartsApart(argument, working) is { } digitsApart)
+                    partsApart = System.Math.Max(partsApart, digitsApart);
                 // An argument whose sizes would need more digits than an enclosure is given is not enclosed: erf(100)
                 // is 1 less a tail of 10^(-4345) or so, and enclosing it to 2000 digits, to find a distance no evaluation
                 // here could keep, took a limit sampling ln(erf(x)) from 23 ms to two seconds.
@@ -1454,16 +1460,19 @@ namespace AngouriMath
                     these = long.MaxValue;
                 lost = lost is { } before ? System.Math.Max(before, these) : these;
             }
-            if (lost is not { } digitsLost)
+            if (lost is null && partsApart == 0)
                 return null;
             // Evaluated as ever, downcasting and all, only to more digits: the downcasting's tolerance is half the digits,
             // so twice the digits lost and the working ones again keep the argument's distance from the rational half the
             // working digits clear of it. A residual imaginary part is rounded away as at the working digits, and an odd
             // root of a negative is the real one, as it is there: with the downcasting off, (-1 + 10^(-80) pi)^(1/3) was
             // the principal 1/2 + 0.866 i, and a real root of a polynomial in such roots came back complex.
-            var extra = digitsLost != long.MaxValue ? 20 + 2 * digitsLost
+            // As many again for parts apart: the smaller part is then as far clear of the larger's tolerance.
+            var extra = lost is not { } digitsLost ? 0
+                : digitsLost != long.MaxValue ? 20 + 2 * digitsLost
                 : children.Max(Spread) is var spread && spread >= working - 10 ? 20 + 2 * (long)System.Math.Min(spread, 10 * MaxEnclosureDigits)
                 : 2L * children.Max(DigitsToEnclose);
+            extra = System.Math.Max(extra, partsApart == 0 ? 0 : 20 + 2 * partsApart);
             var needed = working + extra;
             // No more digits than an enclosure is given: a distance further below is left to the evaluation as it was.
             // erf(100) is 1 - 10^(-4345) or so, and ln(erf(100)) took eighteen seconds at 4000 digits to be 0 again; a
@@ -1519,6 +1528,30 @@ namespace AngouriMath
             return result;
 
             static long Log10Of(PeterO.Numbers.EDecimal x) => x.IsZero || !x.IsFinite ? 0 : Log10(x.Abs());
+
+            // How many digits the smaller part of argument is below the larger, or a purely imaginary argument below 1;
+            // null where that is fewer than the downcasting's tolerance, half the working digits, less a margin for the
+            // scales a function's value is made at, or where the value at those digits would need more than an
+            // enclosure is given. Only for a smaller part below 1 and a larger one that is not large: a part far past 1,
+            // as in sin(exp(300) + i), is a decimal whose digits do not reach its fraction, and it has no value at the
+            // working digits. A function's value at p + 10^(-k) i, for p where it is real, has parts as far apart,
+            // and at the working digits the smaller one is taken for a residual against the larger, or kept only to
+            // the digits left of the larger: zeta(-2 + 10^(-80) sqrt(3) i, 2), about -1 - 5.3 10^(-82) i, was -1. At
+            // 0 + 10^(-k) i the real part of the value is twice as far below, as lambertw(10^(-60) sqrt(3) i) is
+            // 3 10^(-120) + 1.7 10^(-60) i, and was 1.7 10^(-60) i.
+            // https://github.com/asc-community/AngouriMath/issues/3045
+            static long? PartsApart(Complex argument, int working)
+            {
+                var (re, im) = (argument.RealPart.EDecimal, argument.ImaginaryPart.EDecimal);
+                if (im.IsZero || !re.IsFinite || !im.IsFinite)
+                    return null;
+                var imaginary = Log10(im.Abs());
+                var real = re.IsZero ? 0L : Log10(re.Abs());
+                var (smaller, larger) = re.IsZero ? (imaginary, 0L) : (System.Math.Min(real, imaginary), System.Math.Max(real, imaginary));
+                var digits = larger - smaller;
+                return smaller < 0 && larger < working / 4 && digits >= System.Math.Max(working / 2 - 25, 5)
+                    && working + 20 + 2 * digits <= MaxEnclosureDigits ? digits : null;
+            }
 
             static bool TakesItsArgumentsUnrounded(Entity node) => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
                 or Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf or Logf
