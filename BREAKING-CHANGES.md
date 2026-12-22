@@ -3194,6 +3194,26 @@ integrals answered as if one factor were squared, are declined. Measured on mast
 | `1/(x^2*(x - 1 - 1)*sqrt(x - 1))` | `2 * ((-1/2 + -3/8 * (x - 1 - 1)) / (sqrt(x - 1 - 1) * (x - 1 - 1 + 2)) + ...)`, of `1/(x^2 (x - 1) sqrt(x - 2))` | `2 * (-1/4 * sqrt(x - 1) / (x - 1 + 1) + -1/8 * ln(abs(sqrt(x - 1) + 1)) + 1/8 * ln(abs(sqrt(x - 1) + -1)) + -arctan(2 * sqrt(x - 1) / 2) / 2) + C` |
 | `1/(x^2*sqrt((x - 1)*(x - 1 - 1)*(x + 7)))` | `sgn(x - 1) * 2 * (1/14 * sqrt(x + 7) / (x + 7 - 7) + ...)`, as if the radicand were `(x - 1)^2 (x + 7)` | unevaluated |
 
+### A definite integral takes a sign and arccotan at an infinite bound from inside the range
+
+**Silent: values that were wrong are right.** `sgn(u)` and `arccotan(u)`, whose range is `(-pi/2, pi/2]` here, step
+where `u` is 0, and at a finite bound where it is, a definite integral takes them from inside the range (#2776, #2856).
+At an infinite bound `u` can tend to 0 as well, and there they were taken at 0 itself: `sgn(e^(-x^2))/(1 + x^2)` is
+`1/(1 + x^2)`, and its integral over the line was 0. They now have the sign `u` has past the last break, and beside a
+bound that is a symbol their limit. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3078](https://github.com/asc-community/AngouriMath/issues/3078)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `sgn(e^(-x^2))/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi` |
+| `sgn(1/x)/(1 + x^2)` over `[1, +oo)` | `-pi/4` | `pi/4` |
+| `sgn(1/x)/(1 + x^2)` over `[a, +oo)` | `-arctan(a) sgn(1/a)` | `pi/2 - arctan(a) sgn(1/a)` |
+| `e^arccotan(1/x)/(1 + x^2)` over `(-oo, 0]` | `1 - e^(pi/2)` | `1 - e^(-pi/2)` |
+| `cos(arccotan(1/x))/(1 + x^2)` over `(-oo, 0]` | `-1` | `1` |
+| `arccotan(1/x)^2/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi^3/12` |
+| `arccotan(1/x)` over `(-oo, 0]` | `+oo` | `-oo` |
+| `arccotan(1/x)` over `(-oo, +oo)` | `+oo` | `NaN` |
+
 ### A definite integral's bound at a zero of a periodic break is not a break inside the range
 
 **Silent: wrong answers become right ones, and some unevaluated integrals are answered.** The zeros of the sine or

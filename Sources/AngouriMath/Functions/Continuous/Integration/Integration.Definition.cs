@@ -290,7 +290,7 @@ namespace AngouriMath
         }
 
         /// <summary>
-        /// <paramref name="antiderivative"/> as it nears the finite <paramref name="bound"/> from inside the range, toward
+        /// <paramref name="antiderivative"/> as it nears <paramref name="bound"/> from inside the range, toward
         /// <paramref name="inside"/>, with no break between the two: each <c>sgn(u)</c> whose value at the bound is not
         /// the sign of <c>u</c> between them is replaced by that sign, and each <c>arccotan(u)</c> and <c>arg(u)</c> whose
         /// <c>u</c> is 0 at the bound by its limit from that sign.
@@ -311,14 +311,18 @@ namespace AngouriMath
         /// <c>arccotan(0) (x^2 + 1)/2</c> at 0.
         /// https://github.com/asc-community/AngouriMath/issues/2856
         /// </para>
+        /// <para>
+        /// An infinite bound is no different: <c>u</c> can tend to 0 there, and its sign is the one it has past the last
+        /// break. Taken at the bound, <c>sgn(e^(-x^2))/(1 + x^2)</c> over the line was 0 through <c>sgn(0)</c>, where it
+        /// is <c>pi</c>, and <c>arccotan(1/x)</c> over <c>(-oo, 0]</c> was <c>+oo</c> through <c>arccotan(0) = pi/2</c>,
+        /// where it is <c>-oo</c>. https://github.com/asc-community/AngouriMath/issues/3078
+        /// </para>
         /// </remarks>
         private static Entity FromInside(Entity antiderivative, Variable x, Number.Real bound, Number.Real inside)
         {
-            if (!bound.IsFinite || bound == inside)
+            if (bound == inside)
                 return antiderivative;
-            var between = inside.IsFinite
-                ? ((bound + inside) / 2).InnerSimplified
-                : (bound + (inside > bound ? Integer.One : Integer.MinusOne)).InnerSimplified;
+            var between = PointBetween(bound, inside);
             return antiderivative.Replace(node => node switch
             {
                 Signumf(var argument) when SignBetween(argument) is { } sign
@@ -774,6 +778,16 @@ namespace AngouriMath
             };
         }
 
+        /// <summary>A finite point strictly between two bounds, either of which can be infinite.</summary>
+        private static Entity PointBetween(Number.Real bound, Number.Real inside) => (bound.IsFinite, inside.IsFinite) switch
+        {
+            (true, true) => ((bound + inside) / 2).InnerSimplified,
+            (true, false) => (bound + (inside > bound ? Integer.One : Integer.MinusOne)).InnerSimplified,
+            (false, true) => (inside + (bound > inside ? Integer.One : Integer.MinusOne)).InnerSimplified,
+            // The whole line.
+            (false, false) => Integer.Zero
+        };
+
         /// <summary>
         /// What the jumps of <paramref name="antiderivative"/> where it crosses a branch cut add to <c>F(b) - F(a)</c> over
         /// <c>[<paramref name="lower"/>, <paramref name="upper"/>]</c>, or <see langword="null"/> where one cannot be
@@ -897,6 +911,9 @@ namespace AngouriMath
         /// </remarks>
         private static Entity? AtTheBound(Entity antiderivative, Variable x, Entity bound, Entity otherBound, bool continuousInside)
         {
+            if (WithTheStepsTakenAtInfinity(antiderivative, x, bound) is not { } stepsTaken)
+                return null;
+            antiderivative = stepsTaken;
             if (bound.Evaled is Number.Real { EDecimal: var infinite } && infinite.IsInfinity()
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
@@ -930,6 +947,38 @@ namespace AngouriMath
             if (limit.Nodes.Any(node => node is Limitf))
                 return null;
             return limit.IsNaN ? value : limit;
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each <c>sgn(u)</c>, <c>arccotan(u)</c> and <c>arg(u)</c> whose <c>u</c>
+        /// tends to 0 at an infinite <paramref name="bound"/> replaced by its limit there, or <see langword="null"/> where
+        /// that limit is not decided.
+        /// </summary>
+        /// <remarks>
+        /// <see cref="FromInside"/> has replaced them where the breaks between two numeric bounds are listed. Elsewhere the
+        /// step was taken at 0 still: <c>sgn(1/x)/(1 + x^2)</c> over <c>[a, +oo)</c> had 0 for its part at <c>+oo</c>, where
+        /// it is <c>pi/2</c>. https://github.com/asc-community/AngouriMath/issues/3078
+        /// </remarks>
+        private static Entity? WithTheStepsTakenAtInfinity(Entity antiderivative, Variable x, Entity bound)
+        {
+            if (bound.Evaled is not Number.Real { EDecimal: var at } || !at.IsInfinity())
+                return antiderivative;
+            var side = at.IsPositiveInfinity() ? ApproachFrom.Left : ApproachFrom.Right;
+            foreach (var step in antiderivative.Nodes.Where(node => node is Signumf or Arccotanf or Argf && node.ContainsNode(x)).Distinct().ToList())
+            {
+                var argument = step.DirectChildren[0];
+                var there = argument.Substitute(x, bound).InnerSimplified;
+                // a/+oo is not settled by the arithmetic, and its limit is 0.
+                if (there is not Number && HoldsAnInfinity(there))
+                    there = LimitAtTheBound(argument, x, bound, side);
+                if (there.Evaled is not Number.Complex { IsZero: true })
+                    continue;
+                var limit = LimitAtTheBound(step, x, bound, side);
+                if (limit.IsNaN || limit.Nodes.Any(node => node is Limitf))
+                    return null;
+                antiderivative = antiderivative.Replace(node => node == step ? limit : node);
+            }
+            return antiderivative;
         }
 
         /// <summary>
