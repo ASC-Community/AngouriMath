@@ -95,6 +95,32 @@ now also looked for where the derivative changes sign. Measured on master (8e98f
 | over the reals, `cos(x + cos(x)/3) = 1` | `{ }` | `union({ ln(0.9502524863136635... - 0.3114806771770934...i) / i + 2 pi n }, n in ZZ)`, which is `-0.3167508287712211... + 2 pi n` |
 | `(x - 1)^3 (2 + sin(x)) - 10^-12 = 0` | `1.0000706019963592...`, `1.0000706097896` and `1.0000706106431` among its roots | `1.0000706019963592...` once |
 
+### A point beside a branch cut that is a root only of the expression continued across it is not answered, and a root on an axis cut is answered on it
+
+**Silent: numbers that were no roots go, and a root that was given only as wrong digits is answered.** A root
+the search finds in `double` is refined by steps that go to it, and where those fail it was answered as the search
+gave it, to fourteen digits. Beside a branch cut, the expression continued from one side can tend to 0 at a point
+of the cut where, as defined, it is not 0: on the imaginary axis `x^2` is on `arcsin`'s cut, and
+`sin(arcsin(x^2) + x) + 1`, 0 in the limit from `Re x < 0` at `1.6213...i` and `2.5939...i`, is `-11.8` and `-88.5`
+there. The search stopped about `3 10^-7` beside those points and the steps crossed the cut, so the candidates were
+answered as points that no root is near. A candidate whose steps were carried, within a thousandth, to a point where
+the expression is not even within the search's tolerance of 0 is now no root; and one within a thousandth of the real
+or imaginary axis is first carried along the axis and read there, which finds the roots that do lie on the cut,
+`-1.6213...i` and `-2.5939...i`. Under `MathS.Settings.Codomain = Domain.Real` the points were already dropped for
+being off the real line. Over 580 generated `f(h(a) + k x) = c`, `h` one of `arcsin`, `arccos`, `ln`, `sqrt`, `arcosh` of `x^2`, `-x^2`, `x^3`,
+`i x`, judged against mpmath at principal branches: 481 such points went in the complex numbers, 17 roots on an
+axis were gained, and no right answer was lost; over the reals nothing changed. Measured on master (606a75029) and on this branch
+([#3054](https://github.com/asc-community/AngouriMath/issues/3054)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `sin(arcsin(x^2) + x) = -1` | the pair `-8.2939488281890130... -+ 5.2625406696689137...i`, `-2.5939160904942630...i`, and sixteen points given to seven digits such as `-7.967625E-7 + 2.5939161320822i` and `-2.976769E-7 - 1.6213478269654i`, around `+-1.6213...i` and `+-2.5939...i` | the pair, `-1.6213479461032523499450466086742098975259618i` and `-2.5939160904942630...i` |
+| `cos(arccos(-x^2) + x) = 1` | the pair, `-1.6213...i` and `-2.5939...i` lost, and eight seven-digit points around `+-1.6213...i` and `+-2.5939...i` | the pair, `-1.6213479461032523...i` and `-2.5939160904942630...i` |
+| `sin(arcsin(x^2) + x / 2) = -1`, `cos(arccos(x^2) + x / 2) = -1` and their `-x^2` forms | `-1.0708916568044780...i` and fifty to sixty-five seven-digit points around `+-1.0708916...i` | `-1.0708916568044780...i` (or `+`) |
+| `sin(arcsin(i x) + x / 2) = +-1` | two roots and thirty to thirty-three seven-digit points around `+-1.1787755...i` and `+-4.2535997...i` | the two |
+| `cos(arccos(i x) + x / 2) = -1`, `= 1` | three roots and about thirty seven-digit points around the same | the three, and `1.1787755269...i`; the three, and `-1.1787755269...i` and `-4.2535997853...i` |
+| `sin(arccos(x^3) - x) = 1` | three roots and six seven-digit points such as `1.08828E-8 + 1.10236190465i` | the three and `+-1.1023618766...i` |
+
 ### Over the reals, a family of roots that is never real is not answered
 
 **Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
