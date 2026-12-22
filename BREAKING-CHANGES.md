@@ -74,6 +74,28 @@ Measured on master (a44635820) and on this branch
 | over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
 
+### A near-copy of a multiple root that its refinement carried to the root is not answered beside it
+
+**Silent: numbers that were no roots go.** A root the search finds in `double` is carried to every digit, and a
+multiple root to a simple root of a derivative, where the equation must then read 0. Where it came out a little above
+0 instead, `1.9 10^-111` at 220 digits for `sin(x + sin(x)/2) = 1` in `t = e^(i x)`, the candidate was answered as
+the search gave it, to fourteen digits and up to `6 10^-7` off the root, beside the root itself to every digit. Such a
+candidate whose steps settled at a root another candidate was carried to, or where another such candidate's steps
+settled, is now a copy of that root and not answered again. Under `MathS.Settings.Codomain = Domain.Real` the copies
+were already dropped for being off the real line, and nothing changes. Which of these equations' infinitely many roots off
+the real line the search reaches is as before, and depends on the last digits of `double` arithmetic: the first family of
+`sin(x + sin(x)/2) = 1`, `w` about `-16.6 - 61.8i`, is outside the grid the search starts from, is reached from one start,
+and is lost to a few units in the last place, on master as here; on Windows the answer is the other two.
+Measured on master (c8645cac0) and on this branch
+([#3046](https://github.com/asc-community/AngouriMath/issues/3046)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `sin(x + sin(x)/2) = 1` | four families `ln(w) / i + 2 pi n`, the fourth `w = 0.43513088001432 + 0.90036730014279i`, 8 `10^-8` off the third, `0.4351308590367094... + 0.9003672225897471...i` | the three |
+| `sin(x + 1/5 sin(x)) = 1` | three families, the third `w = 0.19490871067669 + 0.98082144956086i` beside `0.1949086187202350... + 0.9808214059392107...i` | the two |
+| `sin(x + 3/4 cos(x)) = 1` | ten families, eight of them `w` within `6 10^-7` of `i`, such as `-4.976132E-7 + 1.000000611416i`, beside `pi / 2 + 2 pi n` | `union({ ln(3.8622487836959275...i) / i + 2 pi n, pi / 2 + 2 pi n }, n in ZZ)` |
+| `sin(x + 1/2 sin(x)) = -1`, `sin(x + 1/2 cos(x)) = 1`, `sin(x - 1/2 cos(x)) = -1` | a 14-digit near-copy beside each double root | the double roots once |
+
 ### A root where the equation touches 0, a multiple root, is found to every digit and answered once
 
 **Silent: a lost root is answered, and digits that were wrong are right.** Newton's method goes to a root of
@@ -141,6 +163,29 @@ branch ([#2792](https://github.com/asc-community/AngouriMath/issues/2792)).
 | `(sin(x) - 1/2)(cos(x) - 3) = 0` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n, arccos(3) + 2 * pi * n, -arccos(3) + 2 * pi * n }, n in ZZ)` | `union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)` |
 | `(x - 1)(sin(x) - 2) = 0` | `{ 1 } \/ union({ arcsin(2) + 2 * pi * n, pi - arcsin(2) + 2 * pi * n }, n in ZZ)` | `{ 1 }` |
 | `MathS.Equations("sin(x) - 2", "x - y").Solve("x", "y")` | rows `[arcsin(2) + 2 * pi * n_1, arcsin(2) + 2 * pi * n_1]` and `[pi - arcsin(2) + 2 * pi * n_1, ...]` | `null`, not solved |
+
+### Over the reals, a family of numbers through the square root of a negative number keeps only its real members
+
+**Silent: members that are not real go, and equations left unsolved are answered.** Under
+`MathS.Settings.Codomain = Domain.Real`, a family `c + k n` in a whole `n` whose numbers are written through the square
+root of a negative number, as `sqrt(-2)`, was kept whole. Its slope and its constant were read by enclosure, and the
+enclosure of `2 pi i / sqrt(-2)` holds 0 in its imaginary part without being 0, so whether the members are real was
+not decided: `e^(x sqrt(-2)) = 2` was answered with `(ln(2) + 2 pi i n) / sqrt(-2)`, each member with the imaginary
+part `-ln(2) / sqrt(2)`. The parts of a square root of an exactly real number are now written out, `i sqrt(a)` for
+`sqrt(-a)`, and the argument of a logarithm through its parts and an arctangent, so a slope is shown real exactly, and
+a line with a slope off the real line keeps its one member at the whole `n` where it is real, or none. The default
+codomain, `Domain.Complex`, is unchanged. Measured on master (ade195d9f) and on this branch
+([#3010](https://github.com/asc-community/AngouriMath/issues/3010)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(x * sqrt(-2)) = 2` | `union({ (ln(2) + 2 * pi * i * n) / sqrt(-2) }, n in ZZ)` | `{ }` |
+| `2^(x * sqrt(-3)) = 5` | `union({ (log(2, 5) + 2 * pi * i * n / ln(2)) / sqrt(-3) }, n in ZZ)` | `{ }` |
+| `tan(x * sqrt(-2) + i) = 1 + i` | `union({ (arctan(1 + i) + pi * n - i) / sqrt(-2) }, n in ZZ)` | `{ }` |
+| `sin(x * sqrt(-2)) = i` | `union({ (arcsin(i) + 2 * pi * n) / sqrt(-2) }, n in ZZ)`, real at `n = 0` alone | `{ -ln(sqrt((-1 + sqrt(2)) ^ 2)) * sqrt(2) / 2 }`, which is `arsinh(1) / sqrt(2)` |
+| `e^(x * (1 - i) + 1) = -2` | not solved, `{ x : e ^ (x * (1 - i) + 1) = -2 }` | `{ }` |
+| `sinh(x * (1 + i) + i) = 2` | not solved | `{ }` |
+| `e^(x * sqrt(-2)) = 1` | `union({ 2 * pi * i * n / sqrt(-2) }, n in ZZ)` | the same: every member is real |
 
 ### Over the reals, a family of roots through a symbol is provided where its members are real
 
@@ -217,6 +262,28 @@ and is `sqrt(y) + y provided y >= 0`. The default codomain,
 | `e^(1 / (x + 1)) = 1 / y` | `{ 1 / ln(1 / y) - 1 }` | `{ 1 / ln(1 / y) - 1 provided 1 / y > 0 }` |
 | `cosh(1 / (x + 1)) = y` | `{ 1 / ln((y / (1/2) -+ sqrt((-y / (1/2)) ^ 2 - 4)) / 2) - 1 }` | each `provided (-y / (1/2)) ^ 2 - 4 >= 0` and the logarithm's argument `> 0` |
 | `y^x + y^(2x) = 2` | `{ 0 provided ..., ln((-2) ^ (1 / ln(y))) provided not y = 0 }` | the second also `provided Im((-2) ^ (1 / ln(y))) = 0 and Re((-2) ^ (1 / ln(y))) > 0 and (Im(ln(-2) / ln(y)) = 0 or ((-2) ^ (1 / ln(y))) ^ ln(y) = -2)` |
+
+### Over the reals, a polynomial in `e ^ (i c x)` is answered with its families of roots
+
+**Silent: lost roots are answered.** Under `MathS.Settings.Codomain = Domain.Real`, an equation that is a polynomial,
+or a quotient of polynomials, in powers `a ^ (p x + q)` whose rates `p ln(a)` are all imaginary, `e ^ (2 i x)` and
+`e ^ (-i x)` and `2 ^ (i x)` among them, was written through `e ^ x` as a polynomial in `(e ^ x) ^ i` and left to
+the numerical search, which answered the members it found, or none. It is now solved as over the complex numbers, in
+one power `t = e ^ (i c x)`, and each root `t` is the family `(ln(t) + 2 pi i n) / (i c)`, real where `t` is on the
+unit circle and kept or dropped where the roots are read over the reals. The default codomain, `Domain.Complex`, is
+unchanged. Measured on master (c8645cac0) and on this branch
+([#3055](https://github.com/asc-community/AngouriMath/issues/3055)).
+
+| Over the reals | Was (master) | Now |
+|---|---|---|
+| `e^(2 i x) - 2 e^(i x) + 1 = 0` | `{ 0 }` | `union({ 2 pi i n / i }, n in ZZ)` |
+| `e^(2 i x) - (1 + i) e^(i x) + i = 0` | `{ 0, ln(4.8104...), ln(535.49...), ... }`, seven members | `union({ (i pi / 2 + 2 pi i n) / i, 2 pi i n / i }, n in ZZ)` |
+| `e^(2 i x) - 2 (3/5 + 4/5 i) e^(i x) + (3/5 + 4/5 i)^2 = 0` | `{ ln(2.5276...) }` | `union({ (ln(3/5 + 4/5 i) + 2 pi i n) / i }, n in ZZ)` |
+| `e^(2 i x) - 3 e^(i x) + 2 = 0` | `{ 0, ln(535.49...), ln(286751.31...) }` | `union({ 2 pi i n / i }, n in ZZ)` |
+| `e^(i x) + e^(-i x) = 1` | `{ ln(0.3509...), ln(2.8496...), ln(187.91...), ln(1525.96...) }` | `union({ (ln((1 - sqrt(-3)) / 2) + 2 pi i n) / i, (ln((1 + sqrt(-3)) / 2) + 2 pi i n) / i }, n in ZZ)` |
+| `(e^(i x) - e^(-i x)) / (2 i) = 1/2` | `{ ln(1.6880...), ln(13.708...) }` | `union({ (ln((i - sqrt(3)) / 2) + 2 pi i n) / i, (ln((i + sqrt(3)) / 2) + 2 pi i n) / i }, n in ZZ)` |
+| `2^(i x) + 2^(-i x) = 1` | `{ ln(0.2207...), ln(4.5302...), ln(1908.23...) }` | the two families `(log(2, (1 -+ sqrt(-3)) / 2) + 2 pi i n / ln(2)) / i` |
+| `e^(2 i x) - a e^(i x) + 1 = 0` | not solved, `{ x : ... }` | the two families `(ln((a -+ sqrt(a^2 - 4)) / 2) + 2 pi i n) / i`, each provided its imaginary part is 0 |
 
 ### Over the reals, the roots of a power of `e ^ (a + k pi i)` that are not real are not answered
 
@@ -1172,9 +1239,8 @@ it had given as a wrong rational. No value that was right is wrong or not evalua
 rightly is lost. Of the 49 values still wrong in their digits, 46 were as wrong before: an argument such as
 `-2 + 10^(-30) sqrt(3)` is a decimal of the working digits, which hold only seventy digits of its distance from the
 zero at `-2`. The other three were a wrong rational: `binomial(-1/2 - 10^(-50) sqrt(2), 3/2)` was 0 and has 49 of its
-digits, and `zeta(-1 + 10^(-80) sqrt(3) i, a)` loses its imaginary part to the rounding of its argument, as
-`zeta(-2 + 10^(-80) sqrt(3) i, 2)`, still `-1`, does
-([#3040](https://github.com/asc-community/AngouriMath/issues/3040)).
+digits, and `zeta(-1 + 10^(-80) sqrt(3) i, a)` lost its imaginary part, as `zeta(-2 + 10^(-80) sqrt(3) i, 2)`, then
+still `-1`, did ([#3040](https://github.com/asc-community/AngouriMath/issues/3040)); the next entry has those.
 
 | `.Evaled` | Was (master) | Now |
 |---|---|---|
@@ -1203,6 +1269,53 @@ numerators, which are printed in full.
 | `catalannumber(1 + 10^(-60))` | `1` | `catalannumber(1000...001/10^60)` |
 | `harmonicnumber(1 + 10^(-60))` | `1` | `harmonicnumber(1000...001/10^60)` |
 | `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `binomial(5000...001/10^60, -1/2)` |
+
+### A function's value keeps a part as far below its other part as its argument's
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** A function's value at `p + 10^(-k) i`, for
+`p` where the function is real, has its imaginary part about `k` digits below its real part, and the value was made at
+the working digits, where a part that far below the other is taken for a residual of the computation: the Hurwitz zeta
+function's summation holds its imaginary part only to the digits of its largest term, and the harmonic numbers and
+LambertW made both parts at one scale. `zeta(-2 + 10^(-80) sqrt(3) i, 2)`, about `-1 - 5.3 10^(-82) i`, was `-1`, and
+`Simplify` took it for `-1`. The argument itself was not rounded. A trigonometric, logarithmic or special function, or a
+power to an exponent that is not whole, whose argument is not real and has a part below 1 that is at least
+`working/2 - 25` digits (25 at the default hundred) below the other, or is purely imaginary and that far below 1, is now
+evaluated again with twice those digits and twenty more, as an argument rounded onto a rational is, and its value
+written out to the working digits; an argument whose larger part is past a quarter of the working digits in size, as
+`sin(exp(300) + i)`, is left as it was. `arcsec` and `arccosec` take `1 / z` without the downcasting where `z` is not
+exact, which near 1 rounded its real part, `1 - 3 10^(-140)` for `z = 1 + 10^(-70) sqrt(3) i`, onto 1, so that
+`arcsec(z)` was the arccosine of the conjugate. Measured on master (ade195d9f) and on this branch, against mpmath at 500
+digits, over 6336 evaluations and simplifications of the zeta functions, the gamma function, factorial, beta, polygamma,
+binomials, falling and rising factorials, the Catalan and harmonic numbers, the error and exponential and trigonometric
+integral functions, LambertW, the incomplete gamma function, the six trigonometric and six inverse trigonometric
+functions, logarithms and fractional powers at `p + 10^(-k) r`, for `p` where each is exact or has a pole or a zero,
+`k = 25, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 200` and `r` among `sqrt(3), i sqrt(3), -sqrt(2)`: 67 values that were
+wrong, 8 that were a wrong rational, 19 wrong only in their last digits and 12 that were a rational past the working
+digits are right, and `Simplify` keeps the function written in 12 answers it had given as a rational. No answer that
+was right got worse. The values still wrong are at a real `r`, where the argument is a decimal of the working digits
+and holds only so many digits of its distance from `p`, and `gamma(1, 10^(-k) r)`, which the incomplete gamma function
+still rounds onto 1. Values of a function at such an argument take longer, up to 6 s for the zeta functions at
+`k = 200`, which are evaluated at 520 digits.
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 2)` | `-1` | `-1.000...000 - 5.273827463721634662e-82 i` |
+| `zeta(-1 + 10^(-80) * sqrt(3) * i, 2)` | `-1.0833...333` | `-1.0833...333 - 2.865178255353333307e-81 i` |
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 1/2)` | `3.955370597791225997e-82 i` | `-5.815500908903394878e-162 + 3.955370597791225997e-82 i` |
+| `harmonicnumber(1 + 10^(-80) * sqrt(3) * i)` | `1` | `1.000...000 + 1.117058571313150892e-80 i` |
+| `harmonicnumber(2 + 10^(-80) * sqrt(3) * i)` | `1.5000...000` | `1.5000...000 + 6.840458694209315689e-81 i` |
+| `lambertw(10^(-60) * sqrt(3) * i)` | `1.732050807568877294e-60 i` | `3.000...000e-120 + 1.732050807568877294e-60 i` |
+| `(-8 + 10^(-60) * sqrt(3) * i) ^ (1/3)` | `1 + 1.7320508075688772935...i` | `1.000...000125 + 1.7320508075688772935...i` |
+| `arcsec(1 + 10^(-70) * sqrt(3) * i)` | `1.316...2658595866776201e-35 + ...` | `1.316...2658595866890177e-35 + ...` |
+| `cos(10^(-60) * sqrt(3) * i)` | `1` | `1.000...000` (`1 + 1.5 10^(-120)`, past the working digits) |
+
+`10^80` and `10^90` below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^80 - 2, 2)` |
+| `zeta(-2 + 10^(-90) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^90 - 2, 2)` |
+| `harmonicnumber(1 + 10^(-80) * sqrt(3) * i)` | `1` | `harmonicnumber(1 + i sqrt(3) / 10^80)` |
 
 ### A constant nearer a rational than an enclosure to two thousand digits tells is not that rational
 
@@ -1238,6 +1351,35 @@ and `erf` at large arguments): master gave 120 wrong answers, of which 94 now st
 | `sqrt(1 + 10^(-3000))^2 - 10^(-3000)` | `(10^3000 - 1)/10^3000` | `1` |
 | `ln(e^(1/10^3000)) * 10^3000` | `0` | `1` |
 | `2 cos(sqrt(2)/10^1000)^2 - cos(2 sqrt(2)/10^1000)` | `1` | written |
+
+### A constant whose parts cancel more than once is not the rational an enclosure the cancellations widened holds
+
+**Silent: `Simplify` keeps a constant it had replaced by a rational, and some answers that were wrong numbers become the
+right ones.** The enclosure that decides whether a constant is the rational it was rounded onto is worked out to twice
+the working digits and twice the largest decimal exponent of a part, and a constant can lose those digits more than
+once: `sinh(1/10^300) 10^300` is `1 + 1.7 10^(-601)`, and its enclosure, eight hundred digits, lost three hundred in
+`e^t - e^(-t)` and held 1, about `10^(-500)` wide. It was simplified to 1. An enclosure that holds the rational now
+shows it only where it is as narrow as those digits less the working ones; one that is wider is worked out again in as
+many more digits as it lost, up to two thousand, and where it is still wider the constant stays written
+([#3051](https://github.com/asc-community/AngouriMath/issues/3051)).
+
+Measured on master (606a75029) and on this branch against mpmath, over 266 generated constants (13 shapes near a
+rational and 6 identities whose value is a rational, at `10^(-50)` to `10^(-1500)`): master gave 48 wrong answers, all
+now right (44 stay written, 4 identities are now their rational); no answer that was right changed. Outside that sweep,
+`tanh(a) cosh(a) - sinh(a)` at `a = 900` and `1000`, 0 on master, stays written: its parts' sizes, up to `e^2000`,
+ask for more digits than two thousand once the cancellation's are counted.
+
+`10^300` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sinh(1/10^300) * 10^300` | `1` | `10^300/2 * (e ^ (1/10^300) - e ^ (-1/10^300))` |
+| `sinh(1/10^600) * 10^600` | `1` | `10^600/2 * (e ^ (1/10^600) - e ^ (-1/10^600))` |
+| `sin(sqrt(2)/10^600) * 10^600 / sqrt(2)` | `1` | `10^600/2 * sqrt(2) * sin(sqrt(2) / 10^600)` |
+| `tan(1/10^400) * 10^400` | `1` | `10^400 * tan(1/10^400)` |
+| `arctan(1/10^400) * 10^400` | `1` | `10^400 * arctan(1/10^400)` |
+| `(sinh(1/10^500) 10^500)^2 - sinh(1/10^500)^2 10^1000`, as a product | a wrong number, written | `0` |
+| `tanh(900) * cosh(900) - sinh(900)` | `0` | written |
 
 ### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
 

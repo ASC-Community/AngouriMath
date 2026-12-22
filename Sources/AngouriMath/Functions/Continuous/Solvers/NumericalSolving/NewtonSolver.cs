@@ -240,10 +240,16 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             var unconditioned = WithoutConditions(expr);
             var steps = StepsIn(unconditioned, v);
             var refined = new HashSet<Complex>();
+            var unsettled = new List<(Complex Root, Complex CarriedTo)>();
             foreach (var root in distinct)
                 if ((steps.Count == 0 ? root : OnItsPiece(unconditioned, v, steps, root)) is { } start
-                    && Refined(function, derivative, v, start) is { } kept)
-                    WithTheMostDigits(refined, kept);
+                    && Refined(function, derivative, v, start, out var carriedTo) is { } kept)
+                {
+                    if (carriedTo is { } to)
+                        unsettled.Add((kept, to));
+                    else
+                        WithTheMostDigits(refined, kept);
+                }
             // A root of even multiplicity on the real line is a sign change of the derivative and not of the
             // expression, and the scan above sees only the latter: the grid is left to reach it, and Newton's
             // method from the grid goes to a double root's neighbourhood only if it starts in its basin.
@@ -257,8 +263,24 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     if (f.Call(extremum).ToNumber().Abs() < MathS.Settings.PrecisionErrorCommon.Value
                         && (Complex)extremum.ToNumber() is var candidate
                         && !refined.Any(known => AreTheSameRoot(known, candidate)) && Satisfies(expr, v, candidate)
-                        && Refined(function, derivative, v, candidate, onlyWhereItIsZero: true) is { } touching)
+                        && Refined(function, derivative, v, candidate, out var notSettled, onlyWhereItIsZero: true) is { } touching)
                         WithTheMostDigits(refined, touching);
+            // A candidate whose refinement settled at a point where the expression did not read 0 is given to the digits
+            // the search found it to, and a double root found in double is off by up to the square root of its precision,
+            // far outside the room copies of one root are merged in. Where the steps from it settled at a root another
+            // candidate was carried to, or where another such candidate's steps settled, it is a copy of that root and not
+            // another: sin(x + sin(x)/2) = 1, in t = e^(i x), has a double root at 0.43513085903670945... + 0.90036722258974714...i,
+            // and of the forty candidates around it one was carried by the steps to the root of the derivative there, to
+            // 110 digits, where the expression came out 1.9 10^-111 rather than 0; it was answered beside the root as
+            // 0.43513088001432 + 0.90036730014279i, 8 10^-8 off. https://github.com/asc-community/AngouriMath/issues/3046
+            var settledAt = new List<Complex>();
+            foreach (var (root, to) in unsettled)
+            {
+                if (refined.Any(known => AreTheSameRoot(known, to)) || settledAt.Any(known => AreTheSameRoot(known, to)))
+                    continue;
+                settledAt.Add(to);
+                WithTheMostDigits(refined, root);
+            }
             return refined;
         }
 
@@ -327,14 +349,18 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// these steps converge only linearly, is carried to a simple root of a derivative instead, below. A
         /// refinement that fails gives the root to the <see cref="DoubleDigits"/> a <c>double</c> is sure of,
         /// or with <paramref name="onlyWhereItIsZero"/>, for a point that is a candidate only for being near
-        /// 0, gives <see langword="null"/>. Before that, a point within a thousandth of the real or imaginary axis is
-        /// carried along the axis, where a branch cut lies and a root on it is read; and a point whose steps were
-        /// carried to a point where the expression is not within the search's tolerance of 0 is no root, but the limit
-        /// of the expression continued across a cut, and gives <see langword="null"/>.
+        /// 0, gives <see langword="null"/>. Where it fails after the steps for a multiple root settled near the
+        /// point where the function did not read 0, <paramref name="carriedTo"/> is where they settled, so that
+        /// the caller can tell a copy of a root from another root; otherwise it is <see langword="null"/>. Before
+        /// that, a point within a thousandth of the real or imaginary axis is carried along the axis, where a branch
+        /// cut lies and a root on it is read; and a point whose steps were carried to a point where the expression is
+        /// not within the search's tolerance of 0 is no root, but the limit of the expression continued across a cut,
+        /// and gives <see langword="null"/>.
         /// </para>
         /// </remarks>
-        private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root, bool onlyWhereItIsZero = false)
+        private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root, out Complex? carriedTo, bool onlyWhereItIsZero = false)
         {
+            carriedTo = null;
             var context = MathS.Settings.DecimalPrecisionContext.Value;
             if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
                 return onlyWhereItIsZero ? null : RoundedTo(root, DoubleDigits);
@@ -377,13 +403,24 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     derivatives.Add(derivatives[derivatives.Count - 1].Differentiate(v));
                 var (lower, upper) = (derivatives[multiplicity - 1], derivatives[multiplicity]);
                 if (Converged((at, working) => NewtonStep(lower, upper, at, working), out var multiple, out var itsLast) is Outcome.Converged
-                    && IsWithinAThousandth(multiple) && ReadsZero(multiple))
-                    return RoundedTo(multiple, KnownDigits(multiple, itsLast!));
+                    && IsWithinAThousandth(multiple))
+                {
+                    if (ReadsZero(multiple))
+                        return RoundedTo(multiple, KnownDigits(multiple, itsLast!));
+                    carriedTo = multiple;
+                }
                 wentTo.Add(multiple);
             }
             // Schroeder's steps settle at a point where f' is 0 as well, which is no root unless f is 0 there too.
-            if (Converged(SchroederStep, out var near, out var lastNear, aZeroStepIsUnmeasured: true) is Outcome.Converged && IsWithinAThousandth(near) && ReadsZero(near))
-                return RoundedTo(near, KnownDigits(near, lastNear!));
+            if (Converged(SchroederStep, out var near, out var lastNear, aZeroStepIsUnmeasured: true) is Outcome.Converged && IsWithinAThousandth(near))
+            {
+                if (ReadsZero(near))
+                {
+                    carriedTo = null;
+                    return RoundedTo(near, KnownDigits(near, lastNear!));
+                }
+                carriedTo ??= near;
+            }
             wentTo.Add(near);
             // A root on a branch cut is reached by these steps only from the side the cut's value continues, and a step
             // that lands a hair across reads the other side's value. Where the cut lies along an axis, as it does for an
@@ -393,7 +430,10 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // it, where the expression is -11.8, and it was answered only as points off the axis by 3 10^-7.
             // https://github.com/asc-community/AngouriMath/issues/3054
             if (OnAnAxis() is { } onTheAxis)
+            {
+                carriedTo = null;
                 return onTheAxis;
+            }
             // A point the steps were carried to that is no root even to the search's tolerance, a thousandth away, says
             // that the expression is not continuous between the two: the candidate was near a root of the expression
             // continued across a cut, and of no root of the expression as defined. Beside a root the steps only go nearer
@@ -405,10 +445,16 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // 2.5939160904942630...i - 10^-30 and 88.5 on the axis, and -5.66122E-8 + 2.5939156648658i was answered after
             // Schroeder's steps went there.
             if (wentTo.Concat(wentTo.Select(OntoTheAxisItReached).OfType<Complex>()).Any(IsBesideAJump))
+            {
+                carriedTo = null;
                 return null;
+            }
             // A point that is a candidate only for being near 0 where the slope is is a root only where shown to be one.
             if (onlyWhereItIsZero)
+            {
+                carriedTo = null;
                 return null;
+            }
             // Where those do not settle either, the Newton steps that stayed near are given to the digits they leave.
             return last is { } lastNewton && IsNear(current) ? RoundedTo(current, KnownDigits(current, lastNewton)) : RoundedTo(root, DoubleDigits);
 
