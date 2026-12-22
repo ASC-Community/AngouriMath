@@ -2350,6 +2350,26 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
 
+### The family of a sign is provided its parameter is positive
+
+**Silent: conditions are added, and families with contradictory conditions become `{ }`.** `sgn(f(x)) = c` is
+`f(x) = c r` for `r = |f(x)| > 0`, and the answer did not state `r > 0`: `sgn(x) = 1` was `{ r_1 }`, which holds
+`-3` at `r_1 = -3`. It is now stated, as `abs` and `floor` state the range of theirs. A modulus is not negative, so
+`sgn(abs(x)) = -1` is `{ }`, over the reals too. And where a parameter is known to range over a real interval, a
+root through a logarithm, an arcsine or an arccosine is no longer provided what holds at every value of it.
+The entries above that show a family over `r_1` show it as it was before this.
+Measured on master (7e7da478f) and on this branch ([#3084](https://github.com/asc-community/AngouriMath/issues/3084)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = 1` | `{ r_1 }` | `{ r_1 provided r_1 > 0 }` |
+| `sgn(x) = -1` | `{ -r_1 }` | `{ -r_1 provided r_1 > 0 }` |
+| `sgn(x) = a` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` | `{ a * r_1 provided (a = 0 or abs(a) = 1) and r_1 > 0 }` |
+| `sgn(ln(x)) = 1` | `{ e ^ r_1 }` | `{ e ^ r_1 provided r_1 > 0 }` |
+| `sgn(arcsin(x)) = 1` | `{ sin(r_1) provided ... }`, in `Re(r_1)` and `Im(r_1)` | `{ sin(r_1) provided r_1 > 0 and r_1 <= 1/2 * pi }` |
+| `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
+| over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }` | `{ }` |
+
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
 **Silent: answers without a value get one.** `sum(binomial(n, k) x^k, k, 0, n)` is `(1 + x)^n` by the binomial

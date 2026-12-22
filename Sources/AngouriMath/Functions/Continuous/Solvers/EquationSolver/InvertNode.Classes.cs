@@ -1344,16 +1344,21 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
                 var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                // The root carries the value's own condition, so it is read without it here: r_1 provided r_1 > 0,
+                // from sgn(ln(x)) = 1, is on the line of a real parameter. https://github.com/asc-community/AngouriMath/issues/3084
+                var bare = value;
+                while (bare is Providedf(var expression, _))
+                    bare = expression;
                 if (Base.ContainsNode(x))
                     // log_x(a) = value => a = x ^ value => x = a ^ (1 / value), a base that is 0 or 1
                     // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
                     return Within(Base.Invert(overTheReals ? MathS.Pow(Antilogarithm, 1 / value) : PrincipalPower(Antilogarithm, 1 / value, MathS.Ln(Antilogarithm) / value), x), Both(Defined(value, true), overTheReals
-                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
-                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value))));
+                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, bare, MathS.Ln(Antilogarithm) / bare, true))
+                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / bare))));
                 // log_a(x) = value => x = a ^ value
                 return Within(Antilogarithm.Invert(overTheReals ? MathS.Pow(Base, value) : PrincipalPower(Base, value, value * MathS.Ln(Base)), x), Both(Defined(value, false), overTheReals
-                    ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
-                    : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)))));
+                    ? ABaseOverTheReals(Base, bare, bare * MathS.Ln(Base), false)
+                    : ABase(Base, x, InTheStrip(Base == MathS.e ? bare : bare * MathS.Ln(Base)))));
             }
 
             /// <summary>
@@ -1979,9 +1984,17 @@ namespace AngouriMath
             // has the sign value only where value is one of those, so the preimage is provided it is:
             // without the condition sgn(x) = 2 was answered { 2 r }, whose members have the sign 1.
             // https://github.com/asc-community/AngouriMath/issues/2831
+            //
+            // And r, which is |f(x)|, is stated to be positive: sgn(x) = 1 was answered { r_1 }, which
+            // holds -3 at r_1 = -3. Where the value is 0, value * r is 0 and there is no r to state.
+            // https://github.com/asc-community/AngouriMath/issues/3084
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
-                => Argument.Invert(value * SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false)), x)
-                    ?.Select(c => c.Provided(value.EqualTo(0) | MathS.Abs(value).EqualTo(1)));
+            {
+                var r = SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false));
+                var isASign = value.EqualTo(0) | MathS.Abs(value).EqualTo(1);
+                var condition = value.Evaled is Complex { IsZero: true } ? isASign : isASign & new Greaterf(r, 0);
+                return Argument.Invert(value * r, x)?.Select(c => c.Provided(condition));
+            }
         }
 
         partial record Absf
@@ -2001,8 +2014,13 @@ namespace AngouriMath
             // multiple of pi, and abs(x) = a alone { a e^(i r_1) }. Whatever a is: a e^(i r) is real
             // only at a and -a, and a modulus is real and not negative.
             // https://github.com/asc-community/AngouriMath/issues/2908
+            //
+            // A value shown negative by the set of a parameter in it has no preimage: sgn(abs(x)) = -1 is
+            // abs(x) = -r for r > 0. https://github.com/asc-community/AngouriMath/issues/3084
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (value.Vars.Any() && SolutionParameters.SignAgainst(value, 0) is SolutionParameters.Sign.Negative)
+                    return Enumerable.Empty<Entity>();
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && x is Variable real
                     && SolutionParameters.IsRealWithItsParameters(Argument, real))
                     return Argument.Invert(value, x) is { } positive && Argument.Invert(-value, x) is { } negative

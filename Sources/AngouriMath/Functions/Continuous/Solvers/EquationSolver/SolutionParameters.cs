@@ -2176,6 +2176,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     };
                 case Absf:
                     return Sign.NotNegative;
+                // A parameter by the interval it ranges over: the r of sgn(x) = 1 is positive.
+                case Variable parameter when current?.SetOf(parameter) is Interval { Left: Real { IsNegative: false } low, LeftClosed: var closed }:
+                    return low.IsZero && closed ? Sign.NotNegative : Sign.Positive;
                 default:
                     return null;
             }

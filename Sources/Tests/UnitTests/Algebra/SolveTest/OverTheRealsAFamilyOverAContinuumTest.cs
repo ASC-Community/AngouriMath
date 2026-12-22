@@ -149,24 +149,24 @@ namespace AngouriMath.Tests.Algebra
         /// </summary>
         [Theory]
         [InlineData("sgn(x^2 + 1) = 1", "{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }")]
-        [InlineData("sgn(x^2 - 1) = -1", "{ sqrt(-r_1 + 1) provided r_1 <= 1, -sqrt(-r_1 + 1) provided r_1 <= 1 }")]
+        [InlineData("sgn(x^2 - 1) = -1", "{ sqrt(-r_1 + 1) provided r_1 <= 1 and r_1 > 0, -sqrt(-r_1 + 1) provided r_1 <= 1 and r_1 > 0 }")]
         public void Issue2843_ProvidedOnTheHalfLine(string equation, string answer)
             => Assert.Equal(answer, OverTheReals(equation).Stringize());
 
         /// <summary>A family every member of which is real is answered as before.</summary>
         [Theory]
-        [InlineData("sgn(i x) = i", "{ i * r_1 / i }")]
-        [InlineData("sgn(x) = 1", "{ r_1 }")]
-        [InlineData("sgn(x) = -1", "{ -r_1 }")]
-        [InlineData("sgn(x^2) = 1", "{ sqrt(r_1), -sqrt(r_1) }")]
+        [InlineData("sgn(i x) = i", "{ i * r_1 / i provided r_1 > 0 }")]
+        [InlineData("sgn(x) = 1", "{ r_1 provided r_1 > 0 }")]
+        [InlineData("sgn(x) = -1", "{ -r_1 provided r_1 > 0 }")]
+        [InlineData("sgn(x^2) = 1", "{ sqrt(r_1) provided r_1 > 0, -sqrt(r_1) provided r_1 > 0 }")]
         [InlineData("sin(x) = 1/2", "union({ pi / 6 + 2 * pi * n, 5/6 * pi + 2 * pi * n }, n in ZZ)")]
         public void Issue2843_AFamilyOfRealMembersIsKept(string equation, string answer)
             => Assert.Equal(answer, OverTheReals(equation).Stringize());
 
         /// <summary>Over the complex numbers, the default, the family is still answered.</summary>
         [Theory]
-        [InlineData("sgn(x) = i", "{ i * r_1 }")]
-        [InlineData("sgn(x + i) = i", "{ i * r_1 - i }")]
+        [InlineData("sgn(x) = i", "{ i * r_1 provided r_1 > 0 }")]
+        [InlineData("sgn(x + i) = i", "{ i * r_1 - i provided r_1 > 0 }")]
         [InlineData("abs(x + i) = 2", "{ 2 * e ^ (i * r_1) - i provided r_1 in RR }")]
         public void Issue2843_OverTheComplexNumbersTheFamilyIsAnswered(string equation, string answer)
             => Assert.Equal(answer, equation.ToEntity().Solve("x").Stringize());
