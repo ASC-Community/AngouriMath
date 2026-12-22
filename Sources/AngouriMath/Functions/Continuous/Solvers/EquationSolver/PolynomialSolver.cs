@@ -584,6 +584,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MultivariatePolynomial.TryParse(a, indices) is not { } pa
                 || MultivariatePolynomial.TryParse(b, indices) is not { } pb
                 || MultivariatePolynomial.TryParse(c, indices) is not { } pc
+                || pa.IsZero
                 || pb.Multiply(pb) is not { } bSquared || pa.Multiply(pc) is not { } ac)
                 return null;
             var discriminant = bSquared.Subtract(ac.ScaleBy(ERational.FromInt32(4)));
@@ -709,16 +710,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // D0/C being 0; that is -b/(3a) three times where D1 is 0 as well. For a negative D1 the
             // cube root is written as the negative of the cube root of -D1, which is a cube root of
             // D1 whichever root of a negative number a power is read as.
-            // With a name in the coefficients D0 is not a number, and it is 0 for every value of the names where, read as
-            // a polynomial over the rationals in them, it is the zero polynomial: (x + y^2)^3 = 1 has D0 = (3 y^2)^2 -
-            // 9 (y^2)^2, and taken for not 0 its C was the cube root of (-27 + sqrt(27^2)) / 2, which is 0, and D0/C was
-            // 0/0 at every y, so the root 1 - y^2 was lost. D1 is then collected too, so that -27 is read as a number.
+            // With a name in the coefficients D0 is not a number, and can be 0 for every value of the names:
+            // (x + y^2)^3 = 1 has D0 = (3 y^2)^2 - 9 (y^2)^2, and taken for not 0 its C was the cube root of
+            // (-27 + sqrt(27^2)) / 2, which is 0, and D0/C was 0/0 at every y, so the root 1 - y^2 was lost. D1 is then
+            // collected too, so that -27 is read as a number.
             // https://github.com/asc-community/AngouriMath/issues/3017
+            // https://github.com/asc-community/AngouriMath/issues/3090
             var shifted = D0.Vars.Any()
-                ? IsZeroAsAPolynomial(D0)
+                ? IsZeroForEveryValueOfItsNames(D0)
                 : IsZeroBesideItsTerms(D0, MathS.Sqr(b), 3 * a * c);
             if (shifted && D1.Vars.Any())
-                D1 = ExactlyExpanded(writtenD1) ?? D1;
+                D1 = Collected(writtenD1).InnerSimplified;
             if (!shifted)
             {
                 D0 = EvaluableWhereSmall(D0, MathS.Sqr(b), 3 * a * c);
@@ -741,14 +743,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return new[] { u1, u2, u3 }.Select(uk =>
                 shifted ? -(b + uk * C) / 3 / a : -(b + uk * C + D0 / C / uk) / 3 / a);
         }
-
-        /// <summary>
-        /// Whether <paramref name="value"/>, a polynomial in the names in it, is 0 for every value of them: read as a
-        /// polynomial over the rationals, so that its terms cancel exactly, whatever expanding it would have been capped
-        /// at. Never where a number in it is not rational, which simplifying could have rounded.
-        /// </summary>
-        private static bool IsZeroAsAPolynomial(Entity value)
-            => AsAPolynomial(value, out _) is { IsZero: true };
 
         /// <summary>
         /// <paramref name="value"/> read as a polynomial over the rationals in the names in it, which are listed in
@@ -1162,7 +1156,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b / 4 * a, which is -b a / 4, and for a leading coefficient other than 1 or -1 every
             // candidate was off and failed its check: 31x^4 - 62x^3 + 33x^2 - 2x - 1 = 0, with four
             // real roots, was answered { }.
-            if (IsZeroBesideItsTerms(beta, MathS.Pow(b, 3) / (8 * MathS.Pow(a, 3)), (b * c) / (2 * MathS.Sqr(a)), d / a))
+            // With a name in it beta can be 0 for every value of the names, and Ferrari's formula then divides by W = 0 at the
+            // values where the cube root in it is the one that makes W so: each member of (x + a)^4 = 2 was 0/0 at every a.
+            // https://github.com/asc-community/AngouriMath/issues/3089
+            var betaVanishes = !numeric && IsZeroForEveryValueOfItsNames(beta);
+            if (betaVanishes)
+                (alpha, gamma) = (Collected(alpha), Collected(gamma));
+            if (betaVanishes || IsZeroBesideItsTerms(beta, MathS.Pow(b, 3) / (8 * MathS.Pow(a, 3)), (b * c) / (2 * MathS.Sqr(a)), d / a))
                 return sqrtsOf1.SelectMany(_ => sqrtsOf1,
                     (s, t) => -b / (4 * a) + s * MathS.Sqrt((-alpha + t * MathS.Sqrt(MathS.Sqr(alpha) - 4 * gamma)) / 2));
 
@@ -1171,6 +1171,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .InnerSimplified;
             var Q = (-MathS.Pow(alpha, 3) / 108 + alpha * gamma / 3 - MathS.Sqr(beta) / 8)
                 .InnerSimplified;
+            // With a name in them P and Q can be 0 for every value of the names. Where P is, as for x^4 - 6 a x^2 + x - 3 a^2,
+            // R below is 0 wherever Q is positive, and each member was 0/0 there.
+            // https://github.com/asc-community/AngouriMath/issues/3089
+            var pVanishes = !numeric && IsZeroForEveryValueOfItsNames(P);
+            if (pVanishes)
+                (P, Q) = (Integer.Zero, Collected(Q));
+            if (!numeric && IsZeroForEveryValueOfItsNames(Q))
+                Q = Integer.Zero;
             // t = scale T, and T^3 + P' T + Q' = 0 is solved for T.
             Entity scale = Integer.One;
             if (numeric && ResolventNearATripleRoot(alpha, beta, gamma, ref P, ref Q) is { } power)
@@ -1203,7 +1211,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // taken rather than U - P/(3U), which is 0 too but divides by U: for 9 10^120 x^4 + 12 10^90 x^3 +
             // 4 10^30 x - 1 = 0, U is near 10^-60, evaluated to 0, and no root could be checked.
             // https://github.com/asc-community/AngouriMath/issues/2650
-            var t = Q is Rational { ERational.IsZero: true } ? Integer.Zero : U + (rIsZero ? -MathS.Pow(Q, oneThird) : -P / (3 * U));
+            // And where P is 0, t^3 = -Q.
+            var t = Q is Rational { ERational.IsZero: true } ? Integer.Zero
+                : pVanishes ? -MathS.Pow(Q, oneThird)
+                : U + (rIsZero ? -MathS.Pow(Q, oneThird) : -P / (3 * U));
             var y = (Rational.Create(-5, 6) * alpha + (scale == Integer.One ? t : scale * t))
                 .InnerSimplified;
             var W = MathS.Sqrt(alpha + 2 * y)
@@ -1329,11 +1340,73 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Whether a polynomial this thread's outermost solve met had a term whose coefficient is 0 only by rounding, so
-        /// that the equation is not to be answered: read and reset by <see cref="AnalyticalEquationSolver"/>.
+        /// Whether a polynomial this thread's outermost solve met had a term whose coefficient is 0 only by rounding, or
+        /// one that <see cref="IsZeroForEveryValueOfItsNames"/> could not settle, so that the equation is not to be answered:
+        /// read and reset by <see cref="AnalyticalEquationSolver"/>.
         /// https://github.com/asc-community/AngouriMath/issues/2891
         /// </summary>
         [System.ThreadStatic] internal static bool ATermWasRoundedAway;
+
+        /// <summary>
+        /// Whether <paramref name="value"/>, a coefficient or what a formula divides by, is 0 for every value of the names
+        /// in it, as <see cref="IdenticalZero"/> decides. One that is 0 at each value tried and is not shown to be 0 at every
+        /// one is not taken for 0, and a formula that divides by it is <c>0/0</c> at each of those, so the equation is then left
+        /// unsolved, through <see cref="ATermWasRoundedAway"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3088
+        /// </summary>
+        private static bool IsZeroForEveryValueOfItsNames(Entity value)
+        {
+            switch (IdenticalZero.Of(value))
+            {
+                case IdenticalZero.Verdict.Yes:
+                    return true;
+                case IdenticalZero.Verdict.Unproved:
+                    ATermWasRoundedAway = true;
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> with 0 for each factor free of <paramref name="x"/> beside one with it, and for each divisor
+        /// free of it, that is 0 for every value of the names in it, as <see cref="IsZeroForEveryValueOfItsNames"/> says;
+        /// <paramref name="expr"/> itself where there is none.
+        /// https://github.com/asc-community/AngouriMath/issues/3088
+        /// </summary>
+        internal static Entity WithItsIdenticalZerosWritten(Entity expr, Variable x)
+        {
+            if (expr is Number or Variable)
+                return expr;
+            var hasX = expr.ContainsNode(x);
+            // One free of x with a value that is not 0 at one value of the names has no divisor in it that is 0 at every one.
+            if (!hasX && SampleInDouble.IsApartFromZero(expr))
+                return expr;
+            return expr switch
+            {
+                Sumf(var left, var right) => Made(left, Written(left), right, Written(right), static (l, r) => l + r),
+                Minusf(var left, var right) => Made(left, Written(left), right, Written(right), static (l, r) => l - r),
+                Mulf(var left, var right) => Made(left, hasX ? OrZero(left) : Written(left), right, hasX ? OrZero(right) : Written(right), static (l, r) => l * r),
+                Divf(var left, var right) => Made(left, hasX ? OrZero(left) : Written(left), right, OrZero(right), static (l, r) => l / r),
+                Powf(var @base, Real { IsNegative: true } power) => Made(@base, OrZero(@base), power, power, static (l, r) => MathS.Pow(l, r)),
+                _ => expr
+            };
+
+            Entity Written(Entity part) => WithItsIdenticalZerosWritten(part, x);
+
+            Entity OrZero(Entity part)
+                => part is not (Number or Variable) && !part.ContainsNode(x) && IsZeroForEveryValueOfItsNames(part) ? Integer.Zero : Written(part);
+
+            Entity Made(Entity left, Entity writtenLeft, Entity right, Entity writtenRight, System.Func<Entity, Entity, Entity> made)
+                => ReferenceEquals(writtenLeft, left) && ReferenceEquals(writtenRight, right) ? expr : made(writtenLeft, writtenRight);
+        }
+
+        /// <summary>
+        /// <paramref name="value"/>, with a name in it, with its terms collected: -54 for the <c>D1</c> of
+        /// <c>(x + sqrt(a))^3 = 2</c>, which as written is not shown to be real.
+        /// </summary>
+        private static Entity Collected(Entity value)
+            => ExactlyExpanded(value) ?? IdenticalZero.CollectedOverItsAtoms(value);
 
         /// <summary>Tries to solve as polynomial</summary>
         /// <param name="expr">Polynomial of an expression</param>
@@ -1379,16 +1452,26 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // coefficient of x^3 in 4 (x - 1/sqrt(2)) (x - 1/sqrt(2) - (1 - erf(25))) (x^2 + sqrt(2) x + 3/2) is
             // -4 erfc(25), and the quartic without it has no real root where this one has two.
             // https://github.com/asc-community/AngouriMath/issues/2891
+            // One with a name in it is a number only where the names are given, and has cancelled where it is 0 for every value
+            // of them: a x = a x was { 0 }, and (a + b) x^2 = a x^2 + b x^2 + x - 3 two members over 2 (a + b + -a + -b). One that
+            // is 0 at some values alone, as the a of a x = b, is a term.
+            // https://github.com/asc-community/AngouriMath/issues/3088
             foreach (var power in monomialsByPower.Keys.ToList())
                 if (monomialsByPower[power].Evaled is Complex { IsZero: true })
                 {
-                    if (Entity.RestsOnARounding(monomialsByPower[power]))
+                    // One whose terms cancel as they are written is 0 however they are rounded:
+                    // x (1 - erf(20)) = x (1 - erf(20)).
+                    if (Entity.RestsOnARounding(monomialsByPower[power]) && !IdenticalZero.CancelsOverItsAtoms(monomialsByPower[power]))
                     {
                         ATermWasRoundedAway = true;
                         return null;
                     }
                     monomialsByPower.Remove(power);
                 }
+                else if (IsZeroForEveryValueOfItsNames(monomialsByPower[power]))
+                    monomialsByPower.Remove(power);
+            if (ATermWasRoundedAway)
+                return null;
             if (monomialsByPower.Count == 0)
             {
                 isIdentity = true;
@@ -1443,7 +1526,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 (_, 4) => SolveQuartic(GetMonomialByPower(4), GetMonomialByPower(3),
                     GetMonomialByPower(2), GetMonomialByPower(1), GetMonomialByPower(0)),
                 _ => null
-            } is { } resConcat
+            } is { } resConcat && !ATermWasRoundedAway
             ? !gcdPower.Equals(EInteger.One)
               // if we had x^6 + x^3 + 1, we replace it with x^2 + x + 1 and find all cubic roots of the final answer
               // x^2 = y is a quadratic in x, so a y that is a rational number times a square has

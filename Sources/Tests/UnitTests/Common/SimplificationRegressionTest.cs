@@ -1113,5 +1113,20 @@ namespace AngouriMath.Tests.Common
         [InlineData("cosh(y * ln(abs(y)))", "(abs(y) ^ y + abs(y) ^ (-y)) / 2")]
         public void Issue2725_TheAnswerIsTheShorterForm(string input, string expected)
             => Assert.Equal(expected.ToEntity().Complexity, input.Simplify().Complexity);
+
+        // https://github.com/asc-community/AngouriMath/issues/3087
+        // 1 - erf(20) is 5.4 10^(-176), so x (1 - erf(20)) grows with x: it is a term of the sum, and x (1 - erf(20)) - 2 was
+        // simplified to -2. sqrt(6) - sqrt(2) sqrt(3) is 0, and its multiple goes.
+        [Fact]
+        public void Issue3087_AProductWithAFactorRoundedToZeroStaysInASum()
+        {
+            Entity x = "x";
+            foreach (var kept in new[] { "x * (1 - erf(20)) - 2", "(x * (1 - erf(20)) + 2) * 3", "a + x ^ 2 * (1 - erf(250))" })
+            {
+                Assert.True(kept.ToEntity().Simplify().ContainsNode(x), kept);
+                Assert.True(kept.ToEntity().InnerSimplified.ContainsNode(x), kept);
+            }
+            Assert.Equal(-2, "x * (sqrt(6) - sqrt(2) * sqrt(3)) - 2".ToEntity().InnerSimplified);
+        }
     }
 }

@@ -140,13 +140,24 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
-        /// What the elimination finds and cannot show to hold. The coefficient of <c>y</c> in the
-        /// first is zero without being written so, and dividing by it gives a family that
-        /// <c>Simplify</c> calls zero provided it is not zero. The second has solutions only where
+        /// A coefficient that is zero without being written so: <c>y</c> is free, and is not
+        /// divided for. https://github.com/asc-community/AngouriMath/issues/3088
+        /// </summary>
+        [Fact]
+        public void AnUnknownWhoseCoefficientIsZeroForEveryValueOfTheNamesIsFree()
+        {
+            var solutions = Solve(new[] { "x^2 - ((a + 1)^2 - a^2 - 2*a - 1)*y" }, new[] { "x", "y" });
+            Assert.NotNull(solutions);
+            Assert.Equal(1, solutions!.RowCount);
+            Assert.Equal(0, solutions[0, 0].Evaled);
+            Assert.IsType<Entity.Variable>(solutions[0, 1]);
+        }
+
+        /// <summary>
+        /// What the elimination finds and cannot show to hold: this has solutions only where
         /// <c>a + b = 2c</c>.
         /// </summary>
         [Theory]
-        [InlineData(new[] { "x^2 - ((a + 1)^2 - a^2 - 2*a - 1)*y" }, new[] { "x", "y" })]
         [InlineData(new[] { "x + y - a", "x - y - b", "x - c" }, new[] { "x", "y" })]
         public void WhatCannotBeShownToHoldIsDeclined(string[] equations, string[] variables)
             => Assert.Null(Solve(equations, variables));
