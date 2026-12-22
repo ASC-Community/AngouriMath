@@ -521,9 +521,10 @@ namespace AngouriMath.Functions.Algebra
                 // https://github.com/asc-community/AngouriMath/issues/2804
                 // So are sides that agree on an infinity: sqrt(1 / (-x^2)) at 0 is +ooi from each side, and was NaN.
                 // https://github.com/asc-community/AngouriMath/issues/2807
-                // And so are sides that agree on a value with a symbol in it.
-                // https://github.com/asc-community/AngouriMath/issues/3064
-                if (!promoting && agree && fromLeft.Evaled is not Complex { IsNaN: true })
+                // And so are sides that agree on a value with a symbol in it, or agree for some values of the symbols.
+                // https://github.com/asc-community/AngouriMath/issues/3067
+                if (!promoting && agree && fromLeft.Evaled is not Complex { IsNaN: true }
+                    || !agree && AgreeForSomeParameters(fromLeft, fromRight))
                 {
                     aSideIsUndecided = true;
                     return null;
@@ -1128,7 +1129,7 @@ namespace AngouriMath.Functions.Algebra
             {
                 found = partsWithoutAValue && HasNoValueAnywhere(expr, x) ? MathS.NaN
                     : ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
-                    ? CancelledDifference(computed, x)
+                    ? AsTheFormItIs(CancelledDifference(computed, x), x)
                     : null;
             }
             finally
@@ -1516,7 +1517,7 @@ namespace AngouriMath.Functions.Algebra
                         if (aSideIsUndecided)
                             return null;
                     }
-                    if (HasAValueOnOneSideOnly(expr, x, dest))
+                    if (HasAValueOnOneSideOnly(expr, x, dest) || AgreeForSomeParameters(fromLeft, fromRight))
                         return null;
                     return MathS.NaN; // A two-sided limit cannot exist if the limit from left and right don't match.
                 }
@@ -1611,7 +1612,10 @@ namespace AngouriMath.Functions.Algebra
             return false;
         }
 
-        internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
+        internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side)
+            => ComputeLimitAsWritten(expr, x, dist, side) is { } limit ? AsTheFormItIs(limit, x) : null;
+
+        private static Entity? ComputeLimitAsWritten(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
         {
             _ when !expr.ContainsNode(x) => expr,
             // avoid NaN values as non finite numbers

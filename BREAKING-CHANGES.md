@@ -2008,6 +2008,28 @@ of it is left unevaluated, as the quotient itself was. Measured on master `7e7da
 | `((zeta(2 + x) - pi^2/6)/x)^2`, `e^((zeta(2 + x) - pi^2/6)/x)` at `0` | `NaN` | unevaluated |
 | `sgn(x) sin(a x)/x` at `0` | `NaN` | `NaN` |
 
+### A limit's divisor that is 0 for every value of the other symbols is read as 0
+
+**Silent: wrong limits become values or unevaluated.** The limit of `tan(x) - tan(a)` at `a` is `0 provided not cos(a) = 0`,
+and that of `ln(x/a)` is `ln(a/a)`. Neither was read as 0, so `(x - a)/(tan(x) - tan(a))` was `0 / (0 provided ...)`,
+which evaluates to 0 under the condition that 0 is not 0, and holds for no `a`; `ln(x/a)/(x - a)` was NaN. Such a part
+is now 0 once it is 0 at sampled values of its symbols and its simplification is 0, and the quotient is read as the
+indeterminate form it is. A two-sided limit whose sides are equal for some values of the symbols and not for others is
+unevaluated, not NaN: the sides of `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` agree for a positive `a`. Measured on master
+`7e7da478f` and on this branch ([#3066](https://github.com/asc-community/AngouriMath/issues/3066),
+[#3067](https://github.com/asc-community/AngouriMath/issues/3067)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(x - a)/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^2` |
+| `(x - a)/(arctan(x) - arctan(a))` at `a` | `0` under a condition that never holds | `1 + a^2` |
+| `(sin(x) - sin(a))/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^3` |
+| `(x - a)/(ln(x) - ln(a))` at `a`, `x/(ln(a + x) - ln(a))` at `0` | `0` under a condition that never holds | `a` |
+| `(x/a - 1)/ln(x/a)` at `a` | `0` under a condition that never holds | `a/a` |
+| `ln(x/a)/(x - a)` at `a` | `NaN` | `1/a` |
+| `(gamma(x) - gamma(a))/(x - a)` at `a` | `NaN` | unevaluated |
+| `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` | `NaN` | unevaluated |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the

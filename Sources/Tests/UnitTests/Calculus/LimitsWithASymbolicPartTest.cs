@@ -62,6 +62,40 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3064_AFunctionOfAnUndecidedQuotientIsUndecided(string expression)
             => AssertIsUnevaluated(At(expression, "0", ApproachFrom.BothSides));
 
+        /// <summary>https://github.com/asc-community/AngouriMath/issues/3066</summary>
+        [Theory]
+        [InlineData("(x - a)/(tan(x) - tan(a))", "cos(a)^2")]
+        [InlineData("(x - a)/(arctan(x) - arctan(a))", "1 + a^2")]
+        [InlineData("(sin(x) - sin(a))/(tan(x) - tan(a))", "cos(a)^3")]
+        [InlineData("(x^2 - a^2)/(tan(x) - tan(a))", "2*a*cos(a)^2")]
+        public void Issue3066_AZeroUnderAConditionInTheDivisorIsZero(string expression, string expected)
+        {
+            foreach (var side in new[] { ApproachFrom.BothSides, ApproachFrom.Left, ApproachFrom.Right })
+                AssertHasTheValuesOf(expected, At(expression, "a", side), "3/5", "-7/10", "19/10");
+        }
+
+        /// <summary>https://github.com/asc-community/AngouriMath/issues/3066</summary>
+        [Fact]
+        public void Issue3066_TheReciprocalOfALogarithmsDifferenceQuotientIsThePoint()
+            => AssertHasTheValuesOf("a", At("(x - a)/(ln(x) - ln(a))", "a", ApproachFrom.BothSides), "3/5", "19/10");
+
+        /// <summary>https://github.com/asc-community/AngouriMath/issues/3067</summary>
+        [Theory]
+        [InlineData("ln(x/a)/(x - a)", "1/a")]
+        [InlineData("(x/a - 1)/ln(x/a)", "1")]
+        public void Issue3067_TheLogarithmOfAQuotientThatIsOneIsZero(string expression, string expected)
+            => AssertHasTheValuesOf(expected, At(expression, "a", ApproachFrom.BothSides), "3/5", "-7/10", "19/10");
+
+        /// <summary>
+        /// Gamma's derivative is not read at a symbolic point, and the sides of the last are equal for a positive a and
+        /// opposite for a negative one: neither has no limit. https://github.com/asc-community/AngouriMath/issues/3067
+        /// </summary>
+        [Theory]
+        [InlineData("(gamma(x) - gamma(a))/(x - a)")]
+        [InlineData("sqrt(x - a)/sqrt(x^2 - a^2)")]
+        public void Issue3067_ALimitThatIsThereForSomeValuesIsNotNaN(string expression)
+            => AssertIsUnevaluated(At(expression, "a", ApproachFrom.BothSides));
+
         /// <summary>Where the sides differ for every value of the symbol, or no value is there, NaN stands.</summary>
         [Theory]
         [InlineData("sgn(x)*(sin(a*x)/x)", "0")]

@@ -628,7 +628,7 @@ namespace AngouriMath
 
         /// <summary>Whether two parts' limits make a quotient 0/0 or oo/oo.</summary>
         private static bool IsAnIndeterminateQuotient(Entity dividend, Entity divisor)
-            => (dividend.Evaled, divisor.Evaled) switch
+            => (EvalAssumingContinuous(dividend), EvalAssumingContinuous(divisor)) switch
             {
                 (Complex { IsZero: true }, Complex { IsZero: true }) => true,
                 (Number { IsFinite: false, IsNaN: false }, Number { IsFinite: false, IsNaN: false }) => true,
