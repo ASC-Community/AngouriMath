@@ -412,13 +412,18 @@ namespace AngouriMath
             /// A count comes before all of them: a sum of an Iverson bracket is the number of
             /// indices its statement holds for, which is computed however long the range is, and in
             /// a nested sum the count of the inner one is what the outer one sums.
+            ///
+            /// A closed form is read off a summand that has lost its poles, k/k being 1, so it is
+            /// provided that the range has none of them.
+            /// https://github.com/asc-community/AngouriMath/issues/3072
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
                 Functions.IversonSum.ClosedForm(Expression, Var, From, To)
                 ?? Expanded(this, Expression, Var, From, To, static (a, b) => a + b, 0, isExact)
-                ?? ClosedForm()
-                ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
-                    ? New(reflected, Var, From, To).ClosedForm() : null)
+                ?? Functions.UndefinedTerms.Excluded(
+                    ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                        ? New(reflected, Var, From, To).ClosedForm() : null),
+                    Expression, Var, From, To, 0)
                 ?? this;
 
             private Entity? ClosedForm() =>
@@ -476,9 +481,10 @@ namespace AngouriMath
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
                 Summationf.Expanded(this, Expression, Var, From, To, static (a, b) => a * b, 1, isExact)
-                ?? ClosedForm()
-                ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
-                    ? New(reflected, Var, From, To).ClosedForm() : null)
+                ?? Functions.UndefinedTerms.Excluded(
+                    ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                        ? New(reflected, Var, From, To).ClosedForm() : null),
+                    Expression, Var, From, To, 1)
                 ?? this;
 
             private Entity? ClosedForm() =>

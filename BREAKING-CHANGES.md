@@ -3064,6 +3064,27 @@ master. Measured on master (71c39db36) and on this branch
 | `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
 | `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
 
+### A sum or a product over a pole of its term has no value
+
+**Silent: a number becomes `NaN`, and a closed form gains a condition.** A closed form is read off the term with `k/k`
+cancelled to 1 and `(k + 1)!/k!` to `k + 1`, which have a value where the term has none. A range of up to 100 terms is
+written out and was `NaN` there; a longer one was answered as if the term had a value. The sum or the product is now
+`NaN` where its range holds such an index, and is provided that it holds none where an end is symbolic. In the same way
+`product(x^k, k, 0, n)` has the factor `x^0`, which at `x = 0` has no value. A term with a value at every index of the
+range is answered as before. Values checked against the range written out. Measured on master (7e7da478f) and on this
+branch ([#3072](https://github.com/asc-community/AngouriMath/issues/3072)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(k/k, k, -1, 200)` | `202` | `NaN` |
+| `sum(k^2/k * 2^(-k), k, 0, +oo)` | `2` | `NaN`; from 1 it is `2` as before |
+| `sum(k/k, k, 0, n)` | `n + 1` for `n >= -1` | `0 provided n < 0` |
+| `sum(k/k, k, -1, n)` | `n + 2` for `n >= -2` | the same `provided n < 0` |
+| `sum((k + 1)!/k!, k, a, n)` | a polynomial for `n >= a - 1` | the same `provided a > -1 or n < a` |
+| `product(k/k, k, -3, n)` | `1` | `1 provided n < 0` |
+| `product(x^k, k, 0, n)`, for `n >= 0` | `x ^ ((n + n ^ 2) / 2)` | the same `provided not x = 0`; from 1 there is no condition, as before |
+| `product(x^(3 - k), k, 1, n)`, for `n >= 1` | `x ^ (5/2 * n - n ^ 2 / 2)` | the same `provided n < 3 or not x = 0` |
+
 ### A product has no zero where another factor has no value, in a family of roots too
 
 **Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
