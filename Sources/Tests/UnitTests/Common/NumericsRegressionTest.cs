@@ -1415,6 +1415,35 @@ namespace AngouriMath.Tests.Common
         public void Issue3016_AnArgumentPastTheDigitsIsLeftAsItWas(string expression, string expected)
             => Assert.Equal(expected.ToEntity(), expression.ToEntity().Limit("x", "+oo", AngouriMath.Core.ApproachFrom.BothSides));
 
+        // The modulus was taken as Abs gives it, rounded onto a rational within the downcasting's tolerance of one, so that
+        // |2 + 10^(-30) i| was 2 and the real part of the logarithm ln 2, short of 1.25 * 10^(-61); near a modulus of 1 it
+        // was the logarithm of the modulus at the working digits, short of as many digits as it is below 1. A power by the
+        // polar form had the same modulus, and an angle near a multiple of pi kept only the digits of its sine above it;
+        // an argument of 5 * 10^(-61) was read as a residual at a scale of 1. The true values are mpmath's at 1000 digits.
+        // https://github.com/asc-community/AngouriMath/issues/3041
+        [Theory]
+        [InlineData("ln(2 + 10^(-30) * i * exp(10^(-30)))", "0.693147180559945309417232121458176568075500134360255254120680134493393621969694715605863327246418687542001", "5.00000000000000000000000000000500000000000000000000000000000208333333333333333333333333333291666666666667e-31")]
+        [InlineData("ln(-2 + 10^(-30) * i)", "0.693147180559945309417232121458176568075500134360255254120680134493393621969694715605863326996418687542001", "3.14159265358979323846264338327900288419716939937510582097494459230781640628620899862803482538378373464881")]
+        [InlineData("ln(2 * i + 10^(-30))", "0.693147180559945309417232121458176568075500134360255254120680134493393621969694715605863326996418687542001", "1.57079632679489661923132169163925144209858469968755291048747229615390820314310449931401741271272520065774")]
+        [InlineData("ln(1 + 10^(-20) + 10^(-30) * i)", "9.99999999999999999995000000000000000000083333333333333333332083333333333333333350333333333333333333091667e-21", "9.99999999999999999990000000000000000000099999999999999999998666666666666666666686666666666666666666366667e-31")]
+        [InlineData("log(3, 1/2 + 10^(-30) * i)", "-0.63092975357145743709952711434276085429958564013188042787065312336023194770612757658084121633545052028924", "1.82047845325367478722848033147221400122527211451042348945260169928595782815453785532076826539083932954992e-30")]
+        [InlineData("(2 + 10^(-30) * i)^(1/3)", "1.25992104989487316476721060727822835057025146470150798008197514715310661803821406059635787572037594332796", "2.09986841649145527461201767879704725095041910783584663346995842304270240106700309269632395604897835366371e-31")]
+        [InlineData("(1 + 10^(-45) * i)^(2/5 + 1/7 * i)", "0.999999999999999999999999999999999999999999999857142857142857142857142857142857142857142857273061224489796", "4.00000000000000000000000000000000000000000000014285714285714285714285714285714285714285714215591836734694e-46")]
+        [InlineData("(-2 + 10^(-45) * i)^(-2 + 10^(-45) * i)", "0.249999999999999999999999999999999999999999999214601836602551690384339154180124278950707651094080673012672", "4.23286795139986327354308030364544142018875032260269127556821160132515335113144471017527558815838898487648e-46")]
+        [InlineData("arg(2 + 10^(-60) * i)", "5e-61", "0")]
+        public void Issue3041_TheModulusOfANearlyRealNumberIsNotRoundedOntoARational(string expression, string real, string imaginary)
+            => AssertTheParts(expression, real, imaginary);
+
+        // sgn divided by the modulus Abs rounded onto 3/4. Its real part, 1 - 4.8 * 10^(-60), is still rounded onto 1 as a
+        // value: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        [Fact]
+        public void Issue3041_SgnDividesByTheModulusAsItIs()
+        {
+            var number = Assert.IsAssignableFrom<Entity.Number.Complex>("sgn(3/4 + 10^(-30) * i * 7/3)".ToEntity().Evaled);
+            var expected = EDecimal.FromString("3.11111111111111111111111111111111111111111111111111111111109605486968449931412894375857338820301783264746e-30");
+            Assert.True(number.ImaginaryPart.EDecimal.Subtract(expected).Abs().CompareTo(expected.Multiply(EDecimal.FromString("1E-95"))) <= 0, number.ToString());
+        }
+
         // The value of a special function within the downcasting's tolerance of a small rational was rounded onto it,
         // where the function is that rational only at isolated arguments: zeta(10^(-60) sqrt(3)), about
         // -1/2 - 1.6 10^(-60), was -1/2, and Simplify took it as exact. The true values are mpmath's at 400 digits.

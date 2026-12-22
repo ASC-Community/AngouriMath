@@ -74,6 +74,27 @@ Measured on master (a44635820) and on this branch
 | over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
 
+### A root where the equation touches 0, a multiple root, is found to every digit and answered once
+
+**Silent: a lost root is answered, and digits that were wrong are right.** Newton's method goes to a root of
+multiplicity two or more only linearly, and in `double` stops about the square root of its precision short of one.
+`sin(arcsin(x^2) + x) = 1` has its root `0.8241323123025224...` double, where `sin(u) - 1` does: the search came
+back with thirty points around it and twenty-three around a complex pair, each given to fourteen digits of which as few as seven were
+the root's and each off the real line by up to `3 10^-7`, and under `MathS.Settings.Codomain = Domain.Real` every one
+was dropped and the answer was `{ }`. A root of multiplicity `m` is a simple root of the `(m - 1)`-th derivative,
+which is what such a point is now carried to, and kept where the equation is 0 there; the copies are one root. And a
+root where the expression touches 0 on the real line without changing sign, which no point of the grid may reach, is
+now also looked for where the derivative changes sign. Measured on master (8e98f3c31) and on this branch
+([#3042](https://github.com/asc-community/AngouriMath/issues/3042)).
+
+| Equation | Was (master) | Now |
+|---|---|---|
+| `sin(arcsin(x^2) + x) = 1` | 53 numbers near `0.8241...` and `-4.7857... -+ 4.4470...i`, to 14 digits, as few as 7 right; over the reals `{ }` | `{ -4.7857120652884451... -+ 4.4469828052473580...i, 0.8241323123025224... }`; over the reals `{ 0.8241323123025224... }` |
+| `cos(arcsin(x^2) + x) = 1` | 21 numbers near `-6.5725 -+ 4.9011i`, `-0.8767` and `0`, among them `-0.87672621235304`; over the reals `{ -0.87672621235304, 0 }` | `{ -6.5724525871945149... -+ 4.9011389802715382...i, -0.8767262153950624..., 0 }`; over the reals `{ -0.8767262153950624..., 0 }` |
+| over the reals, `sin(arcsin(x/2) + x^2) = -1` | `{ }` | `{ 1.8714025198266534... }` |
+| over the reals, `cos(x + cos(x)/3) = 1` | `{ }` | `union({ ln(0.9502524863136635... - 0.3114806771770934...i) / i + 2 pi n }, n in ZZ)`, which is `-0.3167508287712211... + 2 pi n` |
+| `(x - 1)^3 (2 + sin(x)) - 10^-12 = 0` | `1.0000706019963592...`, `1.0000706097896` and `1.0000706106431` among its roots | `1.0000706019963592...` once |
+
 ### Over the reals, a family of roots that is never real is not answered
 
 **Silent: families with no real member go.** Under `MathS.Settings.Codomain = Domain.Real`, `sin(x) = 2` was
@@ -1068,6 +1089,39 @@ new evaluation costs time only where an argument was rounded: such a value takes
 | `arccos(1 + 10^(-60) * sqrt(3))` | `0` | `arccos(1 + sqrt(3) / 10^60)` |
 | `gamma(2 + 10^(-60) * e)` | `1` | `(1 + e / 10^60)!` |
 
+### The logarithm, a power and the argument of a number with a tiny part keep the square of that part
+
+**Silent: wrong digits become right ones, and an argument of 0 becomes the number it is.** The modulus of
+`a + b i` was taken as `abs` gives it, rounded onto a small rational within the downcasting's tolerance of one, so
+`|2 + 10^(-30) i|`, which is `2 + 2.5 10^(-61)`, was 2: the real part of `ln(2 + 10^(-30) i)` was `ln 2`, short of
+`1.25 10^(-61)`, and so were `log(b, .)` of it, `log(., b)` and a power of it by the polar form, `z^(1/3)` and `z^w`.
+Near a modulus of 1 the logarithm of the modulus at the working digits was short of as many digits as it is below
+1, and a power whose angle is near a multiple of `pi` kept only the digits of its sine above the angle's error. The
+logarithm of the modulus is now taken from the parts, with the digits it needs, the polar form carries guard digits
+and widens them where the angle cancels, `sgn` divides each part by the modulus as it is, and `arg` reads no angle as
+the residual of a cancellation, which took `arg(2 + 10^(-60) i)` for 0. Measured on master (8e98f3c31) and on this
+branch, against mpmath at 250 digits, over 3300 points of `ln`, `log(3, .)`, `log(., 5)`, `sqrt`, `z^(1/3)`,
+`z^(2/5 + i/7)`, `2^z`, `z^z`, `arg`, `abs` and `sgn` at `a + 10^(-k) i r` and `a i + 10^(-k) r`, for ten values of
+`a` from -3 to 3 with 1 and `1 + 10^(-20)` among them, at 30, 50, 100 and 200 digits: at 100 digits 666 wrong are
+right (1070 wrong before, 404 after), at 30 315, at 50 390 and at 200 645, and no answer that was right is wrong at any
+of them. What is still wrong is a value within the downcasting's tolerance of a small rational, which is rounded onto
+it as a value is anywhere -- `abs(2 + 10^(-30) i)` is 2, the real part of `2^(2 + 10^(-30) i)` is 4 -- or a part
+below that tolerance of the other, which is read as 0
+([#1019](https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225)). The four
+pinned digits of `(3 +- 2i)^(3 +- 2i)` in the tests were up to 6 units out in the last place and are now correctly
+rounded ([#3041](https://github.com/asc-community/AngouriMath/issues/3041)).
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `ln(2 + 10^(-30) * i * exp(10^(-30)))` | `0.69314...54120680009493...` | `0.69314...54120680134493...` |
+| `log(3, 1/2 + 10^(-30) * i)` | `-0.63092...42787065494383...` | `-0.63092...42787065312336...` |
+| `(2 + 10^(-30) * i)^(1/3)` | `1.25992...80081975094656... + 2.09986...` | `1.25992...80081975147153... + 2.09986...` |
+| `(1 + 10^(-45) * i)^(2/5 + 1/7 * i)` (imaginary part) | `3.9999999999999999999999999999999999999999999994286e-46` | `4.0000000000000000000000000000000000000000000001429e-46` |
+| `(-2 + 10^(-45) * i)^(-2 + 10^(-45) * i)` (imaginary part) | `4.23286...0322602691275177252...e-46` | `4.23286...0322602691275568211...e-46` |
+| `arg(2 + 10^(-60) * i)` | `0` | `5e-61` |
+| `sgn(3/4 + 10^(-30) * i * 7/3)` (imaginary part) | `3.1111...1111111111111e-30` | `3.1111...1111096054869684e-30` |
+| `(3 + 2 * i)^(3 + 2 * i)` (real part) | `-5.40973...45235856305` | `-5.40973...45235856299` |
+
 ### A special function's value near a rational is not rounded onto it
 
 **Silent: values change, and `Simplify` keeps a function it had evaluated.** Evaluation rounds a value within
@@ -1169,6 +1223,41 @@ still rounds onto 1. Values of a function at such an argument take longer, up to
 | `zeta(-2 + 10^(-80) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^80 - 2, 2)` |
 | `zeta(-2 + 10^(-90) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^90 - 2, 2)` |
 | `harmonicnumber(1 + 10^(-80) * sqrt(3) * i)` | `1` | `harmonicnumber(1 + i sqrt(3) / 10^80)` |
+
+### A constant nearer a rational than an enclosure to two thousand digits tells is not that rational
+
+**Silent: `Simplify` keeps a constant it had replaced by a rational, and some answers that were wrong numbers become the
+right ones.** Evaluation rounds a value within `10^(-50)` of a small rational onto it, and the rational is taken only
+where an enclosure of the constant holds it. The enclosure is worked out to as many digits as the sizes of the constant's
+parts suggest, up to two thousand, and where those sizes asked for more than two thousand, an enclosure holding the
+rational was still taken as showing it: `cosh(1/10^1000)`, `1 + 5 10^(-2001)`, was 1, and so was `tanh(3000)`. Such an
+enclosure now shows nothing, and the constant stays written. The trigonometric table is read the same way, so
+`cos(sqrt(2)/10^1000)` is no longer 1. And the digits now count a rational's denominator as well as its size, since a
+root of `1 + 10^(-800)` is `10^(-800)` from 1 whatever the size of its parts: `sqrt(1 + 10^(-800))` was 1 and
+`sqrt(4 + 10^(-800))` 2 ([#3044](https://github.com/asc-community/AngouriMath/issues/3044)).
+
+Measured on master (ade195d9f) and on this branch against mpmath at 9000 digits, over 333 generated constants (17 shapes
+near a rational and 12 identities whose value is a rational, at `10^(-300)` to `10^(-3000)`, and `tanh`, `1 - 2 e^(-n)`
+and `erf` at large arguments): master gave 120 wrong answers, of which 94 now stay written and 23 are the right rational;
+3 are still wrong, all below the cap (`sinh(1/10^300) 10^300` is 1). 9 answers that were right by the same rounding,
+`2 cos(a)^2 - cos(2 a)` at `a = sqrt(2)/10^900` and smaller, now stay written.
+
+`10^1000` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `cosh(1/10^1000)` | `1` | `(e ^ (1/10^1000) + e ^ (-1/10^1000)) / 2` |
+| `sqrt(1 + 10^(-2001))` | `1` | `sqrt((10^2001 + 1)/10^2001)` |
+| `cos(sqrt(2)/10^1000)` | `1` | `cos(sqrt(2) / 10^1000)` |
+| `tanh(3000)` | `1` | `(e ^ 6000 - 1) / (e ^ 6000 + 1)` |
+| `sqrt(1 + 10^(-800))` | `1` | `sqrt((10^800 + 1)/10^800)` |
+| `sqrt(4 + 10^(-800))` | `2` | `sqrt((4 10^800 + 1)/10^800)` |
+| `ln(erf(100))` | `0` | `ln(erf(100))` |
+| `cosh(1/10^1000) > 1` | `False` | the inequality, written |
+| `cosh(3000)^2 - sinh(3000)^2` | `0` | `1` |
+| `sqrt(1 + 10^(-3000))^2 - 10^(-3000)` | `(10^3000 - 1)/10^3000` | `1` |
+| `ln(e^(1/10^3000)) * 10^3000` | `0` | `1` |
+| `2 cos(sqrt(2)/10^1000)^2 - cos(2 sqrt(2)/10^1000)` | `1` | written |
 
 ### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
 
