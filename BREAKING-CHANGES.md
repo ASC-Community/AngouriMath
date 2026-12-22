@@ -949,6 +949,37 @@ worse. Measured on master (8eadae349) and on this branch ([#2956](https://github
 | `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
 | `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
 
+### An equation with an infinite coefficient, as `ln(0)`, has no root
+
+**Silent: a root that is none goes, and some equations left unsolved are answered `{ }`.** `ln(0)` is `-oo` here, and
+`L f(x) = v` with an infinite `L` holds at no `x`: the left side is infinite, or `0 ln(0)`, which has no value. Dividing
+by `L` asked `f(x) = v / L`, which is `f(x) = 0`, and the check that puts a root back into its equation keeps one with no
+value there, since a decimal root can have none by rounding. So `ln(x) ln(0) = 2` was `{ 1 }`. An equation, simplified,
+that is an infinite number, a sum with such a term, a product with such a factor, a quotient with such a dividend, or a
+positive power or modulus of one of these now has no root; nor has a function equal to an infinite number, a product with
+an infinite factor inside a function, or a power to an infinite exponent equal to a number other than 0. An equation with
+a coefficient that is infinite only because a number in it was rounded to 0, as `ln(1 - erf(250))`, near `-62506`, is
+left unsolved. Of 16843 generated equations (14 functions of `x` times, over, or beside 56 coefficients, infinite, 0,
+without a value and finite, in both codomains, every member checked with mpmath at 60 digits), 1247 wrong answers are
+right, 25 wrong ones are left unsolved, and 319 unsolved and 61 undecided ones are right; no right answer changed.
+Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `ln(x) * ln(0) = 2`, `ln(x) * (+oo) = 2` | `{ 1 }` | `{ }` |
+| `sin(x) * ln(0) = 2` | `union({ 2 * pi * n, pi + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `sqrt(x) * ln(0) = 2`, `x * (-oo) = 2` | `{ 0 }` | `{ }` |
+| `erf(x) * ln(0) = 2` | `{ x : erf(x) = 0 }` | `{ }` |
+| `x * ln(0) = 2`, `x ^ 2 * ln(0) = 2` | `{ x : x * (-oo) = 2 }`, `{ x : x ^ 2 * (-oo) = 2 }` | `{ }` |
+| `sec(x) = ln(0)` | `union({ pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `e ^ (ln(x) * ln(0)) = 2` | `{ 1 }` | `{ }` |
+| `x ^ (+oo) = y` | `{ 1 provided not y = 0 }` | `{ x : x ^ +oo = y }` |
+| `x * ln(0) >= 2` | `(-oo; 0]` | `(-oo; 0)` |
+| `ln(x) * ln(1 - erf(250)) = 2` | `{ 1 }` | `{ x : ln(x) * (-oo) = 2 }` |
+| `(x - 1) * ln(1 - erf(250)) = 0` | `{ }` | `{ x : (x - 1) * (-oo) = 0 }` |
+| `x * ln(b) = c` over the complex numbers, `a x = b`, `x / ln(0) = 0` | | unchanged |
+
 ### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
 
 **Silent: a condition goes, and the roots it dropped come back.** Under `MathS.Settings.Codomain = Domain.Real`,
