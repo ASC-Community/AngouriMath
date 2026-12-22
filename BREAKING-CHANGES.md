@@ -1045,6 +1045,31 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### A definite integral with a symbol in a bound or a parameter counts the jumps of its antiderivative and is provided where no pole is between the bounds
+
+**Loud for a consumer that matches the answer's form: a `provided` or a term is added.** With a symbol in a bound, or in
+the integrand, the breaks of the antiderivative were not looked for, and the answer `F(b) - F(a)` was wrong on whole
+intervals of the symbol. A jump is now taken off with a sign or a floor, so the answer holds for every real value of the
+symbol, and a pole is kept from between the bounds by an exact condition. Where neither can be written, or the pole is
+between the bounds at every value, the integral is left as written, `NaN` or an infinity. An integral that needs neither
+is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `1/(2 + cos(x))` over `[0, a]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(a / 2) / 3)`, right for `abs(a) < pi` | that `+ 2/3 * sqrt(3) * pi * (floor((a - pi) / (2 * pi)) + 1)` |
+| `1/(2 + cos(x + a))` over `[0, 2 pi]` | `0` wherever it has a value | `2 pi / sqrt(3)` there |
+| `sqrt((x - a)^2)` over `[0, 1]` | `sgn(1 - a) * (1/2 - a)` | that `+ a ^ 2 * (sgn(1 - a) + sgn(a)) / 2` |
+| `sgn(x) e^x` over `[-1, a]` | `sgn(a) * e ^ a + 1 / e` | `sgn(a) * (e ^ a - 1) - 1 + 1 / e` |
+| `1/(x - a)^2` over `[0, 1]` | `1 / (a ^ 2 - a)` | `(-1) / (a * (1 - a)) provided a <= 0 or a >= 1` |
+| `1/(x + a)` over `[0, 1]` | `ln(1 + a) - ln(a)` | `ln(a + 1) - ln(a) provided a >= 0 or -a >= 1` |
+| `1/x` over `[1, a]` | `ln(a)` | `ln(a) provided a >= 0` |
+| `x^a` over `[-1, 1]` | `((-1) ^ (a + 2) + 1) / (a + 1)` | that `provided a + 1 > 0` |
+| `1/cos(a x)^2` over `[0, 1]` | `tan(a) / a` | that `provided a <= pi / 2 and a >= -1/2 * pi` |
+| `tan(x)` over `[-a, a]` | `0 provided not cos(a) = 0` | also provided `floor((pi / 2 - a) / pi) = floor((a + pi / 2) / pi)` |
+| `1/(x - a)^2` over the line | `NaN` | `+oo` |
+| `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
+| `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
+
 ### A definite integral is not taken across a break of its antiderivative that could not be listed
 
 **Silent: wrong finite values become the right value, an infinity, `NaN` or the integral as written.** `F(b) - F(a)`

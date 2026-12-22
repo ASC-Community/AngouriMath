@@ -161,6 +161,15 @@ namespace AngouriMath.Functions.Algebra
             return zeros?.Where(zero => zero.ContainsNode(x)) ?? Enumerable.Empty<Entity>();
         }
 
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds a power with a symbol in its exponent whose base is zero strictly
+        /// inside the range, or is not shown not to be.
+        /// </summary>
+        internal static bool MayBreakAtAPowerWithASymbol(Entity antiderivative, Variable x, Real lower, Real upper)
+            => antiderivative.Nodes.Any(node => node is Powf(var @base, var exponent) && @base.ContainsNode(x)
+                && !exponent.ContainsNode(x) && exponent.Vars.Any()
+                && new List<(Entity At, Real Value)>() is var zeros && (!ZerosOf(@base, x, lower, upper, zeros) || zeros.Count > 0));
+
         /// <summary>Whether <paramref name="antiderivative"/> holds a trigonometric function of what is not linear in <paramref name="x"/>.</summary>
         internal static bool HoldsAPeriodicFunctionOfACurve(Entity antiderivative, Variable x)
             => antiderivative.Nodes.Any(node => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf && node.ContainsNode(x)

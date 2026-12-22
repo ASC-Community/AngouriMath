@@ -1,0 +1,762 @@
+﻿//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Collections.Generic;
+using System.Linq;
+using AngouriMath.Convenience;
+using AngouriMath.Functions;
+using AngouriMath.Functions.Algebra;
+using PeterO.Numbers;
+
+namespace AngouriMath
+{
+    partial record Entity
+    {
+        /// <summary>
+        /// The integral <paramref name="value"/>, taken as <c>F(b) - F(a)</c> where a bound or a parameter of the
+        /// antiderivative <c>F</c> is a symbol, with what <c>F</c> steps by at each of its breaks between the bounds taken
+        /// off, on the condition that no pole is between them; <see langword="null"/> where that cannot be written.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Whether a break is between the bounds is a question about the symbols. A jump by a finite <c>J</c> at <c>c</c>
+        /// needs no condition: <c>F(x) - J sgn(x - c)/2</c> is continuous there, and so is <c>F(x) - J floor((x - c)/T)</c>
+        /// across every jump of an antiderivative that has them a period <c>T</c> apart. So the integral of
+        /// <c>1/(2 + cos(x))</c> over <c>[0, a]</c>, which was right for <c>|a| &lt; pi</c> alone, is right for every real
+        /// <c>a</c>. Where <c>F</c> is unbounded the integral diverges, and there the answer is provided that the bounds
+        /// are on one side of the pole: <c>1/(x - a)^2</c> over <c>[0, 1]</c> was <c>1/(a^2 - a)</c>, which is negative
+        /// for <c>0 &lt; a &lt; 1</c>, and is that provided <c>a &lt;= 0 or a &gt;= 1</c>.
+        /// </para>
+        /// <para>
+        /// The parameters are read as real numbers, as everywhere on the real line. Which breaks can be between the
+        /// bounds, and whether <c>F</c> is unbounded at one, jumps or is continuous, is read at sampled values of them. That
+        /// chooses what to write, and is never taken as a proof: a jump taken off is the difference of two limits, and a
+        /// condition says exactly where the break is not between the bounds.
+        /// https://github.com/asc-community/AngouriMath/issues/3074
+        /// </para>
+        /// </remarks>
+        private static Entity? WithItsSymbolicBreaks(Entity antiderivative, Variable x, Entity from, Entity to, Entity value, Entity? given)
+        {
+            if (value.IsNaN || value.InnerSimplified.IsNaN)
+                return value;
+            if (symbolicBreaks is null || symbolicBreaksUnder is null || !SettingsState.StillHolds(symbolicBreaksUnder))
+            {
+                symbolicBreaks = new();
+                symbolicBreaksUnder = SettingsState.Snapshot();
+            }
+            var (into, stamp) = (symbolicBreaks, symbolicBreaksUnder);
+            var key = (antiderivative, x, from, to, given);
+            if (!into.TryGetValue(key, out var found))
+            {
+                found = new BreaksBetweenTheBounds(x, given).Of(antiderivative, from, to);
+                if (SettingsState.StillHolds(stamp))
+                {
+                    if (into.Count >= 256)
+                        into.Clear();
+                    into[key] = found;
+                }
+            }
+            if (found is not var (steps, condition))
+                return null;
+            if (steps.Evaled is Number.Real { IsFinite: false } diverges)
+                return diverges;
+            var continuous = steps == Number.Integer.Zero ? value : value - steps;
+            return condition == Boolean.True ? continuous : new Providedf(continuous, condition);
+        }
+
+        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, Entity, Entity?), (Entity Steps, Entity Condition)?>? symbolicBreaks;
+        [System.ThreadStatic] private static object?[]? symbolicBreaksUnder;
+
+        /// <summary>
+        /// What an antiderivative steps by between two bounds, and where no pole of it is between them.
+        /// </summary>
+        private sealed class BreaksBetweenTheBounds
+        {
+            /// <summary>What the antiderivative does at a break.</summary>
+            private enum Kind { Continuous, Jump, Pole }
+
+            private readonly Variable x;
+            private readonly Entity? given;
+            private List<Variable> parameters = new();
+            private readonly List<Entity> conditions = new();
+            private Entity steps = Number.Integer.Zero;
+            /// <summary>What the integral diverges to at a pole between the bounds for every value of the parameters.</summary>
+            private Number.Real? divergesTo;
+            /// <summary>The poles that are numbers, where one bound is a number and the other is not.</summary>
+            private readonly List<(Entity At, Number.Real Value)> numericPoles = new();
+
+            internal BreaksBetweenTheBounds(Variable x, Entity? given) => (this.x, this.given) = (x, given);
+
+            /// <summary>
+            /// The steps and the condition; what the integral diverges to in place of the steps, where it does for every value
+            /// of the parameters; or <see langword="null"/> where a pole cannot be kept out.
+            /// </summary>
+            internal (Entity Steps, Entity Condition)? Of(Entity antiderivative, Entity from, Entity to)
+            {
+                // The sum over the roots of p, sum(c(r) ln(x - r)), breaks where p(x) is zero.
+                var sums = antiderivative.Nodes.OfType<SumOverSetf>().Where(sum => sum.ContainsNode(x)).Distinct().ToList();
+                var zeros = new List<(Entity Zero, Entity? Exponent)>();
+                foreach (var sum in sums)
+                {
+                    if (AntiderivativeBreaks.RootPolynomial(sum, x) is not { } polynomial || AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) != x)
+                        // Read no further, and answered as before.
+                        return (Number.Integer.Zero, Boolean.True);
+                    zeros.Add((polynomial, null));
+                }
+                var read = sums.Count == 0 ? antiderivative
+                    : antiderivative.Replace(node => node is SumOverSetf sum && sum.ContainsNode(x) ? Number.Integer.Zero : node);
+
+                parameters = antiderivative.FreeVariables.Where(antiderivative.Vars.Contains).Concat(from.Vars).Concat(to.Vars)
+                    .Where(variable => variable != x).Distinct().ToList();
+                if (sums.Count == 0 && InOneArgument(antiderivative) is var (inTheArgument, argument))
+                    return Of(inTheArgument, argument.Substitute(x, from).InnerSimplified, argument.Substitute(x, to).InnerSimplified);
+
+                foreach (var node in read.Nodes.Distinct())
+                {
+                    if (!node.ContainsNode(x))
+                        continue;
+                    foreach (var zero in AntiderivativeBreaks.ZeroAtItsBreaks(node, x).SelectMany(zero => AntiderivativeBreaks.FactorsAtZero(zero, x)))
+                        zeros.Add((zero, null));
+                    // x^(a + 1)/(a + 1) is unbounded at 0 where a + 1 < 0.
+                    if (node is Powf(var @base, var exponent) && @base.ContainsNode(x) && !exponent.ContainsNode(x) && exponent.Vars.Any())
+                        foreach (var zero in AntiderivativeBreaks.FactorsAtZero(@base, x))
+                            zeros.Add((zero, exponent));
+                }
+                zeros = zeros.Distinct().ToList();
+                if (zeros.Count == 0)
+                    return (Number.Integer.Zero, Boolean.True);
+
+                var samples = Samples(from, to);
+                if (samples.Count == 0)
+                    return (Number.Integer.Zero, Boolean.True);
+                if (!Periodic(antiderivative, from, to, zeros, samples))
+                    return null;
+                var points = new List<Entity>();
+                var settled = true;
+                foreach (var (zero, exponent) in zeros)
+                {
+                    var known = Listed(zero, from, to, samples);
+                    // A real function between two numbers is zero where its sign changes, which says where a root written
+                    // through sqrt(a) is between them without asking whether it is real.
+                    if (exponent is null && known is not null && from.Evaled is Number.Real { IsFinite: true } && to.Evaled is Number.Real { IsFinite: true }
+                        && known.Any(at => samples.Any(sample => At(at, sample.Values).Evaled is not Number.Real)) && IsReal(zero, samples))
+                        known = null;
+                    if (known is not { } listed)
+                    {
+                        if (!Implicit(antiderivative, zero, from, to, samples))
+                            return null;
+                        continue;
+                    }
+                    foreach (var at in listed)
+                    {
+                        if (exponent is null && points.Any(point => AreEqual(point, at)))
+                            continue;
+                        points.Add(at);
+                        settled &= At(antiderivative, zero, exponent, at, from, to, samples);
+                        // The parts either side of one pole diverge against each other, whatever is at the rest.
+                        if (divergesTo is { IsNaN: true } undefined)
+                            return (undefined, Boolean.True);
+                    }
+                }
+                if (!settled)
+                    return null;
+                NumericPoles(from, to);
+                var condition = conditions.Distinct().Aggregate((Entity)Boolean.True, (all, one) => all == Boolean.True ? one : all & one).InnerSimplified;
+                if (divergesTo is { } diverges)
+                    // One pole of a sign does not settle it beside another that is sometimes there.
+                    return condition == Boolean.True ? (diverges, Boolean.True) : null;
+                if (given is not null && condition != Boolean.True && (condition == Boolean.False || (given & condition).Simplify() == Boolean.False))
+                    // The case holds only where a pole is between the bounds.
+                    return (Number.Real.NaN, Boolean.True);
+                return condition == Boolean.False ? null : (steps.InnerSimplified, condition);
+            }
+
+            /// <summary>
+            /// <paramref name="antiderivative"/> as a function of one argument <c>u</c>, written with <c>x</c> for <c>u</c>, and
+            /// <c>u</c>, where all of <c>x</c> in it is in trigonometric functions of rational multiples of <c>u</c>, a
+            /// polynomial in <c>x</c> other than a linear one with numeric coefficients; <see langword="null"/> otherwise.
+            /// </summary>
+            /// <remarks>
+            /// Where <c>F(x) = H(u(x))</c> with <c>u</c> continuous, <c>F</c> steps between two bounds by what <c>H</c> steps by
+            /// between the values of <c>u</c> at them, whatever way <c>u</c> goes from one to the other: a step taken up is
+            /// taken down where it turns back.
+            /// </remarks>
+            private (Entity InTheArgument, Entity Argument)? InOneArgument(Entity antiderivative)
+            {
+                Entity? argument = null;
+                foreach (var node in antiderivative.Nodes)
+                    if (node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf && node.ContainsNode(x))
+                    {
+                        argument = node.DirectChildren[0];
+                        break;
+                    }
+                if (argument is null || !TreeAnalyzer.TryGetPolynomial(argument, x, out var monomials)
+                    || monomials.Keys.Any(power => power.Sign < 0)
+                    || monomials.Keys.All(power => power.CompareTo(EInteger.One) <= 0) && !argument.Vars.Any(variable => variable != x))
+                    return null;
+                // Without its numeric coefficient, so that x^2/2 and x^2 are read as x^2.
+                if (argument is Mulf(Number.Rational { IsZero: false }, var multiple))
+                    argument = multiple;
+                else if (argument is Divf(var dividend, Number.Rational { IsZero: false }))
+                    argument = dividend;
+                var whole = true;
+                var standIn = Variable.CreateUnique(antiderivative, "u");
+                var inTheArgument = antiderivative.Replace(node =>
+                {
+                    if (node is not (Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf) || !node.ContainsNode(x))
+                        return node;
+                    // The multiple read off the highest coefficients, and seen to hold for the rest.
+                    if (!TreeAnalyzer.TryGetPolynomial(node.DirectChildren[0], x, out var these) || these.Count == 0
+                        || !TreeAnalyzer.TryGetPolynomial(argument, x, out var those) || these.Keys.Max() is not { } highest || those.Keys.Max() != highest
+                        || WithoutConditions((these[highest] / those[highest]).Simplify()) is not Number.Rational ratio
+                        || these.Keys.Concat(those.Keys).Distinct().Any(power =>
+                            ((these.TryGetValue(power, out var one) ? one : Number.Integer.Zero)
+                                - ratio * (those.TryGetValue(power, out var other) ? other : Number.Integer.Zero)).Simplify() != Number.Integer.Zero))
+                    {
+                        whole = false;
+                        return node;
+                    }
+                    Entity scaled = ratio == Number.Integer.One ? standIn : ratio * standIn;
+                    return node switch
+                    {
+                        Sinf => MathS.Sin(scaled),
+                        Cosf => MathS.Cos(scaled),
+                        Tanf => MathS.Tan(scaled),
+                        Cotanf => MathS.Cotan(scaled),
+                        Secantf => MathS.Sec(scaled),
+                        _ => MathS.Cosec(scaled)
+                    };
+                });
+                return whole && !inTheArgument.ContainsNode(x) ? (inTheArgument.Substitute(standIn, x), argument) : null;
+            }
+
+            private static Entity WithoutConditions(Entity expr) => expr is Providedf provided ? provided.Expression : expr;
+
+            /// <summary>Values of the parameters the conditions are true at, with the bounds there.</summary>
+            private List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> Samples(Entity from, Entity to)
+            {
+                var pool = new Entity[]
+                {
+                    Number.Rational.Create(1, 3), Number.Rational.Create(-1, 3), Number.Rational.Create(5, 4), Number.Rational.Create(-5, 4),
+                    Number.Rational.Create(3, 4), Number.Rational.Create(-3, 4), Number.Rational.Create(7, 3), Number.Rational.Create(-7, 3),
+                    Number.Rational.Create(23, 5), Number.Rational.Create(-23, 5), Number.Rational.Create(47, 4), Number.Rational.Create(-47, 4)
+                };
+                var samples = new List<(Dictionary<Variable, Entity>, Number.Real, Number.Real)>();
+                for (var k = 0; k < (parameters.Count > 1 ? 24 : pool.Length); k++)
+                {
+                    var values = new Dictionary<Variable, Entity>();
+                    for (var i = 0; i < parameters.Count; i++)
+                        values[parameters[i]] = pool[(k * (2 * i + 1) + i * (k / pool.Length + 5)) % pool.Length];
+                    if (Sample(values, from, to) is { } sample)
+                        samples.Add(sample);
+                }
+                // The case of one value of a parameter: 4/(2 x + a) is the antiderivative at a = 0 alone.
+                if (samples.Count == 0 && parameters.Count == 1 && given is not null)
+                    foreach (var equality in given.Nodes.OfType<Equalsf>())
+                        if (EquationSolver.Solve(equality.Left - equality.Right, parameters[0]) is Set.FiniteSet solutions)
+                            foreach (var solution in solutions)
+                                if (Sample(new() { [parameters[0]] = solution }, from, to) is { } sample)
+                                    samples.Add(sample);
+                return samples;
+            }
+
+            private (Dictionary<Variable, Entity>, Number.Real, Number.Real)? Sample(Dictionary<Variable, Entity> values, Entity from, Entity to)
+                => (given is null || At(given, values).Evaled is Boolean holds && (bool)holds)
+                   && At(from, values).Evaled is Number.Real { IsNaN: false } start && At(to, values).Evaled is Number.Real { IsNaN: false } end && start != end
+                    ? (values, start, end) : null;
+
+            private static Entity At(Entity expr, Dictionary<Variable, Entity> values)
+            {
+                foreach (var pair in values)
+                    expr = expr.Substitute(pair.Key, pair.Value);
+                return expr;
+            }
+
+            private static bool IsBetween(Number.Real value, Number.Real from, Number.Real to)
+                => value.IsFinite && (from < value && value < to || to < value && value < from);
+
+            /// <summary>
+            /// The jumps and the poles of an antiderivative that has them a period apart, where a bound is not a number, with
+            /// the zeros they are at taken out of <paramref name="zeros"/>; false where a pole cannot be kept out.
+            /// </summary>
+            private bool Periodic(Entity antiderivative, Entity from, Entity to, List<(Entity Zero, Entity? Exponent)> zeros,
+                List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                var (start, end) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
+                if (start is not null && end is not null)
+                    return true;
+                var numeric = zeros.Where(zero => zero.Exponent is null && zero.Zero.Vars.All(variable => variable == x)
+                    && zero.Zero.Nodes.Any(node => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf && node.ContainsNode(x))).ToList();
+                if (numeric.Count == 0)
+                    return true;
+                if (AntiderivativeBreaks.PeriodOf(antiderivative, x) is { } period && period.Evaled is Number.Real { IsPositive: true } length)
+                {
+                    // One period, from a point that is not likely to be a break.
+                    var first = (period * Number.Rational.Create(-5, 13)).InnerSimplified;
+                    if (first.Evaled is not Number.Real low)
+                        return false;
+                    var breaks = new List<(Entity At, Number.Real Value)>();
+                    foreach (var (zero, _) in numeric)
+                        if (!AntiderivativeBreaks.ZerosOf(zero, x, low, (Number.Real)(low + length).Evaled, breaks))
+                            return false;
+                    var read = Distinct(breaks).Select(point => (Point: point,
+                        Kinds: samples.Take(3).Select(sample => KindAt(antiderivative, sample.Values, point.At)).ToList()))
+                        .Where(point => point.Kinds.Any(kind => kind is not Kind.Continuous)).OrderBy(point => point.Point.Value.EDecimal).ToList();
+                    // Poles evenly spaced, as those of ln(cos(x)) are with half its period, are read as one with that period.
+                    if (read.Count > 1 && read.All(point => point.Kinds.All(kind => kind is Kind.Pole))
+                        && Enumerable.Range(1, read.Count - 1).All(k => (read[k].Point.Value - read[k - 1].Point.Value - length / read.Count).EDecimal.Abs()
+                            .CompareTo(EDecimal.Create(1, -30)) < 0))
+                    {
+                        (period, length) = ((period / read.Count).InnerSimplified, (Number.Real)(length / read.Count).Evaled);
+                        read.RemoveRange(1, read.Count - 1);
+                    }
+                    foreach (var (point, kinds) in read)
+                    {
+                        if (kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, point.At, samples) is { } step)
+                        {
+                            steps += step * (((to - from) / period).Simplify() is Number.Integer wholePeriods ? wholePeriods
+                                : PeriodsPast(to, point.At, period) - PeriodsPast(from, point.At, period));
+                            continue;
+                        }
+                        // A pole: no whole number of periods past it between the bounds.
+                        if ((start ?? end) is { IsFinite: true } known)
+                        {
+                            var past = ((known - point.Value) / length).EDecimal
+                                .RoundToIntegerNoRoundedFlag(EContext.CliDecimal.WithRounding(ERounding.Floor)).ToEInteger();
+                            for (var k = -1; k <= 1; k++)
+                            {
+                                var pole = (point.At + Number.Integer.Create(past + k) * period).InnerSimplified;
+                                if (pole.Evaled is not Number.Real { IsFinite: true } at)
+                                    return false;
+                                numericPoles.Add((pole, at));
+                            }
+                        }
+                        else if (start is null && end is null)
+                            conditions.Add(new Equalsf(PeriodsPast(from, point.At, period), PeriodsPast(to, point.At, period)));
+                        else
+                            return false;
+                    }
+                }
+                else if ((start ?? end) is { IsFinite: true } known)
+                {
+                    // The poles nearest to the bound that is a number, either side of it.
+                    const int Reach = 10;
+                    var breaks = new List<(Entity At, Number.Real Value)>();
+                    foreach (var (zero, _) in numeric)
+                        if (!AntiderivativeBreaks.ZerosOf(zero, x, (Number.Real)(known - Reach).Evaled, (Number.Real)(known + Reach).Evaled, breaks))
+                            return false;
+                    foreach (var point in Distinct(breaks))
+                        if (!samples.Take(3).All(sample => KindAt(antiderivative, sample.Values, point.At) is Kind.Continuous))
+                            numericPoles.Add(point);
+                    if (breaks.Count > 0 && numericPoles.Count == 0)
+                        return true;
+                }
+                else
+                    return false;
+                zeros.RemoveAll(numeric.Contains);
+                return true;
+
+                static Entity PeriodsPast(Entity bound, Entity at, Entity period)
+                {
+                    var periods = MathS.Floor((bound - at) / period).InnerSimplified;
+                    return periods.Evaled is Number.Integer number ? number : periods;
+                }
+
+                static IEnumerable<(Entity At, Number.Real Value)> Distinct(List<(Entity At, Number.Real Value)> breaks)
+                {
+                    var distinct = new List<(Entity At, Number.Real Value)>();
+                    foreach (var point in breaks)
+                        if (!distinct.Any(other => (other.Value - point.Value).EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0))
+                            distinct.Add(point);
+                    return distinct;
+                }
+            }
+
+            /// <summary>
+            /// The zeros of <paramref name="zero"/> written out, one of them real for a whole family; or <see langword="null"/>
+            /// where they cannot all be.
+            /// </summary>
+            private List<Entity>? Listed(Entity zero, Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                if (TreeAnalyzer.TryGetPolyLinear(zero, x, out var slope, out var intercept))
+                    return new() { (-intercept / slope).InnerSimplified };
+                if (!zero.Vars.Any(variable => variable != x))
+                {
+                    var (start, end) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
+                    var (lower, upper) = start is null || end is null ? (Number.Real.NegativeInfinity, Number.Real.PositiveInfinity)
+                        : start < end ? (start, end) : (end, start);
+                    var breaks = new List<(Entity At, Number.Real Value)>();
+                    return AntiderivativeBreaks.ZerosOf(zero, x, lower, upper, breaks) ? breaks.Select(point => point.At).ToList() : null;
+                }
+                if (EquationSolver.Solve(zero, x) is not Set.FiniteSet families)
+                    return null;
+                var roots = new List<Entity>();
+                foreach (var family in families)
+                {
+                    var fresh = family.Vars.Where(variable => variable != x && !zero.Vars.Contains(variable)).Distinct().ToList();
+                    if (family.ContainsNode(x) || fresh.Count > 1)
+                        return null;
+                    if (fresh.Count == 0)
+                    {
+                        roots.Add(family);
+                        continue;
+                    }
+                    // e^(c x) = w has the roots ln(w)/c + 2 pi i n/c, of which only the first is real, where w > 0.
+                    if (!TreeAnalyzer.TryGetPolyLinear(family, fresh[0], out var step, out var first))
+                        return null;
+                    foreach (var (values, _, _) in samples)
+                        if (At(step, values).Evaled is not Number.Complex { IsFinite: true, RealPart.IsZero: true, IsZero: false } period
+                            || At(first, values).Evaled is not Number.Complex { IsFinite: true } root
+                            || !root.ImaginaryPart.IsZero && (root.ImaginaryPart / period.ImaginaryPart).EDecimal is var turns
+                                && turns.Subtract(turns.RoundToIntegerNoRoundedFlag(EContext.CliDecimal.WithRounding(ERounding.HalfEven))).Abs()
+                                    .CompareTo(EDecimal.Create(1, -30)) < 0)
+                            return null;
+                    roots.Add(first.InnerSimplified);
+                }
+                return roots;
+            }
+
+            /// <summary>
+            /// Reads the antiderivative at its break at <paramref name="at"/>: a jump is added to the steps, and a pole is kept
+            /// out by a condition; false where it is between the bounds at every value read, or a condition cannot be written.
+            /// </summary>
+            private bool At(Entity antiderivative, Entity zero, Entity? exponent, Entity at, Entity from, Entity to,
+                List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                var inside = new List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)>();
+                var outside = false;
+                var real = true;
+                foreach (var sample in samples)
+                    if (At(at, sample.Values).Evaled is not Number.Real value)
+                        real = false;
+                    else if (IsBetween(value, sample.From, sample.To))
+                        inside.Add(sample);
+                    else
+                        outside = true;
+                outside |= !real;
+                // Values at which it is halfway between the bounds, for one far from every value above.
+                if (inside.Count == 0)
+                    foreach (var parameter in parameters.Where(parameter => at.ContainsNode(parameter) || from.ContainsNode(parameter) || to.ContainsNode(parameter)))
+                        foreach (var (values, _, _) in samples.Take(2))
+                        {
+                            Entity middle = At(from, values).Evaled is Number.Real { IsFinite: false } infinite
+                                    ? At(to, values).Evaled is Number.Real { IsFinite: false } ? Number.Integer.Zero : infinite.IsPositive ? to + 1 : to - 1
+                                : At(to, values).Evaled is Number.Real { IsFinite: false } end ? end.IsPositive ? from + 1 : from - 1
+                                : (from + to) / 2;
+                            var others = values.Where(pair => pair.Key != parameter).ToDictionary(pair => pair.Key, pair => pair.Value);
+                            var equation = At(at - middle, others).InnerSimplified;
+                            if (!equation.ContainsNode(parameter) || EquationSolver.Solve(equation, parameter) is not Set.FiniteSet solutions)
+                                continue;
+                            foreach (var solution in solutions)
+                                if (solution.Evaled is Number.Real { IsFinite: true }
+                                    && new Dictionary<Variable, Entity>(others) { [parameter] = solution } is var halfway
+                                    && Sample(halfway, from, to) is { } sample
+                                    && At(at, sample.Item1).Evaled is Number.Real value && IsBetween(value, sample.Item2, sample.Item3))
+                                    inside.Add(sample);
+                        }
+                // At a bound a jump is taken half way, as sgn(0) is, where the antiderivative is.
+                var atABound = inside.Count == 0 && AtABound(antiderivative, at, from, to, samples);
+                if (inside.Count == 0 && !atABound)
+                    return true;
+                // A power with a symbol in its exponent is one thing or the other as the symbol has it.
+                var kinds = (atABound ? samples : inside).Take(exponent is null ? 4 : 12).Select(sample => KindAt(antiderivative, sample.Values, At(at, sample.Values))).ToList();
+                if (kinds.All(kind => kind is Kind.Continuous))
+                    return true;
+                if (real && exponent is null && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
+                {
+                    steps += step * (SideOf(to, at) - SideOf(from, at)) / 2;
+                    return true;
+                }
+                if (atABound)
+                    return true;
+                // Where the exponent is not negative the power is continuous.
+                Entity? continuous = exponent is null ? null : new Greaterf(exponent, Number.Integer.Zero);
+                if (!outside && continuous is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
+                {
+                    divergesTo = divergesTo is { } other && other != sign ? Number.Real.NaN : sign;
+                    return true;
+                }
+                if (!outside && (continuous is not null || given is null))
+                {
+                    if (continuous is null)
+                        return false;
+                    conditions.Add(continuous);
+                    return true;
+                }
+                var (start, finish) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
+                if (continuous is null && at.Evaled is Number.Real number && (start is null) != (finish is null) && (start ?? finish)!.IsFinite)
+                {
+                    numericPoles.Add((at, number));
+                    return true;
+                }
+                if (NotBetween(zero, at, from, to, real, start, finish) is not { } apart)
+                    return false;
+                conditions.Add(continuous is null ? apart : continuous | apart);
+                return true;
+            }
+
+            /// <summary>
+            /// Whether <paramref name="at"/> is one of the bounds, and the antiderivative's value there is half way between its
+            /// limits, as <c>sgn(u) G</c> is where <c>u</c> is 0.
+            /// </summary>
+            private bool AtABound(Entity antiderivative, Entity at, Entity from, Entity to,
+                List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+                => (AreEqual(from, at) || AreEqual(to, at))
+                    && samples.Take(3).All(sample => Near(antiderivative, sample.Values, At(at, sample.Values), -1) is { } before
+                        && Near(antiderivative, sample.Values, At(at, sample.Values), 1) is { } after
+                        && At(antiderivative, sample.Values).Substitute(x, At(at, sample.Values)).Evaled is Number.Complex { IsFinite: true } there
+                        && IsSmall((there - (before + after) / 2).Evaled));
+
+            /// <summary>Whether the two are one expression, <c>a + -a</c> being 0 for <c>Simplify</c> alone.</summary>
+            private static bool AreEqual(Entity left, Entity right)
+                => left == right || (left - right).Simplify() == Number.Integer.Zero;
+
+            /// <summary>Whether <paramref name="zero"/> is a real number for a real <c>x</c> at every sample.</summary>
+            private bool IsReal(Entity zero, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+                => samples.All(sample => TreeAnalyzer.IsRealValued(At(zero, sample.Values), x));
+
+            /// <summary>-1 where <paramref name="bound"/> is below <paramref name="at"/>, and 1 where it is above.</summary>
+            private static Entity SideOf(Entity bound, Entity at)
+                => bound.Evaled is Number.Real { IsFinite: false } infinite ? infinite.IsPositive ? Number.Integer.One : Number.Integer.MinusOne
+                    : AreEqual(bound, at) ? Number.Integer.Zero
+                    : MathS.Signum((bound - at).InnerSimplified) is var side && side.Evaled is Number.Integer known ? known : side;
+
+            /// <summary>
+            /// What the integral diverges to at the pole at <paramref name="at"/>, where that is between the bounds for every
+            /// value of the parameters: <c>NaN</c> where the antiderivative has one limit either side of it, so that the parts
+            /// diverge against each other, and an infinity where it goes from one to the other.
+            /// </summary>
+            private Number.Real? DivergesAcross(Entity antiderivative, Entity at, Entity from, Entity to)
+            {
+                if (from.Evaled is not Number.Real start || to.Evaled is not Number.Real end
+                    || (at.Evaled is Number.Real value ? !IsBetween(value, start, end)
+                        : start.IsFinite || end.IsFinite || start == end || WhereReal(at) != Boolean.True))
+                    return null;
+                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left);
+                if (before.IsNaN || before.Nodes.Any(node => node is Limitf))
+                    return null;
+                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right);
+                if (after.IsNaN || after.Nodes.Any(node => node is Limitf))
+                    return null;
+                if (before == after)
+                    return Number.Real.NaN;
+                return before.Evaled is Number.Real { IsFinite: false } left && after.Evaled is Number.Real { IsFinite: false } right && left != right
+                    ? left.IsPositive == start < end ? Number.Real.PositiveInfinity : Number.Real.NegativeInfinity : null;
+            }
+
+            /// <summary>
+            /// Where <paramref name="at"/> is a real number for real parameters, read off its roots of a radicand and its
+            /// logarithms; <see langword="null"/> where that is not read.
+            /// </summary>
+            private Entity? WhereReal(Entity at)
+            {
+                Entity condition = Boolean.True;
+                foreach (var node in at.Nodes.Distinct().Where(node => node.Vars.Any()))
+                    switch (node)
+                    {
+                        case Variable or Sumf or Minusf or Mulf or Divf or Powf(_, Number.Integer) or Sinf or Cosf or Arctanf or Absf or Signumf:
+                            break;
+                        // The square root of an even power.
+                        case Powf(Powf(_, Number.Integer { EInteger.IsEven: true }), Number.Rational):
+                            break;
+                        case Powf(var radicand, Number.Rational):
+                            condition &= new GreaterOrEqualf(radicand, Number.Integer.Zero);
+                            break;
+                        case Powf(Number.Real { IsPositive: true }, _):
+                            break;
+                        case Logf(var @base, var antilogarithm) when @base.Evaled is Number.Real { IsPositive: true }:
+                            condition &= new Greaterf(antilogarithm, Number.Integer.Zero);
+                            break;
+                        default:
+                            return null;
+                    }
+                return at.Nodes.Any(node => node is Number.Complex and not Number.Real) ? null : condition.InnerSimplified;
+            }
+
+            /// <summary>
+            /// The condition that <paramref name="at"/>, where <paramref name="zero"/> is zero, is not between the bounds. It may be
+            /// one of them: the antiderivative is not finite there, and neither is what it is at the bounds.
+            /// </summary>
+            private Entity? NotBetween(Entity zero, Entity at, Entity from, Entity to, bool real, Number.Real? start, Number.Real? end)
+            {
+                if (!real)
+                {
+                    // A number that is not real is between no two.
+                    if (WhereReal(at) is not { } whereReal || whereReal == Boolean.True)
+                        return null;
+                    Entity notReal = whereReal switch
+                    {
+                        GreaterOrEqualf(var radicand, _) => new Lessf(radicand, Number.Integer.Zero),
+                        Greaterf(var antilogarithm, _) => new LessOrEqualf(antilogarithm, Number.Integer.Zero),
+                        _ => new Notf(whereReal).InnerSimplified
+                    };
+                    return start is { IsFinite: false } && end is { IsFinite: false } ? notReal
+                        : NotBetween(zero, at, from, to, true, start, end) is { } apart ? notReal | apart : null;
+                }
+                if (start is { IsFinite: false } && end is { IsFinite: false })
+                    return given is null ? null : Boolean.False;
+                // A linear function has one sign at the bounds exactly where its zero is not between them.
+                if (start is not { IsFinite: false } && end is not { IsFinite: false }
+                    && TreeAnalyzer.TryGetPolyLinear(zero, x, out var slope, out _) && (slope.Vars.Any() || start is null || end is null))
+                    return new GreaterOrEqualf((zero.Substitute(x, from) * zero.Substitute(x, to)).InnerSimplified, Number.Integer.Zero);
+                if (start is { IsFinite: false } fromInfinity)
+                    return fromInfinity.IsPositive ? new LessOrEqualf(at, to) : new GreaterOrEqualf(at, to);
+                if (end is { IsFinite: false } toInfinity)
+                    return toInfinity.IsPositive ? new LessOrEqualf(at, from) : new GreaterOrEqualf(at, from);
+                if (start is not null && end is not null)
+                    return start < end ? new LessOrEqualf(at, from) | new GreaterOrEqualf(at, to) : new LessOrEqualf(at, to) | new GreaterOrEqualf(at, from);
+                return new GreaterOrEqualf(((from - at) * (to - at)).InnerSimplified, Number.Integer.Zero);
+            }
+
+            /// <summary>Keeps the bound that is not a number between the two poles nearest to the one that is.</summary>
+            private void NumericPoles(Entity from, Entity to)
+            {
+                if (numericPoles.Count == 0)
+                    return;
+                var (known, bound) = from.Evaled is Number.Real start ? (start, to) : ((Number.Real)to.Evaled, from);
+                (Entity At, Number.Real Value)? below = null, above = null;
+                foreach (var pole in numericPoles)
+                    if ((pole.Value - known).EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0)
+                        continue;
+                    else if (pole.Value < known)
+                        below = below is { } lower && lower.Value >= pole.Value ? below : pole;
+                    else
+                        above = above is { } higher && higher.Value <= pole.Value ? above : pole;
+                if (below is { } under)
+                    conditions.Add(new GreaterOrEqualf(bound, under.At));
+                if (above is { } over)
+                    conditions.Add(new LessOrEqualf(bound, over.At));
+            }
+
+            /// <summary>
+            /// Keeps out a <paramref name="zero"/> that cannot be written out, where it is seen to be a break between the bounds:
+            /// between two neighbours of the bounds and the points where its derivative is zero it goes one way, and has no zero
+            /// exactly where it has one sign at both. False where that cannot be written.
+            /// </summary>
+            private bool Implicit(Entity antiderivative, Entity zero, Entity from, Entity to,
+                List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                if (!samples.Any(sample => BreaksBetween(antiderivative, zero, sample)))
+                    return true;
+                var (start, end) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
+                if (start is { IsFinite: false } || end is { IsFinite: false })
+                    return false;
+                var (lower, upper) = start is null || end is null ? (Number.Real.NegativeInfinity, Number.Real.PositiveInfinity)
+                    : start < end ? (start, end) : (end, start);
+                var turns = new List<(Entity At, Number.Real Value)>();
+                if (AntiderivativeBreaks.Inside(zero, x, lower, upper) is not { Count: 0 }
+                    || !AntiderivativeBreaks.FactorsAtZero(zero.Differentiate(x).Simplify(), x).All(factor => AntiderivativeBreaks.ZerosOf(factor, x, lower, upper, turns))
+                    || turns.Count > 0 && (start is null || end is null) || turns.Count > 8)
+                    return false;
+                var points = new List<Entity> { start is null || start == lower ? from : to };
+                points.AddRange(turns.OrderBy(turn => turn.Value.EDecimal).Select(turn => turn.At));
+                points.Add(start is null || start == lower ? to : from);
+                for (var i = 0; i + 1 < points.Count; i++)
+                {
+                    var signs = (zero.Substitute(x, points[i]) * zero.Substitute(x, points[i + 1])).InnerSimplified;
+                    // Zero at a bound is not between them, and at a point where it turns is.
+                    conditions.Add(points.Count == 2 ? new GreaterOrEqualf(signs, Number.Integer.Zero) : new Greaterf(signs, Number.Integer.Zero));
+                }
+                return true;
+            }
+
+            /// <summary>
+            /// Whether <paramref name="zero"/> changes sign between the bounds at <paramref name="sample"/>, at a break of the
+            /// antiderivative.
+            /// </summary>
+            private bool BreaksBetween(Entity antiderivative, Entity zero, (Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To) sample)
+            {
+                const int Parts = 16, Reach = 20;
+                var there = At(zero, sample.Values);
+                var (low, high) = sample.From < sample.To ? (sample.From, sample.To) : (sample.To, sample.From);
+                if (!low.IsFinite)
+                    low = high.IsFinite ? (Number.Real)(high - Reach).Evaled : -Reach;
+                if (!high.IsFinite)
+                    high = (Number.Real)(low + 2 * Reach).Evaled;
+                (Entity At, int Sign)? before = null;
+                for (var k = 0; k <= Parts; k++)
+                {
+                    Entity at = (Number.Real)(low + (high - low) * Number.Rational.Create(k, Parts)).Evaled;
+                    if (SignAt(at) is not { } sign)
+                        continue;
+                    if (before is { } last && last.Sign * sign < 0)
+                    {
+                        var (left, right) = (last.At, at);
+                        for (var step = 0; step < 90; step++)
+                        {
+                            Entity middle = ((left + right) / 2).Evaled;
+                            if (SignAt(middle) is not { } between)
+                                break;
+                            if (between == last.Sign)
+                                left = middle;
+                            else
+                                right = middle;
+                        }
+                        if (KindAt(antiderivative, sample.Values, left) is not Kind.Continuous)
+                            return true;
+                    }
+                    before = (at, sign);
+                }
+                return false;
+
+                int? SignAt(Entity at) => there.Substitute(x, at).Evaled is Number.Real { IsFinite: true, IsZero: false } value ? value.EDecimal.Sign : null;
+            }
+
+            /// <summary>
+            /// What the antiderivative does at <paramref name="at"/> with the parameters at <paramref name="values"/>, read a
+            /// little either side of it; a pole where it is not seen to be anything else.
+            /// </summary>
+            private Kind KindAt(Entity antiderivative, Dictionary<Variable, Entity> values, Entity at)
+                => Near(antiderivative, values, at, -1) is { } before && Near(antiderivative, values, at, 1) is { } after
+                    ? IsSmall((after - before).Evaled) ? Kind.Continuous : Kind.Jump
+                    : Kind.Pole;
+
+            /// <summary>
+            /// The value the antiderivative settles at as it nears <paramref name="at"/> from <paramref name="side"/>, or
+            /// <see langword="null"/> where it does not settle.
+            /// </summary>
+            private Number.Complex? Near(Entity antiderivative, Dictionary<Variable, Entity> values, Entity at, int side)
+            {
+                var there = At(antiderivative, values);
+                var read = new Number.Complex[3];
+                for (var k = 0; k < 3; k++)
+                    if (there.Substitute(x, at + Number.Rational.Create(EInteger.FromInt32(side), EInteger.FromInt32(10).Pow(6 * (k + 1)))).Evaled
+                        is Number.Complex { IsFinite: true } value)
+                        read[k] = value;
+                    else
+                        return null;
+                var (first, second) = (((Number.Complex)(read[1] - read[0]).Evaled).Abs().EDecimal, ((Number.Complex)(read[2] - read[1]).Evaled).Abs().EDecimal);
+                // A logarithm moves by as much each time, a power by ten million times as much, and a limit by less.
+                return second.CompareTo(EDecimal.Create(1, -9)) < 0 || second.Multiply(2).CompareTo(first) < 0 ? read[2] : null;
+            }
+
+            private static bool IsSmall(Entity difference)
+                => difference is Number.Complex { IsFinite: true } value && value.Abs().EDecimal.CompareTo(EDecimal.Create(1, -6)) < 0;
+
+            /// <summary>
+            /// What the antiderivative steps by at <paramref name="at"/>, as the difference of its limits, or
+            /// <see langword="null"/> where they are not decided or are not what it is read to step by.
+            /// </summary>
+            private Entity? StepAt(Entity antiderivative, Entity at, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left);
+                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right);
+                if (before.IsNaN || after.IsNaN || before.Nodes.Concat(after.Nodes).Any(node => node is Limitf))
+                    return null;
+                var step = (after - before).Simplify();
+                foreach (var (values, _, _) in samples)
+                {
+                    var point = At(at, values);
+                    if (Near(antiderivative, values, point, -1) is { } left && Near(antiderivative, values, point, 1) is { } right
+                        && !IsSmall((At(step, values) - (right - left)).Evaled))
+                        return null;
+                }
+                return step;
+            }
+        }
+    }
+}

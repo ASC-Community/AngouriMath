@@ -139,10 +139,11 @@ namespace AngouriMath
         /// answer, but for an antiderivative with a period (see <see cref="PeriodByPeriod"/>) or one with no
         /// pole as a function of one argument (see <see cref="ThroughOneArgument"/>). Where a
         /// bound is not a number, or a break depends on a parameter, the antiderivative is taken at the
-        /// bounds alone.
+        /// bounds, less its jumps between them and provided that no pole is there (see
+        /// <see cref="WithItsSymbolicBreaks"/>).
         /// https://github.com/asc-community/AngouriMath/issues/1508
         /// </remarks>
-        private static Entity? AcrossTheRange(Entity antiderivative, Variable x, Entity from, Entity to)
+        private static Entity? AcrossTheRange(Entity antiderivative, Variable x, Entity from, Entity to, Entity? given = null)
         {
             // Case by case where the cases are on the parameters, so that the breaks of each are found in it: 1/(t^2 + y^2)
             // is 1/t^2 at y = 0, whose antiderivative -1/t has a pole at 0, and the logarithm of the case y^2 < 0, whose
@@ -153,7 +154,10 @@ namespace AngouriMath
                 var cases = new List<Providedf>();
                 foreach (var @case in piecewise.Cases)
                 {
-                    if (AcrossTheRange(@case.Expression, x, from, to) is not { } value)
+                    // Its breaks are placed where the case holds, which is where its predicate does and no earlier one's.
+                    var here = cases.Aggregate(given is null ? @case.Predicate : given & @case.Predicate,
+                        (all, earlier) => all & new Notf(earlier.Predicate));
+                    if (AcrossTheRange(@case.Expression, x, from, to, here) is not { } value)
                         return null;
                     cases.Add(new Providedf(value, @case.Predicate));
                 }
@@ -182,7 +186,9 @@ namespace AngouriMath
             if (lower is null || upper is null || lower == upper)
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
-                    ? InOneDirection(atTheTop, -atTheBottom) ?? atTheTop - atTheBottom
+                    ? InOneDirection(atTheTop, -atTheBottom)
+                        ?? (lower == upper && lower is not null ? atTheTop - atTheBottom
+                            : WithItsSymbolicBreaks(antiderivative, x, from, to, atTheTop - atTheBottom, given))
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             // The multiples of pi that x^4 - x passes are roots of quartics in x, and numbers in x^4 - x.
@@ -198,6 +204,10 @@ namespace AngouriMath
                     ? breaks.Concat(asFoundBreaks).GroupBy(@break => @break.Value).Select(group => group.First())
                         .OrderBy(@break => @break.Value.EDecimal).ToList()
                     : null;
+            // A power with a symbol in its exponent breaks at the zeros of its base where the exponent is negative.
+            // https://github.com/asc-community/AngouriMath/issues/3074
+            if (breaks is not null && AntiderivativeBreaks.MayBreakAtAPowerWithASymbol(antiderivative, x, lowest, highest))
+                breaks = null;
             if (AcrossTheCuts(antiderivative, x, crossings, lowest, highest, breaks) is not { } acrossTheCuts)
                 return null;
             if (lower > upper)
@@ -228,7 +238,8 @@ namespace AngouriMath
                 // A break could not be listed, and no point is known to have none between it and a bound.
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
-                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
+                    ? InOneDirection(atTheTop, -atTheBottom)
+                        ?? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given)
                     : null;
             if (breaks.Count == 0)
                 // A range the antiderivative was read to be continuous across.
