@@ -1045,6 +1045,19 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### A definite integral across the pole of a power whose exponent is a constant such as `-pi` is not answered
+
+**Silent: a finite value that was wrong goes.** A power's break at the zeros of its base was listed where its exponent
+was written as a negative number, and `1 - pi` is not one, so `x^(-pi)` over `[-1, 1]` was the antiderivative at the
+bounds, where the integral diverges at 0. The exponent is now read by its value. Where the parts either side do not
+settle to one infinity the integral is left as written
+([#3079](https://github.com/asc-community/AngouriMath/issues/3079)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `x^(-pi)` over `[-1, 1]` | `((-1) ^ (2 - pi) + 1) / (1 - pi)`, about `-0.0454 - 0.2009i` | as written |
+| `(1 - x)^(-e)` over `[0, 2]` | `((-1) ^ (2 - e) + 1) / (1 - e)` | as written |
+
 ### polygamma on and near the line `Re z = 1/2` keeps the part that alternates
 
 **Silent: a part that was 0, or rounded onto a rational, becomes its value.** On `Re z = 1/2` the real part of

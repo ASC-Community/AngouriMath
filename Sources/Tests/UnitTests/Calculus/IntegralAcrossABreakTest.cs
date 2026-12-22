@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
 using AngouriMath.Extensions;
 using Xunit;
 
@@ -226,5 +227,32 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1/(x^2 + 1)", "-1", "1", "pi/2")]
         public void Issue2857_ARangeAwayFromThePoleKeepsItsValue(string integrand, string from, string to, string value)
             => Assert.Equal(value.ToEntity().Simplify(), Definite(integrand, from, to));
+
+        /// <summary>
+        /// A power's exponent is negative by its value, whatever it is written as: <c>1 - pi</c> is no number node, and the
+        /// integral of <c>x^(-pi)</c> over <c>[-1, 1]</c>, which diverges at 0, was <c>-0.0454 - 0.2009i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3079
+        /// </summary>
+        [Theory]
+        [InlineData("x^(-pi)", "-1", "1")]
+        [InlineData("x^(-sqrt(5))", "-1", "1")]
+        [InlineData("(x - 1)^(-pi)", "0", "2")]
+        [InlineData("(1 - x)^(-e)", "0", "2")]
+        [InlineData("x*(x^2 - 1)^(-sqrt(3))", "0", "2")]
+        [InlineData("abs(x)^(-pi)", "-1", "2")]
+        public void Issue3079_APoleOfAPowerWithAConstantExponentIsNotIntegratedAcross(string integrand, string from, string to)
+            => HasNoFiniteValue(Definite(integrand, from, to), $"the integral of {integrand} from {from} to {to}");
+
+        /// <summary>The same power away from its pole, or with an exponent above -1 across it, keeps its value.</summary>
+        [Theory]
+        [InlineData("x^(-pi)", "1", "2", 0.361119344572897, 0)]
+        [InlineData("x^(pi)", "0", "1", 0.241453007005224, 0)]
+        [InlineData("abs(x)^(-pi/4)", "-1", "1", 9.31958473265098, 0)]
+        public void Issue3079_ThePowerElsewhereKeepsItsValue(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWith(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        private static void HasNoFiniteValue(Entity got, string what)
+            => Assert.True(got.Nodes.Any(node => node is Entity.Integralf) || got.Evaled is Entity.Number.Complex { IsFinite: false },
+                $"{what} is {got}, where it diverges");
     }
 }

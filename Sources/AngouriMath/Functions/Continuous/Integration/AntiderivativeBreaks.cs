@@ -100,7 +100,10 @@ namespace AngouriMath.Functions.Algebra
                 var listed = node switch
                 {
                     Divf(_, var denominator) when denominator.ContainsNode(x) => ZerosOf(denominator, x, lower, upper, breaks),
-                    Powf(var @base, Real { IsNegative: true }) when @base.ContainsNode(x) => ZerosOf(@base, x, lower, upper, breaks),
+                    // By the exponent's value: 1 - pi is negative and no number node, and x^(-pi) over [-1, 1], which
+                    // diverges at 0, was finite. https://github.com/asc-community/AngouriMath/issues/3079
+                    Powf(var @base, var exponent) when @base.ContainsNode(x) && !exponent.ContainsNode(x)
+                        && exponent.Evaled is Real { IsNegative: true } => ZerosOf(@base, x, lower, upper, breaks),
                     Logf(_, var antilogarithm) when antilogarithm.ContainsNode(x) => ZerosOf(antilogarithm, x, lower, upper, breaks),
                     Signumf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
                     // The phase of a real argument is a step, 0 above zero and pi below it, as its sign is: e^x arg(x^(1/3))
