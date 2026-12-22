@@ -584,9 +584,8 @@ namespace AngouriMath
                             || (substituted is null || substituted.Evaled == MathS.NaN)
                                && dividendLimit is { } partLimit1 && divisorLimit is { } partLimit2
                                && IsAnIndeterminateQuotient(partLimit1, partLimit2))
-                        && AsTheWholeLimit(this, x, dist, side) is { } asked && asked.Evaled is Number { IsNaN: false } value)
-                        return asked.InnerSimplified is var folded && folded.Nodes.Any(static node => node is Number { IsFinite: false })
-                            ? value : folded;
+                        && AsTheWholeLimit(this, x, dist, side) is { } asked && AsAValue(asked, x) is { } value)
+                        return value;
                     return whole ?? substituted;
                 }
             }
@@ -629,7 +628,7 @@ namespace AngouriMath
 
         /// <summary>Whether two parts' limits make a quotient 0/0 or oo/oo.</summary>
         private static bool IsAnIndeterminateQuotient(Entity dividend, Entity divisor)
-            => (dividend.Evaled, divisor.Evaled) switch
+            => (EvalAssumingContinuous(dividend), EvalAssumingContinuous(divisor)) switch
             {
                 (Complex { IsZero: true }, Complex { IsZero: true }) => true,
                 (Number { IsFinite: false, IsNaN: false }, Number { IsFinite: false, IsNaN: false }) => true,
@@ -669,6 +668,25 @@ namespace AngouriMath
                 (not Number, Complex { IsZero: true }) => MayBeInfinite(first),
                 _ => false,
             };
+
+        /// <summary>
+        /// A limit asked whole for a quotient whose parts' limits make an indeterminate form, where it is a value:
+        /// a number, an infinity among them, or a constant of the other symbols; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Taken only as a number, a limit with a symbol in it was found and passed over: sin(a x) / x at 0 is a, and
+        /// (sin(a x) / x)^2 was read with the form 0 / 0 for its base, and was NaN.
+        /// https://github.com/asc-community/AngouriMath/issues/3064
+        /// </remarks>
+        private static Entity? AsAValue(Entity asked, Variable x)
+        {
+            if (asked.Evaled is Number { IsNaN: false } value)
+                return asked.InnerSimplified is var folded && folded.Nodes.Any(static node => node is Number { IsFinite: false })
+                    ? value : folded;
+            return !asked.ContainsNode(x) && asked.IsFinite && asked.Vars.Any()
+                   && !asked.Nodes.Any(static node => node is Limitf) && !asked.Evaled.IsNaN
+                ? asked.InnerSimplified : null;
+        }
 
         /// <summary>The quotient whose whole limit is being asked from inside the descent, so that no other is asked inside it.</summary>
         [System.ThreadStatic] private static HashSet<Entity>? quotientsAskedWhole;

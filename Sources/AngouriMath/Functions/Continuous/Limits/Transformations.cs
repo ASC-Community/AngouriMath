@@ -53,7 +53,9 @@ namespace AngouriMath.Functions.Algebra
             expr.Evaled switch
             {
                 Providedf(var inner, _) => inner,
-                var x => x
+                // Nor does the evaluation cancel symbols: ln(a / a) is 0 for every a it has a value for.
+                // https://github.com/asc-community/AngouriMath/issues/3067
+                var x => x is not Number && WhereItVanishes(x) is Vanishes.Always ? Integer.Zero : x
             };
         /// <summary>
         /// How close in the approach is sampled when asking whether a function stays real on

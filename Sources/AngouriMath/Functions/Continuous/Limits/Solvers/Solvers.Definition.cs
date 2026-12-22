@@ -533,7 +533,10 @@ namespace AngouriMath.Functions.Algebra
                 // https://github.com/asc-community/AngouriMath/issues/2807
                 // Nor is it absent where the value they agree on has a symbol in it: (1 + a sin(x))^(1/x) at 0 is e^a from
                 // each side. https://github.com/asc-community/AngouriMath/issues/3063
-                if (!promoting && agree && fromLeft.Evaled is not Number { IsNaN: true })
+                // And so are sides that agree on a value with a symbol in it, or agree for some values of the symbols.
+                // https://github.com/asc-community/AngouriMath/issues/3067
+                if (!promoting && agree && fromLeft.Evaled is not Complex { IsNaN: true }
+                    || !agree && AgreeForSomeParameters(fromLeft, fromRight))
                 {
                     aSideIsUndecided = true;
                     return null;
@@ -566,16 +569,22 @@ namespace AngouriMath.Functions.Algebra
             // https://github.com/asc-community/AngouriMath/issues/2807
             // So is x arcsin(-Ei(x)) at 0, which stops at 0 (pi/2 - ooi) from each side and tends to 0 from each.
             // https://github.com/asc-community/AngouriMath/issues/2762
+            // On the real functions an expression with another symbol in it has no value to read until the symbol has one:
+            // abs(a x) / x^2 at 0 stops at abs(0) / 0 from each side, and is +oo from each for every real a other than 0. Its
+            // side is undecided too, unless the values say the sides differ, as those of abs(a x) / x do.
+            // https://github.com/asc-community/AngouriMath/issues/3093
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
+                             || expr.Vars.Any(symbol => symbol != x) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
-                           : (limit is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
-                              || limit.Nodes.Any(static node => node is Powf(var @base, var exponent)
-                                                                && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true }))
-                             && HasAValueBeside(expr, x, dest, side)
+                           : limit.Nodes.Any(static node => node is Divf(var above, var below)
+                                                            && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                                                            || node is Powf(var @base, var exponent)
+                                                            && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true })
+                             && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole)))
                     ? null : limit;
 
@@ -1137,7 +1146,7 @@ namespace AngouriMath.Functions.Algebra
             {
                 found = partsWithoutAValue && HasNoValueAnywhere(expr, x) ? MathS.NaN
                     : ComputeLimitUnmemoised(expr, x, dest, side, acceptNaN) is { } computed
-                    ? CancelledDifference(computed, x)
+                    ? AsTheFormItIs(CancelledDifference(computed, x), x)
                     : null;
             }
             finally
@@ -1552,7 +1561,7 @@ namespace AngouriMath.Functions.Algebra
                         if (aSideIsUndecided)
                             return null;
                     }
-                    if (HasAValueOnOneSideOnly(expr, x, dest))
+                    if (HasAValueOnOneSideOnly(expr, x, dest) || AgreeForSomeParameters(fromLeft, fromRight))
                         return null;
                     return MathS.NaN; // A two-sided limit cannot exist if the limit from left and right don't match.
                 }
@@ -1647,7 +1656,10 @@ namespace AngouriMath.Functions.Algebra
             return false;
         }
 
-        internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
+        internal static Entity? ComputeLimitImpl(Entity expr, Variable x, Entity dist, ApproachFrom side)
+            => ComputeLimitAsWritten(expr, x, dist, side) is { } limit ? AsTheFormItIs(limit, x) : null;
+
+        private static Entity? ComputeLimitAsWritten(Entity expr, Variable x, Entity dist, ApproachFrom side) => dist switch
         {
             _ when !expr.ContainsNode(x) => expr,
             // avoid NaN values as non finite numbers

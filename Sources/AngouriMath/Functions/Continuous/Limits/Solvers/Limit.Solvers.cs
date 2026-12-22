@@ -237,7 +237,10 @@ namespace AngouriMath.Functions.Algebra
                         var termQSimplified = maxTermQ.InnerSimplified;
                         return termPSimplified / termQSimplified;
                     }
-                    else return 0;
+                    // Not where the divisor's leading coefficient is 0 for some values of the other symbols, and a lower
+                    // power leads for those: x / ((sqrt(a^2) - abs(a)) x^2 + x) at +oo is 1 for every real a.
+                    // https://github.com/asc-community/AngouriMath/issues/3068
+                    else return LimitFunctional.MayVanishForSomeParameters(maxTermQ) ? null : 0;
                 }
             }
             return null;

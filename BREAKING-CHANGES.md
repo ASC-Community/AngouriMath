@@ -2084,6 +2084,82 @@ Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/as
 | `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
 | `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
 
+### A two-sided limit of a function of a quotient 0/0 with a symbol in it takes the quotient's limit
+
+**Silent: NaN becomes a value or unevaluated.** `sin(a x)/x` at 0 is `a`, and a function of it was NaN from both sides
+together, the claim that there is no limit: the quotient's own limit was asked for and passed over because it is not a
+number, and the function was read with the form `0/0` in its place. A limit with another symbol in it now counts as the
+value it is. Where the quotient's limit is not found, as at `zeta(2 + x)`, whose derivative at 2 is not read, a function
+of it is left unevaluated, as the quotient itself was. Measured on master `7e7da478f` and on this branch
+([#3064](https://github.com/asc-community/AngouriMath/issues/3064)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sin(a x)/x)^2` at `0` | `NaN` | `a^2` |
+| `e^(sin(a x)/x)`, `(1 + a x)^(1/sin(x))`, `(1 + sin(a x))^(1/x)` at `0` | `NaN` | `e^a` |
+| `sqrt(sin(a x)/x)` at `0` | `NaN` | `sqrt(a)` |
+| `((1 - cos(a x))/x^2)^2` at `0` | `NaN` | `(a^2/2)^2` |
+| `cos(a x)^(1/x^2)` at `0` | `NaN` | `e^(-1/2 a^2)` |
+| `((sin(x) - sin(a))/(x - a))^2` at `a` | `NaN` | `cos(a)^2` |
+| `((zeta(2 + x) - pi^2/6)/x)^2`, `e^((zeta(2 + x) - pi^2/6)/x)` at `0` | `NaN` | unevaluated |
+| `sgn(x) sin(a x)/x` at `0` | `NaN` | `NaN` |
+
+### A limit's divisor that is 0 for every value of the other symbols is read as 0
+
+**Silent: wrong limits become values or unevaluated.** The limit of `tan(x) - tan(a)` at `a` is `0 provided not cos(a) = 0`,
+and that of `ln(x/a)` is `ln(a/a)`. Neither was read as 0, so `(x - a)/(tan(x) - tan(a))` was `0 / (0 provided ...)`,
+which evaluates to 0 under the condition that 0 is not 0, and holds for no `a`; `ln(x/a)/(x - a)` was NaN. Such a part
+is now 0 once it is 0 at sampled values of its symbols and its simplification is 0, and the quotient is read as the
+indeterminate form it is. A two-sided limit whose sides are equal for some values of the symbols and not for others is
+unevaluated, not NaN: the sides of `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` agree for a positive `a`. Measured on master
+`7e7da478f` and on this branch ([#3066](https://github.com/asc-community/AngouriMath/issues/3066),
+[#3067](https://github.com/asc-community/AngouriMath/issues/3067)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(x - a)/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^2` |
+| `(x - a)/(arctan(x) - arctan(a))` at `a` | `0` under a condition that never holds | `1 + a^2` |
+| `(sin(x) - sin(a))/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^3` |
+| `(x - a)/(ln(x) - ln(a))` at `a`, `x/(ln(a + x) - ln(a))` at `0` | `0` under a condition that never holds | `a` |
+| `(x/a - 1)/ln(x/a)` at `a` | `0` under a condition that never holds | `a/a` |
+| `ln(x/a)/(x - a)` at `a` | `NaN` | `1/a` |
+| `(gamma(x) - gamma(a))/(x - a)` at `a` | `NaN` | unevaluated |
+| `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` | `NaN` | unevaluated |
+
+### A limit led by a coefficient that is 0 for some values of a symbol is unevaluated
+
+**Silent: wrong limits become unevaluated.** `(sqrt(a^2 + x) - abs(a))/x` at 0 was `(sqrt(a^2) - abs(a)) * +oo`, and
+the coefficient is 0 for every real `a`, where the limit is `1/(2 abs(a))`. An infinity times such a coefficient,
+and a divisor led by one, are now undecided. With `a` for `abs(a)` the old answer held for a negative `a`
+and not for a positive one, and it is unevaluated too. A coefficient that is 0 at single values only, as `a - 2` is,
+is read as before, and so is one that cancels for every value: `(sqrt(a^2 + x) - sqrt(a^2))/x` keeps its limit.
+Measured on master `7e7da478f` and on this branch ([#3068](https://github.com/asc-community/AngouriMath/issues/3068)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` from the right | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` | `NaN` | unevaluated |
+| `(sqrt(a^2 + x) - a)/x` at `0` from the right | `(sqrt(a^2) - a) * +oo` | unevaluated |
+| `sqrt(a^2 x^2 + x) - abs(a) x` at `+oo` | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `x/(ln(e^a + x) - a)` at `0` from the right | `0 provided not ln(e^a) - a = 0` | unevaluated |
+| `x/((sqrt(a^2) - abs(a)) x^2 + x)` at `+oo` | `0` | unevaluated |
+
+### A two-sided limit of a real function with a symbol in it is not NaN where neither side is known
+
+**Silent: NaN becomes unevaluated.** `abs(a x)/x^2` at 0 was NaN, the claim that there is no limit, while the limit from
+each side was unevaluated; it is `+oo` from each for every real `a` other than 0. Each side stops at `0/0`, and that was
+taken as a side without a limit because the function has no real value beside the point, which it cannot have while `a`
+has none. Such a side is now undecided. NaN stands where the values say that the sides differ at each real value the
+symbols are read at, as for `abs(a x)/x`, whose sides are `abs(a)` and `-abs(a)`. Measured on master `119ac5680` and on
+this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `abs(a x)/x^2`, `abs(a x)/x^4`, `abs(sin(a x))/x^2`, `abs(a x)/sin(x)^2` | `NaN` | unevaluated; each side is `+oo` |
+| `(abs(a x)/x)^2` | `NaN` | unevaluated; each side is `a^2` |
+| `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
+| `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the
