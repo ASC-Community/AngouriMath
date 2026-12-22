@@ -1304,6 +1304,35 @@ and `erf` at large arguments): master gave 120 wrong answers, of which 94 now st
 | `ln(e^(1/10^3000)) * 10^3000` | `0` | `1` |
 | `2 cos(sqrt(2)/10^1000)^2 - cos(2 sqrt(2)/10^1000)` | `1` | written |
 
+### A constant whose parts cancel more than once is not the rational an enclosure the cancellations widened holds
+
+**Silent: `Simplify` keeps a constant it had replaced by a rational, and some answers that were wrong numbers become the
+right ones.** The enclosure that decides whether a constant is the rational it was rounded onto is worked out to twice
+the working digits and twice the largest decimal exponent of a part, and a constant can lose those digits more than
+once: `sinh(1/10^300) 10^300` is `1 + 1.7 10^(-601)`, and its enclosure, eight hundred digits, lost three hundred in
+`e^t - e^(-t)` and held 1, about `10^(-500)` wide. It was simplified to 1. An enclosure that holds the rational now
+shows it only where it is as narrow as those digits less the working ones; one that is wider is worked out again in as
+many more digits as it lost, up to two thousand, and where it is still wider the constant stays written
+([#3051](https://github.com/asc-community/AngouriMath/issues/3051)).
+
+Measured on master (606a75029) and on this branch against mpmath, over 266 generated constants (13 shapes near a
+rational and 6 identities whose value is a rational, at `10^(-50)` to `10^(-1500)`): master gave 48 wrong answers, all
+now right (44 stay written, 4 identities are now their rational); no answer that was right changed. Outside that sweep,
+`tanh(a) cosh(a) - sinh(a)` at `a = 900` and `1000`, 0 on master, stays written: its parts' sizes, up to `e^2000`,
+ask for more digits than two thousand once the cancellation's are counted.
+
+`10^300` and the like below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sinh(1/10^300) * 10^300` | `1` | `10^300/2 * (e ^ (1/10^300) - e ^ (-1/10^300))` |
+| `sinh(1/10^600) * 10^600` | `1` | `10^600/2 * (e ^ (1/10^600) - e ^ (-1/10^600))` |
+| `sin(sqrt(2)/10^600) * 10^600 / sqrt(2)` | `1` | `10^600/2 * sqrt(2) * sin(sqrt(2) / 10^600)` |
+| `tan(1/10^400) * 10^400` | `1` | `10^400 * tan(1/10^400)` |
+| `arctan(1/10^400) * 10^400` | `1` | `10^400 * arctan(1/10^400)` |
+| `(sinh(1/10^500) 10^500)^2 - sinh(1/10^500)^2 10^1000`, as a product | a wrong number, written | `0` |
+| `tanh(900) * cosh(900) - sinh(900)` | `0` | written |
+
 ### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
 
 **Silent: values change, and `Simplify` keeps a function it had evaluated.** The table of exact trigonometric values was

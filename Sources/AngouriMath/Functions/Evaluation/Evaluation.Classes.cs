@@ -347,8 +347,79 @@ namespace AngouriMath
             var (rest, offset) = parts;
             if (rest is null || (exact - offset) is not Complex { RealPart: Rational re, ImaginaryPart: Rational im })
                 return false;
-            return Numerics.PreciseEvaluation.Of(rest, DigitsToEnclose(rest)) is { } enclosure
-                   && (Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im) || IsPastTheEnclosure(rest));
+            return ExcludedByAnEnclosure(rest, (enclosure, _) => Excludes(enclosure.Re, re) || Excludes(enclosure.Im, im) || IsPastTheEnclosure(rest)) is not false;
+        }
+
+        /// <summary>
+        /// Whether an enclosure of <paramref name="expr"/>, a constant, is shown by <paramref name="excludes"/> to leave out a
+        /// value: true where one does; false where one in the digits <see cref="DigitsToEnclose"/> gives holds it and is as
+        /// narrow as <see cref="DigitsToResolve"/> asks, or where there is no enclosure; null where every one up to
+        /// <see cref="MaxEnclosureDigits"/> holds it and is wider, which decides nothing. One that came out wider, digits
+        /// having been lost to a cancellation, is worked out again in as many more digits as it lost.
+        /// </summary>
+        /// <remarks>
+        /// The digits of <see cref="DigitsToEnclose"/> are those a cancellation of the parts' sizes takes, and a value can
+        /// lose them more than once over: <c>sinh(1/10^300) 10^300</c> is <c>1 + 1.7 10^(-601)</c>, its parts' sizes are
+        /// <c>10^(±300)</c>, and the eight hundred digits of its enclosure lose three hundred in <c>e^t - e^(-t)</c>. What is
+        /// left, about <c>10^(-500)</c> wide, holds 1, and was taken as showing it: the constant was simplified to 1, as were
+        /// <c>sinh(1/10^600) 10^600</c> and <c>sin(sqrt(2)/10^600) 10^600/sqrt(2)</c>. The width is what tells such an
+        /// enclosure from one that holds the value because the value is in it.
+        /// https://github.com/asc-community/AngouriMath/issues/3051
+        /// </remarks>
+        private static bool? ExcludedByAnEnclosure(Entity expr, System.Func<Numerics.PreciseComplexInterval, int, bool> excludes)
+        {
+            var digits = DigitsToEnclose(expr);
+            var resolve = DigitsToResolve(expr);
+            while (true)
+            {
+                if (Numerics.PreciseEvaluation.Of(expr, digits) is not { } enclosure)
+                    return false;
+                if (excludes(enclosure, digits))
+                    return true;
+                var lost = resolve - DigitsResolved(enclosure);
+                // Not more than nothing, NaN included: an enclosure whose size and width are both past the exponents a
+                // double holds is read as it always was.
+                if (!(lost > 0))
+                    return false;
+                if (digits >= MaxEnclosureDigits)
+                    return null;
+                // Rounded up to a hundred, as in DigitsToEnclose.
+                digits = (int)System.Math.Min(System.Math.Ceiling((digits + lost) / 100) * 100, MaxEnclosureDigits);
+            }
+        }
+
+        /// <summary>
+        /// The digits, relative to the larger of 1 and its magnitude, to which an enclosure of <paramref name="expr"/> has to
+        /// be narrow to be evidence about a rational it holds: those <see cref="DigitsToEnclose"/> asks for less the working
+        /// digits, which are a margin for what an enclosure loses without a cancellation.
+        /// </summary>
+        private static double DigitsToResolve(Entity expr)
+            => System.Math.Max(WorkingDigits(), 25) + 2 * Spread(expr);
+
+        /// <summary>
+        /// The decimal digits to which <paramref name="enclosure"/> is narrow, relative to the larger of 1 and its
+        /// magnitude: its width's decimal exponent taken from the magnitude's.
+        /// </summary>
+        private static double DigitsResolved(Numerics.PreciseComplexInterval enclosure)
+        {
+            var scale = System.Math.Max(0, System.Math.Max(OrderOfTen(enclosure.Re.Magnitude), OrderOfTen(enclosure.Im.Magnitude)));
+            return scale - System.Math.Max(OrderOfTen(Width(enclosure.Re)), OrderOfTen(Width(enclosure.Im)));
+        }
+
+        /// <summary>The width of <paramref name="interval"/>, to a few digits.</summary>
+        private static PeterO.Numbers.EDecimal Width(Numerics.PreciseInterval interval)
+            => interval.High.Subtract(interval.Low, PeterO.Numbers.EContext.ForPrecisionAndRounding(8, PeterO.Numbers.ERounding.Up));
+
+        /// <summary>The decimal exponent of <paramref name="value"/>, about; minus infinity for 0.</summary>
+        private static double OrderOfTen(PeterO.Numbers.EDecimal value)
+        {
+            if (value.IsZero)
+                return double.NegativeInfinity;
+            if (!value.IsFinite)
+                return double.PositiveInfinity;
+            var digits = value.Mantissa.Abs().GetUnsignedBitLengthAsInt64() * 0.30103;
+            return value.Exponent.CanFitInInt64() ? value.Exponent.ToInt64Unchecked() + digits
+                : value.Exponent.Sign < 0 ? double.NegativeInfinity : double.PositiveInfinity;
         }
 
         /// <summary>
@@ -694,9 +765,13 @@ namespace AngouriMath
         /// from it in digits that would show it: not by <see cref="IsShownNotToBe"/>, in digits not cut short by
         /// <see cref="MaxEnclosureDigits"/>. <c>cos(sqrt(2)/10^1000)</c> is <c>10^(-2000)</c> from 1, and was read as it.
         /// https://github.com/asc-community/AngouriMath/issues/3044
+        /// An enclosure that holds <paramref name="value"/> shows it only where it is narrow, as
+        /// <see cref="ExcludedByAnEnclosure"/> asks. https://github.com/asc-community/AngouriMath/issues/3051
         /// </summary>
         internal static bool IsNotShownApart(Entity expr, Entity value)
-            => !IsShownNotToBe(expr, value) && !IsPastTheEnclosure(expr);
+            => !IsPastTheEnclosure(expr)
+               && ExcludedByAnEnclosure(expr, (enclosure, digits) => Numerics.PreciseEvaluation.Of(value, digits) is { } exact
+                                                                   && (Apart(enclosure.Re, exact.Re) || Apart(enclosure.Im, exact.Im))) is false;
 
         private static bool Apart(Numerics.PreciseInterval left, Numerics.PreciseInterval right)
             => left.High.CompareTo(right.Low) < 0 || right.High.CompareTo(left.Low) < 0;
@@ -1577,9 +1652,8 @@ namespace AngouriMath
             var verdicts = enclosureVerdicts ??= new();
             if (verdicts.TryGetValue(key, out var known))
                 return known;
-            var verdict = Numerics.PreciseEvaluation.Of(node, DigitsToEnclose(node)) is { } enclosure
-                && ((value.RealPart is Rational re ? Excludes(enclosure.Re, re) : Excludes(enclosure.Im, (Rational)value.ImaginaryPart))
-                    || IsPastTheEnclosure(node));
+            var verdict = ExcludedByAnEnclosure(node, (enclosure, _) => (value.RealPart is Rational re ? Excludes(enclosure.Re, re) : Excludes(enclosure.Im, (Rational)value.ImaginaryPart))
+                                                                        || IsPastTheEnclosure(node)) is not false;
             if (verdicts.Count >= MaxEnclosureVerdicts)
                 verdicts.Clear();
             verdicts[key] = verdict;

@@ -82,6 +82,32 @@ namespace AngouriMath.Tests.Common
         }
 
         /// <summary>
+        /// A value whose parts cancel more than once is not taken as the rational an enclosure the cancellations widened
+        /// holds: the values are 1.7e-601 to 3.3e-1201 from it. https://github.com/asc-community/AngouriMath/issues/3051
+        /// </summary>
+        [Theory]
+        [InlineData("sinh(1/10^300) * 10^300", "1", 1)]
+        [InlineData("sinh(1/10^600) * 10^600", "1", 1)]
+        [InlineData("sin(sqrt(2)/10^600) * 10^600 / sqrt(2)", "1", -1)]
+        [InlineData("(1 - cos(1/10^300)) * 2 * 10^600", "1", -1)]
+        public void AValueCancelledTwiceIsNotTheRational(string expression, string near, int side)
+        {
+            var simplified = expression.ToEntity().Simplify();
+            Assert.False(simplified is Number, $"{expression} simplified to the number {simplified}");
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(EContext.ForPrecision(4000));
+            var difference = (simplified - near.ToEntity()).EvalNumerical();
+            Assert.True(difference is Number.Real real && real.EDecimal.Sign == side, $"{expression} - {near} is {difference}");
+        }
+
+        /// <summary>Identities whose parts are as far apart in size still simplify to their rational.</summary>
+        [Theory]
+        [InlineData("cosh(1/10^300)^2 - sinh(1/10^300)^2", "1")]
+        [InlineData("sin(sqrt(2)/10^600)^2 + cos(sqrt(2)/10^600)^2", "1")]
+        [InlineData("(1 + pi/10^300) * (1 - pi/10^300) + pi^2/10^600", "1")]
+        public void AnIdentityOfPartsFarApartInSizeIsStillItsRational(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().InnerSimplified, expression.ToEntity().Simplify());
+
+        /// <summary>
         /// A trigonometric function of an argument the working digits cannot place within its period has a value all the
         /// same, and is left written rather than <c>NaN</c>.
         /// </summary>
