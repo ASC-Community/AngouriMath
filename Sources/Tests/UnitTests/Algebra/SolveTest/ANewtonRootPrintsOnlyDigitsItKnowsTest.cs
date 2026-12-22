@@ -178,5 +178,34 @@ namespace AngouriMath.Tests.Algebra.SolveTest
             Assert.True(root.ImaginaryPart.IsZero);
             EveryDigitIsRight(root.RealPart.EDecimal, "1.871402519826653475840905686253336601263959944448052641338", 50);
         }
+
+        /// <summary>
+        /// sin(x + sin(x)/2) = 1 is solved in t = e^(i x), where its double root x = 1.1206... is a double root too. One
+        /// of the candidates around it was carried to that root by the steps for a multiple root, but the expression came
+        /// out 1.9 10^-111 there rather than 0, and it was answered beside the root to the fourteen digits the search
+        /// found it to, 8 10^-8 off, as a fourth family ln(0.43513088001432 + 0.90036730014279i) / i + 2 pi n. A candidate
+        /// whose steps settle at a root another candidate was carried to is a copy of it.
+        /// https://github.com/asc-community/AngouriMath/issues/3046
+        /// </summary>
+        /// <remarks>
+        /// The number of families is not asserted. The equation has infinitely many roots off the real line, and which of
+        /// them the search reaches depends on the last digits of double arithmetic: the one at t = -16.6 - 61.8i, outside the
+        /// grid it starts from, is reached from a single start, and a few units in the last place of the values the search
+        /// computes are enough to lose it, as Windows' runtime does.
+        /// </remarks>
+        [Fact]
+        public void ACandidateCarriedToARootAlreadyFoundIsACopyOfIt()
+        {
+            var family = Assert.IsType<Set.IndexedUnionf>("sin(x + sin(x)/2) = 1".ToEntity().Solve("x"));
+            var members = Assert.IsType<Set.FiniteSet>(family.Body.Substitute(family.Var, 0)).Elements
+                .Select(member => (Complex)member.Evaled).ToArray();
+            // Every member is a root, which the near-copy, with a residual of about 10^-15, was not.
+            foreach (var member in members)
+                Assert.True(((Complex)"sin(x + sin(x)/2) - 1".ToEntity().Substitute("x", member).Evaled).Abs().EDecimal
+                    .CompareTo(EDecimal.Create(1, -40)) < 0, $"{member} is not a root");
+            var root = Assert.Single(members, member => ((Complex)(member - 1.1206)).Abs().EDecimal.ToDouble() < 1e-3);
+            Assert.True(((Complex)root).ImaginaryPart.EDecimal.Abs().CompareTo(EDecimal.FromString("1E-80")) < 0);
+            EveryDigitIsRight(root.RealPart.EDecimal, "1.1206127155000230461947829948770696147784481979644974764724138", 50);
+        }
     }
 }
