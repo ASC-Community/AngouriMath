@@ -351,7 +351,11 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// or with <paramref name="onlyWhereItIsZero"/>, for a point that is a candidate only for being near
         /// 0, gives <see langword="null"/>. Where it fails after the steps for a multiple root settled near the
         /// point where the function did not read 0, <paramref name="carriedTo"/> is where they settled, so that
-        /// the caller can tell a copy of a root from another root; otherwise it is <see langword="null"/>.
+        /// the caller can tell a copy of a root from another root; otherwise it is <see langword="null"/>. Before
+        /// that, a point within a thousandth of the real or imaginary axis is carried along the axis, where a branch
+        /// cut lies and a root on it is read; and a point whose steps were carried to a point where the expression is
+        /// not within the search's tolerance of 0 is no root, but the limit of the expression continued across a cut,
+        /// and gives <see langword="null"/>.
         /// </para>
         /// </remarks>
         private static Complex? Refined(Entity function, Entity derivative, Entity.Variable v, Complex root, out Complex? carriedTo, bool onlyWhereItIsZero = false)
@@ -392,6 +396,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // to about the m-th root of 10^-16, inside the thousandth the first step is allowed.
             // https://github.com/asc-community/AngouriMath/issues/3042
             var derivatives = new List<Entity> { function, derivative, derivative.Differentiate(v) };
+            var wentTo = new List<Complex>();
             if (Multiplicity() is { } multiplicity)
             {
                 while (derivatives.Count <= multiplicity)
@@ -404,6 +409,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                         return RoundedTo(multiple, KnownDigits(multiple, itsLast!));
                     carriedTo = multiple;
                 }
+                wentTo.Add(multiple);
             }
             // Schroeder's steps settle at a point where f' is 0 as well, which is no root unless f is 0 there too.
             if (Converged(SchroederStep, out var near, out var lastNear, aZeroStepIsUnmeasured: true) is Outcome.Converged && IsWithinAThousandth(near))
@@ -414,6 +420,34 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     return RoundedTo(near, KnownDigits(near, lastNear!));
                 }
                 carriedTo ??= near;
+            }
+            wentTo.Add(near);
+            // A root on a branch cut is reached by these steps only from the side the cut's value continues, and a step
+            // that lands a hair across reads the other side's value. Where the cut lies along an axis, as it does for an
+            // elementary function of an argument that is real there, the point is carried along the axis instead and
+            // read on it. sin(arcsin(x^2) + x) = -1 has the root -1.6213479461032523...i on the imaginary axis, where
+            // x^2 is on arcsin's cut and arcsin(x^2) + x is -pi/2; every step towards it from beside the axis crossed
+            // it, where the expression is -11.8, and it was answered only as points off the axis by 3 10^-7.
+            // https://github.com/asc-community/AngouriMath/issues/3054
+            if (OnAnAxis() is { } onTheAxis)
+            {
+                carriedTo = null;
+                return onTheAxis;
+            }
+            // A point the steps were carried to that is no root even to the search's tolerance, a thousandth away, says
+            // that the expression is not continuous between the two: the candidate was near a root of the expression
+            // continued across a cut, and of no root of the expression as defined. Beside a root the steps only go nearer
+            // it, where the expression is nearer 0. sin(arcsin(x^2) + x) = -1 has 0 as the limit of the expression
+            // continued from Re x < 0 at 1.6213479461032523...i, where it is -11.8, and it was answered with points
+            // such as -1.871181E-7 + 1.6213478782219i, which no root is near. A point the steps carried to an axis, to far
+            // below what the search's double could tell, went to the point of the axis, and the expression is read there too:
+            // a hair to the side it can read 0, the limit of the side the steps came from. cos(arccos(-x^2) + x) = 1 is 0 at
+            // 2.5939160904942630...i - 10^-30 and 88.5 on the axis, and -5.66122E-8 + 2.5939156648658i was answered after
+            // Schroeder's steps went there.
+            if (wentTo.Concat(wentTo.Select(OntoTheAxisItReached).OfType<Complex>()).Any(IsBesideAJump))
+            {
+                carriedTo = null;
+                return null;
             }
             // A point that is a candidate only for being near 0 where the slope is is a root only where shown to be one.
             if (onlyWhereItIsZero)
@@ -452,6 +486,50 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     ? nearest : null;
             }
 
+            // The point of the real or imaginary axis that the point is within 10^-30 of its size of, where the candidate
+            // was not, or null.
+            Complex? OntoTheAxisItReached(Complex at)
+            {
+                var (re, im) = (at.RealPart.EDecimal, at.ImaginaryPart.EDecimal);
+                var reached = at.Abs().EDecimal.Multiply(EDecimal.Create(1, -30));
+                if (!im.IsZero && !root.ImaginaryPart.EDecimal.IsZero && im.Abs().CompareTo(reached) <= 0)
+                    return Complex.Create(re, EDecimal.Zero);
+                if (!re.IsZero && !root.RealPart.EDecimal.IsZero && re.Abs().CompareTo(reached) <= 0)
+                    return Complex.Create(EDecimal.Zero, im);
+                return null;
+            }
+
+            // A point within a thousandth where the expression is finite and at least the search's tolerance off 0.
+            bool IsBesideAJump(Complex at)
+            {
+                if (!IsWithinAThousandth(at))
+                    return false;
+                using var _ = MathS.Settings.DecimalPrecisionContext.Set(At(precision));
+                return function.Substitute(v, at).Evaled is Complex { IsFinite: true } value
+                    && !value.Abs().EDecimal.LessThan(MathS.Settings.PrecisionErrorCommon.Value);
+            }
+
+            // The root on the real or the imaginary axis that the point is within a thousandth of, carried there by
+            // Schroeder's steps kept on the axis and read as 0 on it, or null.
+            Complex? OnAnAxis()
+            {
+                var (re, im) = (root.RealPart.EDecimal, root.ImaginaryPart.EDecimal);
+                foreach (var (offTheAxis, onTheAxis, keep) in new (EDecimal, Complex, Func<Complex, Complex>)[]
+                {
+                    (im, Complex.Create(re, EDecimal.Zero), at => Complex.Create(at.RealPart.EDecimal, EDecimal.Zero)),
+                    (re, Complex.Create(EDecimal.Zero, im), at => Complex.Create(EDecimal.Zero, at.ImaginaryPart.EDecimal)),
+                })
+                {
+                    if (offTheAxis.IsZero || onTheAxis.IsZero || !IsWithinAThousandth(onTheAxis))
+                        continue;
+                    if (Converged((at, working) => SchroederStep(at, working) is var (next, _) && keep(next) is var kept ? (kept, at - kept) : null,
+                            out var there, out var lastThere, aZeroStepIsUnmeasured: true, from: onTheAxis) is Outcome.Converged
+                        && IsWithinAThousandth(there) && ReadsZero(there))
+                        return RoundedTo(there, KnownDigits(there, lastThere!));
+                }
+                return null;
+            }
+
             bool IsNear(Complex at) => (at - root).Abs().EDecimal.CompareTo(EDecimal.Create(1, -10).Multiply(root.Abs().EDecimal)) <= 0;
 
             // Each step at about twice the digits of the last, since that is what each makes right, up to
@@ -461,9 +539,9 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // With aZeroStepIsUnmeasured, a step of 0 is the value read as 0 below the downcasting floor, which at a
             // multiple root is a long way short of it: f = c (x - r)^2 reads 0 at 220 digits from |x - r| of 10^-55.
             // The last step that was not 0 then measures what is known.
-            Outcome Converged(Func<Complex, int, (Complex Next, Complex Step)?> stepOf, out Complex at, out Complex? lastStep, bool aZeroStepIsUnmeasured = false)
+            Outcome Converged(Func<Complex, int, (Complex Next, Complex Step)?> stepOf, out Complex at, out Complex? lastStep, bool aZeroStepIsUnmeasured = false, Complex? from = null)
             {
-                at = root;
+                at = from ?? root;
                 lastStep = null;
                 for (int count = 0, working = 40; count < 16; count++, working *= 2)
                 {

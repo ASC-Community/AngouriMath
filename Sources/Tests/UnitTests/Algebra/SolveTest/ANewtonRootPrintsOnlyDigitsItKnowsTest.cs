@@ -148,6 +148,35 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         }
 
         /// <summary>
+        /// On the imaginary axis x^2 is on arcsin's cut, and sin(arcsin(x^2) + x) = -1 continued from Re x &lt; 0 has double
+        /// roots at +-1.6213...i and +-2.5939...i, the t where t^2 = cosh(t). As defined, only -1.6213...i and -2.5939...i are
+        /// roots, where arcsin(x^2) + x = -pi/2; at 1.6213...i the expression is -11.8 and at 2.5939...i -88.5. The steps
+        /// from beside the axis crossed it, and the answer held twenty points given to seven digits, such as
+        /// -7.967625E-7 + 2.5939161320822i, none of them a root.
+        /// https://github.com/asc-community/AngouriMath/issues/3054
+        /// </summary>
+        [Fact]
+        public void ARootOnABranchCutIsAnsweredOnTheCutAndANearRootBesideItIsNot()
+        {
+            var roots = Roots("sin(arcsin(x^2) + x) = -1");
+            foreach (var root in roots)
+                Assert.True(((Complex)"sin(arcsin(x^2) + x) + 1".ToEntity().Substitute("x", root).Evaled).Abs().EDecimal.CompareTo(EDecimal.Create(1, -30)) < 0,
+                    $"{root} is no root");
+            foreach (var notARoot in new[] { 1.6213479461, 2.5939160905 })
+                Assert.DoesNotContain(roots, root => ((Complex)(root - Complex.Create(0, notARoot))).Abs().EDecimal.ToDouble() < 1e-3);
+            foreach (var (near, truth) in new[] { (1.6213479461, "1.62134794610325234994504660867420989752596183670576956363471"),
+                (2.5939160905, "2.593916090494263062783734730466653168174147200325199004476402") })
+            {
+                var root = Assert.Single(roots, root => ((Complex)(root - Complex.Create(0, -near))).Abs().EDecimal.ToDouble() < 1e-3);
+                Assert.True(root.RealPart.IsZero);
+                // Every digit given is the root's, and how many are given depends on which of the steps reached the
+                // root first, which the last bits of the search's doubles decide: on Linux -2.5939...i has 76 digits,
+                // and on Windows it had 27. Twenty is far past the seven of the points that were answered before.
+                EveryDigitIsRight(root.ImaginaryPart.EDecimal.Negate(), truth, 20);
+            }
+        }
+
+        /// <summary>
         /// cos(u) - 1 is double at u = 0: cos(arcsin(x^2) + x) = 1 had -0.87672621235304, of which only eight digits are
         /// the root's.
         /// https://github.com/asc-community/AngouriMath/issues/3042
