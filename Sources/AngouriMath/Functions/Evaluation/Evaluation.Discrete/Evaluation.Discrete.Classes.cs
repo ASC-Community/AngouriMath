@@ -321,7 +321,9 @@ namespace AngouriMath
 
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Left, Right,
+            {
+                var (one, another) = !isExact && Left is Set && Right is Set ? SetOperators.WithOneSpelling(Left, Right) : (Left, Right);
+                return ExpandOnTwoArguments(one, another,
                     (left, right) => EqualityIsUndecided(Left, Right, left, right) ? null
                     : left == right ? true
                     : left is Matrix matrixLeft && right is Matrix matrixRight ? MatricesAreEqual(matrixLeft, matrixRight, isExact)
@@ -346,6 +348,7 @@ namespace AngouriMath
                     // it is not decided: { 1, x } = { 1, 2 } was { True, False, x = 1, x = 2 },
                     // the comparison distributed over the members of each side.
                     propagateSet: !(Left.InnerSimplified(isExact) is Set && Right.InnerSimplified(isExact) is Set));
+            }
         }
 
         /// <summary>
@@ -634,26 +637,29 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
+                {
+                    var (element, set) = isExact ? (Element, SupSet) : SetOperators.WithOneSpelling(Element, SupSet);
                     // A constant in an interval is decided as written, before its parts are evaluated:
                     // two spellings of an end evaluate to decimals that can differ in the last digit.
                     // https://github.com/asc-community/AngouriMath/issues/2732
-                    => SupSet is Interval interval && !Element.Vars.Any() && interval.TryContains(Element, out var inside)
+                    return SupSet is Interval interval && !Element.Vars.Any() && interval.TryContains(Element, out var inside)
                         ? (inside ? True : False)
-                        : ExpandOnTwoArguments(Element, SupSet,
+                        : ExpandOnTwoArguments(element, set,
                         (a, b) => (a, b) switch
                         {
                             // Evaluated, a member written otherwise than the element is a decimal
                             // apart from the element's in the last digits, and is not decided by it:
                             // the written set is asked instead.
-                            (Number or FiniteSet, FiniteSet set) when !isExact && !set.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
-                            (var el, Set set) when set.TryContains(el, out var contains) => contains,
+                            (Number or FiniteSet, FiniteSet listed) when !isExact && !listed.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
+                            (var el, Set within) when within.TryContains(el, out var contains) => contains,
                             // A whole number, by what the quantifiers around it establish, is in
                             // ZZ* where it is not negative. https://github.com/asc-community/AngouriMath/issues/1409
-                            (var el, Set set) when Functions.Boolean.QuantifierFacts.MembershipAsComparison(el, set) is { } comparison
+                            (var el, Set within) when Functions.Boolean.QuantifierFacts.MembershipAsComparison(el, within) is { } comparison
                                 => comparison.InnerSimplified(isExact),
                             _ => null
                         },
                         (@this, a, b) => ((Inf)@this).New(a, b), isExact, propagateSet: false);
+                }
 
                 /// <summary>
                 /// Whether a constant element is in a finite set, decided on what they
@@ -677,13 +683,16 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Sub, Super,
+                {
+                    var (sub, super) = isExact ? (Sub, Super) : SetOperators.WithOneSpelling(Sub, Super);
+                    return ExpandOnTwoArguments(sub, super,
                         (a, b) => (a, b) switch
                         {
                             (Number or Boolean, _) or (_, Number or Boolean) => MathS.NaN,
                             _ => SetOperators.Subset(a, b, isExact),
                         },
                         (@this, a, b) => ((Subsetf)@this).New(a, b), isExact, propagateSet: false);
+                }
             }
         }
 

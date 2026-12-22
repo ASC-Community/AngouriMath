@@ -31,7 +31,9 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => Boolean.True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoAndTArguments(Left, Right, (l: LeftClosed, r: RightClosed),
+                {
+                    var (from, to) = isExact ? (Left, Right) : SetOperators.WithOneSpelling(Left, Right);
+                    return ExpandOnTwoAndTArguments(from, to, (l: LeftClosed, r: RightClosed),
                         (a, b, lr) => (a, b, lr) switch
                         {
                             (var left, var right, _) when (isExact ? OneNumber(left, right) : left == right) =>
@@ -41,6 +43,7 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b, lr) => ((Interval)@this).New(a, lr.l, b, lr.r), isExact); // NOTE: Intervals propagate set unlike other set operations
+                }
 
                 /// <summary>
                 /// Whether the two ends of an interval are one number, so that it is a point or
@@ -310,7 +313,9 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => Boolean.True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Left, Right,
+                {
+                    var (first, second) = isExact ? (Left, Right) : SetOperators.WithOneSpelling(Left, Right);
+                    return ExpandOnTwoArguments(first, second,
                         (a, b) => (a, b) switch
                         {
                             // A union of numbers is written as its disjoint pieces in increasing order,
@@ -328,6 +333,7 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b) => ((Unionf)@this).New(a, b), isExact, propagateSet: false);
+                }
             }
 
             partial record Intersectionf
@@ -335,7 +341,9 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => Boolean.True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Left, Right,
+                {
+                    var (first, second) = isExact ? (Left, Right) : SetOperators.WithOneSpelling(Left, Right);
+                    return ExpandOnTwoArguments(first, second,
                         (a, b) => (a, b) switch
                         {
                             (FiniteSet setLeft, Set setRight) => SetOperators.IntersectFiniteSetAndSet(setLeft, setRight),
@@ -384,6 +392,7 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b) => ((Intersectionf)@this).New(a, b), isExact, propagateSet: false);
+                }
 
                 /// <summary>Whether the set is intervals and listed sets joined by unions, each of which meets an interval in something it can read.</summary>
                 private static bool MadeOfPieces(Entity set)
@@ -395,7 +404,9 @@ namespace AngouriMath
                 private protected override Entity IntrinsicCondition => Boolean.True;
                 /// <inheritdoc/>
                 protected override Entity InnerSimplify(bool isExact)
-                    => ExpandOnTwoArguments(Left, Right,
+                {
+                    var (first, second) = isExact ? (Left, Right) : SetOperators.WithOneSpelling(Left, Right);
+                    return ExpandOnTwoArguments(first, second,
                         (a, b) => (a, b) switch
                         {
                             (Set setLeft, FiniteSet setRight) => SetOperators.SetSubtractSetAndFiniteSet(setLeft, setRight),
@@ -405,6 +416,7 @@ namespace AngouriMath
                             _ => null
                         },
                         (@this, a, b) => ((SetMinusf)@this).New(a, b), isExact, propagateSet: false);
+                }
             }
 
             partial record IndexedSetOperation

@@ -4521,6 +4521,27 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A set operation is decided by its ends and members as written, evaluated too
+
+**Silent: a decision changes.** Two spellings of one number evaluate to decimals that differ in the last digit, and an
+operation between sets, a subset, an equality of sets and a membership in an operation were decided by those decimals
+once the sets were evaluated, which `Simplify` of a count or a statement does as well. A number written two ways at the
+ends or among the members of the two operands is now given one spelling before they are evaluated. That is done only
+where the difference of the two is shown to be 0 exactly, so `pi` and `pi + 10^(-95)` stay two numbers.
+Measured on master (7e7da478f) and on this branch ([#3083](https://github.com/asc-community/AngouriMath/issues/3083)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `card({ sqrt(8) } /\ (0; 2 * sqrt(2)))`, simplified | `1` | `0` |
+| `({ sqrt(8) } /\ (0; 2 * sqrt(2))) = { }`, simplified | `False` | `True` |
+| `sqrt(8) in (0; sqrt(8)] /\ [2 * sqrt(2); 5)`, simplified | `False` | `True` |
+| `(0; sqrt(8)] subset (0; 2 * sqrt(2))`, simplified | `True` | `False` |
+| `(0; sqrt(8)] = (0; 2 * sqrt(2)]`, simplified | `False` | `True` |
+| `card({ sqrt(8), 1 } \/ { 2 * sqrt(2) })`, simplified | `3` | `2` |
+| `(0; sqrt(8)] /\ [2 * sqrt(2); 5)`, evaluated | `{ }` | `{ 2.828... }` |
+| `[0; 1/sqrt(3)] \/ (-1/2; sqrt(3)/3)`, evaluated | `(-1/2; 0.577...)` | `(-1/2; 0.577...]` |
+| `[sqrt(8); 2 * sqrt(2)]`, evaluated | an interval | `{ 2.828... }` |
+
 ### A listed set less a listed set keeps a member that may equal one taken out
 
 **Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
