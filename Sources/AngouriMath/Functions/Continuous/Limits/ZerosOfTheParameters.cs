@@ -96,18 +96,32 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// Whether a coefficient read on an approach is 0 for some values of the other symbols and not known to be for
+        /// all. One with the variable of the approach in it is not a constant, and is not read.
+        /// </summary>
+        internal static bool MayVanishForSomeParameters(Entity coefficient)
+            => coefficient is not Number && !(currentApproach is { X: var x } && coefficient.ContainsNode(x))
+               && WhereItVanishes(coefficient) is Vanishes.Sometimes;
+
+        /// <summary>
         /// <paramref name="limit"/>, assembled out of the limits of parts, with a 0 written another way in it as 0 where
-        /// that leaves it without a value, so that it is read as the indeterminate form it is; and otherwise as it came.
+        /// that leaves it without a value, so that it is read as the indeterminate form it is; <see langword="null"/>
+        /// where it is one for some values of the symbols and not for others; and otherwise as it came.
         /// </summary>
         /// <remarks>
         /// <c>0 / (0 provided not cos(a) = 0)</c>, from (x - a) / (tan(x) - tan(a)) at a, evaluates to 0 under the condition
-        /// that 0 is not 0, and was the answer where the limit is cos(a)^2. That it evaluates to a value is what
-        /// stopped the search. https://github.com/asc-community/AngouriMath/issues/3066
+        /// that 0 is not 0, and was the answer where the limit is cos(a)^2; and <c>+oo * (sqrt(a^2) - abs(a))</c>, from
+        /// (sqrt(a^2 + x) - abs(a)) / x at 0, is 0 * oo for every real a, where the limit is 1 / (2 abs(a)), and an infinity
+        /// for others. The evaluation of the first form is what stopped the search, and the second answered for the values
+        /// at which the factor is not 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3066
+        /// https://github.com/asc-community/AngouriMath/issues/3068
         /// </remarks>
-        internal static Entity AsTheFormItIs(Entity limit, Variable x)
+        internal static Entity? AsTheFormItIs(Entity limit, Variable x)
         {
             if (limit is Number or Variable || limit.ContainsNode(x) || !limit.Vars.Any() || limit.Nodes.Any(static node => node is CalculusOperator))
                 return limit;
+            var undecided = false;
             var form = limit.Replace(node =>
             {
                 switch (node)
@@ -124,9 +138,16 @@ namespace AngouriMath.Functions.Algebra
                         return node;
                 }
             });
+            if (undecided)
+                return null;
             return ReferenceEquals(form, limit) || form.Evaled != MathS.NaN ? limit : form;
 
-            static bool Zero(Entity part) => WhereItVanishes(part) is Vanishes.Always;
+            bool Zero(Entity part)
+            {
+                var vanishes = WhereItVanishes(part);
+                undecided |= vanishes is Vanishes.Sometimes;
+                return vanishes is Vanishes.Always;
+            }
         }
 
         /// <summary>Whether a limit's value is an infinity times or beside what the symbols leave finite, as <c>+oo * a</c> is.</summary>

@@ -2030,6 +2030,24 @@ unevaluated, not NaN: the sides of `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` agree fo
 | `(gamma(x) - gamma(a))/(x - a)` at `a` | `NaN` | unevaluated |
 | `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` | `NaN` | unevaluated |
 
+### A limit led by a coefficient that is 0 for some values of a symbol is unevaluated
+
+**Silent: wrong limits become unevaluated.** `(sqrt(a^2 + x) - abs(a))/x` at 0 was `(sqrt(a^2) - abs(a)) * +oo`, and
+the coefficient is 0 for every real `a`, where the limit is `1/(2 abs(a))`. An infinity times such a coefficient,
+and a divisor led by one, are now undecided. With `a` for `abs(a)` the old answer held for a negative `a`
+and not for a positive one, and it is unevaluated too. A coefficient that is 0 at single values only, as `a - 2` is,
+is read as before, and so is one that cancels for every value: `(sqrt(a^2 + x) - sqrt(a^2))/x` keeps its limit.
+Measured on master `7e7da478f` and on this branch ([#3068](https://github.com/asc-community/AngouriMath/issues/3068)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` from the right | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` | `NaN` | unevaluated |
+| `(sqrt(a^2 + x) - a)/x` at `0` from the right | `(sqrt(a^2) - a) * +oo` | unevaluated |
+| `sqrt(a^2 x^2 + x) - abs(a) x` at `+oo` | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `x/(ln(e^a + x) - a)` at `0` from the right | `0 provided not ln(e^a) - a = 0` | unevaluated |
+| `x/((sqrt(a^2) - abs(a)) x^2 + x)` at `+oo` | `0` | unevaluated |
+
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
 **Silent: wrong limits become NaN or unevaluated.** Where the exponent of `0^g` is not real on the way to the

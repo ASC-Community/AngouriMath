@@ -96,6 +96,36 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3067_ALimitThatIsThereForSomeValuesIsNotNaN(string expression)
             => AssertIsUnevaluated(At(expression, "a", ApproachFrom.BothSides));
 
+        /// <summary>
+        /// Each is finite for a real a, or for a positive one: the coefficient of the infinity is 0 there.
+        /// https://github.com/asc-community/AngouriMath/issues/3068
+        /// </summary>
+        [Theory]
+        [InlineData("(sqrt(a^2 + x) - abs(a))/x", "0")]
+        [InlineData("(sqrt(a^2 + x) - a)/x", "0")]
+        [InlineData("x/(ln(e^a + x) - a)", "0")]
+        [InlineData("sqrt(a^2*x^2 + x) - abs(a)*x", "+oo")]
+        [InlineData("x/((sqrt(a^2) - abs(a))*x^2 + x)", "+oo")]
+        public void Issue3068_AnInfinityTimesWhatMayBeZeroIsUndecided(string expression, string destination)
+            => AssertIsUnevaluated(At(expression, destination, destination == "0" ? ApproachFrom.Right : ApproachFrom.BothSides));
+
+        /// <summary>Written so that the coefficient cancels for every a, the same limit has its value.</summary>
+        [Theory]
+        [InlineData("(sqrt(a^2 + x) - sqrt(a^2))/x", "0", "1/(2*abs(a))")]
+        [InlineData("sqrt(a^2*x^2 + x) - sqrt(a^2)*x", "+oo", "1/(2*abs(a))")]
+        public void Issue3068_ACoefficientThatCancelsForEveryValueIsZero(string expression, string destination, string expected)
+            => AssertHasTheValuesOf(expected, At(expression, destination, ApproachFrom.BothSides), "3/5", "-7/10", "19/10");
+
+        /// <summary>A coefficient that is 0 at a single value is not one that cancels.</summary>
+        [Fact]
+        public void Issue3068_ACoefficientThatDoesNotCancelIsKept()
+        {
+            var limit = At("(a - 2)*x", "+oo", ApproachFrom.BothSides);
+            Assert.DoesNotContain(limit.Nodes, node => node is Entity.Limitf);
+            Assert.Equal(Entity.Number.Real.PositiveInfinity, limit.Substitute("a", 3).Evaled);
+            Assert.Equal(Entity.Number.Real.NegativeInfinity, limit.Substitute("a", 1).Evaled);
+        }
+
         /// <summary>Where the sides differ for every value of the symbol, or no value is there, NaN stands.</summary>
         [Theory]
         [InlineData("sgn(x)*(sin(a*x)/x)", "0")]
