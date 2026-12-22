@@ -2017,6 +2017,35 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(Entity.Boolean.False, condition.Substitute("a", -1).Evaled);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3087
+        // 1 - erf(20) is 5.4 10^(-176), and evaluates to 0: x (1 - erf(20)) = 2, which has the root 2 / (1 - erf(20)), was
+        // simplified to -2 = 0 and answered { }, as was an equation with that product anywhere in it.
+        [Theory]
+        [InlineData("x * (1 - erf(20)) = 2")]
+        [InlineData("x * (1 - erf(250)) = 2")]
+        [InlineData("a * x * (1 - erf(250)) = 2")]
+        [InlineData("x ^ 2 * (1 - erf(20)) = 2")]
+        [InlineData("x * (sqrt(1 + 10 ^ (-70)) - 1) = 2")]
+        [InlineData("e ^ (x * (1 - erf(20))) = 2")]
+        [InlineData("(x - 1) * (x * (1 - erf(20)) - 2) = 0")]
+        public void Issue3087_AnEquationWithACoefficientRoundedToZeroIsNotSaidToHaveNoRoot(string equation)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            Assert.False(solved is Entity.Set.FiniteSet, $"{equation}: {solved}");
+            Assert.False(solved.IsSetEmpty);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3087
+        // The product is 0 where the other factor is, and only there; where the coefficient cancels as written, everywhere.
+        [Fact]
+        public void Issue3087_AProductWithACoefficientRoundedToZeroIsZeroWhereTheOtherFactorIs()
+        {
+            Assert.Equal(0, Assert.Single(Assert.IsType<Entity.Set.FiniteSet>("x * (1 - erf(250)) = 0".ToEntity().Solve("x"))));
+            Assert.Equal(-1, Assert.Single(Assert.IsType<Entity.Set.FiniteSet>("(x + 1) * (1 - erf(20)) = 0".ToEntity().Solve("x"))));
+            Assert.Equal(MathS.Sets.C, "x * (1 - erf(20)) = x * (1 - erf(20))".ToEntity().Solve("x"));
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>("x * (sqrt(6) - sqrt(2) * sqrt(3)) = 2".ToEntity().Solve("x")));
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

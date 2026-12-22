@@ -1471,6 +1471,25 @@ branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
 | `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
 | `4 x^4 - 4 sqrt(2) x + 3 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.3e-172` |
 
+### A product with a factor rounded to 0 is not simplified away, and an equation with one in it is not said to have no root
+
+**Silent: values and roots change.** `1 - erf(20)` is `5.4e-176` and evaluates to 0, below the exponents a value is kept
+to. It stays as written, but a sum with a multiple of it did not: `x (1 - erf(20)) - 2` was simplified to `-2`, and
+`x (1 - erf(20)) = 2`, whose root is `2 / (1 - erf(20))`, to `-2 = 0`. The product now stays in the sum. An equation with
+such a product in it that the solver finds no root of is left unsolved, as a polynomial with such a coefficient has been
+since #2891, and a set given by such a condition is not simplified to the empty one. Measured on master (7e7da478f) and on
+this branch ([#3087](https://github.com/asc-community/AngouriMath/issues/3087)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `x (1 - erf(20)) - 2`, simplified | `-2` | `x * (1 - erf(20)) - 2` |
+| `x (1 - erf(250)) = 2` | `{ }` | `{ x : x * (1 - erf(250)) = 2 }` |
+| `x (1 - erf(250)) = 0` | `CC` | `{ 0 }` |
+| `x (sqrt(1 + 10^(-70)) - 1) = 2` | `{ }` | `{ x : x * (sqrt(1 + 10 ^ (-70)) - 1) = 2 }` |
+| `e^(x (1 - erf(20))) = 2` | `{ }` | `{ x : e ^ (x * (1 - erf(20))) = 2 }` |
+| `(x - 1) (x (1 - erf(20)) - 2) = 0` | `{ 1 }` | `{ x : (x - 1) * (x * (1 - erf(20)) - 2) = 0 }` |
+| `x (1 - erf(10)) = 2`, `x (sqrt(6) - sqrt(2) sqrt(3)) = 2` | | unchanged |
+
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
 **Silent: non-real members of families over a real parameter go, and families with none go entirely.** The filter

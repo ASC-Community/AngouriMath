@@ -1459,7 +1459,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             foreach (var power in monomialsByPower.Keys.ToList())
                 if (monomialsByPower[power].Evaled is Complex { IsZero: true })
                 {
-                    if (Entity.RestsOnARounding(monomialsByPower[power]))
+                    // One whose terms cancel as they are written is 0 however they are rounded:
+                    // x (1 - erf(20)) = x (1 - erf(20)).
+                    if (Entity.RestsOnARounding(monomialsByPower[power]) && !IdenticalZero.CancelsOverItsAtoms(monomialsByPower[power]))
                     {
                         ATermWasRoundedAway = true;
                         return null;

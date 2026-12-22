@@ -159,6 +159,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 asked.RemoveAt(asked.Count - 1);
             }
+            // Nor is an answer of no root one, where a product in the equation is 0 only by rounding: the routes evaluate, and
+            // e^(x (1 - erf(20))) = 2 was 1 = 2.
+            // https://github.com/asc-community/AngouriMath/issues/3087
+            if (solved is { IsSetEmpty: true } && Entity.HasAProductOfARoundedZero(expr))
+            {
+                PolynomialSolver.ATermWasRoundedAway = true;
+                return null;
+            }
             // The flag is left set for Solve, which states the equation as asked.
             return outermost && PolynomialSolver.ATermWasRoundedAway ? null : solved;
         }

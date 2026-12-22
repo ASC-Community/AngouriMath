@@ -110,6 +110,12 @@ namespace AngouriMath
                         core = inner;
                     }
 
+                    // A truth value only rounding made is not the predicate's: x (1 - erf(20)) = 2, an equation
+                    // left unsolved for that, was read as -2 = 0, and its set as empty.
+                    // https://github.com/asc-community/AngouriMath/issues/3087
+                    if (Predicate is not Boolean && RestsOnARounding(Predicate))
+                        return isExact ? New(Var, predicate) : this;
+
                     // Membership is the predicate holding, so anything short of True admits
                     // nothing: a predicate that is False where it is defined and undefined
                     // elsewhere -- which is what a condition on False says -- has no members.
