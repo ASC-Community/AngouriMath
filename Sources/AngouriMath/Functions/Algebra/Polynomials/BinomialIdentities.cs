@@ -77,6 +77,47 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// <paramref name="summand"/> with each <c>binomial(n, n - k)</c> written <c>binomial(n, k)</c> where the
+        /// range, unless empty, has no negative <c>n</c>, which the symmetry is not of:
+        /// <c>sum(binomial(i, i - 1), i, 0, n)</c> is that of <c>i</c>, and in a sum to <c>m</c> from any
+        /// start <c>m - i</c> is not negative. <see langword="null"/> where there is none to write so. https://github.com/asc-community/AngouriMath/issues/3071
+        /// </summary>
+        internal static Entity? Reflected(Entity summand, Entity var, Entity from, Entity to)
+        {
+            if (var is not Variable index || !summand.Nodes.Any(static node => node is Binomialf(not Number, not Number)))
+                return null;
+            // The index is the end less w, for w not negative, which is written as the index.
+            bool IsNotNegativeByTheEnd(Entity top)
+                => MultivariatePolynomial.TryParse(Tidy(top.Substitute(index, to - index)), new Dictionary<Variable, int> { [index] = 0 }) is { } polynomial
+                    && polynomial.Terms.All(static term => term.Value.Sign >= 0);
+            // And from a number not negative the index is i + from, and a name v that the end s v + c is of,
+            // for s > 0, is such that the end is the index and w, with neither i nor w negative; w is
+            // written v.
+            var first = from.Evaled as Integer;
+            var (names, name, slope, shift) = (new Dictionary<Variable, int> { [index] = 0 }, index, (Entity)Integer.One, (Entity)Integer.Zero);
+            if (to.Vars.Distinct().ToArray() is [var end] && end != index && TreeAnalyzer.TryGetPolyLinear(to, end, out var s, out var c)
+                && s.Evaled is Rational { IsPositive: true } && c.Evaled is Rational)
+            {
+                names[end] = 1;
+                (name, slope, shift) = (end, s, c);
+            }
+            bool IsNotNegative(Entity top)
+            {
+                if (IsNotNegativeByTheEnd(top))
+                    return true;
+                if (first is not { IsNegative: false })
+                    return false;
+                if (name != index)
+                    top = top.Substitute(name, (name + index - shift) / slope);
+                return MultivariatePolynomial.TryParse(top.Substitute(index, index + first), names) is { } polynomial
+                    && polynomial.Terms.All(static term => term.Value.Sign >= 0);
+            }
+            var reflected = summand.Replace(node => node is Binomialf(var top, var bottom)
+                && Patterns.SmallerComplement(top, bottom) is { } complement && IsNotNegative(top) ? new Binomialf(top, complement) : node);
+            return reflected == summand ? null : reflected;
+        }
+
+        /// <summary>
         /// <c>binomial(n, i) binomial(n - i, k - i)</c> summed from zero to <c>k</c> or to <c>n</c>:
         /// <c>2^k binomial(n, k)</c> (Prob 8.9.15). Choosing <c>i</c> of the <c>n</c> and then
         /// <c>k - i</c> of the rest is choosing <c>k</c> and then which <c>i</c> of them came first,

@@ -3156,6 +3156,23 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
 
+### `binomial(n, n - k)` is not rewritten as `binomial(n, k)` where `n` may be a negative whole number
+
+**Silent: a rewrite is not made, and a false statement is false.** At a negative whole `n` a coefficient is the
+polynomial in `n` for a whole `k >= 0` and 0 for a negative one, so `binomial(-1, 0)` is 1 and `binomial(-1, -1)` is 0:
+the symmetry does not hold there. Both sides have a value, so there is no condition to attach, and the coefficient
+stays as written unless `n` is known not to be negative, by a quantifier or by a range from 0, or `k` is a number that
+is not whole. A sum or a product from 0 is closed through the symmetry as before. Measured on master (7e7da478f) and
+on this branch ([#3071](https://github.com/asc-community/AngouriMath/issues/3071)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `binomial(n, n - k)`, `binomial(n, n - 2)` | `binomial(n, k)`, `binomial(n, 2)`: 1 at `n = -1, k = 0` and 3 at `n = -2` | as written: 0 and 0 |
+| `binomial(n, n + 1)` | `0` | as written: 1 at `n = -1` |
+| `binomial(n, k) = binomial(n, n - k)` | `True` | as written |
+| `forall n in ZZ : forall k in ZZ : binomial(n, n - k) = binomial(n, k)` | `True` | `False`; over `n in ZZ*` it is `True` as before |
+| `binomial(n, n - 1/2)` | `binomial(n, 1/2)` | the same |
+
 ### The factorial of a whole number past the int32 range is `+oo`, not an exception
 
 **An `InvalidNumberException` becomes a value.** The factorial of a whole number was built exactly, and past the

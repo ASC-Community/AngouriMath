@@ -416,7 +416,13 @@ namespace AngouriMath
             protected override Entity InnerSimplify(bool isExact) =>
                 Functions.IversonSum.ClosedForm(Expression, Var, From, To)
                 ?? Expanded(this, Expression, Var, From, To, static (a, b) => a + b, 0, isExact)
-                ?? Functions.PolynomialSummation.ClosedForm(Expression, Var, From, To)
+                ?? ClosedForm()
+                ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                    ? New(reflected, Var, From, To).ClosedForm() : null)
+                ?? this;
+
+            private Entity? ClosedForm() =>
+                Functions.PolynomialSummation.ClosedForm(Expression, Var, From, To)
                 ?? Functions.ExponentialSeries.ClosedForm(Expression, Var, From, To)
                 ?? Functions.BinomialSum.ClosedForm(Expression, Var, From, To)
                 ?? Functions.BinomialIdentities.ClosedForm(Expression, Var, From, To)
@@ -425,8 +431,7 @@ namespace AngouriMath
                 ?? Functions.PolynomialGeometricSeries.ClosedForm(Expression, Var, From, To)
                 // Last: a series that converges is summed above, and only what none of them
                 // answered is asked whether it diverges.
-                ?? Functions.DivergentSeries.ClosedForm(Expression, Var, From, To)
-                ?? this;
+                ?? Functions.DivergentSeries.ClosedForm(Expression, Var, From, To);
 
             /// <summary>
             /// Writes the operator out where its bounds are concrete integers and there are few
@@ -471,9 +476,14 @@ namespace AngouriMath
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
                 Summationf.Expanded(this, Expression, Var, From, To, static (a, b) => a * b, 1, isExact)
-                ?? Functions.MonomialProduct.ClosedForm(Expression, Var, From, To)
-                ?? Functions.MonomialProduct.OfAPower(Expression, Var, From, To)
+                ?? ClosedForm()
+                ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                    ? New(reflected, Var, From, To).ClosedForm() : null)
                 ?? this;
+
+            private Entity? ClosedForm() =>
+                Functions.MonomialProduct.ClosedForm(Expression, Var, From, To)
+                ?? Functions.MonomialProduct.OfAPower(Expression, Var, From, To);
         }
 
         public partial record Limitf
