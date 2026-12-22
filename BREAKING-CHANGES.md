@@ -1092,9 +1092,8 @@ it had given as a wrong rational. No value that was right is wrong or not evalua
 rightly is lost. Of the 49 values still wrong in their digits, 46 were as wrong before: an argument such as
 `-2 + 10^(-30) sqrt(3)` is a decimal of the working digits, which hold only seventy digits of its distance from the
 zero at `-2`. The other three were a wrong rational: `binomial(-1/2 - 10^(-50) sqrt(2), 3/2)` was 0 and has 49 of its
-digits, and `zeta(-1 + 10^(-80) sqrt(3) i, a)` loses its imaginary part to the rounding of its argument, as
-`zeta(-2 + 10^(-80) sqrt(3) i, 2)`, still `-1`, does
-([#3040](https://github.com/asc-community/AngouriMath/issues/3040)).
+digits, and `zeta(-1 + 10^(-80) sqrt(3) i, a)` lost its imaginary part, as `zeta(-2 + 10^(-80) sqrt(3) i, 2)`, then
+still `-1`, did ([#3040](https://github.com/asc-community/AngouriMath/issues/3040)); the next entry has those.
 
 | `.Evaled` | Was (master) | Now |
 |---|---|---|
@@ -1123,6 +1122,53 @@ numerators, which are printed in full.
 | `catalannumber(1 + 10^(-60))` | `1` | `catalannumber(1000...001/10^60)` |
 | `harmonicnumber(1 + 10^(-60))` | `1` | `harmonicnumber(1000...001/10^60)` |
 | `binomial(1/2 + 10^(-60), -1/2)` | `1/2` | `binomial(5000...001/10^60, -1/2)` |
+
+### A function's value keeps a part as far below its other part as its argument's
+
+**Silent: values change, and `Simplify` keeps a function it had evaluated.** A function's value at `p + 10^(-k) i`, for
+`p` where the function is real, has its imaginary part about `k` digits below its real part, and the value was made at
+the working digits, where a part that far below the other is taken for a residual of the computation: the Hurwitz zeta
+function's summation holds its imaginary part only to the digits of its largest term, and the harmonic numbers and
+LambertW made both parts at one scale. `zeta(-2 + 10^(-80) sqrt(3) i, 2)`, about `-1 - 5.3 10^(-82) i`, was `-1`, and
+`Simplify` took it for `-1`. The argument itself was not rounded. A trigonometric, logarithmic or special function, or a
+power to an exponent that is not whole, whose argument is not real and has a part below 1 that is at least
+`working/2 - 25` digits (25 at the default hundred) below the other, or is purely imaginary and that far below 1, is now
+evaluated again with twice those digits and twenty more, as an argument rounded onto a rational is, and its value
+written out to the working digits; an argument whose larger part is past a quarter of the working digits in size, as
+`sin(exp(300) + i)`, is left as it was. `arcsec` and `arccosec` take `1 / z` without the downcasting where `z` is not
+exact, which near 1 rounded its real part, `1 - 3 10^(-140)` for `z = 1 + 10^(-70) sqrt(3) i`, onto 1, so that
+`arcsec(z)` was the arccosine of the conjugate. Measured on master (ade195d9f) and on this branch, against mpmath at 500
+digits, over 6336 evaluations and simplifications of the zeta functions, the gamma function, factorial, beta, polygamma,
+binomials, falling and rising factorials, the Catalan and harmonic numbers, the error and exponential and trigonometric
+integral functions, LambertW, the incomplete gamma function, the six trigonometric and six inverse trigonometric
+functions, logarithms and fractional powers at `p + 10^(-k) r`, for `p` where each is exact or has a pole or a zero,
+`k = 25, 30, 40, 50, 60, 70, 80, 90, 100, 120, 150, 200` and `r` among `sqrt(3), i sqrt(3), -sqrt(2)`: 67 values that were
+wrong, 8 that were a wrong rational, 19 wrong only in their last digits and 12 that were a rational past the working
+digits are right, and `Simplify` keeps the function written in 12 answers it had given as a rational. No answer that
+was right got worse. The values still wrong are at a real `r`, where the argument is a decimal of the working digits
+and holds only so many digits of its distance from `p`, and `gamma(1, 10^(-k) r)`, which the incomplete gamma function
+still rounds onto 1. Values of a function at such an argument take longer, up to 6 s for the zeta functions at
+`k = 200`, which are evaluated at 520 digits.
+
+| `.Evaled` | Was (master) | Now |
+|---|---|---|
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 2)` | `-1` | `-1.000...000 - 5.273827463721634662e-82 i` |
+| `zeta(-1 + 10^(-80) * sqrt(3) * i, 2)` | `-1.0833...333` | `-1.0833...333 - 2.865178255353333307e-81 i` |
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 1/2)` | `3.955370597791225997e-82 i` | `-5.815500908903394878e-162 + 3.955370597791225997e-82 i` |
+| `harmonicnumber(1 + 10^(-80) * sqrt(3) * i)` | `1` | `1.000...000 + 1.117058571313150892e-80 i` |
+| `harmonicnumber(2 + 10^(-80) * sqrt(3) * i)` | `1.5000...000` | `1.5000...000 + 6.840458694209315689e-81 i` |
+| `lambertw(10^(-60) * sqrt(3) * i)` | `1.732050807568877294e-60 i` | `3.000...000e-120 + 1.732050807568877294e-60 i` |
+| `(-8 + 10^(-60) * sqrt(3) * i) ^ (1/3)` | `1 + 1.7320508075688772935...i` | `1.000...000125 + 1.7320508075688772935...i` |
+| `arcsec(1 + 10^(-70) * sqrt(3) * i)` | `1.316...2658595866776201e-35 + ...` | `1.316...2658595866890177e-35 + ...` |
+| `cos(10^(-60) * sqrt(3) * i)` | `1` | `1.000...000` (`1 + 1.5 10^(-120)`, past the working digits) |
+
+`10^80` and `10^90` below stand for the integers, which are printed in full.
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `zeta(-2 + 10^(-80) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^80 - 2, 2)` |
+| `zeta(-2 + 10^(-90) * sqrt(3) * i, 2)` | `-1` | `zeta(i sqrt(3) / 10^90 - 2, 2)` |
+| `harmonicnumber(1 + 10^(-80) * sqrt(3) * i)` | `1` | `harmonicnumber(1 + i sqrt(3) / 10^80)` |
 
 ### A trigonometric function of a multiple of `pi` near a table angle, or too large to reduce, keeps its value
 

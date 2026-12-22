@@ -1257,8 +1257,14 @@ namespace AngouriMath
             /// 1 / value = cos(x)
             /// x = arccos(1 / value)
             /// </summary>
+            /// <remarks>
+            /// <c>1 / value</c> is taken without the downcasting, which near 1 rounded the part of it that the arccosine
+            /// reads: <c>1 / (1 + 10^(-70) sqrt(3) i)</c> is <c>1 - 3 10^(-140) - 1.7 10^(-70) i</c>, its real part was 1
+            /// even at 260 digits, and <c>arcsec(1 + 10^(-70) sqrt(3) i)</c> was <c>arccos</c> of the conjugate, wrong past
+            /// its 85th digit. https://github.com/asc-community/AngouriMath/issues/3045
+            /// </remarks>
             public static Complex Arcsecant(Complex num)
-                => Arccos(1 / num);
+                => Arccos(ReciprocalUnrounded(num));
 
             /// <summary>
             /// csc(x) = value
@@ -1266,8 +1272,21 @@ namespace AngouriMath
             /// 1 / value = sin(x)
             /// x = arcsin(1 / value)
             /// </summary>
+            /// <remarks>As <see cref="Arcsecant"/> takes <c>1 / value</c>.</remarks>
             public static Complex Arccosecant(Complex num)
-                => Arcsin(1 / num);
+                => Arcsin(ReciprocalUnrounded(num));
+
+            // Exact where num is, and a Real where it is real: the arcsine and arccosine of a Complex that is not a Real
+            // take the logarithmic form, which is NaN at their branch points 1 and -1.
+            private static Complex ReciprocalUnrounded(Complex num)
+            {
+                if (num.IsExact)
+                    return 1 / num;
+                Complex reciprocal;
+                using (MathS.Settings.DowncastingEnabled.Set(false))
+                    reciprocal = 1 / num;
+                return Complex.CreateUnrounded(reciprocal.RealPart.EDecimal, reciprocal.ImaginaryPart.EDecimal);
+            }
 
             /// <summary>
             /// Defines the Signum function on complex numbers
