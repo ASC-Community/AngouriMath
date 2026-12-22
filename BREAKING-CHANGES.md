@@ -2078,7 +2078,7 @@ to its side, though it can cross at a higher order: `ln(1 + i x)^2` is `-x^2 + i
 `arccos(2 ln(1 + i x)^2 + 2)` jumps at 0, and its derivative there was 0. That is now claimed only where double
 intervals at four points cannot show the argument off the cut's line, so `e^(i x) + e^(-i x)`, which moves along the
 reals, keeps its derivatives. Where the argument is on the cut and the part left out would have kept the derivative,
-it is now `NaN`: `cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))` at `pi` heals, and its derivative there, 0, is declined.
+it became `NaN`; the next entry gives most of those back.
 Measured on master 63dc25f6b and on this branch over 3000 generated `w(f(a u + b))`, `u` among 18 nested and
 non-polynomial arguments at points where `a u + b` meets `f`'s cut and beside them, judged by mpmath's one-sided
 difference quotients at 50 digits, through `.Evaled` and `.Simplify()` alike: 217 wrong answers are right, none stays
@@ -2096,7 +2096,47 @@ along it or touches it at an order not read, and the condition that says so is c
 | `x arcosh(ln(x)^2)`, -2 | `3.1652 + 2.0971i` | the same |
 | `arcosh(2 ln(x)^2 - 2) + x^2`, `1/2` | `20.6400` | the same |
 | `exp(arccos(e^(i x) + e^(-i x) + 1))`, 1 | `0.9024 - 0.1909i` | the same |
-| `cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))`, `pi` | `0` | `NaN`: it heals, and the condition that says so is cut |
+
+### A symbolic derivative on a branch cut has its value where a nested argument does not cross it, and where a factor is 0
+
+**Silent: `NaN` becomes the value, and wrong values become `NaN`.** `f.Differentiate(x)` put in where an argument is on a
+branch cut was `NaN` in two cases where the derivative exists ([#2819](https://github.com/asc-community/AngouriMath/issues/2819)).
+
+- A nested argument that moves along the cut, or touches it from the side the function takes its value from, or where the
+  expression heals, and whose condition was longer than the limit on one, or that touches the cut at the second order,
+  which was not read. The logarithm in `arcosh`, `artanh` and `arcotanh` is now read by the function's own argument,
+  `v` and not `v + sqrt(v + 1) sqrt(v - 1)`, a nested argument is read to the second derivative, and a long condition is
+  cut down to as many of its parts as fit.
+- An argument that touches the cut from the side the function does not take its value from, in a function multiplied by a
+  polynomial that is 0 there. The derivative is the other branch's, which is written as a case at the point:
+  `x sqrt(-i x sin(x) - 2)` is differentiated to a piecewise with a case for `x = 0`.
+
+And it had a value where the function jumps, in one: where the expression is the same on the far side of the cut at the four
+points that was read at, and not elsewhere. All four can be on one part of the cut, as for `cosh(arcsec(1/2 - e^(i pi x)))`,
+or on one side of a corner of `abs` or a root. It is now read on each part of the cut, and as one formula, in which every
+other function with a branch or a corner can take any value.
+
+Conditions printed on a derivative through `arcosh`, `artanh`, `arcotanh` or a nested argument change with it.
+Measured on master 7e7da478f and on this branch, judged by mpmath's one-sided difference quotients at 100 digits: of 6000
+generated `w(f(a u + b))`, 390 that were `NaN` where the derivative exists are 54, and the one wrong is right, with none
+worse. The 54 are mostly an argument at the end of its cut, as `arcosh(u)` at `u = -1`. Of 900 with a corner of their own,
+119 wrong are right, and 10 that were right become `NaN`: `f(u) (abs(x + 2) - (x + 2))` past -2, where the factor is 0,
+which had no condition there for the reason it had none before -2, where it jumps.
+
+| `f.Differentiate(x)` put in at | Was, on master 7e7da478f | Now |
+|---|---|---|
+| `cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))`, `pi` | `NaN` | `0` |
+| `exp(arcosh(2 e^(i pi sqrt(x)) - 2))`, 1 | `NaN` | `-6.3862i` |
+| `x arcosh(i x sin(x) - 2)`, 0 | `NaN` | `1.3170 + 3.1416i` |
+| `ln(3 ln(e^(i x^2)) - 2) + x`, 0 | `NaN` | `1` |
+| `arccotan(i ln(ln(x)))^2`, 2 | `NaN` | `0.6406 - 2.6178i` |
+| `x sqrt(-i x sin(x) - 2)`, 0 | `NaN` | `-1.4142i` |
+| `x ln(-i x^2 - 2)`, 0 | `NaN` | `0.6931 - 3.1416i` |
+| `x / sqrt(-i x^2 - 2) + 3 x`, 0 | `NaN` | `3 + 0.7071i` |
+| `cosh(arcsec(1/2 - e^(i pi x)))`, 2, which jumps | `-21.0410 + 81.4069i` | `NaN` |
+| `arccos(2 + i sin(pi x))^2 + arccos(2 + i sin(pi x)) (abs(x + 2) - (x + 2))`, -3, which jumps | `3.6276 + 2.1435i` | `NaN` |
+| `arcosh(2 e^(i pi sqrt(x)) - 2)`, 1, which jumps | `NaN` | the same |
+| `(x - 1) ln(-i x^2 - 2)`, 0, whose value there is apart from both sides' | `NaN` | the same |
 
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 

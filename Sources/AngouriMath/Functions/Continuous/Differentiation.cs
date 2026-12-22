@@ -100,13 +100,129 @@ namespace AngouriMath
             if (beingDifferentiated is not null)
                 return WhereItDoesNotJump(InnerDifferentiate(variable), variable);
             beingDifferentiated = this;
+            // Kept, as a condition being written for another expression takes derivatives of its own.
+            var outside = aConditionIsWritten;
+            aConditionIsWritten = false;
+            Entity derivative;
+            bool conditioned;
             try
             {
-                return WhereItDoesNotJump(InnerDifferentiate(variable), variable);
+                derivative = WhereItDoesNotJump(InnerDifferentiate(variable), variable);
             }
             finally
             {
                 beingDifferentiated = null;
+                conditioned = aConditionIsWritten;
+                aConditionIsWritten = outside;
+            }
+            return conditioned ? WhereAFactorIsZero(derivative, variable) : derivative;
+        }
+
+        /// <summary>Set where the derivative being taken has a condition of <see cref="WhereItDoesNotJump(Entity, Variable)"/> in it.</summary>
+        [System.ThreadStatic] private static bool aConditionIsWritten;
+
+        /// <summary>
+        /// <paramref name="derivative"/>, of this expression, with its value named where a polynomial factor of a
+        /// function with a branch cut is 0 and the conditions of <see cref="WhereItDoesNotJump(Entity, Variable)"/> leave
+        /// it none, though it has one.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The conditions say where the derivative the rules write holds. Where the argument touches its cut from the
+        /// side the function does not take its value from, the function takes its other branch on both sides, and the
+        /// expression is continuous there only where the two branches agree, as they do where the function is
+        /// multiplied by 0: <c>x sqrt(-i x sin(x) - 2)</c> at 0 is 0, and its derivative is <c>-sqrt(2) i</c>, that of
+        /// <c>-x sqrt(-i x sin(x) - 2)</c>. What holds there is another expression, for the whole and not for the function,
+        /// so it is written as a case at the point. The zeros of the factors are the points where that can be
+        /// asked in general, and <see cref="AtAPointOfACut"/> decides each, exactly.
+        /// </para>
+        /// <para>
+        /// The case is the derivative as a function, not its value, for the reason
+        /// <see cref="SineOverItsArgument"/> gives, and as there the integrator and a reader beside the point get the
+        /// derivative without it.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </para>
+        /// </remarks>
+        private Entity WhereAFactorIsZero(Entity derivative, Variable variable)
+        {
+            if (Functions.Algebra.Integration.IsIntegrating || readingBesideThePoint > 0)
+                return derivative;
+            List<(Entity Argument, bool AlongTheReals)>? cuts = null;
+            var known = casesWritten ??= new();
+            if (!known.TryGetValue((this, variable), out var cases))
+            {
+                cases = new List<Providedf>();
+                foreach (var zero in ZerosOfFactors(variable))
+                    if (MayBeOnACut(zero) && derivative.Substitute(variable, zero).Evaled.IsNaN)
+                    {
+                        var holds = this;
+                        if (AtAPointOfACut(this, variable, 1, zero, static () => MathS.NaN, new Derivativef(this, variable, 1), branch => holds = branch) is Complex { IsNaN: false })
+                            cases.Add(new Providedf(WithTheRulesOnly(() => holds.DerivativeOver(variable)), ((Entity)variable).EqualTo(zero)));
+                    }
+                if (known.Count >= 256)
+                    known.Clear();
+                known[(this, variable)] = cases;
+            }
+            return cases.Count is 0 ? derivative : MathS.Piecewise(cases.Append(new Providedf(derivative, Boolean.True)));
+
+            // Whether double intervals leave an argument on the line of its cut at the point: where they show each off
+            // it, the conditions hold there, and the derivative is not evaluated to see it.
+            bool MayBeOnACut(Entity point)
+            {
+                cuts ??= Nodes.Where(node => node.ContainsNode(variable)).Distinct()
+                    .SelectMany(node => Functions.TreeAnalyzer.CutsOf(node, variable))
+                    .Where(cut => cut.Argument.ContainsNode(variable)).Select(cut => (cut.Argument, cut.AlongTheReals)).ToList();
+                return cuts.Any(cut => Numerics.IntervalEvaluation.Of(cut.Argument.Substitute(variable, point)) is not { } at
+                    || !((cut.AlongTheReals ? at.Im : at.Re).Mignitude > 0));
+            }
+        }
+
+        /// <summary>The cases <see cref="WhereAFactorIsZero"/> wrote, by expression and variable.</summary>
+        [System.ThreadStatic] private static Dictionary<(Entity Whole, Variable Variable), List<Providedf>>? casesWritten;
+
+        /// <summary>
+        /// The real zeros, where they are written exactly, of the polynomials in <paramref name="variable"/> that
+        /// multiply a function with a branch cut in this expression.
+        /// </summary>
+        private List<Entity> ZerosOfFactors(Variable variable)
+        {
+            var zeros = new List<Entity>();
+            foreach (var node in Nodes)
+                if (node is Mulf(var left, var right))
+                {
+                    if (HasACutInIt(right)) Gather(left);
+                    if (HasACutInIt(left)) Gather(right);
+                }
+                else if (node is Divf(var dividend, var divisor) && HasACutInIt(divisor))
+                    Gather(dividend);
+            return zeros.Distinct().ToList();
+
+            bool HasACutInIt(Entity part) => part.Nodes.Any(node => Functions.TreeAnalyzer.HasACut(node, variable));
+
+            void Gather(Entity factor)
+            {
+                switch (factor)
+                {
+                    case var _ when !factor.ContainsNode(variable):
+                        break;
+                    case Variable:
+                        zeros.Add(Integer.Zero);
+                        break;
+                    case Mulf(var left, var right):
+                        Gather(left);
+                        Gather(right);
+                        break;
+                    case Divf(var dividend, _):
+                        Gather(dividend);
+                        break;
+                    case Powf(var @base, Integer { IsPositive: true }):
+                        Gather(@base);
+                        break;
+                    case var _ when IsWrittenAsAPolynomial(factor, variable) && !factor.Vars.Any(name => name != variable)
+                            && MathS.SolveEquation(factor, variable) is Set.FiniteSet roots:
+                        zeros.AddRange(roots.Where(static root => root.Evaled is Real { IsFinite: true } && root.Complexity < 40));
+                        break;
+                }
             }
         }
 
@@ -168,7 +284,8 @@ namespace AngouriMath
         /// would condition the derivative of nearly every <c>ln(a x + b)</c> on what the name is.
         /// A polynomial argument is read to the fourth derivative, a rational function of real
         /// expressions, polynomials and functions of those to the second, and one nested deeper,
-        /// <c>ln(ln(x))</c> in <c>arctan(ln(ln(x)))</c> or <c>e^(i pi sqrt(x))</c> in ln, to the first,
+        /// <c>ln(ln(x))</c> in <c>arctan(ln(ln(x)))</c> or <c>e^(i pi sqrt(x))</c> in ln, to the first where it may
+        /// be on the cut's line throughout and to the second otherwise,
         /// and where the condition is long (<see cref="NestedConditionSize"/>), cut down to the parts that fit,
         /// down to the argument being off the cut alone. Built of <c>x</c>
         /// and real numbers alone, it is read where a logarithm is in it and it can cross the cut:
@@ -215,7 +332,10 @@ namespace AngouriMath
                     known.Clear();
                 known[key] = where;
             }
-            return where == Boolean.True ? rule : rule.Provided(where);
+            if (where == Boolean.True)
+                return rule;
+            aConditionIsWritten = true;
+            return rule.Provided(where);
         }
 
         /// <summary>
@@ -269,6 +389,9 @@ namespace AngouriMath
                     continue;
                 var polynomial = IsWrittenAsAPolynomial(argument, variable);
                 var nested = !polynomial && !IsRationalInSimpleParts(argument, variable);
+                // A nested argument is read to the first derivative where it may be on the line throughout, which that
+                // one says, and to the second, whose sign says from which side it touches the cut, where it is not.
+                var orders = polynomial ? 4 : nested && OnItsLineAtThePoints(argument, alongTheReals, variable) ? 1 : 2;
                 Entity? crossing = null;
                 if (polynomial && NeverMeetsItsCut(argument, alongTheReals, onTheCut, variable, out crossing))
                     continue;
@@ -276,16 +399,18 @@ namespace AngouriMath
                 // arccot takes the value from the left on (0, i) and from the right on [0, -i), so
                 // an argument moving along the imaginary axis changes side at 0: arccot(i x).
                 var flat = this is Arccotanf
-                    ? Or(!im.EqualTo(Integer.Zero), KeepsToItsSide(argument, true, static (_, _) => Boolean.False, static (_, _) => Boolean.True, variable, Boolean.True, polynomial ? 4 : nested ? 1 : 2))
+                    ? Or(!im.EqualTo(Integer.Zero), KeepsToItsSide(argument, true, static (_, _) => Boolean.False, static (_, _) => Boolean.True, variable, Boolean.True, orders))
                     : Boolean.True;
-                var keeps = KeepsToItsSide(argument, alongTheReals, fromAbove, fromBelow, variable, flat, polynomial ? 4 : nested ? 1 : 2);
+                var keeps = KeepsToItsSide(argument, alongTheReals, fromAbove, fromBelow, variable, flat, orders);
                 // Along the cut's line on an open set of the real line, where the shapes say so:
                 // that reads by x alone, where the parts' derivatives are compared exactly, and a
-                // part that is 0 but not written so would not be read as 0.
+                // part that is 0 but not written so would not be read as 0. arccot changes side along the
+                // imaginary axis at 0 alone.
                 Entity alongIt = Boolean.False;
-                if (this is not Arccotanf && (alongTheReals ? Functions.TreeAnalyzer.WhereReal(argument, variable)
+                if ((alongTheReals ? Functions.TreeAnalyzer.WhereReal(argument, variable)
                         : Functions.TreeAnalyzer.WhereImaginary(argument, variable)) is var along && along != Boolean.False)
-                    keeps = Or(keeps, alongIt = And(variable.In(Core.Domain.Real), along));
+                    keeps = Or(keeps, alongIt = And(And(variable.In(Core.Domain.Real), along),
+                        this is Arccotanf ? !im.EqualTo(Integer.Zero) : Boolean.True));
                 if (keeps == Boolean.True)
                     continue;
                 var heals = Heals(index, variable, argument, alongTheReals, crossing, polynomial);
@@ -297,31 +422,50 @@ namespace AngouriMath
                 // shorter one claims the rule on less, and the shortest, off the cut, still claims it only
                 // where the function has a derivative.
                 if (nested && condition.Complexity > NestedConditionSize)
-                    condition = new[] { Or(off, keeps), Or(off, Or(alongIt, heals)), Or(off, alongIt), Or(off, heals) }
-                        .FirstOrDefault(static shorter => shorter.Complexity <= NestedConditionSize) ?? off;
+                    condition = CutDown(new[] { Or(off, orders == 1 ? keeps : alongIt), Or(off, alongIt) }
+                        .FirstOrDefault(static shorter => shorter.Complexity <= NestedConditionSize) ?? off, condition);
                 where = And(where, condition);
             }
             return where;
         }
 
         /// <summary>
+        /// <paramref name="condition"/>, or of any others, cut down to <see cref="NestedConditionSize"/>: the part
+        /// <paramref name="chosen"/> first, and then each of the rest, the shortest first, that still fits. Each
+        /// alone is enough for the derivative, so any of them claims it only where the whole does.
+        /// </summary>
+        private static Entity CutDown(Entity chosen, Entity condition)
+        {
+            foreach (var part in Alternatives(condition).Except(Alternatives(chosen)).OrderBy(static part => part.Complexity))
+                if (chosen.Complexity + part.Complexity < NestedConditionSize)
+                    chosen = Or(chosen, part);
+            return chosen;
+
+            // `z and (p or q)`, touching the cut from above on one part of it and from below on the other, is two.
+            static IEnumerable<Entity> Alternatives(Entity either) => either switch
+            {
+                Orf(var left, var right) => Alternatives(left).Concat(Alternatives(right)),
+                Andf(var both, Orf(var left, var right)) => new[] { both & left, both & right },
+                _ => new[] { either }
+            };
+        }
+
+        /// <summary>
         /// The most nodes a condition is written in for an argument nested deeper than <see cref="IsRationalInSimpleParts"/>
-        /// reads. arsinh's of <c>sinh(sqrt(i x sin(x)))</c> has two such arguments, whose whole conditions are 971 and 339
-        /// nodes: they took its derivative from 466 characters to 3140, and <c>Simplify</c> of the derivative of
-        /// <c>((x^2)^6)^(1/3)</c> minus it from 0.14 s to 1.6 s. <c>arctan(ln(ln(x)))</c>'s is 123 and ln's of
-        /// <c>e^(i pi sqrt(x))</c> 57.
+        /// reads. Without one, <c>arsinh(sinh(sqrt(i x sin(x))))</c>'s derivative goes from 466 characters to 3140, and
+        /// <c>Simplify</c> of the derivative of <c>((x^2)^6)^(1/3)</c> minus it from 0.14 s to 1.6 s. Of 291 derivatives on a
+        /// cut, 248 are kept at 384 nodes and 249 at 512, and no more at 768, where they are a tenth
+        /// longer.
         /// </summary>
         /// <remarks>
         /// A longer condition is cut down rather than left out, which left the derivative one side's where the
-        /// function jumps: <c>x arcosh(ln(x)^2)</c> at -1 was <c>2.9800 + 2.5017 i</c>, where the whole condition of
-        /// arcosh's logarithm is 574 nodes, and <c>arcosh(2 e^(i pi x))^2</c> at 1 was <c>-22.7929 + 9.5548 i</c>. In
-        /// order, it keeps the argument keeping to its side, then moving along the cut or the expression healing, then
-        /// moving along the cut, then healing, and last the argument off the cut alone, the first that fits. Each holds
-        /// only where the whole condition does, so where the argument is on the cut the derivative is declined where the
-        /// part left out would have kept it: <c>cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))</c> at <c>pi</c>, which heals.
+        /// function jumps: <c>arcosh(2 e^(i pi x))^2</c> at 1 was <c>-22.7929 + 9.5548 i</c>. It keeps the argument
+        /// off the cut, and moving along it where that fits, and then the shortest first what else fits: see
+        /// <see cref="CutDown"/>. Each holds only where the whole condition does, so where the argument
+        /// is on the cut the derivative is declined where the part left out would have kept it.
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </remarks>
-        private const int NestedConditionSize = 256;
+        private const int NestedConditionSize = 512;
 
         // Walks the cached children rather than Nodes, whose iterator allocates on every
         // derivative of an ordinary real function.
@@ -339,8 +483,8 @@ namespace AngouriMath
         /// <summary>
         /// Whether <paramref name="argument"/> is a rational function of parts each real, a polynomial, or a function of
         /// one of those: <c>ln(x)^2</c>, <c>x e^(i pi x)</c>, <c>u + sqrt(u + 1) sqrt(u - 1)</c> for a polynomial
-        /// <c>u</c>. One nested deeper, as arsinh's of <c>sinh(sqrt(i x sin(x)))</c>, is read to the first derivative
-        /// only, and only where its condition is short: read as these are, it wrote a condition many times the
+        /// <c>u</c>. One nested deeper, as arsinh's of <c>sinh(sqrt(i x sin(x)))</c>, is read in fewer derivatives,
+        /// and its condition cut down where it is long: read as these are, it wrote a condition many times the
         /// derivative's size, which <c>Simplify</c> took seconds over, on derivatives that were right.
         /// </summary>
         private static bool IsRationalInSimpleParts(Entity argument, Variable variable)
@@ -750,11 +894,17 @@ namespace AngouriMath
             {
                 var (written, across) = (whole, whole);
                 var signs = new List<(Variable Stand, Entity Sign)>();
+                var moved = new List<(Entity Node, Entity Other)>();
                 foreach (var node in nodes)
                 {
                     var stand = Variable.CreateUnique(written, "s");
                     if (node.AcrossItsCut(cut, variable, stand, out var sign) is not { } other)
                         return null;
+                    sign = sign?.InnerSimplified;
+                    // The same for every x, 1 for arccos's of 2 + i sin(x).
+                    if (sign is not null && !sign.ContainsNode(variable))
+                        (other, sign) = (other.Substitute(stand, sign), null);
+                    moved.Add((node, other));
                     written = written.Substitute(node, other);
                     across = across.Substitute(node, sign is null ? other : other.Substitute(stand, sign));
                     if (sign is not null)
@@ -782,10 +932,20 @@ namespace AngouriMath
                 if (!VariesAtTwoPoints(difference, variable))
                     using (MathS.Settings.DecimalPrecisionContext.Set(SampledDigits))
                         sampled = Sampled(difference, variable);
-                if (sampled is { IsZero: true })
-                    return Boolean.True;
-                if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
+                // The points can all be on one part of the cut: re(1/2 - e^(i pi x)) is above 0 at each of them, where
+                // cosh(arcsec) of it is the same on the far side, and below 0 at x = 2, where it jumps.
+                Entity onParts = Boolean.False;
+                if (signs.Count > 0)
+                {
+                    if (sampled is not null || !polynomial)
+                        onParts = OnPartsOfTheCut();
+                }
+                else if (sampled is { IsZero: true })
+                    onParts = IsOneFormulaAcross(whole, 0) ? Boolean.True : Boolean.False;
+                else if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
                     return Boolean.False;
+                if (onParts == Boolean.True)
+                    return Boolean.True;
                 // For any other argument the derivative of the difference is compared, where it is short, rather
                 // than the two derivatives, which written out for an argument such as i x sin(x) made the
                 // condition many times the derivative's size.
@@ -793,11 +953,79 @@ namespace AngouriMath
                 {
                     var slope = signs.Aggregate((written - whole).InnerSimplified.DerivativeOver(variable),
                         (it, pair) => it.Substitute(pair.Stand, pair.Sign)).InnerSimplified;
-                    return And(difference.EqualTo(Integer.Zero), slope.EqualTo(Integer.Zero));
+                    return Or(onParts, And(difference.EqualTo(Integer.Zero), slope.EqualTo(Integer.Zero)));
                 }
                 var acrossDerivative = signs.Aggregate(written.DerivativeOver(variable), (it, pair) => it.Substitute(pair.Stand, pair.Sign));
-                return And(difference.EqualTo(Integer.Zero),
-                    (acrossDerivative - WholeDerivative()).InnerSimplified.EqualTo(Integer.Zero));
+                return Or(onParts, And(difference.EqualTo(Integer.Zero),
+                    (acrossDerivative - WholeDerivative()).InnerSimplified.EqualTo(Integer.Zero)));
+
+                // On one part of the cut F can be G for every x where on the other it is not: past 1 arccos is minus
+                // itself on the far side, which its cosh and its square are even in, and before -1 it is 2 pi minus it.
+                Entity OnPartsOfTheCut()
+                {
+                    if (signs is not [var (_, sign)])
+                        return Enumerable.Range(0, 1 << signs.Count).All(parts => IsOneFormulaAcross(whole, parts)) ? Boolean.True : Boolean.False;
+                    return (IsOneFormulaAcross(whole, 0), IsOneFormulaAcross(whole, 1)) switch
+                    {
+                        (true, true) => Boolean.True,
+                        (true, false) => sign.EqualTo(Integer.One),
+                        (false, true) => sign.EqualTo(Integer.MinusOne),
+                        _ => Boolean.False
+                    };
+                }
+
+                // Whether the part of F is that of G for every x, with the signs 1, or -1 where the bit of the sign is
+                // set. The points it is read at speak for every x only of one formula, with no branch or corner: past
+                // x = -2 alone, w^2 + w (abs(x + 2) - x - 2) is even in w = arccos(u). So this function, and each other
+                // with a branch or a corner, is given a value of its own at each point, unrelated to the others', and
+                // one with this function in it is the same across where what it is taken of is. Where that is not the
+                // same, as arcosh's logarithm, minus itself with one of its roots moved across, which cosh is even
+                // in, that one and this function are read as they are, and only the others given values of their own.
+                bool IsOneFormulaAcross(Entity part, int parts)
+                {
+                    var apart = new List<Entity>();
+                    Gather(part);
+                    var changed = apart.Any(one => moved.All(pair => pair.Node != one) && moved.Any(pair => one.ContainsNode(pair.Node))
+                        && !one.DirectChildren.All(child => IsOneFormulaAcross(child, parts)));
+                    if (changed && signs.Count > 0)
+                        return false;
+                    var (here, there) = (part, part);
+                    var count = 0;
+                    foreach (var one in apart.Distinct().OrderByDescending(static one => one.Complexity).ToList())
+                    {
+                        if (changed && moved.Any(pair => one.ContainsNode(pair.Node)))
+                            continue;
+                        count++;
+                        var value = variable * Rational.Create(2 * count + 1, 7) + Rational.Create(count * count + 3, 11);
+                        Entity other = value;
+                        if (moved.FirstOrDefault(pair => pair.Node == one).Other is { } far)
+                            other = signs.Select((pair, bit) => (pair.Stand, Sign: (parts >> bit & 1) == 0 ? Integer.One : Integer.MinusOne))
+                                .Aggregate(far, (it, pair) => it.Substitute(pair.Stand, pair.Sign)).Substitute(one, value);
+                        (here, there) = (here.Substitute(one, value), there.Substitute(one, other));
+                    }
+                    if (changed)
+                        there = moved.Aggregate(there, static (it, pair) => it.Substitute(pair.Node, pair.Other));
+                    var gap = (there - here).InnerSimplified;
+                    if (gap == Integer.Zero)
+                        return true;
+                    if (VariesAtTwoPoints(gap, variable))
+                        return false;
+                    using (MathS.Settings.DecimalPrecisionContext.Set(SampledDigits))
+                        return Sampled(gap, variable) is { IsZero: true };
+
+                    void Gather(Entity e)
+                    {
+                        if (!e.ContainsNode(variable))
+                            return;
+                        if (moved.Any(pair => pair.Node == e) || !HasNoBranchOfItsOwn(e, variable))
+                        {
+                            apart.Add(e);
+                            return;
+                        }
+                        foreach (var child in e.DirectChildren)
+                            Gather(child);
+                    }
+                }
             }
 
             Entity WholeDerivative()
@@ -821,6 +1049,12 @@ namespace AngouriMath
                     && (enclosed.Re.Mignitude.Sign > 0 || enclosed.Im.Mignitude.Sign > 0) ? false : null;
             }
         }
+
+        // Sums, products, quotients, whole powers, exponentials and the trigonometric functions, which are one formula
+        // in what they are taken of.
+        private static bool HasNoBranchOfItsOwn(Entity e, Variable variable)
+            => e is Variable or Sumf or Minusf or Mulf or Divf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Powf(_, Integer)
+                || e is Powf(var @base, _) && !@base.ContainsNode(variable);
 
         // The value of the difference between F and G where it is the same at a few points, read
         // by value, the names besides the variable given values too: 0 where F is G for every
@@ -994,10 +1228,14 @@ namespace AngouriMath
         /// <c>x</c>. A point that is a name is where the derivative, a function, is taken, as
         /// <see cref="Differentiate(Variable)"/> writes it.
         /// </para>
+        /// <para>
+        /// Where the derivative is not the rules' but another branch's, <paramref name="onTheBranch"/> is given the
+        /// expression on that branch.
+        /// </para>
         /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
         /// </remarks>
         internal static Entity? AtAPointOfACut(Entity expression, Variable variable, int iterations, Entity point,
-            System.Func<Entity> rules, Entity declined)
+            System.Func<Entity> rules, Entity declined, System.Action<Entity>? onTheBranch = null)
         {
             if (point.Evaled is not Complex { IsNaN: false } at || !expression.ContainsNode(variable))
                 return null;
@@ -1082,7 +1320,10 @@ namespace AngouriMath
                     return Decline(single);
                 var acrossDerivative = across.DerivativeOver(variable).Substitute(variable, point).Evaled;
                 if (how is Functions.TreeAnalyzer.MeetingACut.TouchesFromTheOtherSide)
+                {
+                    onTheBranch?.Invoke(across);
                     return acrossDerivative is Complex { IsNaN: false } ? acrossDerivative : Decline(single);
+                }
                 return Compare(ruled, acrossDerivative) switch
                 {
                     true => null,
@@ -1162,12 +1403,12 @@ namespace AngouriMath
                     case null:
                         return Decline(met.ToArray());
                 }
-                return Compare(ruled, fromTheLeft) switch
-                {
-                    true => null,
-                    false when fromTheLeft is Complex { IsNaN: false } => fromTheLeft,
-                    _ => Decline(met.ToArray())
-                };
+                if (Compare(ruled, fromTheLeft) is not { } sameAsTheRules)
+                    return Decline(met.ToArray());
+                if (sameAsTheRules)
+                    return null;
+                onTheBranch?.Invoke(left);
+                return fromTheLeft is Complex { IsNaN: false } ? fromTheLeft : Decline(met.ToArray());
 
                 Entity? OnOneSide(int side)
                 {

@@ -490,6 +490,74 @@ namespace AngouriMath.Tests.Convenience
             AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
         }
 
+        /// <summary>
+        /// The derivative exists on the cut where the expression heals, or the argument moves along the cut or touches
+        /// it from the side the function takes its value from, and was NaN where the condition that says so was longer
+        /// than the limit on one, or the argument was read to the first derivative only. The expected values are
+        /// mpmath's one-sided difference quotients at 100 digits, which agree; NaN is where the function jumps, or has a
+        /// value at the point apart from both sides'.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("cos(arcosh(2 (e^(i x) + e^(-i x)) + 2))", "pi", 0.0, 0.0)]
+        [InlineData("exp(arcosh(2 e^(i pi sqrt(x)) - 2))", "1", 0.0, -6.3862155943686827561)]
+        [InlineData("x arcosh(i x sin(x) - 2)", "0", 1.3169578969248167086, 3.1415926535897932385)]
+        [InlineData("x arcosh((1/2) (e^(i x) + e^(-i x)) - 2)", "pi", 1.7627471740390860505, 3.1415926535897932385)]
+        [InlineData("ln(3 ln(e^(i x^2)) - 2) + x", "0", 1.0, 0.0)]
+        [InlineData("arccotan(i ln(ln(x)))^2", "2", 0.64061028228026489298, -2.6178388717317750394)]
+        [InlineData("arcosh(2 e^(i pi sqrt(x)) - 2)", "1", double.NaN, 0.0)]
+        [InlineData("arcosh(-i x sin(x) - 2) + x", "0", double.NaN, 0.0)]
+        [InlineData("ln(-3 ln(e^(i x^2)) - 2) + x", "0", double.NaN, 0.0)]
+        [InlineData("cosh(arcsec((1/2) e^(i pi sqrt(x))))", "4", 0.0, 0.87783866543653289589)]
+        [InlineData("arcosh(ln(x)^2)", "-1", double.NaN, 0.0)]
+        [InlineData("arccos(4 e^(i pi x) - 1)^2 + arccos(4 e^(i pi x) - 1) (abs(x + 2) - (x + 2))", "-4", double.NaN, 0.0)]
+        [InlineData("arccos(2 + i sin(pi x))^2 + arccos(2 + i sin(pi x)) (abs(x + 2) - (x + 2))", "-3", double.NaN, 0.0)]
+        [InlineData("cosh(arcosh(-2 e^(i pi sqrt(x)) - 2))", "1", 0.0, 3.1415926535897932385)]
+        [InlineData("cos(arccotan(-2 e^(i x sin(x)) + 2))", "0", 0.0, 0.0)]
+        [InlineData("cosh(arcsec(-e^(i pi x) + 1/2))", "2", double.NaN, 0.0)]
+        [InlineData("cosh(arcsec(-e^(i pi x) + 1/2))", "1", 0.0, 1.7680000510507022318)]
+        public void Issue2819_TheSymbolicDerivativeWhereANestedArgumentMeetsItsCutAndNothingJumps(string input, string at, double re, double im)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            AssertTheDerivative(derivative.Substitute("x", at.ToEntity()).Evaled, re, im);
+            AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
+        }
+
+        /// <summary>
+        /// Where the argument touches its cut from the far side, the function takes its other branch on both sides, and
+        /// multiplied by a factor that is 0 there it has a derivative, the other branch's, which no condition on the
+        /// rules' says: it is a case of its own. The expected values are mpmath's one-sided difference quotients at 100
+        /// digits; NaN is where they differ, or the factor is not 0 and the value at the point is apart from both sides'.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </summary>
+        [Theory]
+        [InlineData("x sqrt(-i x sin(x) - 2)", "0", 0.0, -1.4142135623730950488)]
+        [InlineData("x sqrt(-i x sin(x) - 2)", "1", 0.75114116897307160925, -1.5366992592544612769)]
+        [InlineData("x ln(-i x^2 - 2)", "0", 0.69314718055994530942, -3.1415926535897932385)]
+        [InlineData("(x^2 - 1) arcosh(-i (x - 1)^2 - 2)", "1", 2.6339157938496334173, -6.2831853071795864769)]
+        [InlineData("(x^2 - 1) arcosh(-i (x - 1)^2 - 2)", "-1", -4.3971460558418715653, 4.049333073516038281)]
+        [InlineData("x / sqrt(-i x^2 - 2) + 3 x", "0", 3.0, 0.7071067811865475244)]
+        [InlineData("cos(x artanh(-i x sin(x) + 2)) + x artanh(-i x sin(x) + 2)", "0", 0.5493061443340548457, -1.5707963267948966192)]
+        [InlineData("x ln(-i x^3 - 2)", "0", double.NaN, 0.0)]
+        [InlineData("(x - 1) ln(-i x^2 - 2)", "0", double.NaN, 0.0)]
+        public void Issue2819_TheSymbolicDerivativeWhereAFactorIsZeroAndTheArgumentTouchesItsCutFromTheFarSide(string input, string at, double re, double im)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            AssertTheDerivative(derivative.Substitute("x", at.ToEntity()).Evaled, re, im);
+            AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
+        }
+
+        // The case at the point is a function and not its value there, so that differentiating it again does not give 0:
+        // x ln(-i x^2 - 2) + x^2 is x^2 plus an odd function near 0, and its second derivative there is 2. NaN, not
+        // answered, is allowed.
+        [Fact]
+        public void Issue2819_TheCaseWhereAFactorIsZeroIsNotAConstant()
+        {
+            var second = "x ln(-i x^2 - 2) + x^2".ToEntity().Differentiate("x").Differentiate("x").Substitute("x", 0).Evaled;
+            if (second is not Entity.Number { IsNaN: true })
+                AssertTheDerivative(second, 2.0, 0.0);
+        }
+
         // A root's base, real, passes 0 where the root arrives at the reals from off them; where that is from
         // above, ln takes its value from that side, and where the power is whole the root is gone.
         [Theory]
