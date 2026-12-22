@@ -360,27 +360,59 @@ namespace AngouriMath
         /// the same with either, and with the modulus it is real. Taken at a negative <c>u</c>, the integral of
         /// <c>1/x</c> over <c>[-2, -1]</c> was <c>i pi - ln(-2)</c>, and over <c>[-1, 0]</c> it was
         /// <c>(-i) pi - +oo</c>, an imaginary part beside an infinity, where it is <c>-oo</c>. An argument holding
-        /// anything that is not real on the real line, such as <c>x + i</c>, a parameter or a root, is left as it was.
+        /// anything that is not real on the real line, such as <c>x + i</c> or a parameter, is left as it was.
         /// https://github.com/asc-community/AngouriMath/issues/2611
+        /// <para>
+        /// What the difference being constant asks is that <c>u</c> is real on the range, and not on the whole line: with
+        /// <c>sqrt(x) - 1</c> left as it was, the integral of <c>1/(sqrt(x) - 1)</c> over <c>[0, 1]</c> was
+        /// <c>-oo - 2 pi i</c>, where it is <c>-oo</c>. One that is real only there is taken where it is negative all over
+        /// the range: where it changes sign the logarithm breaks inside, and is left as it was. And <c>Ci(u)</c> and <c>Chi(u)</c> are <c>i pi</c> more at a
+        /// negative <c>u</c> than at <c>abs(u)</c>, as the logarithm in them is, so they are taken of the modulus alike:
+        /// that of <c>sin(x)/(x - 1)</c> over <c>[0, 1]</c> was <c>-oo - Ci(-1) sin(1)</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3080
+        /// </para>
         /// </remarks>
         private static Entity WithRealLogarithms(Entity antiderivative, Variable x, Number.Real lowest, Number.Real highest)
         {
             var samples = SamplePoints(lowest, highest);
-            var taken = new HashSet<Logf>(antiderivative.Nodes.OfType<Logf>().Where(node =>
-                node is Logf(var @base, var argument) and not Logf(_, Absf)
-                && argument.ContainsNode(x) && IsRealOnTheRealLine(argument, x)
-                && @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1
+            var taken = new HashSet<Entity>(antiderivative.Nodes.Where(node =>
+                LogarithmicArgument(node) is { } argument and not Absf && argument.ContainsNode(x)
                 // Only an argument seen to be negative in the range: elsewhere the logarithm is real already, and is
                 // left as it was written.
-                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true }))
-                );
+                && samples.Any(point => argument.Substitute(x, point).Evaled is Number.Real { IsNegative: true, IsFinite: true })
+                && (IsRealOnTheRealLine(argument, x)
+                    || IsRealOnTheRange(argument, x, lowest, highest) && IsPositiveBetweenItsBreaks(-argument, x, lowest, highest))));
             // All of them or none: where one does not stand alone, the integral is not real anyway, and the limits at a
             // break are found for the logarithms as written, ln(2)/2 for the antiderivative of artanh(x) at 1, where
             // with some of them taken of the modulus they were left undecided.
             // https://github.com/asc-community/AngouriMath/issues/2715
-            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative : antiderivative.Replace(node =>
-                node is Logf(var @base, var argument) && taken.Contains(node) ? new Logf(@base, new Absf(argument)) : node);
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative
+                : antiderivative.Replace(node => !taken.Contains(node) || LogarithmicArgument(node) is not { } argument ? node
+                    // The modulus of an argument with a root in it, which is negative all over the range, is written as -u,
+                    // whose limits at a bound are found where those of abs(u) are not.
+                    : OfArgument(node, IsRealOnTheRealLine(argument, x) ? new Absf(argument) : -argument));
         }
+
+        /// <summary>
+        /// The argument <c>u</c> of a <c>ln(u)</c>, <c>Ci(u)</c> or <c>Chi(u)</c>, which for a real <c>u</c> differs from
+        /// the same function of <c>abs(u)</c> by a constant where <c>u</c> is negative; <see langword="null"/> for any other node.
+        /// </summary>
+        private static Entity? LogarithmicArgument(Entity node) => node switch
+        {
+            Logf(var @base, var argument) when @base.Evaled is Number.Real { IsPositive: true, IsFinite: true } positive && positive != 1 => argument,
+            Cif(var argument) => argument,
+            Chif(var argument) => argument,
+            _ => null
+        };
+
+        /// <summary>A node with a <see cref="LogarithmicArgument"/>, taken of another argument.</summary>
+        private static Entity OfArgument(Entity node, Entity argument) => node switch
+        {
+            Logf(var @base, _) => new Logf(@base, argument),
+            Cif => new Cif(argument),
+            Chif => new Chif(argument),
+            _ => node
+        };
 
         /// <summary>
         /// Whether <paramref name="antiderivative"/> is <c>c node + G</c>, with <c>c</c> a constant and <c>G</c> free of
@@ -778,6 +810,49 @@ namespace AngouriMath
             };
         }
 
+        /// <summary>
+        /// Whether <paramref name="expr"/> is real at every <paramref name="x"/> strictly between two bounds where it has a
+        /// value: as <see cref="IsRealOnTheRealLine"/>, and with the roots and the logarithms of what is seen to be
+        /// positive between its zeros and breaks there.
+        /// </summary>
+        private static bool IsRealOnTheRange(Entity expr, Variable x, Number.Real lowest, Number.Real highest)
+        {
+            if (IsRealOnTheRealLine(expr, x))
+                return true;
+            if (!expr.ContainsNode(x))
+                return false;
+            return expr switch
+            {
+                Sumf or Minusf or Mulf or Divf or Absf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf or Arccotanf
+                    => expr.DirectChildren.All(child => IsRealOnTheRange(child, x, lowest, highest)),
+                Powf(var a, Number.Integer) => IsRealOnTheRange(a, x, lowest, highest),
+                Powf(var a, Number.Real { IsFinite: true } power) => IsRealOnTheRange(a, x, lowest, highest)
+                    && (Numerics.IntervalEvaluation.TheRealRootIsTaken(power) is not null || IsPositiveBetweenItsBreaks(a, x, lowest, highest)),
+                Powf(var a, var b) => !a.ContainsNode(x) && a.Evaled is Number.Real { IsPositive: true, IsFinite: true }
+                    && IsRealOnTheRange(b, x, lowest, highest),
+                Logf(var a, var b) => a.Evaled is Number.Real { IsPositive: true, IsFinite: true }
+                    && IsRealOnTheRange(b, x, lowest, highest) && IsPositiveBetweenItsBreaks(b, x, lowest, highest),
+                Arcsinf(var a) => IsRealOnTheRange(a, x, lowest, highest) && IsPositiveBetweenItsBreaks(1 - MathS.Sqr(a), x, lowest, highest),
+                Arccosf(var a) => IsRealOnTheRange(a, x, lowest, highest) && IsPositiveBetweenItsBreaks(1 - MathS.Sqr(a), x, lowest, highest),
+                _ => false
+            };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="argument"/>, real on the range, is positive there wherever it is not 0: it keeps its
+        /// sign from one of its zeros or breaks to the next.
+        /// </summary>
+        private static bool IsPositiveBetweenItsBreaks(Entity argument, Variable x, Number.Real lowest, Number.Real highest)
+        {
+            if (AntiderivativeBreaks.Inside(MathS.Ln(argument), x, lowest, highest) is not { } breaks)
+                return false;
+            var ends = breaks.Select(@break => @break.Value).Prepend(lowest).Append(highest).ToList();
+            for (var i = 0; i + 1 < ends.Count; i++)
+                if (argument.Substitute(x, PointBetween(ends[i], ends[i + 1])).Evaled is not Number.Real { IsPositive: true })
+                    return false;
+            return true;
+        }
+
         /// <summary>A finite point strictly between two bounds, either of which can be infinite.</summary>
         private static Entity PointBetween(Number.Real bound, Number.Real inside) => (bound.IsFinite, inside.IsFinite) switch
         {
@@ -913,7 +988,7 @@ namespace AngouriMath
         {
             if (WithTheStepsTakenAtInfinity(antiderivative, x, bound) is not { } stepsTaken)
                 return null;
-            antiderivative = stepsTaken;
+            antiderivative = WithRealLogarithmsAtASymbolicBound(stepsTaken, x, bound, otherBound);
             if (bound.Evaled is Number.Real { EDecimal: var infinite } && infinite.IsInfinity()
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
@@ -947,6 +1022,39 @@ namespace AngouriMath
             if (limit.Nodes.Any(node => node is Limitf))
                 return null;
             return limit.IsNaN ? value : limit;
+        }
+
+        /// <summary>Whether <paramref name="argument"/> is seen to be 0 at <paramref name="at"/>, which can hold symbols.</summary>
+        private static bool IsZeroAt(Entity argument, Variable x, Entity at)
+        {
+            var there = argument.Substitute(x, at).InnerSimplified;
+            if (there is not Number && there.Vars.Any())
+                there = there.Simplify();
+            while (there is Providedf(var inner, _))
+                there = inner;
+            return there is Number.Complex { IsZero: true };
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each logarithm whose argument is 0 at one of two bounds, one of them
+        /// holding a symbol, taken of the argument's modulus, where the argument is real for real values of its symbols.
+        /// </summary>
+        /// <remarks>
+        /// As <see cref="WithRealLogarithms"/> between numeric bounds: there the logarithm at the other bound stands beside
+        /// an infinity, and its imaginary part is not the integral's. That of <c>1/(x - a)</c> over <c>[0, a]</c> was
+        /// <c>-oo - ln(-a)</c>, which is <c>-oo - i pi</c> at <c>a = 1</c>, where it is <c>-oo</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3080
+        /// </remarks>
+        private static Entity WithRealLogarithmsAtASymbolicBound(Entity antiderivative, Variable x, Entity bound, Entity otherBound)
+        {
+            if (bound.Evaled is Number.Real && otherBound.Evaled is Number.Real)
+                return antiderivative;
+            var taken = new HashSet<Entity>(antiderivative.Nodes.Where(node =>
+                LogarithmicArgument(node) is { } argument && argument.ContainsNode(x)
+                && argument.Nodes.All(part => part is Variable or Number.Real or Sumf or Minusf or Mulf or Divf or Powf(_, Integer))
+                && (IsZeroAt(argument, x, bound) || IsZeroAt(argument, x, otherBound))));
+            return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative
+                : antiderivative.Replace(node => taken.Contains(node) ? OfArgument(node, new Absf(LogarithmicArgument(node)!)) : node);
         }
 
         /// <summary>

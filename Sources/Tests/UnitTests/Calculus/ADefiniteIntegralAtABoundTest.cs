@@ -56,5 +56,39 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void Issue3078_AStepAtAnInfiniteBoundBesideASymbol()
             => Is("pi/2 - arctan(2)", Integral("sgn(1/x)/(1 + x^2)", "a", "+oo").Substitute("a", 2), "sgn(1/x)/(1 + x^2) from 2");
+
+        /// <summary>
+        /// A logarithm of what is real on the range alone, and <c>Ci</c> and <c>Chi</c>, are taken of the modulus, as the
+        /// logarithm of a polynomial is. https://github.com/asc-community/AngouriMath/issues/3080
+        /// </summary>
+        [Theory]
+        [InlineData("1/(sqrt(x) - 1)", "0", "1", "-oo")]
+        [InlineData("1/(x^(1/3) - 1)", "0", "1", "-oo")]
+        [InlineData("1/(sqrt(x + 1) - 2)", "0", "3", "-oo")]
+        [InlineData("1/((x - 1) sqrt(x + 1))", "0", "1", "-oo")]
+        [InlineData("sqrt(4 - x)/(1 + x)", "-1", "2", "+oo")]
+        [InlineData("x^(1/4)/(x - 2)", "1/3", "2", "-oo")]
+        [InlineData("1/(x (ln(x) - 1))", "1", "e", "-oo")]
+        [InlineData("1/(sqrt(1 - x^2) (arcsin(x) - 1))", "0", "sin(1)", "-oo")]
+        [InlineData("sin(x)/(x - 1)", "0", "1", "-oo")]
+        [InlineData("sin(x)/(x + 1)", "-2", "-1", "+oo")]
+        [InlineData("cosh(x)/(x - 1)", "0", "1", "-oo")]
+        [InlineData("1/(sqrt(x) - 1)", "0", "2", "NaN")]
+        // Finite as before, and one whose imaginary part is its own: Ci is off the real line below 0.
+        [InlineData("1/(sqrt(x) - 1)", "0", "1/2", "sqrt(2) + 2 ln(1 - sqrt(2)/2)")]
+        [InlineData("cos(x)/x", "-2", "-1", "Ci(1) - Ci(2)")]
+        [InlineData("Ci(x)", "-1", "0", "Ci(1) + i * pi - sin(1)")]
+        public void Issue3080_ARealIntegralDivergingAtABoundIsRealAndInfinite(string integrand, string from, string to, string expected)
+            => Is(expected, Integral(integrand, from, to), $"{integrand} from {from} to {to}");
+
+        [Theory]
+        [InlineData("1/(x - a)", "0", "a", "-oo", "-oo")]
+        [InlineData("1/x", "0", "a", "+oo", "+oo")]
+        [InlineData("x/(x - a)", "0", "a", "-oo", "+oo")]
+        public void Issue3080_BesideASymbolicBound(string integrand, string from, string to, string positive, string negative)
+        {
+            Is(positive, Integral(integrand, from, to).Substitute("a", 2), $"{integrand} from {from} to {to} at 2");
+            Is(negative, Integral(integrand, from, to).Substitute("a", -2), $"{integrand} from {from} to {to} at -2");
+        }
     }
 }

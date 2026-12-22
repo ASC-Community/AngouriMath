@@ -3321,6 +3321,28 @@ An answer is written through that sum. Measured on master `71c39db36` and on thi
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
 | `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
 
+### A real integral that diverges at a bound has no imaginary part beside its infinity
+
+**Silent: values that were wrong are right.** Where a logarithm's argument is negative in the range, a definite
+integral takes the logarithm of its modulus, which differs by a constant (#2611). An argument with a root or a
+logarithm in it was left as it was although it is real on the range, and so were `Ci` and `Chi`, which are `i pi` more at
+a negative argument than at its modulus. Between finite values the constant cancels, and beside an infinity it does not.
+Beside a bound that is a symbol, `ln(x - a)` over `[0, a]` is now `ln(abs(x - a))` too: the divergence is
+`-oo` for `a > 0`, and `-oo - ln(-a)` had an imaginary part there.
+Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3080](https://github.com/asc-community/AngouriMath/issues/3080)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(sqrt(x) - 1)` over `[0, 1]` | `-2 pi i - +oo` | `-oo` |
+| `1/(x^(1/3) - 1)` over `[0, 1]` | `-3 pi i - +oo` | `-oo` |
+| `sqrt(4 - x)/(1 + x)` over `[-1, 2]` | `+oo + -sqrt(5) ln(-1/3 (sqrt(2) + sqrt(5))^2)` | `+oo` |
+| `1/(x (ln(x) - 1))` over `[1, e]` | `-i pi - +oo` | `-oo` |
+| `sin(x)/(x - 1)` over `[0, 1]` | `-oo - Ci(-1) sin(1)` | `-oo` |
+| `cosh(x)/(x - 1)` over `[0, 1]` | `-oo - ((e/2 + 1/2/e) Chi(-1) + (e/2 - 1/2/e) Shi(-1))` | `-oo` |
+| `1/(x - a)` over `[0, a]` | `-oo - ln(-a)` | `-oo - ln(abs(a))` |
+| `1/x` over `[0, a]` | `+oo + ln(a)` | `+oo + ln(abs(a))` |
+
 ### A definite integral across a pole where arctan's argument is ±i diverges
 
 **Silent: wrong answers become right ones or unevaluated.** `arctan` and `arccot` are infinite where their argument is
