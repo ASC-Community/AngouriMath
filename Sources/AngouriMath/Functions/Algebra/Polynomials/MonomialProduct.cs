@@ -51,7 +51,10 @@ namespace AngouriMath.Functions
         /// <c>c^s c^t = c^(s + t)</c> -- on the principal branch as well, each power being
         /// <c>e^(s ln c)</c> with the one <c>ln c</c>. Prob 1.3.12 of Sullivan and Mackey:
         /// <c>product(2^k, k, 0, n - 1)</c> is <c>2^(n (n - 1)/2)</c>. An empty range sums to zero,
-        /// and <c>c^0</c> is the empty product's <c>1</c>.
+        /// and <c>c^0</c> is the empty product's <c>1</c>. A base that may be zero is not where a
+        /// factor's exponent is not positive, <c>0^0</c> and <c>0^(-1)</c> having no value, though the
+        /// exponents may add to a positive one: <c>product(x^(k - 2), k, 0, 5)</c> has a factor
+        /// <c>x^(-2)</c> and is <c>x^3</c>. https://github.com/asc-community/AngouriMath/issues/3072
         /// https://github.com/asc-community/AngouriMath/issues/1409
         /// </summary>
         internal static Entity? OfAPower(Entity expression, Entity var, Entity from, Entity to)
@@ -62,17 +65,45 @@ namespace AngouriMath.Functions
             var sum = MathS.Sum(exponent, index, from, to).InnerSimplified;
             if (sum.Nodes.Any(node => node is Summationf))
                 return null;
+            // An exponent has no value where its factor has none, which is asked of the factors.
+            if (sum is Providedf(var overADefinedRange, _))
+                sum = overADefinedRange;
+            var defined = HasEachFactor(@base, exponent, index, from, to);
             if (to.Evaled is Integer && from.Evaled is Integer)
-                return MathS.Pow(@base, sum).InnerSimplified;
+                return MathS.Pow(@base, sum).Provided(defined).InnerSimplified;
             // Over a range with a symbolic end, the sum is its closed form where the range is not
             // empty; and an empty product is 1 for every base, where c^0 is not at c = 0.
             var nonEmpty = sum is Piecewise { Cases: var cases } && cases.Count() == 2 && cases.Last().Predicate == Entity.Boolean.True
                 ? cases.First().Expression : sum;
             return MathS.Piecewise(new[]
             {
-                new Providedf(MathS.Pow(@base, nonEmpty).InnerSimplified, PolynomialSummation.AtLeast(to, from)),
+                new Providedf(MathS.Pow(@base, nonEmpty).Provided(defined).InnerSimplified, PolynomialSummation.AtLeast(to, from)),
                 new Providedf(Integer.One, Entity.Boolean.True),
             }).InnerSimplified;
+        }
+
+        /// <summary>
+        /// That each <c>c^(p(k))</c> over a range that is not empty has a value: <c>c</c> is not zero
+        /// or no exponent is zero or below. That is settled where <c>p</c> has rational
+        /// coefficients, and for a linear <c>p</c>, the least exponent being at an end; of any
+        /// other the condition is not found, and none is attached.
+        /// </summary>
+        private static Entity HasEachFactor(Entity @base, Entity exponent, Variable index, Entity from, Entity to)
+        {
+            if (@base.Evaled is Complex || !TreeAnalyzer.TryGetPolynomial(exponent, index, out var monomials))
+                return Entity.Boolean.True;
+            Entity positive;
+            if (UndefinedTerms.NotPositive(monomials) is { } runs)
+                positive = UndefinedTerms.Avoided(runs, from, to, notEmpty: true);
+            else if (monomials.Keys.All(static power => power.Sign >= 0 && power.CompareTo(EInteger.One) <= 0))
+            {
+                Entity At(Entity end) => new Greaterf(exponent.Substitute(index, end), Integer.Zero);
+                positive = (monomials.TryGetValue(EInteger.One, out var slope) && slope.Evaled is Real { IsNaN: false } known
+                    ? At(known.IsNegative ? to : from) : At(from) & At(to)).InnerSimplified;
+            }
+            else
+                return Entity.Boolean.True;
+            return (positive | new Notf(new Equalsf(@base, Integer.Zero))).InnerSimplified;
         }
 
         /// <summary>

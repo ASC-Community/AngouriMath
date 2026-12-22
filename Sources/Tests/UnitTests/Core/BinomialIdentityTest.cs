@@ -24,7 +24,6 @@ namespace AngouriMath.Tests.Core
     {
         /// <summary>Props 8.4.1–8.4.3 as equalities of symbols, decided by rewriting one side into the other.</summary>
         [Theory]
-        [InlineData("binomial(n, k) = binomial(n, n - k)")]
         [InlineData("binomial(n, k) = binomial(n - 1, k) + binomial(n - 1, k - 1)")]
         [InlineData("binomial(n + 1, k + 1) = binomial(n, k + 1) + binomial(n, k)")]
         [InlineData("k * binomial(n, k) = n * binomial(n - 1, k - 1)")]
@@ -34,8 +33,8 @@ namespace AngouriMath.Tests.Core
         /// <summary>The rewrites themselves, each in the direction that collects.</summary>
         [Theory]
         [InlineData("binomial(n - 1, k) + binomial(n - 1, k - 1)", "binomial(n, k)")]
-        [InlineData("binomial(n, n - 2)", "binomial(n, 2)")]
-        [InlineData("binomial(n, n - k)", "binomial(n, k)")]
+        [InlineData("binomial(n, n - 1/2)", "binomial(n, 1/2)")]
+        [InlineData("binomial(n^2, n^2 - 1/2)", "binomial(n^2, 1/2)")]
         [InlineData("n * binomial(n - 1, k - 1)", "k * binomial(n, k)")]
         [InlineData("binomial(7, 3) + binomial(7, 2)", "56")]
         public void ARewriteCollects(string input, string expected)
@@ -48,6 +47,75 @@ namespace AngouriMath.Tests.Core
             Assert.Equal("binomial(n, 2)".ToEntity(), "binomial(n, 2)".ToEntity().Simplify());
             Assert.Equal("binomial(n, k)".ToEntity(), "binomial(n, k)".ToEntity().Simplify());
         }
+
+        /// <summary>
+        /// Prop 8.4.1 is of a whole <c>n &gt;= 0</c>. At a negative whole <c>n</c> a coefficient is a
+        /// polynomial in <c>n</c> at a whole <c>k &gt;= 0</c> and zero at a negative one, and
+        /// <c>n - k</c> is negative where <c>k</c> is not: <c>binomial(-1, 0)</c> is 1 and
+        /// <c>binomial(-1, -1)</c> is 0. So the symmetry is not a rewrite of an <c>n</c> of unknown sign.
+        /// https://github.com/asc-community/AngouriMath/issues/3071
+        /// </summary>
+        [Theory]
+        [InlineData("binomial(n, n - k)")]
+        [InlineData("binomial(n, n - 2)")]
+        [InlineData("binomial(n, n)")]
+        [InlineData("binomial(n, n + 1)")]
+        [InlineData("binomial(m - k, m - k)")]
+        [InlineData("binomial(n, k) - binomial(n, n - k)")]
+        [InlineData("binomial(n + 1, k + 1) - binomial(n + 1, n - k)")]
+        public void Issue3071_TheSymmetryKeepsTheValueAtANegativeUpperIndex(string input)
+        {
+            var simplified = input.ToEntity().Simplify();
+            foreach (var n in new[] { -3, -2, -1, 0, 1, 4 })
+                foreach (var k in new[] { -4, -2, -1, 0, 1, 2, 5 })
+                    foreach (var m in new[] { -3, 0, 2 })
+                    {
+                        Entity At(Entity of) => of.Substitute("n", n).Substitute("k", k).Substitute("m", m).Evaled;
+                        Assert.Equal(At(input.ToEntity()), At(simplified));
+                    }
+        }
+
+        /// <summary>
+        /// In a range from 0 neither the index nor the end is negative, and in one to <c>n</c> neither is
+        /// <c>n - k</c>, so a sum over it is closed through the symmetry, and at an empty range is the sum of nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("sum(binomial(k, k - 1), k, 0, n)")]
+        [InlineData("sum(binomial(k, k + 1), k, 0, n)")]
+        [InlineData("sum((2 k + 1) * binomial(k, k + 2), k, 1, n - 1)")]
+        [InlineData("sum(k * binomial(n, n - k), k, 0, n)")]
+        [InlineData("sum(binomial(n, n - k)^2, k, 0, n)")]
+        [InlineData("sum(k * binomial(2 n, 2 n - k), k, 0, 2 n)")]
+        [InlineData("product(binomial(k, k + 1), k, 0, n)")]
+        [InlineData("sum(2^k * binomial(n - k, n - k), k, -4, n - 1)")]
+        [InlineData("sum(k * binomial(n - k, n - k), k, -4, n)")]
+        public void Issue3071_ASumWithNoNegativeUpperIndexIsClosedThroughTheSymmetry(string input)
+        {
+            var closed = input.ToEntity().Simplify();
+            Assert.DoesNotContain(closed.Nodes, static node => node is Summationf or Productf);
+            foreach (var n in new[] { -3, -1, 0, 1, 2, 5, 8 })
+                Assert.Equal(input.ToEntity().Substitute("n", n).Evaled, closed.Substitute("n", n).Evaled);
+        }
+
+        /// <summary>From below 0 the index is negative, where <c>binomial(k, k - 1)</c> is 0 and <c>binomial(k, 1)</c> is <c>k</c>.</summary>
+        [Fact]
+        public void Issue3071_ASumFromBelowZeroIsNot()
+        {
+            var sum = "sum(binomial(k, k - 1), k, -3, n)".ToEntity();
+            foreach (var n in new[] { -4, -3, -1, 0, 1, 4 })
+                Assert.Equal(sum.Substitute("n", n).Evaled, sum.Simplify().Substitute("n", n).Evaled);
+        }
+
+        /// <summary>The symmetry of whole numbers is decided over those it is true of, and refuted over the others.</summary>
+        [Theory]
+        [InlineData("forall n in ZZ* : forall k in ZZ : binomial(n, k) = binomial(n, n - k)", true)]
+        [InlineData("forall n in ZZ* : forall k in ZZ* : binomial(n, n - k) = binomial(n, k)", true)]
+        [InlineData("forall n in ZZ* : binomial(n, n - 2) = binomial(n, 2)", true)]
+        [InlineData("forall n in ZZ+ : forall k in ZZ : binomial(2 n, 2 n - k) = binomial(2 n, k)", true)]
+        [InlineData("forall n in ZZ : forall k in ZZ : binomial(n, n - k) = binomial(n, k)", false)]
+        [InlineData("forall n in ZZ : binomial(n, n - 2) = binomial(n, 2)", false)]
+        public void Issue3071_TheSymmetryIsOfAWholeUpperIndexNotNegative(string statement, bool holds)
+            => Assert.Equal(holds ? Boolean.True : Boolean.False, statement.ToEntity().Evaled);
 
         /// <summary>
         /// Thm 8.4.8, Prop 8.4.4, §8.4.5 Try 3 and Ex 8.4.9: the sum written with the node, in closed form.

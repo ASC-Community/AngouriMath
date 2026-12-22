@@ -2284,6 +2284,27 @@ at `10^(-300)` from a pole with an irrational in it, up to 4 seconds, where it w
 | `beta(-1 + (exp(10^(-100) * i) - 1), 1/2)` | `0.1931471806 - 5e99 i` | `-0.05685281944 - 5e99 i` |
 | `beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)` | `1.386294361 - 3.141592654e60 i` | `1.570796327e60 - 1.570796327e60 i` |
 
+### A column of binomial coefficients summed keeps its value at a negative or fractional lower index
+
+**Silent: a closed form gains a term or a condition.** `sum(binomial(k, m), k, 0, n)` is
+`binomial(n + 1, m + 1) - binomial(0, m + 1)`, and was answered without the second term, which is 1 at `m = -1`, where
+every coefficient summed is 0, and is not 0 at a fractional `m`. The shifted sums lose a term in the same way. The
+sums that rest on the trinomial revision, and the convolution of two columns with neither index known, hold for whole
+indices or whole indices not negative only, and are now answered where that is so, and elsewhere as the sum's first
+term and the sum of the rest. Where the indices are known not to be negative, as numbers or by a quantifier over
+`ZZ*`, the closed forms are as they were. Every value checked against the terms added. Measured on master
+(7e7da478f) and on this branch ([#3070](https://github.com/asc-community/AngouriMath/issues/3070)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(k, m), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 1)`: 1 at `m = -1`, `n = 5` | `binomial(n + 1, m + 1) - binomial(0, m + 1)`: 0 |
+| `sum(binomial(k + m, m), k, 0, n)`, for `n >= 0` | `binomial(m + n + 1, m + 1)` | `binomial(m + n + 1, m + 1) - binomial(m, m + 1)` |
+| `sum(binomial(k, m) * binomial(n - k, 1), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 2)` | `binomial(n + 1, m + 2) - binomial(0, m + 2) - binomial(0, m + 1) * binomial(n + 1, 1)` |
+| `sum(binomial(k, m) * binomial(n - k, p), k, 0, n)` | `binomial(n + 1, m + p + 1)` for `n >= 0` | the same for `n >= 0`, `m in ZZ*` and `p in ZZ*`; otherwise `binomial(0, m) * binomial(n, p)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, m), k, 0, n)` | `2 ^ (n - m) * binomial(n, m)` for `n >= 0` | the same for `n >= 0` and `m in ZZ`; otherwise `binomial(0, m)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, 1/2), k, 0, n)` | `binomial(n, 1/2) * 2 ^ (n - 1/2)` for `n >= 0` | not closed |
+| `forall m in ZZ : forall n in ZZ* : sum(binomial(k, m), k, 0, n) = binomial(n + 1, m + 1)` | `True` | not decided; `True` over `m in ZZ*` as before |
+
 ### A geometric sum keeps its value where its base is 0
 
 **Silent: NaN becomes the sum's value, and closed forms change shape.** A geometric sum with a shifted exponent was
@@ -2521,6 +2542,23 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
+### Vandermonde's sum to the second upper index leaves out the terms past it
+
+**Silent: wrong values become right ones.** `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` was answered
+`binomial(a + b, c)`, which is the sum to `c` or to `a`. The range to `b` leaves out the terms from `b + 1` to `c`,
+which are 0 only where `c <= b` or `a` is a whole number with `0 <= a <= b`. The missing terms are now taken off where
+`c - b` is a known number, and the closed form carries the condition otherwise. The sums to `c` and to `a` are as they
+were, but for `a`'s at a fractional `c` and a negative whole `b`, where each term has no value and now neither has the
+sum. Every value checked against the terms added as whole numbers. Measured on master (7e7da478f) and on this branch
+([#3069](https://github.com/asc-community/AngouriMath/issues/3069)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(300, k) * binomial(200, 250 - k), k, 0, 200)` | `1167443157882776829209347...`, which is `binomial(500, 250)` | `1167443157882776829205660...` |
+| `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` | `binomial(a + b, c)` for `b >= 0` | the same for `b >= 0`, `c in ZZ` and `c <= b`; otherwise `binomial(b, c)` and the sum from 1 |
+| `sum(binomial(a, k) * binomial(b, b + 1 - k), k, 0, b)`, for `b >= 0` | `binomial(a + b, b + 1)` | `binomial(a + b, b + 1) - binomial(a, b + 1)` |
+| `sum(binomial(a, k) * binomial(b, 2 - k), k, 0, b)` | `binomial(a + b, 2)` for `b >= 0` | 0 at `b = 0`, `binomial(a, 1)` at `b = 1`, and the same above |
 
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
@@ -3198,6 +3236,27 @@ master. Measured on master (71c39db36) and on this branch
 | `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
 | `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
 
+### A sum or a product over a pole of its term has no value
+
+**Silent: a number becomes `NaN`, and a closed form gains a condition.** A closed form is read off the term with `k/k`
+cancelled to 1 and `(k + 1)!/k!` to `k + 1`, which have a value where the term has none. A range of up to 100 terms is
+written out and was `NaN` there; a longer one was answered as if the term had a value. The sum or the product is now
+`NaN` where its range holds such an index, and is provided that it holds none where an end is symbolic. In the same way
+`product(x^k, k, 0, n)` has the factor `x^0`, which at `x = 0` has no value. A term with a value at every index of the
+range is answered as before. Values checked against the range written out. Measured on master (7e7da478f) and on this
+branch ([#3072](https://github.com/asc-community/AngouriMath/issues/3072)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(k/k, k, -1, 200)` | `202` | `NaN` |
+| `sum(k^2/k * 2^(-k), k, 0, +oo)` | `2` | `NaN`; from 1 it is `2` as before |
+| `sum(k/k, k, 0, n)` | `n + 1` for `n >= -1` | `0 provided n < 0` |
+| `sum(k/k, k, -1, n)` | `n + 2` for `n >= -2` | the same `provided n < 0` |
+| `sum((k + 1)!/k!, k, a, n)` | a polynomial for `n >= a - 1` | the same `provided a > -1 or n < a` |
+| `product(k/k, k, -3, n)` | `1` | `1 provided n < 0` |
+| `product(x^k, k, 0, n)`, for `n >= 0` | `x ^ ((n + n ^ 2) / 2)` | the same `provided not x = 0`; from 1 there is no condition, as before |
+| `product(x^(3 - k), k, 1, n)`, for `n >= 1` | `x ^ (5/2 * n - n ^ 2 / 2)` | the same `provided n < 3 or not x = 0` |
+
 ### A product has no zero where another factor has no value, in a family of roots too
 
 **Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
@@ -3289,6 +3348,23 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `binomial(10^20 + i, 3/10)` | `OverflowException` | `1114242.508547301846591940 + 3.342727525641905539e-15i` |
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
+
+### `binomial(n, n - k)` is not rewritten as `binomial(n, k)` where `n` may be a negative whole number
+
+**Silent: a rewrite is not made, and a false statement is false.** At a negative whole `n` a coefficient is the
+polynomial in `n` for a whole `k >= 0` and 0 for a negative one, so `binomial(-1, 0)` is 1 and `binomial(-1, -1)` is 0:
+the symmetry does not hold there. Both sides have a value, so there is no condition to attach, and the coefficient
+stays as written unless `n` is known not to be negative, by a quantifier or by a range from 0, or `k` is a number that
+is not whole. A sum or a product from 0 is closed through the symmetry as before. Measured on master (7e7da478f) and
+on this branch ([#3071](https://github.com/asc-community/AngouriMath/issues/3071)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `binomial(n, n - k)`, `binomial(n, n - 2)` | `binomial(n, k)`, `binomial(n, 2)`: 1 at `n = -1, k = 0` and 3 at `n = -2` | as written: 0 and 0 |
+| `binomial(n, n + 1)` | `0` | as written: 1 at `n = -1` |
+| `binomial(n, k) = binomial(n, n - k)` | `True` | as written |
+| `forall n in ZZ : forall k in ZZ : binomial(n, n - k) = binomial(n, k)` | `True` | `False`; over `n in ZZ*` it is `True` as before |
+| `binomial(n, n - 1/2)` | `binomial(n, 1/2)` | the same |
 
 ### The factorial of a whole number past the int32 range is `+oo`, not an exception
 

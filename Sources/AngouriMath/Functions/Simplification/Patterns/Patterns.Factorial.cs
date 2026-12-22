@@ -144,14 +144,32 @@ namespace AngouriMath.Functions
         /// <summary>
         /// <c>binomial(n, n - k)</c> is <c>binomial(n, k)</c>, taken where the complement is the
         /// smaller expression: the symmetry of the coefficient, an identity of the gamma
-        /// function; <paramref name="whole"/> where the lower index is already the smaller.
+        /// function; <paramref name="whole"/> where the lower index is already the smaller, or
+        /// where the two may differ.
         /// </summary>
+        /// <remarks>
+        /// The two differ exactly where <c>n</c> is a negative whole number and <c>k</c> is whole with
+        /// <c>k &gt;= 0</c> or <c>k &lt;= n</c>: one of <c>k</c> and <c>n - k</c> is then negative, where the
+        /// coefficient is 0, and the other is not, where it is not. <c>binomial(-1, -1)</c> is 0 and
+        /// <c>binomial(-1, 0)</c> is 1. Both have a value there, so it is not a condition to attach, and
+        /// the rewrite is made only where <c>n</c> is known not to be negative or <c>k</c> not to be whole.
+        /// https://github.com/asc-community/AngouriMath/issues/3071
+        /// </remarks>
         internal static Entity SymmetricBinomial(Entity whole, Entity top, Entity d)
+            => SmallerComplement(top, d) is { } complement
+                && (complement.Evaled is Number and not Number.Integer || Boolean.QuantifierFacts.IsWholeAndNotNegative(top))
+                ? new Binomialf(top, complement) : whole;
+
+        /// <summary>
+        /// <c>k</c> of <c>binomial(n, n - k)</c>, where it is a smaller expression than <c>n - k</c>;
+        /// <see langword="null"/> where it is not. The two coefficients may differ at a negative <c>n</c>.
+        /// </summary>
+        internal static Entity? SmallerComplement(Entity top, Entity d)
         {
             if (!d.ContainsNode(top) || top is Number)
-                return whole;
+                return null;
             var complement = PartialFractions.Bare((top - d).Simplify());
-            return complement.Complexity < d.Complexity ? new Binomialf(top, complement) : whole;
+            return complement.Complexity < d.Complexity ? complement : null;
         }
 
         /// <summary>
