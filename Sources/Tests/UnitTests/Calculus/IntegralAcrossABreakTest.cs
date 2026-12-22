@@ -254,5 +254,73 @@ namespace AngouriMath.Tests.Calculus
         private static void HasNoFiniteValue(Entity got, string what)
             => Assert.True(got.Nodes.Any(node => node is Entity.Integralf) || got.Evaled is Entity.Number.Complex { IsFinite: false },
                 $"{what} is {got}, where it diverges");
+
+        /// <summary>
+        /// The breaks of an antiderivative were not listed over an infinite range, for a periodic function of an argument
+        /// that is not linear, nor past 64 of them, and the integral was then <c>F(b) - F(a)</c> across them:
+        /// <c>1/(e^x - 2)</c> over <c>[0, +oo)</c> was 0, and <c>1/sinh(x)^2</c> over the line -2. The values are
+        /// mpmath's, by two quadratures.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </summary>
+        [Theory]
+        [InlineData("x/(2 + cos(x^2))", "0", "2", 1.29387755162952, 0)]
+        [InlineData("x/(2 + cos(x^2))", "2", "0", -1.29387755162952, 0)]
+        [InlineData("x*sgn(sin(x^2))", "1", "2", 0.641592653589793, 0)]
+        [InlineData("e^x/(2 + cos(e^x))", "0", "2", 3.67004026513196, 0)]
+        [InlineData("1/(2 + cos(x))", "0", "405", 233.717708461466, 0)]
+        [InlineData("1/(2 + cos(x))", "405", "0", -233.717708461466, 0)]
+        [InlineData("1/(2 + cos(x))", "0", "395", 228.247097728059, 0)]
+        [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-1", "1", 0.537882842739990, 0)]
+        [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-oo", "+oo", 1, 0)]
+        // The zeros of e^x - x - 2 are not listed, and the antiderivative is a function of it alone.
+        [InlineData("(e^x - 1)/(2 + cos(e^x - x - 2))", "0", "4", 28.7195169639681, 0)]
+        [InlineData("(e^x - 1)*abs(e^x - x - 2)", "2", "-2", -5.73369280140515, 0)]
+        [InlineData("e^(-x)*tan(e^(-x))", "0", "+oo", 0.615626470386014, 0)]
+        // The multiples of pi that x^4 - x passes are, and x^3 - 3x turns between the bounds, as x ln(abs(x)) does.
+        [InlineData("(4x^3 - 1)/(2 + cos(x^4 - x))", "1", "3", 44.8289949085153, 0)]
+        [InlineData("(3x^2 - 3)/(2 + cos(x^3 - 3x))", "0", "3", 10.5878396489793, 0)]
+        [InlineData("sinh(x)/(2 + cos(cosh(x)))", "-3", "2", -3.6462750859969, 0)]
+        [InlineData("2x/cos(x^2)^2", "-1", "1/2", -1.30206580343387, 0)]
+        [InlineData("(1 + ln(abs(x)))*tan(x*ln(abs(x)))", "-3/2", "1/3", -0.129015719397172, 0)]
+        // A unit interval at a time, for a pole of tan(x + n) is in some of them.
+        [InlineData("tan(x) - floor(x)", "0", "1", 0.615626470386014, 0)]
+        [InlineData("tan(x) - floor(x)", "2", "4", -5.451524110256, 0)]
+        // No zero of x + e^x, which is written through the Lambert function, is in this range.
+        [InlineData("(1 + e^x)/(x + e^x)", "0", "1", 1.31326168751822, 0)]
+        public void Issue3073_AJumpOfAKindNotListedBeforeIsNotCounted(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWith(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        [Theory]
+        [InlineData("e^x/(e^x - 2)^2", "0", "+oo", "+oo")]
+        [InlineData("1/sinh(x)^2", "-oo", "+oo", "+oo")]
+        [InlineData("1/(e^x - 2)", "0", "+oo", "NaN")]
+        [InlineData("1/(e^x - 1)", "-1", "+oo", "NaN")]
+        [InlineData("x/cos(x^2)^2", "0", "3/2", "+oo")]
+        [InlineData("1/cos(x)^2", "0", "300", "+oo")]
+        [InlineData("1/cos(x)^2", "300", "0", "-oo")]
+        [InlineData("1/(2 + cos(x))", "0", "+oo", "+oo")]
+        [InlineData("(1 + ln(abs(x)))/(x*ln(abs(x)))^2", "-3/2", "-1/2", "+oo")]
+        // Crossed one way, and both ways.
+        [InlineData("cos(x)/cos(4sin(x))^2", "0", "2", "+oo")]
+        [InlineData("cos(x)/cos(4sin(x))^2", "0", "3", "NaN")]
+        [InlineData("(3x^2 - 3)/cos(x^3 - 3x)^2", "0", "3", "NaN")]
+        [InlineData("(3x^2 - 3)*tan(x^3 - 3x)", "+oo", "0", "NaN")]
+        [InlineData("(e^x - 1)*tan(e^x - x - 2)", "-2", "3", "NaN")]
+        [InlineData("tan(x) - floor(x)", "0", "2", "NaN")]
+        public void Issue3073_APoleOfAKindNotListedBeforeDiverges(string integrand, string from, string to, string value)
+            => Assert.Equal(value.ToEntity().Evaled, Definite(integrand, from, to).Evaled);
+
+        /// <summary>
+        /// Where a break cannot be listed, and enclosures do not show that there is none, there is no answer: the first two of
+        /// these have a pole at a root of a transcendental equation, and were finite.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </summary>
+        [Theory]
+        [InlineData("(e^x - 3)/(e^x - 3x)^2", "0", "1")]
+        [InlineData("(1 + e^x)/(x + e^x)", "-1", "1")]
+        // Infinitely many jumps in each period.
+        [InlineData("sec(x)^2/(3 - 2 sin(tan(x)))", "-4", "4")]
+        public void Issue3073_AnAntiderivativeNotShownToBeContinuousIsNotTakenAtTheBounds(string integrand, string from, string to)
+            => HasNoFiniteValue(Definite(integrand, from, to), $"the integral of {integrand} from {from} to {to}");
     }
 }

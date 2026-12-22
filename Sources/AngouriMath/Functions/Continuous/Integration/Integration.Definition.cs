@@ -135,8 +135,11 @@ namespace AngouriMath
         /// At each break the piece below takes its limit from the left and the piece above from
         /// the right, so a jump in the antiderivative is not counted and a pole is: <c>1/x^2</c>
         /// over <c>[-1, 1]</c> is <c>+oo</c>, and <c>1/x</c> over the same range, whose pieces are
-        /// <c>-oo</c> and <c>+oo</c>, has no value. Where the bounds are not numbers, or the breaks
-        /// cannot all be listed, the antiderivative is taken at the bounds alone, as it was.
+        /// <c>-oo</c> and <c>+oo</c>, has no value. Where the breaks cannot all be listed there is no
+        /// answer, but for an antiderivative with a period (see <see cref="PeriodByPeriod"/>) or one with no
+        /// pole as a function of one argument (see <see cref="ThroughOneArgument"/>). Where a
+        /// bound is not a number, or a break depends on a parameter, the antiderivative is taken at the
+        /// bounds alone.
         /// https://github.com/asc-community/AngouriMath/issues/1508
         /// </remarks>
         private static Entity? AcrossTheRange(Entity antiderivative, Variable x, Entity from, Entity to)
@@ -182,6 +185,11 @@ namespace AngouriMath
                     ? InOneDirection(atTheTop, -atTheBottom) ?? atTheTop - atTheBottom
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            // The multiples of pi that x^4 - x passes are roots of quartics in x, and numbers in x^4 - x.
+            // https://github.com/asc-community/AngouriMath/issues/3073
+            if (AntiderivativeBreaks.HoldsAPeriodicFunctionOfACurve(antiderivative, x)
+                && ThroughOneArgument(antiderivative, x, from, to, lower, upper) is { } throughOneArgument)
+                return throughOneArgument;
             var breaks = AntiderivativeBreaks.Inside(antiderivative, x, lowest, highest);
             // A logarithm taken of its argument's modulus breaks where the argument is zero or has a pole, which the
             // antiderivative as found breaks at too; its breaks are kept, so that the modulus can hide none of them.
@@ -196,6 +204,12 @@ namespace AngouriMath
                 acrossTheCuts = -acrossTheCuts;
             // Added only where a cut was crossed, so that an answer with none is written as it was.
             Entity WithTheCuts(Entity value) => crossings.Count > 0 ? value + acrossTheCuts : value;
+            // A periodic integrand's breaks are listed over one period, however many the range holds, and an antiderivative
+            // in no other symbol whose breaks cannot be listed is not shown to be continuous across the range:
+            // (e^x - 3)/(e^x - 3x)^2 over [0, 1] was 4.55, across a double pole.
+            // https://github.com/asc-community/AngouriMath/issues/3073
+            if (breaks is null && !antiderivative.FreeVariables.Any(variable => variable != x && antiderivative.Vars.Contains(variable)))
+                return PeriodByPeriod(antiderivative, x, from, to, lower, upper) ?? ThroughOneArgument(antiderivative, x, from, to, lower, upper);
             // A sign whose argument's zeros are of a kind that is listed, but were not listed in this range -- too many,
             // or infinitely many -- jumps at them uncounted: e^(-x) abs(sin(x)) over [0, +oo), whose antiderivative holds
             // sgn(sin(x)), was 0. One whose zeros are of no kind that is listed is left to the antiderivative as before:
