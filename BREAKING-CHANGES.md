@@ -3320,6 +3320,26 @@ integrals answered as if one factor were squared, are declined. Measured on mast
 | `1/(x^2*(x - 1 - 1)*sqrt(x - 1))` | `2 * ((-1/2 + -3/8 * (x - 1 - 1)) / (sqrt(x - 1 - 1) * (x - 1 - 1 + 2)) + ...)`, of `1/(x^2 (x - 1) sqrt(x - 2))` | `2 * (-1/4 * sqrt(x - 1) / (x - 1 + 1) + -1/8 * ln(abs(sqrt(x - 1) + 1)) + 1/8 * ln(abs(sqrt(x - 1) + -1)) + -arctan(2 * sqrt(x - 1) / 2) / 2) + C` |
 | `1/(x^2*sqrt((x - 1)*(x - 1 - 1)*(x + 7)))` | `sgn(x - 1) * 2 * (1/14 * sqrt(x + 7) / (x + 7 - 7) + ...)`, as if the radicand were `(x - 1)^2 (x + 7)` | unevaluated |
 
+### A definite integral takes a sign and arccotan at an infinite bound from inside the range
+
+**Silent: values that were wrong are right.** `sgn(u)` and `arccotan(u)`, whose range is `(-pi/2, pi/2]` here, step
+where `u` is 0, and at a finite bound where it is, a definite integral takes them from inside the range (#2776, #2856).
+At an infinite bound `u` can tend to 0 as well, and there they were taken at 0 itself: `sgn(e^(-x^2))/(1 + x^2)` is
+`1/(1 + x^2)`, and its integral over the line was 0. They now have the sign `u` has past the last break, and beside a
+bound that is a symbol their limit. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3078](https://github.com/asc-community/AngouriMath/issues/3078)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `sgn(e^(-x^2))/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi` |
+| `sgn(1/x)/(1 + x^2)` over `[1, +oo)` | `-pi/4` | `pi/4` |
+| `sgn(1/x)/(1 + x^2)` over `[a, +oo)` | `-arctan(a) sgn(1/a)` | `pi/2 - arctan(a) sgn(1/a)` |
+| `e^arccotan(1/x)/(1 + x^2)` over `(-oo, 0]` | `1 - e^(pi/2)` | `1 - e^(-pi/2)` |
+| `cos(arccotan(1/x))/(1 + x^2)` over `(-oo, 0]` | `-1` | `1` |
+| `arccotan(1/x)^2/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi^3/12` |
+| `arccotan(1/x)` over `(-oo, 0]` | `+oo` | `-oo` |
+| `arccotan(1/x)` over `(-oo, +oo)` | `+oo` | `NaN` |
+
 ### A definite integral's bound at a zero of a periodic break is not a break inside the range
 
 **Silent: wrong answers become right ones, and some unevaluated integrals are answered.** The zeros of the sine or
@@ -3426,6 +3446,28 @@ An answer is written through that sum. Measured on master `71c39db36` and on thi
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 8pi).Evaled` | `0` | `16.7551608...` |
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
 | `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
+
+### A real integral that diverges at a bound has no imaginary part beside its infinity
+
+**Silent: values that were wrong are right.** Where a logarithm's argument is negative in the range, a definite
+integral takes the logarithm of its modulus, which differs by a constant (#2611). An argument with a root or a
+logarithm in it was left as it was although it is real on the range, and so were `Ci` and `Chi`, which are `i pi` more at
+a negative argument than at its modulus. Between finite values the constant cancels, and beside an infinity it does not.
+Beside a bound that is a symbol, `ln(x - a)` over `[0, a]` is now `ln(abs(x - a))` too: the divergence is
+`-oo` for `a > 0`, and `-oo - ln(-a)` had an imaginary part there.
+Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3080](https://github.com/asc-community/AngouriMath/issues/3080)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(sqrt(x) - 1)` over `[0, 1]` | `-2 pi i - +oo` | `-oo` |
+| `1/(x^(1/3) - 1)` over `[0, 1]` | `-3 pi i - +oo` | `-oo` |
+| `sqrt(4 - x)/(1 + x)` over `[-1, 2]` | `+oo + -sqrt(5) ln(-1/3 (sqrt(2) + sqrt(5))^2)` | `+oo` |
+| `1/(x (ln(x) - 1))` over `[1, e]` | `-i pi - +oo` | `-oo` |
+| `sin(x)/(x - 1)` over `[0, 1]` | `-oo - Ci(-1) sin(1)` | `-oo` |
+| `cosh(x)/(x - 1)` over `[0, 1]` | `-oo - ((e/2 + 1/2/e) Chi(-1) + (e/2 - 1/2/e) Shi(-1))` | `-oo` |
+| `1/(x - a)` over `[0, a]` | `-oo - ln(-a)` | `-oo - ln(abs(a))` |
+| `1/x` over `[0, a]` | `+oo + ln(a)` | `+oo + ln(abs(a))` |
 
 ### A definite integral across a pole where arctan's argument is ±i diverges
 
@@ -5973,6 +6015,27 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### A definite integral singular at one bound is not NaN because the other holds a symbol
+
+**Silent: `NaN` becomes a value, or the integral as written.** Where an antiderivative is undefined at a bound, its limit
+from inside the range is taken, and between a number and a symbol it is not known which side that is. The value was left
+`NaN`, which says that there is no integral, and that of `ln(x)` over `[0, a]` is `a ln(a) - a`. The limit is now taken
+from both sides. Where they agree it is the value, where they do not each is answered on the condition that the other bound is on
+its side, and where the antiderivative breaks again further on, only up to there. An integral whose limits are not
+decided is left as written. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3075](https://github.com/asc-community/AngouriMath/issues/3075)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `ln(x)` over `[0, a]` | `NaN` | `a (ln(a) - 1)` |
+| `ln(x)^2` over `[0, a]` | `NaN` | `a ln(a)^2 - 2 a (ln(a) - 1)` |
+| `arctan(1/x)` over `[0, a]` | `NaN` | `a arctan(1/a) + ln(a^2 + 1)/2` |
+| `ln(x + a)` over `[-a, a]` | `NaN` | `2 a ln(2 a) - 2 a` |
+| `sqrt(1 - cos(x))` over `[0, a]` | `NaN` | `2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `0 < a < 2 pi`, and `-2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `-2 pi < a < 0` |
+| `1/x^2` over `[0, a]` | `NaN` | `+oo - 1/a` for `a > 0`, `-1/a - +oo` for `a < 0` |
+| `e^(1/x)/x^2` over `[0, a]` | `NaN` | `+oo - e^(1/a)` for `a > 0`, `-e^(1/a)` for `a < 0` |
+| `x^a ln(x)`, `ln(x)/x^a` and `arctan(a/x)` over `[0, a]` | `NaN` | as written |
+
 ### A definite integral through the modulus or the sign of a number off the real line is not answered
 
 **Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
@@ -6058,6 +6121,33 @@ answered 499 rightly and 49 wrongly, and this branch answers 2985 rightly and no
 rightly is lost. Of the 780 indefinite integrals of the same integrands, differentiated back at real points, master
 answered 90 wrongly and this branch none, answering 52 rightly as master did and conditioning 4. The sweeps of #2791,
 #2797 and #2751 are unchanged.
+
+### A definite integral with a parameter over an infinite range has its value, on the condition that it converges
+
+**Silent: values that were wrong or undefined are right, some with a condition.** An infinite bound was substituted into the
+antiderivative beside the parameter and left standing: `1/(x + a)^2` over `[0, +oo)` was `+oo/(a (+oo + a))`, which is
+`NaN` at every `a`. And at two infinite bounds two such expressions that print alike cancelled, although the bounds go
+to infinity independently: `x/(x^2 + a)` over the line was 0, and diverges for every `a`. An answer holding an infinity is
+now compared, at a few values of the parameter, with the integral taken there, and kept where they agree. Where they do
+not it is taken again, with the condition on the parameter under which the integrand has no pole in the range, `+oo` or `-oo`
+where it diverges to one, and `NaN` where it has no value for any parameter; and it is left as written where that is not
+found. A single value of the parameter that such an answer has no value at, as `sin(a x)` over the line at `a = 0`, is as it
+was. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3076](https://github.com/asc-community/AngouriMath/issues/3076),
+[#3077](https://github.com/asc-community/AngouriMath/issues/3077)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(x + a)^2` over `[0, +oo)` | `+oo/(a (+oo + a))`, `NaN` at each `a` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `e^x/(a + e^x)^2` over `[0, +oo)` | `NaN` | `1/(1 + a)`, provided `1 + a > 0` and `a` is not 0 |
+| `x e^(-a x)` over `[0, +oo)` | `(1 + (-oo a - 1) e^(-oo a))/a^2`, `NaN` at each `a > 0` | `1/a^2` for `a > 0`, `+oo` for `a < 0` |
+| `1/cosh(a x)^2` over `[0, +oo)` | `(e^(+oo a) - 1)/(a (e^(+oo a) + 1))`, `NaN` at each `a > 0` | `1/abs(a)`, provided `a` is not 0 |
+| `1/(x^4 + a^4)` over `[0, +oo)` | arctangents of `+oo/sqrt(...)`, `NaN` at `a = 3` | `sqrt(2) pi/(4 abs(a)^3)`, provided `a` is not 0 |
+| `1/(1 + a x)^2` over `[0, +oo)` | `+oo/(+oo a + 2)` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `ln(x)/(x + a)^2` over `[0, +oo)` | `NaN` at each `a` | as written |
+| `x/(x^2 + a)`, `sgn(a x)`, `tanh(a x)`, `sin(a x)` over `(-oo, +oo)` | `0`, provided `a` is not 0 or the like | `NaN` |
+| `x e^(-a x^2)` over `(-oo, +oo)` | `0`, provided `a` is not 0 | `0`, provided `a > 0` |
+| `x/(x^2 + 1)^a` over `(-oo, +oo)` | `0`, provided `1 - a` is not 0 | `0`, provided `1 - a < 0` |
 
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 
