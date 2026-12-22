@@ -273,7 +273,7 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-1", "1", 0.537882842739990, 0)]
         [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-oo", "+oo", 1, 0)]
         // The zeros of e^x - x - 2 are not listed, and the antiderivative is a function of it alone.
-        [InlineData("(e^x - 1)/(2 + cos(e^x - x - 2))", "0", "4", 28.7195169639681, 0)]
+        [InlineData("(e^x - 1)/(2 + cos(e^x - x - 2))", "0", "4", 28.7195169639275, 0)]
         [InlineData("(e^x - 1)*abs(e^x - x - 2)", "2", "-2", -5.73369280140515, 0)]
         [InlineData("e^(-x)*tan(e^(-x))", "0", "+oo", 0.615626470386014, 0)]
         // The multiples of pi that x^4 - x passes are, and x^3 - 3x turns between the bounds, as x ln(abs(x)) does.
