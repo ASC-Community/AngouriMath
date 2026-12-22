@@ -1071,6 +1071,74 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### A definite integral with a symbol in a bound or a parameter counts the jumps of its antiderivative and is provided where no pole is between the bounds
+
+**Loud for a consumer that matches the answer's form: a `provided` or a term is added.** With a symbol in a bound, or in
+the integrand, the breaks of the antiderivative were not looked for, and the answer `F(b) - F(a)` was wrong on whole
+intervals of the symbol. A jump is now taken off with a sign or a floor, so the answer holds for every real value of the
+symbol, and a pole is kept from between the bounds by an exact condition. Where neither can be written, or the pole is
+between the bounds at every value, the integral is left as written, `NaN` or an infinity. An integral that needs neither
+is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `1/(2 + cos(x))` over `[0, a]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(a / 2) / 3)`, right for `abs(a) < pi` | that `+ 2/3 * sqrt(3) * pi * (floor((a - pi) / (2 * pi)) + 1)` |
+| `1/(2 + cos(x + a))` over `[0, 2 pi]` | `0` wherever it has a value | `2 pi / sqrt(3)` there |
+| `sqrt((x - a)^2)` over `[0, 1]` | `sgn(1 - a) * (1/2 - a)` | that `+ a ^ 2 * (sgn(1 - a) + sgn(a)) / 2` |
+| `sgn(x) e^x` over `[-1, a]` | `sgn(a) * e ^ a + 1 / e` | `sgn(a) * (e ^ a - 1) - 1 + 1 / e` |
+| `1/(x - a)^2` over `[0, 1]` | `1 / (a ^ 2 - a)` | `(-1) / (a * (1 - a)) provided a <= 0 or a >= 1` |
+| `1/(x + a)` over `[0, 1]` | `ln(1 + a) - ln(a)` | `ln(a + 1) - ln(a) provided a >= 0 or -a >= 1` |
+| `1/x` over `[1, a]` | `ln(a)` | `ln(a) provided a >= 0` |
+| `x^a` over `[-1, 1]` | `((-1) ^ (a + 2) + 1) / (a + 1)` | that `provided a + 1 > 0` |
+| `1/cos(a x)^2` over `[0, 1]` | `tan(a) / a` | that `provided a <= pi / 2 and a >= -1/2 * pi` |
+| `tan(x)` over `[-a, a]` | `0 provided not cos(a) = 0` | also provided `floor((pi / 2 - a) / pi) = floor((a + pi / 2) / pi)` |
+| `1/(x - a)^2` over the line | `NaN` | `+oo` |
+| `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
+| `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
+
+### A definite integral is not taken across a break of its antiderivative that could not be listed
+
+**Silent: wrong finite values become the right value, an infinity, `NaN` or the integral as written.** `F(b) - F(a)`
+is the integral where `F` is continuous between the bounds, and where a pole or a jump of `F` could not be listed it
+was answered all the same. Listed now are the real members of a family of roots through an exponential over an
+infinite range, the zeros of a sine or cosine of an argument `u` that is not linear, in `x` or, between two turns of
+`u`, in `u`, and, for an antiderivative with a period, its breaks over one period, however many the range holds. Where
+one still cannot be listed, interval enclosures are asked whether the range has none, and an antiderivative that is a
+function of one expression is read as one; if neither shows it continuous, the integral is left as written. An
+integral of a periodic function over an infinite range is infinite where it is not 0 over a period
+([#3073](https://github.com/asc-community/AngouriMath/issues/3073)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `1/(e^x - 2)` over `[0, +oo)` | `0` | `NaN` |
+| `e^x/(e^x - 2)^2` over `[0, +oo)` | `-1` | `+oo` |
+| `1/sinh(x)^2` over the line | `-2` | `+oo` |
+| `x/(2 + cos(x^2))` over `[0, 2]` | `sqrt(3) * arctan(sqrt(3) * tan(2) / 3) / 3`, about `-0.5200` | that `+ sqrt(3) * pi / 3`, about `1.2939` |
+| `x/cos(x^2)^2` over `[0, 3/2]` | `tan(9/4) / 2` | `+oo` |
+| `1/(2 + cos(x))` over `[0, 405]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(405/2) / 3)` | that `+ 128/3 * sqrt(3) * pi` |
+| `1/cos(x)^2` over `[0, 300]` | `tan(300)` | `+oo` |
+| `tan(x)` over `[0, 400]` | `-ln(-cos(400))` | `NaN` |
+| `e^(1/x)/(x^2 (1 + e^(1/x))^2)` over `[-1, 1]` | `1 / (e + 1) + (-1) / (1 + 1 / e)` | that `+ 1` |
+| `(4x^3 - 1)/(2 + cos(x^4 - x))` over `[1, 3]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(39) / 3)`, about `1.2978` | that `+ 8 * sqrt(3) * pi`, about `44.8290` |
+| `(e^x - 1)*tan(e^x - x - 2)` over `[-2, 3]` | `ln(-cos(1 / e ^ 2) * sec(e ^ 3 - 5))` | `NaN` |
+| `tan(x) - floor(x)` over `[0, 2]` | `-(1 + ln(cos(2)))` | `NaN` |
+| `1/(2 + cos(x))` over `[0, +oo)` | as written | `+oo` |
+| `(e^x - 1)/(2 + cos(e^x - x - 2))` over `[0, 4]` | about `-0.3013` | about `28.7195` |
+| `(e^x - 3)/(e^x - 3x)^2` over `[0, 1]` | `1 + (-1) / (e - 3)` | as written |
+
+### A definite integral across the pole of a power whose exponent is a constant such as `-pi` is not answered
+
+**Silent: a finite value that was wrong goes.** A power's break at the zeros of its base was listed where its exponent
+was written as a negative number, and `1 - pi` is not one, so `x^(-pi)` over `[-1, 1]` was the antiderivative at the
+bounds, where the integral diverges at 0. The exponent is now read by its value. Where the parts either side do not
+settle to one infinity the integral is left as written
+([#3079](https://github.com/asc-community/AngouriMath/issues/3079)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `x^(-pi)` over `[-1, 1]` | `((-1) ^ (2 - pi) + 1) / (1 - pi)`, about `-0.0454 - 0.2009i` | as written |
+| `(1 - x)^(-e)` over `[0, 2]` | `((-1) ^ (2 - e) + 1) / (1 - e)` | as written |
+
 ### polygamma on and near the line `Re z = 1/2` keeps the part that alternates
 
 **Silent: a part that was 0, or rounded onto a rational, becomes its value.** On `Re z = 1/2` the real part of

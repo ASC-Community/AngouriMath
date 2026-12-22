@@ -7,6 +7,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using AngouriMath.Numerics;
 using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -33,10 +34,10 @@ namespace AngouriMath.Functions.Algebra
     /// of a denominator, of a base raised to a negative power, of a logarithm's argument, of the
     /// argument of <c>sgn</c>, <c>arccot</c>, <c>arcsec</c>, <c>arccsc</c>, <c>Ei</c>, <c>Ci</c> and
     /// <c>Chi</c>, the zeros of the argument of <c>li</c> and where it is 1, and the zeros of the
-    /// cosine or the sine under a tangent, secant, cotangent or cosecant of a linear argument.
-    /// Where one of them cannot be listed -- a root with a symbol in it, a periodic argument
-    /// that is not linear, more breaks than <see cref="MostBreaks"/> -- the caller is told so,
-    /// and integrates as it did before.
+    /// cosine or the sine under a tangent, secant, cotangent or cosecant.
+    /// Where one of them cannot be listed, and is not shown by enclosures to be zero nowhere in the
+    /// range -- a root with a symbol in it, one of a transcendental equation, more breaks than
+    /// <see cref="MostBreaks"/> -- the caller is told so.
     /// </para>
     /// <para>
     /// A break is carried as its exact point, where the one-sided limits are taken, and its
@@ -97,41 +98,17 @@ namespace AngouriMath.Functions.Algebra
             {
                 if (!read.Add(node))
                     continue;
+                // arctan and arccot are infinite where their argument is ±i, the ends of their cuts, and the integrand
+                // has a pole there: 2 arctan(sqrt(x - 1)), the antiderivative of 1/(x sqrt(x - 1)), has sqrt(x - 1) = i
+                // at 0, and the integral over [-1, 1] was -2 arctan(sqrt(-2)), where it diverges.
+                // https://github.com/asc-community/AngouriMath/issues/2857
                 var listed = node switch
-                {
-                    Divf(_, var denominator) when denominator.ContainsNode(x) => ZerosOf(denominator, x, lower, upper, breaks),
-                    Powf(var @base, Real { IsNegative: true }) when @base.ContainsNode(x) => ZerosOf(@base, x, lower, upper, breaks),
-                    Logf(_, var antilogarithm) when antilogarithm.ContainsNode(x) => ZerosOf(antilogarithm, x, lower, upper, breaks),
-                    Signumf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    // The phase of a real argument is a step, 0 above zero and pi below it, as its sign is: e^x arg(x^(1/3))
-                    // over [-1, 1] was -pi/e, through arg(x^(1/3)) e^x taken across 0, where it is pi (1 - 1/e).
-                    // https://github.com/asc-community/AngouriMath/issues/2808
-                    Argf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    // arctan and arccot are infinite where their argument is ±i, the ends of their cuts, and the integrand
-                    // has a pole there: 2 arctan(sqrt(x - 1)), the antiderivative of 1/(x sqrt(x - 1)), has sqrt(x - 1) = i
-                    // at 0, and the integral over [-1, 1] was -2 arctan(sqrt(-2)), where it diverges.
-                    // https://github.com/asc-community/AngouriMath/issues/2857
-                    Arctanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
-                    Arccotanf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks)
-                        && EndsOfTheCut(argument, x, lower, upper, breaks),
-                    Arcsecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    Arccosecantf(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    // Ei, Ci and Chi are ln(abs(u)) plus a continuous part near u = 0, and Ci and Chi take i pi more
-                    // below it; li(u) = Ei(ln(u)) is ln(abs(u - 1)) plus a continuous part near u = 1, and steps by
-                    // i pi at u = 0. Taken across one, the integral of e^x/x over [-1, 2] was Ei(2) - Ei(-1), and that
-                    // of cos(x)/x over [-1, 1] was -i pi, where both diverge.
-                    // https://github.com/asc-community/AngouriMath/issues/2716
-                    Eif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    Cif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    Chif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks),
-                    Lif(var argument) when argument.ContainsNode(x) => ZerosOf(argument, x, lower, upper, breaks)
-                        && ZerosOf((argument - 1).InnerSimplified, x, lower, upper, breaks),
-                    Tanf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
-                    Secantf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
-                    Cotanf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: false, breaks),
-                    Cosecantf(var argument) when argument.ContainsNode(x) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: false, breaks),
-                    _ => true
-                };
+                    {
+                        Arctanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
+                        Arccotanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
+                        _ => true
+                    }
+                    && ZeroAtItsBreaks(node, x).All(zero => ZerosOf(zero, x, lower, upper, breaks));
                 if (!listed || breaks.Count > MostBreaks)
                     return null;
             }
@@ -146,8 +123,139 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// The expressions one of which is zero wherever <paramref name="node"/>, read on the real line, stops being
+        /// continuous though its arguments do not; none where it is continuous wherever they are.
+        /// </summary>
+        internal static IEnumerable<Entity> ZeroAtItsBreaks(Entity node, Variable x)
+        {
+            var zeros = node switch
+            {
+                Divf(_, var denominator) => new[] { denominator },
+                // By the exponent's value: 1 - pi is negative and no number node, and x^(-pi) over [-1, 1], which
+                // diverges at 0, was finite. https://github.com/asc-community/AngouriMath/issues/3079
+                Powf(var @base, var exponent) when !exponent.ContainsNode(x) && exponent.Evaled is Real { IsNegative: true } => new[] { @base },
+                Logf(_, var antilogarithm) => new[] { antilogarithm },
+                Signumf(var argument) => new[] { argument },
+                // The phase of a real argument is a step, 0 above zero and pi below it, as its sign is: e^x arg(x^(1/3))
+                // over [-1, 1] was -pi/e, through arg(x^(1/3)) e^x taken across 0, where it is pi (1 - 1/e).
+                // https://github.com/asc-community/AngouriMath/issues/2808
+                Argf(var argument) => new[] { argument },
+                Arccotanf(var argument) => new[] { argument },
+                Arcsecantf(var argument) => new[] { argument },
+                Arccosecantf(var argument) => new[] { argument },
+                // Ei, Ci and Chi are ln(abs(u)) plus a continuous part near u = 0, and Ci and Chi take i pi more
+                // below it; li(u) = Ei(ln(u)) is ln(abs(u - 1)) plus a continuous part near u = 1, and steps by
+                // i pi at u = 0. Taken across one, the integral of e^x/x over [-1, 2] was Ei(2) - Ei(-1), and that
+                // of cos(x)/x over [-1, 1] was -i pi, where both diverge.
+                // https://github.com/asc-community/AngouriMath/issues/2716
+                Eif(var argument) => new[] { argument },
+                Cif(var argument) => new[] { argument },
+                Chif(var argument) => new[] { argument },
+                Lif(var argument) => new[] { argument, (argument - 1).InnerSimplified },
+                Tanf(var argument) => new[] { MathS.Cos(argument) },
+                Secantf(var argument) => new[] { MathS.Cos(argument) },
+                Cotanf(var argument) => new[] { MathS.Sin(argument) },
+                Cosecantf(var argument) => new[] { MathS.Sin(argument) },
+                _ => null
+            };
+            return zeros?.Where(zero => zero.ContainsNode(x)) ?? Enumerable.Empty<Entity>();
+        }
+
+        /// <summary>
+        /// Whether <paramref name="antiderivative"/> holds a power with a symbol in its exponent whose base is zero strictly
+        /// inside the range, or is not shown not to be.
+        /// </summary>
+        internal static bool MayBreakAtAPowerWithASymbol(Entity antiderivative, Variable x, Real lower, Real upper)
+            => antiderivative.Nodes.Any(node => node is Powf(var @base, var exponent) && @base.ContainsNode(x)
+                && !exponent.ContainsNode(x) && exponent.Vars.Any()
+                && new List<(Entity At, Real Value)>() is var zeros && (!ZerosOf(@base, x, lower, upper, zeros) || zeros.Count > 0));
+
+        /// <summary>Whether <paramref name="antiderivative"/> holds a trigonometric function of what is not linear in <paramref name="x"/>.</summary>
+        internal static bool HoldsAPeriodicFunctionOfACurve(Entity antiderivative, Variable x)
+            => antiderivative.Nodes.Any(node => node is Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf && node.ContainsNode(x)
+                && !TreeAnalyzer.TryGetPolyLinear(node.DirectChildren[0], x, out _, out _));
+
+        /// <summary>
+        /// The factors of <paramref name="expression"/> holding <paramref name="x"/> that are zero where it is, read as
+        /// <see cref="ZerosOf"/> reads it.
+        /// </summary>
+        internal static IEnumerable<Entity> FactorsAtZero(Entity expression, Variable x)
+            => !expression.ContainsNode(x) ? Enumerable.Empty<Entity>() : expression switch
+            {
+                // sin(u)/cos(u) and cos(u)/sin(u), whose poles are read as breaks of their own; 1/cos(u) and 1/sin(u) are
+                // zero nowhere.
+                Tanf(var argument) => new[] { MathS.Sin(argument) },
+                Cotanf(var argument) => new[] { MathS.Cos(argument) },
+                Secantf or Cosecantf => Enumerable.Empty<Entity>(),
+                Absf(var inner) => FactorsAtZero(inner, x),
+                Powf(var inner, var power) when !power.ContainsNode(x) && power.Evaled is Real { IsPositive: true } => FactorsAtZero(inner, x),
+                Mulf(var left, var right) => FactorsAtZero(left, x).Concat(FactorsAtZero(right, x)),
+                // A quotient is zero where its numerator is; its denominator is read as one.
+                Divf(var numerator, _) => FactorsAtZero(numerator, x),
+                _ => new[] { expression }
+            };
+
+        /// <summary>
+        /// A <c>T &gt; 0</c> for which <c>F(x + T) = F(x) + c</c> with one constant <c>c</c> wherever
+        /// <paramref name="antiderivative"/> <c>F</c> is defined, or <see langword="null"/> where none is read off it.
+        /// </summary>
+        /// <remarks>
+        /// Read where <c>x</c> stands under trigonometric functions of linear arguments whose slopes are rational multiples
+        /// of one another, and otherwise in a term <c>c x</c> alone. <c>T</c> is a period of each of the functions, not
+        /// always the least of the whole.
+        /// </remarks>
+        internal static Entity? PeriodOf(Entity antiderivative, Variable x)
+        {
+            // Each function's period over pi, times the first's slope.
+            Entity? slope = null;
+            ERational? common = null;
+            var periodic = true;
+            var standIn = Variable.CreateUnique(antiderivative, "u");
+            var outside = antiderivative.Replace(node =>
+            {
+                var (argument, halfTurns) = node switch
+                {
+                    Sinf(var inner) => (inner, 2),
+                    Cosf(var inner) => (inner, 2),
+                    Secantf(var inner) => (inner, 2),
+                    Cosecantf(var inner) => (inner, 2),
+                    Tanf(var inner) => (inner, 1),
+                    Cotanf(var inner) => (inner, 1),
+                    _ => (null, 0)
+                };
+                if (argument is null || !argument.ContainsNode(x))
+                    return node;
+                if (!TreeAnalyzer.TryGetPolyLinear(argument, x, out var a, out _) || a.Evaled is not Real { IsFinite: true, IsZero: false })
+                {
+                    periodic = false;
+                    return node;
+                }
+                slope ??= a;
+                if ((a / slope).InnerSimplified is not Rational { ERational: var ratio })
+                {
+                    periodic = false;
+                    return node;
+                }
+                // The least common multiple of two fractions in lowest terms is that of their numerators over the greatest
+                // common divisor of their denominators.
+                var here = ERational.Create(halfTurns, 1).Divide(ratio.Abs()).ToLowestTerms();
+                common = common is null ? here
+                    : ERational.Create(common.Numerator.Multiply(here.Numerator).Divide(common.Numerator.Gcd(here.Numerator)),
+                        common.Denominator.Gcd(here.Denominator)).ToLowestTerms();
+                return standIn;
+            });
+            if (!periodic || slope is null || common is null)
+                return null;
+            if (outside.ContainsNode(x)
+                && (!TreeAnalyzer.TryGetPolyLinear(outside, x, out var linear, out _) || linear.ContainsNode(standIn)))
+                return null;
+            return (Rational.Create(common) * MathS.pi / MathS.Abs(slope)).InnerSimplified;
+        }
+
+        /// <summary>
         /// Adds the real points strictly inside the range where <paramref name="argument"/> is <c>i</c> or <c>-i</c>, where
-        /// they can all be listed; and says true either way.
+        /// they can all be listed; false where they cannot in an argument that is not seen to be real and holds no other
+        /// symbol.
         /// </summary>
         /// <remarks>
         /// Where they cannot -- a root with a parameter in it, as <c>arctan((a tan(x/2) + 1)/sqrt(a^2 - 1))</c> has --
@@ -160,8 +268,11 @@ namespace AngouriMath.Functions.Algebra
             var ends = new List<(Entity At, Real Value)>();
             if (ZerosOf((argument - MathS.i).InnerSimplified, x, lower, upper, ends)
                 && ZerosOf((argument + MathS.i).InnerSimplified, x, lower, upper, ends))
+            {
                 breaks.AddRange(ends);
-            return true;
+                return true;
+            }
+            return TreeAnalyzer.IsRealValued(argument, x) || argument.Vars.Any(variable => variable != x);
         }
 
         /// <summary>
@@ -209,23 +320,21 @@ namespace AngouriMath.Functions.Algebra
         /// where one of its factors is, and a quotient where its numerator is.
         /// </summary>
         internal static bool ZerosOf(Entity expression, Variable x, Real lower, Real upper, List<(Entity At, Real Value)> breaks)
-            => expression switch
-            {
-                Cosf(var argument) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
-                Sinf(var argument) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: false, breaks),
-                Absf(var inner) => ZerosOf(inner, x, lower, upper, breaks),
-                Powf(var inner, Real { IsPositive: true }) => ZerosOf(inner, x, lower, upper, breaks),
-                Mulf(var left, var right) =>
-                    (!left.ContainsNode(x) || ZerosOf(left, x, lower, upper, breaks))
-                    && (!right.ContainsNode(x) || ZerosOf(right, x, lower, upper, breaks)),
-                // A quotient is zero where its numerator is; its denominator is read as one.
-                Divf(var numerator, _) => !numerator.ContainsNode(x) || ZerosOf(numerator, x, lower, upper, breaks),
-                _ => SolvedZeros(expression, x, lower, upper, breaks)
-            };
+            => !expression.ContainsNode(x) ? SolvedZeros(expression, x, lower, upper, breaks)
+                : FactorsAtZero(expression, x).All(factor => factor switch
+                {
+                    Cosf(var argument) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: true, breaks),
+                    Sinf(var argument) => PeriodicZeros(argument, x, lower, upper, halfPeriodShift: false, breaks),
+                    _ => SolvedZeros(factor, x, lower, upper, breaks)
+                });
 
         /// <summary>The real zeros the solver lists for <paramref name="expression"/>, strictly inside the range.</summary>
         private static bool SolvedZeros(Entity expression, Variable x, Real lower, Real upper, List<(Entity At, Real Value)> breaks)
         {
+            // Shown by enclosures to be zero nowhere in the range, as x + e^x is over [0, 1], whose zeros the solver writes
+            // through the Lambert function or not at all. https://github.com/asc-community/AngouriMath/issues/3073
+            if (IntervalEvaluation.IsNeverZero(expression, x, lower, upper))
+                return true;
             // With a family's parameter free, so that its real members can be read off it below.
             if (EquationSolver.Solve(expression, x) is not FiniteSet families)
                 return false;
@@ -262,7 +371,8 @@ namespace AngouriMath.Functions.Algebra
         /// The members of a root family <c>p + q n</c>, one for each whole <c>n</c>, that can lie
         /// strictly inside the range, added to <paramref name="roots"/>; a root with no parameter
         /// is added as it is. False where the family is not linear in one parameter with numeric
-        /// <c>p</c> and <c>q</c>, or has more members in the range than <see cref="MostBreaks"/>.
+        /// <c>p</c> and <c>q</c>, or has more members in the range than <see cref="MostBreaks"/>, as one with a real step
+        /// has in an infinite range. One with a step off the real line has one real member at most, in any range.
         /// </summary>
         /// <remarks>
         /// Over the complex numbers <c>e ^ x = 2</c> is <c>ln(2) + 2 pi i n</c>, real at <c>n = 0</c>
@@ -279,8 +389,7 @@ namespace AngouriMath.Functions.Algebra
                 roots.Add(family);
                 return true;
             }
-            if (parameters.Count > 1 || !lower.EDecimal.IsFinite || !upper.EDecimal.IsFinite
-                || !TreeAnalyzer.TryGetPolyLinear(family, parameters[0], out var step, out var start)
+            if (parameters.Count > 1 || !TreeAnalyzer.TryGetPolyLinear(family, parameters[0], out var step, out var start)
                 || step.Evaled is not Complex { IsFinite: true, IsZero: false } q
                 || start.Evaled is not Complex { IsFinite: true } p)
                 return false;
@@ -296,7 +405,10 @@ namespace AngouriMath.Functions.Algebra
             }
             if (!IsRounding(p.ImaginaryPart))
                 return true;
-            // A real step: n runs over the whole numbers between the ends mapped back.
+            // A real step: n runs over the whole numbers between the ends mapped back, of which an infinite range holds
+            // infinitely many.
+            if (!lower.EDecimal.IsFinite || !upper.EDecimal.IsFinite)
+                return false;
             var (atLower, atUpper) = ((lower - p.RealPart) / q.RealPart, (upper - p.RealPart) / q.RealPart);
             var (from, to) = atLower < atUpper ? (atLower, atUpper) : (atUpper, atLower);
             var first = from.EDecimal.RoundToIntegerNoRoundedFlag(EContext.CliDecimal.WithRounding(ERounding.Floor)).ToEInteger();
@@ -326,9 +438,10 @@ namespace AngouriMath.Functions.Algebra
         private static bool IsRounding(Real part) => part.EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0;
 
         /// <summary>
-        /// Adds the zeros of the cosine (<paramref name="halfPeriodShift"/>) or the sine of a
-        /// linear argument strictly inside the range: where <c>a x + b</c> is <c>pi/2 + k pi</c>,
-        /// or <c>k pi</c>, for a whole <c>k</c>.
+        /// Adds the zeros of the cosine (<paramref name="halfPeriodShift"/>) or the sine of
+        /// <paramref name="argument"/> strictly inside the range: where it is <c>pi/2 + k pi</c>,
+        /// or <c>k pi</c>, for a whole <c>k</c>. An argument that is not linear is solved for each of them that its
+        /// enclosure over the range holds.
         /// </summary>
         private static bool PeriodicZeros(Entity argument, Variable x, Real lower, Real upper, bool halfPeriodShift, List<(Entity At, Real Value)> breaks)
         {
@@ -336,7 +449,8 @@ namespace AngouriMath.Functions.Algebra
                 || a.Evaled is not Real { EDecimal.IsFinite: true, IsZero: false } slope
                 || b.Evaled is not Real { EDecimal.IsFinite: true } intercept
                 || MathS.pi.Evaled is not Real pi)
-                return false;
+                return PeriodicZerosOffTheRealLine(argument, x, lower, upper, halfPeriodShift, breaks)
+                    ?? PeriodicZerosOfACurve(argument, x, lower, upper, halfPeriodShift, breaks);
             if (!lower.EDecimal.IsFinite || !upper.EDecimal.IsFinite)
                 return false;
             // x = (c + k pi - b)/a, so k runs over the whole numbers between the ends mapped back.
@@ -354,6 +468,55 @@ namespace AngouriMath.Functions.Algebra
                 if (at.InnerSimplified.Evaled is Real { EDecimal.IsFinite: true } value && StrictlyInside(value, lower, upper))
                     breaks.Add((at.InnerSimplified, value));
             }
+            return true;
+        }
+
+        /// <summary>
+        /// <see cref="PeriodicZeros"/> for an <paramref name="argument"/> <c>a x + b</c> that is off the real line but at one
+        /// point at most, as <c>(1 + i) x</c> is and <c>x + i</c> is nowhere on it: a zero of the sine or the cosine is
+        /// real. <see langword="null"/> where the argument is another.
+        /// </summary>
+        private static bool? PeriodicZerosOffTheRealLine(Entity argument, Variable x, Real lower, Real upper, bool halfPeriodShift, List<(Entity At, Real Value)> breaks)
+        {
+            if (!TreeAnalyzer.TryGetPolyLinear(argument, x, out var a, out var b)
+                || a.Evaled is not Complex { IsFinite: true, IsZero: false } slope || b.Evaled is not Complex { IsFinite: true } intercept
+                || slope.ImaginaryPart.IsZero && intercept.ImaginaryPart.IsZero)
+                return null;
+            if (slope.ImaginaryPart.IsZero)
+                return true;
+            var at = (-MathS.Im(b) / MathS.Im(a)).InnerSimplified;
+            if (at.Evaled is not Real { IsFinite: true } value)
+                return null;
+            if (StrictlyInside(value, lower, upper)
+                && ((a * at + b) / MathS.pi - (halfPeriodShift ? Rational.Create(1, 2) : Integer.Zero)).Evaled is Complex halfTurns
+                && IsRounding((Real)(halfTurns.RealPart - halfTurns.RealPart.EDecimal.RoundToIntegerNoRoundedFlag(EContext.CliDecimal.WithRounding(ERounding.HalfEven))).Evaled))
+                breaks.Add((at, value));
+            return true;
+        }
+
+        /// <summary>
+        /// <see cref="PeriodicZeros"/> for an <paramref name="argument"/> that is not linear: the solutions in the range
+        /// of <c>argument = pi/2 + k pi</c>, or <c>k pi</c>, for each whole <c>k</c> the argument can reach there.
+        /// </summary>
+        /// <remarks>
+        /// The antiderivative of <c>x/(2 + cos(x^2))</c> holds <c>tan(x^2/2)</c>, which jumps at <c>sqrt(pi)</c>, and
+        /// <c>F(b) - F(a)</c> over <c>[0, 2]</c> was -0.52 where the integral of the positive integrand is 1.29.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </remarks>
+        private static bool PeriodicZerosOfACurve(Entity argument, Variable x, Real lower, Real upper, bool halfPeriodShift, List<(Entity At, Real Value)> breaks)
+        {
+            if (IntervalEvaluation.RangeOver(argument, x, lower, upper) is not { } range)
+                return false;
+            var shift = halfPeriodShift ? 0.5 : 0;
+            var (first, last) = (System.Math.Floor(range.Low / System.Math.PI - shift), System.Math.Ceiling(range.High / System.Math.PI - shift));
+            if (!(last - first <= MostBreaks) || System.Math.Abs(first) > int.MaxValue / 2)
+                return false;
+            var listed = new List<(Entity At, Real Value)>();
+            for (var k = (int)first; k <= (int)last; k++)
+                if (!SolvedZeros(argument - ((halfPeriodShift ? Rational.Create(2 * k + 1, 2) : Integer.Create(k)) * MathS.pi).InnerSimplified,
+                        x, lower, upper, listed))
+                    return false;
+            breaks.AddRange(listed);
             return true;
         }
 
