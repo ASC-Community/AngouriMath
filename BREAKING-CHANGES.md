@@ -6818,6 +6818,35 @@ nothing is claimed ([#2652](https://github.com/asc-community/AngouriMath/issues/
 | `limit(1 provided x > 0, x, 0+)` | unevaluated | `1` |
 | `limit(1 provided x > 0, x, 0-)` | unevaluated | unchanged |
 
+### A root, and a conjugate, an argument, a sign or an integer part, is not that of a rounded value
+
+**Silent: an answer changes, and an equation that was answered can be left as a set given by its condition.**
+`erf(20)` is `1 - 5.4e-176` and evaluates to 1, and an expression evaluated to 1 was taken for it. The root of
+`x + erf(20) = 0` was -1, `x/(1 - erf(20)) = 2`, read as `x/0`, had none, and `conjugate(1 - erf(20))` was 0. A root is now
+replaced by the rational it evaluates to only where an enclosure does not tell the two apart, and those functions read a
+constant by its enclosure, or are left as written. A sum that does cancel, as `sqrt(6) - sqrt(2) sqrt(3)`, is still 0. This
+is for 2.x: v3 removes the rounding. Measured on master (119ac5680) and on this branch
+([#3102](https://github.com/asc-community/AngouriMath/issues/3102)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `x + erf(20) = 0` | `{ -1 }` | `{ -erf(20) }` |
+| `2 x = erf(20)` | `{ 1/2 }` | `{ erf(20) / 2 }` |
+| `x^2 = erf(20)` | `{ 1, -1 }` | `{ sqrt(erf(20)), -sqrt(erf(20)) }` |
+| `x^2 + 2 x + erf(20) = 0` | `{ -1 }` | `{ (-2 - sqrt(4 * erfc(20))) / 2, (-2 + sqrt(4 * erfc(20))) / 2 }` |
+| `x/(1 - erf(20)) = 2` | `{ }` | `{ 2 / (1 / erfc(20)) }` |
+| `x/(1 - erf(20)) = 1 - erf(20)` | `{ }` | `{ x : x / erfc(20) = 1 - erf(20) }` |
+| `(x + erf(20))/(x + 1) = 0`, `(x - e^(-200))/x = 0` | `{ }` | `{ -erf(20) }`, `{ e ^ (-200) }` |
+| `x + erf(20) - erf(21) = 0` | `{ 0 }` | `{ x : x + erf(20) - erf(21) = 0 }` |
+| `x + erf(20) >= 0` | `{ -1 } \/ (-erf(20); +oo)` | `[-erf(20); +oo)` |
+| `conjugate(x (1 - erf(20)) + 2)`, simplified | `2` | `conjugate(x) * (1 - erf(20)) + 2` |
+| `arg(1 - erf(20))`, `arg(erf(20) - 1)`, simplified | `NaN` | `0`, `pi` |
+| `sgn(i (1 - erf(20)))`, simplified | `0` | `sgn(i * (1 - erf(20)))` |
+| `max(1 - erf(20), 0)`, simplified | `0` | `1 - erf(20)` |
+| `floor(i erf(20))`, simplified | `i` | `floor(i * erf(20))` |
+| `2 floor(erf(20))`, `erf(20)^2 mod 1`, simplified | `2`, `0` | `0`, `erf(20) ^ 2` |
+| `x + erf(2) = 0`, `x + sqrt(6) - sqrt(2) sqrt(3) = 0` | `{ -erf(2) }`, `{ 0 }` | unchanged |
+
 ### A limit at infinity comparing 2^x with 3^x is answered
 
 **Not silent: a limit that was left unevaluated has a value.** Gruntz's algorithm writes each fastest-growing exponential

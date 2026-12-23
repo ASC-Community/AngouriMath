@@ -1148,5 +1148,52 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(sign > 0, (there > 0).Simplify().EvalBoolean());
             Assert.Equal(sign < 0, (there < 0).Simplify().EvalBoolean());
         }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // For v3, which removes the rounding: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // erf(20) is 1 - 5.4 10^(-176) and evaluates to 1. What a function of it is, less the whole number beside it, evaluated
+        // to four hundred digits, where nothing here is rounded onto a whole number. Values by mpmath.
+        [Theory]
+        [InlineData("conjugate(erf(20))", "0", "1", "-5.395865611607900928934999167905345604088E-176", "0")]
+        [InlineData("conjugate(erf(28))", "0", "1", "-6.563215840328784152380910481606274774134E-343", "0")]
+        [InlineData("2 * conjugate(1 - erf(20))", "0", "0", "1.079173122321580185786999833581069120818E-175", "0")]
+        [InlineData("conjugate(x * (1 - erf(20)) + 2)", "10 ^ 176", "0", "7.395865611607900928934999167905345604088", "0")]
+        [InlineData("conjugate(i * erf(20))", "0", "-i", "0", "5.395865611607900928934999167905345604088E-176")]
+        [InlineData("conjugate(i * (1 - erf(20)) + 2)", "0", "2", "0", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("conjugate(x + sqrt(erf(20)))", "1", "2", "-2.697932805803950464467499583952672802044E-176", "0")]
+        [InlineData("arg(1 - erf(20))", "0", "0", "0", "0")]
+        [InlineData("arg(erf(20) - 1)", "0", "0", "3.141592653589793238462643383279502884197", "0")]
+        [InlineData("sgn(erf(20))", "0", "0", "1", "0")]
+        [InlineData("sgn(erf(20) - 1)", "0", "0", "-1", "0")]
+        [InlineData("sgn(i * (1 - erf(20)))", "0", "0", "0", "1")]
+        [InlineData("sgn(i * (1 - erf(20)) + 2)", "0", "1", "-3.639420712316588344505022158528521675614E-352", "2.697932805803950464467499583952672802044E-176")]
+        [InlineData("max(1 - erf(20), 0)", "0", "0", "5.395865611607900928934999167905345604088E-176", "0")]
+        [InlineData("min(erf(20), 1)", "0", "1", "-5.395865611607900928934999167905345604088E-176", "0")]
+        [InlineData("max(erf(20), 1)", "0", "0", "1", "0")]
+        [InlineData("floor(i * erf(20))", "0", "0", "0", "0")]
+        [InlineData("2 * floor(erf(20)) + x", "3", "0", "3", "0")]
+        [InlineData("2 * floor(sqrt(erf(20))) + x", "3", "0", "3", "0")]
+        [InlineData("erf(20) ^ 2 mod 1", "0", "1", "-1.079173122321580185786999833581069120818E-175", "0")]
+        [InlineData("erf(20) - erf(21)", "0", "0", "-5.395865611607900920902545296882889935067E-176", "0")]
+        // Nothing is rounded in these, or what is cancels.
+        [InlineData("conjugate(erf(2))", "0", "0", "9.953222650189527341620692563672529286109E-1", "0")]
+        [InlineData("conjugate(sqrt(6) - sqrt(2) * sqrt(3) + 2)", "0", "0", "2", "0")]
+        [InlineData("sgn(erf(20) + erfc(20))", "0", "0", "1", "0")]
+        [InlineData("7 ^ (10 ^ 9) mod 10", "0", "0", "1", "0")]
+        public void Issue3102_AFunctionIsNotReadOffARounding(string expr, string x, string less, string re, string im)
+        {
+            var simplified = expr.ToEntity().Simplify().Stringize();
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(new PeterO.Numbers.EContext(900, PeterO.Numbers.ERounding.HalfUp, -5000, 5000, false));
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(($"({simplified}) - ({less})").ToEntity().Substitute("x", x.ToEntity()).Evaled);
+            AssertClose(re, value.RealPart);
+            AssertClose(im, value.ImaginaryPart);
+
+            void AssertClose(string expected, Entity.Number.Real actual)
+            {
+                var wanted = PeterO.Numbers.EDecimal.FromString(expected);
+                var allowed = PeterO.Numbers.EDecimal.Max(wanted.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-35")), PeterO.Numbers.EDecimal.FromString("1E-400"));
+                Assert.True(actual.EDecimal.Subtract(wanted).Abs().CompareTo(allowed) <= 0, $"{simplified}: {actual} for {expected}");
+            }
+        }
     }
 }

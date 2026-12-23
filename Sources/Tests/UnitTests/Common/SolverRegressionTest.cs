@@ -2362,6 +2362,73 @@ namespace AngouriMath.Tests.Common
         public void Issue3097_AnInequalityWithACoefficientRoundedToZeroHoldsWhereItDoes(string inequality, string point, bool holds)
             => AssertMembership(inequality.ToEntity().Solve("x"), point, holds);
 
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // For v3, which removes the rounding: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // erf(20) is 1 - 5.4 10^(-176) and evaluates to 1, which was answered for it. What tells each root from the number it
+        // evaluates to, evaluated to four hundred digits, where nothing here is rounded onto a whole number. Values by mpmath.
+        [Theory]
+        [InlineData("x + erf(20) = 0", 1, "x + 1", "5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x = erf(20)", 1, "x - 1", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x = erf(28)", 1, "x - 1", "-6.563215840328784152380910481606274774134E-343")]
+        [InlineData("2 * x = erf(20)", 1, "x - 1/2", "-2.697932805803950464467499583952672802044E-176")]
+        [InlineData("x = sqrt(erf(20))", 1, "x - 1", "-2.697932805803950464467499583952672802044E-176")]
+        [InlineData("x = 1 + e^(-200)", 1, "x - 1", "1.383896526736737530648681456979084685403E-87")]
+        [InlineData("erf(20) * x = 2", 1, "2 / x - 1", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("ln(x) = erf(20)", 1, "ln(x) - 1", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x ^ 2 = erf(20)", 2, "x ^ 2 - 1", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x ^ 3 = erf(20)", 3, "x ^ 3 - 1", "-5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x ^ 2 + 2 * x + erf(20) = 0", 2, "(x + 1) ^ 2", "5.395865611607900928934999167905345604088E-176")]
+        [InlineData("x / (1 - erf(20)) = 2", 1, "x", "1.079173122321580185786999833581069120818E-175")]
+        [InlineData("1 / (1 - erf(20)) = x", 1, "1 / x", "5.395865611607900928934999167905345604088E-176")]
+        [InlineData("(x + erf(20)) / (x + 1) = 0", 1, "x + 1", "5.395865611607900928934999167905345604088E-176")]
+        [InlineData("(x - e^(-200)) / x = 0", 1, "x", "1.383896526736737530648681456979084685403E-87")]
+        // Nothing is rounded in these, or what is cancels.
+        [InlineData("x + erf(2) = 0", 1, "x", "-9.953222650189527341620692563672529286109E-1")]
+        [InlineData("x + sqrt(6) - sqrt(2) * sqrt(3) = 0", 1, "x", "0")]
+        [InlineData("x = (sqrt(6) / sqrt(2)) / sqrt(3)", 1, "x", "1")]
+        [InlineData("x = erf(20) + erfc(20)", 1, "x", "1")]
+        public void Issue3102_ARootIsNotTheNumberItIsRoundedTo(string equation, int count, string measure, string expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")).Select(root => root.Stringize()).ToList();
+            Assert.Equal(count, roots.Count);
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(new PeterO.Numbers.EContext(900, PeterO.Numbers.ERounding.HalfUp, -5000, 5000, false));
+            var wanted = PeterO.Numbers.EDecimal.FromString(expected);
+            var allowed = PeterO.Numbers.EDecimal.Max(wanted.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-35")), PeterO.Numbers.EDecimal.FromString("1E-400"));
+            foreach (var root in roots)
+            {
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(measure.ToEntity().Substitute("x", root.ToEntity()).Evaled);
+                Assert.True(value.RealPart.EDecimal.Subtract(wanted).Abs().CompareTo(allowed) <= 0
+                    && value.ImaginaryPart.EDecimal.Abs().CompareTo(allowed) <= 0, $"{root}: {value} for {expected}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // Unsolved says nothing false, where { 0 } and { } did: the root is 5.4 10^(-176).
+        [Theory]
+        [InlineData("x + erf(20) - erf(21) = 0")]
+        [InlineData("x + erf(20) = 1")]
+        [InlineData("x / (1 - erf(20)) = 1 - erf(20)")]
+        public void Issue3102_ARootNearerZeroThanTheDigitsTellIsNotZero(string equation)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            Assert.False(solved.IsSetEmpty);
+            Assert.False(solved is Entity.Set.FiniteSet && solved.TryContains(0, out var contains) && contains);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // -1 was a member beside the interval, whose end is -erf(20), 5.4 10^(-176) above it.
+        [Theory]
+        [InlineData("x + (erf(20) - 1) >= -1", true, "-erf(20)")]
+        [InlineData("(erf(20) - 1) - x >= -1", false, "erf(20)")]
+        [InlineData("x + erf(20) >= 0", true, "-erf(20)")]
+        public void Issue3102_AnInequalityEndsAtTheNumberAndNotAtItsRounding(string inequality, bool above, string end)
+        {
+            var solved = Assert.IsType<Entity.Set.Interval>(inequality.ToEntity().Solve("x"));
+            Assert.Equal(above ? "+oo".ToEntity() : "-oo".ToEntity(), above ? solved.Right : solved.Left);
+            Assert.True(above ? solved.LeftClosed : solved.RightClosed);
+            Assert.Equal(0, ((above ? solved.Left : solved.Right) - end.ToEntity()).Simplify());
+        }
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

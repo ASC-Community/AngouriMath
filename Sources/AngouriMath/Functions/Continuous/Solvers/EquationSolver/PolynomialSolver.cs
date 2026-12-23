@@ -475,7 +475,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2885
         /// </summary>
         internal static bool ShownApartPastTheWorkingDigits(Entity first, Entity second)
-            => EnclosedPastTheWorkingDigits(first - second, static box => box.Re.Mignitude.Sign > 0 || box.Im.Mignitude.Sign > 0) is not null;
+            => EnclosedPastTheWorkingDigits(first - second, static box => box.Re.Mignitude.Sign > 0 || box.Im.Mignitude.Sign > 0) is not null
+               // How near a limit an error function is, or a power whose exponent is not a number, does not show in the
+               // digits it is written with: erf(20) is 5.4 10^(-176) from 1, and x = erf(20) was { 1 }.
+               // https://github.com/asc-community/AngouriMath/issues/3102
+               // For v3, which removes the rounding, to take out:
+               // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+               || second is Complex && first.Nodes.Any(static node => node is Erff or Erfcf or Powf(_, not Number)) && Entity.IsARationalOnlyRoundingMade(first, second);
 
         /// <summary>
         /// The sign of a real constant, read from an enclosure past the working digits (see

@@ -3323,8 +3323,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var node = pending.Pop();
                 if (node is Orf or Andf or Impliesf && node.Evaled is Entity.Boolean)
                     continue;
+                // An argument only rounding makes exact is not: 1 - erf(20) evaluates to 0, and (x + erf(20))/(x + 1) = 0
+                // lost its root -erf(20). https://github.com/asc-community/AngouriMath/issues/3102
                 if (node.DirectChildren.Count > 0 && node.DirectChildren.All(IsExact)
-                    && node.Evaled is Complex { IsFinite: false })
+                    && node.Evaled is Complex { IsFinite: false } && !node.DirectChildren.Any(Entity.RestsOnARounding))
                     return true;
                 foreach (var child in node.DirectChildren)
                     pending.Push(child);
@@ -4155,6 +4157,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is Set || right is Set
                     => AnalyticalSetSolver.Solve(left, right, x),
+
+                // A divisor that only rounding makes 0 is written as a number that evaluates to its value, before
+                // x / (1 - erf(20)) is read as x / 0, as an inequality's is.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                Equalsf(var left, var right) when left is not Set && right is not Set && AnalyticalInequalitySolver.DividesByARoundedZero(expr)
+                    => AnalyticalInequalitySolver.WithDivisorsNotRoundedToZero(expr) is { } written ? Solve(written, x) : new ConditionalSet(x, expr),
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(

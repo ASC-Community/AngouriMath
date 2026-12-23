@@ -73,6 +73,56 @@ namespace AngouriMath
                || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value);
 
         /// <summary>
+        /// Whether <paramref name="node"/> is a conjugate, an argument, a signum, a maximum, a minimum, an integer part or a
+        /// remainder read off an argument whose own value only rounding made: <c>conj(x (1 - erf(20)) + 2)</c> was 2,
+        /// <c>arg(1 - erf(20))</c> <c>NaN</c>, <c>sgn(i (1 - erf(20)))</c> 0, <c>max(1 - erf(20), 0)</c> 0 and
+        /// <c>2 floor(erf(20))</c> 2. The node's own arms decide it by an enclosure instead, or leave it written.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
+        /// For v3, which removes the rounding, to take out:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static bool IsReadOffARoundedArgument(Entity node)
+            => node switch
+            {
+                Conjugatef(var argument) => IsReadRounded(argument),
+                Argf(var argument) => IsReadRounded(argument),
+                Signumf(var argument) => IsReadRounded(argument),
+                Floorf(var argument) => IsReadRounded(argument),
+                Ceilf(var argument) => IsReadRounded(argument),
+                Roundf(var argument) => IsReadRounded(argument),
+                Modf(var left, var right) => IsReadRounded(left) || IsReadRounded(right),
+                Maxf(var left, var right) => IsReadRounded(left) || IsReadRounded(right),
+                Minf(var left, var right) => IsReadRounded(left) || IsReadRounded(right),
+                _ => false
+            };
+
+        /// <summary>
+        /// Whether <paramref name="argument"/> evaluates to a number only rounding made, or to a decimal the function of it
+        /// rounds onto one: <c>sqrt(erf(20))</c> evaluates to 1 with a hundred decimals, and its conjugate to 1.
+        /// </summary>
+        private static bool IsReadRounded(Entity argument)
+            => argument is not (Number or Variable)
+               && (RestsOnARounding(argument)
+                   || argument.Evaled is Complex { IsFinite: true, IsExact: false } value
+                      && Complex.Create(value.RealPart, value.ImaginaryPart) is { RealPart: Rational, ImaginaryPart: Rational } rounded
+                      && IsARationalOnlyRoundingMade(argument, rounded));
+
+        /// <summary>
+        /// Whether <paramref name="constant"/> has no variables, is enclosed on the real line, and evaluates to a number only
+        /// rounding made. https://github.com/asc-community/AngouriMath/issues/3102
+        /// </summary>
+        private static bool IsARealWhoseValueIsRounded(Entity constant)
+            => constant.IsConstant && IsReadRounded(constant)
+               && Numerics.PreciseEvaluation.Of(constant, DigitsToEnclose(constant)) is { IsReal: true };
+
+        /// <summary>
+        /// <see cref="OrderByEnclosures"/> of two constants, where the value of one is a number only rounding made.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
+        /// </summary>
+        private static int? OrderOfRounded(Entity left, Entity right)
+            => left.IsConstant && right.IsConstant && (IsReadRounded(left) || IsReadRounded(right)) ? OrderByEnclosures(left, right) : null;
+
+        /// <summary>
         /// Whether <paramref name="value"/>, the rational or the <c>NaN</c> a trigonometric function or its inverse
         /// evaluates to at an exact argument, is one only rounding made: where the values that are rational, and the poles,
         /// are is known, and no other value is near one. A function of a rational multiple of <c>pi</c> is rational only
@@ -197,6 +247,10 @@ namespace AngouriMath
 
         private static bool IsReadAtABoundary(Entity argument, Entity value, bool half)
         {
+            // A part off the real line is read the same way: floor(i erf(20)) was i.
+            // https://github.com/asc-community/AngouriMath/issues/3102
+            if (value is Complex { IsFinite: true } and not Real)
+                return RestsOnARounding(argument);
             if (value is not Real { IsFinite: true } real || IsRationalArithmetic(argument) || !IsOfExactNumbers(argument))
                 return false;
             // An argument whose own value only rounding made is read wrongly wherever it is: (7/2 - e^(-200)) mod 1 was 1/2.
@@ -289,7 +343,7 @@ namespace AngouriMath
         /// Asked only of a node of exact numbers that is not rational arithmetic, whose value is exact as computed.
         /// </para>
         /// </remarks>
-        private static bool IsARationalOnlyRoundingMade(Entity node, Entity value)
+        internal static bool IsARationalOnlyRoundingMade(Entity node, Entity value)
             => value is Complex { RealPart: Rational, ImaginaryPart: Rational } exact
                && node is not Number
                && !IsRationalArithmetic(node)
@@ -521,11 +575,11 @@ namespace AngouriMath
         private static bool TailsExclude((Entity? Others, Complex Offset, List<(Rational Coefficient, Entity Tail)> Tails) parts, Complex exact)
         {
             var (others, offset, tails) = parts;
-            if (others is null)
-                return exact == offset && (tails.All(static tail => tail.Coefficient.IsPositive) || tails.All(static tail => tail.Coefficient.IsNegative));
+            if (others is null && exact == offset && (tails.All(static tail => tail.Coefficient.IsPositive) || tails.All(static tail => tail.Coefficient.IsNegative)))
+                return true;
             var rest = others;
             foreach (var (coefficient, tail) in tails)
-                rest += coefficient * tail;
+                rest = rest is null ? coefficient * tail : rest + coefficient * tail;
             return EnclosureExcludesUncached((rest, offset), exact);
         }
 
@@ -1090,7 +1144,11 @@ namespace AngouriMath
             => SignByTheParts(expr) ?? (expr is Sumf or Minusf or Mulf or Divf or Powf && expr.Evaled is Rational { ERational: { IsZero: false } exactly }
                 // x (1 - erf(20)) + 2 evaluates to 2, and is negative for x below -2 / (1 - erf(20)).
                 // https://github.com/asc-community/AngouriMath/issues/3097
-                && !(expr.Vars.Count > 0 && HasAPartRoundedPastTheRange(expr)) ? exactly.Sign : null);
+                && !(expr.Vars.Count > 0 && HasAPartRoundedPastTheRange(expr))
+                // Nor is i (1 - erf(20)) + 2 real, whose value is 2 as well.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                && !(expr.Vars.Count == 0 && RestsOnARounding(expr)
+                     && Numerics.PreciseEvaluation.Of(expr, DigitsToEnclose(expr)) is not { IsReal: true }) ? exactly.Sign : null);
 
         /// <summary><see cref="SignOfANonzero"/> as the parts decide it.</summary>
         private static int? SignByTheParts(Entity expr) => expr switch
@@ -1123,6 +1181,10 @@ namespace AngouriMath
         /// <c>x (1 - erf(20)) - 2</c> was <c>-2</c>, and <c>x (1 - erf(20)) = 2</c> <c>{ }</c>.
         /// https://github.com/asc-community/AngouriMath/issues/3087
         /// </para>
+        /// <para>
+        /// Or a function read off an argument whose value only rounding made, <see cref="IsReadOffARoundedArgument"/>:
+        /// <c>2 conj(1 - erf(20))</c> was 0. https://github.com/asc-community/AngouriMath/issues/3102
+        /// </para>
         /// </summary>
         private static bool HasAPartRoundedPastTheRange(Entity node)
         {
@@ -1149,6 +1211,8 @@ namespace AngouriMath
                 case Powf(var left, var right):
                     return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
                 default:
+                    if (IsReadOffARoundedArgument(node))
+                        return true;
                     var children = node.DirectChildren;
                     for (var i = 0; i < children.Count; i++)
                         if (HasAPartRoundedPastTheRange(children[i]))

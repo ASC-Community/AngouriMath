@@ -379,7 +379,10 @@ namespace AngouriMath
             /// </summary>
             private static Entity? OfALargeWhole(Entity dividend, Entity divisor)
             {
-                if (dividend is not (Powf or Factorialf) || divisor.Evaled is not Integer { EInteger: var m } || m.IsZero)
+                // Nor of a base, an exponent or a modulus that only rounding makes whole: erf(20)^2 mod 1 was 0.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                if (dividend is not (Powf or Factorialf) || divisor.Evaled is not Integer { EInteger: var m } || m.IsZero
+                    || RestsOnARounding(divisor) || dividend.DirectChildren.Any(RestsOnARounding))
                     return null;
                 var modulus = m.Abs();
                 PeterO.Numbers.EInteger? remainder = null;
@@ -2231,7 +2234,12 @@ namespace AngouriMath
                 => ExpandOnOneArgument(Argument,
                     // Numbers only. A codomain says what a node's values are and not where it has
                     // one: arg(prime(x)) is not 0 at x = -3, where prime(x) has no value.
-                    a => a is Complex number ? OfANumber(number, isExact) : null,
+                    a => a is Complex number ? OfANumber(number, isExact)
+                        // Of a constant whose value only rounding made, by its enclosure: arg(1 - erf(20)) was NaN.
+                        // https://github.com/asc-community/AngouriMath/issues/3102
+                        : isExact && IsARealWhoseValueIsRounded(a) && OrderByEnclosures(a, Integer.Zero) is { } order
+                            ? order > 0 ? Integer.Zero : MathS.pi
+                        : null,
                     (@this, a) => ((Argf)@this).New(a), isExact);
         }
 
@@ -2255,6 +2263,9 @@ namespace AngouriMath
             {
                 Complex number => number.Conjugate,
                 _ when IsKnownReal(argument) => argument,
+                // A constant shown real is its own, where its value is not one to take: erf(20) evaluates to 1.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                _ when isExact && IsARealWhoseValueIsRounded(argument) => argument,
                 Conjugatef(var inner) => inner,
                 Sumf(var left, var right) => (new Conjugatef(left) + new Conjugatef(right)).InnerSimplified(isExact),
                 Minusf(var left, var right) => (new Conjugatef(left) - new Conjugatef(right)).InnerSimplified(isExact),
@@ -2574,6 +2585,9 @@ namespace AngouriMath
                         // e^400000 evaluates to +oo, which is no value to take, and its sign is still 1.
                         // https://github.com/asc-community/AngouriMath/issues/2753
                         _ when isExact && SignOfANonzero(a) is { } sign => Integer.Create(sign),
+                        // One whose value only rounding made, by its enclosure: 1 - erf(20) evaluates to 0.
+                        // https://github.com/asc-community/AngouriMath/issues/3102
+                        _ when isExact && IsARealWhoseValueIsRounded(a) && OrderByEnclosures(a, Integer.Zero) is { } order => Integer.Create(order),
                         // sgn(|z|) is 1 wherever z is nonzero and 0 where it is not: |z| is never
                         // negative, so the only question is whether it vanishes. This answered 1
                         // for every argument -- so sgn(abs(x)) simplified to 1, where at x = 0 the
@@ -2736,6 +2750,7 @@ namespace AngouriMath
                         // Only ordered arguments compare. A complex one is left alone rather
                         // than guessed at, which is what SymPy's Min does too.
                         (Real l, Real r) => l.EDecimal.CompareTo(r.EDecimal) <= 0 ? l : r,
+                        _ when isExact && OrderOfRounded(a, b) is { } order => order <= 0 ? a : b,
                         // min(a, a) is a where a is real, and has no value where it is not.
                         var (l, r) when l == r => l.Provided(l.In(MathS.Sets.R)).InnerSimplified(isExact),
                         _ => null
@@ -2754,6 +2769,7 @@ namespace AngouriMath
                     (a, b) => (a, b) switch
                     {
                         (Real l, Real r) => l.EDecimal.CompareTo(r.EDecimal) >= 0 ? l : r,
+                        _ when isExact && OrderOfRounded(a, b) is { } order => order >= 0 ? a : b,
                         var (l, r) when l == r => l.Provided(l.In(MathS.Sets.R)).InnerSimplified(isExact),
                         _ => null
                     },

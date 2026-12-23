@@ -405,8 +405,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 {
                     var quotient = expr;
                     bool IsAZeroOfTheQuotient(Entity root)
-                        => denominator.Substitute(x, root).Evaled is not Complex value
-                           || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value));
+                        => denominator.Substitute(x, root) is var divisor && divisor.Evaled is not Complex value
+                           || value.IsFinite && !(value is Rational rational ? rational.IsZero : IsZero(value))
+                           // One that is not 0 and is nearer it than the working digits tell, as 1 - erf(20).
+                           // https://github.com/asc-community/AngouriMath/issues/3102
+                           || value.IsFinite && Entity.IsARationalOnlyRoundingMade(divisor, Integer.Zero);
                     List<Entity>? poles = null;
                     var kept = new List<Entity>();
                     foreach (var root in zeros)
