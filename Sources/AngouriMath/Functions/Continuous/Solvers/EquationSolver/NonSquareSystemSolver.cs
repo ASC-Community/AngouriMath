@@ -183,8 +183,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .OrderBy(i => equations[i].Nodes.Count(node => node == variable))
                 .ThenBy(i => equations[i].Complexity)
                 .ToList();
-            foreach (var i in candidates)
+            var refused = new List<int>();
+            for (var tried = 0; tried < candidates.Count + refused.Count; tried++)
             {
+                var again = tried >= candidates.Count;
+                var i = again ? refused[tried - candidates.Count] : candidates[tried];
                 // An empty set is passed over as InSolveSystem passes it over: substituting an
                 // earlier unknown can leave an occurrence that cancels, and then the solve has
                 // nothing to say about this one.
@@ -194,8 +197,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var rest = new List<Entity>(equations);
                 rest.RemoveAt(i);
                 var whereTheLeadingIsZero = new List<List<Entity>>();
-                if (!RootsAreComplete(equations[i], variables, count, roots, rest, out var degenerate))
+                if (!RootsAreComplete(equations[i], variables, count, roots, rest, again, out var degenerate))
+                {
+                    if (!again && ReadsTheDivisors)
+                        refused.Add(i);
                     continue;
+                }
                 if (degenerate is not null)
                 {
                     if (Eliminate(degenerate, variables, count, parameterFor, ledger, generic: true) is not { } found)
@@ -366,16 +373,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// quadratic formula a root can divide by more than the leading coefficient, and is taken
         /// only where it divides by no unknown; and so is a root of an equation that is not a
         /// polynomial in the unknown: <c>e^(x y) = 1</c> for <c>y</c> is <c>2 pi i n / x</c>, and
-        /// every <c>y</c> is a solution at <c>x = 0</c>.
-        /// https://github.com/asc-community/AngouriMath/issues/2738
+        /// every <c>y</c> is a solution at <c>x = 0</c>. Where the equation has no solution at a zero
+        /// of a divisor, nothing is left out: <c>1/x + 1/y = 5</c> has none at <c>x = 0</c> nor at
+        /// <c>x = 1/5</c>. That is asked where <paramref name="readTheDivisors"/>; see <see cref="ReadingTheDivisors"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/2738,
+        /// https://github.com/asc-community/AngouriMath/issues/3144
         /// </remarks>
         internal static bool RootsAreComplete(Entity equation, Variable[] variables, int count, IReadOnlyList<Entity> roots,
-            List<Entity> rest, out List<Entity>? degenerate)
+            List<Entity> rest, bool readTheDivisors, out List<Entity>? degenerate)
         {
             degenerate = null;
             var variable = variables[count - 1];
             if (CoefficientsIn(equation, variable) is not { Count: > 0 } coefficients || coefficients.Keys.Last().Sign <= 0)
-                return !roots.Any(root => DividesByAnUnknown(root, variables, count - 1));
+            {
+                var others = variables.Take(count - 1).ToArray();
+                if (roots.Any(root => DividesByAnUnknown(root, variables, count - 1))
+                    && !(readTheDivisors && NoneWhereTheRootsDivideByZero(equation, variable, others, roots)))
+                {
+                    refusedForADivisor = true;
+                    return false;
+                }
+                var leftOut = EveryValueWhereAConditionLeavesARootOut(equation, others, roots);
+                if (leftOut.Count == 1)
+                    degenerate = new List<Entity>(rest) { leftOut[0] };
+                return leftOut.Count < 2;
+            }
             var degree = coefficients.Keys.Last();
             var leading = coefficients[degree];
             if (degree.CompareTo(2) > 0 && coefficients.Values.Any(coefficient => MentionsAny(coefficient, variables, count - 1))
@@ -390,6 +412,35 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             return true;
         }
+
+        /// <summary>
+        /// What <paramref name="solve"/> answers, asked again, where it declines the system for a root that divides by an
+        /// unknown, with the places where a divisor is zero solved for. The system as a whole is first solved without
+        /// that, and each candidate is within the second: a root that divides by no unknown is the plainer one to go on with.
+        /// https://github.com/asc-community/AngouriMath/issues/3144
+        /// </summary>
+        internal static List<List<Entity>>? ReadingTheDivisors(Func<List<List<Entity>>?> solve)
+        {
+            refusedForADivisor = false;
+            if (solve() is { } rows)
+                return rows;
+            if (!refusedForADivisor)
+                return null;
+            ReadsTheDivisors = true;
+            try
+            {
+                return solve();
+            }
+            finally
+            {
+                ReadsTheDivisors = false;
+            }
+        }
+
+        /// <summary>Whether a candidate declined for a divisor is tried again; see <see cref="ReadingTheDivisors"/>.</summary>
+        [field: ThreadStatic] internal static bool ReadsTheDivisors { get; private set; }
+
+        [ThreadStatic] private static bool refusedForADivisor;
 
         /// <summary>
         /// The coefficients of <paramref name="equation"/> as a polynomial in
@@ -524,6 +575,80 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     && !(exponent.Evaled is Real { IsNegative: false } && !exponent.Vars.Any()),
                 _ => false,
             });
+        }
+
+        /// <summary>
+        /// Whether <paramref name="equation"/> has no solution in <paramref name="variable"/> wherever one of its
+        /// <paramref name="roots"/> divides by zero, so that the roots leave none out. Symbols that are not unknowns are
+        /// taken as in <see cref="SolveOrNone"/> where a divisor is zero. <see langword="false"/> where it is not known.
+        /// </summary>
+        private static bool NoneWhereTheRootsDivideByZero(Entity equation, Variable variable, Variable[] others, IReadOnlyList<Entity> roots)
+        {
+            foreach (var divisor in roots.SelectMany(root => DivisorsIn(root, others)).Distinct())
+                if (!others.Where(divisor.ContainsNode).Any(other => NoneWhereZero(divisor, other)))
+                    return false;
+            return true;
+
+            // The zeros of the divisor in one unknown, none left out themselves, and the equation at each.
+            bool NoneWhereZero(Entity divisor, Variable other)
+            {
+                if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(divisor, other).InnerSimplified is not FiniteSet zeros)
+                    return false;
+                var values = zeros.Select(zero => zero is Providedf(var value, _) ? value : zero).ToList();
+                return NoneWhereTheRootsDivideByZero(divisor, other, others.Where(name => name != other).ToArray(), values)
+                    && values.All(value => HasNoSolution(equation.Substitute(other, value).InnerSimplified));
+            }
+
+            bool HasNoSolution(Entity at)
+            {
+                if (at is Providedf(var value, _))
+                    at = value;
+                if (at.Evaled is Complex { IsNaN: true })
+                    return true;
+                if (at.ContainsNode(variable))
+                    return AngouriMath.Functions.Algebra.EquationSolver.SolveBound(at, variable).InnerSimplified is FiniteSet { IsSetEmpty: true };
+                return !MentionsAny(at, others, others.Length) && Holds(at, generic: true) == false;
+            }
+        }
+
+        /// <summary>
+        /// Where a condition <c>not a = b</c> on one of the <paramref name="roots"/> of <paramref name="equation"/> fails and the
+        /// equation holds for every value of the unknown it is solved for, each as an expression that is zero there: over
+        /// the reals the root of <c>e^(x y) = 1</c> is <c>0 provided not x = 0</c>, and every <c>y</c> is one at <c>x = 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3144
+        /// </summary>
+        private static List<Entity> EveryValueWhereAConditionLeavesARootOut(Entity equation, Variable[] others, IReadOnlyList<Entity> roots)
+        {
+            var places = new List<Entity>();
+            foreach (var equality in roots.OfType<Providedf>().SelectMany(root => root.Predicate.Nodes).OfType<Notf>()
+                         .Select(not => not.Argument).OfType<Equalsf>().Distinct())
+                foreach (var other in others.Where(equality.ContainsNode))
+                    if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(equality.Left - equality.Right, other).InnerSimplified is FiniteSet zeros)
+                        foreach (var zero in zeros.Select(zero => zero is Providedf(var value, _) ? value : zero))
+                            if (equation.Substitute(other, zero).InnerSimplified is var there && Vanishes(there, WholeIn(there)))
+                                places.Add((other - zero).InnerSimplified);
+            return places.Distinct().ToList();
+        }
+
+        /// <summary>What <paramref name="root"/> divides by that mentions one of <paramref name="unknowns"/>.</summary>
+        private static IEnumerable<Entity> DivisorsIn(Entity root, Variable[] unknowns)
+        {
+            if (root is Providedf(var value, _))
+                root = value;
+            foreach (var node in root.Nodes)
+                switch (node)
+                {
+                    case Divf(_, var divisor) when MentionsAny(divisor, unknowns, unknowns.Length):
+                        yield return divisor;
+                        break;
+                    case Powf(var @base, var exponent) when MentionsAny(@base, unknowns, unknowns.Length)
+                            && !(exponent.Evaled is Real { IsNegative: false } && !exponent.Vars.Any()):
+                        yield return @base;
+                        break;
+                    case Logf(var @base, _) when MentionsAny(@base, unknowns, unknowns.Length):
+                        yield return @base - 1;
+                        break;
+                }
         }
 
         /// <summary>

@@ -454,7 +454,7 @@ namespace AngouriMath.Functions.Algebra
                 // the eliminator has no equation to take it from.
                 if (equations.Count != vars.Length || variables.Any(variable => !equations.Any(equation => equation.ContainsNode(variable))))
                 {
-                    if (NonSquareSystemSolver.SolveOrNone(equations, variables, ledger) is not { } families)
+                    if (NonSquareSystemSolver.ReadingTheDivisors(() => NonSquareSystemSolver.SolveOrNone(equations, variables, ledger)) is not { } families)
                         return null;
                     if (families.Count == 0)
                     {
@@ -465,7 +465,7 @@ namespace AngouriMath.Functions.Algebra
                 }
                 int initVarCount = vars.Length;
 
-                if (InSolveSystem(equations, vars, Sumf.Sum(equations), ledger) is not { } res)
+                if (NonSquareSystemSolver.ReadingTheDivisors(() => InSolveSystem(equations, variables, Sumf.Sum(equations), ledger)) is not { } res)
                     return null;
                 foreach (var tuple in res)
                     if (tuple.Count != initVarCount)
@@ -1007,9 +1007,15 @@ namespace AngouriMath.Functions.Algebra
             var unsolved = false;
             var skippedUnsolved = false;
             var toldNone = false;
-            for (int i = 0; i < equations.Count; i++)
-                if (equations[i].ContainsNode(var))
+            // Where NonSquareSystemSolver.ReadsTheDivisors, the candidates whose roots divide by another unknown
+            // are tried again after the others, with the places where a divisor is zero solved for: 1/x + 1/y = 5
+            // has no solution at one, so its root is every root. A system with a decimal in it has its first
+            // candidate alone, and is asked there. https://github.com/asc-community/AngouriMath/issues/3144
+            var order = Enumerable.Range(0, equations.Count).ToList();
+            for (int tried = 0; tried < order.Count; tried++)
+                if (order[tried] is var i && equations[i].ContainsNode(var))
                 {
+                    var again = tried >= equations.Count;
                     var solved = SolveBound(equations[i], var).InnerSimplified;
                     if (SolutionParameters.Each(solved, nameSource + equations[i]) is not { Count: > 0 } sols)
                     {
@@ -1035,8 +1041,13 @@ namespace AngouriMath.Functions.Algebra
                     if (ledger is not null)
                     {
                         var unknowns = vars.ToArray();
-                        if (!NonSquareSystemSolver.RootsAreComplete(equations[i], unknowns, unknowns.Length, sols, rest, out var degenerate))
+                        if (!NonSquareSystemSolver.RootsAreComplete(equations[i], unknowns, unknowns.Length, sols, rest,
+                                again || !exactSystem && NonSquareSystemSolver.ReadsTheDivisors, out var degenerate))
+                        {
                             told = false;
+                            if (!again && exactSystem && NonSquareSystemSolver.ReadsTheDivisors)
+                                order.Add(i);
+                        }
                         else if (degenerate is not null)
                         {
                             if (NonSquareSystemSolver.SolveOrNone(degenerate, unknowns, ledger, generic: true) is { } found)

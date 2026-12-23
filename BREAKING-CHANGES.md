@@ -1217,7 +1217,8 @@ Measured on master (7e7da478f, with #3059 and #3060) and on this branch
 `x (ln(x) - 2) = 0` is `{ e^2 }`. With a name in the other factor it was kept, since 0 times a number evaluates to 0 with
 a name in it whatever the rest is. The product's domain condition at the root now decides: a root where it fails for every
 value of the names goes, a family loses that member, and one where it holds for a range of values is provided there. A
-condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before.
+condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before;
+nor is it now on a family, as `sin(x) / (x - a) = 0` had `not 2 pi n - a = 0` on 2.10.0.
 Measured on master (7e7da478f) and on this branch ([#3091](https://github.com/asc-community/AngouriMath/issues/3091)).
 
 | `.Solve("x")` | Was (master) | Now |
@@ -2361,6 +2362,19 @@ branch, each member checked by substitution at `n = -2, -1, 1, 2` with the libra
 | `sinh(arccotan(x)) = 0` | the family `cotan(i * pi + 2 * pi * i * n)` under a condition true at every `n` | `union({ cotan(2 * pi * i * n) provided not n = 0, cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
 | `e^(arccotan(x)) = -1` | `union({ cotan(i * pi + 2 * pi * i * n) provided ... and not i * pi + 2 * pi * i * n = 0 }, n in ZZ)` | `union({ cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
 | `e^(i * arccotan(x)) = 1` | `{ }` | unchanged: it is `arccotan(x) = 2 pi n`, and none of those is a value |
+
+### A power of a base with a name in it is never 0
+
+**Silent: roots that are infinities go.** `a^x = 0` was inverted through `log(a, 0)`, which is an infinity for every `a` but
+0 and 1. `e^(x ln(a))` is 0 at no `x`, so with `a` taken as not 0 the equation has no root, as `2^x = 0` has none. Over the
+reals, and for a base that is a number, nothing changes. Measured on 2.10.0, on master (ebe4aa786), the same, and on this
+branch ([#3143](https://github.com/asc-community/AngouriMath/issues/3143)).
+
+| `.Solve("x")` | Was | Now |
+|---|---|---|
+| `a^x = 0` | `union({ log(a, 0) + 2 * pi * i * n / ln(a) }, n in ZZ)` | `{ }` |
+| `x * a^x = 0` | `{ 0 } \/ union({ log(a, 0) + 2 * pi * i * n / ln(a) }, n in ZZ)` | `{ 0 }` |
+| `(x^2 - 1) * b^(-x) = 0` | `{ 1, -1 }` and the family | `{ 1, -1 }` |
 
 ### A power with a symbolic exponent is not inverted to its principal root alone
 
@@ -5317,7 +5331,9 @@ Measured on master `07b9f4813` and on this branch ([#2828](https://github.com/as
 basis does not take, such as one with fewer equations than unknowns or one that is not polynomial, an equation was solved for its last unknown by dividing by a coefficient in the
 others, and the solutions where that coefficient is zero were dropped. A factor free of that unknown is now
 solved apart, and where the leading coefficient can be zero the system is solved again with it zero. Where a
-root divides by another unknown and that case cannot be solved, the system is declined. Measured on master
+root divides by another unknown and the equation can have a solution where that divisor is zero, the system is declined;
+where it has none, as `1/x + 1/y = 5` has none at `x = 0` nor at `x = 1/5`, the root is taken and the system is solved as
+before ([#3144](https://github.com/asc-community/AngouriMath/issues/3144)). Measured on master
 `9b75a2678` and on this branch ([#2738](https://github.com/asc-community/AngouriMath/issues/2738)).
 
 | `MathS.Equations(...).Solve(...)` | Was (master) | Now |
@@ -5333,6 +5349,7 @@ root divides by another unknown and that case cannot be solved, the system is de
 | `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
 | `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
 | `e^x*y - 2*e^x + x*y - 2*x`, `x - y` for `x, y` | `[[2, 2]]`, without `x = y = -W(1)` | `null` |
+| `e^(x*y) - 1`, `x*(x - 1)` for `x, y`, over the reals | `[[1, 2 * pi * i * n_1]]` on 2.10.0 | `[[0, t_1], [1, 0]]` |
 
 ### A rational function in nine to sixteen variables has a canonical form
 
