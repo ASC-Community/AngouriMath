@@ -57,6 +57,10 @@ that compiled against 2.10.0 still compiles. Nearly every change below is silent
   two complex cube roots too. See *Over the reals, a polynomial equation is answered with its real roots alone*.
 - **More questions are left as written, or are `NaN`.** The limit of `(x + a)/(1 - cos(x))` at 0 was `NaN` and is left as
   written, since it depends on `a`; `integral(tan(x), x, 0, 400)` was a number and is `NaN`, since it crosses poles.
+- **An unknown under a symbolic exponent is left unsolved.** `A = P (1 + r)^t` for `r` was `{ (A / P) ^ (1 / t) - 1 }` and
+  `y = k x^n` for `x` was `{ (y / k) ^ (1 / n) }`: the principal root alone, without `-2` for `x^2 = 4`. They are now the
+  equation. With a number for the exponent every root is listed, as before, and solving for `t` or `n` still answers. See
+  *A power with a symbolic exponent is not inverted to its principal root alone*.
 - **Constants close to a whole number or to 0 stay written.** `1 - erf(20)` simplified to `0` and stays `1 - erf(20)`.
 - **`arcsin` and `arccos` below -1 have the other sign of imaginary part.** `arccos(-2)` was `3.14... + 1.31...i` and is
   `3.14... - 1.31...i`, as in SymPy and mpmath.
