@@ -92,6 +92,42 @@ namespace AngouriMath.Tests.Calculus
         }
 
         /// <summary>
+        /// A power of a symbol times another, or times a logarithm, has its integral wherever it converges, both orders of
+        /// the exponents included, and none is claimed where it does not.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// https://github.com/asc-community/AngouriMath/issues/3141
+        /// </summary>
+        [Theory]
+        [InlineData("x^a + x^b", "0", "1", "1", "2", "5/6")]
+        [InlineData("x^a + x^b", "0", "1", "2", "1", "5/6")]
+        [InlineData("x^a + x^b", "0", "1", "-1/2", "-3/4", "6")]
+        [InlineData("x^a + x^b", "0", "1", "2", "-3/2", "NaN")]
+        [InlineData("x^a - x^b", "0", "1", "1", "-1/2", "-3/2")]
+        [InlineData("x^a + x^b", "0", "2", "2", "1", "14/3")]
+        [InlineData("x^a x^b", "0", "1", "-3/2", "2", "2/3")]
+        [InlineData("x^a x^b", "0", "1", "-3/2", "1/4", "NaN")]
+        [InlineData("x^b sqrt(x)", "0", "1", "0", "-5/4", "4")]
+        [InlineData("x^b (1 + x^a)", "0", "1", "1", "-1/2", "8/3")]
+        [InlineData("x^a/x^b", "0", "1", "1", "3/2", "2")]
+        [InlineData("(1 - x)^a (1 - x)^b", "0", "1", "-3/2", "2", "2/3")]
+        [InlineData("x^a + x^b", "1", "+oo", "-2", "-3", "3/2")]
+        [InlineData("x^a/x^b", "1", "+oo", "1", "3", "1")]
+        [InlineData("x^a ln(x)", "0", "1", "0", "0", "-1")]
+        [InlineData("x^a ln(x)", "0", "1", "3", "0", "-1/16")]
+        [InlineData("x^a ln(x)", "0", "1", "-1/2", "0", "-4")]
+        [InlineData("x^a ln(x)", "0", "1", "-3/2", "0", "NaN")]
+        [InlineData("x^a ln(x)", "0", "2", "1", "0", "2 ln(2) - 1")]
+        [InlineData("x^a ln(x)", "1", "0", "1", "0", "1/4")]
+        [InlineData("x^a ln(x)", "1", "+oo", "-3", "0", "1/4")]
+        [InlineData("x^a ln(x)", "1", "+oo", "-1/2", "0", "NaN")]
+        [InlineData("x^a ln(x) + x", "0", "1", "1", "0", "1/4")]
+        [InlineData("x^a ln(x)^2", "0", "1", "1", "0", "1/4")]
+        [InlineData("x^(a - 1) ln(x)", "0", "1", "1/2", "0", "-4")]
+        public void Issue3137_PowersWithASymbolInTheExponent(string integrand, string from, string to, string a, string b, string expected)
+            => Is(expected, Integral(integrand, from, to).Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity()),
+                $"{integrand} from {from} to {to} at a = {a}, b = {b}");
+
+        /// <summary>
         /// With no order between the bounds, the limit at a singular one is taken from both sides.
         /// https://github.com/asc-community/AngouriMath/issues/3075
         /// </summary>

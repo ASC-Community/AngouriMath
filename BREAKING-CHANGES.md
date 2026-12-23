@@ -70,6 +70,35 @@ that compiled against 2.10.0 still compiles. Nearly every change below is silent
   `gcd(x, 6)`, whose SymPy form has another value, and a constant past the range of an `int[,]` result is refused with
   `UncompilableNodeException`, where it was cut to 32 bits.
 
+### A product of powers with symbols in their exponents tends to 0 where the exponents' sum says so, and so does one with a logarithm
+
+**Silent: conditions asked too much, and one value was claimed too widely.** The limit of a product took the limit of
+each factor with its condition, so `x x^b` at 0 was `0` provided `Re(b) > 0`, where `Re(b) > -1` is enough, and
+`x^a ln(x)`, a 0 times an infinity, was not answered. An antiderivative keeps its powers apart, `x x^a x^(b - a)` for `x^(b + 1)`,
+so the integral of `x^a + x^b` over `[0, 1]` had a value on master for `0 < a < b` only. `|x^p|` is `|x|^Re(p)` up to a
+bounded factor on either side of 0, so the real parts of the exponents are now added and asked for once; no powers are
+merged from the left. And an infinity beside a power with a symbol is answered where it outgrows the power: `1/x - x^c` at 0 from
+the right was `+oo`, and is `-oo` for `c = -2`. 2.10.0 wrote the conditions through `sgn`, which has no value for an exponent of 0: `b/2 (1 + 1/sgn(b)^2) > 0`
+for `Re(b) > 0`. Measured on 2.10.0, on master (ebe4aa786) and on this branch
+([#3137](https://github.com/asc-community/AngouriMath/issues/3137),
+[#3141](https://github.com/asc-community/AngouriMath/issues/3141)).
+
+| Input | 2.10.0 | Master | Now |
+|---|---|---|---|
+| integral of `x^a + x^b` over `[0, 1]` | `1/(b + 1) + 1/(a + 1)` where both converge | the same, for `0 < Re(a) < Re(b)` only, otherwise `NaN` | `1/(b + 1) + 1/(a + 1)` provided `1 + Re(b) > 0` and `Re(a + 1) > 0` |
+| integral of `x^a x^b` over `[0, 1]` | `1/(a + b + 1)` where it converges | provided `Re(a) > 0` and `Re(b) > 0` | provided `1 + Re(a) + Re(b) > 0` |
+| integral of `x^a x^b` over `[1, +oo)` | `(+oo)^(a + b + 1)/(a + b + 1) - 1/(a + b + 1)` | unevaluated | as in 2.10.0 |
+| integral of `x^a ln(x)` over `[0, 1]` | `-1/(a + 1)^2`, less two terms of 0, where it converges | unevaluated | `-1/(a + 1)^2` provided `1 + Re(a) > 0` |
+| integral of `x^a ln(x)` over `[0, 2]` | `NaN` | unevaluated | `2^(a + 1) ln(2)/(a + 1) - 2^(a + 1)/(a + 1)^2` provided `1 + Re(a) > 0` |
+| integral of `x^a ln(x)` over `[1, +oo)` | `NaN` once `a` is a number | unevaluated | `1/(a + 1)^2` provided `1 + Re(a) < 0` |
+| `x x^b` at `0`, from either side or both | `0` for a real `b > 0` | `0` provided `Re(b) > 0` | `0` provided `1 + Re(b) > 0` |
+| `x^a x^b` at `0` from the right | `0` for `a > 0` and `b > 0` | the same | `0` provided `Re(a) + Re(b) > 0` |
+| `x^b sin(x)` at `0` from the right | `0` for a real `b > 0` | `0` provided `Re(b) > 0` | `0` provided `1 + Re(b) > 0` |
+| `x^a ln(x)` at `0` from the right, at `+oo` | unevaluated | unevaluated | `0` provided `Re(a) > 0`, `Re(a) < 0` |
+| `x^a x^(-a)` at `0` from the right | `0` under a condition that never holds | the same | `1` |
+| `x^a e^(-1/x)` at `0` from the right | `0` for a real `a > 0` | `0` provided `Re(a) > 0` | `0` |
+| `1/x - x^c` at `0` from the right | `+oo` | `+oo` | `+oo` provided `1 + Re(c) > 0` |
+
 ### A root where an arccosine's argument is 1 is found, and over the reals a root through an arcsine that is not real is not kept
 
 **Silent: a lost root is answered, and roots that are not real go.** `arccos(x) + x = 1` was answered with two
@@ -1245,7 +1274,8 @@ Measured on master (7e7da478f, with #3059 and #3060) and on this branch
 `x (ln(x) - 2) = 0` is `{ e^2 }`. With a name in the other factor it was kept, since 0 times a number evaluates to 0 with
 a name in it whatever the rest is. The product's domain condition at the root now decides: a root where it fails for every
 value of the names goes, a family loses that member, and one where it holds for a range of values is provided there. A
-condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before.
+condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before;
+nor is it now on a family, as `sin(x) / (x - a) = 0` had `not 2 pi n - a = 0` on 2.10.0.
 Measured on master (7e7da478f) and on this branch ([#3091](https://github.com/asc-community/AngouriMath/issues/3091)).
 
 | `.Solve("x")` | Was (master) | Now |
@@ -1425,6 +1455,14 @@ is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074))
 | `1/(x - a)^2` over the line | `NaN` | `+oo` |
 | `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
 | `1/(a x^4 + 1)` over `[0, 1]`, at `a = -2` | `0.8811... - 0.6604... i`, across a pole ([#3133](https://github.com/asc-community/AngouriMath/issues/3133)) | `NaN`; unchanged for `a > -1` |
+| `1/(a + cos(x)^2)` over `[0, 1]`, at `a = -1/2` | `1.5234... - 3.1415... i`, across a pole ([#3138](https://github.com/asc-community/AngouriMath/issues/3138)) | `NaN`; unchanged where there is no pole |
+| `1/(a + sin(x)^2)` over `[0, 1]`, at `a = -1/2` | `-1.5234... - 3.1415... i`, across a pole ([#3139](https://github.com/asc-community/AngouriMath/issues/3139)) | `NaN`; unchanged where there is no pole |
+| `1/(a + cos(x))` over `[-1/2, 1/2]`, at `a = -9/10` | `13.4364...`, across two poles ([#3140](https://github.com/asc-community/AngouriMath/issues/3140)) | `NaN`; unchanged where there is no pole |
+| `sin(x)/(a + cos(x))` over `[0, 1/2]`, at `a = -9/10` | `1.4953... - 3.1415... i`, across a pole | `NaN`: the answer is provided `(1 + a) * (cos(1/2) + a) >= 0` |
+| `1/(a + sin(x))` over `[1, 2]`, at `a = -9/10` | `13.2263... + 7.2073... i`, across two poles | `NaN`; unchanged where there is no pole |
+| `x/(a x^2 + b)` over `[0, 1]`, at `a = 2` and `b = -1` | `-0.7853... i`, across a pole ([#3142](https://github.com/asc-community/AngouriMath/issues/3142)) | `NaN`: provided `b * (a + b) >= 0` where `4 * a * b < 0` |
+| `1/((a + x^4) sqrt(x))` over `[0, 1]`, at `a = -1/2` | `-3.8652... - 1.4404... i`, across a pole | `NaN`; unchanged where there is no pole |
+| `(x^2 - a^2)/(x - a)` over `[0, 1]`, at `a = 0` | `NaN`: provided `not 1 + -a = 0 and not -a = 0` ([#3145](https://github.com/asc-community/AngouriMath/issues/3145)) | `1/2`: `1/2 + a` |
 | `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
 
 ### A definite integral is not taken across a break of its antiderivative that could not be listed
@@ -2389,6 +2427,19 @@ branch, each member checked by substitution at `n = -2, -1, 1, 2` with the libra
 | `sinh(arccotan(x)) = 0` | the family `cotan(i * pi + 2 * pi * i * n)` under a condition true at every `n` | `union({ cotan(2 * pi * i * n) provided not n = 0, cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
 | `e^(arccotan(x)) = -1` | `union({ cotan(i * pi + 2 * pi * i * n) provided ... and not i * pi + 2 * pi * i * n = 0 }, n in ZZ)` | `union({ cotan(i * pi + 2 * pi * i * n) }, n in ZZ)` |
 | `e^(i * arccotan(x)) = 1` | `{ }` | unchanged: it is `arccotan(x) = 2 pi n`, and none of those is a value |
+
+### A power of a base with a name in it is never 0
+
+**Silent: roots that are infinities go.** `a^x = 0` was inverted through `log(a, 0)`, which is an infinity for every `a` but
+0 and 1. `e^(x ln(a))` is 0 at no `x`, so with `a` taken as not 0 the equation has no root, as `2^x = 0` has none. Over the
+reals, and for a base that is a number, nothing changes. Measured on 2.10.0, on master (ebe4aa786), the same, and on this
+branch ([#3143](https://github.com/asc-community/AngouriMath/issues/3143)).
+
+| `.Solve("x")` | Was | Now |
+|---|---|---|
+| `a^x = 0` | `union({ log(a, 0) + 2 * pi * i * n / ln(a) }, n in ZZ)` | `{ }` |
+| `x * a^x = 0` | `{ 0 } \/ union({ log(a, 0) + 2 * pi * i * n / ln(a) }, n in ZZ)` | `{ 0 }` |
+| `(x^2 - 1) * b^(-x) = 0` | `{ 1, -1 }` and the family | `{ 1, -1 }` |
 
 ### A power with a symbolic exponent is not inverted to its principal root alone
 
@@ -5345,7 +5396,9 @@ Measured on master `07b9f4813` and on this branch ([#2828](https://github.com/as
 basis does not take, such as one with fewer equations than unknowns or one that is not polynomial, an equation was solved for its last unknown by dividing by a coefficient in the
 others, and the solutions where that coefficient is zero were dropped. A factor free of that unknown is now
 solved apart, and where the leading coefficient can be zero the system is solved again with it zero. Where a
-root divides by another unknown and that case cannot be solved, the system is declined. Measured on master
+root divides by another unknown and the equation can have a solution where that divisor is zero, the system is declined;
+where it has none, as `1/x + 1/y = 5` has none at `x = 0` nor at `x = 1/5`, the root is taken and the system is solved as
+before ([#3144](https://github.com/asc-community/AngouriMath/issues/3144)). Measured on master
 `9b75a2678` and on this branch ([#2738](https://github.com/asc-community/AngouriMath/issues/2738)).
 
 | `MathS.Equations(...).Solve(...)` | Was (master) | Now |
@@ -5361,6 +5414,7 @@ root divides by another unknown and that case cannot be solved, the system is de
 | `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
 | `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
 | `e^x*y - 2*e^x + x*y - 2*x`, `x - y` for `x, y` | `[[2, 2]]`, without `x = y = -W(1)` | `null` |
+| `e^(x*y) - 1`, `x*(x - 1)` for `x, y`, over the reals | `[[1, 2 * pi * i * n_1]]` on 2.10.0 | `[[0, t_1], [1, 0]]` |
 
 ### A rational function in nine to sixteen variables has a canonical form
 
@@ -6086,7 +6140,9 @@ are declined, as the last paragraph says
 | `ceil(i * x)` | `0 provided not i * x in ZZ` | `0 provided not x in ZZ` |
 | `round(x + i)` | `0 provided not -1/2 + i + x in ZZ` | `0 provided not -1/2 + x in ZZ` |
 | `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
-| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
+| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (not Im(a) = 0 and x * Im(a) in ZZ or not Re(a) = 0 and x * Re(a) in ZZ)` |
+| `floor(x / a)` | `0 provided not x / a in ZZ` | `0 provided not (not Im(1 / a) = 0 and x * Im(1 / a) in ZZ or not Re(1 / a) = 0 and x * Re(1 / a) in ZZ)` |
+| `floor(sin(a * x))` | `0 provided not sin(a * x) in ZZ` | `0 provided not (Im(sin(a * x)) in ZZ and not a in RR or Re(sin(a * x)) in ZZ)` |
 | `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
 | `floor(arccos(x))` | `0 provided not arccos(x) in ZZ` | `0 provided ((Im(arccos(x)) in ZZ implies Im(arccos(x)) = 0 and x > -1) or x ^ 2 < 1) and (Re(arccos(x)) in ZZ implies x > 1)` |
 | `floor(sqrt(x) + 1)` | `0 provided not 1 + sqrt(x) in ZZ` | `0 provided (Im(sqrt(x)) = 0 or not Im(sqrt(x)) in ZZ or x > 0) and (1 + Re(sqrt(x)) in ZZ implies x < 0)` |
@@ -6095,6 +6151,13 @@ are declined, as the last paragraph says
 | `floor(sqrt(x + i)^2)` | `0 provided not i + x in ZZ` | `0 provided not Re(x) in ZZ` |
 | `x mod 1` | `1` | `1 provided not x in ZZ` |
 | `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
+
+With a symbol in the argument, a part is not asked where its coefficients are 0, nor the imaginary part where real
+symbols make the argument real, so the derivative of `floor(a x)` is 0 between the jumps at a real `a`, as before. Of
+2520 derivatives with a symbol, at real and complex values of it, 2193 were right on 2.10.0, 204 wrong and 123
+declined; 2112 are right, one is wrong, as before, and 407 are declined: 323 where there is no derivative, and 84,
+almost all at an imaginary `a`, where there is one
+([#3136](https://github.com/asc-community/AngouriMath/issues/3136)).
 
 One kind of point is declined that was answered, isolated points, as the real argument's derivative already
 declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
@@ -6828,15 +6891,17 @@ number.** The antiderivative of `1/u` is `ln(u)`, and a definite integral over a
 negative numbers. A finite value came out as `ln(-1) - ln(-2)`. The value was right, but it was written through
 complex logarithms. A divergent integral came out as `-oo - ln(-1)`, an infinity with an imaginary part. The integral
 of a real function is `-oo` there. Where `u` is real and seen to be negative in the range, the logarithm is now taken of
-`abs(u)`. The two differ by a constant between the points where the range is already split, so the value is
-unchanged and is written as a real number. An argument that is not real on the real line, such as `x + i`, is left as
-it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
+`abs(u)`, or of `-u` where `u` is negative all over the range. The two differ by a constant between the points where the
+range is already split, so the value is unchanged and is written as a real number. An argument that is not real on the
+real line, such as `x + i`, is left as it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611),
+[#3134](https://github.com/asc-community/AngouriMath/issues/3134)).
 
 | simplified | Was (2.10.0) | Now |
 |---|---|---|
 | `integral(1/x, x, -1, 0)` | `-oo - ln(-1)` | `-oo` |
 | `integral(1/(x-3), x, 0, 3)` | `-oo - ln(-3)` | `-oo` |
 | `integral(tan(x), x, pi/2, 3 pi/4)` | `-oo - ln(-1/2 * sqrt(2))` | `-oo` |
+| `integral((x-3)/(x^2-1), x, 0, 1)` | `+oo - (1/2 * ln(-1) + (-3) * ln(-1) / 2)` | `+oo` |
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 

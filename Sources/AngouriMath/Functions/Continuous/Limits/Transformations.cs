@@ -2182,6 +2182,16 @@ namespace AngouriMath.Functions.Algebra
             => condition.Nodes.Any(node => node is Ref or Imf && node.ContainsNode(x));
 
         /// <summary>
+        /// The parts of <paramref name="condition"/> that ask for a real or imaginary part of the symbols alone, or
+        /// <see langword="null"/>. Such a part is not settled on the way in and is not about the way in: it is the limit's
+        /// condition too, as that <c>x^c</c> tends to 0 at 0 is provided <c>Re(c) &gt; 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// </summary>
+        private static Entity? OnTheSymbolsAlone(Entity condition, Variable x)
+            => Andf.LinearChildren(condition).Where(part => !part.ContainsNode(x) && part.Nodes.Any(static node => node is Ref or Imf)).ToList()
+                is { Count: > 0 } parts ? parts.Aggregate(static (left, right) => left & right) : null;
+
+        /// <summary>
         /// <see cref="HoldsNear"/>, with each real or imaginary part of something that moves written out first as a real
         /// expression near the destination, where <see cref="PartsNear"/> can; where it cannot, or that does not settle
         /// the predicate, the predicate as written, unless <paramref name="orAsWritten"/> is false.
@@ -3241,8 +3251,10 @@ namespace AngouriMath.Functions.Algebra
         {
             var toInfinity = Real.PositiveInfinity;
             var simplified = expr.Simplify();
+            Entity? onTheSymbols = null;
             if (simplified is Providedf(var body, var condition))
             {
+                onTheSymbols = OnTheSymbolsAlone(condition, x);
                 // Not a form of the expression where the condition fails on the way out, as in
                 // SimplifyAndComputeLimitToInfinityCore. https://github.com/asc-community/AngouriMath/issues/2859
                 // Nor where a condition about a complex part is not settled. https://github.com/asc-community/AngouriMath/issues/2870
@@ -3311,11 +3323,17 @@ namespace AngouriMath.Functions.Algebra
             // Rewriting brings domain conditions with it -- dividing by x^d is only the same
             // expression where x is not zero -- and a limit is taken of a continuous
             // expression regardless of the points where it is undefined, as the solvers
-            // themselves do with the same shape.
-            static Entity? Settled(Entity? limit)
+            // themselves do with the same shape. A condition on the symbols alone stays.
+            Entity? Settled(Entity? limit)
             {
-                while (limit is Providedf(var inner, _)) limit = inner;
-                return limit is null || limit.Evaled == MathS.NaN ? null : limit;
+                var under = onTheSymbols;
+                while (limit is Providedf(var inner, var its))
+                {
+                    if (OnTheSymbolsAlone(its, x) is { } ofTheLimit)
+                        under = under is null ? ofTheLimit : under & ofTheLimit;
+                    limit = inner;
+                }
+                return limit is null || limit.Evaled == MathS.NaN ? null : under is null ? limit : limit.Provided(under);
             }
         }
 

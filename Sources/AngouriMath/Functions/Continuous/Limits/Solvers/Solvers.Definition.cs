@@ -87,9 +87,18 @@ namespace AngouriMath.Functions.Algebra
                     case null when AsksForAComplexPart(condition, x):
                         return null;
                 }
+                if (OnTheSymbolsAlone(condition, x) is { } onTheSymbols)
+                    return ComputeLimitOfTheSimplified(written, expression, x) is { } underTheCondition
+                        ? underTheCondition.Evaled == MathS.NaN ? underTheCondition : underTheCondition.Provided(onTheSymbols)
+                        : null;
                 expr = expression;
             }
+            return ComputeLimitOfTheSimplified(written, expr, x);
+        }
 
+        /// <summary>The limit at +oo of <paramref name="expr"/>, which <paramref name="written"/> simplifies to.</summary>
+        private static Entity? ComputeLimitOfTheSimplified(Entity written, Entity expr, Variable x)
+        {
             // The second remarkable limit reads a 1^oo, and it ran once, at the top of
             // ComputeLimit, against the expression as it was written. But a form it reads can
             // be *created* by the simplification above: (x - 5)^x / x^x is a quotient when the
@@ -1233,7 +1242,7 @@ namespace AngouriMath.Functions.Algebra
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
             try
             {
-                var limit = ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } found && !HasNoDirection(found)
+                var limit = OrByTheOtherRules(ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN)) is { } found && !HasNoDirection(found)
                        && !PointsOffTheAxisOfItsInfinity(expr, x, dest, side, found) ? found
                     // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
                     // https://github.com/asc-community/AngouriMath/issues/2709
@@ -1254,7 +1263,39 @@ namespace AngouriMath.Functions.Algebra
                 (comparingSides, descentRoot, comparedRoot) = (outerComparing, outerRoot, outerCompared);
                 LeaveApproach(enclosingApproach);
             }
+
+            // Zero under a condition says nothing where the condition fails, and a rule that takes the powers together may:
+            // x^(a - 1) x^(a + 1) / (x + a) at 0 from the right is (+oo)^(-2 a) / a. Asked once, of the limit as a whole, and
+            // not beside a logarithm, which those rules do not read. https://github.com/asc-community/AngouriMath/issues/3137
+            Entity? OrByTheOtherRules(Entity? limit)
+            {
+                if (!IsTheLimitAskedFor || side is ApproachFrom.BothSides && dest.IsFinite || limit is null || !IsZeroUnderACondition(limit)
+                    || !LimitSolvers.HoldsASymbolicPower(expr, x) || LimitSolvers.HoldsALogarithmAsAFactor(expr, x))
+                    return limit;
+                var outerMemo = limitMemo;
+                (limitMemo, LeavingOutTheOrders) = (outerMemo is null ? null : new(), true);
+                try
+                {
+                    return ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN) is { } byTheOthers
+                           && !IsZeroUnderACondition(byTheOthers) && byTheOthers.Evaled != MathS.NaN ? byTheOthers : limit;
+                }
+                finally { (limitMemo, LeavingOutTheOrders) = (outerMemo, false); }
+            }
+
+            static bool IsZeroUnderACondition(Entity limit)
+                => limit.InnerSimplified is Providedf(var value, _) && (value.Evaled is Complex { IsZero: true } || IsZeroUnderACondition(value));
         }
+
+        /// <summary>
+        /// Whether the limit being taken is the one asked for, and not a step of another or of a definite integral.
+        /// </summary>
+        internal static bool IsTheLimitAskedFor => Entity.limitsBeingTaken <= 1 && !UnderALimitBudget;
+
+        /// <summary>
+        /// Whether <see cref="LimitSolvers.SolveByTheOrdersOfTheFactors"/> is left out in this thread, for what the other
+        /// rules answer.
+        /// </summary>
+        [System.ThreadStatic] internal static bool LeavingOutTheOrders;
 
         /// <summary>
         /// The limit of <c>c f</c> as <c>c</c> times the limit of <c>f</c>, for the factors <c>c</c> of a product or a quotient
@@ -1386,6 +1427,9 @@ namespace AngouriMath.Functions.Algebra
             // second remarkable limit the descent reads it as 1^(+oo) and is definite about
             // it, where the same expression approached from both sides gives e.
             expr = expr.Replace(a => TrivialTrigonometricReplacement(a, x));
+            // Before the parts' limits are put in for the parts, which asks of each what is asked of them together.
+            if (LimitSolvers.SolveByTheOrdersOfTheFactors(expr, x, dest, side, isFirst: true, isAskedFor: IsTheLimitAskedFor) is { } byOrders)
+                return byOrders;
             expr = ApplyTrivialTransformations(expr, x, dest, side, (_, exprLim) => exprLim);
             expr = ApplyFirstRemarkableOverFactors(expr, x, dest, side);
             expr = ApplySecondRemarkable(expr, x, dest);
@@ -1453,8 +1497,10 @@ namespace AngouriMath.Functions.Algebra
                                         .InnerSimplified,
                                     x, Real.PositiveInfinity) is { } byInfinity
                     && byInfinity.Evaled != MathS.NaN)
-                    return byInfinity;
-                return oneSided;
+                    return byInfinity is Providedf(Integer { IsZero: true }, _) ? ByItsOrders() ?? byInfinity : byInfinity;
+                return ByItsOrders() ?? oneSided;
+
+                Entity? ByItsOrders() => LimitSolvers.SolveByTheOrdersOfTheFactors(expr, x, dest, side, isFirst: false, isAskedFor: IsTheLimitAskedFor);
             }
             if (side is ApproachFrom.BothSides)
             {
@@ -1492,6 +1538,8 @@ namespace AngouriMath.Functions.Algebra
                     // for an expression that has just been found to have no answer at all.
                     if (SolveByRewriting(expr, x, dest) is { } rewritten && rewritten.Evaled != MathS.NaN)
                         return rewritten;
+                    if (LimitSolvers.SolveByTheOrdersOfTheFactors(expr, x, dest, ApproachFrom.Left, isFirst: false, isAskedFor: IsTheLimitAskedFor) is { } byTheOrders)
+                        return byTheOrders;
                     // Last, because it is the most expensive and everything above is cheaper
                     // for the cases it answers. What it adds are the ones nothing above has
                     // any reading of, including the differences whose terms cancel to every
