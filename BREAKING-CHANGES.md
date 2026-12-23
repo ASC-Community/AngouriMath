@@ -1721,6 +1721,27 @@ Measured on master (865040692) and on this branch
 | `sgn(x^2 + 1) = 1` | `{ sqrt(r_1 - 1), -sqrt(r_1 - 1) }` | `{ sqrt(r_1 - 1) provided r_1 >= 1, -sqrt(r_1 - 1) provided r_1 >= 1 }` |
 | `sgn(i x) = i` | `{ i * r_1 / i }` | the same: every member is real |
 
+### A family of roots under a power loses the members where another factor has no value, and those alone
+
+**Silent: roots come back, and a root goes.** Where a family of roots is a power of a line in its parameter, as
+`sqrt(2 pi n)` is, its members were not compared with the points where the equation has no value. The family was judged by
+its member at `n = 0`: `(cos(x^2) - 1)/x = 0` was `{ }`, though `(cos(2 pi) - 1)/sqrt(2 pi)` is 0, and `sin(x^2) ln(x) = 0`
+held 0, where `ln(0)` has no value. The members are now compared under the power, and those alone go. A family of another
+shape, or one whose members have no value at the squares, say, is provided the equation's condition at the member. Measured
+on master (119ac5680) and on this branch ([#3101](https://github.com/asc-community/AngouriMath/issues/3101)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(cos(x^2) - 1)/x = 0` | `{ }` | `union({ sqrt(2 * pi * n), -sqrt(2 * pi * n) }, n in ZZ \ { 0 })`; over the reals, `n in ZZ /\ [1; +oo)` |
+| `(e^(x^2) - 1)/x = 0`, `(cos(x^3) - 1)/x = 0`, `tan(x^2)/x = 0` | `{ }` | the square roots of `2 pi i n`, the cube roots of `2 pi n`, the square roots of `pi n`, for `n` in `ZZ \ { 0 }` |
+| `sin(x^2)/x = 0`, `sin(x^2)/sin(x) = 0` | the square roots of `pi + 2 pi n` | those of `2 pi n` but 0 as well |
+| `sin(sqrt(x))/x = 0` | `(pi + 2 pi n)^2` with its condition | `(2 pi n)^2` but 0 as well |
+| `sin(x^2) ln(x) = 0`, `sin(a x^2) ln(x) = 0` | 0 among the roots | not among them |
+| `sin(x^2) cotan(x^2) = 0` | the square roots of `pi + 2 pi n` and of `pi/2 + pi n` | those of `pi/2 + pi n` |
+| `sin(pi x^2) tan(pi x/2) = 0` | 1 among the roots | `sqrt((pi + 2 * pi * n) / pi) provided not cos(pi * sqrt((pi + 2 * pi * n) / pi) / 2) = 0` and its negative, for the odd ones |
+| `sin(ln(x))/(x - 1) = 0` | `union({ e ^ (pi + 2 * pi * n) }, n in ZZ)` | `e ^ (2 * pi * n) provided not e ^ (2 * pi * n) - 1 = 0 and ...` as well |
+| `sin(a x^2)/x = 0`, `sin(x^2)/(x - a) = 0`, `sin(x^2) x = 0` | | unchanged |
+
 ### Over the reals, a system answers its real rows only
 
 **Silent: rows that are not real go, and a system with none is `null`.** Under

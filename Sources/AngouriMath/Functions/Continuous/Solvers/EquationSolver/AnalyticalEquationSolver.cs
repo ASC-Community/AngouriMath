@@ -417,7 +417,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         }
                         else
                             kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
-                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null));
+                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null,
+                                member => ConditionAt(quotient, x, member)));
                     return kept.ToSet();
                 }
                 // A product is zero exactly where one of its factors is. Without this the
@@ -483,7 +484,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             }
                             else
                                 kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
-                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null));
+                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null,
+                                    member => ConditionAt(product, x, member)));
                         return kept.ToSet();
                     }
                 }
@@ -982,6 +984,32 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return simplified.Evaled is Entity.Boolean decided ? decided : simplified;
                 }
             }
+        }
+
+        /// <summary>
+        /// What the domain condition of <paramref name="expr"/> says of <paramref name="x"/>, with <paramref name="root"/>
+        /// written for it, or <see langword="null"/> where it says nothing of it.
+        /// https://github.com/asc-community/AngouriMath/issues/3101
+        /// </summary>
+        internal static Entity? ConditionAt(Entity expr, Variable x, Entity root)
+        {
+            Entity? there = null;
+            var pending = new Stack<Entity>();
+            pending.Push(expr.DomainCondition);
+            while (pending.Count > 0)
+                switch (pending.Pop())
+                {
+                    case Andf(var left, var right):
+                        pending.Push(right);
+                        pending.Push(left);
+                        break;
+                    case var part when part.ContainsNode(x):
+                        var at = part.Substitute(x, root).InnerSimplified;
+                        if (at != Entity.Boolean.True && (there is null || !StatementSolver.HasTheConjunct(there, at)))
+                            there = there is null ? at : there & at;
+                        break;
+                }
+            return there;
         }
 
         /// <summary>

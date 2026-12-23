@@ -77,7 +77,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 IReadOnlyList<Entity> pieces = written.Vars.Any()
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
                         member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
-                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member))
+                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member),
+                        member => AnalyticalEquationSolver.ConditionAt(equation, x, member))
                     : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
@@ -218,7 +219,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // then only the members the equation has no value at were left out.
             var parameters = finite.SelectMany(root => root.Vars).Distinct()
                 .Where(name => name != x && scope.IsOwnWholeParameter(name)
-                    && (scope.SetOf(name) == MathS.Sets.Z
+                    && (scope.SetOf(name) is { } over && SolutionParameters.IsAllButAFew(over)
                         || finite.Any(root => root.ContainsNode(name) && root.Vars.Any(other => scope.SetOf(other) is null)))).ToList();
             if (parameters.Count == 0)
                 return roots;

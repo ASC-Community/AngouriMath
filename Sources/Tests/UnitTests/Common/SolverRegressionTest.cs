@@ -2222,6 +2222,87 @@ namespace AngouriMath.Tests.Common
             AssertAmongTheMembers("(sin(x) - y) * (1 / (x - arcsin(y))) = 0".ToEntity().Solve("x").Substitute("y", y), point, isRoot);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3101
+        // A family that is a power of a line in its parameter loses the members where another factor has no value, and those
+        // alone: (cos(x^2) - 1)/x = 0 was { }, sin(x^2)/x = 0 had lost sqrt(2 pi n) for every n, and sin(x^2) ln(x) = 0 held 0.
+        [Theory]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "0", false)]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "sqrt(2 * pi)", true)]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "-sqrt(6 * pi)", true)]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "sqrt(2 * pi) * i", true)]
+        [InlineData("(e ^ (x ^ 2) - 1) / x = 0", "0", false)]
+        [InlineData("(e ^ (x ^ 2) - 1) / x = 0", "sqrt(pi) * (1 + i)", true)]
+        [InlineData("(cos(x ^ 3) - 1) / x = 0", "0", false)]
+        [InlineData("(cos(x ^ 3) - 1) / x = 0", "(2 * pi) ^ (1/3)", true)]
+        [InlineData("(cos(x ^ 3) - 1) / x = 0", "(2 * pi) ^ (1/3) * e ^ (2 * pi * i / 3)", true)]
+        [InlineData("sin(x ^ 2) / x = 0", "0", false)]
+        [InlineData("sin(x ^ 2) / x = 0", "sqrt(2 * pi)", true)]
+        [InlineData("sin(x ^ 2) / x = 0", "sqrt(pi)", true)]
+        [InlineData("sin(x ^ 2) * ln(x) = 0", "0", false)]
+        [InlineData("sin(x ^ 2) * ln(x) = 0", "sqrt(4 * pi)", true)]
+        [InlineData("sin(x ^ 2) * ln(x) = 0", "1", true)]
+        [InlineData("sin(x ^ 2) * x = 0", "0", true)]
+        [InlineData("sin(a * x ^ 2) * ln(x) = 0", "0", false)]
+        [InlineData("sin(a * x ^ 2) * ln(x) = 0", "sqrt(2 * pi / ln(5))", true)]
+        [InlineData("sin(a * x ^ 2) * ln(x) = 0", "sqrt(3 * pi / ln(5))", true)]
+        [InlineData("sin(sqrt(x)) / x = 0", "0", false)]
+        [InlineData("sin(sqrt(x)) / x = 0", "4 * pi ^ 2", true)]
+        [InlineData("sin(sqrt(x)) / x = 0", "9 * pi ^ 2", true)]
+        [InlineData("sin(1 / x) * ln(x - 1 / (2 * pi)) = 0", "1 / (2 * pi)", false)]
+        [InlineData("sin(1 / x) * ln(x - 1 / (2 * pi)) = 0", "1 / (4 * pi)", true)]
+        [InlineData("sin(x ^ 2 - 1) / (x - 1) = 0", "1", false)]
+        [InlineData("sin(x ^ 2 - 1) / (x - 1) = 0", "-1", true)]
+        [InlineData("sin(x ^ 2 - 1) / (x - 1) = 0", "sqrt(1 + 2 * pi)", true)]
+        [InlineData("sin(x ^ 2 + x) / x = 0", "0", false)]
+        [InlineData("sin(x ^ 2 + x) / x = 0", "-1", true)]
+        [InlineData("sin(x ^ 2 + x) / x = 0", "(-1 + sqrt(1 + 8 * pi)) / 2", true)]
+        // The poles are a family too: of the same power, of a line that meets the root's once, and of one that meets it at
+        // the squares.
+        [InlineData("sin(x ^ 2) * cotan(x ^ 2) = 0", "sqrt(2 * pi)", false)]
+        [InlineData("sin(x ^ 2) * cotan(x ^ 2) = 0", "sqrt(pi / 2)", true)]
+        [InlineData("cos(x ^ 2) * tan(x ^ 2) = 0", "sqrt(pi / 2)", false)]
+        [InlineData("cos(x ^ 2) * tan(x ^ 2) = 0", "sqrt(pi)", true)]
+        [InlineData("sin(x ^ 2) / sin(x) = 0", "0", false)]
+        [InlineData("sin(x ^ 2) / sin(x) = 0", "sqrt(2 * pi)", true)]
+        [InlineData("sin(pi * x ^ 2) * tan(pi * x / 2) = 0", "1", false)]
+        [InlineData("sin(pi * x ^ 2) * tan(pi * x / 2) = 0", "3", false)]
+        [InlineData("sin(pi * x ^ 2) * tan(pi * x / 2) = 0", "sqrt(3)", true)]
+        [InlineData("sin(pi * x ^ 2) * tan(pi * x / 2) = 0", "sqrt(2)", true)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x ^ 2) = 0", "0", false)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x ^ 2) = 0", "i", false)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x ^ 2) = 0", "-sqrt(3)", true)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x) = 0", "2", true)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x) = 0", "-2", false)]
+        [InlineData("sin(pi * x ^ 2) * gamma(x) = 0", "-sqrt(2)", true)]
+        // Families of another shape, and one of two parameters.
+        [InlineData("sin(ln(x)) / (x - 1) = 0", "1", false)]
+        [InlineData("sin(ln(x)) / (x - 1) = 0", "e ^ (2 * pi)", true)]
+        [InlineData("sin(ln(x)) / (x - 1) = 0", "e ^ pi", true)]
+        [InlineData("sin(sin(x)) / x = 0", "0", false)]
+        [InlineData("sin(sin(x)) / x = 0", "2 * pi", true)]
+        [InlineData("sin(sin(x)) / x = 0", "arcsin(2 * pi)", true)]
+        public void Issue3101_AFamilyUnderAPowerLosesTheMembersThatArePoles(string equation, string point, bool isRoot)
+            => AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "ln(5)"), point, isRoot);
+
+        // https://github.com/asc-community/AngouriMath/issues/3101
+        [Theory]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "0", false)]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "-sqrt(2 * pi)", true)]
+        [InlineData("(cos(x ^ 2) - 1) / x = 0", "sqrt(2 * pi) * i", false)]
+        [InlineData("sin(x ^ 2) / x = 0", "sqrt(2 * pi)", true)]
+        [InlineData("sin(x ^ 2) / x = 0", "sqrt(2 * pi) * i", false)]
+        [InlineData("sin(x ^ 4) / x = 0", "(2 * pi) ^ (1/4)", true)]
+        [InlineData("sin(x ^ 4) / x = 0", "(2 * pi) ^ (1/4) * i", false)]
+        [InlineData("(cos(x ^ 3) - 1) / x = 0", "-(2 * pi) ^ (1/3)", true)]
+        [InlineData("(cos(x ^ 3) - 1) / x = 0", "0", false)]
+        [InlineData("sin(a * x ^ 2) * ln(x) = 0", "sqrt(2 * pi / ln(5))", true)]
+        [InlineData("sin(a * x ^ 2) * ln(x) = 0", "0", false)]
+        public void Issue3101_OverTheRealsAFamilyUnderAPowerLosesItsPolesAndWhatIsNotReal(string equation, string point, bool isRoot)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "ln(5)"), point, isRoot);
+        }
+
         // The members at the whole numbers nearest 0, as values, since membership in a family with a quotient for its step is
         // not decided for most numbers outside it. A member whose condition fails has none.
         private static void AssertAmongTheMembers(Entity solved, string point, bool isMember)
