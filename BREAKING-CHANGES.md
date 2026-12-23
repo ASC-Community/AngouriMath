@@ -40,7 +40,37 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.10.0
+## 2.11.0 — since 2.10.0
+
+**How to read "Was".** These entries were written one change at a time. *Was (2.10.0)* is 2.10.0's answer. *Was (master)*,
+*Was* with a commit, and *Was* in an entry that names a commit are the answer just before that change, which for some
+rows is not 2.10.0's. Rows found to be answered by 2.10.0 as they are now say so.
+
+**Read these first.** The public surface gains one property, `TransformationResult.Refusal`, and loses nothing, so code
+that compiled against 2.10.0 still compiles. Nearly every change below is silent.
+
+- **More answers have a condition.** `integral(1/(x - a)^2, x, 0, 1)` was a value for every `a`, and is that value
+  `provided a <= 0 or a >= 1`; over the reals `sin(x) = y` has its families `provided -1 <= y and y <= 1`. Code that
+  matches the form of an answer meets a `Providedf` where there was none. See the entries on definite integrals, and
+  those that open with *Over the reals*.
+- **Fewer roots over the reals.** Under `MathS.Settings.Codomain = Domain.Real`, `x^3 = 8` is `{ 2 }`, where it held the
+  two complex cube roots too. See *Over the reals, a polynomial equation is answered with its real roots alone*.
+- **More questions are left as written, or are `NaN`.** The limit of `(x + a)/(1 - cos(x))` at 0 was `NaN` and is left as
+  written, since it depends on `a`; `integral(tan(x), x, 0, 400)` was a number and is `NaN`, since it crosses poles.
+- **An unknown under a symbolic exponent is left unsolved.** `A = P (1 + r)^t` for `r` was `{ (A / P) ^ (1 / t) - 1 }` and
+  `y = k x^n` for `x` was `{ (y / k) ^ (1 / n) }`: the principal root alone, without `-2` for `x^2 = 4`. They are now the
+  equation. With a number for the exponent every root is listed, as before, and solving for `t` or `n` still answers. See
+  *A power with a symbolic exponent is not inverted to its principal root alone*. The system `x^y = 8`, `x = 2` for `x, y`
+  over the complex numbers is left unsolved too, which it should not be
+  ([#3148](https://github.com/asc-community/AngouriMath/issues/3148)).
+- **Constants close to a whole number or to 0 stay written.** `1 - erf(20)` simplified to `0` and stays `1 - erf(20)`.
+- **`arcsin` and `arccos` below -1 have the other sign of imaginary part.** `arccos(-2)` was `3.14... + 1.31...i` and is
+  `3.14... - 1.31...i`, as in SymPy and mpmath.
+- **Some exceptions are answers now.** `abs(x) < 2` threw `NotSufficientlySupportedException` and is `(-2; 2)`;
+  `gamma(10^10)` threw `InvalidNumberException` and is `+oo`; `gamma` far off the real axis threw `OverflowException`.
+- **And two calls throw where they answered.** `MathS.ToSympyCode` throws `NotSufficientlySupportedException` for
+  `gcd(x, 6)`, whose SymPy form has another value, and a constant past the range of an `int[,]` result is refused with
+  `UncompilableNodeException`, where it was cut to 32 bits.
 
 ### A product of powers with symbols in their exponents tends to 0 where the exponents' sum says so, and so does one with a logarithm
 
@@ -100,7 +130,7 @@ Measured on master (a44635820) and on this branch
 | `arcsin(x) + x = pi/2 + 1`, `arccos(x) - x = -1` | not solved, `{ x : ... }` | `{ 1 }` |
 | over the reals, `cos(arcsin(x)) = 137/100` | `{ sin(arccos(137/100)), sin(-arccos(137/100)) }` | `{ }` |
 | over the reals, `sin(arccos(x)) = 2` | `{ cos(arcsin(2)), cos(pi - arcsin(2)) }` | `{ }` |
-| over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real | `{ }` |
+| over the reals, `cos(arcsin(x)) = 37/100 i` | `{ sin(arccos(37/100 i)), sin(-arccos(37/100 i)) }`, about `+-1.066`, where `arcsin` is not real; 2.10.0 as now | `{ }` |
 | over the reals, `sin(arcsin(x)) = y + i y` | members `sin(arcsin(y + i y) + 2 pi n)` and the like, provided arcsin's branch and `abs(...) <= 1`: `y + i y` kept at `y = 1/2` | each also `provided Im(...) = 0`: `{ }` at `y = 1/2`, `{ 0 }` at `y = 0` |
 
 ### A near-copy of a multiple root that its refinement carried to the root is not answered beside it
@@ -871,7 +901,7 @@ this branch ([#3104](https://github.com/asc-community/AngouriMath/issues/3104)).
 | `e^(ln(x)) = 1` | `e^(2 pi i n)` | `{ 1 }` |
 | `e^(2 ln(x)) = 4` | `e^((ln(4) + 2 pi i n) / 2)` provided `-pi < Im(2 pi i n) / 2 <= pi` | `{ 2, -2 }` |
 | `sinh(ln(x)) = 0` | `e^(2 pi i n)` and `e^(i pi + 2 pi i n)` | `{ 1, -1 }` |
-| `e^(ln(x)/2) = -1` | a family whose condition holds for no `n` | `{ }` |
+| `e^(ln(x)/2) = -1` | a family whose condition holds for no `n`; 2.10.0 as now | `{ }` |
 | `e^(13 ln(x)) = 1`, `e^(a ln(x)) = 1`, `cos(ln(x)) = 1` | a family | unchanged |
 
 ### Over the reals, a root turned off the real line by a root of unity is not answered
@@ -1581,7 +1611,7 @@ a tenth for most: the 115 at `10^300` took 28 s on master and 145 s here.
 | `sin(pi/2 + sinh(1/10^300) * 10^300 - 1)` | `1` | `sin(10^300/2 * (e ^ (1/10^300) - e ^ (-1/10^300)) - 1 + pi / 2)` |
 | `cos(tan(1/10^100) * 10^100 - 1) - 1 + (tan(1/10^100) * 10^100 - 1)^2/2` | `0` | written |
 | `sinh(pi/10^300) - pi/10^300` | `0` | `(e ^ (pi / 10^300) - e ^ (-pi / 10^300)) / 2 - pi / 10^300` |
-| `sin(tan(1/10^700) * 10^700 - 1)^2 + cos(tan(1/10^700) * 10^700 - 1)^2` | `cos(10^700 * tan(1/10^700) - 1) ^ 2` | `1` |
+| `sin(tan(1/10^700) * 10^700 - 1)^2 + cos(tan(1/10^700) * 10^700 - 1)^2` | `cos(10^700 * tan(1/10^700) - 1) ^ 2`; 2.10.0 as now | `1` |
 
 ### A function of an argument rounded onto a rational is asked at the argument
 
@@ -2521,7 +2551,7 @@ left unevaluated. A product of powers with a symbol in the exponents is read thr
 | `(x lambertw(x)) * (1/x)` at `+oo` | `0` | `+oo` |
 | `binomial(2x, x) * (1/x)` at `+oo` | `0` | unevaluated; it is `+oo` |
 | `sin(x)^a / x` at `0` from the right | `0 provided Re(a) > 0` | unevaluated; it is 0 where `a > 1` |
-| `x^a x^b` at `+oo` | unevaluated | `+oo ^ (a + b)` |
+| `x^a x^b` at `+oo` | unevaluated; 2.10.0 as now | `+oo ^ (a + b)` |
 | `ln(x)^a / x` at `+oo` | unevaluated | `0` |
 | `digamma(1 + x)` at `0` | unevaluated | `-eulergamma` |
 | `lambertw(x)` at `+oo` | unevaluated | `+oo` |
@@ -2647,7 +2677,7 @@ Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/as
 | `(x + 1 - 1 - x)^(-1/x)` at `+oo` | `+oo` | `NaN` |
 | `abs(1/x - 1/x)^(-1)` at `0` | `+oo` | `NaN` |
 | `(e^x*e^(-x) - 1)^(-1/x)` at `+oo` | `+oo` | `NaN` |
-| `(2*x - x - x)^((x-1)^2) + 1` at `1` | `NaN` | `1` |
+| `(2*x - x - x)^((x-1)^2) + 1` at `1` | `NaN`; 2.10.0 as now | `1` |
 | `((x+1)^2 - x^2 - 2*x - 1)^(x^2)` at `0` | unevaluated | `0` |
 | `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
 | `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
@@ -2980,8 +3010,8 @@ through li's or Ei's logarithmic singularity off the real line, an undecided for
 | `arctan(li(x))` at 0 | `0` | unevaluated: it has no limit, and the side on arctan's cut is not read |
 | `arctan(li(x + i x))` at 0 from the right | `0` | unevaluated: it tends to `-pi/2 + 0.330i` |
 | `2 Ei(-1 + i x)` at 0 from the right | `2 Ei(-1)` | unevaluated: it tends to `2 Ei(-1) + 2 pi i` |
-| `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated: it tends to `eulergamma + i pi/2` |
-| `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN` | unevaluated |
+| `li(1 + i x) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN`; 2.10.0 as now | unevaluated: it tends to `eulergamma + i pi/2` |
+| `Ei(ln(1 + i x)) - ln(abs(ln(1 + i x)))` at 0 from the right | `NaN`; 2.10.0 as now | unevaluated |
 
 ### Over the reals, an antiderivative off the real line by a constant is made real where its integrand is real
 
@@ -3199,8 +3229,8 @@ Measured on master (7e7da478f) and on this branch ([#3084](https://github.com/as
 | `sgn(x) = a` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` | `{ a * r_1 provided (a = 0 or abs(a) = 1) and r_1 > 0 }` |
 | `sgn(ln(x)) = 1` | `{ e ^ r_1 }` | `{ e ^ r_1 provided r_1 > 0 }` |
 | `sgn(arcsin(x)) = 1` | `{ sin(r_1) provided ... }`, in `Re(r_1)` and `Im(r_1)` | `{ sin(r_1) provided r_1 > 0 and r_1 <= 1/2 * pi }` |
-| `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
-| over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }` | `{ }` |
+| `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }`; 2.10.0 as now | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
+| over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }`; 2.10.0 as now | `{ }` |
 
 ### Over the reals a family over whole numbers and an interval says where it is real
 
@@ -3425,7 +3455,7 @@ is undecided rather than absent. Measured on master `e32ae34f3` and on this bran
 
 | Limit at 0 | Was | Now |
 |---|---|---|
-| `x Ci(x)`, `x Chi(x)`, `sin(x) Ci(sin(x))`, `(x + i x) Chi(x + i x)` | `NaN` | unevaluated; each side is 0 |
+| `x Ci(x)`, `x Chi(x)`, `sin(x) Ci(sin(x))`, `(x + i x) Chi(x + i x)` | `NaN`; 2.10.0 as now | unevaluated; each side is 0 |
 | `x ln(x)`, `sin(x) ln(x)`, `2 arctan(x) ln(x)`, `(x + i x) ln(x + i x)` | `NaN` | unevaluated; each side is 0 |
 | `sinh(-1) (x^x - 1)` | `NaN` | unevaluated; each side is 0 |
 | `x^x`, `(-x)^x`, `(x/pi)^x`, `(sqrt(x) cos(x))^x` | `NaN` | unevaluated; each side is 1 |
@@ -3497,7 +3527,7 @@ Measured on master `71c39db36` and on this branch
 | `ceil(-1/x)^(1/x)` at `+oo` | `1` | `0` |
 | `floor(1/x)^(1/x) + 1` at `+oo` | `2` | `1` |
 | `ceil(1/x)^(-1/x)` at `-oo` | `1` | `0` |
-| `ceil(-1/ln(x))^(-1/x) sgn(1/x)` at `+oo` | `1` | unevaluated: `0^(-1/x)` has no value |
+| `ceil(-1/ln(x))^(-1/x) sgn(1/x)` at `+oo` | `1`; 2.10.0 as now | unevaluated: `0^(-1/x)` has no value |
 | `ceil(x - 1)^(1/(x - 1))` at `1` from the left | `0` | unevaluated: `0^(1/(x - 1))` has no value |
 | `floor(x)^(-x)` at `0` from the right | `0` | unevaluated |
 | `x^((1/x^2) - floor(1/x^2))` at `+oo` | unevaluated | `1` |
@@ -3547,7 +3577,7 @@ answered right and no right answer lost. Measured on master `7cc515753` and on t
 | `floor(sqrt(x^2+x)-x)^(1/x)` at `+oo` | `1` | `0` |
 | `ceil(x/sqrt(x^2+1))^(-1/x)` at `-oo` | `1` | `0` |
 | `ceil(-1/x) / floor(x/(x+1))^x` at `+oo` | `0` | unevaluated: `0 / 0^x` has no value |
-| `floor(-1/x) / ceil(x/sqrt(x^2+1))^x` at `-oo` | `0` | unevaluated: `0 / 0^x` has no value |
+| `floor(-1/x) / ceil(x/sqrt(x^2+1))^x` at `-oo` | `0`; 2.10.0 as now | unevaluated: `0 / 0^x` has no value |
 
 ### A step in one term of a limit at an infinity is put in as the whole limit puts it in, and `round` is read there
 
@@ -3907,8 +3937,8 @@ master. Measured on master (71c39db36) and on this branch
 
 | `.Solve("x")` | Was (master) | Now |
 |---|---|---|
-| `tan(x)/sec(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
-| `cos(x)/cot(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `tan(x)/sec(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)`; 2.10.0 as now | `{ }` |
+| `cos(x)/cot(x) = 1` | `union({ ln(1.000003366349i) / i + 2 * pi * n }, n in ZZ)`; 2.10.0 as now | `{ }` |
 | `tan(x)^2*cos(x)^2 = 1` | about 86 families such as `ln(-1.183425E-8 - 0.9999999878986i) / i + 2 * pi * n` | `{ }` |
 | `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
 | `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
@@ -4191,10 +4221,10 @@ and checked against mpmath ([#2807](https://github.com/asc-community/AngouriMath
 
 | Limit at 0 | Was | Now |
 |---|---|---|
-| `sin(arctan(-i + x^2))`; `sin(arctan(x - i))` from the right | `-ooi` | unevaluated; along `e^(-i pi/4)` |
-| `cos(arctan(-i + x^2))` | `+oo` | unevaluated; along `e^(i pi/4)` |
-| `sin(arctan(-i + (1 + i) x^2))` from the right | `-ooi` | unevaluated; along `e^(-3 pi i/8)` |
-| `cos(arctan(i + i x))` from the right | `+oo` | unevaluated; it is `-ooi` |
+| `sin(arctan(-i + x^2))`; `sin(arctan(x - i))` from the right | `-ooi`; 2.10.0 as now | unevaluated; along `e^(-i pi/4)` |
+| `cos(arctan(-i + x^2))` | `+oo`; 2.10.0 as now | unevaluated; along `e^(i pi/4)` |
+| `sin(arctan(-i + (1 + i) x^2))` from the right | `-ooi`; 2.10.0 as now | unevaluated; along `e^(-3 pi i/8)` |
+| `cos(arctan(i + i x))` from the right | `+oo`; 2.10.0 as now | unevaluated; it is `-ooi` |
 | `sinh(artanh(-1 + i x^2))` from the right | `-oo` | unevaluated; along `e^(3 pi i/4)` |
 | `e^(ln((2 + x)/(-x)) / 2)` from the right | `+oo` | unevaluated; it is `+ooi` |
 | `sinh(artanh(-1 - x^2))`, `cosh(artanh(-1 - x^2))` from either side | `-oo`, `+oo` | unevaluated; they are `+ooi` and `-ooi` |
@@ -4735,7 +4765,7 @@ from below the axis as the library takes it ([#2675](https://github.com/asc-comm
 | `Ci(10^50)` | `0` | `-7.8967249342…E-51` |
 | `Ci(10^100)` | `0` | `-3.7237612366…E-101` |
 | `Ci(10^500)` | `NaN` | `3.1102693090…E-501` |
-| `Si(10^500)` | `NaN` | `1.5707963267…` |
+| `Si(10^500)` | `NaN`; 2.10.0 as now | `1.5707963267…` |
 | `Ei(10^50 * i)` | `3.1415926535…i` | `-7.8967249342…E-51 + 3.1415926535…i` |
 | `Ei(-10^60 * i)` | `-3.1415926535…i` | `8.3038976521…E-61 - 3.1415926535…i` |
 | `sqrt(10^50 + i)` | `10^25` | `10^25 + 5E-26i` |
@@ -5116,7 +5146,7 @@ within that distance of where its answer changes is read from the enclosure, or 
 | `arctan(1/10^150)` | `0` | `arctan(1/10…0)` |
 | `sin(pi + 1/10^150)` | `0` | `sin(1/10…0 + pi)` |
 | `tan(e^1000)` | `NaN` | `tan(e ^ 1000)` |
-| `csc(e^1000)^2 - cot(e^1000)^2` | `NaN` | `1` |
+| `csc(e^1000)^2 - cot(e^1000)^2` | `NaN`; 2.10.0 as now | `1` |
 | `1 - e^(-200) = 1` | `True` | `False` |
 | `cos(1/10^30) < 1` | `False` | `True` |
 | `floor(1 - e^(-200))` | `1` | `0` |
@@ -5382,6 +5412,7 @@ before ([#3144](https://github.com/asc-community/AngouriMath/issues/3144)). Meas
 | `x*z + y` for `x, y, z` | `[[t_1, t_2, -t_2 / t_1]]` | `[[t_2, t_3, -t_3 / t_2], [0, 0, t_1]]` |
 | `sin(x)*y - sin(x)` for `x, y` | `[[t_1, sin(t_1) / sin(t_1)]]` | `[[t_2, sin(t_2) / sin(t_2)], [2 * pi * n_1, t_1], [pi + 2 * pi * n_1, t_1]]` |
 | `y^x - 2` for `x, y` | `[[t_1, 2 ^ (1 / t_1)]]` | `null` |
+| `x^y - 8`, `x - 2` for `x, y`, over the complex numbers | `[[2, 3 + 2 * pi * i * n_1 / ln(2)]]` on 2.10.0, which is right | `null`; for `y, x` it is answered, where 2.10.0 was not able to ([#3148](https://github.com/asc-community/AngouriMath/issues/3148)) |
 | `x*y - x`, `2*x*y - 2*x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [0, 1], [t_1, 1]]` |
 | `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
 | `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
@@ -5872,12 +5903,12 @@ out by evaluation as before, to the identity matrix. Measured on master (4d0b9fa
 
 | `Simplify()` of | Was (master) | Now |
 |---|---|---|
-| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` | `1 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` |
+| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` | `1 provided [[True, True], [True, True]]`; 2.10.0 as now | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` |
 | `[[a, b], [2 a, 2 b]] / [[a, b], [2 a, 2 b]]` | `1 provided [[not a = 0, not b = 0], [not a = 0, not b = 0]]` | written |
 | `[1, 2, 3] / [1, 2, 3]` | `1 provided [True, True, True]` | written |
 | `[[1, 2, 3], [4, 5, 6]] / [[1, 2, 3], [4, 5, 6]]` | `1 provided [[True, True, True], [True, True, True]]` | written |
 | `[[1, 2], [2, 4]] * [[1, 2], [2, 4]] ^ (-1)`, and the other order | `1 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]]` |
-| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` | `2 provided [[True, True], [True, True]]` | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` |
+| `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` | `2 provided [[True, True], [True, True]]`; 2.10.0 as now | `[[1, 2], [2, 4]] / [[1, 2], [2, 4]] + 1` |
 | `[1, 2, 3] ^ (-1) / [1, 2, 3] ^ (-1)` | `1 provided [not 1 / [1, 2, 3] = 0, ...]` | `1 / ([1, 2, 3] / [1, 2, 3])` |
 | `0 / ([1, 2, 3] ^ (-1))` | `[0, 0, 0]` | `0 / (1 / [1, 2, 3])` |
 | `[[1, 2], [2, 4]] ^ (-1) / [[1, 2], [2, 4]] ^ (-2)` | `[[1, 2], [2, 4]]` | `1 / (1 / [[1, 2], [2, 4]])` |
@@ -6733,8 +6764,8 @@ to infinity off the axes is no longer read as a real one, against this branch ([
 | `gamma(x + pi/2 i / ln(x))`, `gamma(x - pi/2 i / ln(x))` at `+oo` | `+oo` | `+ooi`, `-ooi` |
 | `exp(ln((1 + 1/x)^x))`, `exp(3 ln((1 + 1/x)^x))` at -1 from the right | `+oo` | `-oo` |
 | `exp((1 + i) x) / x` at `+oo` | `+oo + +ooi` | unevaluated |
-| `exp(-(1 + i) x)`, `(1/2)^((1 + i) x)`, `exp(-x + i x^2)`, `exp(i x - x) sin(x)` at `+oo` | unevaluated | `0` |
-| `tanh((1 + i) x)`, `coth((1 + i) x)` at `+oo` | unevaluated | `1` |
+| `exp(-(1 + i) x)`, `(1/2)^((1 + i) x)`, `exp(-x + i x^2)`, `exp(i x - x) sin(x)` at `+oo` | unevaluated; 2.10.0 as now | `0` |
+| `tanh((1 + i) x)`, `coth((1 + i) x)` at `+oo` | unevaluated; 2.10.0 as now | `1` |
 | `exp(ln(x) / x)`, `exp(ln(2 x) / (2 x))`, `exp(ln(sqrt(x)) ln(x))` at 0 | `NaN` | unevaluated |
 | `exp(x + pi i)`, `exp(x + i/x)`, `gamma(x + i/x)`, `gamma(x)` at `+oo`; `exp(-ln(x))`, `x^(x - 1)` at 0 from the left; `x tanh(ln((1 + 1/x)^x))` at -1; `tanh(ln(x)^4)` at `-oo` | `-oo`, `+oo`, `+oo`, `+oo`; `-oo`, `-oo`; `-1`; `1` | unchanged |
 
@@ -6792,7 +6823,7 @@ whose quotient of derivatives tends to 0 where the quotient tends to 1, is left 
 | `.Limit(x, ...)` | Was (`82eb869e1`) | Now |
 |---|---|---|
 | `x^(x - 1)`, `(e^x - 1)^(x - 1)`, `sin(x)^(x - 1)`, `tan(x)^(x - 1)` at 0 from the left | unevaluated | `-oo` |
-| `x^(x - 2)`, `sin(x)^(x - 2)` at 0 from the left | unevaluated | `+oo` |
+| `x^(x - 2)`, `sin(x)^(x - 2)` at 0 from the left | unevaluated; 2.10.0 the first as now | `+oo` |
 | `x^(x - 1/2)` at 0 from the left; `x^(-1/2)`, `1 / sqrt(x)` there | unevaluated | `-ooi` |
 | `x^(x - 3/2)` at 0 from the left | unevaluated | `+ooi` |
 | `(sqrt(x) - erf(x)) / x` at 0 from the left | unevaluated | `-ooi` |
@@ -6804,7 +6835,7 @@ whose quotient of derivatives tends to 0 where the quotient tends to 1, is left 
 | `ln(sqrt(x) / x)` at 0 from the left | `ln(-ooi)` | `+oo` |
 | `ln(1 / sqrt(x))` at 0 from the left | unevaluated | `+oo` |
 | `sin(x)^(x - 1) * x` at 0 from the left | unevaluated | `1` |
-| `x^(x - 1) * ln(x)` at 0 | unevaluated | `NaN` |
+| `x^(x - 1) * ln(x)` at 0 | unevaluated; 2.10.0 as now | `NaN` |
 | `x^(x - 1) / x` at 0; `x^(x - 1/3)` at 0 from the left; `x^x`, `sin(x)^x` there | `NaN`; unevaluated; `1`, `1` | unchanged |
 
 ### (1 + u)^(1/u) is not e where its error is multiplied by something that grows
@@ -6921,7 +6952,7 @@ on master `ec43ddca8` and on this branch; every value checked against mpmath's q
 | `integral(abs(ln(x))^2, x, -2, -1)` | `2 + (-4) * ln(-2) + 2 * ln(-2) ^ 2 + 2i * pi + pi ^ 2`, `-9.6813 + 2.4272i` | unevaluated (it is `10.0579`) |
 | `integral(abs(sqrt(x))^2, x, -2, -1)` | `-3/2` | unevaluated (it is `3/2`) |
 | `integral(x * abs(sqrt(x - 1)), x, -2, -1)` | `2.3942` | unevaluated (it is `-2.3942`) |
-| `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i` | unevaluated (it is `2.4025`) |
+| `integral(abs(arcsin(x)), x, 0, 2)` | `2 * arcsin(2) + sqrt(-3) - 1`, `2.1416 - 0.9019i`; 2.10.0 as now | unevaluated (it is `2.4025`) |
 
 ### An indefinite integral through the modulus or the sign of a number off the real line is conditioned on it being real
 
