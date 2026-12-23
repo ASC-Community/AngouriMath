@@ -1,0 +1,124 @@
+name: 'macOS'
+
+# What the other workflows run on Linux and Windows, on one macOS machine: the builds, and the
+# F#, Interactive, terminal, MCP, C++ and trimming tests. Only the C# suite, about an hour, has a
+# macOS job of its own, in CSharpTest.yml. GitHub is short of macOS machines, and after 15
+# to 30 minutes it cancels a job that got none, without running a step of it. These were eight jobs,
+# and each had to get a machine: https://github.com/actions/runner-images/issues/15291
+#
+# A step runs also when an earlier one failed, so that one failure does not hide another. When a
+# workflow changes what it runs on Linux, change the step of the same name here.
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - '*'
+  workflow_dispatch:
+
+env:
+  tests_path: Sources/Tests/CPPWrapperUnitTests/tests
+
+jobs:
+  BuildAndTest:
+    runs-on: macos-latest
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        submodules: 'recursive'
+
+    - name: Setup .NET 10
+      id: sdk
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: '10.x'
+
+    - name: 'C#/Kernel Build'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet build Sources/AngouriMath
+
+    - name: 'F# Build'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet build Sources/Wrappers/AngouriMath.FSharp
+
+    - name: 'Interactive Build'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet build Sources/Wrappers/AngouriMath.Interactive
+
+    - name: 'F# Test'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: |
+        dotnet add "Sources/Tests/FSharpWrapperUnitTests" package Microsoft.NET.Test.Sdk # Update is required for GitHubActionsTestLogger to print anything
+        dotnet add "Sources/Tests/FSharpWrapperUnitTests" package GitHubActionsTestLogger
+        dotnet build Sources/Tests/FSharpWrapperUnitTests
+        dotnet test "Sources/Tests/FSharpWrapperUnitTests" -c Release -l GitHubActions
+
+    - name: 'Interactive Test: Interactive wrapper'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet test "Sources/Tests/InteractiveWrapperUnitTests" -c Release
+
+    - name: 'Interactive Test: Terminal Lib'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet test "Sources/Tests/TerminalUnitTests" -c Release
+
+    - name: 'Interactive Test: MCP server'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: dotnet test "Sources/Tests/McpUnitTests" -c Release
+
+    - name: 'Trimming: publish trimmed and run'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: |
+        dotnet publish Sources/Tests/AotSmokeTest/AotSmokeTest.csproj -c Release -r osx-arm64 -o artifacts/trimmed
+        ./artifacts/trimmed/AotSmokeTest
+
+    - name: 'Trimming: publish NativeAOT and run'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: |
+        dotnet publish Sources/Tests/AotSmokeTest/AotSmokeTest.csproj -c Release -r osx-arm64 -p:AngouriMathPublishAot=true -o artifacts/aot
+        ./artifacts/aot/AotSmokeTest
+
+    # C++ Test takes the exports as they are committed, and C++ Build generates them again, so the
+    # test comes first and the library is published twice.
+    - name: 'C++ Test'
+      id: cpptest
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: |
+        mkdir -p Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
+        (cd Sources/Wrappers/AngouriMath.CPP.Exporting && dotnet publish -p:NativeLib=Shared -p:SelfContained=true -r osx-arm64 -c release)
+        cd ${{ env.tests_path }}
+        cmake -S . -B build
+        mkdir -p build/Debug
+        cp "../../../Wrappers/AngouriMath.CPP.Importing/out-x64/AngouriMath.CPP.Exporting.dylib" "build/Debug/libAngouriMath.CPP.Exporting.dylib"
+        cmake --build build
+        cd build
+        ctest --output-on-failure
+
+    - name: 'C++ Build'
+      if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+      run: |
+        (cd Sources/Utils && dotnet run --project Utils ExportsGenerator)
+        rm -rf Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
+        mkdir Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
+        (cd Sources/Wrappers/AngouriMath.CPP.Exporting && dotnet publish -p:NativeLib=Shared -p:SelfContained=true -r osx-arm64 -c release)
+        cd Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
+        mv AngouriMath.CPP.Exporting.dylib libAngouriMath.CPP.Exporting.dylib
+        install_name_tool -id "@rpath/libAngouriMath.CPP.Exporting.dylib" libAngouriMath.CPP.Exporting.dylib
+        cd ..
+        cmake -S . -B build
+        cmake --build build
+
+    - name: 'Uploading artifacts'
+      uses: actions/upload-artifact@v6
+      with:
+        name: AngouriMath.CPP-macos-latest-x64
+        path: ./Sources/Wrappers/AngouriMath.CPP.Importing
+        retention-days: 3
+
+    - name: 'Upload logs'
+      if: ${{ !cancelled() && steps.cpptest.outcome == 'failure' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: Logs-macos
+        path: ./Sources/Tests/CPPWrapperUnitTests/tests/build/Testing/Temporary

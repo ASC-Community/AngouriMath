@@ -8,11 +8,12 @@ on:
     branches:
       - '*'
 
+# macOS runs in MacOS.yml, on one machine with the other short macOS jobs.
 jobs:
   Test:
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
 
     runs-on: ${{ matrix.os }}
 
