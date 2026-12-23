@@ -2242,6 +2242,9 @@ namespace AngouriMath.Core.Transformations.Matching
                     "v", MatchPattern.Node<Set.Inf>(MatchPattern.Any("v"), MatchPattern.Any("s"))),
                 MatchPattern.Any("s"),
                 Soundness.Sound,
+                // Not where S mentions x, and is another set at each x: { x : x in { 1, x^2 } } is { 0, 1 }.
+                // https://github.com/asc-community/AngouriMath/issues/3108
+                when: bound => !(bound["v"] is Variable name && bound["s"].FreeVariables.Contains(name)),
                 description: "{ x : x in S } = S"),
 
             // x in {a} = (x = a)

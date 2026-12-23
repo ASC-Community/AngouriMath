@@ -157,7 +157,10 @@ namespace AngouriMath
                 /// </summary>
                 private Entity? Listed(Entity predicate, bool isExact)
                 {
-                    if (Var is not Variable x || Declared(predicate, x) is not (var declared, var rest) || !rest.ContainsNode(x))
+                    // Not a declared set with x in it, which is another at each x.
+                    // https://github.com/asc-community/AngouriMath/issues/3108
+                    if (Var is not Variable x || Declared(predicate, x) is not (var declared, var rest) || !rest.ContainsNode(x)
+                        || declared.FreeVariables.Contains(x))
                         return null;
                     if (declared is FiniteSet listed)
                         return Increasing(Filtered(listed, x, rest, isExact));
@@ -295,7 +298,7 @@ namespace AngouriMath
                 {
                     if (Var is not Variable x
                         || predicate is not Andf(Inf(var name, Set declared), Inf(var image, Set) membership)
-                        || name != x || !image.ContainsNode(x) || image == x)
+                        || name != x || !image.ContainsNode(x) || image == x || declared.FreeVariables.Contains(x))
                         return null;
                     // An inequality the solver cannot read -- sin(x) > 0 -- leaves the set as
                     // written: the solver declines it, and an evaluation does not throw for a set

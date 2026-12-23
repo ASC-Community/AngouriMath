@@ -986,6 +986,29 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### `x in S` where `S` mentions `x` is solved for `x`, and not answered `S`
+
+**Silent: lost roots are answered, and numbers that are none are not.** `x in S` was answered `S` whether or not `x` is
+in `S`: `x in { 1, x^2 }`, which holds at 0 and 1, was `{ 1, x^2 }`, a set of the `x` asked for. The members of a listed
+set are now each an equation, an interval's ends two inequalities, `{ y : p(y) }` is `p(x)`, and a union, an intersection
+and a difference are solved by their sides. What is not solved is `{ x : x in S }`. That set was simplified to `S` too, and
+now is only where `x` is not in `S`. A set that does not mention `x` is the answer as before, `{ x : x > 2 }` among them,
+whose `x` is its own. Measured on v2.10.0 and on this branch
+([#3108](https://github.com/asc-community/AngouriMath/issues/3108)).
+
+| | Was (v2.10.0) | Now |
+|---|---|---|
+| `x in { x + 1 }` | `{ x + 1 }` | `{ }` |
+| `x in { 1, x^2 }` | `{ 1, x ^ 2 }` | `{ 1, 0 }` |
+| `x in { 1, x }` | `{ 1, x }` | `CC` |
+| `x in [0; x]` | `[0; x]` | `[0; +oo)` |
+| `x in [x^2; 1]` | `[x ^ 2; 1]` | `[0; 1]` |
+| `x in { y : y > x }` | `{ y : y > x }` | `{ }` |
+| `x in { 1, x^2 } and x > 0` | `{ 1 } \/ { x ^ 2 } /\ (0; +oo)` | `{ 1 }` |
+| `x in RR \ { x^2 }` | `RR \ { x ^ 2 }` | `RR \ { 0, 1 }` |
+| `x in [sin(x); 1]` | `[sin(x); 1]` | `{ x : x in [sin(x); 1] }` |
+| `{ x : x in { 1, x^2 } }`, simplified | `{ 1, x ^ 2 }` | as written |
+
 ### An equation between sets is solved by its members, or left unsolved, and not answered `{ }`
 
 **Silent: lost roots are answered.** An equation between two sets in which `x` is not an operand of one side was

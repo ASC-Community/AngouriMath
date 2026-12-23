@@ -4257,11 +4257,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Variable when expr == x => new FiniteSet(true),
 
-                Inf(var var, Set set) when var == x => set,
+                // The x in S are the members of S where S is one set, whatever x is. Where x is free in S, the x in S are
+                // those in the S of that x: x in { 1, x^2 } holds at 0 and 1, and { 1, x^2 } says nothing of x.
+                // https://github.com/asc-community/AngouriMath/issues/3108
+                Inf(var var, Set set) when var == x && !set.FreeVariables.Contains(x) => set,
                 // f(x) in S: the members of a listed S each as an equation, an interval as its
                 // two bounds, and anything else left as the set of x with the property, since
                 // a solver that answered "no x" here was answering wrongly -- x^2 in (0; 1) was
                 // the empty set. https://github.com/asc-community/AngouriMath/issues/1409
+                Inf(var member, Set set) when member == x => InASetOfItself(set, expr, x) ?? new ConditionalSet(x, expr),
                 Inf(var member, Set set) when member.ContainsNode(x) => Membership(member, set, x) switch
                 {
                     (Set solved, _) => solved,
@@ -4292,6 +4296,41 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static Set? OrTheStatement(Set? solved, Entity left, Entity right, Entity statement, Variable x)
             => solved ?? (AnalyticalInequalitySolver.HasACoefficientRoundedToZero(left - right, x) ? new ConditionalSet(x, statement) : null);
+
+        /// <summary>
+        /// The <c>x</c> in <paramref name="set"/>, a set with <paramref name="x"/> free in it: as <see cref="Membership"/>
+        /// says it of another member, and in a union those in either side, in an intersection those in both, in a
+        /// difference those in the first and not in the second, and in <c>{ y : p(y) }</c> those with <c>p(x)</c>.
+        /// <see langword="null"/> where that is not solved.
+        /// https://github.com/asc-community/AngouriMath/issues/3108
+        /// </summary>
+        private static Set? InASetOfItself(Set set, Entity statement, Variable x)
+        {
+            switch (set)
+            {
+                case Unionf(Set left, Set right):
+                    return Solve(x.In(left) | x.In(right), x);
+                case Intersectionf(Set left, Set right):
+                    return Solve(x.In(left), x) is { } inLeft && Solve(x.In(right), x) is { } inRight ? Conjunction(inLeft, inRight, statement, x) : null;
+                case SetMinusf(Set left, Set right):
+                    return Solve(x.In(left), x) switch
+                    {
+                        FiniteSet listed => Conjunction(listed, new ConditionalSet(x, !x.In(right)), statement, x),
+                        // Only where each member of the second has a value at every x: 0 is not shown to be in RR \ { 1/x }.
+                        { } within and not ConditionalSet when right is FiniteSet members
+                            && members.All(member => member.DomainCondition.InnerSimplified is Entity.Boolean { Value: true })
+                            && Solve(x.In(right), x) is FiniteSet without => (Set)MathS.SetSubtraction(within, without),
+                        _ => null,
+                    };
+                case ConditionalSet { Var: var bound, Predicate: var predicate }:
+                    return Solve(predicate.Substitute(bound, x), x);
+                // x = { x } is an equation between sets, which says nothing of a number x.
+                case FiniteSet listed when listed.Any(member => member is Set && member.FreeVariables.Contains(x)):
+                    return null;
+                default:
+                    return Membership(x, set, x).Solved;
+            }
+        }
 
         /// <summary>
         /// The <c>x</c> with <c>f(x)</c> in a set: for a listed set, the union of the equations
