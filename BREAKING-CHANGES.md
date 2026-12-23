@@ -370,6 +370,19 @@ The default codomain, `Domain.Complex`, is unchanged. Measured on master (63dc25
 | `sin(x + sqrt(x)) + cos(x + sqrt(x)) = y + 1` | the roots `X` of `x + sqrt(x) = ln(w) / i + 2 pi n`, provided they solve it and are real | each also `provided X >= 0` |
 | `arccos(x) = y`, `sqrt(x - y) = 2` | `{ cos(y) provided 0 <= y and y <= pi }`, `{ 4 + y }` | unchanged |
 
+An order around a logarithm is set on the logarithm: `sqrt(5 - ln(x)) (x - a) = 0` needs `5 - ln(a) >= 0`. A logarithm of a
+power of its own base is written as the exponent, so `sqrt(ln(x)) = a` is `{ e ^ (a ^ 2) provided a >= 0 }`. Where the
+order can hold though the logarithm is not real, as `abs(ln(a) / 4) <= 1` does at -2, the antilogarithm is `> 0` too.
+Measured on v2.10.0 and on this branch ([#3107](https://github.com/asc-community/AngouriMath/issues/3107)).
+
+| Over the reals | Was (v2.10.0) | Now |
+|---|---|---|
+| `sqrt(ln(x)) (x - a) = 0` | `{ 1, a }`: `1/2` at `a = 1/2` | `{ 1, a provided ln(a) >= 0 }` |
+| `sqrt(5 - ln(x)) (x - a) = 0` | `{ e ^ 5, a }`: 200 at `a = 200` | `{ e ^ 5, a provided 5 - ln(a) >= 0 }` |
+| `sin(pi x) sqrt(2 - ln(x)) = 0` | `e ^ 2` and every whole number | `e ^ 2`, and each whole number `provided` 2 less its logarithm is `>= 0`: 1 to 7 |
+| `arccos(ln(x) / 4) (x - a) = 0` | `{ e ^ 4, a }` | `{ e ^ 4, a provided abs(ln(a) / 4) <= 1 and a > 0 }` |
+| `arccos(ln(x) / 3) = a` | `{ e ^ (cos(a) * 3) }`: `e ^ (3 cos(4))` at `a = 4` | also `provided 0 <= a and a <= pi and abs(cos(a) * 3 / 3) <= 1` |
+
 ### Over the reals, a root where the equation has no real value is not answered
 
 **Silent: real roots at which a radicand is negative go.** Under `MathS.Settings.Codomain = Domain.Real`,
@@ -994,6 +1007,29 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(b, x) = 2` | `{ b ^ 2 }` with the strip: 1 at `b = 1` | the same, provided `not b = 0 and not b = 1` |
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
+
+### `x in S` where `S` mentions `x` is solved for `x`, and not answered `S`
+
+**Silent: lost roots are answered, and numbers that are none are not.** `x in S` was answered `S` whether or not `x` is
+in `S`: `x in { 1, x^2 }`, which holds at 0 and 1, was `{ 1, x^2 }`, a set of the `x` asked for. The members of a listed
+set are now each an equation, an interval's ends two inequalities, `{ y : p(y) }` is `p(x)`, and a union, an intersection
+and a difference are solved by their sides. What is not solved is `{ x : x in S }`. That set was simplified to `S` too, and
+now is only where `x` is not in `S`. A set that does not mention `x` is the answer as before, `{ x : x > 2 }` among them,
+whose `x` is its own. Measured on v2.10.0 and on this branch
+([#3108](https://github.com/asc-community/AngouriMath/issues/3108)).
+
+| | Was (v2.10.0) | Now |
+|---|---|---|
+| `x in { x + 1 }` | `{ x + 1 }` | `{ }` |
+| `x in { 1, x^2 }` | `{ 1, x ^ 2 }` | `{ 1, 0 }` |
+| `x in { 1, x }` | `{ 1, x }` | `CC` |
+| `x in [0; x]` | `[0; x]` | `[0; +oo)` |
+| `x in [x^2; 1]` | `[x ^ 2; 1]` | `[0; 1]` |
+| `x in { y : y > x }` | `{ y : y > x }` | `{ }` |
+| `x in { 1, x^2 } and x > 0` | `{ 1 } \/ { x ^ 2 } /\ (0; +oo)` | `{ 1 }` |
+| `x in RR \ { x^2 }` | `RR \ { x ^ 2 }` | `RR \ { 0, 1 }` |
+| `x in [sin(x); 1]` | `[sin(x); 1]` | `{ x : x in [sin(x); 1] }` |
+| `{ x : x in { 1, x^2 } }`, simplified | `{ 1, x ^ 2 }` | as written |
 
 ### An equation between sets is solved by its members, or left unsolved, and not answered `{ }`
 
