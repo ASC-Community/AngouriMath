@@ -70,7 +70,8 @@ namespace AngouriMath
             => IsAZeroOnlyRoundingMade(node, value) || HasAPartRoundedPastTheRange(node)
                || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
                || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value)
-               || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value);
+               || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value)
+               || IsANaNOfADivisionByARoundedZero(node, value);
 
         /// <summary>
         /// Whether <paramref name="node"/> is a conjugate, an argument, a signum, a maximum, a minimum, an integer part or a
@@ -221,10 +222,13 @@ namespace AngouriMath
         /// Whether a product or a quotient in <paramref name="expr"/>, with a name in it, evaluates to 0 for a factor whose 0
         /// is one only rounding made: evaluated, <paramref name="expr"/> is another expression, without that product.
         /// https://github.com/asc-community/AngouriMath/issues/3087
+        /// Or a power of a name with such an exponent, <c>x^(1 - erf(20))</c>, which is evaluated as <c>x^0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
         /// </summary>
         internal static bool HasAProductOfARoundedZero(Entity expr)
             => expr.Nodes.Any(static node => node is Mulf or Divf && node.Vars.Count > 0
-                && node.Evaled is Integer { IsZero: true } zero && IsAProductOfARoundedZero(node, zero));
+                    && node.Evaled is Integer { IsZero: true } zero && IsAProductOfARoundedZero(node, zero)
+                || node is Powf(var @base, var exponent) && @base.Vars.Count > 0 && IsZeroOnlyByRounding(exponent));
 
         /// <summary>
         /// Whether <paramref name="value"/>, the number a floor, a ceiling, a rounding or a remainder of a constant
@@ -295,6 +299,9 @@ namespace AngouriMath
         /// Whether <paramref name="value"/>, the boolean an equality or an order of two sides evaluates to, compares a side
         /// whose value only rounding made: <c>1 - e^(-200) = 1</c> was <c>True</c> and <c>cos(1/10^30) &lt; 1</c>
         /// <c>False</c>, the left sides evaluating to 1. https://github.com/asc-community/AngouriMath/issues/2775
+        /// Or is that of a connective of such a comparison: <c>not 1 - erf(20) = 0</c> was <c>False</c>, beside
+        /// <c>1 - erf(20) = 0</c>, which was <c>False</c> too.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
         /// </summary>
         private static bool IsAComparisonOfARounding(Entity node, Entity value)
             => value is Boolean
@@ -305,9 +312,23 @@ namespace AngouriMath
                    LessOrEqualf(var left, var right) => (left, right),
                    Greaterf(var left, var right) => (left, right),
                    GreaterOrEqualf(var left, var right) => (left, right),
+                   Notf(var argument) => (argument, argument),
+                   Andf(var left, var right) => (left, right),
+                   Orf(var left, var right) => (left, right),
+                   Xorf(var left, var right) => (left, right),
+                   Impliesf(var left, var right) => (left, right),
+                   Inf(var member, var set) when IsAMemberByRounding(member, set) => (member, member),
                    _ => ((Entity?, Entity?)?)null
                } is ({ } l, { } r)
                && (RestsOnARounding(l) || RestsOnARounding(r));
+
+        /// <summary>
+        /// Whether the membership of <paramref name="member"/> in <paramref name="set"/> is read off a 0 only rounding made of an
+        /// expression with a name in it: <c>a (1 - erf(20)) in ZZ</c> was <c>True</c>, as <c>0 in ZZ</c>. Every number is in
+        /// <c>CC</c>. https://github.com/asc-community/AngouriMath/issues/3129
+        /// </summary>
+        internal static bool IsAMemberByRounding(Entity member, Entity set)
+            => set is not Set.SpecialSet.Complexes && member is not (Number or Variable) && member.Vars.Count > 0 && RestsOnARounding(member);
 
         /// <summary>
         /// The sign of <paramref name="left"/> less <paramref name="right"/>, two real constants, where their enclosures in
@@ -399,10 +420,12 @@ namespace AngouriMath
         }
 
         // Where error functions are read as tails, that reading alone: an enclosure of the node as written would be worked
-        // out to as many digits as the tails beside them are small, and erf to eight hundred digits takes a second.
+        // out to as many digits as the tails beside them are small, and erf to eight hundred digits takes a second. Nor one of
+        // a node that cancels to the value as it is written, which no digits exclude and which was worked out to the most:
+        // a^2 - 2 a a + a^2 for a = erf(20) - erf(21), of a remainder in a long division, took 10 s.
         private static bool EnclosureExcludesUncached(Entity node, Complex exact)
             => node.Nodes.Any(static part => part is Erff or Erfcf) && ErrorFunctionTails(node) is { } tails
-                ? TailsExclude(tails, exact)
+                ? !Functions.IdenticalZero.CancelsOverItsAtoms(node - exact) && TailsExclude(tails, exact)
                 : EnclosureExcludesUncached(RationalTermsApart(node), exact);
 
         private static bool EnclosureExcludesUncached((Entity? NotRational, Complex Offset) parts, Complex exact)
@@ -909,6 +932,41 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// Whether <paramref name="value"/>, the <c>NaN</c> <paramref name="node"/> evaluates to, is that of a part divided by
+        /// an expression, or of a power of one, whose 0 only rounding made: <c>1/(1 - erf(20))</c>, <c>1.9 10^175</c>, was
+        /// <c>NaN</c>, and so was every entry of the inverse of <c>[[1, erf(20)], [1, 1]]</c>. A part that has no value
+        /// otherwise is <c>NaN</c> itself, and the node with it. https://github.com/asc-community/AngouriMath/issues/3129
+        /// For v3, which removes the rounding, to take out:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </summary>
+        private static bool IsANaNOfADivisionByARoundedZero(Entity node, Entity value)
+        {
+            if (!value.IsNaN)
+                return false;
+            foreach (var part in node.Nodes)
+                if (part is Divf(_, var divisor) && IsZeroOnlyByRounding(divisor) || part is Powf(var @base, _) && IsZeroOnlyByRounding(@base)
+                    || part is Providedf(_, var predicate) && predicate.Evaled is Boolean && RestsOnARounding(predicate))
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> evaluates to a 0 only rounding made, as <c>1 - erf(20)</c> does and so
+        /// <c>x (1 - erf(20))</c>, or to it under a condition, as <c>ln(x) (1 - erf(20))</c> does. Such an expression stays
+        /// written, and nothing is to be divided by the 0 or decided from it.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
+        /// </summary>
+        internal static bool IsZeroOnlyByRounding(Entity expr)
+        {
+            if (expr is Number)
+                return false;
+            var value = expr.Evaled;
+            while (value is Providedf(var inner, _))
+                value = inner;
+            return value is Complex { IsZero: true } && IsAValueOnlyRoundingMade(expr, value);
+        }
+
+        /// <summary>
         /// Whether <paramref name="value"/> is shown not to be the value of <paramref name="expr"/>, which has no
         /// variables: their enclosures, in the digits <see cref="IsARationalOnlyRoundingMade"/> takes, are apart. A table
         /// of exact values is read by an evaluation that agrees with an entry to the working digits, and an angle nearer
@@ -1147,8 +1205,31 @@ namespace AngouriMath
                 && !(expr.Vars.Count > 0 && HasAPartRoundedPastTheRange(expr))
                 // Nor is i (1 - erf(20)) + 2 real, whose value is 2 as well.
                 // https://github.com/asc-community/AngouriMath/issues/3102
-                && !(expr.Vars.Count == 0 && RestsOnARounding(expr)
-                     && Numerics.PreciseEvaluation.Of(expr, DigitsToEnclose(expr)) is not { IsReal: true }) ? exactly.Sign : null);
+                && !(expr.Vars.Count == 0 && IsRoundedAndNotShownReal(expr)) ? exactly.Sign : null);
+
+        /// <summary>
+        /// Verdicts of <see cref="IsRoundedAndNotShownReal"/> by node and working digits, kept as
+        /// <see cref="enclosureVerdicts"/> are. The sign of a sum asks it of every part of the sum, and of theirs: the
+        /// inverse of <c>[[x (1 - tanh(60)), 1], [1, x]]</c>, simplified, took past 20 s with most of it in these enclosures.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
+        /// </summary>
+        [ThreadStatic] private static Dictionary<(Entity Node, int Digits), bool>? notShownRealVerdicts;
+
+        /// <summary>
+        /// Whether the value of <paramref name="constant"/> is one only rounding made and an enclosure does not show it real.
+        /// </summary>
+        private static bool IsRoundedAndNotShownReal(Entity constant)
+        {
+            var key = (constant, WorkingDigits());
+            var verdicts = notShownRealVerdicts ??= new();
+            if (verdicts.TryGetValue(key, out var known))
+                return known;
+            var verdict = RestsOnARounding(constant) && Numerics.PreciseEvaluation.Of(constant, DigitsToEnclose(constant)) is not { IsReal: true };
+            if (verdicts.Count >= MaxEnclosureVerdicts)
+                verdicts.Clear();
+            verdicts[key] = verdict;
+            return verdict;
+        }
 
         /// <summary><see cref="SignOfANonzero"/> as the parts decide it.</summary>
         private static int? SignByTheParts(Entity expr) => expr switch
@@ -1186,7 +1267,7 @@ namespace AngouriMath
         /// <c>2 conj(1 - erf(20))</c> was 0. https://github.com/asc-community/AngouriMath/issues/3102
         /// </para>
         /// </summary>
-        private static bool HasAPartRoundedPastTheRange(Entity node)
+        private static bool HasAPartRoundedPastTheRange(Entity node, bool mayHaveNames = true)
         {
             // Recursive and with the arithmetic nodes read directly, so that the walk allocates nothing: it runs on every
             // exact shortcut, and a stack and the children's enumerators were 1.5 KB on each differentiation.
@@ -1200,26 +1281,64 @@ namespace AngouriMath
                     return true;
                 case Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff when IsFiniteRoundedOntoAnInfinity(node):
                     return true;
+                // A sum with a name in it that cancels is the rest of it, and a term with none may be rounded:
+                // x 0 + 1 - erf(20) was 0, which no enclosure of it tells, the name having no value. Asked of no sum inside one
+                // with no name in it, where each would be walked again for the one around it.
+                // https://github.com/asc-community/AngouriMath/issues/3102
                 case Sumf(var left, var right):
-                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
+                    mayHaveNames = mayHaveNames && HasAName(node);
+                    return HasAPartRoundedPastTheRange(left, mayHaveNames) || HasAPartRoundedPastTheRange(right, mayHaveNames)
+                           || mayHaveNames && (IsAConstantRestingOnARounding(left) || IsAConstantRestingOnARounding(right));
                 case Minusf(var left, var right):
-                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
+                    mayHaveNames = mayHaveNames && HasAName(node);
+                    return HasAPartRoundedPastTheRange(left, mayHaveNames) || HasAPartRoundedPastTheRange(right, mayHaveNames)
+                           || mayHaveNames && (IsAConstantRestingOnARounding(left) || IsAConstantRestingOnARounding(right));
                 case Mulf(var left, var right):
-                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
+                    return HasAPartRoundedPastTheRange(left, mayHaveNames) || HasAPartRoundedPastTheRange(right, mayHaveNames);
                 case Divf(var left, var right):
-                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
+                    return HasAPartRoundedPastTheRange(left, mayHaveNames) || HasAPartRoundedPastTheRange(right, mayHaveNames);
                 case Powf(var left, var right):
-                    return HasAPartRoundedPastTheRange(left) || HasAPartRoundedPastTheRange(right);
+                    return HasAPartRoundedPastTheRange(left, mayHaveNames) || HasAPartRoundedPastTheRange(right, mayHaveNames);
                 default:
                     if (IsReadOffARoundedArgument(node))
                         return true;
                     var children = node.DirectChildren;
                     for (var i = 0; i < children.Count; i++)
-                        if (HasAPartRoundedPastTheRange(children[i]))
+                        if (HasAPartRoundedPastTheRange(children[i], mayHaveNames))
                             return true;
                     return false;
             }
         }
+
+        /// <summary>Whether <paramref name="expr"/> has a variable in it that is not a constant, read as the walk above is, to allocate nothing.</summary>
+        private static bool HasAName(Entity expr)
+        {
+            switch (expr)
+            {
+                case Variable variable:
+                    return !variable.IsConstant;
+                case Number:
+                    return false;
+                case Sumf(var left, var right):
+                    return HasAName(left) || HasAName(right);
+                case Minusf(var left, var right):
+                    return HasAName(left) || HasAName(right);
+                case Mulf(var left, var right):
+                    return HasAName(left) || HasAName(right);
+                case Divf(var left, var right):
+                    return HasAName(left) || HasAName(right);
+                case Powf(var left, var right):
+                    return HasAName(left) || HasAName(right);
+                default:
+                    var children = expr.DirectChildren;
+                    for (var i = 0; i < children.Count; i++)
+                        if (HasAName(children[i]))
+                            return true;
+                    return false;
+            }
+        }
+
+        private static bool IsAConstantRestingOnARounding(Entity part) => part is not (Number or Variable) && !HasAName(part) && RestsOnARounding(part);
 
         /// <summary>
         /// Whether every number in <paramref name="part"/> is exact. A part with a decimal in it, such as a root that

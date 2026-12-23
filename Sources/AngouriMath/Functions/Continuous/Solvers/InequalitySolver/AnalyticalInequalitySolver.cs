@@ -219,8 +219,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return simplified;
             if (IdenticalZero.CancelsOverItsAtoms(coefficient))
                 return Integer.Zero;
+            // A term that is still rounded leaves the value of the others, whose sign can be the other one: x / (1 + x (1 - erf(20))) > 2
+            // was { }, its leading coefficient 2 - 2 erf(20)^2 - 3 erfc(20), which is erfc(20) - 2 erfc(20)^2, evaluating to -3 erfc(20).
+            // https://github.com/asc-community/AngouriMath/issues/3102
             var written = Entity.WithErrorFunctionTailsWritten(coefficient);
-            return written.Evaled is Real { IsFinite: true, IsZero: false } ? written : null;
+            if (EvaluatesApartFromZero(written))
+                return written;
+            return PolynomialSolver.WithErrorFunctionsAsTails(coefficient) is { } tails && EvaluatesApartFromZero(tails) ? tails : null;
+
+            static bool EvaluatesApartFromZero(Entity constant)
+                => constant.Evaled is Real { IsFinite: true, IsZero: false } && PolynomialSolver.EvaluatesToItsValue(constant);
         }
 
         /// <summary>Whether <paramref name="expr"/> has a divisor with no name in it that only rounding makes 0.</summary>

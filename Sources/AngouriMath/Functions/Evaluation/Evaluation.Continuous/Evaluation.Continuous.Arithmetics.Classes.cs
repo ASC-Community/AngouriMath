@@ -315,8 +315,10 @@ namespace AngouriMath
                     // 0 over a matrix not written out is 0 times its inverse, a zero matrix of a size not known, or has
                     // no value where it is a vector; it is not the number 0. https://github.com/asc-community/AngouriMath/issues/2931
                     (Integer(0), var n0) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n0) => null,
+                    // A divisor only rounding makes 0 is not one: 0/(1 - erf(20)) is 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3129
                     (Integer(0), var n0) =>
-                        n0.Evaled is Complex c
+                        n0.Evaled is Complex c && !IsZeroOnlyByRounding(n0)
                         ? c.IsZero ? MathS.NaN : 0
                         : new Providedf(0, new Notf(new Equalsf(n0, 0))),
                     (_, Integer(0)) => Real.NaN,
@@ -675,8 +677,10 @@ namespace AngouriMath
                     // is one. https://github.com/asc-community/AngouriMath/issues/322
                     (Interval interval, var exponent) when exponent is not Set && IntervalArithmetic.Power(interval, exponent, isExact) is { } image => image,
                     (var @base, Interval interval) when @base is not Set && IntervalArithmetic.Exponential(@base, interval, isExact) is { } image => image,
+                    // To an exponent only rounding makes 0, by its sign: 0^(1 - erf(20)) is 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
                     (Integer(0), var x) =>
-                        (isExact ? x.Evaled : x) is Complex c
+                        (isExact ? x.Evaled : x) is Complex c && !(isExact && IsZeroOnlyByRounding(x))
                         ? c.RealPart.IsPositive
                           ? 0
                           : MathS.NaN
@@ -700,11 +704,11 @@ namespace AngouriMath
                     // A matrix not written out to the power 0 is an identity of a size not known, or has no value where
                     // it is not square; it is not the number 1. https://github.com/asc-community/AngouriMath/issues/2931
                     (var x, Integer(0)) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(x) => null,
+                    // A base only rounding makes 0 is not one: (x (1 - erf(20)))^0 is 1 where x is not 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
                     (var x, Integer(0)) =>
-                        x.Evaled is Complex c
-                        ? c.IsZero
-                          ? throw new AngouriBugException("Should have already been handled by the above case")
-                          : 1
+                        x.Evaled is Complex c && !IsZeroOnlyByRounding(x)
+                        ? c.IsZero ? MathS.NaN : 1
                         : new Providedf(1, !x.EqualTo(0)),
                     (var n1, Integer(1)) => n1,
                     // https://github.com/asc-community/AngouriMath/issues/281

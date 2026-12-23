@@ -212,6 +212,10 @@ namespace AngouriMath
                         }
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
+                    // Nor to an exponent that only rounding makes 0, whose reciprocal has no value here: x^(1 - erf(20)) = 2.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
+                    if (IsZeroOnlyByRounding(Exponent))
+                        return null;
                     // A power to an infinite real exponent is 0, infinite or without a value, and the preimage v ^ (1 / (-oo)) is 1:
                     // e ^ (ln(x) ln(0)) = 2 is x ^ (-oo) = 2, and was { 1 }.
                     // https://github.com/asc-community/AngouriMath/issues/2956

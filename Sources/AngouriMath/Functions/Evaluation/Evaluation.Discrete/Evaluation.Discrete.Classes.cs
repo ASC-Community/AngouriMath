@@ -69,6 +69,14 @@ namespace AngouriMath
         private static bool MixesANumberWithATruthValue(Entity left, Entity right)
             => IsNotATruthValue(left) || IsNotATruthValue(right);
 
+        /// <summary>
+        /// What a connective reads <paramref name="operand"/> as: its value, or <paramref name="operand"/> itself where the
+        /// truth value it evaluates to is read off a rounding. <c>not x (1 - erf(20)) = 0 and x &gt; 0</c> was <c>False</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3102
+        /// </summary>
+        private static Entity TruthValueOf(Entity operand)
+            => operand is not Boolean && operand.Evaled is Boolean && RestsOnARounding(operand) ? operand : operand.Evaled;
+
         private static bool IsNotATruthValue(Entity operand)
             => operand.Evaled is Number && !operand.Evaled.IsNaN;
 
@@ -81,7 +89,7 @@ namespace AngouriMath
                 => ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
                         : left == right ? left
-                        : (left.Evaled, right.Evaled) switch
+                        : (TruthValueOf(left), TruthValueOf(right)) switch
                     {
                         (Boolean(false), _) or (_, Boolean(false)) => False,
                         (Boolean(true), _) => right,
@@ -177,7 +185,7 @@ namespace AngouriMath
             protected override Entity InnerSimplify(bool isExact)
                 => ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
-                        : (left.Evaled, right.Evaled) switch
+                        : (TruthValueOf(left), TruthValueOf(right)) switch
                     {
                         (Boolean(true), _) or (_, Boolean(true)) => True,
                         (Boolean(false), _) => right,
@@ -195,7 +203,7 @@ namespace AngouriMath
             protected override Entity InnerSimplify(bool isExact)
                 => ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
-                        : (left.Evaled, right.Evaled) switch
+                        : (TruthValueOf(left), TruthValueOf(right)) switch
                     {
                         (Boolean(var leftBool), Boolean(var rightBool)) => leftBool ^ rightBool,
                         (Boolean(true), _) => !right,
@@ -232,7 +240,7 @@ namespace AngouriMath
                 }
                 return ExpandOnTwoArguments(Assumption, Conclusion,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
-                        : (left.Evaled, right.Evaled) switch
+                        : (TruthValueOf(left), TruthValueOf(right)) switch
                     {
                         (Boolean(var leftBool), Boolean(var rightBool)) => !leftBool || rightBool,
                         (Boolean(false), _) => True,
@@ -651,7 +659,7 @@ namespace AngouriMath
                             // apart from the element's in the last digits, and is not decided by it:
                             // the written set is asked instead.
                             (Number or FiniteSet, FiniteSet listed) when !isExact && !listed.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
-                            (var el, Set within) when within.TryContains(el, out var contains) => contains,
+                            (var el, Set within) when !(isExact && IsAMemberByRounding(el, within)) && within.TryContains(el, out var contains) => contains,
                             // A whole number, by what the quantifiers around it establish, is in
                             // ZZ* where it is not negative. https://github.com/asc-community/AngouriMath/issues/1409
                             (var el, Set within) when Functions.Boolean.QuantifierFacts.MembershipAsComparison(el, within) is { } comparison

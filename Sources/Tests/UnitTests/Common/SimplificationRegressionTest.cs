@@ -1195,5 +1195,109 @@ namespace AngouriMath.Tests.Common
                 Assert.True(actual.EDecimal.Subtract(wanted).Abs().CompareTo(allowed) <= 0, $"{simplified}: {actual} for {expected}");
             }
         }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // For v3, which removes the rounding: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        // The coefficient evaluates to 0 and is not 0, and the quotient divided by it was NaN. Values by mpmath, each taken where
+        // the coefficient counts, evaluated to nine hundred digits.
+        [Theory]
+        [InlineData("x / (1 + x * (1 - erf(20)))", "2", "2.0")]
+        [InlineData("x / (1 + x * (1 - erf(20)))", "10 ^ 176", "1.563510024640125416734945890200671384329E175")]
+        [InlineData("(x ^ 2 - 1) / (x ^ 2 * (1 - tanh(60)) + x - 1)", "10 ^ 60", "6.520904349445967586762898811178433535617E51")]
+        [InlineData("x ^ 3 / (x ^ 2 * (erf(20) - erf(21)) + 1)", "10 ^ 90", "-1.853305113640781183055057050975494177389E265")]
+        [InlineData("(1 + (x + 1) * (1 - erf(20))) / (1 - (x + 1) * (1 - erf(20)))", "10 ^ 176", "-1.454972962485185836010978772092719330446")]
+        [InlineData("sin(x) / (2 + sin(x) * (1 - tanh(60)))", "2", "4.546487134128408476980099329558724213511E-1")]
+        [InlineData("artanh(x * (erf(20) - erf(21)))", "10 ^ 175", "-6.035721633389506618708962945497418046911E-1")]
+        [InlineData("x / (1 + x * (sqrt(1 + 10 ^ (-60)) - 1))", "10 ^ 60", "6.666666666666666666666666666666666666667E59")]
+        [InlineData("(x * (1 - erf(20))) ^ 0", "2", "1")]
+        [InlineData("(1 - erf(20)) ^ (sqrt(6) - sqrt(2) * sqrt(3))", "2", "1")]
+        public void Issue3102_NothingIsDividedByACoefficientOnlyRoundedToZero(string expr, string x, string expected)
+            => AssertItsValue(expr, x, expected);
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // The divisor evaluates to 0 and is 5.4 10^(-176).
+        [Theory]
+        [InlineData("1 / (1 - erf(20))", "0", "1.853270766878889004125392975034217328544E175")]
+        [InlineData("(1 - erf(20)) ^ (-1) + x", "0", "1.853270766878889004125392975034217328544E175")]
+        [InlineData("0 / (1 - erf(20))", "0", "0")]
+        [InlineData("0 / (x * (1 - erf(20)))", "2", "0")]
+        [InlineData("0 ^ (1 - erf(20))", "0", "0")]
+        [InlineData("(1 - erf(20)) / (1 - erf(20))", "0", "1")]
+        [InlineData("x / (x * (1 - erf(20)))", "2", "1.853270766878889004125392975034217328544E175")]
+        public void Issue3102_AQuotientByADivisorOnlyRoundedToZeroHasAValue(string expr, string x, string expected)
+            => AssertItsValue(expr, x, expected);
+
+        private static void AssertItsValue(string expr, string x, string expected)
+        {
+            var simplified = expr.ToEntity().Simplify().Stringize();
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(new PeterO.Numbers.EContext(900, PeterO.Numbers.ERounding.HalfUp, -5000, 5000, false));
+            var value = Assert.IsAssignableFrom<Entity.Number.Real>(simplified.ToEntity().Substitute("x", x.ToEntity()).Evaled).EDecimal;
+            var wanted = PeterO.Numbers.EDecimal.FromString(expected);
+            Assert.True(value.Subtract(wanted).Abs().CompareTo(wanted.Abs().Multiply(PeterO.Numbers.EDecimal.FromString("1E-35"))) <= 0, $"{simplified}: {value} for {expected}");
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // The term counts where x is large, or the exponent at any x, and was dropped.
+        [Theory]
+        [InlineData("(x + 1 - erf(20)) ^ 2 - x ^ 2", "10 ^ 176", "10.79173122321580185786999833581069120818")]
+        [InlineData("ln(1 + x * (1 - tanh(60)))", "10 ^ 52", "9.296134351271623262590282792076926158943E-1")]
+        [InlineData("x ^ (1 - erf(20)) - 1", "10 ^ 176", "2.18670139091140910820039610120514036865E-173")]
+        [InlineData("x * 0 + 1 - erf(20)", "2", "5.395865611607900928934999167905345604088E-176")]
+        public void Issue3102_ATermOnlyRoundedToZeroIsKept(string expr, string x, string expected)
+            => AssertItsValue(expr, x, expected);
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // The solutions are 2^(1 / (1 - erf(20))), past any number written here, and were none.
+        [Theory]
+        [InlineData("x ^ (1 - erf(20)) = 2")]
+        [InlineData("x ^ (1 - tanh(60)) = 2")]
+        public void Issue3102_APowerWithAnExponentOnlyRoundedToZeroIsNotOne(string equation)
+            => Assert.False(equation.ToEntity().Solve("x") is Entity.Set.FiniteSet { IsSetEmpty: true });
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        // Its numerator is x (1 - 2 e) - 2 > 0 where 1 + e x > 0, for e = 1 - erf(20), and the other way round past -1/e: the
+        // leading coefficient e - 2 e^2 is positive.
+        [Theory]
+        [InlineData("3", true)]
+        [InlineData("1", false)]
+        [InlineData("-10 ^ 170", false)]
+        [InlineData("-10 ^ 180", true)]
+        public void Issue3102_AnInequalityOverADivisorWithACoefficientOnlyRoundedToZero(string x, bool holds)
+        {
+            var solutions = Assert.IsAssignableFrom<Entity.Set>("x / (1 + x * (1 - erf(20))) > 2".ToEntity().Solve("x"));
+            Assert.True(solutions.TryContains(x.ToEntity(), out var contains));
+            Assert.Equal(holds, contains);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3102
+        [Theory]
+        [InlineData("1 - erf(20) = 0", false)]
+        [InlineData("not 1 - erf(20) = 0", true)]
+        [InlineData("1 - erf(20) > 0 and 1 > 0", true)]
+        [InlineData("1 - erf(20) <= 0 or 1 < 0", false)]
+        [InlineData("not sqrt(6) - sqrt(2) * sqrt(3) = 0", false)]
+        public void Issue3102_AConnectiveOfAComparisonIsNotReadOffARounding(string statement, bool holds)
+            => Assert.Equal(holds, statement.ToEntity().Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/3129
+        // Each is one thing at one value of the names and another at another: a = 1 / (1 - erf(20)) makes the first true and
+        // a = 2 false, x = 0 the case 1 and x = 1 the case 2.
+        [Theory]
+        [InlineData("a * (1 - erf(20)) in ZZ")]
+        [InlineData("sqrt(x) * (1 - erf(20)) in RR")]
+        [InlineData("a * (1 - tanh(60)) in ZZ")]
+        [InlineData("piecewise(1 provided x * (1 - erf(20)) = 0, 2)")]
+        public void Issue3129_WhatDependsOnANameIsNotDecidedByARounding(string expr)
+            => Assert.NotEmpty(expr.ToEntity().Simplify().Vars);
+
+        // https://github.com/asc-community/AngouriMath/issues/3129
+        [Theory]
+        [InlineData("a * (1 - erf(20)) in CC", "true")]
+        [InlineData("a * (sqrt(6) - sqrt(2) * sqrt(3)) in ZZ", "true")]
+        [InlineData("piecewise(1 provided 1 - erf(20) = 0, 2)", "2")]
+        [InlineData("piecewise(1 provided 1 - erf(20) > 0, 2)", "1")]
+        [InlineData("piecewise(1 provided x * (sqrt(6) - sqrt(2) * sqrt(3)) = 0, 2)", "1")]
+        public void Issue3129_WhatIsTheSameAtEveryValueIsDecided(string expr, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, expr.ToEntity().Simplify());
     }
 }
