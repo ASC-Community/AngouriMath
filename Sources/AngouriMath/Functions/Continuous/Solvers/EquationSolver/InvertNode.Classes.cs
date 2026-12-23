@@ -302,6 +302,10 @@ namespace AngouriMath
                     return RealExponents(value, x);
                 if (Base.Evaled is Complex { IsZero: true } || Base.Evaled == Integer.One)
                     return Exponent.Invert(MathS.Log(Base, value), x);
+                // e ^ (f ln(a)) is never 0, so a base with a name in it, taken as not 0, has no root there: log(a, 0) is
+                // an infinity. https://github.com/asc-community/AngouriMath/issues/3143
+                if (Base.Vars.Any() && value.Evaled is Complex { IsZero: true } && !IsZeroOnlyByRounding(value))
+                    return Enumerable.Empty<Entity>();
                 var turn = 2 * MathS.pi * MathS.i * SolutionParameters.Mint(this + value, "n", MathS.Sets.Z);
                 var family = Exponent.Invert(MathS.Log(Base, value) + (Base == MathS.e ? turn : turn / MathS.Ln(Base)), x);
                 // The evaluator takes a negative base to a rational power with an odd denominator
