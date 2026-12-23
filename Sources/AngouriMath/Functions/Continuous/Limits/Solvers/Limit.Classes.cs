@@ -472,7 +472,7 @@ namespace AngouriMath
                             ({ } bas, { IsFinite: true } lim2) => (bas, lim2),
                             _ => (Multiplier, Multiplicand)
                         };
-                    var substituted = ComputeLimitImpl(New(mp, md), x, dist, side);
+                    var substituted = AsAFormWithNoValue(ComputeLimitImpl(New(mp, md), x, dist, side));
                     // Any other 0 * oo, read off the parts, is a form with no value, which says there is
                     // no limit where the descent only cannot tell. Its whole limit is asked once, as a
                     // quotient's is: x^pi ln(x) at 0 from the right is 0, and the whole limit says so,
@@ -555,7 +555,7 @@ namespace AngouriMath
                             ({ } bas, { IsFinite: true } lim2) => (bas, lim2),
                             _ => (Dividend, Divisor)
                         };
-                    var substituted = ComputeLimitImpl(New(dividend, divisor), x, dist, side);
+                    var substituted = AsAFormWithNoValue(ComputeLimitImpl(New(dividend, divisor), x, dist, side));
                     if (substituted is { } found && found.Evaled != MathS.NaN)
                         return found;
                     // Putting the two parts' limits in place of the parts loses the one thing
@@ -584,9 +584,8 @@ namespace AngouriMath
                             || (substituted is null || substituted.Evaled == MathS.NaN)
                                && dividendLimit is { } partLimit1 && divisorLimit is { } partLimit2
                                && IsAnIndeterminateQuotient(partLimit1, partLimit2))
-                        && AsTheWholeLimit(this, x, dist, side) is { } asked && asked.Evaled is Number { IsNaN: false } value)
-                        return asked.InnerSimplified is var folded && folded.Nodes.Any(static node => node is Number { IsFinite: false })
-                            ? value : folded;
+                        && AsTheWholeLimit(this, x, dist, side) is { } asked && AsAValue(asked, x) is { } value)
+                        return value;
                     return whole ?? substituted;
                 }
             }
@@ -629,7 +628,7 @@ namespace AngouriMath
 
         /// <summary>Whether two parts' limits make a quotient 0/0 or oo/oo.</summary>
         private static bool IsAnIndeterminateQuotient(Entity dividend, Entity divisor)
-            => (dividend.Evaled, divisor.Evaled) switch
+            => (EvalAssumingContinuous(dividend), EvalAssumingContinuous(divisor)) switch
             {
                 (Complex { IsZero: true }, Complex { IsZero: true }) => true,
                 (Number { IsFinite: false, IsNaN: false }, Number { IsFinite: false, IsNaN: false }) => true,
@@ -651,14 +650,43 @@ namespace AngouriMath
             return (head * rest).Evaled;
         }
 
+        /// <summary>
+        /// The parts' limits put in place of the parts, as <c>0 * oo</c> where they hold 0 times what may be infinite. That
+        /// evaluates to 0 where the form evaluates to NaN: handed on as it is, x^a / x at 0 from the right was
+        /// 0^a * (+oo * a), which is 0 provided Re(a) > 0. https://github.com/asc-community/AngouriMath/issues/3061
+        /// </summary>
+        private static Entity? AsAFormWithNoValue(Entity? limits)
+            => limits is { } && HoldsZeroTimesWhatMayBeInfinite(limits) ? new Mulf(Integer.Zero, Real.PositiveInfinity) : limits;
+
         /// <summary>Whether two factors' limits make a product 0 * oo.</summary>
         private static bool IsZeroTimesAnInfinity(Entity first, Entity second)
             => (first.Evaled, second.Evaled) switch
             {
                 (Complex { IsZero: true }, Number { IsFinite: false, IsNaN: false }) => true,
                 (Number { IsFinite: false, IsNaN: false }, Complex { IsZero: true }) => true,
+                (Complex { IsZero: true }, not Number) => MayBeInfinite(second),
+                (not Number, Complex { IsZero: true }) => MayBeInfinite(first),
                 _ => false,
             };
+
+        /// <summary>
+        /// A limit asked whole for a quotient whose parts' limits make an indeterminate form, where it is a value:
+        /// a number, an infinity among them, or a constant of the other symbols; <see langword="null"/> otherwise.
+        /// </summary>
+        /// <remarks>
+        /// Taken only as a number, a limit with a symbol in it was found and passed over: sin(a x) / x at 0 is a, and
+        /// (sin(a x) / x)^2 was read with the form 0 / 0 for its base, and was NaN.
+        /// https://github.com/asc-community/AngouriMath/issues/3064
+        /// </remarks>
+        private static Entity? AsAValue(Entity asked, Variable x)
+        {
+            if (asked.Evaled is Number { IsNaN: false } value)
+                return asked.InnerSimplified is var folded && folded.Nodes.Any(static node => node is Number { IsFinite: false })
+                    ? value : folded;
+            return !asked.ContainsNode(x) && asked.IsFinite && asked.Vars.Any()
+                   && !asked.Nodes.Any(static node => node is Limitf) && !asked.Evaled.IsNaN
+                ? asked.InnerSimplified : null;
+        }
 
         /// <summary>The quotient whose whole limit is being asked from inside the descent, so that no other is asked inside it.</summary>
         [System.ThreadStatic] private static HashSet<Entity>? quotientsAskedWhole;
@@ -1578,6 +1606,33 @@ namespace AngouriMath
                     return null;
                 return ComputeLimitImpl(New(argumentLimit is { IsFinite: true } lim1 ? lim1 : Argument), x, dist, side);
             }
+        }
+
+        // The principal branch of w e^w = x is continuous and increasing on x >= 0 and tends to +oo with x, where it is not
+        // evaluated. A product of it and what tends to 0 is no longer read as 0 there, and is compared by its rate.
+        // https://github.com/asc-community/AngouriMath/issues/3061
+        partial record LambertWf
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => Branch.Evaled is Integer { IsZero: true } && Argument.ContainsNode(x)
+                    ? Argument.ComputeLimitDivideEtImpera(x, dist, side) switch
+                    {
+                        { Evaled: Real { IsFinite: true, IsNegative: false } } at => New(Branch, at).InnerSimplified,
+                        { } at when at.Evaled == Real.PositiveInfinity => Real.PositiveInfinity,
+                        _ => null
+                    }
+                    : null;
+        }
+
+        // The digamma function and its derivatives, continuous on x > 0, where the poles are not: the limit is the function at
+        // its argument's limit. digamma(1 + x) - digamma(1) was read as 0 where digamma(1 + x) was left undecided, and l'Hopital's
+        // rule could not read the quotients it wrote. https://github.com/asc-community/AngouriMath/issues/3062
+        partial record Polygammaf
+        {
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+                => Order.Evaled is Integer { EInteger.Sign: >= 0 } && Argument.ContainsNode(x)
+                   && Argument.ComputeLimitDivideEtImpera(x, dist, side) is { Evaled: Real { IsFinite: true, IsPositive: true } } at
+                    ? New(Order, at).InnerSimplified : null;
         }
 
         // The upper incomplete gamma function, continuous in z away from 0, and at 0 for Re a > 0, where it is Gamma(a): the

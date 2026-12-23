@@ -1177,6 +1177,74 @@ sum that is 0 is read as before. The default codomain, `Domain.Complex`, is unch
 | `x^3 - 3/2 x + (2 + (1 - erf(25))) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... -+ 1.2e-137 i` | `-sqrt(2)` |
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0` | `-sqrt(2)`, and `0.7071... - 1.4e-547 i`, which is not a root | `-sqrt(2)`; the real roots `0.7071... -+ 3.4e-274` are still missing |
 
+### A definite integral with a symbol in a bound or a parameter counts the jumps of its antiderivative and is provided where no pole is between the bounds
+
+**Loud for a consumer that matches the answer's form: a `provided` or a term is added.** With a symbol in a bound, or in
+the integrand, the breaks of the antiderivative were not looked for, and the answer `F(b) - F(a)` was wrong on whole
+intervals of the symbol. A jump is now taken off with a sign or a floor, so the answer holds for every real value of the
+symbol, and a pole is kept from between the bounds by an exact condition. Where neither can be written, or the pole is
+between the bounds at every value, the integral is left as written, `NaN` or an infinity. An integral that needs neither
+is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `1/(2 + cos(x))` over `[0, a]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(a / 2) / 3)`, right for `abs(a) < pi` | that `+ 2/3 * sqrt(3) * pi * (floor((a - pi) / (2 * pi)) + 1)` |
+| `1/(2 + cos(x + a))` over `[0, 2 pi]` | `0` wherever it has a value | `2 pi / sqrt(3)` there |
+| `sqrt((x - a)^2)` over `[0, 1]` | `sgn(1 - a) * (1/2 - a)` | that `+ a ^ 2 * (sgn(1 - a) + sgn(a)) / 2` |
+| `sgn(x) e^x` over `[-1, a]` | `sgn(a) * e ^ a + 1 / e` | `sgn(a) * (e ^ a - 1) - 1 + 1 / e` |
+| `1/(x - a)^2` over `[0, 1]` | `1 / (a ^ 2 - a)` | `(-1) / (a * (1 - a)) provided a <= 0 or a >= 1` |
+| `1/(x + a)` over `[0, 1]` | `ln(1 + a) - ln(a)` | `ln(a + 1) - ln(a) provided a >= 0 or -a >= 1` |
+| `1/x` over `[1, a]` | `ln(a)` | `ln(a) provided a >= 0` |
+| `x^a` over `[-1, 1]` | `((-1) ^ (a + 2) + 1) / (a + 1)` | that `provided a + 1 > 0` |
+| `1/cos(a x)^2` over `[0, 1]` | `tan(a) / a` | that `provided a <= pi / 2 and a >= -1/2 * pi` |
+| `tan(x)` over `[-a, a]` | `0 provided not cos(a) = 0` | also provided `floor((pi / 2 - a) / pi) = floor((a + pi / 2) / pi)` |
+| `1/(x - a)^2` over the line | `NaN` | `+oo` |
+| `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
+| `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
+
+### A definite integral is not taken across a break of its antiderivative that could not be listed
+
+**Silent: wrong finite values become the right value, an infinity, `NaN` or the integral as written.** `F(b) - F(a)`
+is the integral where `F` is continuous between the bounds, and where a pole or a jump of `F` could not be listed it
+was answered all the same. Listed now are the real members of a family of roots through an exponential over an
+infinite range, the zeros of a sine or cosine of an argument `u` that is not linear, in `x` or, between two turns of
+`u`, in `u`, and, for an antiderivative with a period, its breaks over one period, however many the range holds. Where
+one still cannot be listed, interval enclosures are asked whether the range has none, and an antiderivative that is a
+function of one expression is read as one; if neither shows it continuous, the integral is left as written. An
+integral of a periodic function over an infinite range is infinite where it is not 0 over a period
+([#3073](https://github.com/asc-community/AngouriMath/issues/3073)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `1/(e^x - 2)` over `[0, +oo)` | `0` | `NaN` |
+| `e^x/(e^x - 2)^2` over `[0, +oo)` | `-1` | `+oo` |
+| `1/sinh(x)^2` over the line | `-2` | `+oo` |
+| `x/(2 + cos(x^2))` over `[0, 2]` | `sqrt(3) * arctan(sqrt(3) * tan(2) / 3) / 3`, about `-0.5200` | that `+ sqrt(3) * pi / 3`, about `1.2939` |
+| `x/cos(x^2)^2` over `[0, 3/2]` | `tan(9/4) / 2` | `+oo` |
+| `1/(2 + cos(x))` over `[0, 405]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(405/2) / 3)` | that `+ 128/3 * sqrt(3) * pi` |
+| `1/cos(x)^2` over `[0, 300]` | `tan(300)` | `+oo` |
+| `tan(x)` over `[0, 400]` | `-ln(-cos(400))` | `NaN` |
+| `e^(1/x)/(x^2 (1 + e^(1/x))^2)` over `[-1, 1]` | `1 / (e + 1) + (-1) / (1 + 1 / e)` | that `+ 1` |
+| `(4x^3 - 1)/(2 + cos(x^4 - x))` over `[1, 3]` | `2/3 * sqrt(3) * arctan(sqrt(3) * tan(39) / 3)`, about `1.2978` | that `+ 8 * sqrt(3) * pi`, about `44.8290` |
+| `(e^x - 1)*tan(e^x - x - 2)` over `[-2, 3]` | `ln(-cos(1 / e ^ 2) * sec(e ^ 3 - 5))` | `NaN` |
+| `tan(x) - floor(x)` over `[0, 2]` | `-(1 + ln(cos(2)))` | `NaN` |
+| `1/(2 + cos(x))` over `[0, +oo)` | as written | `+oo` |
+| `(e^x - 1)/(2 + cos(e^x - x - 2))` over `[0, 4]` | about `-0.3013` | about `28.7195` |
+| `(e^x - 3)/(e^x - 3x)^2` over `[0, 1]` | `1 + (-1) / (e - 3)` | as written |
+
+### A definite integral across the pole of a power whose exponent is a constant such as `-pi` is not answered
+
+**Silent: a finite value that was wrong goes.** A power's break at the zeros of its base was listed where its exponent
+was written as a negative number, and `1 - pi` is not one, so `x^(-pi)` over `[-1, 1]` was the antiderivative at the
+bounds, where the integral diverges at 0. The exponent is now read by its value. Where the parts either side do not
+settle to one infinity the integral is left as written
+([#3079](https://github.com/asc-community/AngouriMath/issues/3079)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `x^(-pi)` over `[-1, 1]` | `((-1) ^ (2 - pi) + 1) / (1 - pi)`, about `-0.0454 - 0.2009i` | as written |
+| `(1 - x)^(-e)` over `[0, 2]` | `((-1) ^ (2 - e) + 1) / (1 - e)` | as written |
+
 ### polygamma on and near the line `Re z = 1/2` keeps the part that alternates
 
 **Silent: a part that was 0, or rounded onto a rational, becomes its value.** On `Re z = 1/2` the real part of
@@ -2064,6 +2132,44 @@ being dropped. Measured on master (f0bd49b1b) and on this branch
 
 Rows that were already right are unchanged, though some answers also keep points that lie on the new family.
 
+### A limit does not read 0 times a part that may be infinite as 0
+
+**Silent: wrong limits become right ones, or unevaluated.** `0 * (+oo)` has no value, and `0 * (+oo + a)`,
+`0 * (+oo) ^ a` and `0 * lambertw(+oo)` evaluated to 0 for the symbol or the function in them. A limit put together from
+the limits of its parts took that 0 for its answer: a term or a factor with a symbol in it was dropped, and a power of a
+base tending to 1 was 1. Such a product is now the indeterminate form it is, and the limit is found by the other rules or
+left unevaluated. A product of powers with a symbol in the exponents is read through its logarithm, and `digamma`,
+`polygamma` and `lambertw` have limits where they are continuous. Values are checked against mpmath.
+([#3061](https://github.com/asc-community/AngouriMath/issues/3061),
+[#3062](https://github.com/asc-community/AngouriMath/issues/3062),
+[#3063](https://github.com/asc-community/AngouriMath/issues/3063))
+
+| Limit | Was | Now |
+| --- | --- | --- |
+| `(x + a) * (1/x)` at `+oo` | `0` | `1` |
+| `(a x) * (1/x)` at `+oo` | `0` | `a` |
+| `(e^x + a) * e^(-x)` at `+oo` | `0` | `1` |
+| `(a/x^2) * (1 - cos(x))` at `0` from the right | `0` | `a * 1/2` |
+| `x^a / x` at `+oo` | `0` | `+oo ^ (a - 1)` |
+| `x^a / x` at `0` from the right | `0 provided Re(a) > 0` | `+oo ^ (1 - a)` |
+| `(1 + 1/x)^(x + a)` at `+oo` | `1` | `e` |
+| `cos(x)^(a/x^2)` at `0` from the right | `1` | `e ^ (a * -1/2)` |
+| `(a tan(x) + x) / x` at `0` | `1` | `1 + a` |
+| `(a sin(x) + x e^x) / x` at `0` | `1` | `a + 1` |
+| `a (digamma(1 + x) - digamma(1)) / x` at `0` from the left | `0` | `a * 1/6 * pi ^ 2` |
+| `(1 + a sin(x))^(1/x)` at `0` from the right | `1` | `e ^ a` |
+| `(1 + a sin(x))^(1/x)` at `0` | `1` | unevaluated; `e ^ a` from each side |
+| `(1 + a ln(1 + x) + lambertw(x))^(1/x)` at `0` | `NaN` | unevaluated |
+| `lambertw(e^x) * (1/x)` at `+oo` | `0` | `1` |
+| `(x lambertw(x)) * (1/x)` at `+oo` | `0` | `+oo` |
+| `binomial(2x, x) * (1/x)` at `+oo` | `0` | unevaluated; it is `+oo` |
+| `sin(x)^a / x` at `0` from the right | `0 provided Re(a) > 0` | unevaluated; it is 0 where `a > 1` |
+| `x^a x^b` at `+oo` | unevaluated | `+oo ^ (a + b)` |
+| `ln(x)^a / x` at `+oo` | unevaluated | `0` |
+| `digamma(1 + x)` at `0` | unevaluated | `-eulergamma` |
+| `lambertw(x)` at `+oo` | unevaluated | `+oo` |
+| `lambertw(x) / ln(x)` at `+oo` | unevaluated | `1` |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
@@ -2170,6 +2276,82 @@ Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/as
 | `((x+1)^2 - x^2 - 2*x - 1)^(x^2)` at `0` | unevaluated | `0` |
 | `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
 | `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
+
+### A two-sided limit of a function of a quotient 0/0 with a symbol in it takes the quotient's limit
+
+**Silent: NaN becomes a value or unevaluated.** `sin(a x)/x` at 0 is `a`, and a function of it was NaN from both sides
+together, the claim that there is no limit: the quotient's own limit was asked for and passed over because it is not a
+number, and the function was read with the form `0/0` in its place. A limit with another symbol in it now counts as the
+value it is. Where the quotient's limit is not found, as at `zeta(2 + x)`, whose derivative at 2 is not read, a function
+of it is left unevaluated, as the quotient itself was. Measured on master `7e7da478f` and on this branch
+([#3064](https://github.com/asc-community/AngouriMath/issues/3064)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sin(a x)/x)^2` at `0` | `NaN` | `a^2` |
+| `e^(sin(a x)/x)`, `(1 + a x)^(1/sin(x))`, `(1 + sin(a x))^(1/x)` at `0` | `NaN` | `e^a` |
+| `sqrt(sin(a x)/x)` at `0` | `NaN` | `sqrt(a)` |
+| `((1 - cos(a x))/x^2)^2` at `0` | `NaN` | `(a^2/2)^2` |
+| `cos(a x)^(1/x^2)` at `0` | `NaN` | `e^(-1/2 a^2)` |
+| `((sin(x) - sin(a))/(x - a))^2` at `a` | `NaN` | `cos(a)^2` |
+| `((zeta(2 + x) - pi^2/6)/x)^2`, `e^((zeta(2 + x) - pi^2/6)/x)` at `0` | `NaN` | unevaluated |
+| `sgn(x) sin(a x)/x` at `0` | `NaN` | `NaN` |
+
+### A limit's divisor that is 0 for every value of the other symbols is read as 0
+
+**Silent: wrong limits become values or unevaluated.** The limit of `tan(x) - tan(a)` at `a` is `0 provided not cos(a) = 0`,
+and that of `ln(x/a)` is `ln(a/a)`. Neither was read as 0, so `(x - a)/(tan(x) - tan(a))` was `0 / (0 provided ...)`,
+which evaluates to 0 under the condition that 0 is not 0, and holds for no `a`; `ln(x/a)/(x - a)` was NaN. Such a part
+is now 0 once it is 0 at sampled values of its symbols and its simplification is 0, and the quotient is read as the
+indeterminate form it is. A two-sided limit whose sides are equal for some values of the symbols and not for others is
+unevaluated, not NaN: the sides of `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` agree for a positive `a`. Measured on master
+`7e7da478f` and on this branch ([#3066](https://github.com/asc-community/AngouriMath/issues/3066),
+[#3067](https://github.com/asc-community/AngouriMath/issues/3067)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(x - a)/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^2` |
+| `(x - a)/(arctan(x) - arctan(a))` at `a` | `0` under a condition that never holds | `1 + a^2` |
+| `(sin(x) - sin(a))/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^3` |
+| `(x - a)/(ln(x) - ln(a))` at `a`, `x/(ln(a + x) - ln(a))` at `0` | `0` under a condition that never holds | `a` |
+| `(x/a - 1)/ln(x/a)` at `a` | `0` under a condition that never holds | `a/a` |
+| `ln(x/a)/(x - a)` at `a` | `NaN` | `1/a` |
+| `(gamma(x) - gamma(a))/(x - a)` at `a` | `NaN` | unevaluated |
+| `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` | `NaN` | unevaluated |
+
+### A limit led by a coefficient that is 0 for some values of a symbol is unevaluated
+
+**Silent: wrong limits become unevaluated.** `(sqrt(a^2 + x) - abs(a))/x` at 0 was `(sqrt(a^2) - abs(a)) * +oo`, and
+the coefficient is 0 for every real `a`, where the limit is `1/(2 abs(a))`. An infinity times such a coefficient,
+and a divisor led by one, are now undecided. With `a` for `abs(a)` the old answer held for a negative `a`
+and not for a positive one, and it is unevaluated too. A coefficient that is 0 at single values only, as `a - 2` is,
+is read as before, and so is one that cancels for every value: `(sqrt(a^2 + x) - sqrt(a^2))/x` keeps its limit.
+Measured on master `7e7da478f` and on this branch ([#3068](https://github.com/asc-community/AngouriMath/issues/3068)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` from the right | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` | `NaN` | unevaluated |
+| `(sqrt(a^2 + x) - a)/x` at `0` from the right | `(sqrt(a^2) - a) * +oo` | unevaluated |
+| `sqrt(a^2 x^2 + x) - abs(a) x` at `+oo` | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `x/(ln(e^a + x) - a)` at `0` from the right | `0 provided not ln(e^a) - a = 0` | unevaluated |
+| `x/((sqrt(a^2) - abs(a)) x^2 + x)` at `+oo` | `0` | unevaluated |
+
+### A two-sided limit of a real function with a symbol in it is not NaN where neither side is known
+
+**Silent: NaN becomes unevaluated.** `abs(a x)/x^2` at 0 was NaN, the claim that there is no limit, while the limit from
+each side was unevaluated; it is `+oo` from each for every real `a` other than 0. Each side stops at `0/0`, and that was
+taken as a side without a limit because the function has no real value beside the point, which it cannot have while `a`
+has none. Such a side is now undecided. NaN stands where the values say that the sides differ at each real value the
+symbols are read at, as for `abs(a x)/x`, whose sides are `abs(a)` and `-abs(a)`. Measured on master `119ac5680` and on
+this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `abs(a x)/x^2`, `abs(a x)/x^4`, `abs(sin(a x))/x^2`, `abs(a x)/sin(x)^2` | `NaN` | unevaluated; each side is `+oo` |
+| `(abs(a x)/x)^2` | `NaN` | unevaluated; each side is `a^2` |
+| `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
+| `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
 
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
@@ -2294,6 +2476,27 @@ at `10^(-300)` from a pole with an irrational in it, up to 4 seconds, where it w
 | `(-3 + (exp(10^(-100) * i) - 1))!` | `0.4613921675 - 5e99 i` | `0.2113921675 - 5e99 i` |
 | `beta(-1 + (exp(10^(-100) * i) - 1), 1/2)` | `0.1931471806 - 5e99 i` | `-0.05685281944 - 5e99 i` |
 | `beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)` | `1.386294361 - 3.141592654e60 i` | `1.570796327e60 - 1.570796327e60 i` |
+
+### A column of binomial coefficients summed keeps its value at a negative or fractional lower index
+
+**Silent: a closed form gains a term or a condition.** `sum(binomial(k, m), k, 0, n)` is
+`binomial(n + 1, m + 1) - binomial(0, m + 1)`, and was answered without the second term, which is 1 at `m = -1`, where
+every coefficient summed is 0, and is not 0 at a fractional `m`. The shifted sums lose a term in the same way. The
+sums that rest on the trinomial revision, and the convolution of two columns with neither index known, hold for whole
+indices or whole indices not negative only, and are now answered where that is so, and elsewhere as the sum's first
+term and the sum of the rest. Where the indices are known not to be negative, as numbers or by a quantifier over
+`ZZ*`, the closed forms are as they were. Every value checked against the terms added. Measured on master
+(7e7da478f) and on this branch ([#3070](https://github.com/asc-community/AngouriMath/issues/3070)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(k, m), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 1)`: 1 at `m = -1`, `n = 5` | `binomial(n + 1, m + 1) - binomial(0, m + 1)`: 0 |
+| `sum(binomial(k + m, m), k, 0, n)`, for `n >= 0` | `binomial(m + n + 1, m + 1)` | `binomial(m + n + 1, m + 1) - binomial(m, m + 1)` |
+| `sum(binomial(k, m) * binomial(n - k, 1), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 2)` | `binomial(n + 1, m + 2) - binomial(0, m + 2) - binomial(0, m + 1) * binomial(n + 1, 1)` |
+| `sum(binomial(k, m) * binomial(n - k, p), k, 0, n)` | `binomial(n + 1, m + p + 1)` for `n >= 0` | the same for `n >= 0`, `m in ZZ*` and `p in ZZ*`; otherwise `binomial(0, m) * binomial(n, p)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, m), k, 0, n)` | `2 ^ (n - m) * binomial(n, m)` for `n >= 0` | the same for `n >= 0` and `m in ZZ`; otherwise `binomial(0, m)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, 1/2), k, 0, n)` | `binomial(n, 1/2) * 2 ^ (n - 1/2)` for `n >= 0` | not closed |
+| `forall m in ZZ : forall n in ZZ* : sum(binomial(k, m), k, 0, n) = binomial(n + 1, m + 1)` | `True` | not decided; `True` over `m in ZZ*` as before |
 
 ### A geometric sum keeps its value where its base is 0
 
@@ -2587,6 +2790,23 @@ numbers. Measured with `MathS.Settings.Codomain = Domain.Real` on master (7e7da4
 | `sgn(sin(x)) = 1` | `arcsin(r_1) + 2 * pi * n` and `pi - arcsin(r_1) + 2 * pi * n`, with no condition | each `provided r_1 > 0 and r_1 <= 1` |
 | `round(sin(x + 1) + 1/2) = 3` | a family with no member, `provided ... and 3 + t_1 - 1/2 <= 1` | `{ }` |
 | `floor(cos(x)) = 0` | `arccos(t_1) + 2 * pi * n` and `-arccos(t_1) + 2 * pi * n`, each `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same |
+
+### Vandermonde's sum to the second upper index leaves out the terms past it
+
+**Silent: wrong values become right ones.** `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` was answered
+`binomial(a + b, c)`, which is the sum to `c` or to `a`. The range to `b` leaves out the terms from `b + 1` to `c`,
+which are 0 only where `c <= b` or `a` is a whole number with `0 <= a <= b`. The missing terms are now taken off where
+`c - b` is a known number, and the closed form carries the condition otherwise. The sums to `c` and to `a` are as they
+were, but for `a`'s at a fractional `c` and a negative whole `b`, where each term has no value and now neither has the
+sum. Every value checked against the terms added as whole numbers. Measured on master (7e7da478f) and on this branch
+([#3069](https://github.com/asc-community/AngouriMath/issues/3069)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(300, k) * binomial(200, 250 - k), k, 0, 200)` | `1167443157882776829209347...`, which is `binomial(500, 250)` | `1167443157882776829205660...` |
+| `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` | `binomial(a + b, c)` for `b >= 0` | the same for `b >= 0`, `c in ZZ` and `c <= b`; otherwise `binomial(b, c)` and the sum from 1 |
+| `sum(binomial(a, k) * binomial(b, b + 1 - k), k, 0, b)`, for `b >= 0` | `binomial(a + b, b + 1)` | `binomial(a + b, b + 1) - binomial(a, b + 1)` |
+| `sum(binomial(a, k) * binomial(b, 2 - k), k, 0, b)` | `binomial(a + b, 2)` for `b >= 0` | 0 at `b = 0`, `binomial(a, 1)` at `b = 1`, and the same above |
 
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
@@ -3264,6 +3484,27 @@ master. Measured on master (71c39db36) and on this branch
 | `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
 | `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
 
+### A sum or a product over a pole of its term has no value
+
+**Silent: a number becomes `NaN`, and a closed form gains a condition.** A closed form is read off the term with `k/k`
+cancelled to 1 and `(k + 1)!/k!` to `k + 1`, which have a value where the term has none. A range of up to 100 terms is
+written out and was `NaN` there; a longer one was answered as if the term had a value. The sum or the product is now
+`NaN` where its range holds such an index, and is provided that it holds none where an end is symbolic. In the same way
+`product(x^k, k, 0, n)` has the factor `x^0`, which at `x = 0` has no value. A term with a value at every index of the
+range is answered as before. Values checked against the range written out. Measured on master (7e7da478f) and on this
+branch ([#3072](https://github.com/asc-community/AngouriMath/issues/3072)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(k/k, k, -1, 200)` | `202` | `NaN` |
+| `sum(k^2/k * 2^(-k), k, 0, +oo)` | `2` | `NaN`; from 1 it is `2` as before |
+| `sum(k/k, k, 0, n)` | `n + 1` for `n >= -1` | `0 provided n < 0` |
+| `sum(k/k, k, -1, n)` | `n + 2` for `n >= -2` | the same `provided n < 0` |
+| `sum((k + 1)!/k!, k, a, n)` | a polynomial for `n >= a - 1` | the same `provided a > -1 or n < a` |
+| `product(k/k, k, -3, n)` | `1` | `1 provided n < 0` |
+| `product(x^k, k, 0, n)`, for `n >= 0` | `x ^ ((n + n ^ 2) / 2)` | the same `provided not x = 0`; from 1 there is no condition, as before |
+| `product(x^(3 - k), k, 1, n)`, for `n >= 1` | `x ^ (5/2 * n - n ^ 2 / 2)` | the same `provided n < 3 or not x = 0` |
+
 ### A product has no zero where another factor has no value, in a family of roots too
 
 **Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
@@ -3356,6 +3597,23 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
 
+### `binomial(n, n - k)` is not rewritten as `binomial(n, k)` where `n` may be a negative whole number
+
+**Silent: a rewrite is not made, and a false statement is false.** At a negative whole `n` a coefficient is the
+polynomial in `n` for a whole `k >= 0` and 0 for a negative one, so `binomial(-1, 0)` is 1 and `binomial(-1, -1)` is 0:
+the symmetry does not hold there. Both sides have a value, so there is no condition to attach, and the coefficient
+stays as written unless `n` is known not to be negative, by a quantifier or by a range from 0, or `k` is a number that
+is not whole. A sum or a product from 0 is closed through the symmetry as before. Measured on master (7e7da478f) and
+on this branch ([#3071](https://github.com/asc-community/AngouriMath/issues/3071)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `binomial(n, n - k)`, `binomial(n, n - 2)` | `binomial(n, k)`, `binomial(n, 2)`: 1 at `n = -1, k = 0` and 3 at `n = -2` | as written: 0 and 0 |
+| `binomial(n, n + 1)` | `0` | as written: 1 at `n = -1` |
+| `binomial(n, k) = binomial(n, n - k)` | `True` | as written |
+| `forall n in ZZ : forall k in ZZ : binomial(n, n - k) = binomial(n, k)` | `True` | `False`; over `n in ZZ*` it is `True` as before |
+| `binomial(n, n - 1/2)` | `binomial(n, 1/2)` | the same |
+
 ### The factorial of a whole number past the int32 range is `+oo`, not an exception
 
 **An `InvalidNumberException` becomes a value.** The factorial of a whole number was built exactly, and past the
@@ -3431,6 +3689,26 @@ integrals answered as if one factor were squared, are declined. Measured on mast
 | `1/(x^3*sqrt((x - 1)*(x - 1 - 1)))` | `piecewise(((1/2 + x) / x ^ 2 + ln(abs(x + -1)) + -ln(abs(x))) provided (x + -1 > 0), ...)` | `(-1/4 / x ^ 2 + -9/16 / x) * sqrt((x - 1) * (x - 1 - 1)) + -19/32 * ln(...) / (2 * sqrt(2)) + C` |
 | `1/(x^2*(x - 1 - 1)*sqrt(x - 1))` | `2 * ((-1/2 + -3/8 * (x - 1 - 1)) / (sqrt(x - 1 - 1) * (x - 1 - 1 + 2)) + ...)`, of `1/(x^2 (x - 1) sqrt(x - 2))` | `2 * (-1/4 * sqrt(x - 1) / (x - 1 + 1) + -1/8 * ln(abs(sqrt(x - 1) + 1)) + 1/8 * ln(abs(sqrt(x - 1) + -1)) + -arctan(2 * sqrt(x - 1) / 2) / 2) + C` |
 | `1/(x^2*sqrt((x - 1)*(x - 1 - 1)*(x + 7)))` | `sgn(x - 1) * 2 * (1/14 * sqrt(x + 7) / (x + 7 - 7) + ...)`, as if the radicand were `(x - 1)^2 (x + 7)` | unevaluated |
+
+### A definite integral takes a sign and arccotan at an infinite bound from inside the range
+
+**Silent: values that were wrong are right.** `sgn(u)` and `arccotan(u)`, whose range is `(-pi/2, pi/2]` here, step
+where `u` is 0, and at a finite bound where it is, a definite integral takes them from inside the range (#2776, #2856).
+At an infinite bound `u` can tend to 0 as well, and there they were taken at 0 itself: `sgn(e^(-x^2))/(1 + x^2)` is
+`1/(1 + x^2)`, and its integral over the line was 0. They now have the sign `u` has past the last break, and beside a
+bound that is a symbol their limit. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3078](https://github.com/asc-community/AngouriMath/issues/3078)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `sgn(e^(-x^2))/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi` |
+| `sgn(1/x)/(1 + x^2)` over `[1, +oo)` | `-pi/4` | `pi/4` |
+| `sgn(1/x)/(1 + x^2)` over `[a, +oo)` | `-arctan(a) sgn(1/a)` | `pi/2 - arctan(a) sgn(1/a)` |
+| `e^arccotan(1/x)/(1 + x^2)` over `(-oo, 0]` | `1 - e^(pi/2)` | `1 - e^(-pi/2)` |
+| `cos(arccotan(1/x))/(1 + x^2)` over `(-oo, 0]` | `-1` | `1` |
+| `arccotan(1/x)^2/(1 + x^2)` over `(-oo, +oo)` | `0` | `pi^3/12` |
+| `arccotan(1/x)` over `(-oo, 0]` | `+oo` | `-oo` |
+| `arccotan(1/x)` over `(-oo, +oo)` | `+oo` | `NaN` |
 
 ### A definite integral's bound at a zero of a periodic break is not a break inside the range
 
@@ -3538,6 +3816,28 @@ An answer is written through that sum. Measured on master `71c39db36` and on thi
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 8pi).Evaled` | `0` | `16.7551608...` |
 | `integral(sin(x/2)^2/(5/4 + sin(3x/2)), x, 0, 2pi).Simplify()` | did not finish in 20 s | `4.8962381...` |
 | `integral(cos(x/3)^2/(3/2 + cos(x - pi/2)), x, 0, 8pi).Simplify()` | `1.3102255...` | `9.7400031...` |
+
+### A real integral that diverges at a bound has no imaginary part beside its infinity
+
+**Silent: values that were wrong are right.** Where a logarithm's argument is negative in the range, a definite
+integral takes the logarithm of its modulus, which differs by a constant (#2611). An argument with a root or a
+logarithm in it was left as it was although it is real on the range, and so were `Ci` and `Chi`, which are `i pi` more at
+a negative argument than at its modulus. Between finite values the constant cancels, and beside an infinity it does not.
+Beside a bound that is a symbol, `ln(x - a)` over `[0, a]` is now `ln(abs(x - a))` too: the divergence is
+`-oo` for `a > 0`, and `-oo - ln(-a)` had an imaginary part there.
+Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3080](https://github.com/asc-community/AngouriMath/issues/3080)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(sqrt(x) - 1)` over `[0, 1]` | `-2 pi i - +oo` | `-oo` |
+| `1/(x^(1/3) - 1)` over `[0, 1]` | `-3 pi i - +oo` | `-oo` |
+| `sqrt(4 - x)/(1 + x)` over `[-1, 2]` | `+oo + -sqrt(5) ln(-1/3 (sqrt(2) + sqrt(5))^2)` | `+oo` |
+| `1/(x (ln(x) - 1))` over `[1, e]` | `-i pi - +oo` | `-oo` |
+| `sin(x)/(x - 1)` over `[0, 1]` | `-oo - Ci(-1) sin(1)` | `-oo` |
+| `cosh(x)/(x - 1)` over `[0, 1]` | `-oo - ((e/2 + 1/2/e) Chi(-1) + (e/2 - 1/2/e) Shi(-1))` | `-oo` |
+| `1/(x - a)` over `[0, a]` | `-oo - ln(-a)` | `-oo - ln(abs(a))` |
+| `1/x` over `[0, a]` | `+oo + ln(a)` | `+oo + ln(abs(a))` |
 
 ### A definite integral across a pole where arctan's argument is ±i diverges
 
@@ -6106,6 +6406,27 @@ it was ([#2611](https://github.com/asc-community/AngouriMath/issues/2611)).
 | `integral(1/x, x, -2, -1)` | `ln(-1) - ln(-2)` | `-ln(2)` |
 | `integral(1/(x^2-1), x, -1/2, 1/2)` | `(ln(-1/3) - ln(-3)) / 2` | `ln(1/3)` |
 
+### A definite integral singular at one bound is not NaN because the other holds a symbol
+
+**Silent: `NaN` becomes a value, or the integral as written.** Where an antiderivative is undefined at a bound, its limit
+from inside the range is taken, and between a number and a symbol it is not known which side that is. The value was left
+`NaN`, which says that there is no integral, and that of `ln(x)` over `[0, a]` is `a ln(a) - a`. The limit is now taken
+from both sides. Where they agree it is the value, where they do not each is answered on the condition that the other bound is on
+its side, and where the antiderivative breaks again further on, only up to there. An integral whose limits are not
+decided is left as written. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3075](https://github.com/asc-community/AngouriMath/issues/3075)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `ln(x)` over `[0, a]` | `NaN` | `a (ln(a) - 1)` |
+| `ln(x)^2` over `[0, a]` | `NaN` | `a ln(a)^2 - 2 a (ln(a) - 1)` |
+| `arctan(1/x)` over `[0, a]` | `NaN` | `a arctan(1/a) + ln(a^2 + 1)/2` |
+| `ln(x + a)` over `[-a, a]` | `NaN` | `2 a ln(2 a) - 2 a` |
+| `sqrt(1 - cos(x))` over `[0, a]` | `NaN` | `2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `0 < a < 2 pi`, and `-2 sqrt(2) - 2 sin(a)/sqrt(1 - cos(a))` for `-2 pi < a < 0` |
+| `1/x^2` over `[0, a]` | `NaN` | `+oo - 1/a` for `a > 0`, `-1/a - +oo` for `a < 0` |
+| `e^(1/x)/x^2` over `[0, a]` | `NaN` | `+oo - e^(1/a)` for `a > 0`, `-e^(1/a)` for `a < 0` |
+| `x^a ln(x)`, `ln(x)/x^a` and `arctan(a/x)` over `[0, a]` | `NaN` | as written |
+
 ### A definite integral through the modulus or the sign of a number off the real line is not answered
 
 **Not silent: wrong values.** `abs(u)` has the derivative `sgn(u) u'`, and is `u` or `-u`, only where `u` is real, and
@@ -6191,6 +6512,33 @@ answered 499 rightly and 49 wrongly, and this branch answers 2985 rightly and no
 rightly is lost. Of the 780 indefinite integrals of the same integrands, differentiated back at real points, master
 answered 90 wrongly and this branch none, answering 52 rightly as master did and conditioning 4. The sweeps of #2791,
 #2797 and #2751 are unchanged.
+
+### A definite integral with a parameter over an infinite range has its value, on the condition that it converges
+
+**Silent: values that were wrong or undefined are right, some with a condition.** An infinite bound was substituted into the
+antiderivative beside the parameter and left standing: `1/(x + a)^2` over `[0, +oo)` was `+oo/(a (+oo + a))`, which is
+`NaN` at every `a`. And at two infinite bounds two such expressions that print alike cancelled, although the bounds go
+to infinity independently: `x/(x^2 + a)` over the line was 0, and diverges for every `a`. An answer holding an infinity is
+now compared, at a few values of the parameter, with the integral taken there, and kept where they agree. Where they do
+not it is taken again, with the condition on the parameter under which the integrand has no pole in the range, `+oo` or `-oo`
+where it diverges to one, and `NaN` where it has no value for any parameter; and it is left as written where that is not
+found. A single value of the parameter that such an answer has no value at, as `sin(a x)` over the line at `a = 0`, is as it
+was. Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#3076](https://github.com/asc-community/AngouriMath/issues/3076),
+[#3077](https://github.com/asc-community/AngouriMath/issues/3077)).
+
+| Integral | Was (master) | Now |
+|---|---|---|
+| `1/(x + a)^2` over `[0, +oo)` | `+oo/(a (+oo + a))`, `NaN` at each `a` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `e^x/(a + e^x)^2` over `[0, +oo)` | `NaN` | `1/(1 + a)`, provided `1 + a > 0` and `a` is not 0 |
+| `x e^(-a x)` over `[0, +oo)` | `(1 + (-oo a - 1) e^(-oo a))/a^2`, `NaN` at each `a > 0` | `1/a^2` for `a > 0`, `+oo` for `a < 0` |
+| `1/cosh(a x)^2` over `[0, +oo)` | `(e^(+oo a) - 1)/(a (e^(+oo a) + 1))`, `NaN` at each `a > 0` | `1/abs(a)`, provided `a` is not 0 |
+| `1/(x^4 + a^4)` over `[0, +oo)` | arctangents of `+oo/sqrt(...)`, `NaN` at `a = 3` | `sqrt(2) pi/(4 abs(a)^3)`, provided `a` is not 0 |
+| `1/(1 + a x)^2` over `[0, +oo)` | `+oo/(+oo a + 2)` | `1/a` for `a > 0`, `+oo` for `a < 0` |
+| `ln(x)/(x + a)^2` over `[0, +oo)` | `NaN` at each `a` | as written |
+| `x/(x^2 + a)`, `sgn(a x)`, `tanh(a x)`, `sin(a x)` over `(-oo, +oo)` | `0`, provided `a` is not 0 or the like | `NaN` |
+| `x e^(-a x^2)` over `(-oo, +oo)` | `0`, provided `a` is not 0 | `0`, provided `a > 0` |
+| `x/(x^2 + 1)^a` over `(-oo, +oo)` | `0`, provided `1 - a` is not 0 | `0`, provided `1 - a < 0` |
 
 ### ln(x) over a rational function symmetric under x -> a^2/x is integrated over [0, +oo)
 

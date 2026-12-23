@@ -767,7 +767,11 @@ namespace AngouriMath.Functions.Algebra
                 { Trace($"  series(order {order})", "undecided exponents"); vanishes = false; return null; }
                 if (series is null)
                 { Trace($"  series(order {order})", null); vanishes = false; return null; }
-                if (series.LeadingTerm() is not var (coefficient, power))
+                var leading = series.LeadingTerm();
+                (undecided, SeriesExponent.Undecided) = (SeriesExponent.Undecided, false);
+                if (undecided)
+                { Trace($"  series(order {order})", "a leading coefficient that may be 0"); vanishes = false; return null; }
+                if (leading is not var (coefficient, power))
                 {
                     vanishes = series.Order.Sign is > 0
                         && !logarithmOfW.Nodes.Any(static node => node is Complex and not Real) && IsRealOnTheWay(logarithmOfW, x);

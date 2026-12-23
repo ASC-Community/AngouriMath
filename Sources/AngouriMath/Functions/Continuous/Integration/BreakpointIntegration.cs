@@ -411,12 +411,13 @@ namespace AngouriMath.Functions.Algebra
                 .Substitute(new Ceilf(x), n + Integer.One)
                 .Substitute(x, n + t);
             var overUnitInterval = new Integralf(piece, t, (Integer.Zero, Integer.One)).InnerSimplified;
+            // Not found for every n at once, where a pole passes through the unit intervals as n grows: tan(x) - floor(x).
             if (overUnitInterval is Integralf)
-                return null;
+                return OneAtATime();
             Entity lastInterval = unbounded ? to : Integer.Create(Floor(upper!).Subtract(EInteger.One));
             var sum = new Summationf(overUnitInterval, n, Integer.Create(firstWhole), lastInterval).InnerSimplified;
             if (sum is Summationf)
-                return null;
+                return OneAtATime();
             var answer = (total + sum).InnerSimplified;
             // The integral over a unit interval, found for every n at once, can be 0 times an infinity at one n where the
             // piece's own integral is a number: n (ln(n + 1) - ln(n)) at n = 0, where floor(x)/x is 0. Summed, the integral
@@ -424,8 +425,14 @@ namespace AngouriMath.Functions.Algebra
             // 5.7973. Over finitely many unit intervals, each is then integrated with its step put in first, and where one is
             // not found the integral is left as written, since the NaN does not say it diverges.
             // https://github.com/asc-community/AngouriMath/issues/2716
-            if (answer.IsNaN && upper is not null && Floor(upper).Subtract(firstWhole).CompareTo(EInteger.FromInt32(MostUnitIntervals)) <= 0)
+            return answer.IsNaN && upper is not null && Floor(upper).Subtract(firstWhole).CompareTo(EInteger.FromInt32(MostUnitIntervals)) <= 0
+                ? OneAtATime()
+                : answer;
+
+            Entity? OneAtATime()
             {
+                if (upper is null || Floor(upper).Subtract(firstWhole).CompareTo(EInteger.FromInt32(MostUnitIntervals)) > 0)
+                    return null;
                 Entity byPieces = total;
                 var pieces = new List<Entity> { total };
                 for (var k = firstWhole; k.CompareTo(Floor(upper)) < 0; k = k.Add(EInteger.One))
@@ -444,10 +451,9 @@ namespace AngouriMath.Functions.Algebra
                 // Each piece a limit of its own, so two infinities in different directions have no sum.
                 return Entity.InOneDirection(pieces.ToArray()) ?? byPieces.InnerSimplified;
             }
-            return answer;
         }
 
-        /// <summary>The most unit intervals integrated one at a time where their sum is undefined.</summary>
+        /// <summary>The most unit intervals integrated one at a time where their sum is undefined or not found.</summary>
         private const int MostUnitIntervals = 64;
 
         /// <summary>

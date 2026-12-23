@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Linq;
 using AngouriMath.Extensions;
 using Xunit;
 
@@ -226,5 +227,190 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1/(x^2 + 1)", "-1", "1", "pi/2")]
         public void Issue2857_ARangeAwayFromThePoleKeepsItsValue(string integrand, string from, string to, string value)
             => Assert.Equal(value.ToEntity().Simplify(), Definite(integrand, from, to));
+
+        /// <summary>
+        /// A power's exponent is negative by its value, whatever it is written as: <c>1 - pi</c> is no number node, and the
+        /// integral of <c>x^(-pi)</c> over <c>[-1, 1]</c>, which diverges at 0, was <c>-0.0454 - 0.2009i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3079
+        /// </summary>
+        [Theory]
+        [InlineData("x^(-pi)", "-1", "1")]
+        [InlineData("x^(-sqrt(5))", "-1", "1")]
+        [InlineData("(x - 1)^(-pi)", "0", "2")]
+        [InlineData("(1 - x)^(-e)", "0", "2")]
+        [InlineData("x*(x^2 - 1)^(-sqrt(3))", "0", "2")]
+        [InlineData("abs(x)^(-pi)", "-1", "2")]
+        public void Issue3079_APoleOfAPowerWithAConstantExponentIsNotIntegratedAcross(string integrand, string from, string to)
+            => HasNoFiniteValue(Definite(integrand, from, to), $"the integral of {integrand} from {from} to {to}");
+
+        /// <summary>The same power away from its pole, or with an exponent above -1 across it, keeps its value.</summary>
+        [Theory]
+        [InlineData("x^(-pi)", "1", "2", 0.361119344572897, 0)]
+        [InlineData("x^(pi)", "0", "1", 0.241453007005224, 0)]
+        [InlineData("abs(x)^(-pi/4)", "-1", "1", 9.31958473265098, 0)]
+        public void Issue3079_ThePowerElsewhereKeepsItsValue(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWith(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        private static void HasNoFiniteValue(Entity got, string what)
+            => Assert.True(got.Nodes.Any(node => node is Entity.Integralf) || got.Evaled is Entity.Number.Complex { IsFinite: false },
+                $"{what} is {got}, where it diverges");
+
+        /// <summary>
+        /// The breaks of an antiderivative were not listed over an infinite range, for a periodic function of an argument
+        /// that is not linear, nor past 64 of them, and the integral was then <c>F(b) - F(a)</c> across them:
+        /// <c>1/(e^x - 2)</c> over <c>[0, +oo)</c> was 0, and <c>1/sinh(x)^2</c> over the line -2. The values are
+        /// mpmath's, by two quadratures.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </summary>
+        [Theory]
+        [InlineData("x/(2 + cos(x^2))", "0", "2", 1.29387755162952, 0)]
+        [InlineData("x/(2 + cos(x^2))", "2", "0", -1.29387755162952, 0)]
+        [InlineData("x*sgn(sin(x^2))", "1", "2", 0.641592653589793, 0)]
+        [InlineData("e^x/(2 + cos(e^x))", "0", "2", 3.67004026513196, 0)]
+        [InlineData("1/(2 + cos(x))", "0", "405", 233.717708461466, 0)]
+        [InlineData("1/(2 + cos(x))", "405", "0", -233.717708461466, 0)]
+        [InlineData("1/(2 + cos(x))", "0", "395", 228.247097728059, 0)]
+        [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-1", "1", 0.537882842739990, 0)]
+        [InlineData("e^(1/x)/(x^2 (1 + e^(1/x))^2)", "-oo", "+oo", 1, 0)]
+        // The zeros of e^x - x - 2 are not listed, and the antiderivative is a function of it alone.
+        [InlineData("(e^x - 1)/(2 + cos(e^x - x - 2))", "0", "4", 28.7195169639275, 0)]
+        [InlineData("(e^x - 1)*abs(e^x - x - 2)", "2", "-2", -5.73369280140515, 0)]
+        [InlineData("e^(-x)*tan(e^(-x))", "0", "+oo", 0.615626470386014, 0)]
+        // The multiples of pi that x^4 - x passes are, and x^3 - 3x turns between the bounds, as x ln(abs(x)) does.
+        [InlineData("(4x^3 - 1)/(2 + cos(x^4 - x))", "1", "3", 44.8289949085153, 0)]
+        [InlineData("(3x^2 - 3)/(2 + cos(x^3 - 3x))", "0", "3", 10.5878396489793, 0)]
+        [InlineData("sinh(x)/(2 + cos(cosh(x)))", "-3", "2", -3.6462750859969, 0)]
+        [InlineData("2x/cos(x^2)^2", "-1", "1/2", -1.30206580343387, 0)]
+        [InlineData("(1 + ln(abs(x)))*tan(x*ln(abs(x)))", "-3/2", "1/3", -0.129015719397172, 0)]
+        // A unit interval at a time, for a pole of tan(x + n) is in some of them.
+        [InlineData("tan(x) - floor(x)", "0", "1", 0.615626470386014, 0)]
+        [InlineData("tan(x) - floor(x)", "2", "4", -5.451524110256, 0)]
+        // No zero of x + e^x, which is written through the Lambert function, is in this range.
+        [InlineData("(1 + e^x)/(x + e^x)", "0", "1", 1.31326168751822, 0)]
+        public void Issue3073_AJumpOfAKindNotListedBeforeIsNotCounted(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWith(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        [Theory]
+        [InlineData("e^x/(e^x - 2)^2", "0", "+oo", "+oo")]
+        [InlineData("1/sinh(x)^2", "-oo", "+oo", "+oo")]
+        [InlineData("1/(e^x - 2)", "0", "+oo", "NaN")]
+        [InlineData("1/(e^x - 1)", "-1", "+oo", "NaN")]
+        [InlineData("x/cos(x^2)^2", "0", "3/2", "+oo")]
+        [InlineData("1/cos(x)^2", "0", "300", "+oo")]
+        [InlineData("1/cos(x)^2", "300", "0", "-oo")]
+        [InlineData("1/(2 + cos(x))", "0", "+oo", "+oo")]
+        [InlineData("(1 + ln(abs(x)))/(x*ln(abs(x)))^2", "-3/2", "-1/2", "+oo")]
+        // Crossed one way, and both ways.
+        [InlineData("cos(x)/cos(4sin(x))^2", "0", "2", "+oo")]
+        [InlineData("cos(x)/cos(4sin(x))^2", "0", "3", "NaN")]
+        [InlineData("(3x^2 - 3)/cos(x^3 - 3x)^2", "0", "3", "NaN")]
+        [InlineData("(3x^2 - 3)*tan(x^3 - 3x)", "+oo", "0", "NaN")]
+        [InlineData("(e^x - 1)*tan(e^x - x - 2)", "-2", "3", "NaN")]
+        [InlineData("tan(x) - floor(x)", "0", "2", "NaN")]
+        public void Issue3073_APoleOfAKindNotListedBeforeDiverges(string integrand, string from, string to, string value)
+            => Assert.Equal(value.ToEntity().Evaled, Definite(integrand, from, to).Evaled);
+
+        /// <summary>
+        /// Where a break cannot be listed, and enclosures do not show that there is none, there is no answer: the first two of
+        /// these have a pole at a root of a transcendental equation, and were finite.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </summary>
+        [Theory]
+        [InlineData("(e^x - 3)/(e^x - 3x)^2", "0", "1")]
+        [InlineData("(1 + e^x)/(x + e^x)", "-1", "1")]
+        // Infinitely many jumps in each period.
+        [InlineData("sec(x)^2/(3 - 2 sin(tan(x)))", "-4", "4")]
+        public void Issue3073_AnAntiderivativeNotShownToBeContinuousIsNotTakenAtTheBounds(string integrand, string from, string to)
+            => HasNoFiniteValue(Definite(integrand, from, to), $"the integral of {integrand} from {from} to {to}");
+
+        /// <summary>
+        /// With a symbol in a bound or beside the variable, what the antiderivative jumps by between the bounds is taken off
+        /// for every value of the symbol. <c>1/(2 + cos(x))</c> over <c>[0, a]</c> was right for <c>|a| &lt; pi</c> alone.
+        /// The values are mpmath's quadrature of the integrand with the symbol at the value given.
+        /// https://github.com/asc-community/AngouriMath/issues/3074
+        /// </summary>
+        [Theory]
+        [InlineData("1/(2 + cos(x))", "0", "a", "7", 3.873534908459607)]
+        [InlineData("1/(2 + cos(x))", "0", "a", "-10", -5.9881361205530597)]
+        [InlineData("1/(2 + cos(x))", "0", "a", "-1", -0.35279779326504838)]
+        [InlineData("1/(2 + cos(x))", "0", "a", "40", 22.818650224480987)]
+        [InlineData("1/(1 + sin(x)^2)", "0", "a", "3", 2.0807801515311954)]
+        [InlineData("1/(1 + sin(x)^2)", "0", "a", "-2", -1.3320286651191592)]
+        [InlineData("1/(1 + sin(x)^2)", "0", "a", "1", 0.80935281733529451)]
+        [InlineData("1/(1 + tan(x)^2)", "0", "a", "3", 1.4301461254502685)]
+        [InlineData("1/(1 + tan(x)^2)", "0", "a", "-9", -4.312253188307081)]
+        [InlineData("1/(3 + 2*sin(x))", "a", "2*a", "4", 2.0548762328916353)]
+        [InlineData("1/(3 + 2*sin(x))", "a", "2*a", "-4", -1.6974323339892305)]
+        [InlineData("1/(2 + cos(x + a))", "0", "2*pi", "3", 3.6275987284684357)]
+        [InlineData("1/(2 + cos(x + a))", "0", "2*pi", "-1", 3.6275987284684357)]
+        [InlineData("1/(2 + cos(a*x))", "0", "2*pi", "3", 3.6275987284684357)]
+        [InlineData("1/(2 + cos(a*x))", "0", "2*pi", "-2", 3.6275987284684357)]
+        [InlineData("x/(2 + cos(x^2))", "0", "a", "3", 2.5143215366450474)]
+        [InlineData("x/(2 + cos(x^2))", "0", "a", "1", 0.17639889663252419)]
+        [InlineData("x/(2 + cos(x^2))", "0", "a", "-2", 1.2938775516295236)]
+        [InlineData("sqrt((x - a)^2)", "0", "a", "3", 4.5)]
+        [InlineData("sqrt((x - a)^2)", "0", "a", "-2", -2.0)]
+        [InlineData("sqrt((x - a)^2)", "0", "1", "1/2", 0.25)]
+        [InlineData("sqrt((x - a)^2)", "0", "1", "2", 1.5)]
+        [InlineData("sqrt((x - a)^2)", "0", "1", "-1", 1.5)]
+        [InlineData("sqrt((x - a)^2)", "-a", "a", "3", 18.0)]
+        [InlineData("sqrt((x - a)^2)", "-a", "a", "-2", -8.0)]
+        [InlineData("sqrt((x - 1)^2)", "0", "a", "3", 2.5)]
+        [InlineData("sqrt((x - 1)^2)", "0", "a", "1/2", 0.375)]
+        [InlineData("sqrt((x - 1)^2)", "0", "a", "-2", -4.0)]
+        [InlineData("sgn(x)*e^x", "-1", "a", "1", 1.0861612696304876)]
+        [InlineData("sgn(x)*e^x", "-1", "a", "-1/2", -0.2386512185411911)]
+        [InlineData("sgn(x)*e^x", "-1", "a", "-3", 0.31809237280357838)]
+        [InlineData("sgn(x)*e^x", "0", "a", "1", 1.7182818284590452)]
+        [InlineData("sgn(x)*e^x", "0", "a", "-3", 0.95021293163213606)]
+        [InlineData("abs(x)*e^x", "-1", "a", "1", 1.2642411176571154)]
+        [InlineData("abs(x)*e^x", "-1", "a", "-2", -0.32975303263304657)]
+        [InlineData("1/(2 + cos(x)) + 1/(x + a)", "0", "2*pi", "3", 4.7571911720117293)]
+        [InlineData("1/(2 + cos(x)) + 1/(x + a)", "0", "2*pi", "-7", 1.3487506596779649)]
+        [InlineData("1/(x - a)^2", "0", "1", "2", 0.5)]
+        [InlineData("1/(x - a)^2", "0", "1", "-1", 0.5)]
+        [InlineData("1/x", "1", "a", "3", 1.0986122886681097)]
+        [InlineData("tan(x)", "-a", "a", "1", 0.0)]
+        [InlineData("tan(x)", "-a", "a", "-1", 0.0)]
+        [InlineData("tan(x)", "2", "a", "4", -0.45152411025600182)]
+        [InlineData("1/cos(a*x)^2", "0", "1", "1", 1.5574077246549022)]
+        [InlineData("1/cos(a*x)^2", "0", "1", "-1", 1.5574077246549022)]
+        [InlineData("1/(x^2 - a)", "0", "1", "2", -0.62322524014023051)]
+        [InlineData("1/(x^2 - a)", "0", "1", "-3", 0.30229989403903631)]
+        [InlineData("x/(x^2 - a)", "-1", "2", "5", -0.69314718055994531)]
+        [InlineData("x/(x^2 - a)", "-1", "2", "-3", 0.27980789396771134)]
+        [InlineData("cos(x)/(a + sin(x))", "0", "1", "1", 0.61056470049750281)]
+        [InlineData("cos(x)/(a + sin(x))", "0", "1", "-2", -0.54599607050024291)]
+        [InlineData("x^a", "-1", "1", "2", 0.66666666666666667)]
+        public void Issue3074_TheAnswerIsRightAtTheValuesOfTheSymbol(string integrand, string from, string to, string value, double expected)
+            => AgreesWith(Definite(integrand, from, to).Substitute("a", value.ToEntity()), expected, 0,
+                $"the integral of {integrand} from {from} to {to} at a = {value}");
+
+        /// <summary>
+        /// Where a pole is between the bounds at a value of the symbol, the answer has no value there: it was finite, and
+        /// for <c>1/x^2</c> over <c>[-a, a]</c> negative, for a positive integrand.
+        /// https://github.com/asc-community/AngouriMath/issues/3074
+        /// </summary>
+        [Theory]
+        [InlineData("1/x^2", "-a", "a", "3")]
+        [InlineData("1/x", "1", "a", "-2")]
+        [InlineData("1/(x - a)^2", "0", "1", "1/2")]
+        [InlineData("1/(x - a)", "0", "1", "1/3")]
+        [InlineData("1/(x^2 (x + a))", "-1", "1", "3")]
+        [InlineData("1/x^2 + 1/(x + a)", "-1", "1", "3")]
+        [InlineData("1/(2 + cos(x)) + 1/(x + a)", "0", "2*pi", "-1")]
+        [InlineData("tan(x)", "-a", "a", "2")]
+        [InlineData("tan(x)", "2", "a", "1")]
+        [InlineData("tan(x)", "2", "a", "5")]
+        [InlineData("1/cos(a*x)^2", "0", "1", "2")]
+        [InlineData("1/cos(a*x)^2", "0", "1", "-5")]
+        [InlineData("1/(x^2 - a)", "0", "1", "1/2")]
+        [InlineData("x/(x^2 - a)", "-1", "2", "3")]
+        [InlineData("cos(x)/(a + sin(x))", "0", "1", "-1/2")]
+        [InlineData("x^a", "-1", "1", "-3")]
+        [InlineData("1/(e^x - a)", "0", "1", "2")]
+        public void Issue3074_AcrossAPoleThereIsNoValue(string integrand, string from, string to, string value)
+            => HasNoFiniteValue(Definite(integrand, from, to).Substitute("a", value.ToEntity()),
+                $"the integral of {integrand} from {from} to {to} at a = {value}");
     }
 }

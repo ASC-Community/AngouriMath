@@ -81,7 +81,14 @@ namespace AngouriMath.Functions.Algebra
         {
             foreach (var term in Terms)
                 if (!IsKnownZero(term.Value))
+                {
+                    // One that is 0 for some values of the other symbols leads for the rest only: x / (ln(e^a + x) - a)
+                    // at 0 has ln(e^a) - a, 0 for every real a, for the leading term of its divisor.
+                    // https://github.com/asc-community/AngouriMath/issues/3068
+                    if (LimitFunctional.MayVanishForSomeParameters(term.Value))
+                        SeriesExponent.Undecided = true;
                     return (term.Value, term.Key);
+                }
             return null;
         }
 

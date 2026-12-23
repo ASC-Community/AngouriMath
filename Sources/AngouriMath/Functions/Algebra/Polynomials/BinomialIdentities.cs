@@ -42,12 +42,13 @@ namespace AngouriMath.Functions
     /// the piecewise <see cref="PolynomialSummation"/> attaches.
     /// </para>
     /// <para>
-    /// <b>Vandermonde</b> holds as an identity in <c>a</c> and <c>b</c> for whole <c>a, b &gt;= 0</c>
-    /// and a whole <c>k >= 0</c>, the terms outside <c>0 &lt;= i &lt;= min(a, k)</c> being zero, so the
-    /// range may be written to <c>k</c>, to <c>a</c>, or to <c>b</c> where the second coefficient
-    /// is <c>binomial(b, k - i)</c>. The square is the case <c>a = b = k = n</c> with
-    /// <c>binomial(n, k) = binomial(n, n - k)</c>. The summation identity is Pascal's rule
-    /// telescoped. Part of <a href="https://github.com/asc-community/AngouriMath/issues/1409">#1409</a>.
+    /// <b>Vandermonde</b> summed to a whole <c>k &gt;= 0</c> is an identity of polynomials in <c>a</c>
+    /// and <c>b</c>. Summed to a whole <c>a &gt;= 0</c> it is Pascal's rule applied <c>a</c> times. Summed to
+    /// <c>b</c>, the upper index of the coefficient that is <c>binomial(b, k - i)</c>, it holds only
+    /// where the terms past <c>b</c> are zero, which a whole <c>k &lt;= b</c> or a whole
+    /// <c>0 &lt;= a &lt;= b</c> gives (https://github.com/asc-community/AngouriMath/issues/3069). The square
+    /// is the case <c>a = b = k = n</c> with <c>binomial(n, k) = binomial(n, n - k)</c>. The summation
+    /// identity is Pascal's rule telescoped. Part of <a href="https://github.com/asc-community/AngouriMath/issues/1409">#1409</a>.
     /// </para>
     /// </remarks>
     internal static class BinomialIdentities
@@ -76,12 +77,55 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// <paramref name="summand"/> with each <c>binomial(n, n - k)</c> written <c>binomial(n, k)</c> where the
+        /// range, unless empty, has no negative <c>n</c>, which the symmetry is not of:
+        /// <c>sum(binomial(i, i - 1), i, 0, n)</c> is that of <c>i</c>, and in a sum to <c>m</c> from any
+        /// start <c>m - i</c> is not negative. <see langword="null"/> where there is none to write so. https://github.com/asc-community/AngouriMath/issues/3071
+        /// </summary>
+        internal static Entity? Reflected(Entity summand, Entity var, Entity from, Entity to)
+        {
+            if (var is not Variable index || !summand.Nodes.Any(static node => node is Binomialf(not Number, not Number)))
+                return null;
+            // The index is the end less w, for w not negative, which is written as the index.
+            bool IsNotNegativeByTheEnd(Entity top)
+                => MultivariatePolynomial.TryParse(Tidy(top.Substitute(index, to - index)), new Dictionary<Variable, int> { [index] = 0 }) is { } polynomial
+                    && polynomial.Terms.All(static term => term.Value.Sign >= 0);
+            // And from a number not negative the index is i + from, and a name v that the end s v + c is of,
+            // for s > 0, is such that the end is the index and w, with neither i nor w negative; w is
+            // written v.
+            var first = from.Evaled as Integer;
+            var (names, name, slope, shift) = (new Dictionary<Variable, int> { [index] = 0 }, index, (Entity)Integer.One, (Entity)Integer.Zero);
+            if (to.Vars.Distinct().ToArray() is [var end] && end != index && TreeAnalyzer.TryGetPolyLinear(to, end, out var s, out var c)
+                && s.Evaled is Rational { IsPositive: true } && c.Evaled is Rational)
+            {
+                names[end] = 1;
+                (name, slope, shift) = (end, s, c);
+            }
+            bool IsNotNegative(Entity top)
+            {
+                if (IsNotNegativeByTheEnd(top))
+                    return true;
+                if (first is not { IsNegative: false })
+                    return false;
+                if (name != index)
+                    top = top.Substitute(name, (name + index - shift) / slope);
+                return MultivariatePolynomial.TryParse(top.Substitute(index, index + first), names) is { } polynomial
+                    && polynomial.Terms.All(static term => term.Value.Sign >= 0);
+            }
+            var reflected = summand.Replace(node => node is Binomialf(var top, var bottom)
+                && Patterns.SmallerComplement(top, bottom) is { } complement && IsNotNegative(top) ? new Binomialf(top, complement) : node);
+            return reflected == summand ? null : reflected;
+        }
+
+        /// <summary>
         /// <c>binomial(n, i) binomial(n - i, k - i)</c> summed from zero to <c>k</c> or to <c>n</c>:
         /// <c>2^k binomial(n, k)</c> (Prob 8.9.15). Choosing <c>i</c> of the <c>n</c> and then
         /// <c>k - i</c> of the rest is choosing <c>k</c> and then which <c>i</c> of them came first,
         /// <c>binomial(n, i) binomial(n - i, k - i) = binomial(n, k) binomial(k, i)</c>, the
         /// trinomial revision; what is left is the binomial theorem at <c>1 + 1</c>. The terms past
-        /// <c>k</c> have a negative lower index and are zero, so the range may end at either.
+        /// <c>k</c> have a negative lower index and are zero for a whole <c>k</c>, so the range may end at
+        /// either. The second coefficient may be written <c>binomial(n - i, n - k)</c>, which is the same
+        /// for every <c>n</c> but a negative whole one, where each is zero for <c>k &gt;= 0</c>.
         /// </summary>
         private static Entity? TrinomialRevision(Entity summand, Variable index, Entity upper)
         {
@@ -113,15 +157,25 @@ namespace AngouriMath.Functions
                 k = Tidy(n - restBottom);
             if (k is null || !Same(upper, k) && !Same(upper, n))
                 return null;
-            return Ranged((constant * MathS.Pow(Integer.Create(2), k) * MathS.Binomial(n, k)).InnerSimplified, upper);
+            var closed = (constant * MathS.Pow(Integer.Create(2), k) * MathS.Binomial(n, k)).InnerSimplified;
+            if (!Same(upper, k))
+                return Where(closed, k.In(MathS.Sets.Z), summand, index, Integer.Zero, upper);
+            if (bottomSlope == -1 || Same(upper, n) || Boolean.QuantifierFacts.IsWholeAndNotNegative(n))
+                return Ranged(closed, upper);
+            return MathS.Piecewise(new[]
+            {
+                new Providedf(closed, PolynomialSummation.AtLeast(upper, Integer.Zero) & n.In(MathS.Sets.Z).Implies(n >= Integer.Zero)),
+                new Providedf(Integer.Zero, Entity.Boolean.True),
+            }).InnerSimplified;
         }
 
         /// <summary>
         /// <c>binomial(i + r, i)</c> summed over <c>i</c> from zero to <c>m</c>:
         /// <c>binomial(m + r + 1, m)</c>, the parallel summation (Prob 8.9.19), an identity of
         /// polynomials in <c>r</c>; and <c>binomial(i + r, r)</c>, its spelling by the symmetry for
-        /// a whole <c>r &gt;= 0</c>: <c>binomial(m + r + 1, r + 1)</c>, the summation identity
-        /// shifted.
+        /// a whole <c>r &gt;= 0</c>: <c>binomial(m + r + 1, r + 1) - binomial(r, r + 1)</c>, the summation
+        /// identity shifted, for every <c>r</c>. The second is 1 at <c>r = -1</c> and zero elsewhere.
+        /// https://github.com/asc-community/AngouriMath/issues/3070
         /// </summary>
         private static Entity? ParallelSummation(Entity summand, Variable index, Entity upper)
         {
@@ -143,7 +197,12 @@ namespace AngouriMath.Functions
             if (bottom == index)
                 closed = MathS.Binomial(Tidy(upper + r + Integer.One), upper);
             else if (Same(bottom, r))
-                closed = MathS.Binomial(Tidy(upper + r + Integer.One), Tidy(r + Integer.One));
+            {
+                var next = Tidy(r + Integer.One);
+                closed = MathS.Binomial(Tidy(upper + r + Integer.One), next);
+                if (!Boolean.QuantifierFacts.IsWholeAndNotNegative(r))
+                    closed -= MathS.Binomial(r, next);
+            }
             else
                 return null;
             return Ranged((constant * closed).InnerSimplified, upper);
@@ -176,9 +235,11 @@ namespace AngouriMath.Functions
             if (n is null || k is null || !Same(upper, n) || !Same(lower, k) && lower.Evaled is not Integer { IsZero: true })
                 return null;
             // Over n >= 0 whether the range starts at k or at zero: for k > n both sides are zero,
-            // the sum empty or its terms, and so is binomial(n, k); below zero every term is.
+            // the sum empty or its terms, and so is binomial(n, k); below zero every term is. A k
+            // that is not whole, which only a range from zero allows, makes the second sum one of
+            // binomial(n - k, i - k) over a part of its range.
             var closed = (constant * MathS.Pow(Integer.Create(2), Tidy(n - k)) * MathS.Binomial(n, k)).InnerSimplified;
-            return Ranged(closed, upper);
+            return Same(lower, k) ? Ranged(closed, upper) : Where(closed, k.In(MathS.Sets.Z), summand, index, lower, upper);
         }
 
         /// <summary>
@@ -189,6 +250,15 @@ namespace AngouriMath.Functions
         /// <c>(a + 1)</c>-th. The index may be shifted, <c>j = i + p</c>, as long as the range is the
         /// whole of <c>0 &lt;= j &lt;= m</c>: below zero the first coefficient is not zero.
         /// </summary>
+        /// <remarks>
+        /// For a whole <c>b &gt;= 0</c> and any <c>a</c> the sum is
+        /// <c>binomial(m + 1, a + b + 1) - sum(binomial(0, a + b + 1 - t) binomial(m + 1, t), t, 0, b)</c>: with
+        /// <c>S_b(m)</c> for the sum, Pascal's rule gives <c>S_b(m + 1) - S_b(m) = S_(b - 1)(m)</c>, and
+        /// <c>S_0</c> is the summation identity. Each <c>binomial(0, a + b + 1 - t)</c> is zero for a whole
+        /// <c>a &gt;= 0</c>, and one of them is 1 for a whole <c>a</c> from <c>-b - 1</c> to -1, where every
+        /// term of the sum is zero. With neither index known the closed form carries its condition.
+        /// https://github.com/asc-community/AngouriMath/issues/3070
+        /// </remarks>
         private static Entity? UpperVandermonde(Entity summand, Variable index, Entity lower, Entity upper)
         {
             Entity constant = Integer.One;
@@ -213,7 +283,24 @@ namespace AngouriMath.Functions
             if (p is null || a is null || q is null || b is null || !Same((lower + p).InnerSimplified, Integer.Zero) || !Same(upper, q))
                 return null;
             var m = Tidy(q + p);
-            return Ranged((constant * MathS.Binomial(Tidy(m + Integer.One), Tidy(a + b + Integer.One))).InnerSimplified, m);
+            var rows = Tidy(m + Integer.One);
+            var total = Tidy(a + b + Integer.One);
+            Entity closed = MathS.Binomial(rows, total);
+            var (knownA, knownB) = (Boolean.QuantifierFacts.IsWholeAndNotNegative(a), Boolean.QuantifierFacts.IsWholeAndNotNegative(b));
+            if (knownA && knownB)
+                return Ranged((constant * closed).InnerSimplified, m);
+            if (FewestTerms(a, b) is { } fewest)
+            {
+                for (var t = 0; t <= fewest; t++)
+                    closed -= MathS.Binomial(Integer.Zero, Tidy(total - Integer.Create(t))) * MathS.Binomial(rows, t);
+                return Ranged((constant * closed).InnerSimplified, m);
+            }
+            Entity holds = Entity.Boolean.True;
+            if (!knownA)
+                holds &= a.In(MathS.Sets.NonNegativeIntegers);
+            if (!knownB)
+                holds &= b.In(MathS.Sets.NonNegativeIntegers);
+            return Where((constant * closed).InnerSimplified, holds, summand, index, lower, upper);
         }
 
         /// <summary><paramref name="expr"/> as <c>slope index + intercept</c> with a slope of -1, 0 or 1.</summary>
@@ -379,28 +466,150 @@ namespace AngouriMath.Functions
             }
             if (a is null || b is null || c is null)
                 return null;
-            if (upper != c && upper != a && upper != b)
-                return null;
-            return Ranged((constant * MathS.Binomial((a == b ? Integer.Create(2) * a : a + b).InnerSimplified, c)).InnerSimplified, upper);
+            var closed = (constant * MathS.Binomial((a == b ? Integer.Create(2) * a : a + b).InnerSimplified, c)).InnerSimplified;
+            if (upper == c)
+                return Ranged(closed, upper);
+            // Past a the terms are zero for any c. A c that is not whole has no binomial(b, c) at a
+            // negative whole b, though a + b may not be negative.
+            if (upper == a)
+                return Ranged(closed.Provided(MathS.Binomial(b, c).DomainCondition), upper);
+            return upper == b ? VandermondeToTheSecondUpperIndex(summand, index, constant, a, b, c, closed) : null;
         }
 
-        /// <summary><c>binomial(i, k)</c> summed over <c>i</c> from zero to <c>n</c>: <c>binomial(n + 1, k + 1)</c>.</summary>
+        /// <summary>
+        /// <c>binomial(a, i) binomial(b, c - i)</c> summed from zero to <c>b</c>. The terms that may
+        /// not be zero are at <c>c - b &lt;= i &lt;= c</c>, so the range leaves out those at
+        /// <c>i = b + 1, ..., c</c> where <c>c &gt; b</c>, each zero only where <c>a</c> is whole with
+        /// <c>0 &lt;= a &lt; i</c>. Where <c>c - b</c> is a known number, they are taken off the closed
+        /// form; where <c>c</c> or <c>a</c> is, the few <c>b</c> below it are given their sums; and
+        /// otherwise the closed form carries its condition.
+        /// https://github.com/asc-community/AngouriMath/issues/3069
+        /// </summary>
+        private static Entity? VandermondeToTheSecondUpperIndex(Entity summand, Variable index, Entity constant, Entity a, Entity b, Entity c, Entity closed)
+        {
+            if (c.Evaled is Integer { IsNegative: true }
+                || a.Evaled is Integer { IsNegative: false } wholeA && b.Evaled is Integer wholeB && wholeA.EInteger.CompareTo(wholeB.EInteger) <= 0)
+                return Ranged(closed, b);
+            if (Tidy(c - b) is Integer gap)
+            {
+                if (gap.EInteger.Sign <= 0)
+                    return Ranged(closed, b);
+                // The terms past b, at i = b + j, which are zero where i < c - b or i > a.
+                var (first, last, most) = (EInteger.One, gap.EInteger, MaxTermsWritten);
+                if (b.Evaled is Integer { EInteger: var end })
+                {
+                    first = EInteger.Max(first, last.Subtract(end));
+                    if (a.Evaled is Integer { IsNegative: false } top)
+                        last = EInteger.Min(last, top.EInteger.Subtract(end));
+                    most = a.Evaled is Integer ? MaxNumbersAdded : Summationf.MaxExpandedTerms;
+                }
+                if (last.Subtract(first).CompareTo(EInteger.FromInt32(most)) >= 0)
+                    return null;
+                Entity past = Integer.Zero;
+                for (var j = first; j.CompareTo(last) <= 0; j = j.Add(1))
+                    past += (MathS.Binomial(a, (b + Integer.Create(j)).InnerSimplified) * MathS.Binomial(b, gap - Integer.Create(j))).InnerSimplified;
+                return Ranged((closed - constant * past).InnerSimplified, b);
+            }
+            if (FewestTerms(a, c) is { } few)
+            {
+                var atSmall = new List<Entity>();
+                for (var m = 0; m < few; m++)
+                {
+                    Entity sum = Integer.Zero;
+                    for (var i = 0; i <= m; i++)
+                        sum += MathS.Binomial(a, i) * MathS.Binomial(m, c - i);
+                    atSmall.Add((constant * sum).InnerSimplified);
+                }
+                return BinomialSum.Ranged(closed, b, atSmall);
+            }
+            return Where(closed, a.Evaled is Integer { IsNegative: false } ? a <= b : c.In(MathS.Sets.Z) & c <= b, summand, index, Integer.Zero, b);
+        }
+
+        /// <summary>The largest number of terms written beside a closed form that has a symbolic bound.</summary>
+        private const int MaxTermsWritten = 6;
+
+        /// <summary>The largest number of whole numbers added up to correct a closed form that is a number.</summary>
+        private const int MaxNumbersAdded = 1000;
+
+        /// <summary>The smaller of the two that is a whole number from 0 to <see cref="MaxTermsWritten"/>, or <see langword="null"/>.</summary>
+        private static int? FewestTerms(Entity left, Entity right)
+        {
+            static int? Small(Entity value)
+                => value.Evaled is Integer { IsNegative: false } whole && whole.EInteger.CompareTo(EInteger.FromInt32(MaxTermsWritten)) <= 0
+                    ? whole.EInteger.ToInt32Checked() : null;
+            return (Small(left), Small(right)) switch
+            {
+                (int l, int r) => System.Math.Min(l, r),
+                var (l, r) => l ?? r,
+            };
+        }
+
+        /// <summary>
+        /// <paramref name="closed"/> where the range is not empty and <paramref name="holds"/> does, 0
+        /// over an empty range, and the sum where the identity does not hold: its first term and the
+        /// sum of the rest, since a sum over the whole range would be read here again. The closed
+        /// form alone where the condition is settled, and <see langword="null"/> where it never holds.
+        /// </summary>
+        /// <remarks>
+        /// The sum has a value outside the condition, so a <c>provided</c> there would say that it has
+        /// none. https://github.com/asc-community/AngouriMath/issues/3070
+        /// </remarks>
+        private static Entity? Where(Entity closed, Entity holds, Entity summand, Variable index, Entity lower, Entity upper)
+        {
+            holds = holds.InnerSimplified;
+            if (holds == Entity.Boolean.True)
+                return Ranged(closed, upper - lower);
+            if (holds == Entity.Boolean.False || holds.IsNaN)
+                return null;
+            var notEmpty = PolynomialSummation.AtLeast(upper, lower);
+            var rest = summand.Substitute(index, lower) + new Summationf(summand, index, (lower + Integer.One).InnerSimplified, upper);
+            return MathS.Piecewise(new[]
+            {
+                new Providedf(closed, notEmpty & holds),
+                new Providedf(rest, notEmpty),
+                new Providedf(Integer.Zero, Entity.Boolean.True),
+            }).InnerSimplified;
+        }
+
+        /// <summary>
+        /// <c>binomial(i, k)</c> summed over <c>i</c> from zero to <c>n</c>. Pascal's rule telescopes it to
+        /// <c>binomial(n + 1, k + 1) - binomial(0, k + 1)</c> for every <c>k</c>, and the second is zero for a
+        /// whole <c>k &gt;= 0</c>, but 1 at <c>k = -1</c>, where every term is zero. And
+        /// <c>i binomial(i - 1, k)</c>, which is <c>(k + 1) binomial(i, k + 1)</c>, the chairperson identity,
+        /// for a whole <c>k</c>; for any other its term at <c>i = 0</c> has no value.
+        /// https://github.com/asc-community/AngouriMath/issues/3070
+        /// </summary>
         private static Entity? SummationIdentity(Entity summand, Variable index, Entity upper)
         {
             Entity constant = Integer.One;
             Entity? k = null;
+            var (chaired, before) = (false, false);
             foreach (var factor in Mulf.LinearChildren(summand))
             {
                 if (!factor.ContainsNode(index))
                     constant *= factor;
-                else if (factor is Binomialf(var top, var bottom) && top == index && !bottom.ContainsNode(index) && k is null)
-                    k = bottom;
+                else if (factor == index && !chaired)
+                    chaired = true;
+                else if (factor is Binomialf(var top, var bottom) && !bottom.ContainsNode(index) && k is null
+                    && (top == index || top is Minusf(var i, Integer one) && i == index && one == Integer.One))
+                    (k, before) = (bottom, top != index);
                 else
                     return null;
             }
-            if (k is null)
+            if (k is null || chaired != before)
                 return null;
-            return Ranged((constant * MathS.Binomial((upper + Integer.One).InnerSimplified, (k + Integer.One).InnerSimplified)).InnerSimplified, upper);
+            Entity hasEachTerm = Entity.Boolean.True;
+            if (chaired)
+            {
+                hasEachTerm = k.In(MathS.Sets.Z).InnerSimplified;
+                k = (k + Integer.One).InnerSimplified;
+                constant *= k;
+            }
+            var next = (k + Integer.One).InnerSimplified;
+            Entity closed = MathS.Binomial((upper + Integer.One).InnerSimplified, next);
+            if (!Boolean.QuantifierFacts.IsWholeAndNotNegative(k))
+                closed -= MathS.Binomial(Integer.Zero, next);
+            return Ranged((constant * closed).Provided(hasEachTerm).InnerSimplified, upper);
         }
 
         /// <summary>
