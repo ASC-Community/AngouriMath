@@ -31,6 +31,14 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x/(x^2 - 1)", "0", "1", "-oo")]
         [InlineData("1/(x * (x - 1))", "0", "1/2", "-oo")]
         [InlineData("tan(x)", "pi/2", "3 pi/4", "-oo")]
+        // Two logarithms that go to opposite infinities at the bound.
+        // https://github.com/asc-community/AngouriMath/issues/3134
+        [InlineData("(x + 1)/(x^2 - x)", "0", "1", "-oo")]
+        [InlineData("(x - 7)/(x^2 - x)", "0", "1", "+oo")]
+        [InlineData("(x^2 + 1)/(x^2 + x)", "-1", "0", "-oo")]
+        [InlineData("(x - 3)/(x^2 - 1)", "0", "1", "+oo")]
+        [InlineData("(x - 7)/((x + 3)(x + 2))", "-3", "-2", "+oo")]
+        [InlineData("x^2/((x + 2)(x - 3))", "-2", "2", "-oo")]
         public void ADivergentIntegralIsARealInfinity(string integrand, string from, string to, string expected)
             => Assert.Equal(expected.ToEntity().Evaled,
                 integrand.ToEntity().Integrate("x", from.ToEntity(), to.ToEntity()).Simplify().Evaled);

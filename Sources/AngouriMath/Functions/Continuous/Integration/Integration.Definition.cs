@@ -559,9 +559,10 @@ namespace AngouriMath
             // https://github.com/asc-community/AngouriMath/issues/2715
             return taken.Count == 0 || !taken.All(node => StandsAlone(antiderivative, node, x)) ? antiderivative
                 : antiderivative.Replace(node => !taken.Contains(node) || LogarithmicArgument(node) is not { } argument ? node
-                    // The modulus of an argument with a root in it, which is negative all over the range, is written as -u,
-                    // whose limits at a bound are found where those of abs(u) are not.
-                    : OfArgument(node, IsRealOnTheRealLine(argument, x) ? new Absf(argument) : -argument));
+                    // The modulus of an argument negative all over the range is written as -u, whose limits at a bound are
+                    // found where those of abs(u) are not: that of ln(abs(x^2 - 1)) - 3 ln(abs(x - 1)) at 1 is not decided.
+                    // https://github.com/asc-community/AngouriMath/issues/3134
+                    : OfArgument(node, IsPositiveBetweenItsBreaks(-argument, x, lowest, highest) ? -argument : new Absf(argument)));
         }
 
         /// <summary>
