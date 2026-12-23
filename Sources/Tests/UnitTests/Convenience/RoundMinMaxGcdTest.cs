@@ -189,5 +189,21 @@ namespace AngouriMath.Tests.Convenience
         public void SubstitutingReachesTheValue(string input, string at, int expected)
             => Assert.Equal(Entity.Number.Integer.Create(expected),
                 input.ToEntity().Substitute("x", at.ToEntity()).Simplify());
+
+        /// <summary>
+        /// The gcd and the lcm of a number and itself are its modulus: it is negative itself where the number is.
+        /// https://github.com/asc-community/AngouriMath/issues/3127
+        /// </summary>
+        [Theory]
+        [InlineData("gcd(n, n)", "abs(n)")]
+        [InlineData("gcd(-n, -n)", "abs(n)")]
+        [InlineData("lcm(n, n)", "abs(n)")]
+        [InlineData("gcd([-4, n], [-4, n])", "[4, abs(n)]")]
+        [InlineData("gcd([-4, 6], [-4, 6])", "[4, 6]")]
+        [InlineData("lcm([-4, 6], [-4, 6])", "[4, 6]")]
+        [InlineData("gcd(-3, -3)", "3")]
+        [InlineData("forall n in ZZ : gcd(n, n) = n", "false")]
+        public void TheGcdOfANumberAndItselfIsItsModulus(string input, string expected)
+            => Assert.Equal(expected.ToEntity().Simplify(), input.ToEntity().Simplify());
     }
 }

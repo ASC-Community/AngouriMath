@@ -766,12 +766,53 @@ namespace AngouriMath
                     return Unconditioned(canonical) is Number.Complex { IsZero: true };
                 if (IsZeroAtSampledPoints(entry) is { } byValue)
                     return byValue;
+                if (IsZeroWithEachFunctionASymbol(entry))
+                    return true;
                 return Unconditioned(entry.Simplify()) is Number.Complex { IsZero: true };
             }
 
             /// <summary>
-            /// Whether <paramref name="entry"/> is 0 at five sets of values for its symbols, distinct and off any short
-            /// decimal, two of them positive and three with the signs of <see cref="NegatedInSet"/>:
+            /// Whether <paramref name="entry"/> is 0 whatever the values of the functions in it, each taken for a symbol of
+            /// its own, equal ones for one: <c>y (a + floor(x)) - y floor(x) - a y</c> is. That is a 0 whether or not
+            /// anything evaluates the functions, and it says nothing of an entry that is 0 by what one of them is.
+            /// https://github.com/asc-community/AngouriMath/issues/3128
+            /// </summary>
+            private static bool IsZeroWithEachFunctionASymbol(Entity entry)
+            {
+                var symbols = new Dictionary<Entity, Variable>();
+                var written = WithSymbols(entry);
+                if (symbols.Count == 0)
+                    return false;
+                return Functions.RationalFunction.TryCanonicalize(written, out var canonical)
+                    ? Unconditioned(canonical) is Number.Complex { IsZero: true }
+                    : IsZeroAtSampledPoints(written) is true;
+
+                Entity WithSymbols(Entity expr)
+                {
+                    switch (expr)
+                    {
+                        case Variable or Number:
+                            return expr;
+                        case Sumf(var left, var right):
+                            return WithSymbols(left) + WithSymbols(right);
+                        case Minusf(var left, var right):
+                            return WithSymbols(left) - WithSymbols(right);
+                        case Mulf(var left, var right):
+                            return WithSymbols(left) * WithSymbols(right);
+                        case Divf(var left, var right):
+                            return WithSymbols(left) / WithSymbols(right);
+                        case Powf(var @base, Number.Integer power):
+                            return MathS.Pow(WithSymbols(@base), power);
+                    }
+                    if (!symbols.TryGetValue(expr, out var symbol))
+                        symbols[expr] = symbol = Variable.CreateUnique(entry, $"f{symbols.Count}");
+                    return symbol;
+                }
+            }
+
+            /// <summary>
+            /// Whether <paramref name="entry"/> is 0 at seven sets of values for its symbols, distinct and off any short
+            /// decimal, two of them positive, three with the signs of <see cref="NegatedInSet"/> and two off the real line:
             /// <see langword="false"/> where an enclosure of its value at one of them excludes 0,
             /// <see langword="true"/> where at two or more it is within <c>1e-30</c> of 0 and at none away from it, and
             /// <see langword="null"/> where the evaluation cannot place it.
@@ -791,20 +832,37 @@ namespace AngouriMath
             /// A set only adds a point at which an entry may be shown not to be 0, so it cannot take a pivot away.
             /// https://github.com/asc-community/AngouriMath/issues/2925
             /// </para>
+            /// <para>
+            /// A symbol stands for a complex number, and <c>x - Re(x)</c> and <c>x^2 - abs(x)^2</c> are 0 for every real
+            /// one. So it is sampled off the real line too, unless <see cref="MathS.Settings.Codomain"/> is the reals.
+            /// https://github.com/asc-community/AngouriMath/issues/3128
+            /// </para>
             /// </remarks>
             private static bool? IsZeroAtSampledPoints(Entity entry)
             {
+                var ofExactNumbers = IsOfExactNumbers(entry);
+                // The evaluations read a real and an imaginary part and a logarithm, and neither of these.
+                entry = entry.Replace(static node => node switch
+                {
+                    Conjugatef(var argument) => new Ref(argument) - MathS.i * new Imf(argument),
+                    Argf(var argument) => new Imf(MathS.Ln(argument)),
+                    _ => node
+                });
                 var symbols = entry.Vars.Distinct().ToList();
                 var zeros = 0;
-                var ofExactNumbers = IsOfExactNumbers(entry);
-                for (var set = 0; set < SampledValues.Length; set++)
+                var sets = MathS.Settings.Codomain.Value == Domain.Real ? SampledValues.Length : SampledValues.Length + 2;
+                for (var set = 0; set < sets; set++)
                 {
                     var pinned = entry;
                     for (var i = 0; i < symbols.Count; i++)
                     {
-                        var value = PeterO.Numbers.EDecimal.FromString(SampledValues[set][i % SampledValues[set].Length])
-                            .Add(PeterO.Numbers.EDecimal.FromInt32(i / SampledValues[set].Length));
-                        pinned = pinned.Substitute(symbols[i], Number.Real.Create(NegatedInSet(set, i) ? value.Negate() : value));
+                        if (set < SampledValues.Length)
+                            pinned = pinned.Substitute(symbols[i], Number.Real.Create(NegatedInSet(set, i) ? Sampled(set, i).Negate() : Sampled(set, i)));
+                        // Off the real line, to the right of the imaginary axis and above the real one, then the opposite.
+                        else
+                            pinned = pinned.Substitute(symbols[i], set == SampledValues.Length
+                                ? Number.Complex.Create(Sampled(0, i), Sampled(1, i))
+                                : Number.Complex.Create(Sampled(2, i).Negate(), Sampled(3, i).Negate()));
                     }
                     switch (IsZeroAtAPoint(pinned, ofExactNumbers))
                     {
@@ -818,6 +876,10 @@ namespace AngouriMath
                         return zeros > 0 ? true : null;
                 }
                 return zeros >= 2 ? true : null;
+
+                static PeterO.Numbers.EDecimal Sampled(int set, int index)
+                    => PeterO.Numbers.EDecimal.FromString(SampledValues[set][index % SampledValues[set].Length])
+                        .Add(PeterO.Numbers.EDecimal.FromInt32(index / SampledValues[set].Length));
             }
 
             [Core.ConstantField]

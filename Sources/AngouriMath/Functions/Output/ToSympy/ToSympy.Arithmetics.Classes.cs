@@ -12,19 +12,19 @@ namespace AngouriMath
         public partial record Sumf
         {
             internal override string ToSymPy() =>
-                Augend.ToSymPy(Augend.Priority < Priority.Sum) + " + " + Addend.ToSymPy(Addend.Priority < Priority.Sum);
+                Augend.ToSymPy(Augend.SymPyPriority < Priority.Sum) + " + " + Addend.ToSymPy(Addend.SymPyPriority < Priority.Sum);
         }
 
         public partial record Minusf
         {
             internal override string ToSymPy() =>
-                Minuend.ToSymPy(Minuend.Priority < Priority.Minus) + " - " + Subtrahend.ToSymPy(Subtrahend.Priority <= Priority.Minus);
+                Minuend.ToSymPy(Minuend.SymPyPriority < Priority.Minus) + " - " + Subtrahend.ToSymPy(Subtrahend.SymPyPriority <= Priority.Minus);
         }
 
         public partial record Mulf
         {
             internal override string ToSymPy() =>
-                Multiplier.ToSymPy(Multiplier.Priority < Priority.Mul) + " * " + Multiplicand.ToSymPy(Multiplicand.Priority < Priority.Mul);
+                Multiplier.ToSymPy(Multiplier.SymPyPriority < Priority.Mul) + " * " + Multiplicand.ToSymPy(Multiplicand.SymPyPriority < Priority.Mul);
         }
 
         /// <summary>
@@ -50,8 +50,8 @@ namespace AngouriMath
             internal override string ToSymPy() =>
                 (Dividend is Number.Integer && Divisor is Number.Integer
                     ? ToSymPyExactly(Dividend)
-                    : Dividend.ToSymPy(Dividend.Priority < Priority.Div))
-                + " / " + Divisor.ToSymPy(Divisor.Priority <= Priority.Div);
+                    : Dividend.ToSymPy(Dividend.SymPyPriority < Priority.Div))
+                + " / " + Divisor.ToSymPy(Divisor.SymPyPriority <= Priority.Div);
         }
 
         public partial record Modf
@@ -67,13 +67,18 @@ namespace AngouriMath
 
         public partial record Powf
         {
+            private bool IsWrittenAsSqrt => Exponent == 0.5m;
+
+            internal override Priority SymPyPriority => IsWrittenAsSqrt ? Priority.Func : Priority;
+
+            // Python's ** groups to the right, so a power raised to a power takes parentheses, and one in an exponent none.
             internal override string ToSymPy() =>
-                Exponent == 0.5m
+                IsWrittenAsSqrt
                 ? "sympy.sqrt(" + Base.ToSymPy() + ")"
                 : (Base is Number.Integer && Exponent is Number.Integer { IsNegative: true }
                     ? ToSymPyExactly(Base)
-                    : Base.ToSymPy(Base.Priority < Priority.Pow))
-                  + " ** " + Exponent.ToSymPy(Exponent.Priority < Priority.Pow);
+                    : Base.ToSymPy(Base.SymPyPriority <= Priority.Pow))
+                  + " ** " + Exponent.ToSymPy(Exponent.SymPyPriority < Priority.Pow);
         }
 
         public partial record Signumf
@@ -271,14 +276,22 @@ namespace AngouriMath
 
         public partial record Gcdf
         {
+            // SymPy's gcd of anything with a symbol in it is that of polynomials, worked out at once: gcd(x, 6) is 1.
+            // https://github.com/asc-community/AngouriMath/issues/3126
             internal override string ToSymPy()
-                => $@"sympy.gcd({Left.ToSymPy()}, {Right.ToSymPy()})";
+                => Vars.Any()
+                    ? throw new Core.Exceptions.NotSufficientlySupportedException("SymPy's gcd of an expression with a variable in it is that of polynomials, not of the numbers it stands for")
+                    : $@"sympy.gcd({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         public partial record Lcmf
         {
+            // SymPy's lcm of anything with a symbol in it is that of polynomials, worked out at once: lcm(x, 4) is 4 x.
+            // https://github.com/asc-community/AngouriMath/issues/3126
             internal override string ToSymPy()
-                => $@"sympy.lcm({Left.ToSymPy()}, {Right.ToSymPy()})";
+                => Vars.Any()
+                    ? throw new Core.Exceptions.NotSufficientlySupportedException("SymPy's lcm of an expression with a variable in it is that of polynomials, not of the numbers it stands for")
+                    : $@"sympy.lcm({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         public partial record Binomialf

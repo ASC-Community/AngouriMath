@@ -2796,7 +2796,9 @@ namespace AngouriMath
                         (Rational l, Rational r) => Rational.Create(
                             l.Numerator.EInteger.GreatestCommonDivisor(r.Numerator.EInteger),
                             l.Denominator.EInteger / l.Denominator.EInteger.GreatestCommonDivisor(r.Denominator.EInteger) * r.Denominator.EInteger),
-                        var (l, r) when l == r => l,
+                        // gcd(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry.
+                        // https://github.com/asc-community/AngouriMath/issues/3127
+                        var (l, r) when l == r && l is not Matrix => l is Complex and not Real or Set ? l : l.Abs(),
                         // The polynomial case is left to the node: PolynomialGcd already
                         // computes one for the cancellation rule, and wiring it in here is
                         // its own change rather than something to guess at.
@@ -2826,7 +2828,9 @@ namespace AngouriMath
                             : Rational.Create(
                                 (l.Numerator.EInteger * r.Numerator.EInteger).Abs() / l.Numerator.EInteger.GreatestCommonDivisor(r.Numerator.EInteger),
                                 l.Denominator.EInteger.GreatestCommonDivisor(r.Denominator.EInteger)),
-                        var (l, r) when l == r => l,
+                        // lcm(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry.
+                        // https://github.com/asc-community/AngouriMath/issues/3127
+                        var (l, r) when l == r && l is not Matrix => l is Complex and not Real or Set ? l : l.Abs(),
                         _ => null
                     },
                     (@this, a, b) => ((Lcmf)@this).New(a, b), isExact);
