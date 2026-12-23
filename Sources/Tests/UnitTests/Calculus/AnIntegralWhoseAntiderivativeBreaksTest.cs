@@ -142,5 +142,26 @@ namespace AngouriMath.Tests.Calculus
             Assert.True(answer.Substitute("a", value).Evaled.IsNaN);
         }
 
+        // An arctangent of x over an imaginary root is unbounded at i, and a pole between the bounds at few pairs of values
+        // was at none of those tried.
+        [Theory]
+        [InlineData("1 / (a x^4 + 1)", "0", "1", "-2", "1", null)]
+        [InlineData("1 / (a x^4 + 1)", "0", "1", "2", "1", 0.79468443992281951385)]
+        [InlineData("1 / (a x^4 + 1)", "0", "1", "-1/2", "1", 1.1436672540694156973)]
+        [InlineData("1 / (a x^4 + 1)", "0", "b", "-11/10", "13/10", null)]
+        [InlineData("1 / (x^4 + a)", "0", "1", "-1/2", "1", null)]
+        [InlineData("1 / (a + b cos(x))", "-1", "1", "-11/10", "13/10", null)]
+        [InlineData("1 / (a + b cos(x))", "-1", "1", "3", "1", 0.52132929480421562897)]
+        public void Issue3133_APoleBesideASymbolIsSeen(string integrand, string from, string to, string a, string b, double? expected)
+        {
+            var answer = Integral(integrand, from, to);
+            Assert.DoesNotContain(answer.Nodes, node => node is Integralf);
+            var there = answer.Substitute("a", a).Substitute("b", b);
+            if (expected is { } value)
+                IsNear(value, there);
+            else
+                Assert.True(there.Evaled.IsNaN);
+        }
+
     }
 }

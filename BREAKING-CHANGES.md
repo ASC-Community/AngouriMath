@@ -1396,6 +1396,7 @@ is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074))
 | `tan(x)` over `[-a, a]` | `0 provided not cos(a) = 0` | also provided `floor((pi / 2 - a) / pi) = floor((a + pi / 2) / pi)` |
 | `1/(x - a)^2` over the line | `NaN` | `+oo` |
 | `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
+| `1/(a x^4 + 1)` over `[0, 1]`, at `a = -2` | `0.8811... - 0.6604... i`, across a pole ([#3133](https://github.com/asc-community/AngouriMath/issues/3133)) | `NaN`; unchanged for `a > -1` |
 | `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
 
 ### A definite integral is not taken across a break of its antiderivative that could not be listed

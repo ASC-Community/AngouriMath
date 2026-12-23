@@ -271,7 +271,11 @@ namespace AngouriMath
                 // A range the antiderivative was read to be continuous across.
                 return AtTheBound(FromInside(antiderivative, x, upper, lower), x, to, from, continuousInside: true) is { } atTheTop
                     && AtTheBound(FromInside(antiderivative, x, lower, upper), x, from, to, continuousInside: true) is { } atTheBottom
-                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
+                    ? InOneDirection(atTheTop, -atTheBottom)
+                        // The points where an arctangent with a symbol in its argument is unbounded are not among the breaks.
+                        // https://github.com/asc-community/AngouriMath/issues/3133
+                        ?? (antiderivative.Nodes.Any(node => MayPassTheEndsOfItsCut(node, x))
+                            ? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given) : WithTheCuts(atTheTop - atTheBottom))
                     : null;
             if (lower > upper)
                 breaks.Reverse();
@@ -1918,6 +1922,14 @@ namespace AngouriMath
         [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, ApproachFrom, int), Entity>? limitsAtBounds;
         /// <summary>How many limits the limit at one bound may ask in all.</summary>
         private const int LimitsAtABound = 2000;
+        /// <summary>
+        /// Whether <paramref name="node"/> is an arctangent or arccotangent whose argument has a symbol beside
+        /// <paramref name="x"/> and is not seen to be real, and so may be <c>i</c> or <c>-i</c>, where they are unbounded.
+        /// </summary>
+        private static bool MayPassTheEndsOfItsCut(Entity node, Variable x)
+            => node is Arctanf or Arccotanf && node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+                && argument.Vars.Any(name => name != x && !name.IsConstant) && !TreeAnalyzer.IsRealValued(argument, x);
+
         /// <summary>How many the limit beside a break with a symbol in it may.</summary>
         private const int LimitsBesideASymbolicBreak = 100;
         [System.ThreadStatic] private static object?[]? limitsAtBoundsUnder;

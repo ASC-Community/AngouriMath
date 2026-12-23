@@ -147,6 +147,13 @@ namespace AngouriMath
                         foreach (var zero in AntiderivativeBreaks.FactorsAtZero(@base, x))
                             zeros.Add((zero, exponent));
                 }
+                var samples = Samples(from, to);
+                // arctan(u) and arccotan(u) are unbounded at u = i and u = -i, which u passes where it is not real: x/c for the
+                // root c of 1/(a x^4 + 1), imaginary for a < 0, whose integral over [0, 1] had a value at a = -2, across a pole.
+                // https://github.com/asc-community/AngouriMath/issues/3133
+                foreach (var node in read.Nodes.Distinct())
+                    if (MayPassTheEndsOfItsCut(node, x) && node.DirectChildren[0] is var ofTheCut && samples.Any(sample => !TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x)))
+                        zeros.Add(((ofTheCut is Divf(var above, var below) ? SquareOf(above) + SquareOf(below) : SquareOf(ofTheCut) + 1).InnerSimplified, null));
                 zeros = zeros.Distinct().ToList();
                 foreach (var node in read.Nodes.Distinct())
                     if (AntiderivativeBreaks.GammaArgument(node) is { } argumentOfGamma && argumentOfGamma.ContainsNode(x))
@@ -155,7 +162,6 @@ namespace AngouriMath
                 if (zeros.Count == 0)
                     return (Number.Integer.Zero, offThePolesOfGamma);
 
-                var samples = Samples(from, to);
                 if (samples.Count == 0)
                     return (Number.Integer.Zero, offThePolesOfGamma);
                 if (!Periodic(antiderivative, from, to, zeros, samples))
@@ -203,6 +209,18 @@ namespace AngouriMath
                     return (Number.Real.NaN, Boolean.True);
                 return condition == Boolean.False ? null : (steps.InnerSimplified, condition);
             }
+
+            /// <summary>
+            /// The square of <paramref name="expr"/> with that of a square root the radicand, so that a root of the sum of two is
+            /// written without <c>sqrt(r)^2</c>, which reads as real for <c>r &gt;= 0</c> alone.
+            /// </summary>
+            private static Entity SquareOf(Entity expr) => expr switch
+            {
+                Mulf(var left, var right) => SquareOf(left) * SquareOf(right),
+                Divf(var left, var right) => SquareOf(left) / SquareOf(right),
+                Powf(var radicand, Number.Rational half) when half == Number.Rational.Create(1, 2) => radicand,
+                _ => MathS.Sqr(expr)
+            };
 
             /// <summary>Whether <paramref name="term"/> is continuous wherever it is read: no part of it has a break.</summary>
             private bool HasNoBreak(Entity term)
@@ -302,15 +320,33 @@ namespace AngouriMath
 
             private static Entity WithoutConditions(Entity expr) => expr is Providedf provided ? provided.Expression : expr;
 
+            /// <summary>The values a parameter is read at.</summary>
+            private static Entity[] Pool() => new Entity[]
+            {
+                Number.Rational.Create(1, 3), Number.Rational.Create(-1, 3), Number.Rational.Create(5, 4), Number.Rational.Create(-5, 4),
+                Number.Rational.Create(3, 4), Number.Rational.Create(-3, 4), Number.Rational.Create(7, 3), Number.Rational.Create(-7, 3),
+                Number.Rational.Create(23, 5), Number.Rational.Create(-23, 5), Number.Rational.Create(47, 4), Number.Rational.Create(-47, 4)
+            };
+
+            /// <summary>
+            /// Two parameters at every pair of the values, for a break that is between the bounds at few of them: that of
+            /// <c>1/(a + b cos(x))</c> is between -1 and 1 where <c>-a/b</c> is between <c>cos(1)</c> and 1.
+            /// https://github.com/asc-community/AngouriMath/issues/3133
+            /// </summary>
+            private IEnumerable<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> FurtherSamples(Entity from, Entity to)
+            {
+                if (parameters.Count != 2)
+                    yield break;
+                foreach (var one in Pool())
+                    foreach (var other in Pool())
+                        if (Sample(new() { [parameters[0]] = one, [parameters[1]] = other }, from, to) is { } sample)
+                            yield return sample;
+            }
+
             /// <summary>Values of the parameters the conditions are true at, with the bounds there.</summary>
             private List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> Samples(Entity from, Entity to)
             {
-                var pool = new Entity[]
-                {
-                    Number.Rational.Create(1, 3), Number.Rational.Create(-1, 3), Number.Rational.Create(5, 4), Number.Rational.Create(-5, 4),
-                    Number.Rational.Create(3, 4), Number.Rational.Create(-3, 4), Number.Rational.Create(7, 3), Number.Rational.Create(-7, 3),
-                    Number.Rational.Create(23, 5), Number.Rational.Create(-23, 5), Number.Rational.Create(47, 4), Number.Rational.Create(-47, 4)
-                };
+                var pool = Pool();
                 var samples = new List<(Dictionary<Variable, Entity>, Number.Real, Number.Real)>();
                 for (var k = 0; k < (parameters.Count > 1 ? 24 : pool.Length); k++)
                 {
@@ -822,7 +858,7 @@ namespace AngouriMath
             private bool Implicit(Entity antiderivative, Entity zero, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                if (!samples.Any(sample => BreaksBetween(antiderivative, zero, sample)))
+                if (!samples.Any(sample => BreaksBetween(antiderivative, zero, sample)) && !FurtherSamples(from, to).Any(sample => BreaksBetween(antiderivative, zero, sample)))
                     return true;
                 var (start, end) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
                 if (start is { IsFinite: false } || end is { IsFinite: false })
