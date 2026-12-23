@@ -247,6 +247,15 @@ namespace AngouriMath.Functions
             // https://github.com/asc-community/AngouriMath/issues/2134
             if (replaceVars && maxvalQ.Vars.Any() && !genericCase && powersOfQ.Count > 1)
                 return null;
+            // **Nor by one that only rounding makes 0, in either pass.** 1 - erf(20) is 5.4 10^(-176) and evaluates to 0, and
+            // x / (1 + x (1 - erf(20))) divided by it was NaN. It is not 0, so the divisor's degree is not that of the next
+            // coefficient either, and there is nothing to divide by.
+            // https://github.com/asc-community/AngouriMath/issues/3102
+            // Nor, by the simplifier, by one whose other value only rounding made: 3 - tanh(60) is not folded to 2, each step
+            // divides by it again, and what is left of -x^3 / ((3 - tanh(60)) x + 4) was expanded in powers of e^120 for more
+            // than half a minute.
+            if (IsZeroOnlyByRounding(maxvalQ) || !genericCase && RestsOnARounding(maxvalQ))
+                return null;
 
             // A leading coefficient with a symbol in it can be zero as a value without being zero
             // as written: `(-(a - a u^2) - (u^2 + 1) a)^3` is `-8 a^3`, and expanded it leaves

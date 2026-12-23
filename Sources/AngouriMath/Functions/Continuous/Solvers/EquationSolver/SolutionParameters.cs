@@ -362,16 +362,525 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// single members dropped from it, or over the whole numbers on one side of the first pole.
         /// </para>
         /// <para>
+        /// <c>a</c>, <c>b</c>, <c>c</c> and <c>d</c> can have the equation's own names in them:
+        /// <c>sin(a x) ln(x) = 0</c> loses <c>2 pi n / a</c> at <c>n = 0</c>, which is 0 whatever
+        /// <c>a</c> is. Each name is put at one number to read the ratios off, and
+        /// <paramref name="whereItHasAValue"/> is asked of the member as it is written, so what is
+        /// dropped is no root at any value of the names. A member that is a pole at single values of a
+        /// name, as <c>2 pi / a</c> is one of <c>ln(x - 1)</c> at <c>a = 2 pi</c>, is kept.
+        /// https://github.com/asc-community/AngouriMath/issues/3096
+        /// </para>
+        /// <para>
         /// The ratios are read off values to a hundred digits, a <c>q</c> up to
         /// <see cref="MostPoleClasses"/>, and the one meeting of a ratio that is not rational is
         /// looked for among <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/>; a member is dropped only
-        /// where <paramref name="isPole"/> says so of it, and a class or a run of one only where it says
-        /// so of two of its members, so a coincidence in the digits keeps a member rather than dropping
-        /// one.
+        /// where <paramref name="whereItHasAValue"/> gives null for it, and a class or a run of one only where it
+        /// does for two of its members, so a coincidence in the digits keeps a member rather than dropping
+        /// one. A member it gives with a condition is taken out of the family and written beside it with that
+        /// condition: <c>sin(x) x^b = 0</c> has the root 0 provided <c>Re(b) &gt; 0</c>.
         /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </para>
+        /// <para>
+        /// A root that is a power of a line, <c>s (a n + b)^r + t</c> with a rational <c>r</c>, is read the same way, a pole
+        /// <c>p</c> being at <c>a n + b = ((p - t)/s)^(1/r)</c>, or at that times a root of unity: the root
+        /// <c>sqrt(2 pi n)</c> of <c>sin(x^2)/x = 0</c> is met by the pole 0 at <c>n = 0</c>. A family of poles that is the same
+        /// power of a line is one of lines there, and another is read off its members, by
+        /// <see cref="MeetingsAlong"/>.
+        /// </para>
+        /// <para>
+        /// A family that is of neither shape, or that the poles meet at members which are no class, run or few single ones, is
+        /// provided the domain condition of <paramref name="equation"/> at it, where a member near 0 is a pole and
+        /// another is not: judged by that one member it would be dropped whole.
+        /// <c>sin(pi x^2) cot(pi x) = 0</c> is <c>sqrt(n)</c> provided the sine of <c>pi sqrt(n)</c> is not 0, that is, where
+        /// <c>n</c> is no square.
+        /// https://github.com/asc-community/AngouriMath/issues/3101
+        /// </para>
+        /// <para>
+        /// A family of finitely many values is its values that are no poles; see <see cref="TheFewValuesOf"/>.
+        /// </para>
+        /// <para>
+        /// A parameter over the reals or a part of them, the <c>t_1</c> of <c>floor(x) = 0</c>, is a name to the above, and
+        /// what is left of the family is provided it is at none of the poles it passes through; see <see cref="WhereItIsAtNoPole"/>.
+        /// </para>
         /// </remarks>
-        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles, Func<Entity, bool> isPole)
+        internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles,
+            Func<Entity, Entity?> whereItHasAValue, Entity equation, Variable x)
+            => HasAParameter(root) ? TheFamilyAwayFromPoles(root, poles, whereItHasAValue, equation, x) : new[] { root };
+
+        /// <summary>
+        /// Whether a name in <paramref name="root"/> is a parameter minted in the scope open on this thread. A root through the
+        /// equation's own names is no family, and is told from one before anything is allocated to read it as one.
+        /// </summary>
+        private static bool HasAParameter(Entity root)
+        {
+            if (current is not { sets.Count: > 0 } scope)
+                return false;
+            foreach (var name in root.Vars)
+                if (scope.SetOf(name) is not null)
+                    return true;
+            return false;
+        }
+
+        /// <summary><see cref="AwayFromPoles"/>, of a root with a parameter in it.</summary>
+        private static IReadOnlyList<Entity> TheFamilyAwayFromPoles(Entity root, IReadOnlyList<Entity> poles,
+            Func<Entity, Entity?> whereItHasAValue, Entity equation, Variable x)
+        {
+            if (TheFewValuesOf(root)?.Select(whereItHasAValue).OfType<Entity>().ToList() is { } listed)
+                return listed;
+            var families = WithoutTheMembersAt(root, poles, whereItHasAValue)
+                ?? new[] { WhereTheMembersAreNoPoles(root, whereItHasAValue, member => AnalyticalEquationSolver.ConditionAt(equation, x, member)) };
+            return current is { } scope && root.Vars.Any(scope.IsOwnRealParameter)
+                ? families.Select(family => WhereItIsAtNoPole(scope, family, whereItHasAValue, equation, x)).OfType<Entity>().ToList()
+                : families;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="condition"/> is shown to fail with <paramref name="at"/> written for <paramref name="parameter"/>.
+        /// </summary>
+        private static bool LeavesOut(Entity condition, Variable parameter, Entity at)
+        {
+            return condition.Substitute(parameter, at).Evaled == Entity.Boolean.False || Fails(condition);
+
+            bool Fails(Entity statement)
+                => statement switch
+                {
+                    Andf(var left, var right) => Fails(left) || Fails(right),
+                    Notf(Equalsf(var left, var right)) => IdenticalZero.Of((left - right).Substitute(parameter, at)) == IdenticalZero.Verdict.Yes,
+                    _ => false,
+                };
+        }
+
+        /// <summary>
+        /// <paramref name="root"/>, a family through a parameter over the reals or a part of them, provided it is at none of the
+        /// points where <paramref name="equation"/> has no value; <see langword="null"/> where it is one such point.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>floor(x) ln(x) = 0</c> has the family <c>t</c> for <c>0 &lt;= t &lt; 1</c>, and <c>ln(0)</c> has no value, so it is
+        /// provided <c>not t = 0</c>. Each part of the equation's domain condition is asked for its poles, and one of them is
+        /// added where the family passes through a pole:
+        /// </para>
+        /// <list type="bullet">
+        /// <item>a line in <c>t</c> does at <c>t = (p - b)/a</c>, where that is in the set <c>t</c> ranges over, which is what is
+        /// written: <c>not t = 1/2</c> for <c>floor(x) tan(pi x) = 0</c>. A <c>t</c> with a name in it is, unless it is shown
+        /// outside that set.</item>
+        /// <item>a circle <c>b + q e^(i t)</c>, a modulus inverted, does where <c>|p - b| = |q|</c>;</item>
+        /// <item>another is inverted at the pole, and the <c>t</c> put back.</item>
+        /// </list>
+        /// <para>
+        /// For the last two, and for a family with a whole parameter as well or a pole that is met many times over, the part itself is
+        /// written at the family, as it is for a divisor: <c>not e^(i r) - 1 = 0</c>. There each of the equation's names is put
+        /// at a few numbers of either sign, and each whole parameter at a few, so a family that passes through a pole at single
+        /// values of a name is left as it is, as one over the whole numbers is, and so is one that does further out.
+        /// https://github.com/asc-community/AngouriMath/issues/3109
+        /// </para>
+        /// </remarks>
+        private static Entity? WhereItIsAtNoPole(SolutionParameters scope, Entity root, Func<Entity, Entity?> whereItHasAValue, Entity equation, Variable x)
+        {
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, (Entity?)null);
+            var parameters = value.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList();
+            // The parameter is in the condition alone: abs(x) = 0 is 0 provided r_1 in RR.
+            if (parameters.Count == 0)
+                return whereItHasAValue(value) switch
+                {
+                    null => null,
+                    Providedf(_, var where) when value is not Providedf => value.Provided(condition is null ? where : StatementSolver.Conjoined(condition, where)),
+                    _ => root,
+                };
+            var reals = parameters.Where(scope.IsOwnRealParameter).ToList();
+            var wholes = parameters.Where(scope.IsOwnWholeParameter).ToList();
+            if (reals.Count is 0 or > 2 || wholes.Count > MostParametersTried || reals.Count + wholes.Count != parameters.Count)
+                return root;
+            var t = reals[0];
+            var over = scope.SetOf(t)!;
+            // The value as slope t + constant.
+            var slope = reals.Count == 1 && wholes.Count == 0 && value.Differentiate(t).InnerSimplified is var derivative && !derivative.ContainsNode(t) ? derivative : null;
+            var constant = value.Substitute(t, Integer.Zero).InnerSimplified;
+            var added = condition;
+            // Whether the part being read is written at the family, and not the t.
+            var isWritten = false;
+            foreach (var part in AnalyticalEquationSolver.PartsOfTheDomainCondition(equation, x))
+            {
+                var there = part.Substitute(x, value).InnerSimplified;
+                if (there == Entity.Boolean.True || added is not null && StatementSolver.HasTheConjunct(added, there))
+                    continue;
+                var points = new List<Entity>();
+                isWritten = false;
+                foreach (var pole in AnalyticalEquationSolver.PolesOf(equation, part, x))
+                {
+                    if (pole.Vars.Any(name => scope.SetOf(name) is { } set && !IsWhole(set)))
+                        isWritten = FailsSomewhere(there);
+                    else if (slope is not null && PointsOnTheLine(pole) is { } met)
+                        points.AddRange(met.Where(point => !points.Contains(point)));
+                    else
+                        isWritten |= PassesThrough(pole);
+                    if (isWritten)
+                        break;
+                }
+                if (isWritten || points.Count > MostPointsWritten)
+                    added = added is null ? there : StatementSolver.Conjoined(added, there);
+                else
+                    foreach (var point in points)
+                        if (added is null || !LeavesOut(added, t, point))
+                        {
+                            var apart = !t.EqualTo(point);
+                            added = added is null ? apart : added & apart;
+                        }
+            }
+            return ReferenceEquals(added, condition) ? root : value.Provided(added!);
+
+            // The t at which the line is at the pole, none where the part is to be written, or null where that is not decided.
+            IReadOnlyList<Entity>? PointsOnTheLine(Entity pole)
+            {
+                var own = pole.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList();
+                // Inverted where that is one division, since a slope of 1 / a is divided by with a condition on a.
+                var at = value.Nodes.Count(node => node == t) == 1 && value.Invert(pole, t)?.ToList() is { Count: 1 } preimages
+                    ? preimages[0].InnerSimplified : ((pole - constant) / slope!).InnerSimplified;
+                if (at is Providedf(var unconditioned, _))
+                    at = unconditioned;
+                if (own.Count == 0)
+                    return AtOne(pole, at);
+                // For a pole that moves along the reals with a name, the t are in the set for a range of it.
+                if (own.Count == 1 && at.Vars.Any(name => name != own[0]) && Line(at, own[0]) is null)
+                {
+                    isWritten = true;
+                    return Array.Empty<Entity>();
+                }
+                if (own.Count != 1 || !scope.IsOwnWholeParameter(own[0]) || at.Vars.Any(name => name != own[0]) || WholeRange(scope.SetOf(own[0])!) is not var (low, high)
+                    || Line(at, own[0]) is not var (step, start))
+                    return null;
+                EDecimal first, last;
+                if (!IsTiny(Parts(step).Im))
+                    first = last = Parts(start).Im.Negate().Divide(Parts(step).Im, Context);
+                else if (!IsTiny(Parts(start).Im))
+                    return Array.Empty<Entity>();
+                else if (over is Interval { Left: var left, Right: var right } && left.Evaled is Real { IsFinite: true } lowest && right.Evaled is Real { IsFinite: true } highest)
+                {
+                    first = lowest.EDecimal.Subtract(Parts(start).Re, Context).Divide(Parts(step).Re, Context);
+                    last = highest.EDecimal.Subtract(Parts(start).Re, Context).Divide(Parts(step).Re, Context);
+                    if (first.CompareTo(last) > 0)
+                        (first, last) = (last, first);
+                }
+                else
+                    return null;
+                if (last.Subtract(first, Context).CompareTo(EDecimal.FromInt32(MostPointsWritten + 2)) > 0 || first.Abs().CompareTo(EDecimal.FromInt32(int.MaxValue / 2)) > 0)
+                    return null;
+                var found = new List<Entity>();
+                for (var index = first.ToEInteger().Subtract(EInteger.One); index.CompareTo(last.ToEInteger().Add(EInteger.One)) <= 0; index = index.Add(EInteger.One))
+                    if ((low is null || index.CompareTo(low) >= 0) && (high is null || index.CompareTo(high) <= 0))
+                    {
+                        var one = Integer.Create(index);
+                        if (AtOne(pole.Substitute(own[0], one).InnerSimplified, at.Substitute(own[0], one).InnerSimplified) is not { } met)
+                            return null;
+                        found.AddRange(met);
+                    }
+                return found;
+            }
+
+            IReadOnlyList<Entity>? AtOne(Entity pole, Entity at)
+            {
+                if (at is not Rational && at.Simplify() is var shorter and not Providedf)
+                    at = shorter;
+                if (at.Vars.Any() ? over is Interval { Left: var left, Right: var right }
+                        && (left is Real { IsFinite: true } && SignAgainst(at, left) is Sign.Negative || right is Real { IsFinite: true } && SignAgainst(at, right) is Sign.Positive)
+                    : at.Evaled is not Complex { IsFinite: true } || IsShownNotReal(at) || IsIn(at, over) is false)
+                    return Array.Empty<Entity>();
+                return whereItHasAValue(pole) switch
+                {
+                    null when pole is not Providedf => new[] { at },
+                    null or Providedf => WrittenOut(),
+                    _ => Array.Empty<Entity>(),
+                };
+
+                // The pole is one under a condition, which the part of the domain condition says and t = at does not.
+                IReadOnlyList<Entity> WrittenOut()
+                {
+                    isWritten = true;
+                    return Array.Empty<Entity>();
+                }
+            }
+
+            // Whether a statement about the family is false at one of a few members, for poles that are a family through a real
+            // parameter themselves, and so are met along a part of this one: abs(x) = 1 beside ln(floor(x)).
+            bool FailsSomewhere(Entity statement)
+                => MembersTried.Any(at => AtWholeNumbers(reals.Aggregate(statement, (written, name) => written.Substitute(name, WithinItsSet(at, scope.SetOf(name)!))), Nearest.Length)
+                    .Any(member => member.Evaled == Entity.Boolean.False));
+
+            static Entity WithinItsSet(Rational at, Set set)
+                => set is not Interval { Left: var left, Right: var right } ? 8 * at - 4
+                   : right.Evaled is Real { IsFinite: true } ? left + at * (right - left) : left + 8 * at;
+
+            bool PassesThrough(Entity pole)
+            {
+                var bare = pole is Providedf(var unconditioned, _) ? unconditioned : pole;
+                var names = value.Vars.Concat(bare.Vars).Where(name => scope.SetOf(name) is null).Distinct().ToList();
+                foreach (var scale in names.Count == 0 ? new[] { Integer.One } : ScalesTried)
+                {
+                    Entity AtNumbers(Entity expression)
+                        => names.Aggregate(expression, (written, name) => written.Substitute(name, scale * ForAName(names.IndexOf(name))));
+                    var points = AtWholeNumbers(AtNumbers(bare), MostPolesTried).Select(point => point.Evaled).OfType<Complex>().Where(point => point.IsFinite).ToList();
+                    foreach (var family in AtWholeNumbers(AtNumbers(value), Nearest.Length))
+                        if (points.Any(point => IsMetBy(family, point)))
+                            return true;
+                }
+                return false;
+            }
+
+            // The expression with each whole parameter in it at the few numbers of its set nearest 0; none where another is in it.
+            IEnumerable<Entity> AtWholeNumbers(Entity expression, int most)
+            {
+                var members = new List<Entity> { expression };
+                foreach (var parameter in expression.Vars.Distinct().ToList())
+                {
+                    if (reals.Contains(parameter))
+                        continue;
+                    if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
+                        return Array.Empty<Entity>();
+                    var tried = Enumerable.Range(0, most).Select(place => (Integer)(place % 2 == 0 ? -place / 2 : (place + 1) / 2))
+                        .Where(index => set.TryContains(index, out var contains) && contains).ToList();
+                    members = members.SelectMany(member => tried.Select(index => member.Substitute(parameter, index))).ToList();
+                }
+                return members;
+            }
+
+            bool IsMetBy(Entity family, Complex point)
+            {
+                // Both parameters of a square: t + i s is at one point for one t and one s.
+                if (reals.Count == 2)
+                {
+                    var origin = family.Substitute(reals[0], Integer.Zero).Substitute(reals[1], Integer.Zero).Evaled;
+                    if (family.Differentiate(reals[0]).Evaled is not Complex { IsFinite: true } u || family.Differentiate(reals[1]).Evaled is not Complex { IsFinite: true } v
+                        || origin is not Complex { IsFinite: true } from)
+                        return false;
+                    var (to, one, two) = (Subtract(Parts(point), Parts(from)), Parts(u), Parts(v));
+                    EDecimal Cross((EDecimal Re, EDecimal Im) p, (EDecimal Re, EDecimal Im) q) => p.Re.Multiply(q.Im, Context).Subtract(p.Im.Multiply(q.Re, Context), Context);
+                    var area = Cross(one, two);
+                    return !IsTiny(area) && IsNear(Cross(to, two).Divide(area, Context), scope.SetOf(reals[0])!) && IsNear(Cross(one, to).Divide(area, Context), scope.SetOf(reals[1])!);
+                }
+                // At one of the whole parameters it can be a point: 2 pi n e^(i r) is 0 at n = 0.
+                if (family.InnerSimplified is var simplified && !simplified.ContainsNode(t))
+                    return simplified.Evaled is Complex { IsFinite: true } only && Subtract(Parts(only), Parts(point)) is var (dx, dy) && IsTiny(dx) && IsTiny(dy);
+                var turn = MathS.e.Pow(MathS.i * t);
+                if (over == MathS.Sets.R && family.Nodes.Contains(turn))
+                {
+                    var w = Variable.CreateUnique(family, "w");
+                    var line = family.Replace(node => node == turn ? w : node);
+                    if (!line.ContainsNode(t) && Line(line, w) is var (radius, centre))
+                        return (MathS.Abs(point - centre) - MathS.Abs(radius)).Evaled is Real gap && IsTiny(gap.EDecimal);
+                }
+                if (family.Nodes.Count(node => node == t) != 1 || family.Invert(point, t) is not { } preimages)
+                    return false;
+                foreach (var preimage in preimages)
+                    foreach (var at in AtWholeNumbers(preimage is Providedf(var bare, _) ? bare : preimage, Nearest.Length))
+                        if (!at.Vars.Any() && at.Evaled is Complex { IsFinite: true } number && IsTiny(Parts(number).Im) && IsNear(Parts(number).Re, over)
+                            && family.Substitute(t, at).Evaled is Complex { IsFinite: true } back && Subtract(Parts(back), Parts(point)) is var (re, im) && IsTiny(re) && IsTiny(im))
+                            return true;
+                return false;
+            }
+
+            // Whether a number read to a hundred digits is in the set, one within its rounding of an end being the end.
+            static bool IsNear(EDecimal at, Set set)
+            {
+                if (set is not Interval { Left: var left, LeftClosed: var leftClosed, Right: var right, RightClosed: var rightClosed })
+                    return true;
+                return IsPast(left, leftClosed, 1) && IsPast(right, rightClosed, -1);
+
+                bool IsPast(Entity end, bool closed, int side)
+                    => end.Evaled is not Real { IsFinite: true, EDecimal: var bound }
+                       || (IsTiny(at.Subtract(bound, Context)) ? closed : at.CompareTo(bound) * side > 0);
+            }
+        }
+
+        /// <summary>How far through its set a real parameter is put, to ask whether a member there is a pole.</summary>
+        [ConstantField] private static readonly Rational[] MembersTried = new[] { 1, 3, 5, 7, 9, 11, 13, 15 }.Select(place => Rational.Create(place, 16)).ToArray();
+
+        /// <summary>What the number that stands for a name is multiplied by, to ask whether a family is at a pole for a range of the name.</summary>
+        [ConstantField] private static readonly Rational[] ScalesTried = { 1, -1, 8, -8, Rational.Create(1, 8), Rational.Create(-1, 8) };
+
+        /// <summary>The most members of a family through a real parameter that are each left out by name.</summary>
+        private const int MostPointsWritten = 2;
+
+        /// <summary>The members of a family of poles nearest 0 that a family through a real parameter is compared with.</summary>
+        private const int MostPolesTried = 9;
+
+
+        /// <summary>
+        /// The values of <paramref name="root"/>, a family through one whole parameter <c>n</c> that takes at most
+        /// <see cref="MostValues"/>, or <see langword="null"/> where it is not shown to be one.
+        /// </summary>
+        /// <remarks>
+        /// <c>n</c> is only in exponentials <c>b^(s n + c)</c> of a positive number <c>b</c> with <c>s ln(b) = 2 pi i r</c> for a
+        /// rational <c>r</c>, each of which repeats after the denominator of <c>r</c>, and so does what is written of them:
+        /// <c>e^(2 pi i n)</c> is 1, and <c>e^(2 pi i n / 2)</c> is 1 and -1. Left a family, the first was a root of
+        /// <c>(e^(ln(x)) - 1) ln(x - 1) = 0</c>, which has no value at 1. The family's own condition can be on <c>n</c> and not
+        /// repeat, as <c>-pi &lt; Im(2 pi i n) / 3 &lt;= pi</c>: then the values at the <c>n</c> it leaves are listed, where it bounds
+        /// them. Where it does not, each value is listed for an <c>n</c> near 0 the condition is shown to hold at, and where one
+        /// has none the family is left as it is.
+        /// https://github.com/asc-community/AngouriMath/issues/3104
+        /// </remarks>
+        private static IReadOnlyList<Entity>? TheFewValuesOf(Entity root)
+        {
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
+            if (current is not { } scope
+                || root.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList() is not { Count: 1 } parameters
+                || parameters[0] is not Variable n || !scope.IsOwnWholeParameter(n) || !value.ContainsNode(n))
+                return null;
+            var period = 1;
+            if (!Repeats(value))
+                return null;
+            var over = scope.SetOf(n)!;
+            var values = new Entity?[period];
+            var onN = condition is not null && condition.ContainsNode(n) ? condition : null;
+            // The n the condition leaves are listed where it bounds them, and otherwise one near 0 for each value.
+            var bounded = onN is null ? null : WholeNumbersBetweenItsLines(onN, n);
+            foreach (var index in bounded ?? Enumerable.Range(0, period).SelectMany(residue => Nearest.Select(turn => residue + period * turn.EInteger.ToInt32Checked())))
+            {
+                var residue = Mod(EInteger.FromInt32(index), period);
+                if (values[residue] is not null || !over.TryContains(index, out var isIn) || !isIn)
+                    continue;
+                if (onN is not null)
+                    switch (Holds(onN.Substitute(n, index)))
+                    {
+                        case false:
+                            continue;
+                        case null when bounded is null:
+                            continue;
+                        case null:
+                            return null;
+                    }
+                var member = value.Substitute(n, index).InnerSimplified;
+                values[residue] = condition is null || onN is not null ? member : member.Provided(condition);
+            }
+            return bounded is null && values.Any(static listed => listed is null) ? null : values.OfType<Entity>().ToList();
+
+            // The end of -pi < u <= pi at which u is pi is not told from its other side by a value.
+            static bool? Holds(Entity statement)
+                => statement switch
+                {
+                    Andf(var left, var right) => (Holds(left), Holds(right)) switch
+                    {
+                        (false, _) or (_, false) => false,
+                        (true, true) => true,
+                        _ => null,
+                    },
+                    Lessf(var left, var right) when IsZero(left - right) => false,
+                    LessOrEqualf(var left, var right) when IsZero(left - right) => true,
+                    _ => statement.Evaled is Entity.Boolean decided ? (bool)decided : null,
+                };
+
+            static bool IsZero(Entity difference) => difference.InnerSimplified is Integer { IsZero: true };
+
+            bool Repeats(Entity node)
+            {
+                if (!node.ContainsNode(n))
+                    return true;
+                if (node is not Powf(var @base, var exponent) || @base.ContainsNode(n))
+                    return node != n && node.DirectChildren.All(Repeats);
+                if (@base.Vars.Any() || @base.Evaled is not Real { IsFinite: true, IsPositive: true })
+                    return false;
+                var slope = exponent.Differentiate(n).InnerSimplified;
+                if (slope.Vars.Any())
+                    return false;
+                var turns = slope * MathS.Ln(@base) / (2 * MathS.pi * MathS.i);
+                if (turns.Evaled is not Rational { IsZero: false, ERational: var ratio } || RestsOnARounding(turns)
+                    || ratio.ToLowestTerms().Denominator.CompareTo(MostValues) > 0)
+                    return false;
+                var q = ratio.ToLowestTerms().Denominator.ToInt32Checked();
+                return (period = period / Gcd(period, q) * q) <= MostValues;
+            }
+        }
+
+        /// <summary>
+        /// The whole numbers <paramref name="n"/> can be under <paramref name="condition"/>, and one more on either side, where
+        /// two of the orders it is made of hold a line in <paramref name="n"/> above one number and below another, as
+        /// <c>-pi &lt; Im(2 pi i n) / 3</c> and <c>Im(2 pi i n) / 3 &lt;= pi</c> do; otherwise <see langword="null"/>.
+        /// </summary>
+        private static IEnumerable<int>? WholeNumbersBetweenItsLines(Entity condition, Variable n)
+        {
+            EDecimal? low = null, high = null;
+            foreach (var conjunct in Conjuncts(condition))
+                if (conjunct is Lessf or LessOrEqualf && conjunct.DirectChildren is var sides && sides.All(IsALine)
+                    && (sides[1] - sides[0]) is var above
+                    && above.Substitute(n, Integer.Zero).Evaled is Real { IsFinite: true, EDecimal: var at0 }
+                    && above.Substitute(n, Integer.One).Evaled is Real { IsFinite: true, EDecimal: var at1 }
+                    && at1.Subtract(at0, Context) is var slope && !IsTiny(slope))
+                {
+                    var bound = at0.Negate().Divide(slope, Context);
+                    if (slope.Sign > 0)
+                        low = low is null ? bound : EDecimal.Max(low, bound);
+                    else
+                        high = high is null ? bound : EDecimal.Min(high, bound);
+                }
+            if (low is null || high is null || low.Abs().CompareTo(EDecimal.FromInt32(MostBetween)) > 0 || high.Abs().CompareTo(EDecimal.FromInt32(MostBetween)) > 0)
+                return null;
+            var (first, last) = ((int)Math.Floor(low.ToDouble()) - 1, (int)Math.Ceiling(high.ToDouble()) + 1);
+            return first > last ? Enumerable.Empty<int>() : Enumerable.Range(first, last - first + 1).OrderBy(Math.Abs);
+
+            static IEnumerable<Entity> Conjuncts(Entity statement)
+                => statement is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { statement };
+
+            bool IsALine(Entity node)
+                => !node.ContainsNode(n) || node switch
+                {
+                    Variable => true,
+                    Sumf or Minusf or Ref or Imf => node.DirectChildren.All(IsALine),
+                    Mulf(var left, var right) => IsALine(left) && IsALine(right) && !(left.ContainsNode(n) && right.ContainsNode(n)),
+                    Divf(var dividend, var divisor) => IsALine(dividend) && !divisor.ContainsNode(n),
+                    _ => false,
+                };
+        }
+
+        /// <summary>How far from 0 <see cref="WholeNumbersBetweenItsLines"/> lists.</summary>
+        private const int MostBetween = 24;
+
+        /// <summary>The most values <see cref="TheFewValuesOf"/> lists.</summary>
+        private const int MostValues = 12;
+
+        /// <summary>
+        /// <paramref name="root"/>, a family, provided the condition <paramref name="conditionAt"/> gives for it, where
+        /// <paramref name="whereItHasAValue"/> says of a member with each parameter among the few whole numbers nearest 0 that it is
+        /// a pole and of another that it is not; otherwise <paramref name="root"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3101
+        /// </summary>
+        private static Entity WhereTheMembersAreNoPoles(Entity root, Func<Entity, Entity?> whereItHasAValue, Func<Entity, Entity?> conditionAt)
+        {
+            if (current is not { } scope)
+                return root;
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
+            var parameters = root.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList();
+            if (parameters.Count is 0 or > MostParametersTried || !parameters.All(scope.IsOwnWholeParameter) || conditionAt(value) is not { } there)
+                return root;
+            var members = new List<(Entity Value, Entity? Condition)> { (value, condition) };
+            foreach (var parameter in parameters)
+            {
+                var over = scope.SetOf(parameter)!;
+                var tried = Nearest.Where(index => over.TryContains(index, out var contains) && contains).ToList();
+                members = members.SelectMany(member => tried.Select(index
+                    => (member.Value.Substitute(parameter, index), member.Condition?.Substitute(parameter, index)))).ToList();
+            }
+            var (anyPole, anyRoot) = (false, false);
+            foreach (var (member, leftOut) in members)
+            {
+                // One the family's condition leaves out, or that has no value itself, ln(2 pi n) at 0, says nothing.
+                if (leftOut is not null && leftOut.Evaled == Entity.Boolean.False || member.Evaled is Complex { IsFinite: false })
+                    continue;
+                if (whereItHasAValue(member.Vars.Any() ? member.InnerSimplified : member) is null)
+                    anyPole = true;
+                else
+                    anyRoot = true;
+                if (anyPole && anyRoot)
+                    return value.Provided(condition is null ? there : StatementSolver.Conjoined(condition, there));
+            }
+            return root;
+        }
+
+        private const int MostParametersTried = 2;
+
+        /// <summary>
+        /// What <see cref="AwayFromPoles"/> says of a family it reads, or <see langword="null"/> where it does not read it
+        /// or cannot tell which of its members are poles.
+        /// </summary>
+        private static IReadOnlyList<Entity>? WithoutTheMembersAt(Entity root, IReadOnlyList<Entity> poles, Func<Entity, Entity?> whereItHasAValue)
         {
             var unchanged = new[] { root };
             // A root with a condition is read by its value; a member its condition leaves out is no
@@ -379,34 +888,111 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
             if (poles.Count == 0
                 || current is not { } scope
-                || root.Vars.Distinct().ToList() is not { Count: 1 } vars
-                || vars[0] is not Variable n
+                || root.Vars.Where(name => scope.SetOf(name) is not null && !scope.IsOwnRealParameter(name)).Distinct().ToList() is not { Count: 1 } parameters
+                || parameters[0] is not Variable n
                 || !scope.IsOwnWholeParameter(n)
-                || scope.SetOf(n) != MathS.Sets.Z
-                || Line(value, n) is not var (a, b))
-                return unchanged;
+                || scope.SetOf(n) != MathS.Sets.Z)
+                return null;
+            var names = new List<Variable>();
+            // The root as a line in n, or as a power of one: a n + b is that line either way.
+            var power = Line(AtANumber(value, n), n) is { } itself ? new PowerOfALine(Integer.One, Integer.Zero, ERational.One, value, itself) : PowerOf(value, n);
+            if (power is null)
+                return null;
+            var (a, b) = power.Line;
+            var isALine = power.IsALine;
+            // Whether there are poles whose shape is not read.
+            var unread = false;
             var classes = new List<(int Modulus, int Residue)>();
             // The members n = Residue modulo Modulus from From on, upwards or downwards, are poles.
             var runs = new List<(int Modulus, int Residue, EInteger From, bool Upwards)>();
             var points = new List<EInteger>();
-            bool IsPoleAt(EInteger index)
-                => (condition is null || condition.Substitute(n, Integer.Create(index)).Evaled != Entity.Boolean.False)
-                   && isPole(value.Substitute(n, Integer.Create(index)));
+            // The members with a value under a condition on the names alone, with that condition.
+            var conditioned = new Dictionary<EInteger, Entity>();
+            Entity MemberAt(EInteger index)
+                => value.Substitute(n, Integer.Create(index)) is var member && member.Vars.Any() ? member.InnerSimplified : member;
+            // Whether the root's condition leaves the member out: sin(a x)/x = 0 is 2 pi n / a provided not 2 pi n / a = 0.
+            bool IsLeftOutAt(EInteger index)
+                => condition is not null
+                   && LeavesOut(condition, n, Integer.Create(index));
+            bool IsPoleAt(EInteger index) => !IsLeftOutAt(index) && whereItHasAValue(MemberAt(index)) is null;
+            bool IsPoleOrConditionedAt(EInteger index)
+            {
+                if (IsLeftOutAt(index))
+                    return false;
+                var member = MemberAt(index);
+                switch (whereItHasAValue(member))
+                {
+                    case null:
+                        return true;
+                    case Providedf(var there, var where) when !(member is Providedf(_, var already) && already == where):
+                        conditioned[index] = there.Provided(condition is null ? where : condition.Substitute(n, Integer.Create(index)) & where);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+            // An expression with each of the equation's names in it put at the number that stands for it.
+            PowerOfALine? PowerOf(Entity expression, Variable parameter)
+                => PowerIn(expression, parameter) is var (factor, shift, exponent, of) && Line(AtANumber(of, parameter), parameter) is { } line
+                   ? new PowerOfALine(AtANumber(factor, parameter), AtANumber(shift, parameter), exponent, of, line) : null;
+            Entity AtANumber(Entity expression, Variable parameter)
+            {
+                foreach (var name in expression.Vars.Distinct().ToList())
+                    if (name != parameter && (scope.SetOf(name) is null || scope.IsOwnRealParameter(name)))
+                    {
+                        if (!names.Contains(name))
+                            names.Add(name);
+                        expression = expression.Substitute(name, ForAName(names.IndexOf(name)));
+                    }
+                return expression;
+            }
             foreach (var pole in poles)
             {
-                var poleVars = pole.Vars.Distinct().ToList();
+                var poleVars = pole.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList();
                 if (poleVars.Count == 0)
                 {
-                    if (pole.Evaled is not Complex point)
+                    if (AtANumber(pole, n).Evaled is not Complex point)
                         continue;
-                    if (WholeNear(Divide(Subtract(Parts(point), Parts(b)), Parts(a))) is { } index && IsPoleAt(index))
-                        points.Add(index);
+                    foreach (var under in power.Under(point))
+                        if (WholeNear(Divide(Subtract(Parts(under), Parts(b)), Parts(a))) is { } index && !points.Contains(index) && IsPoleOrConditionedAt(index))
+                            points.Add(index);
                     continue;
                 }
                 if (poleVars.Count != 1 || poleVars[0] is not Variable k || scope.SetOf(k) is not { } over
-                    || WholeRange(over) is not var (low, high)
-                    || Line(pole, k) is not var (c, d))
+                    || WholeRange(over) is not var (low, high))
+                {
+                    unread = true;
                     continue;
+                }
+                var poleValue = pole is Providedf(var bare, _) ? bare : pole;
+                var poleLine = Line(AtANumber(poleValue, k), k);
+                if (isALine && poleLine is { } sameShape)
+                {
+                    if (!Meet(sameShape, low, high))
+                        return null;
+                    continue;
+                }
+                var polePower = poleLine is { } straight ? new PowerOfALine(Integer.One, Integer.Zero, ERational.One, poleValue, straight) : PowerOf(poleValue, k);
+                if (polePower is null)
+                {
+                    unread = true;
+                    continue;
+                }
+                if (power.AlongTheSamePower(polePower) is { } lines)
+                {
+                    foreach (var line in lines)
+                        if (!Meet(line, low, high))
+                            return null;
+                    continue;
+                }
+                if (MeetingsAlong(power, polePower, low, high, IsPoleAt) is not { } meetings)
+                    return null;
+                points.AddRange(meetings.Where(index => !points.Contains(index)));
+            }
+            // Takes the members that a family of poles c k + d meets, for the k from low to high, and says whether it could.
+            bool Meet((Complex Slope, Complex Constant) line, EInteger? low, EInteger? high)
+            {
+                var (c, d) = line;
                 bool Within(EInteger at) => (low is null || at.CompareTo(low) >= 0) && (high is null || at.CompareTo(high) <= 0);
                 var ratio = Divide(Parts(a), Parts(c));
                 var offset = Divide(Subtract(Parts(b), Parts(d)), Parts(c));
@@ -421,59 +1007,65 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var atK = ar.Multiply(ei, Context).Subtract(ai.Multiply(er, Context), Context).Divide(determinant, Context);
                     if (WholeNear((atN, EDecimal.Zero)) is { } index && WholeNear((atK, EDecimal.Zero)) is { } at && Within(at) && IsPoleAt(index))
                         points.Add(index);
-                    continue;
+                    return true;
                 }
                 // The k at n is (a/c) n + offset, which has to be whole, and real.
                 if (!IsTiny(offset.Im))
-                    continue;
+                    return true;
                 if (Fraction(ratio.Re) is not var (p, q))
                 {
                     if (MeetingOnce(ratio.Re, offset.Re, Within, IsPoleAt, out var once) is not true)
-                        return unchanged;
+                        return false;
                     if (once is { } index)
                         points.Add(index);
-                    continue;
+                    return true;
                 }
                 // (p/q) n + offset is whole only where offset q is.
                 if (WholeNear((offset.Re.Multiply(EDecimal.FromInt32(q), Context), EDecimal.Zero)) is not { } scaled)
-                    continue;
+                    return true;
                 // p n = -scaled modulo q, and p is a unit modulo q.
                 var residue = Mod(scaled.Negate().Multiply(EInteger.FromInt32(Inverse(Mod(EInteger.FromInt32(p), q), q))), q);
                 if (low is null && high is null)
                 {
-                    if (!IsPoleAt(EInteger.FromInt32(residue)) || !IsPoleAt(EInteger.FromInt32(residue + q)))
-                        return unchanged;
+                    // The same power of the same number is one of two branches, by the sign of the line, so a power of one is
+                    // asked on either side of 0: sqrt(u) is not at -sqrt(u), and the two are the same under the square.
+                    var met = (isALine ? new[] { 0, 1 } : new[] { 0, 1, -1, -2 }).Count(turn => IsPoleAt(EInteger.FromInt32(residue + turn * q)));
+                    if (met == 0 && !isALine)
+                        return true;
+                    if (met < (isALine ? 2 : 4))
+                        return false;
                     classes.Add((q, residue));
-                    continue;
+                    return true;
                 }
                 if (low is not null && high is not null)
-                    return unchanged;
+                    return false;
                 // Along the class, n = residue + q t, k is p t + k0: at least low, or at most high, from
                 // one t on, upwards where that bound and p have the same sense.
                 if (WholeNear((ratio.Re.Multiply(EDecimal.FromInt32(residue), Context).Add(offset.Re, Context), EDecimal.Zero)) is not { } k0)
-                    return unchanged;
+                    return false;
                 var upwards = low is not null == p > 0;
                 var span = (low ?? high)!.Subtract(k0);
                 var from = EInteger.FromInt32(residue).Add(EInteger.FromInt32(q).Multiply(upwards ? CeilingOf(span, p) : FloorOf(span, p)));
                 var step = EInteger.FromInt32(upwards ? q : -q);
                 if (!IsPoleAt(from) || !IsPoleAt(from.Add(step)) || IsPoleAt(from.Subtract(step)) && !points.Contains(from.Subtract(step)))
-                    return unchanged;
+                    return false;
                 runs.Add((q, residue, from, upwards));
+                return true;
             }
             if (classes.Count == 0 && runs.Count == 0 && points.Count == 0)
-                return unchanged;
+                return unread ? null : unchanged;
             var modulus = 1;
             foreach (var m in classes.Select(@class => @class.Modulus).Concat(runs.Select(run => run.Modulus)))
                 if ((modulus = modulus / Gcd(modulus, m) * m) > MostPoleClasses)
-                    return unchanged;
+                    return null;
             bool IsKept(int residue) => !classes.Any(@class => residue % @class.Modulus == @class.Residue);
             // The classes kept modulo the least modulus that tells them apart: n = 0 and 2 modulo 3
             // rather than 0, 2, 3 and 5 modulo 6, where two families of poles are pi + 2 pi k and 2 pi k.
             // A run splits its class from the others at its own modulus.
             var period = runs.Count > 0 ? modulus : Enumerable.Range(1, modulus).First(d => modulus % d == 0
                 && Enumerable.Range(0, modulus).All(residue => IsKept(residue) == IsKept(residue % d)));
-            var step0 = value.Differentiate(n).InnerSimplified;
-            var kept = new List<Entity>();
+            var step0 = power.Of.Differentiate(n).InnerSimplified;
+            var kept = new List<Entity>(conditioned.Where(member => !classes.Any(@class => Mod(member.Key, @class.Modulus) == @class.Residue)).Select(member => member.Value));
             for (var residue = 0; residue < period; residue++)
             {
                 if (!IsKept(residue))
@@ -511,7 +1103,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         lowest is { } start ? Integer.Create(start) : Real.NegativeInfinity, lowest is not null,
                         highest is { } end ? Integer.Create(end) : Real.PositiveInfinity, highest is not null));
                 else
-                    return unchanged;
+                    return null;
                 var parameter = Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, over);
                 if (period == 1)
                 {
@@ -519,11 +1111,157 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     continue;
                 }
                 // a (period m + residue) + b, written as the member at the residue and a step of period a.
-                var member = value.Substitute(n, Integer.Create(residue)).Simplify() + (period * step0).Simplify() * parameter;
+                // Of a power of a line, that is the line.
+                var line = power.Of.Substitute(n, Integer.Create(residue)).Simplify() + (period * step0).Simplify() * parameter;
+                var member = isALine ? line : value.Substitute(power.Of, line);
                 kept.Add(condition is null ? member : member.Provided(condition.Substitute(n, period * parameter + residue)));
             }
             return kept;
         }
+
+        /// <summary>
+        /// <c>Factor Of^Exponent + Shift</c>, where <c>Of</c> is the line <see cref="Line"/> in a whole parameter, each name in it
+        /// at a number. https://github.com/asc-community/AngouriMath/issues/3101
+        /// </summary>
+        private sealed record PowerOfALine(Entity Factor, Entity Shift, ERational Exponent, Entity Of, (Complex Slope, Complex Constant) Line)
+        {
+            internal bool IsALine => Exponent.CompareTo(ERational.One) == 0;
+
+            /// <summary>
+            /// The numbers <c>u</c>, one of which <c>Of</c> is where the power is at <paramref name="point"/>: with
+            /// <c>w = (point - Shift)/Factor</c> and the exponent <c>p/q</c>, <c>u^p = w^q</c>, so <c>u</c> is
+            /// <c>w^(q/p)</c> times one of the <c>p</c> numbers <c>e^(2 pi i j q/p)</c>.
+            /// </summary>
+            internal IEnumerable<Complex> Under(Entity point)
+            {
+                if (IsALine)
+                    return point.Evaled is Complex itself ? new[] { itself } : Array.Empty<Complex>();
+                var inverse = Rational.Create(Exponent.Denominator, Exponent.Numerator);
+                var power = MathS.Pow((point - Shift) / Factor, inverse);
+                return Enumerable.Range(0, Exponent.Numerator.Abs().ToInt32Checked())
+                    .Select(turn => (turn == 0 ? power : power * MathS.Pow(MathS.e, 2 * MathS.pi * MathS.i * turn * inverse)).Evaled)
+                    .OfType<Complex>().Where(value => value.IsFinite);
+            }
+
+            /// <summary>
+            /// The lines <paramref name="other"/>, the same power of a line and as far from 0, is under this power, or
+            /// <see langword="null"/> where it is another power: <c>-sqrt(pi + 2 pi k)</c> is <c>pi + 2 pi k</c> under <c>sqrt</c>.
+            /// </summary>
+            internal IReadOnlyList<(Complex Slope, Complex Constant)>? AlongTheSamePower(PowerOfALine other)
+            {
+                if (IsALine || Exponent.CompareTo(other.Exponent) != 0 || (Shift - other.Shift).Evaled is not Complex { IsZero: true })
+                    return null;
+                return Under(Shift + other.Factor)
+                    .Select(scale => ((other.Line.Slope * scale).Evaled, (other.Line.Constant * scale).Evaled) is (Complex slope, Complex constant)
+                        ? (slope, constant) : ((Complex, Complex)?)null)
+                    .OfType<(Complex, Complex)>().ToList();
+            }
+
+            /// <summary>The value at <paramref name="index"/>, and what a value is under the power, in doubles.</summary>
+            internal System.Numerics.Complex At(int index)
+                => InDouble(Factor) * System.Numerics.Complex.Pow(InDouble(Line.Slope) * index + InDouble(Line.Constant), Exponent.ToDouble()) + InDouble(Shift);
+
+            internal IEnumerable<System.Numerics.Complex> Under(System.Numerics.Complex value)
+            {
+                var inverse = 1 / Exponent.ToDouble();
+                var power = System.Numerics.Complex.Pow((value - InDouble(Shift)) / InDouble(Factor), inverse);
+                return Enumerable.Range(0, Exponent.Numerator.Abs().ToInt32Checked())
+                    .Select(turn => power * System.Numerics.Complex.Exp(new System.Numerics.Complex(0, 2 * Math.PI * turn * inverse)));
+            }
+
+            private static System.Numerics.Complex InDouble(Entity value)
+                => value.Evaled is Complex number ? number.ToNumerics() : new(double.NaN, double.NaN);
+        }
+
+        /// <summary>
+        /// <paramref name="value"/> as <c>factor of^exponent + shift</c> with the parameter <paramref name="n"/> in
+        /// <c>of</c> alone, read through sums, products and quotients to the one power, or divisor, with it; otherwise
+        /// <see langword="null"/>.
+        /// </summary>
+        private static (Entity Factor, Entity Shift, ERational Exponent, Entity Of)? PowerIn(Entity value, Variable n)
+        {
+            switch (value)
+            {
+                case Powf(var of, Rational { ERational: { IsZero: false } exponent }) when exponent.Numerator.Abs().CompareTo(MostPower) <= 0 && exponent.Denominator.CompareTo(MostPower) <= 0:
+                    return (Integer.One, Integer.Zero, exponent, of);
+                case Sumf(var left, var right) when !right.ContainsNode(n):
+                    return PowerIn(left, n) is var (f, s, e, of1) ? (f, s + right, e, of1) : null;
+                case Sumf(var left, var right) when !left.ContainsNode(n):
+                    return PowerIn(right, n) is var (f2, s2, e2, of2) ? (f2, left + s2, e2, of2) : null;
+                case Minusf(var left, var right) when !right.ContainsNode(n):
+                    return PowerIn(left, n) is var (f3, s3, e3, of3) ? (f3, s3 - right, e3, of3) : null;
+                case Minusf(var left, var right) when !left.ContainsNode(n):
+                    return PowerIn(right, n) is var (f4, s4, e4, of4) ? (-f4, left - s4, e4, of4) : null;
+                case Mulf(var left, var right) when !right.ContainsNode(n):
+                    return PowerIn(left, n) is var (f5, s5, e5, of5) ? (f5 * right, s5 * right, e5, of5) : null;
+                case Mulf(var left, var right) when !left.ContainsNode(n):
+                    return PowerIn(right, n) is var (f6, s6, e6, of6) ? (left * f6, left * s6, e6, of6) : null;
+                case Divf(var left, var right) when !right.ContainsNode(n):
+                    return PowerIn(left, n) is var (f7, s7, e7, of7) ? (f7 / right, s7 / right, e7, of7) : null;
+                case Divf(var left, var right) when !left.ContainsNode(n):
+                    return (left, Integer.Zero, ERational.One.Negate(), right);
+                default:
+                    return null;
+            }
+        }
+
+        [ConstantField] private static readonly EInteger MostPower = EInteger.FromInt32(12);
+
+        /// <summary>
+        /// The whole <c>n</c> at which <paramref name="root"/> is a member of <paramref name="poles"/>, another power of a
+        /// line in <c>k</c>, from <paramref name="low"/> to <paramref name="high"/>, that <paramref name="isPoleAt"/>
+        /// confirms; <see langword="null"/> where there may be more than are found.
+        /// </summary>
+        /// <remarks>
+        /// With <c>root</c> a <c>q</c>-th root of a line and the poles a line, <c>n</c> is a polynomial in <c>k</c> of degree
+        /// <c>q</c>. One that is whole at more than <c>q</c> whole <c>k</c> has rational coefficients, by interpolation, so
+        /// where those are not rational there are <c>q</c> such <c>k</c> at most: <c>sqrt(2 pi n) = pi k</c> is
+        /// <c>n = pi k^2 / 2</c>, at 0 only. Where they are, there is one for a class of <c>k</c> or there is none, but where the
+        /// poles pass through the point the root starts from: <c>sqrt(n) = -k</c> for <c>k &gt;= 0</c> is at 0 only, though
+        /// <c>n = k^2</c> is whole at each. As in <see cref="MeetingOnce"/>, the <c>k</c> are looked for among
+        /// <c>|k| &lt;=</c> <see cref="MostMeetingSearched"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3101
+        /// </remarks>
+        private static IReadOnlyList<EInteger>? MeetingsAlong(PowerOfALine root, PowerOfALine poles, EInteger? low, EInteger? high, Func<EInteger, bool> isPoleAt)
+        {
+            var (a, b) = (root.Line.Slope.ToNumerics(), root.Line.Constant.ToNumerics());
+            IEnumerable<System.Numerics.Complex> IndicesAt(int k) => root.Under(poles.At(k)).Select(under => (under - b) / a);
+            var degree = poles.IsALine && root.Exponent.Numerator.Abs().Equals(EInteger.One) && root.Exponent.Sign > 0 ? root.Exponent.Denominator.ToInt32Checked() : (int?)null;
+            var isRational = degree is { } most && Enumerable.Range(0, most + 1).All(k => IndicesAt(k).All(IsNearAFraction));
+            var found = new List<EInteger>();
+            var (passed, refuted) = (0, 0);
+            foreach (var k in Enumerable.Range(0, 2 * MostMeetingSearched + 1).Select(place => place % 2 == 0 ? place / 2 : -(place + 1) / 2))
+            {
+                if (low is not null && low.CompareTo(k) > 0 || high is not null && high.CompareTo(k) < 0)
+                    continue;
+                foreach (var index in IndicesAt(k))
+                {
+                    if (!(Math.Abs(index.Real) < 1e9 && Math.Abs(index.Imaginary) < 1e-6 && Math.Abs(index.Real - Math.Round(index.Real)) < 1e-6))
+                        continue;
+                    var whole = EInteger.FromInt64((long)Math.Round(index.Real));
+                    if (found.Contains(whole))
+                        continue;
+                    if (isPoleAt(whole))
+                        found.Add(whole);
+                    else
+                        refuted++;
+                }
+                if (found.Count > (isRational ? 1 : degree ?? 1))
+                    return null;
+                if (isRational && found.Count + refuted >= MostRefuted)
+                    break;
+            }
+            return !isRational || found.Count == 0 || refuted >= MostRefuted - 1 ? found : null;
+
+            static bool IsNearAFraction(System.Numerics.Complex value)
+                => Math.Abs(value.Imaginary) < 1e-9
+                   && Enumerable.Range(1, MostDenominator).Any(q => Math.Abs(value.Real * q - Math.Round(value.Real * q)) < 1e-9 * Math.Max(1, Math.Abs(value.Real * q)));
+        }
+
+        /// <summary>The members <see cref="MeetingsAlong"/> asks of a family whose indices are whole at a class.</summary>
+        private const int MostRefuted = 6;
+
+        private const int MostDenominator = 200;
 
         /// <summary>
         /// The one whole <c>n</c>, if any, with <c>|n| &lt;=</c> <see cref="MostMeetingSearched"/> at
@@ -613,6 +1351,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && value.Substitute(n, Integer.Zero).Evaled is Complex { IsFinite: true } b
                 ? (a, b) : null;
         }
+
+        /// <summary>
+        /// The number <see cref="AwayFromPoles"/> puts the name at <paramref name="index"/> at: positive, and a
+        /// multiple by a logarithm of a prime of the number that is its own cosine, so that no ratio of the names, or of
+        /// one and pi, is a fraction it reads.
+        /// </summary>
+        private static Real ForAName(int index)
+        {
+            var prime = 2;
+            for (; index > 0; index--)
+                do
+                    prime++;
+                while (Enumerable.Range(2, prime - 2).Any(divisor => prime % divisor == 0));
+            return Real.Create(EDecimal.FromString(ItsOwnCosine).Multiply(EDecimal.FromInt32(prime).Log(Context), Context));
+        }
+
+        private const string ItsOwnCosine = "0.7390851332151606416553120876738734040134117589007574649656806357732846548835475945993761069317665318";
 
         /// <summary>The largest modulus <see cref="AwayFromPoles"/> splits a family over.</summary>
         private const int MostPoleClasses = 24;
@@ -888,13 +1643,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// Whether <paramref name="node"/> is real wherever it has a value over the reals, at real
         /// <paramref name="x"/>: built of <paramref name="x"/>, names known real, real numbers, sums,
         /// differences, products, quotients and whole powers, and of rational powers, natural
-        /// logarithms, moduli and powers of a positive number, of what is so in turn.
+        /// logarithms, inverse trigonometric functions, moduli and powers of a positive number, of what
+        /// is so in turn.
         /// </summary>
         /// <remarks>
         /// Over the reals a root leaves every node of the equation a value
         /// (https://github.com/asc-community/AngouriMath/issues/2886): an even root a radicand of at
-        /// least 0, a logarithm a positive argument, and an odd root below the tenth any radicand,
-        /// whose root of a negative number is real here. So where such a node has a value it is real,
+        /// least 0, a logarithm a positive argument, an arcsine an argument in [-1, 1]
+        /// (https://github.com/asc-community/AngouriMath/issues/3010), and an odd root below the tenth
+        /// any radicand, whose root of a negative number is real here. So where such a node has a value it is real,
         /// though <c>sqrt(x)</c> is not real at every real <c>x</c>.
         /// https://github.com/asc-community/AngouriMath/issues/3003
         /// </remarks>
@@ -910,6 +1667,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(exponent, x),
                 Logf(var logBase, var antilogarithm) => !logBase.Vars.Any() && logBase.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(antilogarithm, x),
                 Absf(var argument) => IsRealWhereItHasAValue(argument, x),
+                Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf => IsRealWhereItHasAValue(node.DirectChildren[0], x),
                 _ => false,
             };
         }
@@ -1107,12 +1865,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 case { Never: true }:
                     return Array.Empty<Entity>();
-                case { From: var from, To: var to } when (from is not null || to is not null) && set == MathS.Sets.Z && scope.IsOwnWholeParameter(n):
+                case { From: var from, To: var to } when (from is not null || to is not null) && WithoutPoints(set) is { } leftOut && scope.IsOwnWholeParameter(n):
+                    // A member taken out at an end moves the end: sqrt(2 pi n) but at n = 0 is over n >= 1.
+                    // https://github.com/asc-community/AngouriMath/issues/3101
+                    while (from is not null && leftOut.Contains(from))
+                        from = from.Add(EInteger.One);
+                    while (to is not null && leftOut.Contains(to))
+                        to = to.Subtract(EInteger.One);
                     if (from is { } low && to is { } high && low.CompareTo(high) > 0)
                         return Array.Empty<Entity>();
                     var where = MathS.Intersection(MathS.Sets.Z, MathS.Sets.Interval(
                         from is { } start ? Integer.Create(start) : Real.NegativeInfinity, from is not null,
                         to is { } end ? Integer.Create(end) : Real.PositiveInfinity, to is not null));
+                    var inside = leftOut.Where(point => (from is null || point.CompareTo(from) > 0) && (to is null || point.CompareTo(to) < 0)).ToList();
+                    if (inside.Count > 0)
+                        where = MathS.SetSubtraction(where, new FiniteSet(inside.Select(point => (Entity)Integer.Create(point))));
                     return new[] { root.Substitute(n, Mint(root, n.SplitIndex() is var (prefix, _) ? prefix : n.Name, where)) };
                 case null:
                     // Read as over a continuum, and then at the whole numbers: e^(x + i) = 2 is
@@ -1123,6 +1890,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return new[] { root };
             }
         }
+
+        /// <summary>Whether <paramref name="set"/> is the whole numbers, or the whole numbers without a few.</summary>
+        internal static bool IsAllButAFew(Set set) => WithoutPoints(set) is not null;
+
+        /// <summary>
+        /// The whole numbers left out of <paramref name="set"/> where it is the whole numbers without a few, none where it
+        /// is the whole numbers, and <see langword="null"/> where it is another set.
+        /// </summary>
+        private static List<EInteger>? WithoutPoints(Set set)
+            => set == MathS.Sets.Z ? new List<EInteger>()
+               : set is SetMinusf(var whole, FiniteSet points) && whole == MathS.Sets.Z && points.All(point => point is Integer)
+                   ? points.Select(point => ((Integer)point).EInteger).ToList() : null;
 
         /// <summary>
         /// Over the reals, a row of a system's answer as its real members: <see langword="null"/>
@@ -1789,7 +2568,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
                 && value.Re.Low.Sign > 0;
 
-        private static bool IsAPositiveNumberOtherThanOne(Entity node)
+        internal static bool IsAPositiveNumberOtherThanOne(Entity node)
             => IsAPositiveNumber(node) && Numerics.PreciseEvaluation.Of(node - 1, NeverRealDigits) is { IsFinite: true } distance
                 && distance.Re.Mignitude.Sign > 0;
 
@@ -2040,6 +2819,104 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return symbolic is null ? null
                     : SignOf(numeric is null ? symbolic : new Sumf(symbolic, numeric), Array.Empty<Variable>());
             }
+        }
+
+        /// <summary>
+        /// <paramref name="expression"/> with each logarithm of <c>c b^r</c> to its own base <c>b</c>, for positive numbers
+        /// <c>b</c> and <c>c</c> and an <c>r</c> real at every real value of its names, written <c>log(b, c) + r</c>, the same
+        /// number: over the reals a root <c>e^(a^2)</c> makes <c>ln(x) &gt;= 0</c> into <c>a^2 &gt;= 0</c>, which holds everywhere.
+        /// https://github.com/asc-community/AngouriMath/issues/3107
+        /// </summary>
+        internal static Entity WithLogarithmsOfPowers(Entity expression)
+            => expression.Nodes.Any(node => node is Logf)
+                ? expression.Replace(static node => node is Logf(var @base, var antilogarithm) && IsAPositiveNumberOtherThanOne(@base)
+                    ? LogarithmOf(antilogarithm, @base) ?? LogarithmOf(antilogarithm.Expand().InnerSimplified, @base)
+                        ?? LogarithmOf(WithOppositesCancelled(antilogarithm), @base) ?? node : node)
+                : expression;
+
+        /// <summary>
+        /// <paramref name="node"/> without the terms and the factors with a name in them that it both has and takes away, the
+        /// same number wherever <paramref name="node"/> has a value: <c>e^5 + a - a</c> is <c>e^5</c>, and <c>a * e^2 / a</c>,
+        /// which has none at <c>a = 0</c>, is <c>e^2</c>. A root put into the equation it solves leaves such pairs.
+        /// </summary>
+        internal static Entity WithOppositesCancelled(Entity node)
+        {
+            List<Entity> plus = new(), minus = new();
+            Terms(node, true);
+            Entity sum = Integer.Zero;
+            foreach (var term in plus)
+                sum = sum is Integer { IsZero: true } ? term : sum + term;
+            foreach (var term in minus)
+                sum -= term;
+            return sum.InnerSimplified;
+
+            void Terms(Entity part, bool added)
+            {
+                if (part is Sumf(var left, var right))
+                {
+                    Terms(left, added);
+                    Terms(right, added);
+                }
+                else if (part is Minusf(var first, var second))
+                {
+                    Terms(first, added);
+                    Terms(second, !added);
+                }
+                else
+                    AddOrCancel(OverCommonFactors(part), added ? plus : minus, added ? minus : plus);
+            }
+
+            static Entity OverCommonFactors(Entity term)
+            {
+                if (term is not (Mulf or Divf))
+                    return term;
+                List<Entity> above = new(), below = new();
+                Factors(term, true);
+                var numerator = above.Aggregate((Entity)Integer.One, (product, factor) => product == Integer.One ? factor : product * factor);
+                return below.Aggregate(numerator, (quotient, factor) => quotient / factor);
+
+                void Factors(Entity part, bool multiplied)
+                {
+                    if (part is Mulf(var left, var right))
+                    {
+                        Factors(left, multiplied);
+                        Factors(right, multiplied);
+                    }
+                    else if (part is Divf(var dividend, var divisor))
+                    {
+                        Factors(dividend, multiplied);
+                        Factors(divisor, !multiplied);
+                    }
+                    else
+                        AddOrCancel(part, multiplied ? above : below, multiplied ? below : above);
+                }
+            }
+
+            static void AddOrCancel(Entity part, List<Entity> to, List<Entity> opposite)
+            {
+                if (!part.Vars.Any() || !opposite.Remove(part))
+                    to.Add(part);
+            }
+        }
+
+        private static Entity? LogarithmOf(Entity antilogarithm, Entity @base)
+        {
+            if (Factors(antilogarithm) is not var (multiple, exponent)
+                || !IsRealEverywhere(exponent, exponent.Vars.ToList()))
+                return null;
+            multiple = multiple.InnerSimplified;
+            return multiple == Integer.One ? exponent : IsAPositiveNumber(multiple) ? new Logf(@base, multiple) + exponent : null;
+
+            // The number and the exponent of the base in a product or a quotient of numbers and powers of the base.
+            (Entity Multiple, Entity Exponent)? Factors(Entity node)
+                => node switch
+                {
+                    Powf(var powerBase, var exponent) when powerBase == @base => (Integer.One, exponent),
+                    Mulf(var left, var right) when Factors(left) is var (c, r) && Factors(right) is var (d, s) => (c * d, r + s),
+                    Divf(var left, var right) when Factors(left) is var (c, r) && Factors(right) is var (d, s) => (c / d, r - s),
+                    _ when !node.Vars.Any() => (node, Integer.Zero),
+                    _ => null,
+                };
         }
 
         /// <summary>

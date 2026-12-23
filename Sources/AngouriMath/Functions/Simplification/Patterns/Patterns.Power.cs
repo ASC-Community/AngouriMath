@@ -98,7 +98,7 @@ namespace AngouriMath.Functions
         /// root all the same. https://github.com/asc-community/AngouriMath/issues/2780
         /// </summary>
         private static Entity AsANumber(Entity exponent)
-            => exponent is Number || exponent.Vars.Any() || exponent.Evaled is not Number folded ? exponent : folded;
+            => exponent is Number || exponent.Vars.Any() || exponent.Evaled is not Number folded || RestsOnARounding(exponent) ? exponent : folded;
 
         /// <summary>
         /// Whether <c>u^a * u^b = u^(a + b)</c> (or <c>u^a / u^b = u^(a - b)</c>) keeps its value
@@ -718,7 +718,9 @@ namespace AngouriMath.Functions
                 // power as a `Powf` of a `Rational`, and `(tan(x) tan(2x))^(3/2)` below the bar
                 // came through here as a power of `3/2 * (-1)` that none of them read --
                 // Timofeev's 606, eight seconds of declines for what the rules answer in one.
-                var written = exponent is null or Number ? exponent : exponent.Evaled is Number folded ? folded : exponent;
+                // Unless rounding made the number: x^(1 - erf(20)) is not x^0.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                var written = exponent is null or Number ? exponent : exponent.Evaled is Number folded && !RestsOnARounding(exponent) ? folded : exponent;
                 var factor = written switch
                 {
                     null => @base,

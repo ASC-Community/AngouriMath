@@ -177,6 +177,41 @@ namespace AngouriMath.Functions
             return collected;
         }
 
+        /// <summary>
+        /// The limit of <paramref name="expr"/> as <paramref name="x"/> grows, where it is a quotient of polynomials in it over
+        /// its other atoms and the dividend is of no higher degree: the quotient of the leading coefficients, or 0. With it,
+        /// every coefficient and the reciprocal of the leading one below: where each is bounded the limit is uniform. Null
+        /// where it is not such a quotient.
+        /// </summary>
+        internal static (Entity Limit, IReadOnlyList<Entity> Parts)? LeadingQuotientIn(Entity expr, Variable x)
+        {
+            var overAtoms = OverItsAtoms(expr, out var atoms);
+            if (atoms.Count > Monomial.Capacity || !atoms.TryGetValue(x, out var name)
+                || atoms.Any(atom => atom.Key != x && atom.Key.ContainsNode(x)))
+                return null;
+            var (numerator, denominator) = SingleQuotient.OverLeastCommonDenominator(overAtoms, new List<Entity>());
+            var variables = atoms.Values.ToList();
+            var indices = Indexed(variables);
+            if (MultivariatePolynomial.TryParse(numerator, indices, Monomial.Capacity) is not { } over
+                || MultivariatePolynomial.TryParse(denominator, indices, Monomial.Capacity) is not { IsZero: false } under)
+                return null;
+            var (above, below) = (over.CoefficientsIn(indices[name]), under.CoefficientsIn(indices[name]));
+            var degree = under.DegreeIn(indices[name]);
+            if (!over.IsZero && over.DegreeIn(indices[name]) > degree)
+                return null;
+            var leading = Written(below[degree]);
+            return (above.TryGetValue(degree, out var top) ? Written(top) / leading : Integer.Zero,
+                above.Values.Concat(below.Values).Select(Written).Append(1 / leading).ToList());
+
+            Entity Written(MultivariatePolynomial coefficient)
+            {
+                var written = coefficient.ToEntity(variables);
+                foreach (var atom in atoms)
+                    written = written.Substitute(atom.Value, atom.Key);
+                return written;
+            }
+        }
+
         /// <summary><paramref name="value"/> with a name for each of its <paramref name="names"/>, which are its atoms.</summary>
         private static Entity OverItsAtoms(Entity value, out Dictionary<Entity, Variable> names)
         {

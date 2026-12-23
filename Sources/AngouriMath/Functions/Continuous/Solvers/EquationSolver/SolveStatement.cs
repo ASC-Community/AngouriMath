@@ -21,9 +21,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
     {
         private static Entity Minus(Entity left, Entity right)
         {
-            if (left.Evaled == 0)
+            // Not a side whose 0 only rounding made: x (1 - erf(20)) > 2 was -2 > 0.
+            // https://github.com/asc-community/AngouriMath/issues/3097
+            // For v3, which removes the rounding, to take out:
+            // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+            if (left.Evaled == 0 && !Entity.RestsOnARounding(left))
                 return -right;
-            if (right.Evaled == 0)
+            if (right.Evaled == 0 && !Entity.RestsOnARounding(right))
                 return left;
             return left - right;
         }
@@ -60,7 +64,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             using var sharing = Numerics.PreciseEvaluation.SharingPowers();
             List<Entity>? survivors = null;
             List<Entity>? poles = null;
-            var failedARealCandidate = false;
+            var (failed, failedARealCandidate) = (false, false);
             var index = 0;
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
             List<Entity>? realDomain = null;
@@ -72,7 +76,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2852
                 IReadOnlyList<Entity> pieces = written.Vars.Any()
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
-                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false })
+                        member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
+                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member), equation, x)
                     : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
@@ -91,6 +96,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             return Unsolved(equation, x);
                         case RootVerdict.Spurious:
                             survivors ??= finite.Take(index).ToList();
+                            failed = true;
                             failedARealCandidate |= IsARealNumber(root);
                             break;
                         default:
@@ -110,7 +116,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b a / 4. And where some pass, they are an answer with roots missing: a degree-twelve
             // polynomial with roots near 1e-12 had eleven numerical candidates fail and was answered
             // with the twelfth alone. Left unsolved, which says only that the roots were not found.
-            if (IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
+            // A family written as its values is no candidate that fails: e^(ln(x)) = 1, read as x = 1, is { 1 }.
+            // https://github.com/asc-community/AngouriMath/issues/3104
+            if (failed && IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
                 return Unsolved(equation, x);
             return survivors.ToSet();
         }
@@ -209,8 +217,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite
                 || EquationSolver.IsSolvingASystem || SolutionParameters.Current is not { } scope)
                 return roots;
+            // One over a part of the whole numbers was cut where its members are real already, unless a name stands beside it:
+            // then only the members the equation has no value at were left out.
             var parameters = finite.SelectMany(root => root.Vars).Distinct()
-                .Where(name => name != x && scope.IsOwnWholeParameter(name) && scope.SetOf(name) == MathS.Sets.Z).ToList();
+                .Where(name => name != x && scope.IsOwnWholeParameter(name)
+                    && (scope.SetOf(name) is { } over && SolutionParameters.IsAllButAFew(over)
+                        || finite.Any(root => root.ContainsNode(name) && root.Vars.Any(other => scope.SetOf(other) is null)))).ToList();
             if (parameters.Count == 0)
                 return roots;
             var continua = finite.SelectMany(root => root.Vars).Distinct().Where(name => name != x && scope.IsOwnRealParameter(name)).ToList();
@@ -262,15 +274,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (equation is Equalsf(var left, var right))
                 equation = left - right;
             // A logarithm's own orders are left out: log(-2, -2) is 1 over the reals, and where a logarithm to a base
-            // that is not positive has a real value is read where it is inverted, not here.
+            // that is not positive has a real value is read where it is inverted, not here. The orders of what is around
+            // it hold the logarithm itself: sqrt(5 - ln(x)) sets 5 - ln(x) >= 0.
             // https://github.com/asc-community/AngouriMath/issues/2956
-            while (equation.Nodes.OfType<Logf>().FirstOrDefault(log => log.ContainsNode(x)) is { } logarithm)
-                equation = equation.Substitute(logarithm, logarithm.Base + logarithm.Antilogarithm);
-            var orders = Conjuncts(equation.DomainConditionIn(Core.Domain.Real))
+            // https://github.com/asc-community/AngouriMath/issues/3107
+            var orders = Conjuncts(equation.DomainConditionWithoutLogarithms(Core.Domain.Real, x))
                 .Where(part => part.ContainsNode(x) && part.Nodes.Any(node => node is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf))
                 .ToList();
             if (orders.Count == 0)
                 return roots;
+            // An order can hold through a logarithm that is not real: abs(ln(a) / 4) <= 1 does at a = -2. To a base that is a
+            // positive number a logarithm is real exactly where its antilogarithm is positive. One in a branch of a piecewise
+            // need not be real where another branch is taken.
+            // https://github.com/asc-community/AngouriMath/issues/3107
+            for (var i = orders.Count - 1; i >= 0; i--)
+                foreach (var logarithm in orders[i].Nodes.OfType<Logf>().Distinct().ToList())
+                    if (logarithm.ContainsNode(x) && SolutionParameters.IsAPositiveNumberOtherThanOne(logarithm.Base)
+                        && !HoldsOnlyWhereItIsReal(orders[i], logarithm) && !equation.Nodes.Any(node => node is Piecewise && node.ContainsNode(logarithm))
+                        && (logarithm.Antilogarithm > Integer.Zero) is var positive && !orders.Contains(positive))
+                        orders.Add(positive);
             List<Entity>? realDomain = null;
             var changed = false;
             var result = new List<Entity>();
@@ -295,7 +317,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var nowhere = false;
                 foreach (var order in orders)
                 {
-                    var atTheRoot = order.Substitute(x, bare).InnerSimplified;
+                    var atTheRoot = SolutionParameters.WithLogarithmsOfPowers(order.Substitute(x, bare)).InnerSimplified;
                     if (atTheRoot is Entity.Boolean { Value: var holds })
                     {
                         if (holds)
@@ -304,7 +326,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         break;
                     }
                     if (already is not null && HasTheConjunct(already, atTheRoot) || added is not null && HasTheConjunct(added, atTheRoot)
-                        || SolutionParameters.IsShownToHoldWhereDefined(atTheRoot))
+                        || SolutionParameters.IsShownToHoldWhereDefined(atTheRoot)
+                        || atTheRoot is Greaterf(var positive, Integer { IsZero: true })
+                            && SolutionParameters.IsShownToHoldWhereDefined(SolutionParameters.WithOppositesCancelled(positive) > Integer.Zero))
                         continue;
                     added = added is null ? atTheRoot : added & atTheRoot;
                 }
@@ -325,6 +349,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             static IEnumerable<Entity> Conjuncts(Entity condition)
                 => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+            // A number that is not real is in no order, so 5 - ln(a) >= 0 holds only where ln(a) is real.
+            bool HoldsOnlyWhereItIsReal(Entity order, Logf logarithm)
+                => order is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf
+                    && IsRealOnlyWhere(new Minusf(order.DirectChildren[0], order.DirectChildren[1]), logarithm);
+
+            // Whether value, a real number plus a multiple of the logarithm, is real only where the logarithm is.
+            bool IsRealOnlyWhere(Entity value, Logf logarithm)
+                => value == logarithm || value switch
+                {
+                    Logf(var @base, var antilogarithm) => SolutionParameters.IsAPositiveNumberOtherThanOne(@base) && IsRealOnlyWhere(antilogarithm, logarithm),
+                    Sumf(var one, var other) => IsReal(one) && IsRealOnlyWhere(other, logarithm) || IsReal(other) && IsRealOnlyWhere(one, logarithm),
+                    Minusf(var one, var other) => IsReal(one) && IsRealOnlyWhere(other, logarithm) || IsReal(other) && IsRealOnlyWhere(one, logarithm),
+                    Mulf(Real { IsZero: false }, var multiple) => IsRealOnlyWhere(multiple, logarithm),
+                    Divf(var multiple, Real { IsZero: false }) => IsRealOnlyWhere(multiple, logarithm),
+                    _ => false,
+                };
+
+            bool IsReal(Entity part) => part.Vars.Any() ? IsRealWhereverDefined(part, x) : part.Evaled is Real;
         }
 
         /// <summary>
@@ -3417,8 +3460,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var node = pending.Pop();
                 if (node is Orf or Andf or Impliesf && node.Evaled is Entity.Boolean)
                     continue;
+                // An argument only rounding makes exact is not: 1 - erf(20) evaluates to 0, and (x + erf(20))/(x + 1) = 0
+                // lost its root -erf(20). https://github.com/asc-community/AngouriMath/issues/3102
                 if (node.DirectChildren.Count > 0 && node.DirectChildren.All(IsExact)
-                    && node.Evaled is Complex { IsFinite: false })
+                    && node.Evaled is Complex { IsFinite: false } && !node.DirectChildren.Any(Entity.RestsOnARounding))
                     return true;
                 foreach (var child in node.DirectChildren)
                     pending.Push(child);
@@ -4068,7 +4113,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 (left, right, above) = (right, left, !above);
             if (RealConstant(right, x) is not { } bound)
                 return BothSides(left, right, above, strict, x);
-            var positive = bound.EDecimal.Sign > 0;
+            // The sign of the constant and not of its rounding: e^x > 1 - erf(20) was RR.
+            // https://github.com/asc-community/AngouriMath/issues/3097
+            var sign = bound.EDecimal.Sign;
+            if (sign == 0 && Entity.RestsOnARounding(right))
+            {
+                if (Entity.OrderByEnclosures(right, Integer.Zero) is not { } order)
+                    return null;
+                sign = order;
+                right = Entity.WithErrorFunctionTailsWritten(right);
+            }
+            var positive = sign > 0;
             switch (left)
             {
                 case Logf(var @base, var u) when RealConstant(@base, x) is { } b && IsAPositiveBaseOtherThanOne(b) && IsRealAtRealX(u, x):
@@ -4079,7 +4134,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return !above ? Empty : MayHaveAPole(u) ? Solve(u > 0 | u <= 0, x) : MathS.Sets.R;
                 case Powf(var u, Rational { ERational: var power } exponent) when exponent is not Integer
                     && power.Denominator.IsEven && power.Sign > 0 && IsRealAtRealX(u, x):
-                    if (bound.EDecimal.Sign >= 0)
+                    if (sign >= 0)
                         return Solve(u >= 0 & Comparison(u, above, strict, MathS.Pow(right, Rational.Create(power.Denominator, power.Numerator))), x);
                     return above ? Solve(u >= 0, x) : Empty;
                 default:
@@ -4157,6 +4212,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         private static Set EndsOf(Entity difference, Variable x)
         {
+            // Where x cancels there is no root, and the sides are equal at every x or at none: x + a <= x holds at every
+            // real x where a is 0 as well as where it is negative.
+            if (TreeAnalyzer.TryGetPolyLinear(difference, x, out var slope, out var constant) && slope.InnerSimplified == Integer.Zero
+                && constant.InnerSimplified is var apart && apart.Vars.Any())
+                return new ConditionalSet(x, apart.EqualTo(Integer.Zero) & x.In(MathS.Sets.R));
             if (!IsWrittenAsAPolynomial(difference, x)
                 && TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials)
                 && monomials.All(monomial => monomial.Key.Sign >= 0 && !monomial.Value.ContainsNode(x)))
@@ -4168,7 +4228,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (polynomial.ContainsNode(x))
                     difference = polynomial;
             }
-            return RealRoots(AnalyticalEquationSolver.Solve(difference, x));
+            var roots = AnalyticalEquationSolver.Solve(difference, x);
+            // Left unsolved for a coefficient only rounding makes 0, it is solved with that coefficient written as a number
+            // that evaluates to its value, as the strict inequality is.
+            // https://github.com/asc-community/AngouriMath/issues/3097
+            if (roots is ConditionalSet && AnalyticalInequalitySolver.WithCoefficientsNotRoundedToZero(difference, x) is { } written)
+                roots = AnalyticalEquationSolver.Solve(written, x);
+            return RealRoots(roots);
 
             static bool IsWrittenAsAPolynomial(Entity node, Variable x)
                 => !node.ContainsNode(x) || node switch
@@ -4234,6 +4300,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Equalsf(var left, var right) when left is Set || right is Set
                     => AnalyticalSetSolver.Solve(left, right, x),
 
+                // A divisor that only rounding makes 0 is written as a number that evaluates to its value, before
+                // x / (1 - erf(20)) is read as x / 0, as an inequality's is.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                Equalsf(var left, var right) when left is not Set && right is not Set && AnalyticalInequalitySolver.DividesByARoundedZero(expr)
+                    => AnalyticalInequalitySolver.WithDivisorsNotRoundedToZero(expr) is { } written ? Solve(written, x) : new ConditionalSet(x, expr),
+
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
                         InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(
@@ -4259,6 +4331,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // abs(u) is two inequalities without it, each on its own half of the line, and
                 // the arms for and and or intersect and unite them. abs(2x - 3) <= 5 was refused.
                 // https://github.com/asc-community/AngouriMath/issues/2579
+                //
+                // Left as the statement, first, where a name stands beside a factor only rounding makes 0: the sign of
+                // a (1 - erf(20)) and the end of a x (1 - erf(20)) > 2 are not read off its value.
+                // https://github.com/asc-community/AngouriMath/issues/3097
+                ComparisonSign comparison when comparison is not Equalsf && comparison.Vars.Any(name => name != x)
+                    && comparison.Nodes.Any(node => node is Mulf or Divf && node.ContainsNode(x) && node.Vars.Any(name => name != x)
+                        && Entity.HasAProductOfARoundedZero(node)) => new ConditionalSet(x, expr),
+                ComparisonSign comparison when comparison is not Equalsf && AnalyticalInequalitySolver.DividesByARoundedZero(comparison) =>
+                    AnalyticalInequalitySolver.WithDivisorsNotRoundedToZero(comparison) is { } written ? Solve(written, x) : new ConditionalSet(x, expr),
                 ComparisonSign comparison when comparison is not Equalsf && InnermostRealAbs(comparison, x) is { } abs =>
                     Solve(abs.Argument >= 0 & comparison.Substitute(abs, abs.Argument)
                         | abs.Argument < 0 & comparison.Substitute(abs, -abs.Argument), x),
@@ -4268,27 +4349,31 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2585
                 ComparisonSign comparison when MonotoneInverted(comparison, x) is { } inverted => inverted,
 
-                Greaterf(var left, var right) => WhereBothSidesAreReal(
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x), left, right, expr, x),
+                Greaterf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x), left, right, expr, x), left, right, expr, x),
                 // An inequality is over the reals, so of the equation's roots only the real ones
                 // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
-                LessOrEqualf(var left, var right) => WhereBothSidesAreReal(
+                LessOrEqualf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(EndsOf(Minus(left, right), x)), Minus(left, right), x), left, right, expr, x),
-                GreaterOrEqualf(var left, var right) => WhereBothSidesAreReal(
+                        ?.Unite(EndsOf(Minus(left, right), x)), Minus(left, right), x), left, right, expr, x), left, right, expr, x),
+                GreaterOrEqualf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, EndsOf(Minus(left, right), x)) : null, Minus(left, right), x), left, right, expr, x),
+                        ? (Set)MathS.Union(above, EndsOf(Minus(left, right), x)) : null, Minus(left, right), x), left, right, expr, x), left, right, expr, x),
 
-                Lessf(var left, var right) => WhereBothSidesAreReal(
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x), left, right, expr, x),
+                Lessf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x), left, right, expr, x), left, right, expr, x),
 
                 Variable when expr == x => new FiniteSet(true),
 
-                Inf(var var, Set set) when var == x => set,
+                // The x in S are the members of S where S is one set, whatever x is. Where x is free in S, the x in S are
+                // those in the S of that x: x in { 1, x^2 } holds at 0 and 1, and { 1, x^2 } says nothing of x.
+                // https://github.com/asc-community/AngouriMath/issues/3108
+                Inf(var var, Set set) when var == x && !set.FreeVariables.Contains(x) => set,
                 // f(x) in S: the members of a listed S each as an equation, an interval as its
                 // two bounds, and anything else left as the set of x with the property, since
                 // a solver that answered "no x" here was answering wrongly -- x^2 in (0; 1) was
                 // the empty set. https://github.com/asc-community/AngouriMath/issues/1409
+                Inf(var member, Set set) when member == x => InASetOfItself(set, expr, x) ?? new ConditionalSet(x, expr),
                 Inf(var member, Set set) when member.ContainsNode(x) => Membership(member, set, x) switch
                 {
                     (Set solved, _) => solved,
@@ -4310,6 +4395,53 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // builder over it evaluates to that.
                 _ => new ConditionalSet(x, expr)
             };
+
+        /// <summary>
+        /// <paramref name="solved"/>, or the set of <paramref name="x"/> for which <paramref name="statement"/>, an
+        /// inequality of <paramref name="left"/> and <paramref name="right"/>, holds, where it was not solved and has a
+        /// coefficient that only rounding makes 0: membership in it is decided number by number, by enclosures.
+        /// https://github.com/asc-community/AngouriMath/issues/3097
+        /// </summary>
+        private static Set? OrTheStatement(Set? solved, Entity left, Entity right, Entity statement, Variable x)
+            => solved ?? (AnalyticalInequalitySolver.HasACoefficientRoundedToZero(left - right, x) ? new ConditionalSet(x, statement) : null);
+
+        /// <summary>
+        /// The <c>x</c> in <paramref name="set"/>, a set with <paramref name="x"/> free in it: as <see cref="Membership"/>
+        /// says it of another member, and in a union those in either side, in an intersection those in both, in a
+        /// difference those in the first and not in the second, and in <c>{ y : p(y) }</c> those with <c>p(x)</c>.
+        /// <see langword="null"/> where that is not solved.
+        /// https://github.com/asc-community/AngouriMath/issues/3108
+        /// </summary>
+        private static Set? InASetOfItself(Set set, Entity statement, Variable x)
+        {
+            switch (set)
+            {
+                case Unionf(Set left, Set right):
+                    return Solve(x.In(left) | x.In(right), x);
+                case Intersectionf(Set left, Set right):
+                    return Solve(x.In(left), x) is { } inLeft && Solve(x.In(right), x) is { } inRight ? Conjunction(inLeft, inRight, statement, x) : null;
+                case SetMinusf(Set left, Set right):
+                    return Solve(x.In(left), x) switch
+                    {
+                        FiniteSet listed => Conjunction(listed, new ConditionalSet(x, !x.In(right)), statement, x),
+                        // Only where each member of the second has a value at every x: 0 is not shown to be in RR \ { 1/x }.
+                        // And where it is a polynomial, whose roots are all listed: of x = floor(x) and x = 30 sin(x) the
+                        // equation solver lists the ones Newton's method found, and 11 was left in RR \ { floor(x) }.
+                        { } within and not ConditionalSet when right is FiniteSet members
+                            && members.All(member => TreeAnalyzer.TryGetPolynomial(member, x, out var monomials) && monomials.Keys.All(power => power.Sign >= 0)
+                                && member.DomainCondition.InnerSimplified is Entity.Boolean { Value: true })
+                            && Solve(x.In(right), x) is FiniteSet without => (Set)MathS.SetSubtraction(within, without),
+                        _ => null,
+                    };
+                case ConditionalSet { Var: var bound, Predicate: var predicate }:
+                    return Solve(predicate.Substitute(bound, x), x);
+                // x = { x } is an equation between sets, which says nothing of a number x.
+                case FiniteSet listed when listed.Any(member => member is Set && member.FreeVariables.Contains(x)):
+                    return null;
+                default:
+                    return Membership(x, set, x).Solved;
+            }
+        }
 
         /// <summary>
         /// The <c>x</c> with <c>f(x)</c> in a set: for a listed set, the union of the equations

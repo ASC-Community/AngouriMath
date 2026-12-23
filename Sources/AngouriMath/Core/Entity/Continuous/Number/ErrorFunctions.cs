@@ -53,7 +53,7 @@ namespace AngouriMath
                     return im.IsZero && re.IsInfinity() ? (re.IsNegative ? Integer.MinusOne : Integer.One) : Real.NaN;
                 if (re.IsZero && im.IsZero)
                     return Integer.Zero;
-                var (erfRe, erfIm) = Erf(re, im, context, extraDigits: 0);
+                var (erfRe, erfIm) = ErfOnce(re, im, context);
                 // Its residual is its argument's: erf(1e-60) is 1.13e-60 and no residual of anything.
                 // https://github.com/asc-community/AngouriMath/issues/2074
                 var scale = im.IsZero ? re : Magnitude((re, im));
@@ -62,6 +62,33 @@ namespace AngouriMath
                 // To go with the downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
                 // https://github.com/asc-community/AngouriMath/issues/3040
                 return Complex.CreateAtScalesNotOntoARational(erfRe.RoundToPrecision(context), erfIm.RoundToPrecision(context), scale, scale);
+            }
+
+            /// <summary>
+            /// The latest arguments of <see cref="Erf(Complex)"/> on this thread, each with the context it was worked out
+            /// in, and its values before rounding. Cleared, rather than evicted, when full.
+            /// </summary>
+            [ThreadStatic] private static Dictionary<(EDecimal Re, EDecimal Im, EContext Context), (EDecimal Re, EDecimal Im)>? latestErf;
+
+            /// <summary>The most values <see cref="latestErf"/> holds.</summary>
+            private const int MaxLatestErf = 64;
+
+            /// <summary>
+            /// <c>erf(re + i im)</c>, worked out once for the same argument and context. A simplification builds the tree
+            /// around a constant over and over, and <c>erf(20)</c> is four hundred terms of its series each time: since
+            /// <c>x (erf(20) - erf(21))</c> stays written, <c>(x^2 + 2 x + 1)/(x + 1 + x (erf(20) - erf(21)))</c> took 12 s,
+            /// most of it there. https://github.com/asc-community/AngouriMath/issues/3102
+            /// </summary>
+            private static (EDecimal Re, EDecimal Im) ErfOnce(EDecimal re, EDecimal im, EContext context)
+            {
+                var latest = latestErf ??= new();
+                if (latest.TryGetValue((re, im, context), out var known))
+                    return known;
+                var value = Erf(re, im, context, extraDigits: 0);
+                if (latest.Count >= MaxLatestErf)
+                    latest.Clear();
+                latest[(re, im, context)] = value;
+                return value;
             }
 
             /// <summary>

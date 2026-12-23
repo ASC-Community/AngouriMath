@@ -315,8 +315,10 @@ namespace AngouriMath
                     // 0 over a matrix not written out is 0 times its inverse, a zero matrix of a size not known, or has
                     // no value where it is a vector; it is not the number 0. https://github.com/asc-community/AngouriMath/issues/2931
                     (Integer(0), var n0) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n0) => null,
+                    // A divisor only rounding makes 0 is not one: 0/(1 - erf(20)) is 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3129
                     (Integer(0), var n0) =>
-                        n0.Evaled is Complex c
+                        n0.Evaled is Complex c && !IsZeroOnlyByRounding(n0)
                         ? c.IsZero ? MathS.NaN : 0
                         : new Providedf(0, new Notf(new Equalsf(n0, 0))),
                     (_, Integer(0)) => Real.NaN,
@@ -379,7 +381,10 @@ namespace AngouriMath
             /// </summary>
             private static Entity? OfALargeWhole(Entity dividend, Entity divisor)
             {
-                if (dividend is not (Powf or Factorialf) || divisor.Evaled is not Integer { EInteger: var m } || m.IsZero)
+                // Nor of a base, an exponent or a modulus that only rounding makes whole: erf(20)^2 mod 1 was 0.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                if (dividend is not (Powf or Factorialf) || divisor.Evaled is not Integer { EInteger: var m } || m.IsZero
+                    || RestsOnARounding(divisor) || dividend.DirectChildren.Any(RestsOnARounding))
                     return null;
                 var modulus = m.Abs();
                 PeterO.Numbers.EInteger? remainder = null;
@@ -672,8 +677,10 @@ namespace AngouriMath
                     // is one. https://github.com/asc-community/AngouriMath/issues/322
                     (Interval interval, var exponent) when exponent is not Set && IntervalArithmetic.Power(interval, exponent, isExact) is { } image => image,
                     (var @base, Interval interval) when @base is not Set && IntervalArithmetic.Exponential(@base, interval, isExact) is { } image => image,
+                    // To an exponent only rounding makes 0, by its sign: 0^(1 - erf(20)) is 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
                     (Integer(0), var x) =>
-                        (isExact ? x.Evaled : x) is Complex c
+                        (isExact ? x.Evaled : x) is Complex c && !(isExact && IsZeroOnlyByRounding(x))
                         ? c.RealPart.IsPositive
                           ? 0
                           : MathS.NaN
@@ -697,11 +704,11 @@ namespace AngouriMath
                     // A matrix not written out to the power 0 is an identity of a size not known, or has no value where
                     // it is not square; it is not the number 1. https://github.com/asc-community/AngouriMath/issues/2931
                     (var x, Integer(0)) when Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(x) => null,
+                    // A base only rounding makes 0 is not one: (x (1 - erf(20)))^0 is 1 where x is not 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
                     (var x, Integer(0)) =>
-                        x.Evaled is Complex c
-                        ? c.IsZero
-                          ? throw new AngouriBugException("Should have already been handled by the above case")
-                          : 1
+                        x.Evaled is Complex c && !IsZeroOnlyByRounding(x)
+                        ? c.IsZero ? MathS.NaN : 1
                         : new Providedf(1, !x.EqualTo(0)),
                     (var n1, Integer(1)) => n1,
                     // https://github.com/asc-community/AngouriMath/issues/281
@@ -2231,7 +2238,12 @@ namespace AngouriMath
                 => ExpandOnOneArgument(Argument,
                     // Numbers only. A codomain says what a node's values are and not where it has
                     // one: arg(prime(x)) is not 0 at x = -3, where prime(x) has no value.
-                    a => a is Complex number ? OfANumber(number, isExact) : null,
+                    a => a is Complex number ? OfANumber(number, isExact)
+                        // Of a constant whose value only rounding made, by its enclosure: arg(1 - erf(20)) was NaN.
+                        // https://github.com/asc-community/AngouriMath/issues/3102
+                        : isExact && IsARealWhoseValueIsRounded(a) && OrderByEnclosures(a, Integer.Zero) is { } order
+                            ? order > 0 ? Integer.Zero : MathS.pi
+                        : null,
                     (@this, a) => ((Argf)@this).New(a), isExact);
         }
 
@@ -2255,6 +2267,9 @@ namespace AngouriMath
             {
                 Complex number => number.Conjugate,
                 _ when IsKnownReal(argument) => argument,
+                // A constant shown real is its own, where its value is not one to take: erf(20) evaluates to 1.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                _ when isExact && IsARealWhoseValueIsRounded(argument) => argument,
                 Conjugatef(var inner) => inner,
                 Sumf(var left, var right) => (new Conjugatef(left) + new Conjugatef(right)).InnerSimplified(isExact),
                 Minusf(var left, var right) => (new Conjugatef(left) - new Conjugatef(right)).InnerSimplified(isExact),
@@ -2574,6 +2589,9 @@ namespace AngouriMath
                         // e^400000 evaluates to +oo, which is no value to take, and its sign is still 1.
                         // https://github.com/asc-community/AngouriMath/issues/2753
                         _ when isExact && SignOfANonzero(a) is { } sign => Integer.Create(sign),
+                        // One whose value only rounding made, by its enclosure: 1 - erf(20) evaluates to 0.
+                        // https://github.com/asc-community/AngouriMath/issues/3102
+                        _ when isExact && IsARealWhoseValueIsRounded(a) && OrderByEnclosures(a, Integer.Zero) is { } order => Integer.Create(order),
                         // sgn(|z|) is 1 wherever z is nonzero and 0 where it is not: |z| is never
                         // negative, so the only question is whether it vanishes. This answered 1
                         // for every argument -- so sgn(abs(x)) simplified to 1, where at x = 0 the
@@ -2736,6 +2754,7 @@ namespace AngouriMath
                         // Only ordered arguments compare. A complex one is left alone rather
                         // than guessed at, which is what SymPy's Min does too.
                         (Real l, Real r) => l.EDecimal.CompareTo(r.EDecimal) <= 0 ? l : r,
+                        _ when isExact && OrderOfRounded(a, b) is { } order => order <= 0 ? a : b,
                         // min(a, a) is a where a is real, and has no value where it is not.
                         var (l, r) when l == r => l.Provided(l.In(MathS.Sets.R)).InnerSimplified(isExact),
                         _ => null
@@ -2754,6 +2773,7 @@ namespace AngouriMath
                     (a, b) => (a, b) switch
                     {
                         (Real l, Real r) => l.EDecimal.CompareTo(r.EDecimal) >= 0 ? l : r,
+                        _ when isExact && OrderOfRounded(a, b) is { } order => order >= 0 ? a : b,
                         var (l, r) when l == r => l.Provided(l.In(MathS.Sets.R)).InnerSimplified(isExact),
                         _ => null
                     },
@@ -2893,10 +2913,22 @@ namespace AngouriMath
                         // is assumed about the sign of a symbol either -- there the value cannot
                         // be read at all and the node is left alone.
                         // https://github.com/asc-community/AngouriMath/issues/881
+                        //
+                        // Nor of an argument whose value only rounding made: x (1 - erf(20)) + 2 evaluates to 2 and is
+                        // negative for x below -2 / (1 - erf(20)). A constant's sign is read from its enclosure instead,
+                        // where it has one: erf(20) - 1 evaluates to 0, and abs(erf(20) - 1) was erf(20) - 1.
+                        // https://github.com/asc-community/AngouriMath/issues/3097
+                        // For v3, which removes the rounding, to take out:
+                        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
                         var argument when argument.Evaled is Real { EDecimal.IsFinite: true } value
-                            => value.EDecimal.IsNegative
-                                ? (-argument).InnerSimplified(isExact)
-                                : argument,
+                            => (RestsOnARounding(argument)
+                                    ? argument.Vars.Count > 0 ? null : OrderByEnclosures(argument, Integer.Zero)
+                                    : value.EDecimal.IsNegative ? -1 : 1) switch
+                                {
+                                    null => null,
+                                    < 0 => (-argument).InnerSimplified(isExact),
+                                    _ => argument
+                                },
 
                         _ => null
                     },

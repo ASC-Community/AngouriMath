@@ -39,7 +39,8 @@ namespace AngouriMath
         /// https://github.com/asc-community/AngouriMath/issues/3074
         /// </para>
         /// </remarks>
-        private static Entity? WithItsSymbolicBreaks(Entity antiderivative, Variable x, Entity from, Entity to, Entity value, Entity? given)
+        private static Entity? WithItsSymbolicBreaks(Entity antiderivative, Variable x, Entity from, Entity to, Entity value, Entity? given,
+            bool fromIsTakenInside = false, bool toIsTakenInside = false)
         {
             if (value.IsNaN || value.InnerSimplified.IsNaN)
                 return value;
@@ -49,10 +50,10 @@ namespace AngouriMath
                 symbolicBreaksUnder = SettingsState.Snapshot();
             }
             var (into, stamp) = (symbolicBreaks, symbolicBreaksUnder);
-            var key = (antiderivative, x, from, to, given);
+            var key = (antiderivative, x, from, to, given, fromIsTakenInside, toIsTakenInside);
             if (!into.TryGetValue(key, out var found))
             {
-                found = new BreaksBetweenTheBounds(x, given).Of(antiderivative, from, to);
+                found = new BreaksBetweenTheBounds(x, given, fromIsTakenInside, toIsTakenInside).Of(antiderivative, from, to);
                 if (SettingsState.StillHolds(stamp))
                 {
                     if (into.Count >= 256)
@@ -68,7 +69,7 @@ namespace AngouriMath
             return condition == Boolean.True ? continuous : new Providedf(continuous, condition);
         }
 
-        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, Entity, Entity?), (Entity Steps, Entity Condition)?>? symbolicBreaks;
+        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, Entity, Entity?, bool, bool), (Entity Steps, Entity Condition)?>? symbolicBreaks;
         [System.ThreadStatic] private static object?[]? symbolicBreaksUnder;
 
         /// <summary>
@@ -89,7 +90,14 @@ namespace AngouriMath
             /// <summary>The poles that are numbers, where one bound is a number and the other is not.</summary>
             private readonly List<(Entity At, Number.Real Value)> numericPoles = new();
 
-            internal BreaksBetweenTheBounds(Variable x, Entity? given) => (this.x, this.given) = (x, given);
+            /// <summary>
+            /// Whether the antiderivative was taken at a bound to its limit from inside the range, <see cref="TakenFromInside"/>:
+            /// a break at the bound is then not one between them.
+            /// </summary>
+            private readonly bool fromIsTakenInside, toIsTakenInside;
+
+            internal BreaksBetweenTheBounds(Variable x, Entity? given, bool fromIsTakenInside, bool toIsTakenInside)
+                => (this.x, this.given, this.fromIsTakenInside, this.toIsTakenInside) = (x, given, fromIsTakenInside, toIsTakenInside);
 
             /// <summary>
             /// The steps and the condition; what the integral diverges to in place of the steps, where it does for every value
@@ -97,15 +105,28 @@ namespace AngouriMath
             /// </summary>
             internal (Entity Steps, Entity Condition)? Of(Entity antiderivative, Entity from, Entity to)
             {
-                // The sum over the roots of p, sum(c(r) ln(x - r)), breaks where p(x) is zero.
+                // A term with no break moves none: that of sqrt(1 + cos(a x)) + x is read as that of sqrt(1 + cos(a x)), in
+                // one argument, and that of 1/cos(x/10)^2 + x has the period of its tangent.
+                // https://github.com/asc-community/AngouriMath/issues/3118
+                var terms = Sumf.LinearChildren(antiderivative).ToList();
+                if (terms.Count > 1 && terms.Where(term => !HasNoBreak(term)).ToList() is var breaking && breaking.Count < terms.Count)
+                {
+                    if (breaking.Count == 0)
+                        return (Number.Integer.Zero, Boolean.True);
+                    antiderivative = breaking.Aggregate(static (all, term) => all + term);
+                }
+                // The sum over the roots of p, sum(c(r) ln(x - r)), breaks where p(x) is zero, and sum(c(r) ln(u - r)) where
+                // p(u) is, and where u breaks. https://github.com/asc-community/AngouriMath/issues/3123
                 var sums = antiderivative.Nodes.OfType<SumOverSetf>().Where(sum => sum.ContainsNode(x)).Distinct().ToList();
                 var zeros = new List<(Entity Zero, Entity? Exponent)>();
+                var argumentsOfSums = new List<Entity>();
                 foreach (var sum in sums)
                 {
-                    if (AntiderivativeBreaks.RootPolynomial(sum, x) is not { } polynomial || AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) != x)
+                    if (AntiderivativeBreaks.RootPolynomial(sum, x) is not { } polynomial || AntiderivativeBreaks.ArgumentOfTheRoots(sum, x) is not { } ofTheRoots)
                         // Read no further, and answered as before.
                         return (Number.Integer.Zero, Boolean.True);
-                    zeros.Add((polynomial, null));
+                    zeros.Add((ofTheRoots == x ? polynomial : polynomial.Substitute(x, ofTheRoots), null));
+                    argumentsOfSums.Add(ofTheRoots);
                 }
                 var read = sums.Count == 0 ? antiderivative
                     : antiderivative.Replace(node => node is SumOverSetf sum && sum.ContainsNode(x) ? Number.Integer.Zero : node);
@@ -115,7 +136,7 @@ namespace AngouriMath
                 if (sums.Count == 0 && InOneArgument(antiderivative) is var (inTheArgument, argument))
                     return Of(inTheArgument, argument.Substitute(x, from).InnerSimplified, argument.Substitute(x, to).InnerSimplified);
 
-                foreach (var node in read.Nodes.Distinct())
+                foreach (var node in read.Nodes.Concat(argumentsOfSums.SelectMany(static inner => inner.Nodes)).Distinct())
                 {
                     if (!node.ContainsNode(x))
                         continue;
@@ -126,20 +147,31 @@ namespace AngouriMath
                         foreach (var zero in AntiderivativeBreaks.FactorsAtZero(@base, x))
                             zeros.Add((zero, exponent));
                 }
-                zeros = zeros.Distinct().ToList();
-                if (zeros.Count == 0)
-                    return (Number.Integer.Zero, Boolean.True);
-
                 var samples = Samples(from, to);
+                // arctan(u) and arccotan(u) are unbounded at u = i and u = -i, which u passes where it is not real: x/c for the
+                // root c of 1/(a x^4 + 1), imaginary for a < 0, whose integral over [0, 1] had a value at a = -2, across a pole.
+                // https://github.com/asc-community/AngouriMath/issues/3133
+                foreach (var node in read.Nodes.Distinct())
+                    if (MayPassTheEndsOfItsCut(node, x) && node.DirectChildren[0] is var ofTheCut && samples.Any(sample => !TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x)))
+                        zeros.Add(((ofTheCut is Divf(var above, var below) ? SquareOf(above) + SquareOf(below) : SquareOf(ofTheCut) + 1).InnerSimplified, null));
+                zeros = zeros.Distinct().ToList();
+                foreach (var node in read.Nodes.Distinct())
+                    if (AntiderivativeBreaks.GammaArgument(node) is { } argumentOfGamma && argumentOfGamma.ContainsNode(x))
+                        BetweenThePolesOfGamma(argumentOfGamma, from, to);
+                var offThePolesOfGamma = conditions.Aggregate((Entity)Boolean.True, (all, one) => all == Boolean.True ? one : all & one);
+                if (zeros.Count == 0)
+                    return (Number.Integer.Zero, offThePolesOfGamma);
+
                 if (samples.Count == 0)
-                    return (Number.Integer.Zero, Boolean.True);
+                    return (Number.Integer.Zero, offThePolesOfGamma);
                 if (!Periodic(antiderivative, from, to, zeros, samples))
                     return null;
                 var points = new List<Entity>();
                 var settled = true;
                 foreach (var (zero, exponent) in zeros)
                 {
-                    var known = Listed(zero, from, to, samples);
+                    var writtenOut = Listed(zero, from, to, samples);
+                    var known = writtenOut;
                     // A real function between two numbers is zero where its sign changes, which says where a root written
                     // through sqrt(a) is between them without asking whether it is real.
                     if (exponent is null && known is not null && from.Evaled is Number.Real { IsFinite: true } && to.Evaled is Number.Real { IsFinite: true }
@@ -147,9 +179,12 @@ namespace AngouriMath
                         known = null;
                     if (known is not { } listed)
                     {
-                        if (!Implicit(antiderivative, zero, from, to, samples))
+                        if (Implicit(antiderivative, zero, from, to, samples))
+                            continue;
+                        // Where it turns at a point with a symbol in it, as x^2 + a x + 1 does, through its roots after all.
+                        if (writtenOut is null)
                             return null;
-                        continue;
+                        listed = writtenOut;
                     }
                     foreach (var at in listed)
                     {
@@ -173,6 +208,55 @@ namespace AngouriMath
                     // The case holds only where a pole is between the bounds.
                     return (Number.Real.NaN, Boolean.True);
                 return condition == Boolean.False ? null : (steps.InnerSimplified, condition);
+            }
+
+            /// <summary>
+            /// The square of <paramref name="expr"/> with that of a square root the radicand, so that a root of the sum of two is
+            /// written without <c>sqrt(r)^2</c>, which reads as real for <c>r &gt;= 0</c> alone.
+            /// </summary>
+            private static Entity SquareOf(Entity expr) => expr switch
+            {
+                Mulf(var left, var right) => SquareOf(left) * SquareOf(right),
+                Divf(var left, var right) => SquareOf(left) / SquareOf(right),
+                Powf(var radicand, Number.Rational half) when half == Number.Rational.Create(1, 2) => radicand,
+                _ => MathS.Sqr(expr)
+            };
+
+            /// <summary>Whether <paramref name="term"/> is continuous wherever it is read: no part of it has a break.</summary>
+            private bool HasNoBreak(Entity term)
+                => !term.ContainsNode(x) || term.Nodes.All(node => !node.ContainsNode(x)
+                    || node is Variable or Sumf or Minusf or Mulf or Divf or Sinf or Cosf or Absf or Arctanf
+                        or Powf(_, Number.Integer { IsNegative: false }) or Powf(Number.Real { IsPositive: true }, _) or Powf(Variable.Constant, _)
+                    && !AntiderivativeBreaks.ZeroAtItsBreaks(node, x).Any() && TreeAnalyzer.IsRealValued(node, x));
+
+            /// <summary>
+            /// Writes the condition that a linear <paramref name="argument"/> of a function with the poles of the gamma function
+            /// passes none of them: that it is positive at both bounds, or, where it is a negative number at one, that it is
+            /// between the same two whole numbers at the other. The integral of digamma(x) over [1, a] is ln((a - 1)!) for a
+            /// positive a, and had no condition. https://github.com/asc-community/AngouriMath/issues/3124
+            /// </summary>
+            private void BetweenThePolesOfGamma(Entity argument, Entity from, Entity to)
+            {
+                if (!Functions.TreeAnalyzer.TryGetPolyLinear(argument, x, out _, out _))
+                    return;
+                var ends = new[] { argument.Substitute(x, from).Simplify(), argument.Substitute(x, to).Simplify() };
+                // With no number at either bound, both are positive or both between the same two whole numbers.
+                if (ends.All(static end => end.Evaled is not Number.Real))
+                {
+                    conditions.Add(new Greaterf(ends[0], Number.Integer.Zero) & new Greaterf(ends[1], Number.Integer.Zero)
+                        | new Equalsf(MathS.Floor(ends[0]), MathS.Floor(ends[1])));
+                    return;
+                }
+                var below = ends.Select(static end => end.Evaled).OfType<Number.Real>().FirstOrDefault(static end => end.IsFinite && end.IsNegative);
+                foreach (var end in ends)
+                    if (end.Evaled is not Number.Real)
+                        if (below is null)
+                            conditions.Add(new Greaterf(end, Number.Integer.Zero));
+                        else
+                        {
+                            var floor = MathS.Floor(below).Evaled;
+                            conditions.Add(new Greaterf(end, floor) & new Lessf(end, (floor + 1).Evaled));
+                        }
             }
 
             /// <summary>
@@ -236,15 +320,33 @@ namespace AngouriMath
 
             private static Entity WithoutConditions(Entity expr) => expr is Providedf provided ? provided.Expression : expr;
 
+            /// <summary>The values a parameter is read at.</summary>
+            private static Entity[] Pool() => new Entity[]
+            {
+                Number.Rational.Create(1, 3), Number.Rational.Create(-1, 3), Number.Rational.Create(5, 4), Number.Rational.Create(-5, 4),
+                Number.Rational.Create(3, 4), Number.Rational.Create(-3, 4), Number.Rational.Create(7, 3), Number.Rational.Create(-7, 3),
+                Number.Rational.Create(23, 5), Number.Rational.Create(-23, 5), Number.Rational.Create(47, 4), Number.Rational.Create(-47, 4)
+            };
+
+            /// <summary>
+            /// Two parameters at every pair of the values, for a break that is between the bounds at few of them: that of
+            /// <c>1/(a + b cos(x))</c> is between -1 and 1 where <c>-a/b</c> is between <c>cos(1)</c> and 1.
+            /// https://github.com/asc-community/AngouriMath/issues/3133
+            /// </summary>
+            private IEnumerable<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> FurtherSamples(Entity from, Entity to)
+            {
+                if (parameters.Count != 2)
+                    yield break;
+                foreach (var one in Pool())
+                    foreach (var other in Pool())
+                        if (Sample(new() { [parameters[0]] = one, [parameters[1]] = other }, from, to) is { } sample)
+                            yield return sample;
+            }
+
             /// <summary>Values of the parameters the conditions are true at, with the bounds there.</summary>
             private List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> Samples(Entity from, Entity to)
             {
-                var pool = new Entity[]
-                {
-                    Number.Rational.Create(1, 3), Number.Rational.Create(-1, 3), Number.Rational.Create(5, 4), Number.Rational.Create(-5, 4),
-                    Number.Rational.Create(3, 4), Number.Rational.Create(-3, 4), Number.Rational.Create(7, 3), Number.Rational.Create(-7, 3),
-                    Number.Rational.Create(23, 5), Number.Rational.Create(-23, 5), Number.Rational.Create(47, 4), Number.Rational.Create(-47, 4)
-                };
+                var pool = Pool();
                 var samples = new List<(Dictionary<Variable, Entity>, Number.Real, Number.Real)>();
                 for (var k = 0; k < (parameters.Count > 1 ? 24 : pool.Length); k++)
                 {
@@ -318,8 +420,16 @@ namespace AngouriMath
                     {
                         if (kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, point.At, samples) is { } step)
                         {
-                            steps += step * (((to - from) / period).Simplify() is Number.Integer wholePeriods ? wholePeriods
-                                : PeriodsPast(to, point.At, period) - PeriodsPast(from, point.At, period));
+                            var (pastTo, pastFrom) = (toIsTakenInside ? WholePeriodsPast(to, point.At, period) : null,
+                                fromIsTakenInside ? WholePeriodsPast(from, point.At, period) : null);
+                            if (pastTo is null && pastFrom is null)
+                                steps += step * (((to - from) / period).Simplify() is Number.Integer wholePeriods ? wholePeriods
+                                    : PeriodsPast(to, point.At, period) - PeriodsPast(from, point.At, period));
+                            else
+                                // The one at the bound is past it where the other bound is, and is not where that is before it.
+                                // https://github.com/asc-community/AngouriMath/issues/3112
+                                steps += step * ((pastTo is { } atTo ? atTo + (SideOf(from, to) - 1) / 2 : PeriodsPast(to, point.At, period))
+                                    - (pastFrom is { } atFrom ? atFrom + (SideOf(to, from) - 1) / 2 : PeriodsPast(from, point.At, period))).InnerSimplified;
                             continue;
                         }
                         // A pole: no whole number of periods past it between the bounds.
@@ -344,14 +454,27 @@ namespace AngouriMath
                 else if ((start ?? end) is { IsFinite: true } known)
                 {
                     // The poles nearest to the bound that is a number, either side of it.
-                    const int Reach = 10;
+                    // Further out until there is one on each side: tan(x/20) + x has its first at 10 pi.
+                    // https://github.com/asc-community/AngouriMath/issues/3122
                     var breaks = new List<(Entity At, Number.Real Value)>();
-                    foreach (var (zero, _) in numeric)
-                        if (!AntiderivativeBreaks.ZerosOf(zero, x, (Number.Real)(known - Reach).Evaled, (Number.Real)(known + Reach).Evaled, breaks))
-                            return false;
-                    foreach (var point in Distinct(breaks))
-                        if (!samples.Take(3).All(sample => KindAt(antiderivative, sample.Values, point.At) is Kind.Continuous))
-                            numericPoles.Add(point);
+                    for (var reach = 10; reach <= 640; reach *= 4)
+                    {
+                        var further = new List<(Entity At, Number.Real Value)>();
+                        if (!numeric.All(one => AntiderivativeBreaks.ZerosOf(one.Zero, x, (Number.Real)(known - reach).Evaled, (Number.Real)(known + reach).Evaled, further)))
+                        {
+                            if (breaks.Count == 0)
+                                return false;
+                            break;
+                        }
+                        foreach (var point in Distinct(further).Where(point => !breaks.Any(earlier => (earlier.Value - point.Value).EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0)))
+                        {
+                            breaks.Add(point);
+                            if (!samples.Take(3).All(sample => KindAt(antiderivative, sample.Values, point.At) is Kind.Continuous))
+                                numericPoles.Add(point);
+                        }
+                        if (numericPoles.Any(pole => pole.Value < known) && numericPoles.Any(pole => pole.Value > known) || breaks.Count > 64)
+                            break;
+                    }
                     if (breaks.Count > 0 && numericPoles.Count == 0)
                         return true;
                 }
@@ -359,6 +482,9 @@ namespace AngouriMath
                     return false;
                 zeros.RemoveAll(numeric.Contains);
                 return true;
+
+                static Number.Integer? WholePeriodsPast(Entity bound, Entity at, Entity period)
+                    => ((bound - at) / period).Expand().Simplify() as Number.Integer;
 
                 static Entity PeriodsPast(Entity bound, Entity at, Entity period)
                 {
@@ -395,8 +521,9 @@ namespace AngouriMath
                 if (EquationSolver.Solve(zero, x) is not Set.FiniteSet families)
                     return null;
                 var roots = new List<Entity>();
-                foreach (var family in families)
+                foreach (var written in families)
                 {
+                    var family = WithItsZeroRadicandsTaken(written);
                     var fresh = family.Vars.Where(variable => variable != x && !zero.Vars.Contains(variable)).Distinct().ToList();
                     if (family.ContainsNode(x) || fresh.Count > 1)
                         return null;
@@ -427,11 +554,27 @@ namespace AngouriMath
             private bool At(Entity antiderivative, Entity zero, Entity? exponent, Entity at, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
+                // A root the solver provides for a condition is a break where that holds, and none where it fails: sqrt(x) + a
+                // is zero at a^2 for a <= 0 alone, and the integral of 1/(sqrt(x) + a) over [0, 1] was provided that a <= 0.
+                Entity? exists = null;
+                while (at is Providedf(var root, var predicate))
+                    (at, exists) = (root, exists is null ? predicate : exists & predicate);
+                exists = exists is null ? null : OverRealParameters(exists).InnerSimplified;
+                if (exists == Boolean.True)
+                    exists = null;
+                bool IsThere(Dictionary<Variable, Entity> values) => exists is null || At(exists, values).Evaled != Boolean.False;
+                if (toIsTakenInside && IsTheBound(sample => sample.To) || fromIsTakenInside && IsTheBound(sample => sample.From))
+                    return true;
+                bool IsTheBound(System.Func<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To), Number.Real> bound)
+                    => samples.All(sample => At(at, sample.Values).Evaled is Number.Real { IsFinite: true } value && bound(sample) is { IsFinite: true } there
+                        && (value - there).EDecimal.Abs().CompareTo(EDecimal.Create(1, -30)) < 0);
                 var inside = new List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)>();
                 var outside = false;
                 var real = true;
                 foreach (var sample in samples)
-                    if (At(at, sample.Values).Evaled is not Number.Real value)
+                    if (!IsThere(sample.Values))
+                        outside = true;
+                    else if (At(at, sample.Values).Evaled is not Number.Real value)
                         real = false;
                     else if (IsBetween(value, sample.From, sample.To))
                         inside.Add(sample);
@@ -454,19 +597,19 @@ namespace AngouriMath
                             foreach (var solution in solutions)
                                 if (solution.Evaled is Number.Real { IsFinite: true }
                                     && new Dictionary<Variable, Entity>(others) { [parameter] = solution } is var halfway
-                                    && Sample(halfway, from, to) is { } sample
+                                    && IsThere(halfway) && Sample(halfway, from, to) is { } sample
                                     && At(at, sample.Item1).Evaled is Number.Real value && IsBetween(value, sample.Item2, sample.Item3))
                                     inside.Add(sample);
                         }
                 // At a bound a jump is taken half way, as sgn(0) is, where the antiderivative is.
-                var atABound = inside.Count == 0 && AtABound(antiderivative, at, from, to, samples);
+                var atABound = inside.Count == 0 && exists is null && AtABound(antiderivative, at, from, to, samples);
                 if (inside.Count == 0 && !atABound)
                     return true;
                 // A power with a symbol in its exponent is one thing or the other as the symbol has it.
                 var kinds = (atABound ? samples : inside).Take(exponent is null ? 4 : 12).Select(sample => KindAt(antiderivative, sample.Values, At(at, sample.Values))).ToList();
                 if (kinds.All(kind => kind is Kind.Continuous))
                     return true;
-                if (real && exponent is null && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
+                if (real && exponent is null && exists is null && !LeavesTheRealsBesideARadical() && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
                 {
                     steps += step * (SideOf(to, at) - SideOf(from, at)) / 2;
                     return true;
@@ -475,7 +618,7 @@ namespace AngouriMath
                     return true;
                 // Where the exponent is not negative the power is continuous.
                 Entity? continuous = exponent is null ? null : new Greaterf(exponent, Number.Integer.Zero);
-                if (!outside && continuous is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
+                if (!outside && continuous is null && exists is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
                 {
                     divergesTo = divergesTo is { } other && other != sign ? Number.Real.NaN : sign;
                     return true;
@@ -488,15 +631,90 @@ namespace AngouriMath
                     return true;
                 }
                 var (start, finish) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
-                if (continuous is null && at.Evaled is Number.Real number && (start is null) != (finish is null) && (start ?? finish)!.IsFinite)
+                if (continuous is null && exists is null && at.Evaled is Number.Real number && (start is null) != (finish is null) && (start ?? finish)!.IsFinite)
                 {
                     numericPoles.Add((at, number));
                     return true;
                 }
                 if (NotBetween(zero, at, from, to, real, start, finish) is not { } apart)
                     return false;
+                // Where a coefficient the root is written over is 0 the root is another, or there is none, so that part of its
+                // condition is asked for as it is. Where another part fails the root is none.
+                var parts = exists is null ? new() : Conjuncts(exists).ToList();
+                foreach (var part in parts.Where(static part => part is Notf(Equalsf)))
+                    conditions.Add(part);
+                foreach (var part in parts.Where(static part => part is not Notf(Equalsf)))
+                    apart = Negated(part) | apart;
                 conditions.Add(continuous is null ? apart : continuous | apart);
                 return true;
+
+                // sqrt(a x^2 + 1) is real up to 1/sqrt(-a) and not past it. The limits either side of a break written with a
+                // radical take seconds, to say what a value off the real line steps by.
+                bool LeavesTheRealsBesideARadical()
+                    => at.Nodes.Any(static node => node is Powf(var radicand, Number.Rational and not Number.Integer) && radicand.Vars.Any())
+                        && inside.Take(2).Any(sample => IsNotReal(sample.Values, -1) || IsNotReal(sample.Values, 1));
+
+                bool IsNotReal(Dictionary<Variable, Entity> values, int side)
+                    => Near(antiderivative, values, At(at, values), side) is { ImaginaryPart.EDecimal: var imaginary } && imaginary.Abs().CompareTo(EDecimal.Create(1, -30)) > 0;
+
+                static IEnumerable<Entity> Conjuncts(Entity condition)
+                    => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+                static Entity Negated(Entity part) => part switch
+                {
+                    GreaterOrEqualf(var left, var right) => new Lessf(left, right),
+                    LessOrEqualf(var left, var right) => new Greaterf(left, right),
+                    Greaterf(var left, var right) => new LessOrEqualf(left, right),
+                    Lessf(var left, var right) => new GreaterOrEqualf(left, right),
+                    _ => new Notf(part).InnerSimplified
+                };
+            }
+
+            /// <summary>
+            /// <paramref name="expr"/> with each root of a radicand that is identically 0 taken to be 0: a discriminant that
+            /// cancels, of the double zero <c>-1/a</c> of <c>(a x + 1)^2</c>, is a rounding away from it at a number.
+            /// </summary>
+            private static Entity WithItsZeroRadicandsTaken(Entity expr)
+                => expr.Replace(static node => node is Powf(var radicand, Number.Rational { IsPositive: true } and not Number.Integer) && radicand.Vars.Any()
+                    && Functions.IdenticalZero.Of(radicand) == Functions.IdenticalZero.Verdict.Yes ? Number.Integer.Zero : node) is var taken && taken != expr
+                        ? taken.InnerSimplified : expr;
+
+            /// <summary>
+            /// <paramref name="condition"/> for real values of the names, in which the argument of a real <c>u</c> is 0 or pi:
+            /// <c>-pi/2 &lt; arg(u) and arg(u) &lt;= pi/2</c>, of a root the solver takes out of a radical, is <c>u &gt; 0</c>.
+            /// </summary>
+            private Entity OverRealParameters(Entity condition)
+            {
+                if (condition is not (Andf or Orf or Notf or ComparisonSign))
+                    return condition;
+                var arguments = condition.Nodes.OfType<Argf>().Distinct().ToList();
+                if (arguments.Count == 0)
+                    return condition;
+                if (arguments.Count == 1 && WhereReal(arguments[0].Argument) == Boolean.True)
+                {
+                    var (positive, negative) = (condition.Substitute(arguments[0], Number.Integer.Zero), condition.Substitute(arguments[0], MathS.pi));
+                    if (positive.Vars.All(static name => name.IsConstant) && positive.Evaled is Boolean above && negative.Evaled is Boolean below)
+                        return (above.Value, below.Value) switch
+                        {
+                            (true, true) => new Notf(new Equalsf(arguments[0].Argument, Number.Integer.Zero)),
+                            (true, false) => new Greaterf(arguments[0].Argument, Number.Integer.Zero),
+                            (false, true) => new Lessf(arguments[0].Argument, Number.Integer.Zero),
+                            _ => Boolean.False
+                        };
+                }
+                return condition switch
+                {
+                    Andf(var left, var right) => new Andf(OverRealParameters(left), OverRealParameters(right)),
+                    Orf(Equalsf(var left, Number.Integer { IsZero: true }) zero, var right) => OverRealParameters(right) switch
+                    {
+                        Greaterf(var other, Number.Integer { IsZero: true }) when other == left => new GreaterOrEqualf(left, Number.Integer.Zero),
+                        Lessf(var other, Number.Integer { IsZero: true }) when other == left => new LessOrEqualf(left, Number.Integer.Zero),
+                        var other => new Orf(zero, other)
+                    },
+                    Orf(var left, var right) => new Orf(OverRealParameters(left), OverRealParameters(right)),
+                    Notf(var argument) => new Notf(OverRealParameters(argument)),
+                    _ => condition
+                };
             }
 
             /// <summary>
@@ -640,7 +858,7 @@ namespace AngouriMath
             private bool Implicit(Entity antiderivative, Entity zero, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                if (!samples.Any(sample => BreaksBetween(antiderivative, zero, sample)))
+                if (!samples.Any(sample => BreaksBetween(antiderivative, zero, sample)) && !FurtherSamples(from, to).Any(sample => BreaksBetween(antiderivative, zero, sample)))
                     return true;
                 var (start, end) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
                 if (start is { IsFinite: false } || end is { IsFinite: false })
@@ -701,7 +919,35 @@ namespace AngouriMath
                     }
                     before = (at, sign);
                 }
+                // Nor does one that touches 0 change sign, as 1 + cos(a x) does: the least modulus among neighbours is looked
+                // for between them, and is one where it is 0. https://github.com/asc-community/AngouriMath/issues/3118
+                var read = Enumerable.Range(0, Parts + 1).Select(k => (Number.Real)(low + (high - low) * Number.Rational.Create(k, Parts)).Evaled)
+                    .Select(at => (At: at, Modulus: ModulusAt(at))).ToList();
+                for (var k = 1; k < Parts; k++)
+                {
+                    if (read[k].Modulus is not { } here || read[k - 1].Modulus is not { } left || read[k + 1].Modulus is not { } right
+                        || here.CompareTo(left) > 0 || here.CompareTo(right) > 0)
+                        continue;
+                    var (a, b) = (read[k - 1].At.EDecimal, read[k + 1].At.EDecimal);
+                    for (var step = 0; step < 120; step++)
+                    {
+                        var third = b.Subtract(a).Divide(3, EContext.CliDecimal.WithBigPrecision(60));
+                        var (first, second) = (a.Add(third), b.Subtract(third));
+                        if (ModulusAt(Number.Real.Create(first)) is not { } atFirst || ModulusAt(Number.Real.Create(second)) is not { } atSecond)
+                            break;
+                        if (atFirst.CompareTo(atSecond) < 0)
+                            b = second;
+                        else
+                            a = first;
+                    }
+                    var touches = Number.Real.Create(a);
+                    if (ModulusAt(touches) is not { } least || least.CompareTo(left.Add(right).Multiply(EDecimal.Create(1, -30))) < 0)
+                        if (KindAt(antiderivative, sample.Values, touches) is not Kind.Continuous)
+                            return true;
+                }
                 return false;
+
+                EDecimal? ModulusAt(Number.Real at) => there.Substitute(x, at).Evaled is Number.Real { IsFinite: true } value ? value.EDecimal.Abs() : null;
 
                 int? SignAt(Entity at) => there.Substitute(x, at).Evaled is Number.Real { IsFinite: true, IsZero: false } value ? value.EDecimal.Sign : null;
             }
@@ -743,8 +989,13 @@ namespace AngouriMath
             /// </summary>
             private Entity? StepAt(Entity antiderivative, Entity at, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left);
-                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right);
+                // Beside a break with a symbol in it each limit costs more, and one not decided in a few is not decided in the
+                // most either: that of sqrt(a x^2 + 1) at 1/sqrt(-a) went on for minutes. The jump is then kept out by a condition.
+                var limits = at.Vars.Any() ? LimitsBesideASymbolicBreak : LimitsAtABound;
+                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left, limits: limits);
+                if (before.IsNaN || before.Nodes.Any(static node => node is Limitf))
+                    return null;
+                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right, limits: limits);
                 if (before.IsNaN || after.IsNaN || before.Nodes.Concat(after.Nodes).Any(node => node is Limitf))
                     return null;
                 var step = (after - before).Simplify();

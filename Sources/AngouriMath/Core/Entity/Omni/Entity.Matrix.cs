@@ -840,6 +840,7 @@ namespace AngouriMath
             /// </remarks>
             private static bool? IsZeroAtSampledPoints(Entity entry)
             {
+                var ofExactNumbers = IsOfExactNumbers(entry);
                 // The evaluations read a real and an imaginary part and a logarithm, and neither of these.
                 entry = entry.Replace(static node => node switch
                 {
@@ -863,7 +864,7 @@ namespace AngouriMath
                                 ? Number.Complex.Create(Sampled(0, i), Sampled(1, i))
                                 : Number.Complex.Create(Sampled(2, i).Negate(), Sampled(3, i).Negate()));
                     }
-                    switch (IsZeroAtAPoint(pinned))
+                    switch (IsZeroAtAPoint(pinned, ofExactNumbers))
                     {
                         case false:
                             return false;
@@ -908,9 +909,12 @@ namespace AngouriMath
             /// <summary>
             /// Whether a number with no symbols is 0: <see langword="false"/> where an enclosure of it excludes 0,
             /// <see langword="true"/> where one at forty or eighty digits is within <c>1e-30</c> of it, otherwise
-            /// <see langword="null"/>.
+            /// <see langword="null"/>. Where the entry is <paramref name="ofExactNumbers"/>, one that near 0 is read in as
+            /// many digits as it takes to tell it from 0: the rank of <c>[[1, erf(20)], [1, 1]]</c>, whose determinant is
+            /// <c>5.4 10^(-176)</c>, was 1. One with a decimal in it is no nearer its value than the decimal is.
+            /// https://github.com/asc-community/AngouriMath/issues/3129
             /// </summary>
-            private static bool? IsZeroAtAPoint(Entity value)
+            private static bool? IsZeroAtAPoint(Entity value, bool ofExactNumbers)
             {
                 if (Numerics.IntervalEvaluation.Of(value) is { IsFinite: true } inDoubles
                     && (!inDoubles.Re.ContainsZero || !inDoubles.Im.ContainsZero))
@@ -922,7 +926,7 @@ namespace AngouriMath
                             return false;
                         if (PeterO.Numbers.EDecimal.Max(inDecimals.Re.Magnitude, inDecimals.Im.Magnitude)
                                 .CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) <= 0)
-                            return true;
+                            return !ofExactNumbers || !IsShownNotToBe(WithErrorFunctionTailsWritten(value), Number.Integer.Zero);
                     }
                 return null;
             }

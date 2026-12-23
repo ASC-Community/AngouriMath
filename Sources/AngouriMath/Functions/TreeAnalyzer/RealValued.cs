@@ -296,6 +296,15 @@ namespace AngouriMath.Functions
                 case Logf(var logBase, var antilogarithm) when !logBase.ContainsNode(x)
                         && IsARealNumber(logBase.Evaled) && ((Complex)logBase.Evaled).RealPart.IsPositive:
                     return Both(WhereReal(antilogarithm, x), Bound(antilogarithm, new Greaterf(antilogarithm, Integer.Zero), x));
+                // log(x, 2) is ln(2) / ln(x), real for a positive x other than 1.
+                // https://github.com/asc-community/AngouriMath/issues/3121
+                case Logf(var logBase, var antilogarithm) when logBase.ContainsNode(x):
+                    return Both(
+                        Both(WhereReal(logBase, x), Bound(logBase, new Greaterf(logBase, Integer.Zero) & !logBase.EqualTo(Integer.One), x)),
+                        antilogarithm.ContainsNode(x)
+                            ? Both(WhereReal(antilogarithm, x), Bound(antilogarithm, new Greaterf(antilogarithm, Integer.Zero), x))
+                            : IsARealNumber(antilogarithm.Evaled) && ((Complex)antilogarithm.Evaled).RealPart.IsPositive
+                                ? Entity.Boolean.True : Entity.Boolean.False);
                 // cos(i y) is cosh(y).
                 case Cosf or Secantf:
                     return Either(WhereReal(expr.DirectChildren[0], x), WhereImaginary(expr.DirectChildren[0], x));
@@ -908,6 +917,57 @@ namespace AngouriMath.Functions
             return OnIt(one.Argument) && OnIt(other.Argument);
         }
 
+        private enum InverseHyperbolic { None, Arcosh, Artanh, Arcotanh }
+
+        /// <summary>
+        /// The <c>v</c> of which <paramref name="antilogarithm"/> is <c>v + sqrt(v + 1) sqrt(v - 1)</c>,
+        /// <c>(1 + v) / (1 - v)</c> or <c>(v + 1) / (v - 1)</c>, as <c>arcosh(v)</c>, <c>artanh(v)</c> and
+        /// <c>arcotanh(v)</c> are written, and <see langword="null"/> for any other.
+        /// </summary>
+        /// <remarks>
+        /// With <c>w</c> the first, <c>v = (w + 1 / w) / 2</c> and <c>|w| &gt;= 1</c>, so <c>w</c> is negative just where
+        /// <c>v &lt;= -1</c>, and <c>im(v) = im(w) (1 - 1 / |w|^2) / 2</c> has its sign there. The second is negative just where
+        /// <c>v</c> is real and <c>v^2 &gt; 1</c>, and its imaginary part is <c>2 im(v) / |1 - v|^2</c>; the third
+        /// just where <c>v</c> is real and <c>v^2 &lt; 1</c>, and its is <c>-2 im(v) / |v - 1|^2</c>. So <c>v</c> says how
+        /// the logarithm meets its cut, in a fraction of the size: <c>x arcosh(i x sin(x) - 2)</c> keeps its derivative
+        /// at 0, where the condition written in <c>w</c> was past the most a condition is written in.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </remarks>
+        private static Entity? AnInverseHyperbolicArgument(Entity antilogarithm, out InverseHyperbolic shape)
+        {
+            shape = InverseHyperbolic.None;
+            switch (antilogarithm)
+            {
+                case Sumf(var v, Mulf(Powf(var above, var half), Powf(var below, var otherHalf)))
+                        when half == Rational.Create(1, 2) && otherHalf == half && ApartBy(above, v, 1) && ApartBy(below, v, -1):
+                    shape = InverseHyperbolic.Arcosh;
+                    return v;
+                case Divf(Sumf(Integer(1), var v), Minusf(Integer(1), var u)) when u == v:
+                    shape = InverseHyperbolic.Artanh;
+                    return v;
+                case Divf(Sumf(var v, Integer(1)), Minusf(var u, Integer(1))) when u == v:
+                    shape = InverseHyperbolic.Arcotanh;
+                    return v;
+                default:
+                    return null;
+            }
+
+            // u - v is the number, as written, u = v + 1, or with the numbers gathered, u = x - 1 for v = x - 2.
+            static bool ApartBy(Entity u, Entity v, int by)
+                => u is Sumf(var shifted, Integer { EInteger: var up }) && shifted == v && up.Equals(EInteger.FromInt32(by))
+                || u is Minusf(var lowered, Integer { EInteger: var down }) && lowered == v && down.Equals(EInteger.FromInt32(-by))
+                || WithoutItsNumber(u) is var (rest, number) && WithoutItsNumber(v) is var (otherRest, otherNumber)
+                    && rest == otherRest && (number - otherNumber).Evaled == Integer.Create(by);
+
+            static (Entity, Entity) WithoutItsNumber(Entity e) => e switch
+            {
+                Sumf(var rest, Number.Complex number) => (rest, number),
+                Sumf(Number.Complex number, var rest) => (rest, number),
+                Minusf(var rest, Number.Complex number) => (rest, -number),
+                _ => (e, Integer.Zero)
+            };
+        }
+
         /// <summary>Whether <paramref name="node"/> has a branch cut in an argument that has <paramref name="x"/> in it.</summary>
         internal static bool HasACut(Entity node, Variable x)
             => CutsOf(node, x).Any(cut => cut.Argument.ContainsNode(x));
@@ -932,8 +992,18 @@ namespace AngouriMath.Functions
             static Entity RightOfZero(Entity re, Entity im) => new Greaterf(re, Integer.Zero);
             switch (node)
             {
+                // The logarithm of an inverse hyperbolic function is read by that function's argument,
+                // which is on the same side of the reals.
                 case Logf(var @base, var antilogarithm):
-                    yield return (antilogarithm, NegativeReal, true, Always, Never);
+                    if (AnInverseHyperbolicArgument(antilogarithm, out var shape) is { } hyperbolic)
+                        yield return shape switch
+                        {
+                            InverseHyperbolic.Arcosh => (hyperbolic, static (re, im) => im.EqualTo(Integer.Zero) & new LessOrEqualf(re, Integer.MinusOne), true, Always, Never),
+                            InverseHyperbolic.Artanh => (hyperbolic, PastOne, true, Always, Never),
+                            _ => (hyperbolic, WithinOne, true, Never, Always),
+                        };
+                    else
+                        yield return (antilogarithm, NegativeReal, true, Always, Never);
                     yield return (@base, NegativeReal, true, Always, Never);
                     break;
                 case Powf(var @base, var exponent) when exponent.Evaled is Integer

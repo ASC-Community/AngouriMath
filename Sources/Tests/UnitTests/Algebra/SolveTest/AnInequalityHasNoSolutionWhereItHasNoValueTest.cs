@@ -166,5 +166,20 @@ namespace AngouriMath.Tests.Algebra
                 Assert.Equal(expected.ToEntity().InnerSimplified, inequality.ToEntity().Solve("x").InnerSimplified);
             }
         }
+
+        // x + a <= x is a <= 0, and was answered for a < 0 alone.
+        [Theory]
+        [InlineData("x + a <= x", "0", true)]
+        [InlineData("x + a <= x", "-1", true)]
+        [InlineData("x + a <= x", "1", false)]
+        [InlineData("x + a < x", "0", false)]
+        [InlineData("(x + a)^2 >= x^2 + 2 a x", "0", true)]
+        [InlineData("x in [abs(x); x + a]", "0", true)]
+        public void TheUnknownCancelsWithASymbolLeft(string inequality, string value, bool holds)
+        {
+            var solved = (Set)inequality.ToEntity().Solve("x").Substitute("a", value).InnerSimplified;
+            Assert.True(solved.TryContains(3, out var contains));
+            Assert.Equal(holds, contains);
+        }
     }
 }

@@ -157,15 +157,34 @@ namespace AngouriMath
                     // Its breaks are placed where the case holds, which is where its predicate does and no earlier one's.
                     var here = cases.Aggregate(given is null ? @case.Predicate : given & @case.Predicate,
                         (all, earlier) => all & new Notf(earlier.Predicate));
-                    if (AcrossTheRange(@case.Expression, x, from, to, here) is not { } value)
+                    var across = AcrossTheRange(@case.Expression, x, from, to, here);
+                    if ((across is { IsNaN: false } ? across : AtItsParameter(@case) ?? across) is not { } value)
                         return null;
                     cases.Add(new Providedf(value, @case.Predicate));
                 }
                 return new Piecewise(cases);
+
+                // The case of one value of a parameter, with that written for it: x ln(x^2 + a) - 2 x - 2 a/x, of 4 a = 0, was
+                // not taken to 0, where 2 a/x is nothing at a = 0.
+                Entity? AtItsParameter(Providedf @case)
+                    => @case.Predicate is Equalsf(var left, Number.Integer { IsZero: true }) && left.Vars.Distinct().Where(static name => !name.IsConstant).ToList() is { Count: 1 } names
+                        && TreeAnalyzer.TryGetPolyLinear(left, names[0], out var slope, out var intercept) && slope.Evaled is Number.Real { IsFinite: true, IsZero: false }
+                        && (-intercept / slope).InnerSimplified is Number.Rational only
+                        && (from.Substitute(names[0], only).InnerSimplified, to.Substitute(names[0], only).InnerSimplified) is var (start, end)
+                            ? start == end && start is Number.Real { IsFinite: true } ? Number.Integer.Zero
+                                : AcrossTheRange(@case.Expression.Substitute(names[0], only).InnerSimplified, x, start, end, given) : null;
             }
             var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
                 (lower, upper) = (null, null);
+            if (lower is not null && upper is not null && lower != upper && HoldsCasesOn(antiderivative, x))
+                return CaseByCase(antiderivative, x, from, to, lower, upper, given);
+            if (antiderivative.Nodes.Any(node => node is Piecewise cases && cases.Cases.Any(@case => @case.Predicate.ContainsNode(x))))
+            {
+                if (WithItsCasesJoined(antiderivative, x) is not { } joined)
+                    return null;
+                antiderivative = joined;
+            }
             var asFound = antiderivative;
             if ((lower is null || upper is null) && MayHoldAModulusOffTheRealLine(antiderivative, x))
                 return null;
@@ -183,15 +202,19 @@ namespace AngouriMath
                     lower is null || upper is null ? null : lower < upper ? lower : upper,
                     lower is null || upper is null ? null : lower < upper ? upper : lower) is not { } crossings)
                 return null;
+            var (nearingTheTop, nearingTheBottom) = lower == upper && lower is not null ? (antiderivative, antiderivative)
+                : lower is null || upper is null ? (TakenFromInside(antiderivative, x, to, from), TakenFromInside(antiderivative, x, from, to))
+                : (antiderivative, antiderivative);
             if (lower is null || upper is null || lower == upper)
-                return AtTheBoundOrBesideIt(antiderivative, x, to, from, continuousInside: false, out var topIsBesideItsBreaks) is { } atTheTop
-                    && AtTheBoundOrBesideIt(antiderivative, x, from, to, continuousInside: false, out var bottomIsBesideItsBreaks) is { } atTheBottom
+                return AtTheBoundOrBesideIt(nearingTheTop, x, to, from, continuousInside: false, out var topIsBesideItsBreaks) is { } atTheTop
+                    && AtTheBoundOrBesideIt(nearingTheBottom, x, from, to, continuousInside: false, out var bottomIsBesideItsBreaks) is { } atTheBottom
                     ? InOneDirection(atTheTop, -atTheBottom)
                         // A bound the antiderivative steps at is taken to its limit from inside the range, and on the condition
                         // that no other break is between the bounds, so there is no jump left to take off: sqrt(1 - cos(x)) over
                         // [0, a] was 4 sqrt(2) less than it is for a < 0. https://github.com/asc-community/AngouriMath/issues/3075
                         ?? (lower == upper && lower is not null || topIsBesideItsBreaks || bottomIsBesideItsBreaks ? atTheTop - atTheBottom
-                            : WithItsSymbolicBreaks(antiderivative, x, from, to, atTheTop - atTheBottom, given))
+                            : WithItsSymbolicBreaks(antiderivative, x, from, to, atTheTop - atTheBottom, given,
+                                !ReferenceEquals(nearingTheBottom, antiderivative), !ReferenceEquals(nearingTheTop, antiderivative)))
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             // The multiples of pi that x^4 - x passes are roots of quartics in x, and numbers in x^4 - x.
@@ -248,7 +271,11 @@ namespace AngouriMath
                 // A range the antiderivative was read to be continuous across.
                 return AtTheBound(FromInside(antiderivative, x, upper, lower), x, to, from, continuousInside: true) is { } atTheTop
                     && AtTheBound(FromInside(antiderivative, x, lower, upper), x, from, to, continuousInside: true) is { } atTheBottom
-                    ? InOneDirection(atTheTop, -atTheBottom) ?? WithTheCuts(atTheTop - atTheBottom)
+                    ? InOneDirection(atTheTop, -atTheBottom)
+                        // The points where an arctangent with a symbol in its argument is unbounded are not among the breaks.
+                        // https://github.com/asc-community/AngouriMath/issues/3133
+                        ?? (antiderivative.Nodes.Any(node => MayPassTheEndsOfItsCut(node, x))
+                            ? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given) : WithTheCuts(atTheTop - atTheBottom))
                     : null;
             if (lower > upper)
                 breaks.Reverse();
@@ -283,6 +310,122 @@ namespace AngouriMath
                 return null;
             pieces.Add(atTheEnd);
             return InOneDirection(pieces.ToArray()) ?? total + atTheEnd;
+        }
+
+        /// <summary>Whether a piecewise in <paramref name="antiderivative"/> has a case on <paramref name="x"/> and on no other symbol.</summary>
+        private static bool HoldsCasesOn(Entity antiderivative, Variable x)
+        {
+            var cases = antiderivative.Nodes.OfType<Piecewise>().SelectMany(static piecewise => piecewise.Cases)
+                .Where(@case => @case.Predicate.ContainsNode(x)).ToList();
+            return cases.Count > 0 && cases.All(@case => @case.Predicate.Vars.All(variable => variable == x));
+        }
+
+        /// <summary>
+        /// <c>F(b) - F(a)</c> through an antiderivative with cases on <paramref name="x"/>: the range is cut where a case can
+        /// begin or end, and on each part the case that holds there is taken. <see langword="null"/> where such a point is not
+        /// listed or a part has no value.
+        /// </summary>
+        /// <remarks>
+        /// The cases are antiderivatives each on its own set and differ by a constant where they meet, which is no part of the
+        /// integral: <c>sqrt((x - 1)^2) + 1</c> over <c>[0, 2]</c> was 2 where it is 3, and <c>e^(-sqrt((x - 1)^2))</c>,
+        /// positive, was negative there. https://github.com/asc-community/AngouriMath/issues/3111
+        /// </remarks>
+        private static Entity? CaseByCase(Entity antiderivative, Variable x, Entity from, Entity to, Number.Real lower, Number.Real upper, Entity? given)
+        {
+            var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
+            var ends = new List<(Entity At, Number.Real Value)>();
+            foreach (var @case in antiderivative.Nodes.OfType<Piecewise>().SelectMany(static piecewise => piecewise.Cases).Distinct())
+                if (AntiderivativeBreaks.SidesOf(@case.Predicate, x) is not { } sides
+                    || !sides.Where(side => side.ContainsNode(x)).All(side => AntiderivativeBreaks.ZerosOf(side, x, lowest, highest, ends)))
+                    return null;
+            ends = ends.GroupBy(static end => end.Value).Select(static same => same.First()).OrderBy(static end => end.Value.EDecimal).ToList();
+            if (lower > upper)
+                ends.Reverse();
+            ends.Insert(0, (from, lower));
+            ends.Add((to, upper));
+            var pieces = new List<Entity>();
+            for (var i = 1; i < ends.Count; i++)
+            {
+                var (start, end) = (ends[i - 1], ends[i]);
+                var inside = (start.Value.IsFinite, end.Value.IsFinite) switch
+                {
+                    (true, true) => (start.Value + end.Value) / 2,
+                    (true, false) => start.Value + (end.Value.IsNegative ? -1 : 1),
+                    (false, true) => end.Value + (start.Value.IsNegative ? -1 : 1),
+                    _ => (Number.Real)0
+                };
+                if (TheCaseAt(antiderivative, x, inside) is not { } here || AcrossTheRange(here, x, start.At, end.At, given) is not { } piece)
+                    return null;
+                pieces.Add(piece);
+            }
+            return InOneDirection(pieces.ToArray()) ?? pieces.Aggregate(static (all, piece) => all + piece);
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with the case that holds at <paramref name="point"/> for each piecewise with a case
+        /// on <paramref name="x"/>; <see langword="null"/> where one is not decided there.
+        /// </summary>
+        private static Entity? TheCaseAt(Entity antiderivative, Variable x, Number.Real point)
+        {
+            var undecided = false;
+            var here = antiderivative.Replace(node =>
+            {
+                if (node is not Piecewise piecewise || !piecewise.Cases.Any(@case => @case.Predicate.ContainsNode(x)))
+                    return node;
+                foreach (var @case in piecewise.Cases)
+                    if (@case.Predicate.Substitute(x, point).Evaled is not Boolean holds)
+                        break;
+                    else if (holds)
+                        return @case.Expression;
+                undecided = true;
+                return node;
+            });
+            return undecided ? null : here;
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with a constant added to each of its cases on <paramref name="x"/>, so that it is
+        /// continuous where one ends and the next begins and the bounds, which are not numbers, can be put in; or
+        /// <see langword="null"/> where it is not written so. Read where the cases change at numbers, and for one case and the
+        /// rest where they change at one point with a symbol.
+        /// https://github.com/asc-community/AngouriMath/issues/3111
+        /// </summary>
+        private static Entity? WithItsCasesJoined(Entity antiderivative, Variable x)
+        {
+            if (HoldsCasesOn(antiderivative, x))
+            {
+                var ends = new List<(Entity At, Number.Real Value)>();
+                foreach (var @case in antiderivative.Nodes.OfType<Piecewise>().SelectMany(static piecewise => piecewise.Cases).Distinct())
+                    if (AntiderivativeBreaks.SidesOf(@case.Predicate, x) is not { } sides
+                        || !sides.Where(side => side.ContainsNode(x)).All(side => AntiderivativeBreaks.ZerosOf(side, x,
+                            Number.Real.NegativeInfinity, Number.Real.PositiveInfinity, ends)))
+                        return null;
+                ends = ends.GroupBy(static end => end.Value).Select(static same => same.First()).OrderBy(static end => end.Value.EDecimal).ToList();
+                if (TheCaseAt(antiderivative, x, ends.Count == 0 ? 0 : ends[0].Value - 1) is not { } first)
+                    return null;
+                var cases = new List<Providedf> { new(first, Boolean.True) };
+                var below = first;
+                for (var i = 0; i < ends.Count; i++)
+                {
+                    if (TheCaseAt(antiderivative, x, i + 1 < ends.Count ? (ends[i].Value + ends[i + 1].Value) / 2 : ends[i].Value + 1) is not { } above
+                        || Joined(above, below, ends[i].At) is not { } joined)
+                        return null;
+                    cases.Insert(0, new(joined, new Greaterf(x, ends[i].At)));
+                    below = joined;
+                }
+                return cases.Count == 1 ? first : new Piecewise(cases);
+            }
+            return antiderivative is Piecewise { Cases: var two } && two.Count() == 2 && two.Last().Predicate == Boolean.True
+                   && AntiderivativeBreaks.SidesOf(two.First().Predicate, x)?.ToList() is { Count: 1 } side
+                   && TreeAnalyzer.TryGetPolyLinear(side[0], x, out var slope, out var free) && slope.Evaled is Number.Real { IsFinite: true, IsZero: false }
+                   && Joined(two.Last().Expression, two.First().Expression, (-free / slope).InnerSimplified) is { } rest
+                ? new Piecewise(new[] { two.First(), new Providedf(rest, Boolean.True) }) : null;
+
+            // `next` less what it exceeds `known` by at the point.
+            Entity? Joined(Entity next, Entity known, Entity at)
+                => (known.Substitute(x, at) - next.Substitute(x, at)).InnerSimplified is var step
+                   && step.Evaled is Number.Complex { IsFinite: false } or Number { IsNaN: true } ? null
+                   : step == Number.Integer.Zero ? next : next + step;
         }
 
         /// <summary>
@@ -1016,6 +1159,88 @@ namespace AngouriMath
             => AtTheBoundOrBesideIt(antiderivative, x, bound, otherBound, continuousInside, out _);
 
         /// <summary>
+        /// <paramref name="antiderivative"/> with each <c>sgn(u)</c> and <c>arccotan(u)</c> whose <c>u</c> is 0 at
+        /// <paramref name="bound"/>, and each <c>sgn</c> and <c>arctan</c> of a <c>tan(v)</c> with a pole there, replaced by its
+        /// limit as <c>x</c> comes to it from <paramref name="otherBound"/>; the same object where there is none.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>sgn(0)</c> is 0, which is neither limit, and <c>arccotan(0)</c> is the limit from above alone. The bounds can hold
+        /// symbols, so that which of them is the greater is not known; the first derivative of <c>u</c> that is not 0 at the
+        /// bound <c>b</c>, the <c>k</c>-th, has the answer: beside <c>b</c>, toward the other bound <c>c</c>, <c>u</c> has the
+        /// sign of <c>u^(k)(b) (c - b)^k</c>.
+        /// </para>
+        /// <para>
+        /// The integral of <c>sqrt((x^2 - a^2)^2)</c> over <c>[0, a]</c> was 0 where it is <c>2 |a|^3/3</c> for <c>a &gt; 0</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3115
+        /// </para>
+        /// </remarks>
+        private static Entity TakenFromInside(Entity antiderivative, Variable x, Entity bound, Entity otherBound)
+        {
+            if (bound.Evaled is Number.Real { IsFinite: false } or Number.Complex { IsFinite: false })
+                return antiderivative;
+            var limits = new Dictionary<Entity, Entity>();
+            foreach (var node in antiderivative.Nodes.Where(node => node is Signumf or Arccotanf or Arctanf && node.ContainsNode(x)).Distinct())
+            {
+                var argument = node.DirectChildren[0];
+                if (node is not Arctanf && AtTheBoundItself(argument).Evaled is Number.Complex { IsZero: true })
+                {
+                    if (SignBeside(argument) is { } sign)
+                        limits[node] = node is Signumf ? sign : (MathS.pi / 2 * sign).InnerSimplified;
+                    continue;
+                }
+                var tangents = argument.Nodes.OfType<Tanf>().Where(tangent => tangent.ContainsNode(x)).Distinct().ToList();
+                if (tangents.Count != 1 || AtTheBoundItself(MathS.Cos(tangents[0].Argument)).Evaled is not Number.Complex { IsZero: true })
+                    continue;
+                var t = Variable.CreateUnique(antiderivative + bound + otherBound, "t");
+                var ofTheTangent = node.Substitute(tangents[0], t);
+                if (ofTheTangent.ContainsNode(x) || SignBeside(tangents[0].Argument - tangents[0].Argument.Substitute(x, bound)) is not { } beyond)
+                    continue;
+                // Beyond its pole the tangent comes from -oo, and before it goes to +oo.
+                var before = LimitAtTheBound(ofTheTangent, t, Number.Real.PositiveInfinity, ApproachFrom.Left);
+                var after = LimitAtTheBound(ofTheTangent, t, Number.Real.NegativeInfinity, ApproachFrom.Right);
+                if (before.IsNaN || after.IsNaN || before.Nodes.Concat(after.Nodes).Any(static part => part is Limitf))
+                    continue;
+                limits[node] = before == after ? before : ((before + after) / 2 + (after - before) / 2 * beyond).InnerSimplified;
+            }
+            return limits.Count == 0 ? antiderivative : antiderivative.Replace(node => limits.TryGetValue(node, out var limit) ? limit : node);
+
+            // The arguments of the trigonometric functions expanded first: that of cos(2x - a) at a/2 + pi/4 is pi/2.
+            Entity AtTheBoundItself(Entity argument)
+            {
+                var there = argument.Substitute(x, bound).Replace(node => node switch
+                {
+                    Tanf(var inner) => MathS.Tan(inner.Expand().Simplify()),
+                    Sinf(var inner) => MathS.Sin(inner.Expand().Simplify()),
+                    Cosf(var inner) => MathS.Cos(inner.Expand().Simplify()),
+                    _ => node
+                }).Simplify();
+                while (there is Providedf(var inner, _))
+                    there = inner;
+                return there;
+            }
+
+            Entity? SignBeside(Entity argument)
+            {
+                const int HighestOrder = 4;
+                var derivative = argument;
+                for (var order = 1; order <= HighestOrder; order++)
+                {
+                    derivative = derivative.Differentiate(x).InnerSimplified;
+                    var there = AtTheBoundItself(derivative);
+                    if (there.IsNaN || there.Evaled is Number.Complex { IsFinite: false } || there.Nodes.Any(static node => node is Derivativef))
+                        return null;
+                    if (there.Evaled is Number.Complex { IsZero: true })
+                        continue;
+                    var way = otherBound.Evaled is Number.Real { IsFinite: false } infinite
+                        ? infinite.IsPositive ? Integer.One : Integer.MinusOne : (otherBound - bound).Simplify();
+                    return MathS.Signum(order % 2 == 0 ? there : (there * way).Simplify()) is var sign && sign.Evaled is Integer known ? known : sign;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
         /// <see cref="AtTheBound"/>, and in <paramref name="besideItsBreaks"/> whether that is the limit of
         /// <see cref="BesideASymbolicBound"/>, which holds where no other break is between the bounds.
         /// </summary>
@@ -1532,7 +1757,7 @@ namespace AngouriMath
         /// not settle, two seconds of search each time, and the simplification ran past two minutes.
         /// https://github.com/asc-community/AngouriMath/issues/2081
         /// </summary>
-        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side, bool budgeted = true)
+        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side, bool budgeted = true, int limits = LimitsAtABound)
         {
             if (limitsAtBounds is null || limitsAtBoundsUnder is null || !SettingsState.StillHolds(limitsAtBoundsUnder))
             {
@@ -1541,7 +1766,7 @@ namespace AngouriMath
             }
             var into = limitsAtBounds;
             var stamp = limitsAtBoundsUnder;
-            var key = (antiderivative, x, bound, side);
+            var key = (antiderivative, x, bound, side, limits);
             if (into.TryGetValue(key, out var known))
                 return known;
             // Within a budget of the limits it asks along the way. Past it the limit is undecided and the integral left
@@ -1549,7 +1774,7 @@ namespace AngouriMath
             // spelling of the antiderivative of ln(x) Si(x) took over 38,000 in forty seconds without deciding.
             Entity Taken() => (bound.Evaled is Number.Real { EDecimal: var at } && at.IsInfinity() ? WithItsLogarithmsGathered(antiderivative, x, bound, side) : antiderivative)
                 .Limit(x, bound, side);
-            var limit = budgeted ? Functions.Algebra.LimitFunctional.WithinABudget(LimitsAtABound, Taken) : Taken();
+            var limit = budgeted ? Functions.Algebra.LimitFunctional.WithinABudget(limits, Taken) : Taken();
             if (SettingsState.StillHolds(stamp))
             {
                 if (into.Count >= 256)
@@ -1694,9 +1919,19 @@ namespace AngouriMath
             };
         }
 
-        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, ApproachFrom), Entity>? limitsAtBounds;
+        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, ApproachFrom, int), Entity>? limitsAtBounds;
         /// <summary>How many limits the limit at one bound may ask in all.</summary>
         private const int LimitsAtABound = 2000;
+        /// <summary>
+        /// Whether <paramref name="node"/> is an arctangent or arccotangent whose argument has a symbol beside
+        /// <paramref name="x"/> and is not seen to be real, and so may be <c>i</c> or <c>-i</c>, where they are unbounded.
+        /// </summary>
+        private static bool MayPassTheEndsOfItsCut(Entity node, Variable x)
+            => node is Arctanf or Arccotanf && node.DirectChildren[0] is var argument && argument.ContainsNode(x)
+                && argument.Vars.Any(name => name != x && !name.IsConstant) && !TreeAnalyzer.IsRealValued(argument, x);
+
+        /// <summary>How many the limit beside a break with a symbol in it may.</summary>
+        private const int LimitsBesideASymbolicBreak = 100;
         [System.ThreadStatic] private static object?[]? limitsAtBoundsUnder;
 
         /// <summary>

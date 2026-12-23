@@ -434,8 +434,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     unit = Rational.Create(ERational.Create(numerator, denominator));
                 }
                 else
+                    // By value: 0.5 < 1/2, of one number as a decimal and as a rational, is left undecided as a statement,
+                    // and asking it for a truth value threw. https://github.com/asc-community/AngouriMath/issues/3092
                     unit = innerPowerList.Aggregate((a, b)
-                        => (a.EvalNumerical() < b.EvalNumerical()).EvalBoolean() ? a : b);
+                        => ((Real)a.Evaled).EDecimal.CompareTo(((Real)b.Evaled).EDecimal) < 0 ? a : b);
 
                 substitution = MathS.Pow(x, unit).InnerSimplified;
 

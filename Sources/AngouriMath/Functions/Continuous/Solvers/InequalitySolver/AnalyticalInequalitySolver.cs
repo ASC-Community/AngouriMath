@@ -29,8 +29,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (MathS.Utils.TryGetPolyLinear(expr, x, out var a, out var b))
                 {
-                    a = a.InnerSimplified;
-                    b = b.InnerSimplified;
+                    if (NotRoundedToZero(a) is not { } slope)
+                        return null;
+                    if (NotRoundedToZero(b) is not { } intercept)
+                        if (slope != a.InnerSimplified)
+                            return null;
+                        else
+                            intercept = b.InnerSimplified;
+                    (a, b) = (slope, intercept);
                     // Where x has cancelled, x + 1 > x is 1 > 0, true on the whole line or on
                     // none of it. The root -b/0 below it was NaN, the interval from it a number,
                     // and the answer a cast that threw.
@@ -55,9 +61,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (MathS.Utils.TryGetPolyQuadratic(expr, x, out var a, out var b, out var c))
                 {
-                    a = a.InnerSimplified;
-                    b = b.InnerSimplified;
-                    c = c.InnerSimplified;
+                    if (NotRoundedToZero(a) is not { } quadratic)
+                        return null;
+                    // The roots are divided by a alone: beside one that is its own value, b and c are taken as written,
+                    // but where c is 0 and a root is -b / a.
+                    var (linear, constant) = (b.InnerSimplified, c.InnerSimplified);
+                    if (quadratic != a.InnerSimplified)
+                    {
+                        if (NotRoundedToZero(b) is not { } linearApart || NotRoundedToZero(c) is not { } constantApart)
+                            return null;
+                        (linear, constant) = (linearApart, constantApart);
+                    }
+                    else if (constant == Integer.Zero)
+                        linear = NotRoundedToZero(b) ?? linear;
+                    (a, b, c) = (quadratic, linear, constant);
                     var roots = PolynomialSolver.SolveQuadratic(a, b, c, nearRootsExactly: false);
                     var discriminant = (MathS.Sqr(b) - 4 * a * c).InnerSimplified;
                     var ascending = false;
@@ -178,6 +195,89 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // Only polynomial inequalities are read, and of those only the ones whose real
             // roots can be established completely; see Unsupported for what is said of the rest.
             return null;
+        }
+
+        /// <summary>
+        /// <paramref name="coefficient"/>, simplified, where its value is its own: one that only rounding makes 0, or
+        /// that divides by such a one, is written with the tails of its error functions, and is <see langword="null"/>
+        /// where that does not give it a value.
+        /// </summary>
+        /// <remarks>
+        /// <c>1 - erf(20)</c> is <c>5.4 10^(-176)</c> and evaluates to 0, so that the end <c>2 / (1 - erf(20))</c> of
+        /// <c>x (1 - erf(20)) &gt; 2</c> evaluates to <c>NaN</c> and the interval from it was empty; <c>2 / erfc(20)</c>, the
+        /// same number, evaluates to <c>3.7 10^175</c>. One that cancels as it is written, <c>sqrt(6) - sqrt(2) sqrt(3)</c>, is 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3097
+        /// For v3, which removes the rounding, to take out:
+        /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        /// </remarks>
+        private static Entity? NotRoundedToZero(Entity coefficient)
+        {
+            var simplified = coefficient.InnerSimplified;
+            if (simplified.Vars.Any()
+                || !(simplified.Evaled is Complex { IsZero: true } ? simplified is not Number && Entity.RestsOnARounding(simplified)
+                     : simplified.Evaled.IsNaN && DividesByARoundedZero(coefficient)))
+                return simplified;
+            if (IdenticalZero.CancelsOverItsAtoms(coefficient))
+                return Integer.Zero;
+            // A term that is still rounded leaves the value of the others, whose sign can be the other one: x / (1 + x (1 - erf(20))) > 2
+            // was { }, its leading coefficient 2 - 2 erf(20)^2 - 3 erfc(20), which is erfc(20) - 2 erfc(20)^2, evaluating to -3 erfc(20).
+            // https://github.com/asc-community/AngouriMath/issues/3102
+            var written = Entity.WithErrorFunctionTailsWritten(coefficient);
+            if (EvaluatesApartFromZero(written))
+                return written;
+            return PolynomialSolver.WithErrorFunctionsAsTails(coefficient) is { } tails && EvaluatesApartFromZero(tails) ? tails : null;
+
+            static bool EvaluatesApartFromZero(Entity constant)
+                => constant.Evaled is Real { IsFinite: true, IsZero: false } && PolynomialSolver.EvaluatesToItsValue(constant);
+        }
+
+        /// <summary>Whether <paramref name="expr"/> has a divisor with no name in it that only rounding makes 0.</summary>
+        internal static bool DividesByARoundedZero(Entity expr) => expr.Nodes.Any(IsAQuotientByARoundedZero);
+
+        private static bool IsAQuotientByARoundedZero(Entity node)
+            => node is Divf(_, var divisor) && divisor is not Number && divisor.Vars.Count == 0
+               && divisor.Evaled is Complex { IsZero: true } && Entity.RestsOnARounding(divisor);
+
+        /// <summary>
+        /// <paramref name="expr"/> with each such divisor written as <see cref="NotRoundedToZero"/> does, before
+        /// <c>x / (1 - erf(20))</c> is read as <c>x / 0</c>; <see langword="null"/> where there is one it cannot write.
+        /// https://github.com/asc-community/AngouriMath/issues/3097
+        /// </summary>
+        internal static Entity? WithDivisorsNotRoundedToZero(Entity expr)
+        {
+            var written = expr.Replace(static node => IsAQuotientByARoundedZero(node) && node is Divf(var dividend, var divisor)
+                && NotRoundedToZero(divisor) is { } apart ? dividend / apart : node);
+            return DividesByARoundedZero(written) ? null : written;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="difference"/> has a coefficient in it that only rounding makes 0, so that the statement
+        /// about it is left as it is where it was not answered.
+        /// https://github.com/asc-community/AngouriMath/issues/3097
+        /// </summary>
+        internal static bool HasACoefficientRoundedToZero(Entity difference, Variable x)
+            => Entity.HasAProductOfARoundedZero(difference) || DividesByARoundedZero(difference)
+               || TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials) && monomials.Any(monomial => NotRoundedToZero(monomial.Value) is null);
+
+        /// <summary>
+        /// <paramref name="difference"/>, a polynomial in <paramref name="x"/>, with each coefficient that only rounding makes 0
+        /// written as <see cref="NotRoundedToZero"/> does; <see langword="null"/> where there is none, or one it cannot write.
+        /// </summary>
+        internal static Entity? WithCoefficientsNotRoundedToZero(Entity difference, Variable x)
+        {
+            if (!TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials) || monomials.Count == 0
+                || monomials.OrderByDescending(monomial => monomial.Key).First().Value is var leading && NotRoundedToZero(leading) == leading.InnerSimplified)
+                return null;
+            Entity polynomial = Integer.Zero;
+            var changed = false;
+            foreach (var monomial in monomials)
+            {
+                if (monomial.Value.ContainsNode(x) || NotRoundedToZero(monomial.Value) is not { } coefficient)
+                    return null;
+                changed |= coefficient != monomial.Value.InnerSimplified;
+                polynomial += coefficient * MathS.Pow(x, Integer.Create(monomial.Key));
+            }
+            return changed ? polynomial.InnerSimplified : null;
         }
 
         /// <summary>What <see cref="Entity.Solve(Variable)"/> says of an inequality this solver declines.</summary>

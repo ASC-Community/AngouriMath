@@ -51,6 +51,10 @@ namespace AngouriMath.Functions.Algebra
         [ConstantField] private static readonly Real Infinity = Real.PositiveInfinity;
         internal static Entity? SolveBySubstitution(Entity expr, Variable x)
         {
+            // The value of an integrand at the destination is not the limit under the integral sign, which Integralf's
+            // override decides. https://github.com/asc-community/AngouriMath/issues/3113
+            if (expr.Nodes.Any(node => node is Integralf(var integrand, var variable, _) && variable != x && integrand.ContainsNode(x)))
+                return null;
             var res = expr.Substitute(x, Infinity);
             // Reading the value at the destination is the limit only where the expression is continuous there, and a step
             // function whose argument arrives on one of its jumps is not: floor(x) - 1 from the left of 0 is floor(-1/t) - 1

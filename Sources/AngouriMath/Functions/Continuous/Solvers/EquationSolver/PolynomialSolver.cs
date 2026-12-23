@@ -475,7 +475,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2885
         /// </summary>
         internal static bool ShownApartPastTheWorkingDigits(Entity first, Entity second)
-            => EnclosedPastTheWorkingDigits(first - second, static box => box.Re.Mignitude.Sign > 0 || box.Im.Mignitude.Sign > 0) is not null;
+            => EnclosedPastTheWorkingDigits(first - second, static box => box.Re.Mignitude.Sign > 0 || box.Im.Mignitude.Sign > 0) is not null
+               // How near a limit an error function is, or a power whose exponent is not a number, does not show in the
+               // digits it is written with: erf(20) is 5.4 10^(-176) from 1, and x = erf(20) was { 1 }.
+               // https://github.com/asc-community/AngouriMath/issues/3102
+               // For v3, which removes the rounding, to take out:
+               // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+               || second is Complex && first.Nodes.Any(static node => node is Erff or Erfcf or Powf(_, not Number)) && Entity.IsARationalOnlyRoundingMade(first, second);
 
         /// <summary>
         /// The sign of a real constant, read from an enclosure past the working digits (see
@@ -1699,6 +1705,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 {
                     // x ^ a or x ^ i is bad
                     if (pow_num.Evaled is not Real value)
+                        return null;
+                    // Nor is an exponent the variable is in whose value only rounding made a number:
+                    // e^(x (1 - erf(20))) was read as e^0, and e^(x (1 - erf(20))) > 2 was { }.
+                    // https://github.com/asc-community/AngouriMath/issues/3097
+                    // Nor is any other it made 0: x^(1 - erf(20)) was simplified to 1, as x^0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
+                    if (pow_num.ContainsNode(aVar) ? Entity.RestsOnARounding(pow_num) : Entity.IsZeroOnlyByRounding(pow_num))
                         return null;
                     // x ^ 0.3 is bad
                     if (!power.AllowFloat && value is not Integer)
