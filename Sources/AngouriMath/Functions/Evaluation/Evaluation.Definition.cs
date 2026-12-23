@@ -465,19 +465,27 @@ namespace AngouriMath
         /// a question about the reals.
         /// </para>
         /// </remarks>
-        public Entity DomainConditionIn(Domain reading)
+        public Entity DomainConditionIn(Domain reading) => DomainConditionWithoutLogarithms(reading, null);
+
+        /// <summary>
+        /// <see cref="DomainConditionIn"/>, without what each logarithm with <paramref name="logarithmsOf"/> in it, if that is
+        /// given, requires of its own base and antilogarithm. What the nodes inside and around the logarithm require is
+        /// kept, with the logarithm as written: of <c>sqrt(5 - ln(sqrt(x)))</c>, <c>x &gt;= 0</c> and <c>5 - ln(sqrt(x)) &gt;= 0</c>.
+        /// </summary>
+        internal Entity DomainConditionWithoutLogarithms(Domain reading, Variable? logarithmsOf)
         {
             // A piecewise is defined where the case it takes is, as DomainCondition reads it, and not where every case
             // is: tan(piecewise(pi / x provided x > 0, x / 2)) is 0 at 0, and its condition over the reals asked the
             // first case to be defined there. https://github.com/asc-community/AngouriMath/issues/2256
             if (this is Piecewise piecewise)
-                return WhereTheCaseItTakesIsDefined(piecewise, entity => entity.DomainConditionIn(reading)).InnerSimplified;
-            if (WhereTheConnectiveIsDecided(this, entity => entity.DomainConditionIn(reading)) is { } decided)
+                return WhereTheCaseItTakesIsDefined(piecewise, entity => entity.DomainConditionWithoutLogarithms(reading, logarithmsOf)).InnerSimplified;
+            if (WhereTheConnectiveIsDecided(this, entity => entity.DomainConditionWithoutLogarithms(reading, logarithmsOf)) is { } decided)
                 return decided;
             var read = Codomain > reading ? WithCodomain(reading) : this;
-            var condition = read.IntrinsicCondition;
+            var condition = logarithmsOf is not null && this is Logf && ContainsNode(logarithmsOf)
+                ? Boolean.True : read.IntrinsicCondition;
             foreach (var child in DirectChildren)
-                condition = (condition, child.DomainConditionIn(reading)) switch
+                condition = (condition, child.DomainConditionWithoutLogarithms(reading, logarithmsOf)) switch
                 {
                     (Boolean(true), Boolean(true)) => Boolean.True,
                     (var left, Boolean(true)) => left,

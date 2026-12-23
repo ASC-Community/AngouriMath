@@ -275,15 +275,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (equation is Equalsf(var left, var right))
                 equation = left - right;
             // A logarithm's own orders are left out: log(-2, -2) is 1 over the reals, and where a logarithm to a base
-            // that is not positive has a real value is read where it is inverted, not here.
+            // that is not positive has a real value is read where it is inverted, not here. The orders of what is around
+            // it hold the logarithm itself: sqrt(5 - ln(x)) sets 5 - ln(x) >= 0.
             // https://github.com/asc-community/AngouriMath/issues/2956
-            while (equation.Nodes.OfType<Logf>().FirstOrDefault(log => log.ContainsNode(x)) is { } logarithm)
-                equation = equation.Substitute(logarithm, logarithm.Base + logarithm.Antilogarithm);
-            var orders = Conjuncts(equation.DomainConditionIn(Core.Domain.Real))
+            // https://github.com/asc-community/AngouriMath/issues/3107
+            var orders = Conjuncts(equation.DomainConditionWithoutLogarithms(Core.Domain.Real, x))
                 .Where(part => part.ContainsNode(x) && part.Nodes.Any(node => node is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf))
                 .ToList();
             if (orders.Count == 0)
                 return roots;
+            // An order can hold through a logarithm that is not real: abs(ln(a) / 4) <= 1 does at a = -2. To a base that is a
+            // positive number a logarithm is real exactly where its antilogarithm is positive. One in a branch of a piecewise
+            // need not be real where another branch is taken.
+            // https://github.com/asc-community/AngouriMath/issues/3107
+            for (var i = orders.Count - 1; i >= 0; i--)
+                foreach (var logarithm in orders[i].Nodes.OfType<Logf>().Distinct().ToList())
+                    if (logarithm.ContainsNode(x) && SolutionParameters.IsAPositiveNumberOtherThanOne(logarithm.Base)
+                        && !HoldsOnlyWhereItIsReal(orders[i], logarithm) && !equation.Nodes.Any(node => node is Piecewise && node.ContainsNode(logarithm))
+                        && (logarithm.Antilogarithm > Integer.Zero) is var positive && !orders.Contains(positive))
+                        orders.Add(positive);
             List<Entity>? realDomain = null;
             var changed = false;
             var result = new List<Entity>();
@@ -308,7 +318,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var nowhere = false;
                 foreach (var order in orders)
                 {
-                    var atTheRoot = order.Substitute(x, bare).InnerSimplified;
+                    var atTheRoot = SolutionParameters.WithLogarithmsOfPowers(order.Substitute(x, bare)).InnerSimplified;
                     if (atTheRoot is Entity.Boolean { Value: var holds })
                     {
                         if (holds)
@@ -317,7 +327,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         break;
                     }
                     if (already is not null && HasTheConjunct(already, atTheRoot) || added is not null && HasTheConjunct(added, atTheRoot)
-                        || SolutionParameters.IsShownToHoldWhereDefined(atTheRoot))
+                        || SolutionParameters.IsShownToHoldWhereDefined(atTheRoot)
+                        || atTheRoot is Greaterf(var positive, Integer { IsZero: true })
+                            && SolutionParameters.IsShownToHoldWhereDefined(SolutionParameters.WithOppositesCancelled(positive) > Integer.Zero))
                         continue;
                     added = added is null ? atTheRoot : added & atTheRoot;
                 }
@@ -338,6 +350,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             static IEnumerable<Entity> Conjuncts(Entity condition)
                 => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+            // A number that is not real is in no order, so 5 - ln(a) >= 0 holds only where ln(a) is real.
+            bool HoldsOnlyWhereItIsReal(Entity order, Logf logarithm)
+                => order is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf
+                    && IsRealOnlyWhere(new Minusf(order.DirectChildren[0], order.DirectChildren[1]), logarithm);
+
+            // Whether value, a real number plus a multiple of the logarithm, is real only where the logarithm is.
+            bool IsRealOnlyWhere(Entity value, Logf logarithm)
+                => value == logarithm || value switch
+                {
+                    Logf(var @base, var antilogarithm) => SolutionParameters.IsAPositiveNumberOtherThanOne(@base) && IsRealOnlyWhere(antilogarithm, logarithm),
+                    Sumf(var one, var other) => IsReal(one) && IsRealOnlyWhere(other, logarithm) || IsReal(other) && IsRealOnlyWhere(one, logarithm),
+                    Minusf(var one, var other) => IsReal(one) && IsRealOnlyWhere(other, logarithm) || IsReal(other) && IsRealOnlyWhere(one, logarithm),
+                    Mulf(Real { IsZero: false }, var multiple) => IsRealOnlyWhere(multiple, logarithm),
+                    Divf(var multiple, Real { IsZero: false }) => IsRealOnlyWhere(multiple, logarithm),
+                    _ => false,
+                };
+
+            bool IsReal(Entity part) => part.Vars.Any() ? IsRealWhereverDefined(part, x) : part.Evaled is Real;
         }
 
         /// <summary>

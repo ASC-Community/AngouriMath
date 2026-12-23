@@ -2256,7 +2256,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             => !node.Vars.Any() && Numerics.PreciseEvaluation.Of(node, NeverRealDigits) is { IsFinite: true, IsReal: true } value
                 && value.Re.Low.Sign > 0;
 
-        private static bool IsAPositiveNumberOtherThanOne(Entity node)
+        internal static bool IsAPositiveNumberOtherThanOne(Entity node)
             => IsAPositiveNumber(node) && Numerics.PreciseEvaluation.Of(node - 1, NeverRealDigits) is { IsFinite: true } distance
                 && distance.Re.Mignitude.Sign > 0;
 
@@ -2507,6 +2507,104 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return symbolic is null ? null
                     : SignOf(numeric is null ? symbolic : new Sumf(symbolic, numeric), Array.Empty<Variable>());
             }
+        }
+
+        /// <summary>
+        /// <paramref name="expression"/> with each logarithm of <c>c b^r</c> to its own base <c>b</c>, for positive numbers
+        /// <c>b</c> and <c>c</c> and an <c>r</c> real at every real value of its names, written <c>log(b, c) + r</c>, the same
+        /// number: over the reals a root <c>e^(a^2)</c> makes <c>ln(x) &gt;= 0</c> into <c>a^2 &gt;= 0</c>, which holds everywhere.
+        /// https://github.com/asc-community/AngouriMath/issues/3107
+        /// </summary>
+        internal static Entity WithLogarithmsOfPowers(Entity expression)
+            => expression.Nodes.Any(node => node is Logf)
+                ? expression.Replace(static node => node is Logf(var @base, var antilogarithm) && IsAPositiveNumberOtherThanOne(@base)
+                    ? LogarithmOf(antilogarithm, @base) ?? LogarithmOf(antilogarithm.Expand().InnerSimplified, @base)
+                        ?? LogarithmOf(WithOppositesCancelled(antilogarithm), @base) ?? node : node)
+                : expression;
+
+        /// <summary>
+        /// <paramref name="node"/> without the terms and the factors with a name in them that it both has and takes away, the
+        /// same number wherever <paramref name="node"/> has a value: <c>e^5 + a - a</c> is <c>e^5</c>, and <c>a * e^2 / a</c>,
+        /// which has none at <c>a = 0</c>, is <c>e^2</c>. A root put into the equation it solves leaves such pairs.
+        /// </summary>
+        internal static Entity WithOppositesCancelled(Entity node)
+        {
+            List<Entity> plus = new(), minus = new();
+            Terms(node, true);
+            Entity sum = Integer.Zero;
+            foreach (var term in plus)
+                sum = sum is Integer { IsZero: true } ? term : sum + term;
+            foreach (var term in minus)
+                sum -= term;
+            return sum.InnerSimplified;
+
+            void Terms(Entity part, bool added)
+            {
+                if (part is Sumf(var left, var right))
+                {
+                    Terms(left, added);
+                    Terms(right, added);
+                }
+                else if (part is Minusf(var first, var second))
+                {
+                    Terms(first, added);
+                    Terms(second, !added);
+                }
+                else
+                    AddOrCancel(OverCommonFactors(part), added ? plus : minus, added ? minus : plus);
+            }
+
+            static Entity OverCommonFactors(Entity term)
+            {
+                if (term is not (Mulf or Divf))
+                    return term;
+                List<Entity> above = new(), below = new();
+                Factors(term, true);
+                var numerator = above.Aggregate((Entity)Integer.One, (product, factor) => product == Integer.One ? factor : product * factor);
+                return below.Aggregate(numerator, (quotient, factor) => quotient / factor);
+
+                void Factors(Entity part, bool multiplied)
+                {
+                    if (part is Mulf(var left, var right))
+                    {
+                        Factors(left, multiplied);
+                        Factors(right, multiplied);
+                    }
+                    else if (part is Divf(var dividend, var divisor))
+                    {
+                        Factors(dividend, multiplied);
+                        Factors(divisor, !multiplied);
+                    }
+                    else
+                        AddOrCancel(part, multiplied ? above : below, multiplied ? below : above);
+                }
+            }
+
+            static void AddOrCancel(Entity part, List<Entity> to, List<Entity> opposite)
+            {
+                if (!part.Vars.Any() || !opposite.Remove(part))
+                    to.Add(part);
+            }
+        }
+
+        private static Entity? LogarithmOf(Entity antilogarithm, Entity @base)
+        {
+            if (Factors(antilogarithm) is not var (multiple, exponent)
+                || !IsRealEverywhere(exponent, exponent.Vars.ToList()))
+                return null;
+            multiple = multiple.InnerSimplified;
+            return multiple == Integer.One ? exponent : IsAPositiveNumber(multiple) ? new Logf(@base, multiple) + exponent : null;
+
+            // The number and the exponent of the base in a product or a quotient of numbers and powers of the base.
+            (Entity Multiple, Entity Exponent)? Factors(Entity node)
+                => node switch
+                {
+                    Powf(var powerBase, var exponent) when powerBase == @base => (Integer.One, exponent),
+                    Mulf(var left, var right) when Factors(left) is var (c, r) && Factors(right) is var (d, s) => (c * d, r + s),
+                    Divf(var left, var right) when Factors(left) is var (c, r) && Factors(right) is var (d, s) => (c / d, r - s),
+                    _ when !node.Vars.Any() => (node, Integer.Zero),
+                    _ => null,
+                };
         }
 
         /// <summary>
