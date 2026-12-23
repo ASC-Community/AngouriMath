@@ -152,6 +152,15 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3137_AnInfinityBesideAPowerItOutgrows(string expression, string b, string expected)
             => Assert.Equal(expected.ToEntity().Evaled, At(expression, "0", ApproachFrom.Right).Substitute("a", "-1/3".ToEntity()).Substitute("b", b.ToEntity()).Evaled);
 
+        /// <summary>A sum of powers beside an infinity has the infinity's sign only where each of its terms has.</summary>
+        [Theory]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a - 3*ln(x)*x^b)", "1", "+oo")]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a - 3*ln(x)*x^b)", "3", "NaN")]
+        [InlineData("x^2*ln(x)^2 + ln(x)*(ln(x)*x^a - x^b)", "3", "NaN")]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a + 3*ln(x)*x^b)", "3", "+oo")]
+        public void Issue3137_ASumOfPowersBesideAnInfinity(string expression, string b, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, At(expression, "+oo", ApproachFrom.BothSides).Substitute("a", "3/2".ToEntity()).Substitute("b", b.ToEntity()).Evaled);
+
         /// <summary>A power that is a step of the limit keeps its value where it grows, and a base that is 0 where a is.</summary>
         [Theory]
         [InlineData("a*e^(-(x^a))", "+oo", "2", "1", "0")]

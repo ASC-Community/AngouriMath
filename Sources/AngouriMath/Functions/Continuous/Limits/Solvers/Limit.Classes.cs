@@ -198,14 +198,27 @@ namespace AngouriMath
             return null;
 
             Entity Beside(Real infinity, Entity infinite, Entity term, Entity constant)
-                => constant.Evaled is Providedf(_, var condition) && SignOnEachSide(WithPositivePowersAsOne(term), x, dist, side) != (infinity.IsNegative ? -1 : 1)
+                => constant.Evaled is Providedf(_, var condition) && SignOf(term) != (infinity.IsNegative ? -1 : 1)
                     ? infinity.Provided(Functions.Algebra.LimitSolvers.WhereItIsOutgrown(term, infinite, x, dist, side) ?? condition) : infinity;
 
-            // A power of a positive x is positive whatever its real exponent.
-            Entity WithPositivePowersAsOne(Entity term)
-                => dist == Real.PositiveInfinity || side is ApproachFrom.Right && dist.Evaled is Complex { IsZero: true }
-                    ? term.Replace(node => node is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) ? Integer.One : node).InnerSimplified
-                    : term;
+            // A power of a positive x is positive whatever its real exponent. A sum has a sign where its terms have the same one:
+            // that of ln(x)^2 x^a - 3 ln(x) x^b at +oo depends on a and b.
+            int? SignOf(Entity term)
+            {
+                if (Functions.Algebra.LimitSolvers.HoldsASymbolicPower(term, x)
+                    && (dist == Real.PositiveInfinity || side is ApproachFrom.Right && dist.Evaled is Complex { IsZero: true }))
+                    switch (term)
+                    {
+                        case Sumf or Minusf:
+                            var ofTheTerms = Sumf.LinearChildren(term).Select(SignOf).Distinct().ToList();
+                            return ofTheTerms.Count == 1 ? ofTheTerms[0] : null;
+                        case Mulf or Divf:
+                            return Mulf.LinearChildren(term).Select(SignOf).Aggregate((int?)1, static (left, right) => left * right);
+                        case Powf(var @base, var exponent) when !exponent.ContainsNode(x) && (@base == x || SignOf(@base) == 1):
+                            return 1;
+                    }
+                return SignOnEachSide(term, x, dist, side);
+            }
         }
 
         /// <summary>
