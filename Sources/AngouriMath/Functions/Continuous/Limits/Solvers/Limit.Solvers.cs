@@ -625,6 +625,357 @@ namespace AngouriMath.Functions.Algebra
             }
         }
 
+        /// <summary>
+        /// 0, provided the modulus vanishes, for a product, a quotient or a sum that holds a power of the variable, or of what
+        /// vanishes at the destination, with a symbol in its exponent; or <see langword="null"/>.
+        /// </summary>
+        /// <remarks>
+        /// With <c>t = x - c</c> at a point <c>c</c>, and <c>t = x</c> at an infinity, the modulus of each factor is
+        /// <c>|t|^Re(m)</c> for an order <c>m</c>, up to a factor bounded on both sides and a power of <c>ln|t|</c>:
+        /// <c>|t^p| = |t|^Re(p) e^(-Im(p) arg(t))</c>, whose second factor is bounded whatever the sign of <c>t</c>. The
+        /// orders of the factors add, and every power outgrows a logarithm's, so the product tends to 0 where the real part
+        /// of the sum is positive, or negative at an infinity. Only the modulus is read: no powers are merged, which is
+        /// another number for a negative <c>t</c>. A sum tends to 0 where each of its terms does. A factor at a time,
+        /// <c>x x^b</c> at 0 asks <c>Re(b) > 0</c>, where <c>Re(b) > -1</c> is enough, and <c>x^a ln(x)</c> is <c>0 * (-oo)</c>.
+        /// <para/>
+        /// With <paramref name="isFirst"/> it is read before the other rules: the limit asked for, <paramref name="isAskedFor"/>,
+        /// whose answer the others may still replace, what holds a logarithm, and, for a step of another limit, a product at
+        /// a point. A quotient in such a step is read after the rules that write <c>x^a / x^b</c> at 0 as
+        /// <c>(+oo)^(b - a)</c>, which holds where the quotient grows too.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// https://github.com/asc-community/AngouriMath/issues/3141
+        /// </remarks>
+        internal static Entity? SolveByTheOrdersOfTheFactors(Entity expr, Variable x, Entity dest, ApproachFrom side, bool isFirst, bool isAskedFor = false)
+        {
+            if (expr is not (Mulf or Divf or Sumf or Minusf) || !HoldsASymbolicPower(expr, x)
+                || !isFirst && LimitFunctional.IsDifferentiatingAQuotient || LimitFunctional.LeavingOutTheOrders)
+                return null;
+            Entity coefficient = Integer.One;
+            var varying = new List<Entity>();
+            foreach (var factor in Mulf.LinearChildren(expr))
+                if (factor.ContainsNode(x))
+                    varying.Add(factor);
+                else
+                    coefficient *= factor;
+            if (coefficient.Evaled is Number { IsFinite: false })
+                return null;
+            if (varying is { Count: 1 } && varying[0] is Sumf or Minusf)
+            {
+                if ((isFirst || !dest.IsFinite)
+                    && !Sumf.LinearChildren(varying[0]).Any(term => HoldsASymbolicPower(term, x) && HoldsALogarithmAsAFactor(term, x)))
+                    return null;
+            }
+            else if (!HoldsALogarithmAsAFactor(expr, x) && !isAskedFor
+                // A step at an infinity is left as (+oo)^a, which has a value where it grows as well.
+                && (!dest.IsFinite || isFirst && (expr is Divf && Entity.limitsBeingTaken <= 1
+                                                  || varying.Any(static factor => factor is Powf(_, Real { IsNegative: true })))))
+                return null;
+            // On the symbols, for the orders to be what they are read as.
+            var conditions = new List<Entity>();
+            var isOutgrown = varying.RemoveAll(factor => VanishesPastEveryPower(factor, x, dest, side)) > 0;
+            if (OrdersAt(varying.Aggregate((Entity)Integer.One, static (left, right) => left * right), x, dest, side, conditions) is not var (orders, _))
+                return null;
+            foreach (var order in orders)
+            {
+                if (isOutgrown)
+                    break;
+                var exponent = Gathered(order);
+                if (exponent.Evaled is Complex { RealPart: var real })
+                {
+                    if (dest.IsFinite ? real.IsPositive : real.IsNegative)
+                        continue;
+                    // x^a x^(-a) ln(x), whose powers are 1 for a positive x and leave the limit to the rest.
+                    return real.IsZero && (dest.IsFinite ? dest.Evaled is Complex { IsZero: true } && side is ApproachFrom.Right : dest.Evaled == Real.PositiveInfinity)
+                           && WithThePowersOfAPositive(expr, x).InnerSimplified is var rest && !HoldsASymbolicPower(rest, x)
+                        ? LimitFunctional.ComputeLimit(rest, x, dest, side) : null;
+                }
+                conditions.Add(dest.IsFinite ? new Ref(exponent) > 0 : new Ref(exponent) < 0);
+            }
+            var zero = (coefficient * Integer.Zero).InnerSimplified;
+            return conditions.Count == 0 ? zero : zero.Provided(conditions.Distinct().Aggregate(static (left, right) => left & right));
+        }
+
+        /// <summary>
+        /// The condition under which <paramref name="term"/>, which holds a symbolic power, is of a smaller order than
+        /// <paramref name="infinite"/>, as in <see cref="SolveByTheOrdersOfTheFactors"/>; or <see langword="null"/> where the
+        /// orders are not known: <c>x^c</c> beside <c>1/x</c> at 0 is, where <c>Re(c) > -1</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// </summary>
+        internal static Entity? WhereItIsOutgrown(Entity term, Entity infinite, Variable x, Entity dest, ApproachFrom side)
+        {
+            var conditions = new List<Entity>();
+            if (!HoldsASymbolicPower(term, x))
+                return null;
+            while (Mulf.LinearChildren(infinite).ToList() is { Count: > 1 } factors && factors.Where(factor => factor.ContainsNode(x)).ToList() is [Sumf or Minusf])
+                infinite = factors.Single(factor => factor.ContainsNode(x));
+            // The symbolic terms already beside the infinite one are outgrown by it, or have its sign, and leave its order.
+            if (infinite is Sumf or Minusf)
+                infinite = Sumf.LinearChildren(infinite).Where(part => !HoldsASymbolicPower(part, x)).Aggregate((Entity)Integer.Zero, static (left, right) => left + right).InnerSimplified;
+            if (infinite is Powf(var @base, var exponent) && VanishesPastEveryPower(MathS.Pow(@base, (-exponent).InnerSimplified), x, dest, side))
+                return OrdersAt(term, x, dest, side, conditions) is null ? null
+                    : conditions.Aggregate((Entity)Entity.Boolean.True, static (left, right) => left & right).InnerSimplified;
+            if (HoldsASymbolicPower(infinite, x)
+                || OrdersAt(infinite, x, dest, side, conditions) is not ({ Count: 1 } ofTheInfinite, { } exactWhere) || exactWhere != Entity.Boolean.True
+                || Gathered(ofTheInfinite[0]).Evaled is not Real order
+                || OrdersAt(term, x, dest, side, conditions) is not var (orders, _))
+                return null;
+            foreach (var ofTheTerm in orders)
+            {
+                var beyond = Gathered(ofTheTerm - order);
+                conditions.Add(dest.IsFinite ? new Ref(beyond) > 0 : new Ref(beyond) < 0);
+            }
+            return conditions.Distinct().Aggregate(static (left, right) => left & right).InnerSimplified;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="factor"/> is an exponential that vanishes faster than every power of <c>t</c>, as in
+        /// <see cref="SolveByTheOrdersOfTheFactors"/>, from the one side: <c>c^q</c> is <c>|t|^(q ln(c) / ln|t|)</c>, with
+        /// <c>q ln(c)</c> real.
+        /// </summary>
+        private static bool VanishesPastEveryPower(Entity factor, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (factor is not Powf(var @base, var exponent) || @base.Evaled is not Real { IsPositive: true } || !exponent.ContainsNode(x)
+                || exponent.Vars.Any(variable => variable != x) || dest.IsFinite && side is ApproachFrom.BothSides || !IsRealValued(exponent, x))
+                return false;
+            Entity distance = !dest.IsFinite ? dest.Evaled is Real { IsNegative: true } ? -x : x
+                : side is ApproachFrom.Left ? dest - x : x - dest;
+            var logarithm = MathS.Ln(distance.InnerSimplified);
+            return LimitFunctional.ComputeLimit(exponent * MathS.Ln(@base).InnerSimplified / (dest.IsFinite ? -logarithm : logarithm), x, dest, side)
+                ?.Evaled == Real.NegativeInfinity;
+        }
+
+        /// <summary>
+        /// Whether a factor of <paramref name="expr"/>, or of a term of a factor, is a logarithm that varies, or a positive
+        /// power of one.
+        /// </summary>
+        internal static bool HoldsALogarithmAsAFactor(Entity expr, Variable x)
+            => Mulf.LinearChildren(expr).Any(factor => factor switch
+            {
+                Logf or Powf(Logf, Real { IsPositive: true }) => factor.ContainsNode(x),
+                Sumf or Minusf => Sumf.LinearChildren(factor).Any(term => HoldsALogarithmAsAFactor(term, x)),
+                _ => false
+            });
+
+        /// <summary>
+        /// <paramref name="sum"/> with each term read as in <see cref="SolveByTheOrdersOfTheFactors"/> that is a product of a
+        /// symbolic power and another factor, both 0 at the point <paramref name="at"/>: the value there of <c>x x^b</c>, <c>0 0^b</c>,
+        /// has the condition of <c>0^b</c>, <c>Re(b) > 0</c>, and the product is continuous there for <c>Re(b) > -1</c>.
+        /// </summary>
+        /// <remarks>
+        /// Not where a base is known to be negative at <paramref name="from"/>, the other end of the interval: x^a x^(b - a) is
+        /// not x^b there for each a and b, x^(2/5) being the real root.
+        /// </remarks>
+        internal static Entity WithTheProductsThatVanishAt(Entity sum, Variable x, Entity at, Entity from)
+        {
+            return !at.IsFinite || !HoldsASymbolicPower(sum, x) ? sum : TermByTerm(sum, x, term =>
+                Mulf.LinearChildren(term).Where(VanishesThere).ToList() is { Count: > 1 } vanishing
+                && vanishing.Any(factor => HoldsASymbolicPower(factor, x))
+                && !vanishing.Any(factor => factor is Powf(var @base, _) && @base.Substitute(x, from).Evaled is Real { IsNegative: true })
+                    ? SolveByTheOrdersOfTheFactors(term, x, at, ApproachFrom.Right, isFirst: false) ?? term : term);
+
+            bool VanishesThere(Entity factor)
+                => factor.ContainsNode(x) && (factor is Powf(var @base, _) ? @base : factor).Substitute(x, at).Evaled is Complex { IsZero: true };
+        }
+
+        /// <summary>
+        /// <paramref name="sum"/> with the powers of <paramref name="x"/> in each term as one, where one has a symbol in its
+        /// exponent: <c>x x^a x^b</c> as <c>x^(1 + a + b)</c>, which holds for a positive <paramref name="x"/>.
+        /// </summary>
+        internal static Entity WithThePowersOfAPositive(Entity sum, Variable x)
+        {
+            return !HoldsASymbolicPower(sum, x) ? sum : TermByTerm(sum, x, term =>
+            {
+                Entity rest = Integer.One, exponent = Integer.Zero;
+                var (count, isSymbolic) = (0, false);
+                foreach (var factor in Mulf.LinearChildren(term))
+                    if (ExponentIn(factor) is { } power)
+                    {
+                        count++;
+                        isSymbolic |= HoldsASymbolicPower(factor, x);
+                        exponent += power;
+                    }
+                    else
+                        rest = factor is Powf(var divisor, Integer(-1)) ? rest / divisor : rest * factor;
+                return count <= 1 || !isSymbolic ? term
+                    : rest is Divf(var dividend, var under) ? MathS.Pow(x, Gathered(exponent)) * dividend / under
+                    : rest * MathS.Pow(x, Gathered(exponent));
+            });
+
+            // Of x, x^p and (x^p)^n for an integer n, as which 1/x^p is read.
+            Entity? ExponentIn(Entity factor)
+                => factor == x ? Integer.One
+                    : factor is not Powf(var @base, var power) || power.ContainsNode(x) ? null
+                    : @base == x ? power
+                    : power is Integer && ExponentIn(@base) is { } inside ? inside * power : null;
+        }
+
+        /// <summary>
+        /// <paramref name="sum"/> with each term as <paramref name="read"/> has it, also those of a sum with a factor free of
+        /// <paramref name="x"/>; the same object where none is changed.
+        /// </summary>
+        private static Entity TermByTerm(Entity sum, Variable x, System.Func<Entity, Entity> read)
+        {
+            var (changed, terms) = (false, Sumf.LinearChildren(sum).ToArray());
+            for (var i = 0; i < terms.Length; i++)
+            {
+                var term = terms[i] switch
+                {
+                    Mulf(var factor, Sumf or Minusf) product when !factor.ContainsNode(x)
+                        => TermByTerm(product.Multiplicand, x, read) is var inside && ReferenceEquals(inside, product.Multiplicand) ? product : factor * inside,
+                    Mulf(Sumf or Minusf, var factor) product when !factor.ContainsNode(x)
+                        => TermByTerm(product.Multiplier, x, read) is var inside && ReferenceEquals(inside, product.Multiplier) ? product : inside * factor,
+                    Divf(Sumf or Minusf, var divisor) quotient when !divisor.ContainsNode(x)
+                        => TermByTerm(quotient.Dividend, x, read) is var inside && ReferenceEquals(inside, quotient.Dividend) ? quotient : inside / divisor,
+                    var other => read(other)
+                };
+                (changed, terms[i]) = (changed || !ReferenceEquals(term, terms[i]), term);
+            }
+            return changed ? terms.Aggregate(static (left, right) => left + right) : sum;
+        }
+
+        /// <summary>A sum of exponents simplified, where a symbol or a number is in it more than once.</summary>
+        private static Entity Gathered(Entity exponent)
+            => exponent.Nodes.GroupBy(static node => node is Number ? Integer.One : node is Variable ? node : null)
+                .Any(static group => group.Key is { } && group.Skip(1).Any())
+                ? exponent.Simplify() : exponent.InnerSimplified;
+
+        /// <summary>Whether a power with <paramref name="x"/> in its base has another symbol, and not <paramref name="x"/>, in its exponent.</summary>
+        internal static bool HoldsASymbolicPower(Entity expr, Variable x)
+            => expr.Nodes.Any(node => node is Powf(var @base, var exponent) && @base.ContainsNode(x)
+                                      && !exponent.ContainsNode(x) && exponent.Vars.Any());
+
+        /// <summary>
+        /// The orders <c>m</c> for which the modulus of <paramref name="expr"/> near <paramref name="dest"/> is at most the
+        /// sum of the <c>|t|^Re(m)</c>, up to a constant and a power of <c>ln|t|</c>, with <c>t</c> as in
+        /// <see cref="SolveByTheOrdersOfTheFactors"/>; or <see langword="null"/>. The other part is the condition on the symbols
+        /// under which it is also at least that, or <see langword="null"/> where that is not known, and
+        /// <paramref name="conditions"/> gets those the orders themselves need: x + a in a divisor is of order 0 for a not 0.
+        /// </summary>
+        private static (IReadOnlyList<Entity> Orders, Entity? ExactWhere)? OrdersAt(Entity expr, Variable x, Entity dest, ApproachFrom side, List<Entity> conditions)
+        {
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Number { IsFinite: false } ? null
+                    : (new Entity[] { Integer.Zero }, expr.Evaled is Complex ? Entity.Boolean.True : !expr.EqualTo(Integer.Zero));
+            switch (expr)
+            {
+                case Variable when !dest.IsFinite || dest.Evaled is Complex { IsZero: true }:
+                    return (new Entity[] { Integer.One }, Entity.Boolean.True);
+                case Powf(var @base, var exponent) when !exponent.ContainsNode(x):
+                    if (OrdersAt(@base, x, dest, side, conditions) is not var (ofTheBase, exactWhere))
+                        return null;
+                    if (exponent.Evaled is not Real { IsNegative: false, IsNaN: false })
+                    {
+                        if (exactWhere is null)
+                            return null;
+                        // (a x)^b is 0 for an a of 0 too, where b has a positive real part.
+                        if (exactWhere != Entity.Boolean.True)
+                            Ask(exponent.Evaled is Complex ? exactWhere : exactWhere | new Ref(exponent) > 0);
+                        exactWhere = Entity.Boolean.True;
+                    }
+                    return (ofTheBase.Select(order => order == Integer.Zero ? order : order * exponent).ToList(), exactWhere);
+                case Mulf or Divf:
+                    IReadOnlyList<Entity> product = new Entity[] { Integer.Zero };
+                    Entity? allExactWhere = Entity.Boolean.True;
+                    foreach (var factor in Mulf.LinearChildren(expr))
+                    {
+                        if (OrdersAt(factor, x, dest, side, conditions) is not var (ofTheFactor, factorIsExactWhere) || product.Count * ofTheFactor.Count > 8)
+                            return null;
+                        allExactWhere = allExactWhere is null || factorIsExactWhere is null ? null
+                            : allExactWhere == Entity.Boolean.True ? factorIsExactWhere
+                            : factorIsExactWhere == Entity.Boolean.True ? allExactWhere : allExactWhere & factorIsExactWhere;
+                        product = product.SelectMany(_ => ofTheFactor, static (left, right)
+                            => left == Integer.Zero ? right : right == Integer.Zero ? left : left + right).ToList();
+                    }
+                    return (product, allExactWhere);
+                // The logarithm of what vanishes or grows as a power of t is a multiple of ln(t), and what is bounded beside it.
+                case Logf(var logBase, var antilogarithm) when !logBase.ContainsNode(x)
+                        && OrdersAt(antilogarithm, x, dest, side, conditions) is ({ Count: 1 } ofTheAntilogarithm, { } positiveWhere)
+                        && ofTheAntilogarithm[0].Evaled is Real { IsZero: false }:
+                    Ask(positiveWhere);
+                    return (new Entity[] { Integer.Zero }, Entity.Boolean.True);
+                case Sumf or Minusf when HoldsASymbolicPower(expr, x):
+                    Entity rest = Integer.Zero;
+                    var symbolic = new List<Entity>();
+                    foreach (var term in Sumf.LinearChildren(expr))
+                        if (HoldsASymbolicPower(term, x))
+                            symbolic.Add(term);
+                        else
+                            rest += term;
+                    if (rest != Integer.Zero)
+                        symbolic.Add(rest.InnerSimplified);
+                    return TermByTerm(symbolic);
+                case var _ when HoldsASymbolicPower(expr, x):
+                    return null;
+                default:
+                    return OrderByItsLimits(expr, x, dest, side) is var (order, limit) ? OfOneOrder(order, limit)
+                        // x ln(x) - x has no order without its logarithm, and each of its terms does.
+                        : expr is Sumf or Minusf ? TermByTerm(Sumf.LinearChildren(expr)) : null;
+            }
+
+            (IReadOnlyList<Entity>, Entity?)? TermByTerm(IReadOnlyList<Entity> terms)
+            {
+                var sum = new List<Entity>();
+                foreach (var term in terms)
+                    if (OrdersAt(term, x, dest, side, conditions) is var (ofTheTerm, _))
+                        sum.AddRange(ofTheTerm);
+                    else
+                        return null;
+                return (sum.Distinct().ToList(), null);
+            }
+
+            // Of a function over t^m with this limit, where the limit has a value, and exactly where that is not 0.
+            (IReadOnlyList<Entity>, Entity?) OfOneOrder(Entity order, Entity limit)
+            {
+                if (limit.Evaled is Complex)
+                    return (new[] { order }, Entity.Boolean.True);
+                Ask(limit.DomainCondition);
+                return (new[] { order }, !limit.EqualTo(Integer.Zero));
+            }
+
+            void Ask(Entity condition)
+            {
+                if (condition != Entity.Boolean.True)
+                    conditions.Add(condition);
+            }
+        }
+
+        /// <summary>
+        /// The order of <paramref name="expr"/> as the <c>m</c> of a short list for which <c>expr / t^m</c> has a finite limit,
+        /// and that limit.
+        /// </summary>
+        private static (Entity Order, Entity Limit)? OrderByItsLimits(Entity expr, Variable x, Entity dest, ApproachFrom side)
+        {
+            if (LimitOver(Integer.Zero) is not { } bare)
+                return null;
+            if (Settles(bare))
+                return Settled(Integer.Zero, bare);
+            // Vanishing at a point, or growing at an infinity, it has a positive order, and a negative one otherwise.
+            var vanishes = bare.Evaled is Complex { IsZero: true };
+            var sign = vanishes == dest.IsFinite ? 1 : -1;
+            if (LimitOver(sign) is not { } first)
+                return null;
+            if (Settles(first))
+                return Settled(sign, first);
+            // Of an order further from 0 where over the first it still does what it does bare, and of a nearer one otherwise.
+            var isFurther = first.Evaled is Complex { IsZero: true } == vanishes;
+            foreach (var order in isFurther ? new Entity[] { 2 * sign, 3 * sign, 4 * sign } : new Entity[] { Rational.Create(sign, 2) })
+                if (LimitOver(order) is { } limit && Settles(limit))
+                    return Settled(order, limit);
+            return null;
+
+            Entity? LimitOver(Entity order)
+                => LimitFunctional.ComputeLimit(
+                       order == Integer.Zero ? expr
+                       : (expr / MathS.Pow(dest.IsFinite ? x - dest : x, order)).InnerSimplified, x, dest, side) is { } limit
+                   && !limit.ContainsNode(x) && !limit.Evaled.IsNaN && !limit.Nodes.Any(static node => node is Limitf or Providedf or Piecewise)
+                    ? limit : null;
+
+            static bool Settles(Entity limit)
+                => limit.Evaled is Complex number ? number.IsFinite && !number.IsZero : limit.IsFinite;
+
+            static (Entity, Entity) Settled(Entity order, Entity limit) => (order.Evaled, limit);
+        }
+
         private static bool VanishesAtInfinity(Entity expr, Variable x)
             => LimitFunctional.ComputeLimit(expr, x, Real.PositiveInfinity) is { } limit
                && limit.Evaled is Real { IsZero: true };

@@ -118,7 +118,7 @@ namespace AngouriMath
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return CancelledDifference(lim, x);
                 var (augendLimit, addendLimit) = (Augend.ComputeLimitDivideEtImpera(x, dist, side), Addend.ComputeLimitDivideEtImpera(x, dist, side));
-                if (AnInfinityBesideAConstant(augendLimit, addendLimit, x) is { } infinite)
+                if (AnInfinityBesideAConstant(Augend, augendLimit, Addend, addendLimit, x, dist, side) is { } infinite)
                     return infinite;
                 if (AnInfinityOnEachAxis(Augend, augendLimit, Addend, addendLimit, subtracting: false, x, dist, side) is (true, var byRates))
                     return byRates;
@@ -142,7 +142,12 @@ namespace AngouriMath
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return CancelledDifference(lim, x);
                 var (minuendLimit, subtrahendLimit) = (Minuend.ComputeLimitDivideEtImpera(x, dist, side), Subtrahend.ComputeLimitDivideEtImpera(x, dist, side));
-                if (AnInfinityBesideAConstant(minuendLimit, subtrahendLimit is Real { IsFinite: false, IsNaN: false } infinity ? (-infinity).Evaled : subtrahendLimit, x) is { } infinite)
+                if (AnInfinityBesideAConstant(Minuend, minuendLimit, -Subtrahend, subtrahendLimit switch
+                    {
+                        Real { IsFinite: false, IsNaN: false } infinity => (-infinity).Evaled,
+                        Providedf(Real { IsFinite: false, IsNaN: false } infinity, var condition) => (-infinity).Evaled.Provided(condition),
+                        _ => subtrahendLimit
+                    }, x, dist, side) is { } infinite)
                     return infinite;
                 if (AnInfinityOnEachAxis(Minuend, minuendLimit, Subtrahend, subtrahendLimit, subtracting: true, x, dist, side) is (true, var byRates))
                     return byRates;
@@ -166,7 +171,14 @@ namespace AngouriMath
         /// pi/2 from the left was left unevaluated where tan(x) - 3 was +oo.
         /// https://github.com/asc-community/AngouriMath/issues/2656
         /// </summary>
-        private static Entity? AnInfinityBesideAConstant(Entity? first, Entity? second, Variable x)
+        /// <remarks>
+        /// A constant under a condition on the symbols, as x^c is 0 provided Re(c) > 0 at 0, leaves the sum under it too:
+        /// 1/x - x^c is +oo there for c = 1 and -oo for c = -2. It is the condition that the infinite term outgrows it,
+        /// Re(c) > -1, where the orders of both are known. Not where that term has the infinity's sign on the way in,
+        /// which adds to it whatever it tends to. https://github.com/asc-community/AngouriMath/issues/3137
+        /// </remarks>
+        private static Entity? AnInfinityBesideAConstant(Entity firstTerm, Entity? first, Entity secondTerm, Entity? second,
+            Variable x, Entity dist, ApproachFrom side)
         {
             static bool IsARealInfinity(Entity? e) => e is Real { IsFinite: false, IsNaN: false };
             // A constant as written and as evaluated: the descent can hand back 1 / 0, which holds no
@@ -176,9 +188,24 @@ namespace AngouriMath
                 => e is not null && !e.ContainsNode(x)
                    && !e.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true } or Limitf)
                    && !e.Evaled.Nodes.Any(static node => node is Number { IsFinite: false } or Number { IsNaN: true });
-            if (IsARealInfinity(first) && IsAConstant(second, x)) return first;
-            if (IsARealInfinity(second) && IsAConstant(first, x)) return second;
+            // An infinity under a condition on the symbols, beside a further constant, stays under it.
+            if (first is Providedf(Real augend, var ofTheFirst) && IsARealInfinity(augend) && !ofTheFirst.ContainsNode(x) && IsAConstant(second, x))
+                return Beside(augend, firstTerm, secondTerm, second!).Provided(ofTheFirst).InnerSimplified;
+            if (second is Providedf(Real addend, var ofTheSecond) && IsARealInfinity(addend) && !ofTheSecond.ContainsNode(x) && IsAConstant(first, x))
+                return Beside(addend, secondTerm, firstTerm, first!).Provided(ofTheSecond).InnerSimplified;
+            if (IsARealInfinity(first) && IsAConstant(second, x)) return Beside((Real)first!, firstTerm, secondTerm, second!);
+            if (IsARealInfinity(second) && IsAConstant(first, x)) return Beside((Real)second!, secondTerm, firstTerm, first!);
             return null;
+
+            Entity Beside(Real infinity, Entity infinite, Entity term, Entity constant)
+                => constant.Evaled is Providedf(_, var condition) && SignOnEachSide(WithPositivePowersAsOne(term), x, dist, side) != (infinity.IsNegative ? -1 : 1)
+                    ? infinity.Provided(Functions.Algebra.LimitSolvers.WhereItIsOutgrown(term, infinite, x, dist, side) ?? condition) : infinity;
+
+            // A power of a positive x is positive whatever its real exponent.
+            Entity WithPositivePowersAsOne(Entity term)
+                => dist == Real.PositiveInfinity || side is ApproachFrom.Right && dist.Evaled is Complex { IsZero: true }
+                    ? term.Replace(node => node is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) ? Integer.One : node).InnerSimplified
+                    : term;
         }
 
         /// <summary>
@@ -401,6 +428,8 @@ namespace AngouriMath
         {
             internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
             {
+                if (Functions.Algebra.LimitSolvers.SolveByTheOrdersOfTheFactors(this, x, dist, side, isFirst: true) is { } byOrders)
+                    return byOrders;
                 if (ComputeLimitImpl(this, x, dist, side) is { } lim)
                     return lim;
                 else
@@ -527,6 +556,8 @@ namespace AngouriMath
                     && New(Dividend * under, over).ComputeLimitDivideEtImpera(x, dist, side) is { } asProducts
                     && !asProducts.ContainsNode(x) && asProducts.Evaled != MathS.NaN)
                     return asProducts;
+                if (Functions.Algebra.LimitSolvers.SolveByTheOrdersOfTheFactors(this, x, dist, side, isFirst: true) is { } byOrders)
+                    return byOrders;
                 // A form with no value -- 0 * +oo / 0, which is what -x / (sqrt(1 - x^2) * arcsin(x)) at 0
                 // from the right comes back as -- is the claim that there is no limit, and the parts may
                 // say otherwise. It is kept for the end, where it was answered before, and the parts are
