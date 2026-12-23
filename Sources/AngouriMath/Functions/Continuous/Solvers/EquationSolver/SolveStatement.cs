@@ -77,8 +77,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 IReadOnlyList<Entity> pieces = written.Vars.Any()
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
                         member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
-                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member),
-                        member => AnalyticalEquationSolver.ConditionAt(equation, x, member))
+                            ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member), equation, x)
                     : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.

@@ -1109,6 +1109,20 @@ worse. Measured on master (8eadae349) and on this branch ([#2956](https://github
 | `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
 | `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
 
+### A quotient in `x - a` has the roots of the one in `x`, moved by `a`, and not the zeros of its divisor
+
+**Silent: a family of wrong roots goes.** `(cos(x) - 1)/sin(x) = 0` is `{ }`, each zero of the dividend
+being one of the divisor, and `(cos(x - a) - 1)/sin(x - a) = 0` was a family of logarithms equal to `a + 2 pi n`, where it is
+0/0. Where the equation in the line has no root, none is looked for with the line taken apart into `sin(a)` and `cos(a)`. And
+lines of a quotient that are multiples of one, `x - a` and `a - x` or `2 x - 2 a`, are read as one. Measured on master
+(119ac5680) and on this branch ([#3110](https://github.com/asc-community/AngouriMath/issues/3110)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(cos(x - a) - 1)/sin(x - a) = 0`, `(cos(x - a) + 1)/sin(x - a) = 0`, `(sin(x - a) - 1)/cos(x - a) = 0`, `(1 - cos(x + a))/sin(x + a) = 0` | a family in `ln((1 - sqrt(...)) / (2 ...)) / i + 2 pi n` and the like | `{ }` |
+| `(cos(a x - b) - 1)/sin(a x - b) = 0`, `(cos(x - a) - 1)/sin(a - x) = 0`, `(cos(x - a) - 1)/sin(2 (x - a)) = 0` | the same kind | `{ }` |
+| `(cos(x - a) - 1)/(x - a) = 0`, `sin(x - a) = 1/2` | | unchanged |
+
 ### An equation with an infinite coefficient, as `ln(0)`, has no root
 
 **Silent: a root that is none goes, and some equations left unsolved are answered `{ }`.** `ln(0)` is `-oo` here, and
@@ -1199,6 +1213,30 @@ takes a whole family without one. Measured on master (119ac5680) and on this bra
 | `sin(2 x) / x^b = 0` | 0 among the roots | not among them |
 | `sin(2 x) / tan(a x) = 0` | `union({ (pi + 2 * pi * n) / 2 }, n in ZZ)` | the multiples of `pi` but 0 as well |
 | `sin(a x) / x = 0`, `sin(a x) ln(x - 1) = 0`, `sin(a x + b) ln(x) = 0` | | unchanged |
+
+### A family of roots through a real parameter does not hold the points where another factor has no value
+
+**Silent: a family of `floor`, `ceil`, `round`, `sgn` or `abs` gains a condition, and a root goes.** `floor(x) ln(x) = 0` was
+`t_1` for `0 <= t_1 < 1`, with 0 among them, where `ln(0)` has no value. Members were compared with the points where a
+product has no value only through whole parameters. A family through a real one is now provided that it is at none of those
+it passes through, as `floor(x)/x = 0` was already. A family at none of them, or at one for single values of a name only, as
+`e^(i r_1)` is at `a` where `a = 1`, is answered as before. Measured on master (119ac5680) and on this branch
+([#3109](https://github.com/asc-community/AngouriMath/issues/3109)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `floor(x) ln(x) = 0`, `floor(x) (ln(x) - a) = 0`, `floor(x) gamma(x) = 0` | `t_1` for `0 <= t_1 < 1` | and `not t_1 = 0` |
+| `floor(x) ln(x - a) = 0`, `floor(a x) ln(x - 1) = 0` | `t_1`, `t_1 / a` | and `not t_1 = a` |
+| `floor(x) tan(pi x) = 0` | `t_1` | and `not t_1 = 1/2` |
+| `(sgn(x) - 1) ln(x - 1) = 0`, `(sgn(x) + 1) ln(x + 1) = 0` | `r_1`, `-r_1` | the same provided `r_1 > 0 and not r_1 = 1` |
+| `(sgn(x) - 1) tan(x) = 0` | `r_1` | `r_1` provided `r_1 > 0 and not cos(r_1) = 0` |
+| `(abs(x) - 1) ln(x - 1) = 0` | `e ^ (i * r_1)` | and `not e ^ (i * r_1) - 1 = 0` |
+| `(abs(x) - 1) tan(pi x / 2) = 0` | `e ^ (i * r_1)` | and `not cos(pi * e ^ (i * r_1) / 2) = 0` |
+| `floor(x) x^b = 0` | `t_1` | and `(not t_1 = 0 or Re(b) > 0)` |
+| `sgn((4 - 2 x)/(3 x - 5)) floor(4 - 2 x) = 0` | `(4 - t_1) / 2` | and `not t_1 = 2/3` |
+| `abs(x) ln(x) = 0` | `{ 0 provided r_1 in RR, 1 }` | `{ 1 }` |
+| `sin(abs(x)) ln(x) = 0` | `2 * pi * n * e ^ (i * r_1)` for every whole `n >= 0` | for `n > 0` |
+| `floor(x) ln(x - 5) = 0`, `(abs(x) - 2) ln(x - 1) = 0`, `floor(x)/x = 0` | | unchanged |
 
 ### Over the reals, an exponent with a root or a logarithm in it is solved for its real value
 

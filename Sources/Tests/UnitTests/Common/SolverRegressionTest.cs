@@ -2436,6 +2436,125 @@ namespace AngouriMath.Tests.Common
             AssertAmongTheMembers(solved.Substitute("a", "5/3"), "1", true);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3109
+        // A family through a parameter over a part of the reals is a root only where every factor has a value, too: floor(x) = 0
+        // is t for 0 <= t < 1, and ln(0) has no value, so floor(x) ln(x) = 0 held 0. Its other members are kept.
+        [Theory]
+        [InlineData("floor(x) * ln(x) = 0", "t_1", "0", false)]
+        [InlineData("floor(x) * ln(x) = 0", "t_1", "1/2", true)]
+        [InlineData("floor(x) * (ln(x) - a) = 0", "t_1", "0", false)]
+        [InlineData("floor(x) * (ln(x) - a) = 0", "t_1", "1/2", true)]
+        [InlineData("(sgn(x) - 1) * ln(x - 1) = 0", "r_1", "1", false)]
+        [InlineData("(sgn(x) - 1) * ln(x - 1) = 0", "r_1", "3", true)]
+        [InlineData("(sgn(x) + 1) * ln(x + 1) = 0", "r_1", "1", false)]
+        [InlineData("(sgn(x) + 1) * ln(x + 1) = 0", "r_1", "2", true)]
+        [InlineData("(abs(x) - 1) * ln(x - 1) = 0", "r_1", "0", false)]
+        [InlineData("(abs(x) - 1) * ln(x - 1) = 0", "r_1", "pi", true)]
+        [InlineData("(abs(x) - 1) * tan(pi * x / 2) = 0", "r_1", "0", false)]
+        [InlineData("(abs(x) - 1) * tan(pi * x / 2) = 0", "r_1", "pi", false)]
+        [InlineData("(abs(x) - 1) * tan(pi * x / 2) = 0", "r_1", "pi / 2", true)]
+        [InlineData("sgn((4 - 2 * x) / (3 * x - 5)) * floor(4 - 2 * x) = 0", "t_1", "2/3", false)]
+        [InlineData("sgn((4 - 2 * x) / (3 * x - 5)) * floor(4 - 2 * x) = 0", "t_1", "1/3", true)]
+        [InlineData("floor(x) * tan(pi * x) = 0", "t_1", "1/2", false)]
+        [InlineData("floor(x) * tan(pi * x) = 0", "t_1", "1/4", true)]
+        [InlineData("floor(x) * gamma(x) = 0", "t_1", "0", false)]
+        [InlineData("round(x) * ln(x) = 0", "t_1", "0", false)]
+        [InlineData("floor(x ^ 2) * ln(x) = 0", "t_1", "0", false)]
+        [InlineData("floor(x ^ 2) * ln(x) = 0", "t_1", "1/4", true)]
+        [InlineData("floor(e ^ x) * ln(x + 1) = 0", "t_1", "1/e", false)]
+        [InlineData("floor(e ^ x) * ln(x + 1) = 0", "t_1", "1/2", true)]
+        [InlineData("(sgn(x) - 1) * tan(x) = 0", "r_1", "5 * pi / 2", false)]
+        [InlineData("(sgn(x) - 1) * tan(x) = 0", "r_1", "5", true)]
+        [InlineData("sin(abs(x)) * ln(x - 2 * pi) = 0", "r_1", "0", false)]
+        [InlineData("(floor(x) - 2 - i) * ln(x - 2 - i) = 0", "t_1", "0", false)]
+        [InlineData("(floor(x) - 2 - i) * ln(x - 2 - i) = 0", "t_1", "1/2", true)]
+        // The pole is where the name says, and the name is 1/3.
+        [InlineData("floor(x) * ln(x - b) = 0", "t_1", "1/3", false)]
+        [InlineData("floor(x) * ln(x - b) = 0", "t_1", "0", true)]
+        [InlineData("floor(b * x) * ln(x - 1) = 0", "t_1", "1/3", false)]
+        [InlineData("floor(b * x) * ln(x - 1) = 0", "t_1", "0", true)]
+        [InlineData("floor(9 * x) * tan(9 * pi * b * x / 2) = 0", "t_1", "0", true)]
+        [InlineData("floor(x) * x ^ b = 0", "t_1", "0", true)]
+        [InlineData("floor(x) * x ^ (-b) = 0", "t_1", "0", false)]
+        public void Issue3109_AMemberThroughARealParameterIsNoRootAtAPole(string equation, string parameter, string at, bool isRoot)
+        {
+            // Every member at that value of the parameter, 0 for the other of a square and for a whole one but the 1 of 2 pi.
+            var members = equation.ToEntity().Solve("x").Members(0, 1).Where(member => member.ContainsNode(parameter))
+                .Select(member => member.Substitute("a", "5/3").Substitute("b", "1/3").Substitute(parameter, at).Substitute("s_1", 0).Evaled).ToList();
+            Assert.NotEmpty(members);
+            var residual = equation.ToEntity().Substitute("a", "5/3").Substitute("b", "1/3");
+            var values = members.OfType<Entity.Number.Complex>().Where(value => value.IsFinite).ToList();
+            foreach (var value in values)
+                Assert.True(residual.Substitute("x", value) is Entity.Equalsf(var left, var right)
+                    && (left - right).EvalNumerical() is { IsFinite: true } off && Entity.Number.Abs(off) < 1e-30, $"{value} is no root of {equation}");
+            Assert.Equal(isRoot, values.Count == members.Count);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3109
+        // abs(x) = 0 is 0 whatever the parameter of its condition is, and ln(0) has no value.
+        [Theory]
+        [InlineData("abs(x) * ln(x) = 0", "1")]
+        [InlineData("abs(x - 1) * ln(x - 1) = 0", "2")]
+        [InlineData("ln(x) * abs(x) * (x - 3) = 0", "1", "3")]
+        public void Issue3109_APointProvidedAParameterIsNoRootAtAPole(string equation, params string[] expected)
+            => Assert.Equal(new Entity.Set.FiniteSet(expected.Select(root => root.ToEntity())), equation.ToEntity().Solve("x"));
+
+        // https://github.com/asc-community/AngouriMath/issues/3109
+        // The one member at a pole is left out of the family over the whole numbers, whatever the modulus's angle is.
+        [Fact]
+        public void Issue3109_ACircleOfRadiusZeroIsLeftOutAtAPole()
+        {
+            var solved = "sin(abs(x)) * ln(x) = 0".ToEntity().Solve("x");
+            var members = solved.Members(-2, -1, 0, 1, 2).Select(member => member.Substitute("r_1", "pi / 2").Evaled).OfType<Entity.Number.Complex>().Where(value => value.IsFinite).ToList();
+            Assert.DoesNotContain(members, value => value.IsZero);
+            Assert.Contains(members, value => Entity.Number.Abs(value - "2 * pi * i".ToEntity().EvalNumerical()) < 1e-40);
+            Assert.Contains(members, value => Entity.Number.Abs(value - "pi * i".ToEntity().EvalNumerical()) < 1e-40);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3109
+        // A family that is at no pole is answered as it was, and one that says so already is not told again.
+        [Theory]
+        [InlineData("floor(x) * ln(x - 5) = 0", "floor(x) = 0")]
+        [InlineData("(abs(x) - 2) * ln(x - 1) = 0", "abs(x) = 2")]
+        [InlineData("(sgn(x) - 1) * gamma(x) = 0", "sgn(x) = 1")]
+        [InlineData("(sgn(x - a) - 1) * ln(x - a) = 0", "sgn(x - a) = 1")]
+        [InlineData("floor(x) * ln(x) / x = 0", "floor(x) / x = 0")]
+        public void Issue3109_AFamilyAtNoPoleIsAsItWas(string equation, string alone)
+            => Assert.Contains(alone.ToEntity().Solve("x").Members().Single(), equation.ToEntity().Solve("x").Members());
+
+        // https://github.com/asc-community/AngouriMath/issues/3110
+        // Each zero of the dividend is one of the divisor, whatever the shift is: they were answered with logarithms equal to
+        // a + 2 pi n.
+        [Theory]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) = 0")]
+        [InlineData("(cos(x - a) + 1) / sin(x - a) = 0")]
+        [InlineData("(1 - cos(x + a)) / sin(x + a) = 0")]
+        [InlineData("(sin(x - a) - 1) / cos(x - a) = 0")]
+        [InlineData("(cos(x - a - b) - 1) / sin(x - a - b) = 0")]
+        [InlineData("(cos(a * x - b) - 1) / sin(a * x - b) = 0")]
+        [InlineData("(cos(2 * x - a) - 1) / sin(2 * x - a) = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) ^ 2 = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(a - x) = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(2 * x - 2 * a) = 0")]
+        public void Issue3110_AZeroOverZeroThroughAShiftIsNoRoot(string equation)
+            => Assert.Equal(Entity.Set.Empty, equation.ToEntity().Solve("x"));
+
+        // https://github.com/asc-community/AngouriMath/issues/3110
+        // The zeros that are roots are kept, with the shift written once or with either sign.
+        [Theory]
+        [InlineData("(cos(x - a) - 1) / (x - a) = 0", "5/3", false)]
+        [InlineData("(cos(x - a) - 1) / (x - a) = 0", "5/3 + 2 * pi", true)]
+        [InlineData("sin(x - a) ^ 2 / (cos(x - a) - 1) = 0", "5/3", false)]
+        [InlineData("sin(x - a) ^ 2 / (cos(x - a) - 1) = 0", "5/3 + pi", true)]
+        [InlineData("(cos(x + a) ^ 2 - 1) / (cos(-x - a) - 1) = 0", "-5/3", false)]
+        [InlineData("(cos(x + a) ^ 2 - 1) / (cos(-x - a) - 1) = 0", "pi - 5/3", true)]
+        [InlineData("sin(2 * x - 2 * a) / sin(a - x) = 0", "5/3", false)]
+        [InlineData("sin(2 * x - 2 * a) / sin(a - x) = 0", "5/3 + pi / 2", true)]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) = 1", "5/3 - pi / 2", true)]
+        [InlineData("cos(x - a) + sin(a - x) = 0", "5/3 + pi / 4", true)]
+        public void Issue3110_AShiftedFamilyKeepsTheRootsOfTheEquationWithoutTheShift(string equation, string point, bool isRoot)
+            => AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "5/3"), point, isRoot);
+
         // The members at the whole numbers nearest 0, as values, since membership in a family with a quotient for its step is
         // not decided for most numbers outside it. A member whose condition fails has none.
         private static void AssertAmongTheMembers(Entity solved, string point, bool isMember)

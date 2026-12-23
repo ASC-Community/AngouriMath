@@ -420,8 +420,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         }
                         else
                             kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
-                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null,
-                                member => ConditionAt(quotient, x, member)));
+                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null, quotient, x));
                     return kept.ToSet();
                 }
                 // A product is zero exactly where one of its factors is. Without this the
@@ -451,9 +450,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // a product with a name: x (ln(x) - a) at 0 is 0 (-oo - a), and evaluates to 0. The
                     // product's domain condition does.
                     // https://github.com/asc-community/AngouriMath/issues/3091
+                    // A root can have a parameter in its condition alone: abs(x) = 0 is 0 provided r_1 in RR.
+                    // https://github.com/asc-community/AngouriMath/issues/3109
                     bool ProductIsDefinedAt(Entity root)
-                        => root.Vars.Any()
-                           || (product.Substitute(x, root).Evaled is not Complex value || value.IsFinite)
+                        => (root is Providedf(var bare, _) ? bare : root) is var value && value.Vars.Any()
+                           || (product.Substitute(x, value).Evaled is not Complex there || there.IsFinite)
                               && WhereItHasAValue(product, x, root) is not null;
                     var fromFactors = factors.Select(factor => Solve(factor, x, compensateSolving)).Unite();
                     // Collapsed first: uniting sets builds a Unionf, and the roots cannot be
@@ -487,8 +488,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             }
                             else
                                 kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
-                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null,
-                                    member => ConditionAt(product, x, member)));
+                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null, product, x));
                         return kept.ToSet();
                     }
                 }
@@ -568,7 +568,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // Here we find all possible replacements and find one that has at least one solution
                 Set? unsettled = null;
                 var noReplacementRoot = false;
-                foreach (var alt in SpellingsToSolveOver(expr))
+                var inOneLine = InOneLine(expr, x);
+                foreach (var alt in inOneLine is null ? SpellingsToSolveOver(expr) : SpellingsToSolveOver(expr).Prepend(inOneLine))
                 {
                     MultithreadingFunctional.ExitIfCancelled();
                     if (!alt.ContainsNode(x))
@@ -597,17 +598,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     var realReplacement = readOverTheReals && (TreeAnalyzer.IsRealValued(minimumSubtree, x)
                         || TreeAnalyzer.IsKnownToBeReal(x) && SolutionParameters.IsRealWithItsParameters(minimumSubtree, x)
                         || SolutionParameters.IsRealWhereItHasAValue(minimumSubtree, x));
-                    if (readOverTheReals && !realReplacement)
-                        using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
+                    // The spelling in one line is asked for exact roots only: Newton's method finds some of the roots there are,
+                    // and others from another spelling, so it is left to the equation as it was written.
+                    // https://github.com/asc-community/AngouriMath/issues/3110
+                    using (ReferenceEquals(alt, inOneLine) ? MathS.Settings.AllowNewton.Set(false) : (IDisposable?)null)
+                    {
+                        if (readOverTheReals && !realReplacement)
+                            using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
+                                solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
+                        // And where x is known real, as a system's unknowns are while it is solved over the reals,
+                        // so is the replacement for a subtree real at every real x: abs(x - y) = a, x + y = b
+                        // replaced x - y, and answered a e^(i r_1) for it. https://github.com/asc-community/AngouriMath/issues/2908
+                        else if (realReplacement && TreeAnalyzer.IsKnownToBeReal(x))
+                            solutionsSet = TreeAnalyzer.Assuming(newVar.In(Core.Domain.Real),
+                                () => Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified);
+                        else
                             solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
-                    // And where x is known real, as a system's unknowns are while it is solved over the reals,
-                    // so is the replacement for a subtree real at every real x: abs(x - y) = a, x + y = b
-                    // replaced x - y, and answered a e^(i r_1) for it. https://github.com/asc-community/AngouriMath/issues/2908
-                    else if (realReplacement && TreeAnalyzer.IsKnownToBeReal(x))
-                        solutionsSet = TreeAnalyzer.Assuming(newVar.In(Core.Domain.Real),
-                            () => Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified);
-                    else
-                        solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
+                    }
                     // An equation every value of the replacement satisfies is one that every x does: a sin(x) = a sin(x) is
                     // a t = a t. https://github.com/asc-community/AngouriMath/issues/3088
                     if (solutionsSet == MathS.Sets.C)
@@ -624,6 +631,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         // (a c + b) / (tan(x) - c) = 0, which the spellings in e^(i x) took seconds not to find a root of.
                         // https://github.com/asc-community/AngouriMath/issues/3088
                         if (alt.Vars.Any(name => name != x) && IdenticalZero.LeavesNoRootIn(alt, x))
+                            return Set.Empty;
+                        // Nor where the subtree is a line in x and there is a name beside it. The equation in the replacement is
+                        // the one without the shift, which is solved, and another spelling takes the line apart:
+                        // (cos(x - a) - 1) / sin(x - a) has no root for x - a, each zero of the dividend being one of the divisor,
+                        // and through sin(a) and cos(a) it was answered with logarithms equal to a + 2 pi n, not shown to be
+                        // zeros of the divisor. https://github.com/asc-community/AngouriMath/issues/3110
+                        if (alt.Vars.Any(name => name != x) && !minimumSubtree.Differentiate(x).InnerSimplified.ContainsNode(x))
                             return Set.Empty;
                         noReplacementRoot = true;
                     }
@@ -997,6 +1011,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Entity? ConditionAt(Entity expr, Variable x, Entity root)
         {
             Entity? there = null;
+            foreach (var part in PartsOfTheDomainCondition(expr, x))
+            {
+                var at = part.Substitute(x, root).InnerSimplified;
+                if (at != Entity.Boolean.True && (there is null || !StatementSolver.HasTheConjunct(there, at)))
+                    there = there is null ? at : there & at;
+            }
+            return there;
+        }
+
+        /// <summary>The conjuncts of the domain condition of <paramref name="expr"/> that say something of <paramref name="x"/>.</summary>
+        internal static IEnumerable<Entity> PartsOfTheDomainCondition(Entity expr, Variable x)
+        {
             var pending = new Stack<Entity>();
             pending.Push(expr.DomainCondition);
             while (pending.Count > 0)
@@ -1007,12 +1033,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         pending.Push(left);
                         break;
                     case var part when part.ContainsNode(x):
-                        var at = part.Substitute(x, root).InnerSimplified;
-                        if (at != Entity.Boolean.True && (there is null || !StatementSolver.HasTheConjunct(there, at)))
-                            there = there is null ? at : there & at;
+                        yield return part;
                         break;
                 }
-            return there;
         }
 
         /// <summary>
@@ -1027,10 +1050,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </summary>
         internal static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving = false)
+            => PolesOf(expr, expr.DomainCondition, x, compensateSolving);
+
+        /// <summary><see cref="PolesOf(Entity, Variable, bool)"/>, of the poles where <paramref name="condition"/>, a part of the domain condition, fails.</summary>
+        internal static List<Entity> PolesOf(Entity expr, Entity condition, Variable x, bool compensateSolving = false)
         {
             var poles = new List<Entity>();
             var pending = new Stack<Entity>();
-            pending.Push(expr.DomainCondition);
+            pending.Push(condition);
             while (pending.Count > 0)
                 switch (pending.Pop())
                 {
@@ -1408,6 +1435,59 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
             // At most as many as the degree, and at least one, as a polynomial of degree one or more has.
             return roots.Count >= 1 && roots.Count <= degree ? roots : null;
+        }
+
+        /// <summary>
+        /// The quotient <paramref name="expr"/> with the lines in <paramref name="x"/> it is made of written as multiples of one of
+        /// them, <c>(cos(x - a) - 1) / sin(-(x - a))</c> for <c>(cos(x - a) - 1) / sin(a - x)</c>, where there are several, a name
+        /// is in each, and all are 0 at one <paramref name="x"/>; otherwise <see langword="null"/>. No subtree but
+        /// <paramref name="x"/> is common to them as they are written, so the equation was solved with the lines taken apart, and a
+        /// zero of the divisor was not told from a root. Only a quotient, which has such zeros: a sum solved with the lines taken
+        /// apart has the same roots, and one that is not solved is asked twice.
+        /// https://github.com/asc-community/AngouriMath/issues/3110
+        /// </summary>
+        private static Entity? InOneLine(Entity expr, Variable x)
+        {
+            if (expr is not Divf || !expr.Vars.Any(name => name != x))
+                return null;
+            var lines = new Dictionary<Entity, (Entity Slope, Entity Constant)>();
+            if (!Gather(expr) || lines.Count < 2)
+                return null;
+            var (slope0, constant0) = lines.Values.First();
+            if (lines.Values.Skip(1).Any(line
+                => IdenticalZero.Of(line.Constant * slope0 - constant0 * line.Slope) != IdenticalZero.Verdict.Yes))
+                return null;
+            // The one the others are whole multiples of, so that the roots are read back through a line of the equation.
+            var (one, slope) = lines.Where(line => lines.Values.All(other => (other.Slope / line.Value.Slope).InnerSimplified is Integer))
+                .Select(line => (line.Key, line.Value.Slope)).FirstOrDefault();
+            if (one is null)
+                (one, slope) = (x + (constant0 / slope0).Simplify(), Integer.One);
+            return expr.Replace(node => !lines.TryGetValue(node, out var line) ? node
+                : (line.Slope / slope).InnerSimplified is var times && times == Integer.One ? one : times * one);
+
+            // The largest lines with a number for the slope, and whether x is in nothing else. One is not 0 where the others are
+            // where it is x itself, or a multiple of it.
+            bool Gather(Entity node)
+            {
+                if (!node.ContainsNode(x) || lines.ContainsKey(node))
+                    return true;
+                if (!IsALine(node))
+                    return node.DirectChildren.All(Gather);
+                var constant = node.Substitute(x, Integer.Zero).InnerSimplified;
+                if (constant.Vars.Count == 0 || node.Differentiate(x).InnerSimplified is not Complex { IsFinite: true, IsZero: false } rate)
+                    return false;
+                lines.Add(node, (rate, constant));
+                return true;
+            }
+
+            bool IsALine(Entity node)
+                => node == x || node switch
+                {
+                    Sumf or Minusf => node.DirectChildren.All(child => !child.ContainsNode(x) || IsALine(child)),
+                    Mulf(var left, var right) => left.ContainsNode(x) != right.ContainsNode(x) && IsALine(left.ContainsNode(x) ? left : right),
+                    Divf(var dividend, var divisor) => !divisor.ContainsNode(x) && IsALine(dividend),
+                    _ => false,
+                };
         }
 
         /// <summary>
