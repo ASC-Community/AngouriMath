@@ -60,7 +60,9 @@ that compiled against 2.10.0 still compiles. Nearly every change below is silent
 - **An unknown under a symbolic exponent is left unsolved.** `A = P (1 + r)^t` for `r` was `{ (A / P) ^ (1 / t) - 1 }` and
   `y = k x^n` for `x` was `{ (y / k) ^ (1 / n) }`: the principal root alone, without `-2` for `x^2 = 4`. They are now the
   equation. With a number for the exponent every root is listed, as before, and solving for `t` or `n` still answers. See
-  *A power with a symbolic exponent is not inverted to its principal root alone*.
+  *A power with a symbolic exponent is not inverted to its principal root alone*. The system `x^y = 8`, `x = 2` for `x, y`
+  over the complex numbers is left unsolved too, which it should not be
+  ([#3148](https://github.com/asc-community/AngouriMath/issues/3148)).
 - **Constants close to a whole number or to 0 stay written.** `1 - erf(20)` simplified to `0` and stays `1 - erf(20)`.
 - **`arcsin` and `arccos` below -1 have the other sign of imaginary part.** `arccos(-2)` was `3.14... + 1.31...i` and is
   `3.14... - 1.31...i`, as in SymPy and mpmath.
@@ -5410,6 +5412,7 @@ before ([#3144](https://github.com/asc-community/AngouriMath/issues/3144)). Meas
 | `x*z + y` for `x, y, z` | `[[t_1, t_2, -t_2 / t_1]]` | `[[t_2, t_3, -t_3 / t_2], [0, 0, t_1]]` |
 | `sin(x)*y - sin(x)` for `x, y` | `[[t_1, sin(t_1) / sin(t_1)]]` | `[[t_2, sin(t_2) / sin(t_2)], [2 * pi * n_1, t_1], [pi + 2 * pi * n_1, t_1]]` |
 | `y^x - 2` for `x, y` | `[[t_1, 2 ^ (1 / t_1)]]` | `null` |
+| `x^y - 8`, `x - 2` for `x, y`, over the complex numbers | `[[2, 3 + 2 * pi * i * n_1 / ln(2)]]` on 2.10.0, which is right | `null`; for `y, x` it is answered, where 2.10.0 was not able to ([#3148](https://github.com/asc-community/AngouriMath/issues/3148)) |
 | `x*y - x`, `2*x*y - 2*x` for `x, y` | `[[t_1, t_1 / t_1]]` | `[[0, t_1], [0, 1], [t_1, 1]]` |
 | `sin(x)*y - sin(x)`, `x - y` for `x, y` | `[[1, 1]]` | `[[2 * pi * n_1, 2 * pi * n_1], [pi + 2 * pi * n_1, pi + 2 * pi * n_1], [1, 1]]` |
 | `sqrt(2)*x*y - sqrt(2)*x`, `x^2 + y - 4` for `x, y` | `[[sqrt(3), 1], [-sqrt(3), 1]]` | `[[0, 4], [sqrt(3), 1], [-sqrt(3), 1]]` |
