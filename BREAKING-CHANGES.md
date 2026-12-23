@@ -2672,7 +2672,7 @@ this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
 one expression for `x > 1` and another for the rest, which differ by a constant at 1, and that constant was left in the
 integral. The range is cut where a case begins or ends; with a symbol for a bound the cases are joined into one continuous
 antiderivative. The poles of `digamma`, `polygamma` and the factorial, at the whole numbers not above 0, were crossed
-unseen, and are kept out by a condition where a bound is a symbol. Measured on 0189aae0d and on this branch
+unseen, and are kept out by a condition where a bound is a symbol. Measured on master (acd431017) and on this branch
 ([#3111](https://github.com/asc-community/AngouriMath/issues/3111), [#3124](https://github.com/asc-community/AngouriMath/issues/3124)).
 
 | Integral | Was | Now |
@@ -2690,7 +2690,7 @@ steps at a bound was read at the step, where `sgn(0)` is 0 and `arccotan(0)` is 
 inside the range now. Steps and poles were missed where a zero is touched without a change of sign, as that of
 `1 + cos(a x)` is; where the first is more than 10 from the bound that is a number; and beside a sum over the roots of a
 polynomial in `e^x` or `x^(1/3)`. Where such a zero cannot be placed the integral is left unevaluated: `sqrt(1 + cos(a x)) +
-1/(2 + cos(2 x))` over `[0, 1]` had an answer that held for small `a` alone. Measured on 0189aae0d and on this branch
+1/(2 + cos(2 x))` over `[0, 1]` had an answer that held for small `a` alone. Measured on master (acd431017) and on this branch
 ([#3112](https://github.com/asc-community/AngouriMath/issues/3112), [#3114](https://github.com/asc-community/AngouriMath/issues/3114), [#3115](https://github.com/asc-community/AngouriMath/issues/3115),
 [#3116](https://github.com/asc-community/AngouriMath/issues/3116), [#3117](https://github.com/asc-community/AngouriMath/issues/3117), [#3118](https://github.com/asc-community/AngouriMath/issues/3118),
 [#3122](https://github.com/asc-community/AngouriMath/issues/3122), [#3123](https://github.com/asc-community/AngouriMath/issues/3123)).
