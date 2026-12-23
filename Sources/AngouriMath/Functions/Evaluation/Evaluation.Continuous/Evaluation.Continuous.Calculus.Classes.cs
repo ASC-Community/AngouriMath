@@ -412,11 +412,22 @@ namespace AngouriMath
             /// A count comes before all of them: a sum of an Iverson bracket is the number of
             /// indices its statement holds for, which is computed however long the range is, and in
             /// a nested sum the count of the inner one is what the outer one sums.
+            ///
+            /// A closed form is read off a summand that has lost its poles, k/k being 1, so it is
+            /// provided that the range has none of them.
+            /// https://github.com/asc-community/AngouriMath/issues/3072
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
                 Functions.IversonSum.ClosedForm(Expression, Var, From, To)
                 ?? Expanded(this, Expression, Var, From, To, static (a, b) => a + b, 0, isExact)
-                ?? Functions.PolynomialSummation.ClosedForm(Expression, Var, From, To)
+                ?? Functions.UndefinedTerms.Excluded(
+                    ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                        ? New(reflected, Var, From, To).ClosedForm() : null),
+                    Expression, Var, From, To, 0)
+                ?? this;
+
+            private Entity? ClosedForm() =>
+                Functions.PolynomialSummation.ClosedForm(Expression, Var, From, To)
                 ?? Functions.ExponentialSeries.ClosedForm(Expression, Var, From, To)
                 ?? Functions.BinomialSum.ClosedForm(Expression, Var, From, To)
                 ?? Functions.BinomialIdentities.ClosedForm(Expression, Var, From, To)
@@ -425,8 +436,7 @@ namespace AngouriMath
                 ?? Functions.PolynomialGeometricSeries.ClosedForm(Expression, Var, From, To)
                 // Last: a series that converges is summed above, and only what none of them
                 // answered is asked whether it diverges.
-                ?? Functions.DivergentSeries.ClosedForm(Expression, Var, From, To)
-                ?? this;
+                ?? Functions.DivergentSeries.ClosedForm(Expression, Var, From, To);
 
             /// <summary>
             /// Writes the operator out where its bounds are concrete integers and there are few
@@ -471,9 +481,15 @@ namespace AngouriMath
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
                 Summationf.Expanded(this, Expression, Var, From, To, static (a, b) => a * b, 1, isExact)
-                ?? Functions.MonomialProduct.ClosedForm(Expression, Var, From, To)
-                ?? Functions.MonomialProduct.OfAPower(Expression, Var, From, To)
+                ?? Functions.UndefinedTerms.Excluded(
+                    ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
+                        ? New(reflected, Var, From, To).ClosedForm() : null),
+                    Expression, Var, From, To, 1)
                 ?? this;
+
+            private Entity? ClosedForm() =>
+                Functions.MonomialProduct.ClosedForm(Expression, Var, From, To)
+                ?? Functions.MonomialProduct.OfAPower(Expression, Var, From, To);
         }
 
         public partial record Limitf

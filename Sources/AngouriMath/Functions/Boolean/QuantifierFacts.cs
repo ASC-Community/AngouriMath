@@ -245,6 +245,9 @@ namespace AngouriMath.Functions.Boolean
             Dividesf(not Number, _) or Congruentf(_, _, not Number) => true,
             Equalsf(Modf(_, var modulus), Modf(_, var other)) => modulus is not Number && modulus == other,
             Floorf(not Number) or Ceilf(not Number) => true,
+            // A sum of coefficients with a name in the lower index, whose closed form is shorter where
+            // the name is whole and not negative, which BinomialIdentities asks.
+            Summationf(var summand, var index, _, _) => summand.Nodes.Any(factor => factor is Binomialf(_, not Number and var lower) && !lower.ContainsNode(index)),
             // A principal root of a whole power, which PrincipalPowerOfAPower reads.
             Powf(Powf(not Number, Integer), Rational) => true,
             _ => false
@@ -641,6 +644,43 @@ namespace AngouriMath.Functions.Boolean
         /// <summary>Whether the facts in scope make <paramref name="expression"/> a whole number.</summary>
         private static bool IsWholeNumber(Entity expression)
             => expression is Integer || MentionsARenamedName(expression) && IsWholePolynomial(expression);
+
+        /// <summary>
+        /// Whether <paramref name="expression"/> is a whole number and not negative: a number that is,
+        /// or a polynomial with whole coefficients in names that are whole by the facts in scope, or
+        /// by ranging over <paramref name="set"/> for <paramref name="bound"/>. It is not negative where
+        /// no coefficient is once each name is written as its least value and what is over it, as
+        /// <c>2 n - 1</c> for a positive <c>n</c> is <c>2 m + 1</c>, or where a fact bounds it.
+        /// </summary>
+        internal static bool IsWholeAndNotNegative(Entity expression, Variable? bound = null, Set? set = null)
+        {
+            if (expression.Evaled is Number number)
+                return number is Integer { IsNegative: false };
+            if (top is null && bound is null)
+                return false;
+            var names = expression.Vars.Distinct().ToArray();
+            if (names.Length > MultivariatePolynomial.MaxVariables)
+                return false;
+            var fromLeast = expression;
+            var indices = new Dictionary<Variable, int>();
+            for (var i = 0; i < names.Length; i++)
+            {
+                indices[names[i]] = i;
+                var ranges = names[i] == bound && set is not null;
+                if (!IsWhole(names[i]) && !(ranges && (Quantifiers.LeastMember(set!) is not null || set is SpecialSet whole && Quantifiers.IsIntegerSet(whole))))
+                    return false;
+                var least = ranges && Quantifiers.LeastMember(set!) is { } member ? member
+                    : IsIn(names[i], 1) ? Integer.One : IsIn(names[i], 2) ? Integer.Zero : null;
+                if (least is null)
+                    fromLeast = null;
+                else if (!least.IsZero)
+                    fromLeast = fromLeast?.Substitute(names[i], names[i] + least);
+            }
+            if (MultivariatePolynomial.TryParse(expression, indices) is not { HasIntegerCoefficients: true })
+                return false;
+            return fromLeast is not null && MultivariatePolynomial.TryParse(fromLeast, indices) is { } above && above.Terms.All(static term => term.Value.Sign >= 0)
+                || IsPositive(expression + Integer.One);
+        }
 
         /// <summary>
         /// Whether the facts in scope make <paramref name="expression"/> real: a polynomial with

@@ -1025,7 +1025,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 Soundness.SoundUnderAssumptions,
                 // Left Unknown: fires only where the complement of the lower index is the
                 // smaller expression, and the answer is the coefficient with that.
-                description: "binomial(n, n - k) = binomial(n, k)"));
+                description: "binomial(n, n - k) = binomial(n, k), where n is not negative or k is not whole"));
 
         /// <summary>
         /// <see cref="Functions.Patterns.PerfectSquareRules"/>, as data.

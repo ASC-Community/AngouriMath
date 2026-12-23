@@ -41,7 +41,8 @@ namespace AngouriMath.Functions.Algebra
     internal sealed class SeriesExponent : IComparable<SeriesExponent>, IEquatable<SeriesExponent>
     {
         /// <summary>
-        /// Set when two exponents with different forms could not be told apart by value. The
+        /// Set when two exponents with different forms could not be told apart by value, or when a
+        /// leading coefficient may be 0 (<see cref="AsymptoticSeries.LeadingTerm"/>). The
         /// series built while it was set is not to be read.
         /// </summary>
         [ThreadStatic] internal static bool Undecided;

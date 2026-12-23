@@ -1489,7 +1489,7 @@ namespace AngouriMath.Functions.Boolean
         /// binomial(n - 2, k - 2)</c>, is then the same atoms on both sides. And a product of them
         /// is written in factorials, where the trinomial revision of §8.4.5,
         /// <c>binomial(n, k) binomial(k, l) = binomial(n, l) binomial(n - l, k - l)</c>, cancels factor
-        /// by factor. https://github.com/asc-community/AngouriMath/issues/1409
+        /// by factor, where <see cref="AreQuotientsOfFactorials"/> allows it. https://github.com/asc-community/AngouriMath/issues/1409
         /// </remarks>
         private static Entity? IsIdentity(Entity left, Entity right, Variable x, Set set, bool isExact)
         {
@@ -1506,7 +1506,26 @@ namespace AngouriMath.Functions.Boolean
             // binomial coefficient is zero where its factorials have poles, which a factorial
             // written out is not, so binomial(n, k) (n - k)! k! = n! is not an identity at k > n.
             return (BinomialsOverTheLowestUpperIndex(difference) is { } spread ? IsZeroDifference(spread, x, set, isExact) : null)
-                ?? (difference.Nodes.Any(node => node is Factorialf) ? null : IsZeroDifference(BinomialsAsFactorials(difference), x, set, isExact));
+                ?? (difference.Nodes.Any(node => node is Factorialf) || !AreQuotientsOfFactorials(difference, x, set)
+                    ? null : IsZeroDifference(BinomialsAsFactorials(difference), x, set, isExact));
+        }
+
+        /// <summary>
+        /// Whether an identity between the coefficients in <paramref name="difference"/> read as
+        /// <c>n!/(k! (n - k)!)</c> is one between the coefficients. The two are the same but at a
+        /// negative whole <c>n</c>, a pole of <c>n!</c>, where <c>binomial(n, n - k)</c> and
+        /// <c>binomial(n, k)</c> differ, as 0 and 1 at <c>n = -1</c>, <c>k = 0</c>. So each upper index
+        /// has to be known not to be negative, or to have a name in it that no lower index has: over
+        /// a whole lower index the coefficient is a polynomial in that name, and an identity that
+        /// holds at every other value of it holds at every value.
+        /// https://github.com/asc-community/AngouriMath/issues/3071
+        /// </summary>
+        private static bool AreQuotientsOfFactorials(Entity difference, Variable x, Set set)
+        {
+            var coefficients = difference.Nodes.OfType<Binomialf>().Distinct().ToList();
+            var inALowerIndex = new HashSet<Variable>(coefficients.SelectMany(static coefficient => coefficient.Lower.Vars));
+            return coefficients.All(coefficient => coefficient.Upper.Vars.Any(name => !inALowerIndex.Contains(name))
+                || QuantifierFacts.IsWholeAndNotNegative(coefficient.Upper, x, set));
         }
 
         /// <summary>The body of <see cref="IsIdentity"/> once the difference is read.</summary>

@@ -1939,6 +1939,44 @@ being dropped. Measured on master (f0bd49b1b) and on this branch
 
 Rows that were already right are unchanged, though some answers also keep points that lie on the new family.
 
+### A limit does not read 0 times a part that may be infinite as 0
+
+**Silent: wrong limits become right ones, or unevaluated.** `0 * (+oo)` has no value, and `0 * (+oo + a)`,
+`0 * (+oo) ^ a` and `0 * lambertw(+oo)` evaluated to 0 for the symbol or the function in them. A limit put together from
+the limits of its parts took that 0 for its answer: a term or a factor with a symbol in it was dropped, and a power of a
+base tending to 1 was 1. Such a product is now the indeterminate form it is, and the limit is found by the other rules or
+left unevaluated. A product of powers with a symbol in the exponents is read through its logarithm, and `digamma`,
+`polygamma` and `lambertw` have limits where they are continuous. Values are checked against mpmath.
+([#3061](https://github.com/asc-community/AngouriMath/issues/3061),
+[#3062](https://github.com/asc-community/AngouriMath/issues/3062),
+[#3063](https://github.com/asc-community/AngouriMath/issues/3063))
+
+| Limit | Was | Now |
+| --- | --- | --- |
+| `(x + a) * (1/x)` at `+oo` | `0` | `1` |
+| `(a x) * (1/x)` at `+oo` | `0` | `a` |
+| `(e^x + a) * e^(-x)` at `+oo` | `0` | `1` |
+| `(a/x^2) * (1 - cos(x))` at `0` from the right | `0` | `a * 1/2` |
+| `x^a / x` at `+oo` | `0` | `+oo ^ (a - 1)` |
+| `x^a / x` at `0` from the right | `0 provided Re(a) > 0` | `+oo ^ (1 - a)` |
+| `(1 + 1/x)^(x + a)` at `+oo` | `1` | `e` |
+| `cos(x)^(a/x^2)` at `0` from the right | `1` | `e ^ (a * -1/2)` |
+| `(a tan(x) + x) / x` at `0` | `1` | `1 + a` |
+| `(a sin(x) + x e^x) / x` at `0` | `1` | `a + 1` |
+| `a (digamma(1 + x) - digamma(1)) / x` at `0` from the left | `0` | `a * 1/6 * pi ^ 2` |
+| `(1 + a sin(x))^(1/x)` at `0` from the right | `1` | `e ^ a` |
+| `(1 + a sin(x))^(1/x)` at `0` | `1` | unevaluated; `e ^ a` from each side |
+| `(1 + a ln(1 + x) + lambertw(x))^(1/x)` at `0` | `NaN` | unevaluated |
+| `lambertw(e^x) * (1/x)` at `+oo` | `0` | `1` |
+| `(x lambertw(x)) * (1/x)` at `+oo` | `0` | `+oo` |
+| `binomial(2x, x) * (1/x)` at `+oo` | `0` | unevaluated; it is `+oo` |
+| `sin(x)^a / x` at `0` from the right | `0 provided Re(a) > 0` | unevaluated; it is 0 where `a > 1` |
+| `x^a x^b` at `+oo` | unevaluated | `+oo ^ (a + b)` |
+| `ln(x)^a / x` at `+oo` | unevaluated | `0` |
+| `digamma(1 + x)` at `0` | unevaluated | `-eulergamma` |
+| `lambertw(x)` at `+oo` | unevaluated | `+oo` |
+| `lambertw(x) / ln(x)` at `+oo` | unevaluated | `1` |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
@@ -2045,6 +2083,82 @@ Measured on master `9f10f1761` and on this branch ([#2985](https://github.com/as
 | `((x+1)^2 - x^2 - 2*x - 1)^(x^2)` at `0` | unevaluated | `0` |
 | `(x - x)^(-1/x)` at `-oo` | `0` | `0` |
 | `piecewise((x - x)^(-1) provided x < 0, x)` at `+oo` | `+oo` | `+oo` |
+
+### A two-sided limit of a function of a quotient 0/0 with a symbol in it takes the quotient's limit
+
+**Silent: NaN becomes a value or unevaluated.** `sin(a x)/x` at 0 is `a`, and a function of it was NaN from both sides
+together, the claim that there is no limit: the quotient's own limit was asked for and passed over because it is not a
+number, and the function was read with the form `0/0` in its place. A limit with another symbol in it now counts as the
+value it is. Where the quotient's limit is not found, as at `zeta(2 + x)`, whose derivative at 2 is not read, a function
+of it is left unevaluated, as the quotient itself was. Measured on master `7e7da478f` and on this branch
+([#3064](https://github.com/asc-community/AngouriMath/issues/3064)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sin(a x)/x)^2` at `0` | `NaN` | `a^2` |
+| `e^(sin(a x)/x)`, `(1 + a x)^(1/sin(x))`, `(1 + sin(a x))^(1/x)` at `0` | `NaN` | `e^a` |
+| `sqrt(sin(a x)/x)` at `0` | `NaN` | `sqrt(a)` |
+| `((1 - cos(a x))/x^2)^2` at `0` | `NaN` | `(a^2/2)^2` |
+| `cos(a x)^(1/x^2)` at `0` | `NaN` | `e^(-1/2 a^2)` |
+| `((sin(x) - sin(a))/(x - a))^2` at `a` | `NaN` | `cos(a)^2` |
+| `((zeta(2 + x) - pi^2/6)/x)^2`, `e^((zeta(2 + x) - pi^2/6)/x)` at `0` | `NaN` | unevaluated |
+| `sgn(x) sin(a x)/x` at `0` | `NaN` | `NaN` |
+
+### A limit's divisor that is 0 for every value of the other symbols is read as 0
+
+**Silent: wrong limits become values or unevaluated.** The limit of `tan(x) - tan(a)` at `a` is `0 provided not cos(a) = 0`,
+and that of `ln(x/a)` is `ln(a/a)`. Neither was read as 0, so `(x - a)/(tan(x) - tan(a))` was `0 / (0 provided ...)`,
+which evaluates to 0 under the condition that 0 is not 0, and holds for no `a`; `ln(x/a)/(x - a)` was NaN. Such a part
+is now 0 once it is 0 at sampled values of its symbols and its simplification is 0, and the quotient is read as the
+indeterminate form it is. A two-sided limit whose sides are equal for some values of the symbols and not for others is
+unevaluated, not NaN: the sides of `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` agree for a positive `a`. Measured on master
+`7e7da478f` and on this branch ([#3066](https://github.com/asc-community/AngouriMath/issues/3066),
+[#3067](https://github.com/asc-community/AngouriMath/issues/3067)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(x - a)/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^2` |
+| `(x - a)/(arctan(x) - arctan(a))` at `a` | `0` under a condition that never holds | `1 + a^2` |
+| `(sin(x) - sin(a))/(tan(x) - tan(a))` at `a` | `0` under a condition that never holds | `cos(a)^3` |
+| `(x - a)/(ln(x) - ln(a))` at `a`, `x/(ln(a + x) - ln(a))` at `0` | `0` under a condition that never holds | `a` |
+| `(x/a - 1)/ln(x/a)` at `a` | `0` under a condition that never holds | `a/a` |
+| `ln(x/a)/(x - a)` at `a` | `NaN` | `1/a` |
+| `(gamma(x) - gamma(a))/(x - a)` at `a` | `NaN` | unevaluated |
+| `sqrt(x - a)/sqrt(x^2 - a^2)` at `a` | `NaN` | unevaluated |
+
+### A limit led by a coefficient that is 0 for some values of a symbol is unevaluated
+
+**Silent: wrong limits become unevaluated.** `(sqrt(a^2 + x) - abs(a))/x` at 0 was `(sqrt(a^2) - abs(a)) * +oo`, and
+the coefficient is 0 for every real `a`, where the limit is `1/(2 abs(a))`. An infinity times such a coefficient,
+and a divisor led by one, are now undecided. With `a` for `abs(a)` the old answer held for a negative `a`
+and not for a positive one, and it is unevaluated too. A coefficient that is 0 at single values only, as `a - 2` is,
+is read as before, and so is one that cancels for every value: `(sqrt(a^2 + x) - sqrt(a^2))/x` keeps its limit.
+Measured on master `7e7da478f` and on this branch ([#3068](https://github.com/asc-community/AngouriMath/issues/3068)).
+
+| Limit | Was | Now |
+|---|---|---|
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` from the right | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `(sqrt(a^2 + x) - abs(a))/x` at `0` | `NaN` | unevaluated |
+| `(sqrt(a^2 + x) - a)/x` at `0` from the right | `(sqrt(a^2) - a) * +oo` | unevaluated |
+| `sqrt(a^2 x^2 + x) - abs(a) x` at `+oo` | `(sqrt(a^2) - abs(a)) * +oo` | unevaluated |
+| `x/(ln(e^a + x) - a)` at `0` from the right | `0 provided not ln(e^a) - a = 0` | unevaluated |
+| `x/((sqrt(a^2) - abs(a)) x^2 + x)` at `+oo` | `0` | unevaluated |
+
+### A two-sided limit of a real function with a symbol in it is not NaN where neither side is known
+
+**Silent: NaN becomes unevaluated.** `abs(a x)/x^2` at 0 was NaN, the claim that there is no limit, while the limit from
+each side was unevaluated; it is `+oo` from each for every real `a` other than 0. Each side stops at `0/0`, and that was
+taken as a side without a limit because the function has no real value beside the point, which it cannot have while `a`
+has none. Such a side is now undecided. NaN stands where the values say that the sides differ at each real value the
+symbols are read at, as for `abs(a x)/x`, whose sides are `abs(a)` and `-abs(a)`. Measured on master `119ac5680` and on
+this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
+
+| Limit at 0 | Was | Now |
+|---|---|---|
+| `abs(a x)/x^2`, `abs(a x)/x^4`, `abs(sin(a x))/x^2`, `abs(a x)/sin(x)^2` | `NaN` | unevaluated; each side is `+oo` |
+| `(abs(a x)/x)^2` | `NaN` | unevaluated; each side is `a^2` |
+| `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
+| `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
 
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
@@ -2169,6 +2283,27 @@ at `10^(-300)` from a pole with an irrational in it, up to 4 seconds, where it w
 | `(-3 + (exp(10^(-100) * i) - 1))!` | `0.4613921675 - 5e99 i` | `0.2113921675 - 5e99 i` |
 | `beta(-1 + (exp(10^(-100) * i) - 1), 1/2)` | `0.1931471806 - 5e99 i` | `-0.05685281944 - 5e99 i` |
 | `beta((pi + 10^(-60) * (1 + i)) / pi - 1, 1/2)` | `1.386294361 - 3.141592654e60 i` | `1.570796327e60 - 1.570796327e60 i` |
+
+### A column of binomial coefficients summed keeps its value at a negative or fractional lower index
+
+**Silent: a closed form gains a term or a condition.** `sum(binomial(k, m), k, 0, n)` is
+`binomial(n + 1, m + 1) - binomial(0, m + 1)`, and was answered without the second term, which is 1 at `m = -1`, where
+every coefficient summed is 0, and is not 0 at a fractional `m`. The shifted sums lose a term in the same way. The
+sums that rest on the trinomial revision, and the convolution of two columns with neither index known, hold for whole
+indices or whole indices not negative only, and are now answered where that is so, and elsewhere as the sum's first
+term and the sum of the rest. Where the indices are known not to be negative, as numbers or by a quantifier over
+`ZZ*`, the closed forms are as they were. Every value checked against the terms added. Measured on master
+(7e7da478f) and on this branch ([#3070](https://github.com/asc-community/AngouriMath/issues/3070)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(k, m), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 1)`: 1 at `m = -1`, `n = 5` | `binomial(n + 1, m + 1) - binomial(0, m + 1)`: 0 |
+| `sum(binomial(k + m, m), k, 0, n)`, for `n >= 0` | `binomial(m + n + 1, m + 1)` | `binomial(m + n + 1, m + 1) - binomial(m, m + 1)` |
+| `sum(binomial(k, m) * binomial(n - k, 1), k, 0, n)`, for `n >= 0` | `binomial(n + 1, m + 2)` | `binomial(n + 1, m + 2) - binomial(0, m + 2) - binomial(0, m + 1) * binomial(n + 1, 1)` |
+| `sum(binomial(k, m) * binomial(n - k, p), k, 0, n)` | `binomial(n + 1, m + p + 1)` for `n >= 0` | the same for `n >= 0`, `m in ZZ*` and `p in ZZ*`; otherwise `binomial(0, m) * binomial(n, p)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, m), k, 0, n)` | `2 ^ (n - m) * binomial(n, m)` for `n >= 0` | the same for `n >= 0` and `m in ZZ`; otherwise `binomial(0, m)` and the sum from 1 |
+| `sum(binomial(n, k) * binomial(k, 1/2), k, 0, n)` | `binomial(n, 1/2) * 2 ^ (n - 1/2)` for `n >= 0` | not closed |
+| `forall m in ZZ : forall n in ZZ* : sum(binomial(k, m), k, 0, n) = binomial(n + 1, m + 1)` | `True` | not decided; `True` over `m in ZZ*` as before |
 
 ### A geometric sum keeps its value where its base is 0
 
@@ -2407,6 +2542,23 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
+### Vandermonde's sum to the second upper index leaves out the terms past it
+
+**Silent: wrong values become right ones.** `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` was answered
+`binomial(a + b, c)`, which is the sum to `c` or to `a`. The range to `b` leaves out the terms from `b + 1` to `c`,
+which are 0 only where `c <= b` or `a` is a whole number with `0 <= a <= b`. The missing terms are now taken off where
+`c - b` is a known number, and the closed form carries the condition otherwise. The sums to `c` and to `a` are as they
+were, but for `a`'s at a fractional `c` and a negative whole `b`, where each term has no value and now neither has the
+sum. Every value checked against the terms added as whole numbers. Measured on master (7e7da478f) and on this branch
+([#3069](https://github.com/asc-community/AngouriMath/issues/3069)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(binomial(300, k) * binomial(200, 250 - k), k, 0, 200)` | `1167443157882776829209347...`, which is `binomial(500, 250)` | `1167443157882776829205660...` |
+| `sum(binomial(a, k) * binomial(b, c - k), k, 0, b)` | `binomial(a + b, c)` for `b >= 0` | the same for `b >= 0`, `c in ZZ` and `c <= b`; otherwise `binomial(b, c)` and the sum from 1 |
+| `sum(binomial(a, k) * binomial(b, b + 1 - k), k, 0, b)`, for `b >= 0` | `binomial(a + b, b + 1)` | `binomial(a + b, b + 1) - binomial(a, b + 1)` |
+| `sum(binomial(a, k) * binomial(b, 2 - k), k, 0, b)` | `binomial(a + b, 2)` for `b >= 0` | 0 at `b = 0`, `binomial(a, 1)` at `b = 1`, and the same above |
 
 ### A binomial sum has its value at the small upper bounds where its closed form is 0^0
 
@@ -3084,6 +3236,27 @@ master. Measured on master (71c39db36) and on this branch
 | `cos(x)^2/cot(x) = 1/2` | families such as `ln(-0.7071068741675 - 0.70710670254562i) / i + 2 * pi * n`, good to 7 digits | `union({ ln(sqrt(i)) / i + 2 * pi * n, ln(-sqrt(i)) / i + 2 * pi * n }, n in ZZ)` |
 | `(x - 2)*x*(x - 1)*1/(1/((x + 1))) = -1` | `{ -0.6180340590709, -0.61803405247463 - 4.031486E-8i, ... }` | `{ 1/2 + -1/2 * sqrt(5), 1/2 + 1/2 * sqrt(5) }` |
 
+### A sum or a product over a pole of its term has no value
+
+**Silent: a number becomes `NaN`, and a closed form gains a condition.** A closed form is read off the term with `k/k`
+cancelled to 1 and `(k + 1)!/k!` to `k + 1`, which have a value where the term has none. A range of up to 100 terms is
+written out and was `NaN` there; a longer one was answered as if the term had a value. The sum or the product is now
+`NaN` where its range holds such an index, and is provided that it holds none where an end is symbolic. In the same way
+`product(x^k, k, 0, n)` has the factor `x^0`, which at `x = 0` has no value. A term with a value at every index of the
+range is answered as before. Values checked against the range written out. Measured on master (7e7da478f) and on this
+branch ([#3072](https://github.com/asc-community/AngouriMath/issues/3072)).
+
+| `.Simplify()` | Was (master) | Now |
+|---|---|---|
+| `sum(k/k, k, -1, 200)` | `202` | `NaN` |
+| `sum(k^2/k * 2^(-k), k, 0, +oo)` | `2` | `NaN`; from 1 it is `2` as before |
+| `sum(k/k, k, 0, n)` | `n + 1` for `n >= -1` | `0 provided n < 0` |
+| `sum(k/k, k, -1, n)` | `n + 2` for `n >= -2` | the same `provided n < 0` |
+| `sum((k + 1)!/k!, k, a, n)` | a polynomial for `n >= a - 1` | the same `provided a > -1 or n < a` |
+| `product(k/k, k, -3, n)` | `1` | `1 provided n < 0` |
+| `product(x^k, k, 0, n)`, for `n >= 0` | `x ^ ((n + n ^ 2) / 2)` | the same `provided not x = 0`; from 1 there is no condition, as before |
+| `product(x^(3 - k), k, 1, n)`, for `n >= 1` | `x ^ (5/2 * n - n ^ 2 / 2)` | the same `provided n < 3 or not x = 0` |
+
 ### A product has no zero where another factor has no value, in a family of roots too
 
 **Silent: members of families at a pole go, and roots wrongly dropped with them come back.** A product is zero
@@ -3175,6 +3348,23 @@ mpmath, over 1003 points: 464 threw and now answer, 539 did not throw and are un
 | `binomial(10^20 + i, 3/10)` | `OverflowException` | `1114242.508547301846591940 + 3.342727525641905539e-15i` |
 | `beta(10^20 + i, 10^20 + i)` | `OverflowException` | `0` |
 | `1/gamma(-10^20 + 3/10 + i/5)` | `OverflowException` | `NaN`, as `1/gamma(-10^6 + 3/10 + i/5)` already was: the gamma function's `0` is divided |
+
+### `binomial(n, n - k)` is not rewritten as `binomial(n, k)` where `n` may be a negative whole number
+
+**Silent: a rewrite is not made, and a false statement is false.** At a negative whole `n` a coefficient is the
+polynomial in `n` for a whole `k >= 0` and 0 for a negative one, so `binomial(-1, 0)` is 1 and `binomial(-1, -1)` is 0:
+the symmetry does not hold there. Both sides have a value, so there is no condition to attach, and the coefficient
+stays as written unless `n` is known not to be negative, by a quantifier or by a range from 0, or `k` is a number that
+is not whole. A sum or a product from 0 is closed through the symmetry as before. Measured on master (7e7da478f) and
+on this branch ([#3071](https://github.com/asc-community/AngouriMath/issues/3071)).
+
+| Expression | Was (master) | Now |
+|---|---|---|
+| `binomial(n, n - k)`, `binomial(n, n - 2)` | `binomial(n, k)`, `binomial(n, 2)`: 1 at `n = -1, k = 0` and 3 at `n = -2` | as written: 0 and 0 |
+| `binomial(n, n + 1)` | `0` | as written: 1 at `n = -1` |
+| `binomial(n, k) = binomial(n, n - k)` | `True` | as written |
+| `forall n in ZZ : forall k in ZZ : binomial(n, n - k) = binomial(n, k)` | `True` | `False`; over `n in ZZ*` it is `True` as before |
+| `binomial(n, n - 1/2)` | `binomial(n, 1/2)` | the same |
 
 ### The factorial of a whole number past the int32 range is `+oo`, not an exception
 
