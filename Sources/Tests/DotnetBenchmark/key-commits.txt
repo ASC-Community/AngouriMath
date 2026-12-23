@@ -35,9 +35,7 @@
 # per-commit, so every column compiles the same file and runs the same file. Measured: v2.1.0 and
 # v2.2.0 build and run under it.
 
-v2.1.0
-v2.2.0
-v2.3.0
-v2.4.0
-v2.5.0
-master
+bcd00676f668368b17242d8da3b23d3def361195
+ebe4aa78641dfba3117e4a61c97830a6d4429b65
+bcd00676f668368b17242d8da3b23d3def361195
+ebe4aa78641dfba3117e4a61c97830a6d4429b65
