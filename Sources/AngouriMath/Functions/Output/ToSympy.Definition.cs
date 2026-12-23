@@ -13,6 +13,13 @@ namespace AngouriMath
         internal abstract string ToSymPy();
         
         /// <summary>
+        /// How tightly the text <see cref="ToSymPy()"/> writes binds in Python, which is the node's own priority except
+        /// where the text is of another kind: <c>2 i</c> is one number here and the product <c>2 * sympy.I</c> there.
+        /// https://github.com/asc-community/AngouriMath/issues/3125
+        /// </summary>
+        internal virtual Priority SymPyPriority => Priority;
+
+        /// <summary>
         /// Generates python code without any additional symbols that can be run in SymPy
         /// </summary>
         /// <param name="parenthesesRequired">

@@ -770,6 +770,21 @@ unchanged. Measured on 2.10.0, on master `75508e87a` and on this branch; 2.10.0 
 | `sinh(x) = a` | `{ ln((a / (1/2) - sqrt((-a / (1/2)) ^ 2 - (-4))) / 2), ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` | `{ ln((a / (1/2) + sqrt((-a / (1/2)) ^ 2 - (-4))) / 2) }` |
 | `e^(2 * x) + e^x = 2 + sin(a)` | `{ ln((-1 - sqrt(1 - 4 * (-2 + -sin(a)))) / 2), ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` | `{ ln((-1 + sqrt(1 - 4 * (-2 + -sin(a)))) / 2) }` |
 
+### The rank and the reduced row echelon form of a matrix with a real part, a modulus or a conjugate in it are for complex symbols
+
+**Silent.** A pivot that is not a rational function is decided 0 by its values at sampled points, and every point was
+real, so `x - Re(x)` was 0, and the rank of `[[1, Re(x)], [1, x]]` was 1 although the matrix has an inverse. A conjugate,
+an argument and a floor were not read there, and a pivot with one that is 0 was divided by, so a singular matrix had full
+rank. With `MathS.Settings.Codomain` set to the reals a symbol is real, and the first two ranks below are 1.
+([#3128](https://github.com/asc-community/AngouriMath/issues/3128))
+
+| Rank of | was | now |
+|---|---|---|
+| `[[1, Re(x)], [1, x]]` | 1 | 2 |
+| `[[1, abs(x)^2], [1, x^2]]` | 1 | 2 |
+| `[[1 + y, a + conjugate(x), b + d], [y, conjugate(x), d], [1, a, b]]` | 3 | 2 |
+| `[[1 + y, a + floor(x), b + d], [y, floor(x), d], [1, a, b]]` | 3 | 2 |
+
 ### Over the reals, a logarithm of a sum of real or imaginary roots is read for where it can be real
 
 **Silent: roots go, and an equation with none left is `{ }`.** The two entries above drop a root not real at any
@@ -886,6 +901,38 @@ over the complex numbers. Measured on master `e8d93e9f2` and on this branch.
 | `x^6 + x^3 = (a^2 + 1/2 + i * a) - 1/4` | six roots, `((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + -1/2 + -i * a + 1/4))) / 2) ^ (1/3)` times each cube root of 1 | the two times 1, real at `a = 0` |
 | `x^4 + x^2 = (a^2 - 2 + i * a) - 1/4` | four roots, `±sqrt((-1 ∓ sqrt(1 - 4 * (-a ^ 2 + 2 + -i * a + 1/4))) / 2)` | `{ }` |
 | `e^x = -1/2 + sqrt(a^2 - 2 + i * a)` | `{ ln(-(1/2 + -sqrt(a ^ 2 - 2 + i * a))) }` | `{ }` |
+
+### `ToSympyCode` groups a power of a power and an imaginary number as Python reads them, and writes a statement as one of SymPy's
+
+**Silent.** Python's `**` groups to the right, and `i` is written as a product, so the code had another value than the
+expression. Its `==`, `and`, `or` and `not` answer at once instead of keeping a statement about the symbols. A `gcd` or an
+`lcm` with a variable in it is refused: SymPy's is that of polynomials, and `gcd(x, 6)` is 1 there.
+([#3125](https://github.com/asc-community/AngouriMath/issues/3125),
+[#3126](https://github.com/asc-community/AngouriMath/issues/3126))
+
+| `MathS.ToSympyCode` of | was | now |
+|---|---|---|
+| `(x^y)^2` | `x ** y ** 2` | `(x ** y) ** 2` |
+| `a/i` | `a / 1 * sympy.I` | `a / (1 * sympy.I)` |
+| `x^i` | `x ** 1 * sympy.I` | `x ** (1 * sympy.I)` |
+| `x = 3` | `x == 3` | `sympy.Eq(x, 3)` |
+| `a and b` | `a and b` | `sympy.And(a, b)` |
+| `not a` | `not a` | `sympy.Not(a)` |
+| `x > 1 xor y > 2` | `x > 1 ^ y > 2` | `sympy.Xor(x > 1, y > 2)` |
+| `x = a + b (mod n)` | `sympy.Eq(sympy.Mod(x - a + b, n), 0)` | `sympy.Eq(sympy.Mod(x - (a + b), n), 0)` |
+| `gcd(x, 6)` | `sympy.gcd(x, 6)` | `NotSufficientlySupportedException` |
+
+### `gcd(n, n)` and `lcm(n, n)` are `abs(n)`
+
+**Silent.** They were `n`, which is negative where `n` is, while `gcd(-3, -3)` is 3.
+([#3127](https://github.com/asc-community/AngouriMath/issues/3127))
+
+| Input | was | now |
+|---|---|---|
+| `gcd(n, n)`, `lcm(n, n)` | `n` | `abs(n)` |
+| `gcd(-n, -n)` | `-n` | `abs(n)` |
+| `gcd([-4, 6], [-4, 6])` | `[-4, 6]` | `[4, 6]` |
+| `forall n in ZZ : gcd(n, n) = n` | `True` | `False` |
 
 ### Over the reals, a root real at a few values of a symbol only is answered at those values
 
