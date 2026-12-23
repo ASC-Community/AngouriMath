@@ -1142,6 +1142,30 @@ takes a whole family without one. Measured on master (119ac5680) and on this bra
 | `sin(2 x) / tan(a x) = 0` | `union({ (pi + 2 * pi * n) / 2 }, n in ZZ)` | the multiples of `pi` but 0 as well |
 | `sin(a x) / x = 0`, `sin(a x) ln(x - 1) = 0`, `sin(a x + b) ln(x) = 0` | | unchanged |
 
+### A family of roots through a real parameter does not hold the points where another factor has no value
+
+**Silent: a family of `floor`, `ceil`, `round`, `sgn` or `abs` gains a condition, and a root goes.** `floor(x) ln(x) = 0` was
+`t_1` for `0 <= t_1 < 1`, with 0 among them, where `ln(0)` has no value. Members were compared with the points where a
+product has no value only through whole parameters. A family through a real one is now provided that it is at none of those
+it passes through, as `floor(x)/x = 0` was already. A family at none of them, or at one for single values of a name only, as
+`e^(i r_1)` is at `a` where `a = 1`, is answered as before. Measured on master (119ac5680) and on this branch
+([#3109](https://github.com/asc-community/AngouriMath/issues/3109)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `floor(x) ln(x) = 0`, `floor(x) (ln(x) - a) = 0`, `floor(x) gamma(x) = 0` | `t_1` for `0 <= t_1 < 1` | and `not t_1 = 0` |
+| `floor(x) ln(x - a) = 0`, `floor(a x) ln(x - 1) = 0` | `t_1`, `t_1 / a` | and `not t_1 = a` |
+| `floor(x) tan(pi x) = 0` | `t_1` | and `not t_1 = 1/2` |
+| `(sgn(x) - 1) ln(x - 1) = 0`, `(sgn(x) + 1) ln(x + 1) = 0` | `r_1`, `-r_1` | the same provided `r_1 > 0 and not r_1 = 1` |
+| `(sgn(x) - 1) tan(x) = 0` | `r_1` | `r_1` provided `r_1 > 0 and not cos(r_1) = 0` |
+| `(abs(x) - 1) ln(x - 1) = 0` | `e ^ (i * r_1)` | and `not e ^ (i * r_1) - 1 = 0` |
+| `(abs(x) - 1) tan(pi x / 2) = 0` | `e ^ (i * r_1)` | and `not cos(pi * e ^ (i * r_1) / 2) = 0` |
+| `floor(x) x^b = 0` | `t_1` | and `(not t_1 = 0 or Re(b) > 0)` |
+| `sgn((4 - 2 x)/(3 x - 5)) floor(4 - 2 x) = 0` | `(4 - t_1) / 2` | and `not t_1 = 2/3` |
+| `abs(x) ln(x) = 0` | `{ 0 provided r_1 in RR, 1 }` | `{ 1 }` |
+| `sin(abs(x)) ln(x) = 0` | `2 * pi * n * e ^ (i * r_1)` for every whole `n >= 0` | for `n > 0` |
+| `floor(x) ln(x - 5) = 0`, `(abs(x) - 2) ln(x - 1) = 0`, `floor(x)/x = 0` | | unchanged |
+
 ### Over the reals, an exponent with a root or a logarithm in it is solved for its real value
 
 **Silent: families over every whole `n` become their real roots.** Under `MathS.Settings.Codomain = Domain.Real`,

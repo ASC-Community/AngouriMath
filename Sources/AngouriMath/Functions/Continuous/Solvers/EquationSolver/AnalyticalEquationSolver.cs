@@ -420,8 +420,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         }
                         else
                             kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
-                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null,
-                                member => ConditionAt(quotient, x, member)));
+                                member => IsAZeroOfTheQuotient(member) ? WhereItHasAValue(quotient, x, member) : null, quotient, x));
                     return kept.ToSet();
                 }
                 // A product is zero exactly where one of its factors is. Without this the
@@ -451,9 +450,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // a product with a name: x (ln(x) - a) at 0 is 0 (-oo - a), and evaluates to 0. The
                     // product's domain condition does.
                     // https://github.com/asc-community/AngouriMath/issues/3091
+                    // A root can have a parameter in its condition alone: abs(x) = 0 is 0 provided r_1 in RR.
+                    // https://github.com/asc-community/AngouriMath/issues/3109
                     bool ProductIsDefinedAt(Entity root)
-                        => root.Vars.Any()
-                           || (product.Substitute(x, root).Evaled is not Complex value || value.IsFinite)
+                        => (root is Providedf(var bare, _) ? bare : root) is var value && value.Vars.Any()
+                           || (product.Substitute(x, value).Evaled is not Complex there || there.IsFinite)
                               && WhereItHasAValue(product, x, root) is not null;
                     var fromFactors = factors.Select(factor => Solve(factor, x, compensateSolving)).Unite();
                     // Collapsed first: uniting sets builds a Unionf, and the roots cannot be
@@ -487,8 +488,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             }
                             else
                                 kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
-                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null,
-                                    member => ConditionAt(product, x, member)));
+                                    member => ProductIsDefinedAt(member) ? WhereItHasAValue(product, x, member) : null, product, x));
                         return kept.ToSet();
                     }
                 }
@@ -997,6 +997,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Entity? ConditionAt(Entity expr, Variable x, Entity root)
         {
             Entity? there = null;
+            foreach (var part in PartsOfTheDomainCondition(expr, x))
+            {
+                var at = part.Substitute(x, root).InnerSimplified;
+                if (at != Entity.Boolean.True && (there is null || !StatementSolver.HasTheConjunct(there, at)))
+                    there = there is null ? at : there & at;
+            }
+            return there;
+        }
+
+        /// <summary>The conjuncts of the domain condition of <paramref name="expr"/> that say something of <paramref name="x"/>.</summary>
+        internal static IEnumerable<Entity> PartsOfTheDomainCondition(Entity expr, Variable x)
+        {
             var pending = new Stack<Entity>();
             pending.Push(expr.DomainCondition);
             while (pending.Count > 0)
@@ -1007,12 +1019,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         pending.Push(left);
                         break;
                     case var part when part.ContainsNode(x):
-                        var at = part.Substitute(x, root).InnerSimplified;
-                        if (at != Entity.Boolean.True && (there is null || !StatementSolver.HasTheConjunct(there, at)))
-                            there = there is null ? at : there & at;
+                        yield return part;
                         break;
                 }
-            return there;
         }
 
         /// <summary>
@@ -1027,10 +1036,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/2852
         /// </summary>
         internal static List<Entity> PolesOf(Entity expr, Variable x, bool compensateSolving = false)
+            => PolesOf(expr, expr.DomainCondition, x, compensateSolving);
+
+        /// <summary><see cref="PolesOf(Entity, Variable, bool)"/>, of the poles where <paramref name="condition"/>, a part of the domain condition, fails.</summary>
+        internal static List<Entity> PolesOf(Entity expr, Entity condition, Variable x, bool compensateSolving = false)
         {
             var poles = new List<Entity>();
             var pending = new Stack<Entity>();
-            pending.Push(expr.DomainCondition);
+            pending.Push(condition);
             while (pending.Count > 0)
                 switch (pending.Pop())
                 {
