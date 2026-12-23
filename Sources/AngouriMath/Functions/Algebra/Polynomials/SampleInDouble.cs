@@ -32,6 +32,28 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// Whether <paramref name="value"/> in <c>double</c>, at one value of its names, is no further from 0 than a thousand times
+        /// the error rounding is estimated to have put in it: what a root put back into its equation leaves.
+        /// </summary>
+        internal static bool IsWithinRoundingOfZero(Entity value)
+        {
+            var (at, error) = At(value, null, default);
+            return NumericsComplex.Abs(at) <= 1000 * error && error < double.PositiveInfinity;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> in <c>double</c> has two values at two values of its names, each of which is another in
+        /// the second; null where it is not read. The names are not gathered, which would allocate a set for each node.
+        /// </summary>
+        internal static bool? ChangesWithTheNames(Entity expr)
+        {
+            var (first, error) = At(expr, null, default);
+            var (second, other) = At(expr, null, (new(0.71875, 0.328125), 0));
+            var apart = NumericsComplex.Abs(second - first);
+            return apart < double.PositiveInfinity ? apart > 1000 * (error + other) : null;
+        }
+
+        /// <summary>
         /// Whether <paramref name="expr"/> is shown to have a value at <paramref name="root"/> for <paramref name="x"/>, at one
         /// value of its other names.
         /// </summary>
@@ -44,7 +66,8 @@ namespace AngouriMath.Functions
         /// <summary>
         /// <paramref name="expr"/> in <c>double</c> with <paramref name="valueOfX"/> for <paramref name="x"/> and a value for each
         /// other name, and an estimate of its error; NaN for a node this does not read, and for a power or a logarithm of a
-        /// number whose side of the branch cut the error leaves open.
+        /// number whose side of the branch cut the error leaves open. With no <paramref name="x"/>, each name <c>v</c> is
+        /// <c>v + s v^2</c> with <paramref name="valueOfX"/> for <c>s</c>, which keeps no difference or ratio of two names.
         /// </summary>
         private static (NumericsComplex Value, double Error) At(Entity expr, Variable? x, (NumericsComplex Value, double Error) valueOfX)
         {
@@ -59,7 +82,10 @@ namespace AngouriMath.Functions
                 case Variable name when name == x:
                     return valueOfX;
                 case Variable name:
-                    return Rounded(name == MathS.pi ? (NumericsComplex)System.Math.PI : name == MathS.e ? System.Math.E : PinOf(name.Name), 0);
+                    if (name == MathS.pi || name == MathS.e)
+                        return Rounded(name == MathS.pi ? System.Math.PI : System.Math.E, 0);
+                    var pin = PinOf(name.Name);
+                    return Rounded(x is null ? pin + valueOfX.Value * pin * pin : pin, 0);
                 case Sumf(var left, var right):
                 {
                     var ((a, ea), (b, eb)) = (At(left, x, valueOfX), At(right, x, valueOfX));

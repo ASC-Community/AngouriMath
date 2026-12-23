@@ -2063,6 +2063,99 @@ namespace AngouriMath.Tests.Common
         public void Issue3088_AnEquationThatXCancelsFromToZeroIsNotSaidToHaveNoRoot(string equation)
             => Assert.False(equation.ToEntity().Solve("x").IsSetEmpty);
 
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // A root that squaring adds is dropped where the equation has a name in it, as where it has none: a (x - sqrt(x) - 6) = 0
+        // was { 4, 9 }, and at 4 it is -4 a = 0. In both codomains.
+        [Theory]
+        [InlineData("a * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(x - sqrt(x) - 6) * (a ^ 2 + 1) = 0", "9", "4")]
+        [InlineData("(ln(a ^ 2) + 7) * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(abs(a) + 1) * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(x - sqrt(x) - 6) * (x - a) = 0", "9; a", "4")]
+        [InlineData("(x - sqrt(x) - 6) / (x - a) = 0", "9", "4")]
+        [InlineData("(sqrt(x + 7) - x - 1) * (x - a) = 0", "2; a", "-3")]
+        [InlineData("a * (sqrt(2x + 3) - x) = 0", "3", "-1")]
+        [InlineData("(sqrt(x + 4) + sqrt(x) - 1) * (x - a) = 0", "a", "9/4")]
+        [InlineData("sqrt(a * x + 7) - a * x = 1", "2 / a", "-3 / a")]
+        [InlineData("sqrt(x + a) = x + a - 6", "9 - a", "4 - a")]
+        [InlineData("sqrt(a * x + 4) - sqrt(a * x) = -1", "", "9/4 / a")]
+        [InlineData("a * (ln(x) - sqrt(ln(x)) - 2) = 0", "e ^ 4", "e")]
+        [InlineData("x - sqrt(x) - 2 + (a - a) * x = 0", "4", "1")]
+        [InlineData("sqrt(x + 7) - x + (a - a) * x = -2", "(5 + sqrt(37)) / 2", "(5 - sqrt(37)) / 2")]
+        [InlineData("x / sqrt(1 - x ^ 2) = 3 + (a - a) * x", "3 / sqrt(10)", "-3 / sqrt(10)")]
+        [InlineData("sqrt(sqrt(x)) - sqrt(x) + (a - a) / x = -1", "((3 + sqrt(5)) / 2) ^ 2", "((3 - sqrt(5)) / 2) ^ 2")]
+        [InlineData("(sin(a) ^ 2 + cos(a) ^ 2 - 1) * x + x - sqrt(x) = 2", "4", "1")]
+        public void Issue3106_ARootOfTheSquaredEquationOnlyIsNotAnsweredBesideAName(string equation, string roots, string added)
+        {
+            foreach (var codomain in new[] { AngouriMath.Core.Domain.Complex, AngouriMath.Core.Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+                // Over the reals the root a is provided the radicands are not negative at it.
+                foreach (var name in new Entity[] { "7/5", codomain == AngouriMath.Core.Domain.Real ? "13/4" : "-11/4" })
+                {
+                    var members = solved.Select(root => (Entity.Number.Complex)root.Substitute("a", name).EvalNumerical()).ToList();
+                    var expected = roots.Split(new[] { ';' }, System.StringSplitOptions.RemoveEmptyEntries).ToList();
+                    foreach (var root in expected)
+                        Assert.Contains(members, member => IsAt(member, root));
+                    Assert.DoesNotContain(members, member => IsAt(member, added));
+                    Assert.Equal(expected.Count, members.Count);
+
+                    bool IsAt(Entity.Number.Complex member, Entity value)
+                        => ((Entity.Number.Real)Entity.Number.Abs(member - (Entity.Number.Complex)value.Substitute("a", name).EvalNumerical()))
+                            .EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-40")) < 0;
+                }
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // The families of a sine through a root squaring added, arcsin(-3/4), leave -1/2 - 1/4 - 1/4 times the name.
+        [Theory]
+        [InlineData("a * (sin(x) - sqrt(1 + sin(x)) + 1/4) = 0", "x")]
+        [InlineData("sin(a * x) - sqrt(1 + sin(a * x)) + 1/4 = 0", "a * x")]
+        public void Issue3106_AFamilyOfTheSquaredEquationOnlyIsNotAnsweredBesideAName(string equation, string argument)
+        {
+            var family = Assert.IsType<Entity.Set.IndexedUnionf>(equation.ToEntity().Solve("x"));
+            var members = Assert.IsType<Entity.Set.FiniteSet>(family.Body);
+            Assert.Equal(2, members.Count);
+            foreach (var member in members)
+            {
+                var sine = MathS.Sin(argument.ToEntity().Substitute("x", member)).Substitute((Entity.Variable)family.Var, 1).Substitute("a", "7/5").EvalNumerical();
+                Assert.True(Entity.Number.Abs(sine - "5/4".EvalNumerical()) < 1e-20, $"{member}: {sine}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // What is a root for a part of the values of the name is kept, whichever part: each of these is one at the value given.
+        [Theory]
+        [InlineData("sqrt(x) = a", "a = 3", "9")]
+        [InlineData("x - sqrt(x) = a ^ 2 + a", "a = 2", "9")]
+        [InlineData("x - sqrt(x) = a ^ 2 + a", "a = -3", "9")]
+        [InlineData("sqrt(x + a) = x", "a = -3/16", "1/4")]
+        [InlineData("sqrt(x + a) = x", "a = -3/16", "3/4")]
+        [InlineData("x - sqrt(a ^ 2 * x) - 6 * a ^ 2 = 0", "a = -2", "36")]
+        [InlineData("x - a * sqrt(x) - 6 * a ^ 2 = 0", "a = 2", "36")]
+        [InlineData("x - a * sqrt(x) - 6 * a ^ 2 = 0", "a = -2", "16")]
+        [InlineData("a * (sqrt(x) - a) = 0", "a = 3", "9")]
+        [InlineData("(x - sqrt(x) - 6) * (sqrt(x) - a) = 0", "a = 5", "25")]
+        public void Issue3106_ARootForAPartOfTheValuesOfANameIsKept(string equation, string name, string root)
+        {
+            var (of, value) = (name.Split('=')[0].Trim(), name.Split('=')[1].ToEntity());
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Contains(solved, member => member.Substitute(of, value).Simplify() is var at
+                && at.Evaled is Entity.Number.Complex number && Entity.Number.Abs((Entity.Number.Complex)(number - root.EvalNumerical())) < 1e-20);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // In a system the name is another unknown: x = 4 is a solution of y (x - sqrt(x) - 6) = 0 with y = 0.
+        [Fact]
+        public void Issue3106_ARootAtASingleValueOfAnotherUnknownIsNotLostFromASystem()
+        {
+            var rows = MathS.Equations("y * (x - sqrt(x) - 6)", "x + y - 4").Solve("x", "y");
+            Assert.NotNull(rows);
+            Assert.Contains(Enumerable.Range(0, rows!.RowCount), row => rows[row, 0].Evaled == 4 && rows[row, 1].Evaled == 0);
+        }
+
         // https://github.com/asc-community/AngouriMath/issues/3089
         // A quartic with a name in it that is biquadratic for every value of the name, or whose resolvent's P is 0 for each:
         // every member was 0/0, at each value or at those of one sign.
