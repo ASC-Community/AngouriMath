@@ -51,6 +51,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private int ownFrom;
 
+        /// <summary>Whether <see cref="Bound"/> opened this scope for one equation, rather than a system's solve for its steps.</summary>
+        private bool ofOneEquation;
+
+        /// <summary>
+        /// Whether the scope open is one equation's. A step of a system, whose names can be other unknowns that a later step
+        /// gives a value, is solved in the system's, and with none open a parameter cannot be told from a name.
+        /// </summary>
+        internal static bool IsForOneEquation => current is { ofOneEquation: true };
+
         private SolutionParameters() { }
 
         /// <summary>
@@ -136,6 +145,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Set Bound<TQuestion>(TQuestion question, Func<TQuestion, Set> solve)
         {
             var scope = Open(out var opened);
+            scope.ofOneEquation |= opened;
             var outer = scope.ownFrom;
             scope.ownFrom = scope.minted?.Count ?? 0;
             try
@@ -166,6 +176,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>Whether <paramref name="parameter"/> is one over the reals or an interval of them that the equation being solved now minted.</summary>
         internal bool IsOwnRealParameter(Variable parameter)
             => IsOwnParameter(parameter) && IsOfTheReals(sets![parameter]);
+
+        /// <summary>Whether <paramref name="name"/> is not a parameter minted in the scope open on this thread, and so the caller's.</summary>
+        internal static bool IsNoParameter(Variable name) => current?.SetOf(name) is null;
 
         /// <summary>Whether <paramref name="set"/> is the whole numbers or a part of them this class writes.</summary>
         private static bool IsWhole(Set set)
@@ -281,8 +294,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// <paramref name="root"/> at one member of its family: each symbol in it a whole
-        /// parameter minted in the scope open, put at the whole number nearest 0 in its set; or
-        /// <see langword="null"/> where a symbol is anything else. With
+        /// parameter minted in the scope open, put at the whole number nearest 0 in its set, and each
+        /// other name, which is the caller's, left; or <see langword="null"/> where one is a parameter
+        /// over anything else, or no scope is open to tell. With
         /// <paramref name="angle"/>, a real parameter, the angle a modulus is inverted with, is
         /// put at <paramref name="angle"/>. With <paramref name="passing"/>, that many of the whole
         /// numbers nearest 0 are passed over first.
@@ -293,12 +307,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             foreach (var parameter in root.Vars.Distinct().ToList())
             {
-                if (angle is not null && scope.SetOf(parameter) is { } real && real == MathS.Sets.R)
+                if (scope.SetOf(parameter) is not { } set)
+                    continue;
+                if (angle is not null && set == MathS.Sets.R)
                 {
                     root = root.Substitute(parameter, angle);
                     continue;
                 }
-                if (scope.SetOf(parameter) is not { } set || !IsWhole(set))
+                if (!IsWhole(set))
                     return null;
                 Entity? value = null;
                 var passed = 0;

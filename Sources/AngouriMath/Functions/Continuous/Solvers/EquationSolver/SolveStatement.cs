@@ -2476,26 +2476,40 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2792
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && SolutionParameters.IsNeverReal(root))
                     return RootVerdict.Spurious;
+                if (root.Vars.All(SolutionParameters.IsNoParameter))
+                    return VerdictWithNames(equation, x, root);
+                if (root.Vars.Any(SolutionParameters.IsNoParameter) && NothingIsShownWithNames(equation, x, root))
+                    return RootVerdict.Kept;
                 // A member the family's own condition leaves out is no evidence, and the next one is
                 // judged: e^(arccotan(x)) = 1 is answered cotan(2 pi i n) provided not n = 0, and its
                 // member at 0 is cotan(0), which has no value. https://github.com/asc-community/AngouriMath/issues/2946
+                RootVerdict? againstAMember = null;
                 if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
                     for (var passing = 0; ; passing++)
                     {
-                        if (SolutionParameters.AtAMember(root, passing: passing) is not { } member || member.Vars.Any())
-                            return RootVerdict.Kept;
+                        if (SolutionParameters.AtAMember(root, passing: passing) is not { } member)
+                            return againstAMember ?? RootVerdict.Kept;
                         if (member is Providedf { Predicate: var condition } && condition.Evaled == Entity.Boolean.False)
                             continue;
+                        // With a name of the caller's in it, a family is dropped where each member put in fails.
+                        if (member.Vars.Any())
+                        {
+                            if (VerdictWithNames(equation, x, member) is RootVerdict.Kept)
+                                return RootVerdict.Kept;
+                            againstAMember = RootVerdict.Spurious;
+                            continue;
+                        }
                         return Verdict(equation, x, member) is var verdict and not RootVerdict.Kept ? verdict : RootVerdict.Kept;
                     }
                 RootVerdict? against = null;
                 foreach (var angle in Angles)
                 {
-                    if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
+                    if (SolutionParameters.AtAMember(root, angle) is not { } member)
                         return RootVerdict.Kept;
-                    if (member.Evaled is not Complex { IsFinite: true })
+                    var hasAName = member.Vars.Any();
+                    if (!hasAName && member.Evaled is not Complex { IsFinite: true })
                         continue;
-                    var verdict = Verdict(equation, x, member);
+                    var verdict = hasAName ? VerdictWithNames(equation, x, member) : Verdict(equation, x, member);
                     if (verdict is RootVerdict.Kept)
                         return RootVerdict.Kept;
                     against ??= verdict;
@@ -2518,7 +2532,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return RootVerdict.ShownNotARoot;
                 }
             if (substituted.Vars.Any())
-                return RootVerdict.Kept;
+                return VerdictWithNames(equation, x, root);
             // A fresh tree, since the residual is evaluated below without downcasting, and a tree that
             // was evaluated with it keeps what it was evaluated to wherever the settings come back.
             var afresh = equation.Substitute(x, root);
@@ -2536,6 +2550,96 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
         }
+
+        /// <summary>
+        /// The verdict on a root where the equation or the root has a name of the caller's in it: spurious where the
+        /// equation with it put in is shown to be 0 at single values of the names at most, and kept otherwise.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The residual of <c>a (x - sqrt(x) - 6) = 0</c> at 4 is <c>-4 a</c>, which is no number, and 4 was kept beside the root 9.
+        /// An answer in names is right for all but single values of them, as <c>b / a</c> is for <c>a x = b</c>, so what is a
+        /// root at those only is none, and what is one for a part of the values is kept: <c>a^2</c> for <c>sqrt(x) = a</c> is a
+        /// root where <c>Re(a) &gt; 0</c>.
+        /// </para>
+        /// <para>
+        /// A root provided some equality of the names holds is a claim at single values, which this says nothing of. A name in a
+        /// step of a system can be an unknown that the next step gives such a value: <c>y (x - sqrt(x) - 6) = 0</c> and
+        /// <c>x = 4</c> has the solution <c>y = 0</c>. An equation that is a polynomial in <paramref name="x"/> as written was
+        /// given no root by a rewrite.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/3106
+        /// </remarks>
+        private static RootVerdict VerdictWithNames(Entity equation, Variable x, Entity root)
+        {
+            if (NothingIsShownWithNames(equation, x, root) || !root.Vars.All(SolutionParameters.IsNoParameter))
+                return RootVerdict.Kept;
+            while (root is Providedf(var inner, var condition))
+            {
+                if (!HoldsBesidesAtSingleValues(condition))
+                    return RootVerdict.Kept;
+                root = inner;
+            }
+            // A factor free of x was taken not to be 0 when the rest was solved, whatever is in it.
+            while (true)
+                switch (equation)
+                {
+                    case Minusf(var left, Integer { IsZero: true }):
+                        equation = left;
+                        break;
+                    case Mulf(var factor, var rest) when !factor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    case Mulf(var rest, var factor) when !factor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    case Divf(var rest, var divisor) when !divisor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    default:
+                        return NonzeroInGeneral.IsShown(equation.Substitute(x, root)) ? RootVerdict.Spurious : RootVerdict.Kept;
+                }
+
+            // An order, or that two things differ or that one is real, holds for more than single values where it holds.
+            static bool HoldsBesidesAtSingleValues(Entity condition)
+                => condition switch
+                {
+                    Andf(var left, var right) => HoldsBesidesAtSingleValues(left) && HoldsBesidesAtSingleValues(right),
+                    Orf(var left, var right) => HoldsBesidesAtSingleValues(left) && HoldsBesidesAtSingleValues(right),
+                    Notf(Equalsf) or Greaterf or GreaterOrEqualf or Lessf or LessOrEqualf or Inf(_, SpecialSet.Reals) => true,
+                    _ => condition.Evaled == Entity.Boolean.True,
+                };
+        }
+
+        /// <summary>
+        /// Whether <see cref="VerdictWithNames"/> keeps <paramref name="root"/>, a root or a family of them, whatever it leaves:
+        /// asked before a member is put in, which for the roots of a function of a function is most of the work.
+        /// </summary>
+        private static bool NothingIsShownWithNames(Entity equation, Variable x, Entity root)
+        {
+            return !SolutionParameters.IsForOneEquation || IsAPolynomialAsWritten(equation, x)
+                   || !equation.Vars.All(SolutionParameters.IsNoParameter) || NonzeroInGeneral.CannotReadWith(root);
+
+            static bool IsAPolynomialAsWritten(Entity expression, Variable x)
+                => !expression.ContainsNode(x) || expression switch
+                {
+                    Variable => true,
+                    Sumf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Minusf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Mulf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Divf(var a, var b) => !b.ContainsNode(x) && IsAPolynomialAsWritten(a, x),
+                    Powf(var @base, Integer { EInteger.Sign: > 0 }) => IsAPolynomialAsWritten(@base, x),
+                    _ => false,
+                };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="number"/>, with no symbol in it, is over the share <see cref="RelativeResidualTolerance"/>
+        /// of the largest value of any part of it.
+        /// </summary>
+        internal static bool IsLargeBesideEveryValueIn(Entity number)
+            => number.Evaled is Complex { IsFinite: true } value
+               && value.Abs().EDecimal.GreaterThan(LargestValueIn(number).Multiply(RelativeResidualTolerance));
 
         /// <summary>
         /// Whether a root whose residual reads as large beside the terms of <paramref name="equation"/> has, read

@@ -672,6 +672,28 @@ rationals in the names, and where it is the zero polynomial the roots are `-(b +
 | `(x - y)^3 = y^2` | the same | `y - (-27 y^2)^(1/3) / 3` and the two through a cube root of unity, the two over the reals `provided -27 y^2 = 0` |
 | a cubic with numbers for coefficients, or whose `D0` is 0 at some values of the name only | | unchanged |
 
+### A root that squaring adds to an equation with another name in it is not answered
+
+**Silent: false roots go.** Squaring gives candidates that need not solve the equation as written, and each is put back and
+dropped where it fails. Where a name was left in what it gives, nothing was dropped: `a (x - sqrt(x) - 6) = 0` was
+`{ 4, 9 }`, and at 4 it is `-4 a = 0`. A candidate is now dropped where the equation with it put in is 0 at single values of the
+names at most, as `-4 a` is. One that is a root for a part of the values, as `a^2` is of `sqrt(x) = a`, is answered as before,
+and so is one where a logarithm or an inverse sine of the name is left, of which nothing is shown. A step of a system is not
+changed. Measured on master (119ac5680) and on this branch
+([#3106](https://github.com/asc-community/AngouriMath/issues/3106)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `a (x - sqrt(x) - 6) = 0`, `(x - sqrt(x) - 6) / (x - a) = 0` | `{ 4, 9 }` | `{ 9 }` |
+| `(sqrt(x + 7) - x - 1) (x - a) = 0` | `{ 2, -3, a }` | `{ 2, a }` |
+| `sqrt(a x + 7) - a x = 1` | `{ 2 / a, (-3) / a }` | `{ 2 / a }` |
+| `sqrt(x + a) = x + a - 6` | `{ 4 - a, 9 - a }` | `{ 9 - a }` |
+| `sqrt(a x + 4) - sqrt(a x) = -1` | `{ 9/4 / a }` | `{ }` |
+| `(ln(x) - 2 i pi) (x - a) = 0` | `{ 1, a }` | `{ a }` |
+| `a (sin(x) - sqrt(1 + sin(x)) + 1/4) = 0` | four families | the two through `arcsin(5/4)` |
+| `x - sqrt(x) - 2 + (a - a) x = 0` | `{ 1 provided -2 + a - a = 0, 4 provided (a - a) * 4 = 0 }` | `{ 4 }` |
+| `sqrt(x) = a`, `x - sqrt(x) = a`, `a x - a sqrt(x) = 6 a` | | unchanged |
+
 ### An equation with a name in it, where a coefficient or what a formula divides by is 0 for every value of the name, keeps its roots
 
 **Silent: roots that had a value nowhere, or not at some values of the name, become the roots; one shape no longer throws.**
