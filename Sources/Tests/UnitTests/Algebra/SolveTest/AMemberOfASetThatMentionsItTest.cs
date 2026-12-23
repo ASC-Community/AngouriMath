@@ -44,6 +44,9 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x in [sin(x); 1]", "0 1", "-1 2")]
         [InlineData("x in (0; 1) \\/ [sin(x); 1]", "0 1/2 1", "-1 2")]
         [InlineData("x in RR \\ [0; x]", "-1", "0 1")]
+        // Newton's method lists some of the members to leave out.
+        [InlineData("x > 10 and x in RR \\ {floor(x)}", "21/2", "11 12 5")]
+        [InlineData("x in RR \\ {abs(x)}", "-1", "2")]
         // The bound x is not the unknown.
         [InlineData("x in {x : x > 2}", "3", "2 0")]
         [InlineData("x in {x : x > 2} \\/ {x^2}", "3 0 1", "2 -1")]

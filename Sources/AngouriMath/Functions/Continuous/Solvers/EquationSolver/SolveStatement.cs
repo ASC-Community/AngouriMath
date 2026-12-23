@@ -4212,6 +4212,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         private static Set EndsOf(Entity difference, Variable x)
         {
+            // Where x cancels there is no root, and the sides are equal at every x or at none: x + a <= x holds at every
+            // real x where a is 0 as well as where it is negative.
+            if (TreeAnalyzer.TryGetPolyLinear(difference, x, out var slope, out var constant) && slope.InnerSimplified == Integer.Zero
+                && constant.InnerSimplified is var apart && apart.Vars.Any())
+                return new ConditionalSet(x, apart.EqualTo(Integer.Zero) & x.In(MathS.Sets.R));
             if (!IsWrittenAsAPolynomial(difference, x)
                 && TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials)
                 && monomials.All(monomial => monomial.Key.Sign >= 0 && !monomial.Value.ContainsNode(x)))
@@ -4420,8 +4425,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     {
                         FiniteSet listed => Conjunction(listed, new ConditionalSet(x, !x.In(right)), statement, x),
                         // Only where each member of the second has a value at every x: 0 is not shown to be in RR \ { 1/x }.
+                        // And where it is a polynomial, whose roots are all listed: of x = floor(x) and x = 30 sin(x) the
+                        // equation solver lists the ones Newton's method found, and 11 was left in RR \ { floor(x) }.
                         { } within and not ConditionalSet when right is FiniteSet members
-                            && members.All(member => member.DomainCondition.InnerSimplified is Entity.Boolean { Value: true })
+                            && members.All(member => TreeAnalyzer.TryGetPolynomial(member, x, out var monomials) && monomials.Keys.All(power => power.Sign >= 0)
+                                && member.DomainCondition.InnerSimplified is Entity.Boolean { Value: true })
                             && Solve(x.In(right), x) is FiniteSet without => (Set)MathS.SetSubtraction(within, without),
                         _ => null,
                     };

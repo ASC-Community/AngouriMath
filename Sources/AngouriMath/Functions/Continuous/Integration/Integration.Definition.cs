@@ -157,11 +157,22 @@ namespace AngouriMath
                     // Its breaks are placed where the case holds, which is where its predicate does and no earlier one's.
                     var here = cases.Aggregate(given is null ? @case.Predicate : given & @case.Predicate,
                         (all, earlier) => all & new Notf(earlier.Predicate));
-                    if (AcrossTheRange(@case.Expression, x, from, to, here) is not { } value)
+                    var across = AcrossTheRange(@case.Expression, x, from, to, here);
+                    if ((across is { IsNaN: false } ? across : AtItsParameter(@case) ?? across) is not { } value)
                         return null;
                     cases.Add(new Providedf(value, @case.Predicate));
                 }
                 return new Piecewise(cases);
+
+                // The case of one value of a parameter, with that written for it: x ln(x^2 + a) - 2 x - 2 a/x, of 4 a = 0, was
+                // not taken to 0, where 2 a/x is nothing at a = 0.
+                Entity? AtItsParameter(Providedf @case)
+                    => @case.Predicate is Equalsf(var left, Number.Integer { IsZero: true }) && left.Vars.Distinct().Where(static name => !name.IsConstant).ToList() is { Count: 1 } names
+                        && TreeAnalyzer.TryGetPolyLinear(left, names[0], out var slope, out var intercept) && slope.Evaled is Number.Real { IsFinite: true, IsZero: false }
+                        && (-intercept / slope).InnerSimplified is Number.Rational only
+                        && (from.Substitute(names[0], only).InnerSimplified, to.Substitute(names[0], only).InnerSimplified) is var (start, end)
+                            ? start == end && start is Number.Real { IsFinite: true } ? Number.Integer.Zero
+                                : AcrossTheRange(@case.Expression.Substitute(names[0], only).InnerSimplified, x, start, end, given) : null;
             }
             var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
@@ -1742,7 +1753,7 @@ namespace AngouriMath
         /// not settle, two seconds of search each time, and the simplification ran past two minutes.
         /// https://github.com/asc-community/AngouriMath/issues/2081
         /// </summary>
-        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side, bool budgeted = true)
+        private static Entity LimitAtTheBound(Entity antiderivative, Variable x, Entity bound, ApproachFrom side, bool budgeted = true, int limits = LimitsAtABound)
         {
             if (limitsAtBounds is null || limitsAtBoundsUnder is null || !SettingsState.StillHolds(limitsAtBoundsUnder))
             {
@@ -1751,7 +1762,7 @@ namespace AngouriMath
             }
             var into = limitsAtBounds;
             var stamp = limitsAtBoundsUnder;
-            var key = (antiderivative, x, bound, side);
+            var key = (antiderivative, x, bound, side, limits);
             if (into.TryGetValue(key, out var known))
                 return known;
             // Within a budget of the limits it asks along the way. Past it the limit is undecided and the integral left
@@ -1759,7 +1770,7 @@ namespace AngouriMath
             // spelling of the antiderivative of ln(x) Si(x) took over 38,000 in forty seconds without deciding.
             Entity Taken() => (bound.Evaled is Number.Real { EDecimal: var at } && at.IsInfinity() ? WithItsLogarithmsGathered(antiderivative, x, bound, side) : antiderivative)
                 .Limit(x, bound, side);
-            var limit = budgeted ? Functions.Algebra.LimitFunctional.WithinABudget(LimitsAtABound, Taken) : Taken();
+            var limit = budgeted ? Functions.Algebra.LimitFunctional.WithinABudget(limits, Taken) : Taken();
             if (SettingsState.StillHolds(stamp))
             {
                 if (into.Count >= 256)
@@ -1904,9 +1915,11 @@ namespace AngouriMath
             };
         }
 
-        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, ApproachFrom), Entity>? limitsAtBounds;
+        [System.ThreadStatic] private static Dictionary<(Entity, Variable, Entity, ApproachFrom, int), Entity>? limitsAtBounds;
         /// <summary>How many limits the limit at one bound may ask in all.</summary>
         private const int LimitsAtABound = 2000;
+        /// <summary>How many the limit beside a break with a symbol in it may.</summary>
+        private const int LimitsBesideASymbolicBreak = 100;
         [System.ThreadStatic] private static object?[]? limitsAtBoundsUnder;
 
         /// <summary>

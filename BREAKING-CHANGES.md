@@ -1055,6 +1055,15 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### An inequality `x` cancels in, with `<=` or `>=`, holds where the sides are equal too
+
+**Silent: an answer gains the case it left out.** `x + a <= x` is `a <= 0` at every real `x`, and was answered for
+`a < 0` alone. Measured on v2.10.0 and on this branch.
+
+| | Was (v2.10.0) | Now |
+|---|---|---|
+| `x + a <= x` | `{ x : -a > 0 and x in RR }` | `{ x : -a > 0 and x in RR or a = 0 and x in RR }` |
+
 ### `x in S` where `S` mentions `x` is solved for `x`, and not answered `S`
 
 **Silent: lost roots are answered, and numbers that are none are not.** `x in S` was answered `S` whether or not `x` is
@@ -2705,7 +2714,7 @@ polynomial in `e^x` or `x^(1/3)`. Where such a zero cannot be placed the integra
 | `sqrt(1 + cos(a x)) + x` over `[0, 1]` | `a = 5` | `0.1615` | `1.2928` |
 | `1/cos(x/10)^2 + x` over `[0, a]` | `a = 20` | `178.15` | `NaN`, the condition being `-5 pi <= a <= 5 pi` |
 | `1/(x - 1)^2 + 1/(e^(3 x) + e^x + 3)` over `[0, a]` | `a = 2` | `-1.8733` | `NaN`, the condition not holding |
-| `cotanh(x - a)` over `[0, 1]` | `a = 1/2` | `0` | unevaluated; it diverges |
+| `cotanh(x - a)` over `[0, 1]` | `a = 1/2` | `0` | `NaN`, the condition being `a <= 0 or a >= 1` |
 
 ### A two-sided limit whose sides stop at a pole with a symbol above it is unevaluated, not NaN
 

@@ -164,7 +164,8 @@ namespace AngouriMath
                 var settled = true;
                 foreach (var (zero, exponent) in zeros)
                 {
-                    var known = Listed(zero, from, to, samples);
+                    var writtenOut = Listed(zero, from, to, samples);
+                    var known = writtenOut;
                     // A real function between two numbers is zero where its sign changes, which says where a root written
                     // through sqrt(a) is between them without asking whether it is real.
                     if (exponent is null && known is not null && from.Evaled is Number.Real { IsFinite: true } && to.Evaled is Number.Real { IsFinite: true }
@@ -172,9 +173,12 @@ namespace AngouriMath
                         known = null;
                     if (known is not { } listed)
                     {
-                        if (!Implicit(antiderivative, zero, from, to, samples))
+                        if (Implicit(antiderivative, zero, from, to, samples))
+                            continue;
+                        // Where it turns at a point with a symbol in it, as x^2 + a x + 1 does, through its roots after all.
+                        if (writtenOut is null)
                             return null;
-                        continue;
+                        listed = writtenOut;
                     }
                     foreach (var at in listed)
                     {
@@ -481,8 +485,9 @@ namespace AngouriMath
                 if (EquationSolver.Solve(zero, x) is not Set.FiniteSet families)
                     return null;
                 var roots = new List<Entity>();
-                foreach (var family in families)
+                foreach (var written in families)
                 {
+                    var family = WithItsZeroRadicandsTaken(written);
                     var fresh = family.Vars.Where(variable => variable != x && !zero.Vars.Contains(variable)).Distinct().ToList();
                     if (family.ContainsNode(x) || fresh.Count > 1)
                         return null;
@@ -513,6 +518,15 @@ namespace AngouriMath
             private bool At(Entity antiderivative, Entity zero, Entity? exponent, Entity at, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
+                // A root the solver provides for a condition is a break where that holds, and none where it fails: sqrt(x) + a
+                // is zero at a^2 for a <= 0 alone, and the integral of 1/(sqrt(x) + a) over [0, 1] was provided that a <= 0.
+                Entity? exists = null;
+                while (at is Providedf(var root, var predicate))
+                    (at, exists) = (root, exists is null ? predicate : exists & predicate);
+                exists = exists is null ? null : OverRealParameters(exists).InnerSimplified;
+                if (exists == Boolean.True)
+                    exists = null;
+                bool IsThere(Dictionary<Variable, Entity> values) => exists is null || At(exists, values).Evaled != Boolean.False;
                 if (toIsTakenInside && IsTheBound(sample => sample.To) || fromIsTakenInside && IsTheBound(sample => sample.From))
                     return true;
                 bool IsTheBound(System.Func<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To), Number.Real> bound)
@@ -522,7 +536,9 @@ namespace AngouriMath
                 var outside = false;
                 var real = true;
                 foreach (var sample in samples)
-                    if (At(at, sample.Values).Evaled is not Number.Real value)
+                    if (!IsThere(sample.Values))
+                        outside = true;
+                    else if (At(at, sample.Values).Evaled is not Number.Real value)
                         real = false;
                     else if (IsBetween(value, sample.From, sample.To))
                         inside.Add(sample);
@@ -545,19 +561,19 @@ namespace AngouriMath
                             foreach (var solution in solutions)
                                 if (solution.Evaled is Number.Real { IsFinite: true }
                                     && new Dictionary<Variable, Entity>(others) { [parameter] = solution } is var halfway
-                                    && Sample(halfway, from, to) is { } sample
+                                    && IsThere(halfway) && Sample(halfway, from, to) is { } sample
                                     && At(at, sample.Item1).Evaled is Number.Real value && IsBetween(value, sample.Item2, sample.Item3))
                                     inside.Add(sample);
                         }
                 // At a bound a jump is taken half way, as sgn(0) is, where the antiderivative is.
-                var atABound = inside.Count == 0 && AtABound(antiderivative, at, from, to, samples);
+                var atABound = inside.Count == 0 && exists is null && AtABound(antiderivative, at, from, to, samples);
                 if (inside.Count == 0 && !atABound)
                     return true;
                 // A power with a symbol in its exponent is one thing or the other as the symbol has it.
                 var kinds = (atABound ? samples : inside).Take(exponent is null ? 4 : 12).Select(sample => KindAt(antiderivative, sample.Values, At(at, sample.Values))).ToList();
                 if (kinds.All(kind => kind is Kind.Continuous))
                     return true;
-                if (real && exponent is null && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
+                if (real && exponent is null && exists is null && !LeavesTheRealsBesideARadical() && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
                 {
                     steps += step * (SideOf(to, at) - SideOf(from, at)) / 2;
                     return true;
@@ -566,7 +582,7 @@ namespace AngouriMath
                     return true;
                 // Where the exponent is not negative the power is continuous.
                 Entity? continuous = exponent is null ? null : new Greaterf(exponent, Number.Integer.Zero);
-                if (!outside && continuous is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
+                if (!outside && continuous is null && exists is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
                 {
                     divergesTo = divergesTo is { } other && other != sign ? Number.Real.NaN : sign;
                     return true;
@@ -579,15 +595,90 @@ namespace AngouriMath
                     return true;
                 }
                 var (start, finish) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
-                if (continuous is null && at.Evaled is Number.Real number && (start is null) != (finish is null) && (start ?? finish)!.IsFinite)
+                if (continuous is null && exists is null && at.Evaled is Number.Real number && (start is null) != (finish is null) && (start ?? finish)!.IsFinite)
                 {
                     numericPoles.Add((at, number));
                     return true;
                 }
                 if (NotBetween(zero, at, from, to, real, start, finish) is not { } apart)
                     return false;
+                // Where a coefficient the root is written over is 0 the root is another, or there is none, so that part of its
+                // condition is asked for as it is. Where another part fails the root is none.
+                var parts = exists is null ? new() : Conjuncts(exists).ToList();
+                foreach (var part in parts.Where(static part => part is Notf(Equalsf)))
+                    conditions.Add(part);
+                foreach (var part in parts.Where(static part => part is not Notf(Equalsf)))
+                    apart = Negated(part) | apart;
                 conditions.Add(continuous is null ? apart : continuous | apart);
                 return true;
+
+                // sqrt(a x^2 + 1) is real up to 1/sqrt(-a) and not past it. The limits either side of a break written with a
+                // radical take seconds, to say what a value off the real line steps by.
+                bool LeavesTheRealsBesideARadical()
+                    => at.Nodes.Any(static node => node is Powf(var radicand, Number.Rational and not Number.Integer) && radicand.Vars.Any())
+                        && inside.Take(2).Any(sample => IsNotReal(sample.Values, -1) || IsNotReal(sample.Values, 1));
+
+                bool IsNotReal(Dictionary<Variable, Entity> values, int side)
+                    => Near(antiderivative, values, At(at, values), side) is { ImaginaryPart.EDecimal: var imaginary } && imaginary.Abs().CompareTo(EDecimal.Create(1, -30)) > 0;
+
+                static IEnumerable<Entity> Conjuncts(Entity condition)
+                    => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
+
+                static Entity Negated(Entity part) => part switch
+                {
+                    GreaterOrEqualf(var left, var right) => new Lessf(left, right),
+                    LessOrEqualf(var left, var right) => new Greaterf(left, right),
+                    Greaterf(var left, var right) => new LessOrEqualf(left, right),
+                    Lessf(var left, var right) => new GreaterOrEqualf(left, right),
+                    _ => new Notf(part).InnerSimplified
+                };
+            }
+
+            /// <summary>
+            /// <paramref name="expr"/> with each root of a radicand that is identically 0 taken to be 0: a discriminant that
+            /// cancels, of the double zero <c>-1/a</c> of <c>(a x + 1)^2</c>, is a rounding away from it at a number.
+            /// </summary>
+            private static Entity WithItsZeroRadicandsTaken(Entity expr)
+                => expr.Replace(static node => node is Powf(var radicand, Number.Rational { IsPositive: true } and not Number.Integer) && radicand.Vars.Any()
+                    && Functions.IdenticalZero.Of(radicand) == Functions.IdenticalZero.Verdict.Yes ? Number.Integer.Zero : node) is var taken && taken != expr
+                        ? taken.InnerSimplified : expr;
+
+            /// <summary>
+            /// <paramref name="condition"/> for real values of the names, in which the argument of a real <c>u</c> is 0 or pi:
+            /// <c>-pi/2 &lt; arg(u) and arg(u) &lt;= pi/2</c>, of a root the solver takes out of a radical, is <c>u &gt; 0</c>.
+            /// </summary>
+            private Entity OverRealParameters(Entity condition)
+            {
+                if (condition is not (Andf or Orf or Notf or ComparisonSign))
+                    return condition;
+                var arguments = condition.Nodes.OfType<Argf>().Distinct().ToList();
+                if (arguments.Count == 0)
+                    return condition;
+                if (arguments.Count == 1 && WhereReal(arguments[0].Argument) == Boolean.True)
+                {
+                    var (positive, negative) = (condition.Substitute(arguments[0], Number.Integer.Zero), condition.Substitute(arguments[0], MathS.pi));
+                    if (positive.Vars.All(static name => name.IsConstant) && positive.Evaled is Boolean above && negative.Evaled is Boolean below)
+                        return (above.Value, below.Value) switch
+                        {
+                            (true, true) => new Notf(new Equalsf(arguments[0].Argument, Number.Integer.Zero)),
+                            (true, false) => new Greaterf(arguments[0].Argument, Number.Integer.Zero),
+                            (false, true) => new Lessf(arguments[0].Argument, Number.Integer.Zero),
+                            _ => Boolean.False
+                        };
+                }
+                return condition switch
+                {
+                    Andf(var left, var right) => new Andf(OverRealParameters(left), OverRealParameters(right)),
+                    Orf(Equalsf(var left, Number.Integer { IsZero: true }) zero, var right) => OverRealParameters(right) switch
+                    {
+                        Greaterf(var other, Number.Integer { IsZero: true }) when other == left => new GreaterOrEqualf(left, Number.Integer.Zero),
+                        Lessf(var other, Number.Integer { IsZero: true }) when other == left => new LessOrEqualf(left, Number.Integer.Zero),
+                        var other => new Orf(zero, other)
+                    },
+                    Orf(var left, var right) => new Orf(OverRealParameters(left), OverRealParameters(right)),
+                    Notf(var argument) => new Notf(OverRealParameters(argument)),
+                    _ => condition
+                };
             }
 
             /// <summary>
@@ -862,8 +953,13 @@ namespace AngouriMath
             /// </summary>
             private Entity? StepAt(Entity antiderivative, Entity at, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left);
-                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right);
+                // Beside a break with a symbol in it each limit costs more, and one not decided in a few is not decided in the
+                // most either: that of sqrt(a x^2 + 1) at 1/sqrt(-a) went on for minutes. The jump is then kept out by a condition.
+                var limits = at.Vars.Any() ? LimitsBesideASymbolicBreak : LimitsAtABound;
+                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left, limits: limits);
+                if (before.IsNaN || before.Nodes.Any(static node => node is Limitf))
+                    return null;
+                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right, limits: limits);
                 if (before.IsNaN || after.IsNaN || before.Nodes.Concat(after.Nodes).Any(node => node is Limitf))
                     return null;
                 var step = (after - before).Simplify();

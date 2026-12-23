@@ -96,8 +96,40 @@ namespace AngouriMath.Tests.Calculus
             IsNear(expected, answer.Substitute("a", value));
         }
 
+        // A root of a radical equation is one under a condition, and where that fails there is no break: sqrt(x) + a is not 0
+        // for a > 0. The condition was asked for instead, and the integral had no value there.
+        [Theory]
+        [InlineData("1 / (sqrt(x) + a)", "0", "1", "2", 0.37813956756734247209)]
+        [InlineData("1 / (sqrt(x) + a)", "0", "1", "-3/2", -1.2958368660043290742)]
+        [InlineData("1 / ((a x + 1) sqrt(x^2 + 1))", "0", "1", "1", 0.62322524014023051339)]
+        [InlineData("1 / ((a x + 1) sqrt(x^2 + 1))", "0", "1", "-1/2", 1.1960590175506765368)]
+        [InlineData("1 / (sqrt(x + 1) + a)", "0", "1", "1/2", 0.58458536696077382222)]
+        [InlineData("1 / (x^(1/4) + a)", "0", "1", "2", 0.35844987387207311004)]
+        [InlineData("1 / ((1 + x^2) (arctan(x) + a))", "0", "1", "2", 0.33124364970907795722)]
+        [InlineData("cotanh(x - a)", "0", "1", "2", -1.1269280110429724964)]
+        [InlineData("cotanh(x - a)", "0", "1", "-5", 1.0000392567291414110)]
+        // The equation for its breaks threw, asked whether 0.5 < 1/2. https://github.com/asc-community/AngouriMath/issues/3092
+        [InlineData("sqrt(x^2 + a^2) / x", "1", "2", "3", 2.3143233411304825192)]
+        [InlineData("1 / (x sqrt(x^2 + a^2))", "1", "2", "3", 0.20789441398165250646)]
+        [InlineData("sqrt(a^2 - x^2) / x", "1", "2", "3", 1.8086114245132370652)]
+        // The limits either side of 1/sqrt(-a) went on for minutes.
+        [InlineData("sqrt(a x^2 + 1)", "0", "1", "2", 1.2712738985228155193)]
+        [InlineData("sqrt(a x^2 + 1)", "0", "1", "-1/2", 0.90891375786306954308)]
+        [InlineData("x^2 sqrt(a x^2 + 1)", "0", "1", "2", 0.49060981552297704516)]
+        [InlineData("ln(a x^2 + 1)", "0", "a", "2", 2.1352886574066451605)]
+        [InlineData("ln(x^2 + a)", "-a", "a", "2", 4.5711247477605397074)]
+        // Left as written for the case a = 0, and for a break whose derivative has a symbol in it.
+        [InlineData("ln(x^2 + a)", "0", "a", "2", 2.2855623738802698537)]
+        [InlineData("sqrt(x^2 + a x + 1) / (x^2 + 1)", "1", "3", "1/2", 1.0300807124580917247)]
+        public void ABreakThatIsNotThereAsksForNothing(string integrand, string from, string to, string value, double expected)
+            => TheStepsAreTakenOffWithASymbol(integrand, from, to, value, expected);
+
         // Past a pole the condition of the answer does not hold: the integrals diverge.
         [Theory]
+        [InlineData("1 / (sqrt(x) + a)", "0", "1", "-1/2")]
+        [InlineData("1 / ((a x + 1) sqrt(x^2 + 1))", "0", "1", "-2")]
+        [InlineData("cotanh(x - a)", "0", "1", "1/2")]
+        [InlineData("cotanh(x - a)", "0", "1", "1/10")]
         [InlineData("polygamma(1, x)", "-1/2", "a", "1")]
         [InlineData("digamma(x)", "1", "a", "-1/2")]
         [InlineData("1 / cos(x / 10)^2 + x", "0", "a", "20")]
@@ -110,9 +142,5 @@ namespace AngouriMath.Tests.Calculus
             Assert.True(answer.Substitute("a", value).Evaled.IsNaN);
         }
 
-        // It was 0 at a = 1/2, across the pole.
-        [Fact]
-        public void APoleWithAParameterIsNotCrossedUnseen()
-            => Assert.IsType<Integralf>(Integral("cotanh(x - a)", "0", "1"));
     }
 }

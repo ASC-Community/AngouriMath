@@ -405,6 +405,25 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles,
             Func<Entity, Entity?> whereItHasAValue, Entity equation, Variable x)
+            => HasAParameter(root) ? TheFamilyAwayFromPoles(root, poles, whereItHasAValue, equation, x) : new[] { root };
+
+        /// <summary>
+        /// Whether a name in <paramref name="root"/> is a parameter minted in the scope open on this thread. A root through the
+        /// equation's own names is no family, and is told from one before anything is allocated to read it as one.
+        /// </summary>
+        private static bool HasAParameter(Entity root)
+        {
+            if (current is not { sets.Count: > 0 } scope)
+                return false;
+            foreach (var name in root.Vars)
+                if (scope.SetOf(name) is not null)
+                    return true;
+            return false;
+        }
+
+        /// <summary><see cref="AwayFromPoles"/>, of a root with a parameter in it.</summary>
+        private static IReadOnlyList<Entity> TheFamilyAwayFromPoles(Entity root, IReadOnlyList<Entity> poles,
+            Func<Entity, Entity?> whereItHasAValue, Entity equation, Variable x)
         {
             if (TheFewValuesOf(root)?.Select(whereItHasAValue).OfType<Entity>().ToList() is { } listed)
                 return listed;
