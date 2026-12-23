@@ -2429,6 +2429,39 @@ namespace AngouriMath.Tests.Common
         public void Issue3109_AFamilyAtNoPoleIsAsItWas(string equation, string alone)
             => Assert.Contains(alone.ToEntity().Solve("x").Members().Single(), equation.ToEntity().Solve("x").Members());
 
+        // https://github.com/asc-community/AngouriMath/issues/3110
+        // Each zero of the dividend is one of the divisor, whatever the shift is: they were answered with logarithms equal to
+        // a + 2 pi n.
+        [Theory]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) = 0")]
+        [InlineData("(cos(x - a) + 1) / sin(x - a) = 0")]
+        [InlineData("(1 - cos(x + a)) / sin(x + a) = 0")]
+        [InlineData("(sin(x - a) - 1) / cos(x - a) = 0")]
+        [InlineData("(cos(x - a - b) - 1) / sin(x - a - b) = 0")]
+        [InlineData("(cos(a * x - b) - 1) / sin(a * x - b) = 0")]
+        [InlineData("(cos(2 * x - a) - 1) / sin(2 * x - a) = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) ^ 2 = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(a - x) = 0")]
+        [InlineData("(cos(x - a) - 1) / sin(2 * x - 2 * a) = 0")]
+        public void Issue3110_AZeroOverZeroThroughAShiftIsNoRoot(string equation)
+            => Assert.Equal(Entity.Set.Empty, equation.ToEntity().Solve("x"));
+
+        // https://github.com/asc-community/AngouriMath/issues/3110
+        // The zeros that are roots are kept, with the shift written once or with either sign.
+        [Theory]
+        [InlineData("(cos(x - a) - 1) / (x - a) = 0", "5/3", false)]
+        [InlineData("(cos(x - a) - 1) / (x - a) = 0", "5/3 + 2 * pi", true)]
+        [InlineData("sin(x - a) ^ 2 / (cos(x - a) - 1) = 0", "5/3", false)]
+        [InlineData("sin(x - a) ^ 2 / (cos(x - a) - 1) = 0", "5/3 + pi", true)]
+        [InlineData("(cos(x + a) ^ 2 - 1) / (cos(-x - a) - 1) = 0", "-5/3", false)]
+        [InlineData("(cos(x + a) ^ 2 - 1) / (cos(-x - a) - 1) = 0", "pi - 5/3", true)]
+        [InlineData("sin(2 * x - 2 * a) / sin(a - x) = 0", "5/3", false)]
+        [InlineData("sin(2 * x - 2 * a) / sin(a - x) = 0", "5/3 + pi / 2", true)]
+        [InlineData("(cos(x - a) - 1) / sin(x - a) = 1", "5/3 - pi / 2", true)]
+        [InlineData("cos(x - a) + sin(a - x) = 0", "5/3 + pi / 4", true)]
+        public void Issue3110_AShiftedFamilyKeepsTheRootsOfTheEquationWithoutTheShift(string equation, string point, bool isRoot)
+            => AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "5/3"), point, isRoot);
+
         // The members at the whole numbers nearest 0, as values, since membership in a family with a quotient for its step is
         // not decided for most numbers outside it. A member whose condition fails has none.
         private static void AssertAmongTheMembers(Entity solved, string point, bool isMember)

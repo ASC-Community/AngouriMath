@@ -1051,6 +1051,20 @@ worse. Measured on master (8eadae349) and on this branch ([#2956](https://github
 | `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
 | `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
 
+### A quotient in `x - a` has the roots of the one in `x`, moved by `a`, and not the zeros of its divisor
+
+**Silent: a family of wrong roots goes.** `(cos(x) - 1)/sin(x) = 0` is `{ }`, each zero of the dividend
+being one of the divisor, and `(cos(x - a) - 1)/sin(x - a) = 0` was a family of logarithms equal to `a + 2 pi n`, where it is
+0/0. Where the equation in the line has no root, none is looked for with the line taken apart into `sin(a)` and `cos(a)`. And
+lines of a quotient that are multiples of one, `x - a` and `a - x` or `2 x - 2 a`, are read as one. Measured on master
+(119ac5680) and on this branch ([#3110](https://github.com/asc-community/AngouriMath/issues/3110)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `(cos(x - a) - 1)/sin(x - a) = 0`, `(cos(x - a) + 1)/sin(x - a) = 0`, `(sin(x - a) - 1)/cos(x - a) = 0`, `(1 - cos(x + a))/sin(x + a) = 0` | a family in `ln((1 - sqrt(...)) / (2 ...)) / i + 2 pi n` and the like | `{ }` |
+| `(cos(a x - b) - 1)/sin(a x - b) = 0`, `(cos(x - a) - 1)/sin(a - x) = 0`, `(cos(x - a) - 1)/sin(2 (x - a)) = 0` | the same kind | `{ }` |
+| `(cos(x - a) - 1)/(x - a) = 0`, `sin(x - a) = 1/2` | | unchanged |
+
 ### An equation with an infinite coefficient, as `ln(0)`, has no root
 
 **Silent: a root that is none goes, and some equations left unsolved are answered `{ }`.** `ln(0)` is `-oo` here, and
