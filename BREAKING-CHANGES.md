@@ -2138,6 +2138,31 @@ which had no condition there for the reason it had none before -2, where it jump
 | `arcosh(2 e^(i pi sqrt(x)) - 2)`, 1, which jumps | `NaN` | the same |
 | `(x - 1) ln(-i x^2 - 2)`, 0, whose value there is apart from both sides' | `NaN` | the same |
 
+### A symbolic derivative beside a corner elsewhere is not given a value where the function jumps
+
+**Silent: wrong values become `NaN`, and some `NaN` the value.** `f.Differentiate(x)` asked at four points whether an
+expression is the same with `arccotan` of a real argument moved across its jump at 0, and whether an argument is on the line
+of a branch cut for every `x`. The four can all be on one side of a corner of `abs`, `sgn`, `floor`, a root or a logarithm:
+past -2, `sin(2 w) + w (abs(x + 2) - (x + 2))` is `sin(2 w)`, the same across, and at -3, with `w = arccotan(x + 3)`, it
+jumps from `-pi` to `pi` ([#3100](https://github.com/asc-community/AngouriMath/issues/3100)). Each function with a branch or a
+corner can now take any value there. `arccotan(x)`, `x arccotan(x)`, `sin(2 arccotan(x))` and every derivative of
+`arccotan` with no such function beside it are as they were.
+
+Measured on master 7e7da478f and on this branch, judged by mpmath's one-sided difference quotients: of 1404 with `arccotan` of
+a real argument, 50 wrong are right and 30 that were `NaN` have their value, with none worse. Of 1170 with an argument
+along a cut's line or touching it, 86 wrong are right and 42 that were `NaN` have their value. 40 that were right become
+`NaN`, all with the argument on the line because `floor((x + 2) / 100) + 1` is 0 at the point: with `+ 2` for `+ 1` the same
+claim was wrong.
+
+| `f.Differentiate(x)` put in at -3 | Was, on master 7e7da478f | Now |
+|---|---|---|
+| `sin(2 arccotan(x + 3)) + arccotan(x + 3) (abs(x + 2) - (x + 2))`, which jumps | `-3.1416` | `NaN` |
+| `arccotan(x + 3) (sgn(x + 2) + 1)`, which is 0 around -3 | `NaN` | `0` |
+| `sin(2 arccotan(x + 3))` | `2` | the same |
+| `ln(-2 e^(i (abs(x + 2) - (x + 2)) (x + 3)^2))`, whose value is apart from both sides' | `0` | `NaN` |
+| `ln(-2 e^((x + 3)^2 ln(x + 2)))`, the same | `0` | `NaN` |
+| `ln(i (floor((x + 2) / 100) + 1) (x + 3) - 2)` | `0` | `NaN` |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is

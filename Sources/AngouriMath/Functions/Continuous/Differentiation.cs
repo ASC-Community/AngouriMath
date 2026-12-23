@@ -827,13 +827,95 @@ namespace AngouriMath
         /// <paramref name="imaginary"/> and the imaginary axis otherwise, at every real
         /// <paramref name="variable"/>: double intervals at none of a few points show it off the line.
         /// </summary>
+        /// <remarks>
+        /// The points can all be on one side of a corner. <c>-2 e^(i (abs(x + 2) - x - 2) (x + 3)^2)</c> is -2 at each of
+        /// them, and touches the reals from below at -3, where ln of it is apart from both its sides. So a real part with a
+        /// branch or a corner is given a real value of its own at each point, unrelated to the others', and what a logarithm
+        /// or a root is taken of, where real, a positive one and a negative one in turn. Those a number apart go together,
+        /// as in <c>ln(x + 2) - ln(-x - 2)</c>, which is <c>i pi</c> or <c>-i pi</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3100">#3100</a>
+        /// </remarks>
         private static bool OnItsLineAtThePoints(Entity argument, bool imaginary, Variable variable)
         {
-            foreach (var point in linePoints)
-                if (Numerics.IntervalEvaluation.Over(argument, variable, Numerics.Interval.Exactly(point)) is { } value
-                    && (imaginary ? value.Im : value.Re).Mignitude > 0)
+            if (!OnTheLine(argument))
+                return false;
+            var parts = new List<Entity>();
+            var turning = new List<(Entity Part, Entity Of, int Representative, Entity Ratio)>();
+            var representatives = new List<Entity>();
+            Gather(argument);
+            if (parts.Count + turning.Count is 0)
+                return true;
+            // Past a few the signs are too many to read, and it is not claimed.
+            if (representatives.Count > 4)
+                return false;
+            for (var signs = 0; signs < 1 << representatives.Count; signs++)
+            {
+                var written = argument;
+                foreach (var (part, of, representative, ratio) in turning)
+                {
+                    var size = MathS.Sqr(Unrelated(representative)) + 1;
+                    written = written.Substitute(part, part.Substitute(of, ratio * ((signs >> representative & 1) == 0 ? size : -size)));
+                }
+                for (var i = 0; i < parts.Count; i++)
+                    written = written.Substitute(parts[i], Unrelated(representatives.Count + i));
+                if (!OnTheLine(written))
                     return false;
+            }
             return true;
+
+            Entity Unrelated(int index)
+                => variable * Rational.Create(2 * index + 3, 7) + Rational.Create((index + 1) * (index + 1) + 3, 11);
+
+            bool OnTheLine(Entity e)
+            {
+                foreach (var point in linePoints)
+                    if (Numerics.IntervalEvaluation.Over(e, variable, Numerics.Interval.Exactly(point)) is { } value
+                        && (imaginary ? value.Im : value.Re).Mignitude > 0)
+                        return false;
+                return true;
+            }
+
+            void Gather(Entity e)
+            {
+                if (!e.ContainsNode(variable) || parts.Contains(e) || turning.Any(turn => turn.Part == e))
+                    return;
+                if (!HasNoBranchOfItsOwn(e, variable))
+                {
+                    if (Functions.TreeAnalyzer.IsRealValued(e, variable))
+                    {
+                        parts.Add(e);
+                        return;
+                    }
+                    if ((e is Logf { Base: var @base, Antilogarithm: var antilogarithm } && !@base.ContainsNode(variable) ? antilogarithm
+                            : e is Powf { Base: var root, Exponent: var exponent } && !exponent.ContainsNode(variable) ? root : null) is { } of
+                        && Functions.TreeAnalyzer.IsRealValued(of, variable))
+                    {
+                        for (var i = 0; i < representatives.Count; i++)
+                            if (RatioTo(representatives[i], of) is { } ratio)
+                            {
+                                turning.Add((e, of, i, ratio));
+                                return;
+                            }
+                        turning.Add((e, of, representatives.Count, Integer.One));
+                        representatives.Add(of);
+                        return;
+                    }
+                }
+                foreach (var child in e.DirectChildren)
+                    Gather(child);
+            }
+
+            // The number the one is the other times, where it is one: read at a point, and then of the two as polynomials.
+            Entity? RatioTo(Entity representative, Entity of)
+            {
+                if (representative == of)
+                    return Integer.One;
+                if (!IsWrittenAsAPolynomial(representative, variable) || !IsWrittenAsAPolynomial(of, variable))
+                    return null;
+                var point = Rational.Create(2, 7);
+                var ratio = (of.Substitute(variable, point) / representative.Substitute(variable, point)).Evaled;
+                return ratio is Real { IsFinite: true, IsZero: false } && (of - ratio * representative).Expand().InnerSimplified == Integer.Zero ? ratio : null;
+            }
         }
 
         [ConstantField] private static readonly double[] linePoints = { 0.6180339887, -1.3247179572, 2.7182818284, -0.4142135623 };
@@ -941,7 +1023,7 @@ namespace AngouriMath
                         onParts = OnPartsOfTheCut();
                 }
                 else if (sampled is { IsZero: true })
-                    onParts = IsOneFormulaAcross(whole, 0) ? Boolean.True : Boolean.False;
+                    onParts = IsTheSame(0) ? Boolean.True : Boolean.False;
                 else if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
                     return Boolean.False;
                 if (onParts == Boolean.True)
@@ -964,8 +1046,8 @@ namespace AngouriMath
                 Entity OnPartsOfTheCut()
                 {
                     if (signs is not [var (_, sign)])
-                        return Enumerable.Range(0, 1 << signs.Count).All(parts => IsOneFormulaAcross(whole, parts)) ? Boolean.True : Boolean.False;
-                    return (IsOneFormulaAcross(whole, 0), IsOneFormulaAcross(whole, 1)) switch
+                        return Enumerable.Range(0, 1 << signs.Count).All(IsTheSame) ? Boolean.True : Boolean.False;
+                    return (IsTheSame(0), IsTheSame(1)) switch
                     {
                         (true, true) => Boolean.True,
                         (true, false) => sign.EqualTo(Integer.One),
@@ -974,58 +1056,10 @@ namespace AngouriMath
                     };
                 }
 
-                // Whether the part of F is that of G for every x, with the signs 1, or -1 where the bit of the sign is
-                // set. The points it is read at speak for every x only of one formula, with no branch or corner: past
-                // x = -2 alone, w^2 + w (abs(x + 2) - x - 2) is even in w = arccos(u). So this function, and each other
-                // with a branch or a corner, is given a value of its own at each point, unrelated to the others', and
-                // one with this function in it is the same across where what it is taken of is. Where that is not the
-                // same, as arcosh's logarithm, minus itself with one of its roots moved across, which cosh is even
-                // in, that one and this function are read as they are, and only the others given values of their own.
-                bool IsOneFormulaAcross(Entity part, int parts)
-                {
-                    var apart = new List<Entity>();
-                    Gather(part);
-                    var changed = apart.Any(one => moved.All(pair => pair.Node != one) && moved.Any(pair => one.ContainsNode(pair.Node))
-                        && !one.DirectChildren.All(child => IsOneFormulaAcross(child, parts)));
-                    if (changed && signs.Count > 0)
-                        return false;
-                    var (here, there) = (part, part);
-                    var count = 0;
-                    foreach (var one in apart.Distinct().OrderByDescending(static one => one.Complexity).ToList())
-                    {
-                        if (changed && moved.Any(pair => one.ContainsNode(pair.Node)))
-                            continue;
-                        count++;
-                        var value = variable * Rational.Create(2 * count + 1, 7) + Rational.Create(count * count + 3, 11);
-                        Entity other = value;
-                        if (moved.FirstOrDefault(pair => pair.Node == one).Other is { } far)
-                            other = signs.Select((pair, bit) => (pair.Stand, Sign: (parts >> bit & 1) == 0 ? Integer.One : Integer.MinusOne))
-                                .Aggregate(far, (it, pair) => it.Substitute(pair.Stand, pair.Sign)).Substitute(one, value);
-                        (here, there) = (here.Substitute(one, value), there.Substitute(one, other));
-                    }
-                    if (changed)
-                        there = moved.Aggregate(there, static (it, pair) => it.Substitute(pair.Node, pair.Other));
-                    var gap = (there - here).InnerSimplified;
-                    if (gap == Integer.Zero)
-                        return true;
-                    if (VariesAtTwoPoints(gap, variable))
-                        return false;
-                    using (MathS.Settings.DecimalPrecisionContext.Set(SampledDigits))
-                        return Sampled(gap, variable) is { IsZero: true };
-
-                    void Gather(Entity e)
-                    {
-                        if (!e.ContainsNode(variable))
-                            return;
-                        if (moved.Any(pair => pair.Node == e) || !HasNoBranchOfItsOwn(e, variable))
-                        {
-                            apart.Add(e);
-                            return;
-                        }
-                        foreach (var child in e.DirectChildren)
-                            Gather(child);
-                    }
-                }
+                // Whether F is G for every x, with the signs 1, or -1 where the bit of the sign is set.
+                bool IsTheSame(int parts)
+                    => AcrossAsOneFormula(whole, moved.Select(pair => (pair.Node, signs.Select((sign, bit) => (sign.Stand, Sign: (parts >> bit & 1) == 0 ? Integer.One : Integer.MinusOne))
+                        .Aggregate(pair.Other, (it, sign) => it.Substitute(sign.Stand, sign.Sign)))).ToList(), signs.Count > 0, variable) is { IsZero: true };
             }
 
             Entity WholeDerivative()
@@ -1047,6 +1081,64 @@ namespace AngouriMath
                     return inDoubles.Re.Mignitude > 0 || inDoubles.Im.Mignitude > 0 ? false : null;
                 return Numerics.PreciseEvaluation.Of(value, EnclosedDigits) is { IsFinite: true } enclosed
                     && (enclosed.Re.Mignitude.Sign > 0 || enclosed.Im.Mignitude.Sign > 0) ? false : null;
+            }
+        }
+
+        /// <summary>
+        /// The number by which <paramref name="part"/> changes, for every <paramref name="variable"/>, when each of
+        /// <paramref name="moved"/> goes to its other branch: 0 where it is the same across the cut, and
+        /// <see langword="null"/> where it is not one number or that is not shown.
+        /// </summary>
+        /// <remarks>
+        /// The points it is read at speak for every <c>x</c> only of one formula, with no branch or corner: past
+        /// <c>x = -2</c> alone, <c>w^2 + w (abs(x + 2) - x - 2)</c> is even in <c>w = arccos(u)</c>. So the functions moved, and
+        /// each other with a branch or a corner, are given values of their own at each point, unrelated to the others', and
+        /// one with a moved function in it is the same across where what it is taken of is. Where that is not the same, as
+        /// arcosh's logarithm, minus itself with one of its roots moved across, which cosh is even in, that one and
+        /// the moved are read as they are, and only the others given values of their own; and not on
+        /// <paramref name="onOnePart"/> of a cut, where the points may be on the other.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/2819">#2819</a>
+        /// </remarks>
+        private static Complex? AcrossAsOneFormula(Entity part, IReadOnlyList<(Entity Node, Entity Other)> moved, bool onOnePart, Variable variable)
+        {
+            var apart = new List<Entity>();
+            Gather(part);
+            var changed = apart.Any(one => moved.All(pair => pair.Node != one) && moved.Any(pair => one.ContainsNode(pair.Node))
+                && !one.DirectChildren.All(child => AcrossAsOneFormula(child, moved, onOnePart, variable) is { IsZero: true }));
+            if (changed && onOnePart)
+                return null;
+            var (here, there) = (part, part);
+            var count = 0;
+            foreach (var one in apart.Distinct().OrderByDescending(static one => one.Complexity).ToList())
+            {
+                if (changed && moved.Any(pair => one.ContainsNode(pair.Node)))
+                    continue;
+                count++;
+                var value = variable * Rational.Create(2 * count + 1, 7) + Rational.Create(count * count + 3, 11);
+                var other = moved.FirstOrDefault(pair => pair.Node == one).Other is { } far ? far.Substitute(one, value) : value;
+                (here, there) = (here.Substitute(one, value), there.Substitute(one, other));
+            }
+            if (changed)
+                there = moved.Aggregate(there, static (it, pair) => it.Substitute(pair.Node, pair.Other));
+            var gap = (there - here).InnerSimplified;
+            if (gap == Integer.Zero)
+                return Integer.Zero;
+            if (VariesAtTwoPoints(gap, variable))
+                return null;
+            using (MathS.Settings.DecimalPrecisionContext.Set(SampledDigits))
+                return Sampled(gap, variable);
+
+            void Gather(Entity e)
+            {
+                if (!e.ContainsNode(variable))
+                    return;
+                if (moved.Any(pair => pair.Node == e) || !HasNoBranchOfItsOwn(e, variable))
+                {
+                    apart.Add(e);
+                    return;
+                }
+                foreach (var child in e.DirectChildren)
+                    Gather(child);
             }
         }
 
@@ -2321,11 +2413,15 @@ namespace AngouriMath
                 {
                     var across = whole.Substitute(this, this - MathS.pi);
                     var difference = (across - whole).InnerSimplified;
-                    var sampled = Sampled(difference, variable);
-                    if (sampled is { } zero && zero.IsZero)
+                    var gap = IsANonZeroNumber(difference) ? (Complex)difference.Evaled : Sampled(difference, variable);
+                    // The points it is read at can all be on one side of a corner F has elsewhere.
+                    if (gap is not null && !IsANonZeroNumber(difference)
+                        && whole.Nodes.Any(node => node != this && node.ContainsNode(variable) && !HasNoBranchOfItsOwn(node, variable)))
+                        gap = AcrossAsOneFormula(whole, new[] { ((Entity)this, this - MathS.pi) }, false, variable);
+                    if (gap is { IsZero: true })
                         return rule;
                     var where = Or(Or(!Argument.EqualTo(Integer.Zero), !variable.In(Core.Domain.Real)), StaysAboveZero(inner, variable));
-                    if (IsANonZeroNumber(difference) || sampled is { IsZero: false })
+                    if (gap is not null)
                         return rule.Provided(where);
                     var acrossDerivative = across.DerivativeOver(variable);
                     where = Or(where, And(difference.EqualTo(Integer.Zero),

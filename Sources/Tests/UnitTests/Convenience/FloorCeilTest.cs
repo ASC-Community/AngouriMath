@@ -567,6 +567,35 @@ namespace AngouriMath.Tests.Convenience
         public void Issue2819_ARootThatArrivesFromTheSideTheFunctionTakesIsNotConditioned(string input)
             => Assert.DoesNotContain(input.ToEntity().Differentiate("x").Nodes, node => node is Entity.Imf or Entity.Ref);
 
+        /// <summary>
+        /// Whether an expression is the same with arccot moved across its jump was read at four points, which can all be
+        /// past a corner it has elsewhere: past -2, <c>sin(2 w) + w (abs(x + 2) - (x + 2))</c> is <c>sin(2 w)</c>, and at
+        /// -3 it jumps from -pi to pi with <c>w = arccotan(x + 3)</c>, where the derivative was -pi. So was whether an
+        /// argument is on its cut's line: <c>ln(-2 e^(i (abs(x + 2) - (x + 2)) (x + 3)^2))</c> at -3 is apart from both its
+        /// sides, where it was 0. The expected values are mpmath's one-sided difference quotients; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3100">#3100</a>
+        /// </summary>
+        [Theory]
+        [InlineData("sin(2 arccotan(x + 3)) + arccotan(x + 3) (abs(x + 2) - (x + 2))", "-3", double.NaN, 0.0)]
+        [InlineData("arccotan(x + 3) (sgn(x + 2) - 1)", "-3", double.NaN, 0.0)]
+        [InlineData("sin(2 arccotan(x + 3)) + arccotan(x + 3) floor((x + 2) / 100)", "-3", double.NaN, 0.0)]
+        [InlineData("arccotan(x + 3) (sgn(x + 2) + 1)", "-3", 0.0, 0.0)]
+        [InlineData("sin(arccotan(x + 3) (sgn(x + 2) + 3))", "-3", 2.0, 0.0)]
+        [InlineData("sin(2 arccotan(x + 3))", "-3", 2.0, 0.0)]
+        [InlineData("arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("x arccotan(x)", "0", double.NaN, 0.0)]
+        [InlineData("ln(-2 e^(i (abs(x + 2) - (x + 2)) (x + 3)^2))", "-3", double.NaN, 0.0)]
+        [InlineData("ln(-2 e^(-i (abs(x + 2) - (x + 2)) (x + 3)^2))", "-3", 0.0, 0.0)]
+        [InlineData("ln(-2 e^((x + 3)^2 ln(x + 2)))", "-3", double.NaN, 0.0)]
+        [InlineData("ln(-2 e^(-i (sgn(x + 2) - 1) (x + 3)^2))", "-3", double.NaN, 0.0)]
+        [InlineData("ln(e^(i abs(x)) + e^(-i abs(x)) - 3)", "1", 0.876808384508091, 0.0)]
+        public void Issue3100_TheSymbolicDerivativeBesideACornerElsewhere(string input, string at, double re, double im)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            AssertTheDerivative(derivative.Substitute("x", at.ToEntity()).Evaled, re, im);
+            AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
+        }
+
         private static void AssertTheDerivative(Entity value, double re, double im)
         {
             if (double.IsNaN(re))
