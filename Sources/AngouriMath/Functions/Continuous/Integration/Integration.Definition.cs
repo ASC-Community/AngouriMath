@@ -78,7 +78,7 @@ namespace AngouriMath
             ? Functions.Algebra.BreakpointIntegration.Split(this, x, from, to) ?? new Integralf(this, x, (from, to))
             : (!HoldsAModulusOffTheRealLine(this, x, from, to) && Transformation.Integration(x).Apply(this).Output is { } antiderivative
                 && !IsConditionedAwayInside(antiderivative, this, x, from, to)
-                ? WithAParameterAtAnInfiniteBound(this, antiderivative, x, from, to, AcrossTheRange(antiderivative, x, from, to))
+                ? WithAParameterAtAnInfiniteBound(this, antiderivative, x, from, to, AcrossTheRange(antiderivative, x, from, to, integrand: this))
                 : null)
                 // Where there is no antiderivative to take it through, an integrand holding abs(u) is split where u
                 // changes sign. https://github.com/asc-community/AngouriMath/issues/2605
@@ -143,7 +143,7 @@ namespace AngouriMath
         /// <see cref="WithItsSymbolicBreaks"/>).
         /// https://github.com/asc-community/AngouriMath/issues/1508
         /// </remarks>
-        private static Entity? AcrossTheRange(Entity antiderivative, Variable x, Entity from, Entity to, Entity? given = null)
+        private static Entity? AcrossTheRange(Entity antiderivative, Variable x, Entity from, Entity to, Entity? given = null, Entity? integrand = null)
         {
             // Case by case where the cases are on the parameters, so that the breaks of each are found in it: 1/(t^2 + y^2)
             // is 1/t^2 at y = 0, whose antiderivative -1/t has a pole at 0, and the logarithm of the case y^2 < 0, whose
@@ -157,7 +157,7 @@ namespace AngouriMath
                     // Its breaks are placed where the case holds, which is where its predicate does and no earlier one's.
                     var here = cases.Aggregate(given is null ? @case.Predicate : given & @case.Predicate,
                         (all, earlier) => all & new Notf(earlier.Predicate));
-                    var across = AcrossTheRange(@case.Expression, x, from, to, here);
+                    var across = AcrossTheRange(@case.Expression, x, from, to, here, integrand);
                     if ((across is { IsNaN: false } ? across : AtItsParameter(@case) ?? across) is not { } value)
                         return null;
                     cases.Add(new Providedf(value, @case.Predicate));
@@ -172,7 +172,8 @@ namespace AngouriMath
                         && (-intercept / slope).InnerSimplified is Number.Rational only
                         && (from.Substitute(names[0], only).InnerSimplified, to.Substitute(names[0], only).InnerSimplified) is var (start, end)
                             ? start == end && start is Number.Real { IsFinite: true } ? Number.Integer.Zero
-                                : AcrossTheRange(@case.Expression.Substitute(names[0], only).InnerSimplified, x, start, end, given) : null;
+                                : AcrossTheRange(@case.Expression.Substitute(names[0], only).InnerSimplified, x, start, end, given,
+                                    integrand?.Substitute(names[0], only).InnerSimplified) : null;
             }
             var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
@@ -214,7 +215,7 @@ namespace AngouriMath
                         // [0, a] was 4 sqrt(2) less than it is for a < 0. https://github.com/asc-community/AngouriMath/issues/3075
                         ?? (lower == upper && lower is not null || topIsBesideItsBreaks || bottomIsBesideItsBreaks ? atTheTop - atTheBottom
                             : WithItsSymbolicBreaks(antiderivative, x, from, to, atTheTop - atTheBottom, given,
-                                !ReferenceEquals(nearingTheBottom, antiderivative), !ReferenceEquals(nearingTheTop, antiderivative)))
+                                !ReferenceEquals(nearingTheBottom, antiderivative), !ReferenceEquals(nearingTheTop, antiderivative), integrand))
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             // The multiples of pi that x^4 - x passes are roots of quartics in x, and numbers in x^4 - x.
@@ -265,7 +266,7 @@ namespace AngouriMath
                 return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
                     && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
                     ? InOneDirection(atTheTop, -atTheBottom)
-                        ?? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given)
+                        ?? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given, integrand: integrand)
                     : null;
             if (breaks.Count == 0)
                 // A range the antiderivative was read to be continuous across.
@@ -275,7 +276,7 @@ namespace AngouriMath
                         // The points where an arctangent with a symbol in its argument is unbounded are not among the breaks.
                         // https://github.com/asc-community/AngouriMath/issues/3133
                         ?? (antiderivative.Nodes.Any(node => MayPassTheEndsOfItsCut(node, x))
-                            ? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given) : WithTheCuts(atTheTop - atTheBottom))
+                            ? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given, integrand: integrand) : WithTheCuts(atTheTop - atTheBottom))
                     : null;
             if (lower > upper)
                 breaks.Reverse();
@@ -1279,7 +1280,12 @@ namespace AngouriMath
             if (side is not { } inside)
             {
                 besideItsBreaks = bound.Evaled is not Number.Real || otherBound.Evaled is not Number.Real;
-                return besideItsBreaks ? BesideASymbolicBound(antiderivative, x, bound, otherBound, value) : value;
+                if (!besideItsBreaks)
+                    return value;
+                if (BesideASymbolicBound(antiderivative, x, bound, otherBound, value) is { } beside)
+                    return beside;
+                besideItsBreaks = false;
+                return ContinuedToTheBound();
             }
             // An antiderivative in the incomplete gamma function undefined at a bound is left as written rather than
             // taken to its limit there: x^3 (-x^4)^(-3/4) gamma(3/4, -x^4), the integral of x^2 e^(x^4), is 0 times an
@@ -1294,8 +1300,42 @@ namespace AngouriMath
             // exist, and the integral of ln(x) erf(x) from 0 to 1 was NaN where it is -0.2613, for want of erf's limit at
             // 0. https://github.com/asc-community/AngouriMath/issues/2081
             if (limit.Nodes.Any(node => node is Limitf))
-                return null;
+                return ContinuedToTheBound();
             return limit.IsNaN ? value : limit;
+
+            // Its value there, for the values of its symbols nothing in it is singular at the bound for, as ln(a x^2 + b) is at 0
+            // for b = 0.
+            Entity? ContinuedToTheBound()
+                => WithTheGuardTakenBeside(antiderivative, x) is { } guarded
+                    && !guarded.Nodes.Any(node => node is Signumf or Arccotanf or Argf or Floorf or Ceilf or Roundf && node.ContainsNode(x))
+                    && SingularAtZerosOf(guarded).Where(argument => argument.ContainsNode(x)).Distinct()
+                        .Aggregate(guarded, (all, argument) => new Providedf(all, new Notf(new Equalsf(argument, Integer.Zero)))).Substitute(x, bound) is var continued
+                    && !continued.InnerSimplified.IsNaN ? continued : null;
+        }
+
+        /// <summary>
+        /// <paramref name="antiderivative"/> with each part <c>not c x = 0</c> of the condition it is provided under written
+        /// <c>not c = 0</c>, which is what it says of the points beside its zero, where a limit is taken; <see langword="null"/>
+        /// where it has none.
+        /// </summary>
+        /// <remarks>
+        /// That of <c>x/(a x^2 + b)</c> for <c>4 a b = 0</c> is <c>ln(a x^2 + b)/(2 a)</c> provided <c>not 2 a x = 0</c>, and has
+        /// the limit <c>ln(b)/(2 a)</c> at 0. https://github.com/asc-community/AngouriMath/issues/3142
+        /// </remarks>
+        private static Entity? WithTheGuardTakenBeside(Entity antiderivative, Variable x)
+        {
+            if (antiderivative is not Providedf(var body, var guard) || body is Providedf)
+                return null;
+            var beside = Beside(guard);
+            return beside == guard ? null : new Providedf(body, beside);
+
+            Entity Beside(Entity condition) => condition switch
+            {
+                Andf(var left, var right) => new Andf(Beside(left), Beside(right)),
+                Notf(Equalsf(var side, Integer { IsZero: true })) when side.ContainsNode(x)
+                    && TreeAnalyzer.TryGetPolyLinear(side, x, out var slope, out _) => new Notf(new Equalsf(slope, Integer.Zero)),
+                _ => condition
+            };
         }
 
         /// <summary>
@@ -1436,12 +1476,16 @@ namespace AngouriMath
         /// <paramref name="antiderivative"/> is 0 at <paramref name="bound"/>.
         /// </summary>
         private static bool IsSingularAt(Entity antiderivative, Variable x, Entity bound)
-            => antiderivative.Nodes.Any(node => (node switch
+            => SingularAtZerosOf(antiderivative).Any(argument => argument.ContainsNode(x) && IsZeroAt(argument, x, bound));
+
+        /// <summary>Each logarithm's argument, denominator and base of a negative power in <paramref name="expr"/>.</summary>
+        private static IEnumerable<Entity> SingularAtZerosOf(Entity expr)
+            => expr.Nodes.Select(static node => node switch
                 {
                     Divf(_, var denominator) => denominator,
                     Powf(var @base, Number.Real { IsNegative: true }) => @base,
                     _ => LogarithmicArgument(node)
-                }) is { } argument && argument.ContainsNode(x) && IsZeroAt(argument, x, bound));
+                }).OfType<Entity>();
 
         /// <summary>Whether <paramref name="argument"/> is seen to be 0 at <paramref name="at"/>, which can hold symbols.</summary>
         private static bool IsZeroAt(Entity argument, Variable x, Entity at)

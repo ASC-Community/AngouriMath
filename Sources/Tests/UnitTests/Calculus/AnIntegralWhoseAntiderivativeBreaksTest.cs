@@ -153,15 +153,85 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (a + b cos(x))", "-1", "1", "-11/10", "13/10", null)]
         [InlineData("1 / (a + b cos(x))", "-1", "1", "3", "1", 0.52132929480421562897)]
         public void Issue3133_APoleBesideASymbolIsSeen(string integrand, string from, string to, string a, string b, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, b);
+
+        private static void HasTheValue(double? expected, Entity integral, string a, string b)
         {
-            var answer = Integral(integrand, from, to);
-            Assert.DoesNotContain(answer.Nodes, node => node is Integralf);
-            var there = answer.Substitute("a", a).Substitute("b", b);
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            var there = integral.Substitute("a", a).Substitute("b", b);
             if (expected is { } value)
                 IsNear(value, there);
             else
                 Assert.True(there.Evaled.IsNaN);
         }
 
+        // The zero that says where the antiderivative has its poles is not real for a > 0, and has no sign there.
+        // https://github.com/asc-community/AngouriMath/issues/3138
+        [Theory]
+        [InlineData("1 / (a + cos(x)^2)", "0", "1", "2", "1", 0.369221174330367720824)]
+        [InlineData("1 / (a + cos(x)^2)", "0", "1", "-3", "1", -0.444143345631767690133)]
+        [InlineData("1 / (a + cos(x)^2)", "0", "1", "-1/2", "1", null)]
+        [InlineData("1 / (a + cos(x)^2)", "0", "pi/2", "2", "1", 0.641274915080932047772)]
+        [InlineData("1 / (a + cos(x)^2)", "-1", "1", "1/2", "1", 1.69130424594816647592)]
+        [InlineData("1 / (1 + a cos(x)^2)", "0", "1", "1/2", "1", 0.738442348660735441647)]
+        [InlineData("1 / (a + cos(x)^4)", "0", "1", "1/2", "1", 1.01623948658775895775)]
+        [InlineData("sin(x)^2 / (a + cos(x)^2)", "0", "1", "1/2", "1", 0.268478184461124856943)]
+        [InlineData("1 / (a + cos(x) + cos(x)^2)", "0", "1", "13/10", "1", 0.354634791034137413875)]
+        [InlineData("cos(x) / (1 + a sin(x)^4)", "0", "1", "13/10", "1", 0.759453171362748385516)]
+        // Where the integrand holds a root too, its poles are not read.
+        [InlineData("sqrt(b) / (a + cos(x)^2)", "0", "1", "2", "3", 0.639509833170442637825)]
+        [InlineData("sqrt(b) / (a + cos(x)^2)", "0", "1", "-1/2", "3", null)]
+        // Its zeros written out took six seconds.
+        [InlineData("1 / (x^4 + x^2 + a)", "0", "1", "1/2", "1", 1.23534815292736231528)]
+        [InlineData("1 / (x^4 + x^2 + a)", "0", "1", "-3", "1", -0.436680805659168974122)]
+        [InlineData("1 / (x^4 + x^2 + a)", "0", "1", "-1", "1", null)]
+        public void Issue3138_APoleIsReadOffTheIntegrandWhereItIsNotReal(string integrand, string from, string to, string a, string b, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, b);
+
+        // https://github.com/asc-community/AngouriMath/issues/3139
+        [Theory]
+        [InlineData("1 / (a + sin(x)^2)", "0", "1", "2", 0.444143345631767690133)]
+        [InlineData("1 / (a + sin(x)^2)", "0", "1", "-2", -0.589407539463718694934)]
+        [InlineData("1 / (a + sin(x)^2)", "0", "1", "-1/2", null)]
+        [InlineData("1 / (a + sin(x)^2)", "0", "pi/2", "2", 0.641274915080932047772)]
+        [InlineData("1 / (1 + a sin(x)^2)", "0", "1", "2/5", 0.90735781808847406051)]
+        [InlineData("1 / (1 + a sin(x)^2)", "0", "1", "-2", null)]
+        public void Issue3139_AnAntiderivativeWithNoPoleThatCanBeWrittenIsAnswered(string integrand, string from, string to, string a, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, "1");
+
+        // A pole that is between the bounds for a short range of the symbol, with none of the values tried in it.
+        // https://github.com/asc-community/AngouriMath/issues/3140
+        [Theory]
+        [InlineData("1 / (a + cos(x))", "-1/2", "1/2", "-9/10", "1", null)]
+        [InlineData("1 / (a + cos(x))", "-1/2", "1/2", "-4/5", "1", 6.73758653865489042679)]
+        [InlineData("1 / (a + cos(x))", "-1/2", "1/2", "2", "1", 0.338021170748281006375)]
+        [InlineData("sin(x) / (a + cos(x))", "0", "1/2", "-9/10", "1", null)]
+        [InlineData("sin(x) / (a + cos(x))", "0", "1/2", "-4/5", "1", 0.946974682519283942876)]
+        [InlineData("1 / (a + sin(x))", "1", "2", "-9/10", "1", null)]
+        [InlineData("1 / (a + sin(x))", "1", "2", "-1/2", "1", 2.21114664575656089636)]
+        [InlineData("cos(x) / (a + sin(x))", "1", "2", "-9/10", "1", null)]
+        [InlineData("sin(x) / (a + b cos(x))", "1/2", "3/4", "-11/10", "13/10", null)]
+        [InlineData("sin(x) / (a + b cos(x))", "1/2", "3/4", "3", "1", 0.0383509973582416805721)]
+        [InlineData("1 / (a + cos(x)^2)", "1", "2", "-1/5", "1", null)]
+        [InlineData("1 / (a + cos(x)^2)", "1", "2", "-1/2", "1", -2.51214083454173434913)]
+        public void Issue3140_APoleForAShortRangeOfTheSymbolIsSeen(string integrand, string from, string to, string a, string b, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, b);
+
+        // https://github.com/asc-community/AngouriMath/issues/3142
+        [Theory]
+        [InlineData("x / (a x^2 + b)", "0", "1", "2", "3", 0.127706405941497670801)]
+        [InlineData("x / (a x^2 + b)", "0", "1", "-2", "-3", -0.127706405941497670801)]
+        [InlineData("x / (a x^2 + b)", "0", "1", "-2", "3", 0.274653072167027422849)]
+        [InlineData("x / (a x^2 + b)", "0", "1", "2", "-1", null)]
+        [InlineData("x / (a x^2 + b)", "0", "1", "0", "2", 0.25)]
+        [InlineData("x / (a x^2 + b)", "0", "2", "2", "3", 0.324820746032565213167)]
+        [InlineData("x / (a x^2 + b)^2", "0", "1", "2", "3", 1d / 30)]
+        [InlineData("x / (a x^2 + b)^2", "0", "1", "2", "-1", null)]
+        [InlineData("x / (a^2 x^2 + b^2)", "0", "1", "2", "3", 0.0459655975156646691579)]
+        // A denominator inside a bounded function is zero at no pole.
+        [InlineData("arctan(1 / (x + a))", "0", "2", "1/2", "1", 1.27662054266005379054)]
+        [InlineData("arctan(1 / (x + a))", "0", "2", "-1/2", "1", 0.806185268938024256086)]
+        public void Issue3142_AGuardAtABoundIsTakenBesideIt(string integrand, string from, string to, string a, string b, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, b);
     }
 }
