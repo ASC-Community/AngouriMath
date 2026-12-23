@@ -1397,6 +1397,13 @@ is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074))
 | `1/(x - a)^2` over the line | `NaN` | `+oo` |
 | `1/x^2` over `[-a, a]` | `(-2) / a` | as written |
 | `1/(a x^4 + 1)` over `[0, 1]`, at `a = -2` | `0.8811... - 0.6604... i`, across a pole ([#3133](https://github.com/asc-community/AngouriMath/issues/3133)) | `NaN`; unchanged for `a > -1` |
+| `1/(a + cos(x)^2)` over `[0, 1]`, at `a = -1/2` | `1.5234... - 3.1415... i`, across a pole ([#3138](https://github.com/asc-community/AngouriMath/issues/3138)) | `NaN`; unchanged where there is no pole |
+| `1/(a + sin(x)^2)` over `[0, 1]`, at `a = -1/2` | `-1.5234... - 3.1415... i`, across a pole ([#3139](https://github.com/asc-community/AngouriMath/issues/3139)) | `NaN`; unchanged where there is no pole |
+| `1/(a + cos(x))` over `[-1/2, 1/2]`, at `a = -9/10` | `13.4364...`, across two poles ([#3140](https://github.com/asc-community/AngouriMath/issues/3140)) | `NaN`; unchanged where there is no pole |
+| `sin(x)/(a + cos(x))` over `[0, 1/2]`, at `a = -9/10` | `1.4953... - 3.1415... i`, across a pole | `NaN`: the answer is provided `(1 + a) * (cos(1/2) + a) >= 0` |
+| `1/(a + sin(x))` over `[1, 2]`, at `a = -9/10` | `13.2263... + 7.2073... i`, across two poles | `NaN`; unchanged where there is no pole |
+| `x/(a x^2 + b)` over `[0, 1]`, at `a = 2` and `b = -1` | `-0.7853... i`, across a pole ([#3142](https://github.com/asc-community/AngouriMath/issues/3142)) | `NaN`: provided `b * (a + b) >= 0` where `4 * a * b < 0` |
+| `1/((a + x^4) sqrt(x))` over `[0, 1]`, at `a = -1/2` | `-3.8652... - 1.4404... i`, across a pole | `NaN`; unchanged where there is no pole |
 | `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
 
 ### A definite integral is not taken across a break of its antiderivative that could not be listed
