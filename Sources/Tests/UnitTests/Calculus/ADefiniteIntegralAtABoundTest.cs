@@ -113,16 +113,27 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("sqrt(1 - cos(x))", "0", "a", "2", "2 sqrt(2) (1 - cos(1))")]
         [InlineData("sqrt(1 - cos(x))", "0", "a", "6", "2 sqrt(2) (1 - cos(3))")]
         [InlineData("sqrt(1 - cos(x))", "0", "a", "-2", "-2 sqrt(2) (1 - cos(1))")]
+        [InlineData("sqrt(1 + cos(x))", "pi", "a", "2", "2 sqrt(2) (sin(1) - 1)")]
+        [InlineData("sqrt(1 + cos(x))", "a", "pi", "2", "2 sqrt(2) (1 - sin(1))")]
+        [InlineData("1/(2 + cos(x))", "pi", "a", "2", "2 arctan(tan(1)/sqrt(3))/sqrt(3) - pi/sqrt(3)")]
+        [InlineData("1/(2 + cos(x))", "pi", "a", "4", "2 arctan(tan(2)/sqrt(3))/sqrt(3) + pi/sqrt(3)")]
         [InlineData("1/x^2", "0", "a", "2", "+oo")]
         [InlineData("1/x^2", "0", "a", "-2", "-oo")]
         [InlineData("1/(x - a)^2", "0", "a", "2", "+oo")]
         [InlineData("e^(1/x)/x^2", "0", "a", "2", "+oo")]
         [InlineData("e^(1/x)/x^2", "0", "a", "-2", "-e^(-1/2)")]
         [InlineData("cos(x) ln(sin(x))", "0", "a", "2", "sin(2) (ln(sin(2)) - 1)")]
-        // Of the cases of its antiderivative one alone is singular at 0; right before as well.
-        [InlineData("1/(a + cos(x))", "0", "a", "2", "2 arctan(tan(1)/sqrt(3))/sqrt(3)")]
         public void Issue3075_ASingularBoundBesideASymbolicOne(string integrand, string from, string to, string at, string expected)
             => Is(expected, Integral(integrand, from, to).Substitute("a", at.ToEntity()), $"{integrand} from {from} to {to} at {at}");
+
+        /// <summary>
+        /// The antiderivative of <c>1/(a + cos(x))</c> steps at <c>pi</c>, which is between the bounds past <c>a = pi</c>:
+        /// taken at the bounds alone it was right at 2, and -0.536 where it is 1.087 at 4. Its steps are not counted with
+        /// <c>a</c> in it, so it is left as written.
+        /// </summary>
+        [Fact]
+        public void Issue3074_AJumpPlacedByTheIntegrandsOwnSymbolIsNotClaimed()
+            => Assert.Contains("1/(a + cos(x))".ToEntity().Integrate("x", 0, "a").Simplify().Nodes, node => node is Integralf);
 
         /// <summary>
         /// The antiderivative of <c>sqrt(1 - cos(x))</c> steps again at <c>2 pi</c>, so what is read from its limit at 0 is

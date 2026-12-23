@@ -184,10 +184,13 @@ namespace AngouriMath
                     lower is null || upper is null ? null : lower < upper ? upper : lower) is not { } crossings)
                 return null;
             if (lower is null || upper is null || lower == upper)
-                return AtTheBound(antiderivative, x, to, from, continuousInside: false) is { } atTheTop
-                    && AtTheBound(antiderivative, x, from, to, continuousInside: false) is { } atTheBottom
+                return AtTheBoundOrBesideIt(antiderivative, x, to, from, continuousInside: false, out var topIsBesideItsBreaks) is { } atTheTop
+                    && AtTheBoundOrBesideIt(antiderivative, x, from, to, continuousInside: false, out var bottomIsBesideItsBreaks) is { } atTheBottom
                     ? InOneDirection(atTheTop, -atTheBottom)
-                        ?? (lower == upper && lower is not null ? atTheTop - atTheBottom
+                        // A bound the antiderivative steps at is taken to its limit from inside the range, and on the condition
+                        // that no other break is between the bounds, so there is no jump left to take off: sqrt(1 - cos(x)) over
+                        // [0, a] was 4 sqrt(2) less than it is for a < 0. https://github.com/asc-community/AngouriMath/issues/3075
+                        ?? (lower == upper && lower is not null || topIsBesideItsBreaks || bottomIsBesideItsBreaks ? atTheTop - atTheBottom
                             : WithItsSymbolicBreaks(antiderivative, x, from, to, atTheTop - atTheBottom, given))
                     : null;
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
@@ -1010,7 +1013,15 @@ namespace AngouriMath
         /// </para>
         /// </remarks>
         private static Entity? AtTheBound(Entity antiderivative, Variable x, Entity bound, Entity otherBound, bool continuousInside)
+            => AtTheBoundOrBesideIt(antiderivative, x, bound, otherBound, continuousInside, out _);
+
+        /// <summary>
+        /// <see cref="AtTheBound"/>, and in <paramref name="besideItsBreaks"/> whether that is the limit of
+        /// <see cref="BesideASymbolicBound"/>, which holds where no other break is between the bounds.
+        /// </summary>
+        private static Entity? AtTheBoundOrBesideIt(Entity antiderivative, Variable x, Entity bound, Entity otherBound, bool continuousInside, out bool besideItsBreaks)
         {
+            besideItsBreaks = false;
             if (WithTheStepsTakenAtInfinity(antiderivative, x, bound) is not { } stepsTaken)
                 return null;
             antiderivative = WithRealLogarithmsAtASymbolicBound(stepsTaken, x, bound, otherBound);
@@ -1022,8 +1033,11 @@ namespace AngouriMath
             // value there: that of ln(x + a), (x + a) ln(x + a) - x, at -a. Where it can be settled no other way, it is
             // answered as it is where its value is only infinite.
             if (bound.Evaled is not Number.Real && IsSingularAt(antiderivative, x, bound))
-                return BesideASymbolicBound(antiderivative, x, bound, otherBound, value) is { IsNaN: false } beside ? beside
-                    : value.Simplify().IsNaN ? null : value;
+            {
+                var beside = BesideASymbolicBound(antiderivative, x, bound, otherBound, value);
+                besideItsBreaks = beside is { IsNaN: false };
+                return besideItsBreaks ? beside : value.Simplify().IsNaN ? null : value;
+            }
             if (!value.InnerSimplified.IsNaN && !AtABranchPointOfAnIntegralFunction(antiderivative, x, bound))
                 return continuousInside && AtAnInfiniteBound(antiderivative, x, bound, value) is { } atInfinity ? atInfinity
                     : AnInfinityInTwoDirections(antiderivative, x, bound, value) ?? value;
@@ -1037,8 +1051,10 @@ namespace AngouriMath
                 _ => null
             };
             if (side is not { } inside)
-                return bound.Evaled is Number.Real && otherBound.Evaled is Number.Real ? value
-                    : BesideASymbolicBound(antiderivative, x, bound, otherBound, value);
+            {
+                besideItsBreaks = bound.Evaled is not Number.Real || otherBound.Evaled is not Number.Real;
+                return besideItsBreaks ? BesideASymbolicBound(antiderivative, x, bound, otherBound, value) : value;
+            }
             // An antiderivative in the incomplete gamma function undefined at a bound is left as written rather than
             // taken to its limit there: x^3 (-x^4)^(-3/4) gamma(3/4, -x^4), the integral of x^2 e^(x^4), is 0 times an
             // infinity at 0, and its limit went through l'Hopital's rule on the whole product, differentiating the function
