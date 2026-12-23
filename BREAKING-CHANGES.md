@@ -6058,7 +6058,9 @@ are declined, as the last paragraph says
 | `ceil(i * x)` | `0 provided not i * x in ZZ` | `0 provided not x in ZZ` |
 | `round(x + i)` | `0 provided not -1/2 + i + x in ZZ` | `0 provided not -1/2 + x in ZZ` |
 | `floor(x / (1 + i))` | `0 provided not (1/2 - 1/2 * i) * x in ZZ` | `0 provided not (1/2 * x in ZZ or -1/2 * x in ZZ)` |
-| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (x * Im(a) in ZZ or x * Re(a) in ZZ)` |
+| `floor(a * x)` | `0 provided not a * x in ZZ` | `0 provided not (not Im(a) = 0 and x * Im(a) in ZZ or not Re(a) = 0 and x * Re(a) in ZZ)` |
+| `floor(x / a)` | `0 provided not x / a in ZZ` | `0 provided not (not Im(1 / a) = 0 and x * Im(1 / a) in ZZ or not Re(1 / a) = 0 and x * Re(1 / a) in ZZ)` |
+| `floor(sin(a * x))` | `0 provided not sin(a * x) in ZZ` | `0 provided not (Im(sin(a * x)) in ZZ and not a in RR or Re(sin(a * x)) in ZZ)` |
 | `floor(e^(i * x))` | `0 provided not e ^ (i * x) in ZZ` | `0 provided not (Im(e ^ (i * x)) in ZZ or Re(e ^ (i * x)) in ZZ)` |
 | `floor(arccos(x))` | `0 provided not arccos(x) in ZZ` | `0 provided ((Im(arccos(x)) in ZZ implies Im(arccos(x)) = 0 and x > -1) or x ^ 2 < 1) and (Re(arccos(x)) in ZZ implies x > 1)` |
 | `floor(sqrt(x) + 1)` | `0 provided not 1 + sqrt(x) in ZZ` | `0 provided (Im(sqrt(x)) = 0 or not Im(sqrt(x)) in ZZ or x > 0) and (1 + Re(sqrt(x)) in ZZ implies x < 0)` |
@@ -6067,6 +6069,13 @@ are declined, as the last paragraph says
 | `floor(sqrt(x + i)^2)` | `0 provided not i + x in ZZ` | `0 provided not Re(x) in ZZ` |
 | `x mod 1` | `1` | `1 provided not x in ZZ` |
 | `x^2 mod 3` | `2 * x` | `2 * x provided not x ^ 2 / 3 in ZZ` |
+
+With a symbol in the argument, a part is not asked where its coefficients are 0, nor the imaginary part where real
+symbols make the argument real, so the derivative of `floor(a x)` is 0 between the jumps at a real `a`, as before. Of
+2520 derivatives with a symbol, at real and complex values of it, 2193 were right on 2.10.0, 204 wrong and 123
+declined; 2112 are right, one is wrong, as before, and 407 are declined: 323 where there is no derivative, and 84,
+almost all at an imaginary `a`, where there is one
+([#3136](https://github.com/asc-community/AngouriMath/issues/3136)).
 
 One kind of point is declined that was answered, isolated points, as the real argument's derivative already
 declines them: where a moving real part touches a jump without crossing it, as `x^2` does 0 at `x = 0`. The
