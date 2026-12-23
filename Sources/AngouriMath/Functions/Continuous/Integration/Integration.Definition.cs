@@ -1286,7 +1286,15 @@ namespace AngouriMath
             if (bound.Evaled is Number.Real { EDecimal: var infinite } && infinite.IsInfinity()
                 && antiderivative.Nodes.Any(node => node is SumOverSetf sum && sum.ContainsNode(x)))
                 return AtAnInfiniteBoundThroughSumsOverRoots(antiderivative, x, bound, otherBound, continuousInside, infinite.IsPositiveInfinity());
+            // The powers of x are not merged in an antiderivative, and one at a time they ask more of the exponents than their
+            // product does: x x^a x^(b - a), of x^b. https://github.com/asc-community/AngouriMath/issues/3137
+            // At +oo, and where the product has a value at the point, so that one that grows there is left to the limit.
+            if (bound.Evaled == Number.Real.PositiveInfinity)
+                antiderivative = Functions.Algebra.LimitSolvers.WithThePowersOfAPositive(antiderivative, x);
             var value = antiderivative.Substitute(x, bound);
+            if (bound.IsFinite && Functions.Algebra.LimitSolvers.WithTheProductsThatVanishAt(antiderivative, x, bound, otherBound) is var vanishing
+                && !ReferenceEquals(vanishing, antiderivative) && !value.InnerSimplified.IsNaN)
+                value = (antiderivative = vanishing).Substitute(x, bound);
             // -a + a is not folded, so an antiderivative undefined at a bound that holds a symbol is not seen to be from its
             // value there: that of ln(x + a), (x + a) ln(x + a) - x, at -a. Where it can be settled no other way, it is
             // answered as it is where its value is only infinite.

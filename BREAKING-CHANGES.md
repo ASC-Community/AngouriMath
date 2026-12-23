@@ -42,6 +42,35 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## Unreleased — since 2.10.0
 
+### A product of powers with symbols in their exponents tends to 0 where the exponents' sum says so, and so does one with a logarithm
+
+**Silent: conditions asked too much, and one value was claimed too widely.** The limit of a product took the limit of
+each factor with its condition, so `x x^b` at 0 was `0` provided `Re(b) > 0`, where `Re(b) > -1` is enough, and
+`x^a ln(x)`, a 0 times an infinity, was not answered. An antiderivative keeps its powers apart, `x x^a x^(b - a)` for `x^(b + 1)`,
+so the integral of `x^a + x^b` over `[0, 1]` had a value on master for `0 < a < b` only. `|x^p|` is `|x|^Re(p)` up to a
+bounded factor on either side of 0, so the real parts of the exponents are now added and asked for once; no powers are
+merged from the left. And an infinity beside a power with a symbol is answered where it outgrows the power: `1/x - x^c` at 0 from
+the right was `+oo`, and is `-oo` for `c = -2`. 2.10.0 wrote the conditions through `sgn`, which has no value for an exponent of 0: `b/2 (1 + 1/sgn(b)^2) > 0`
+for `Re(b) > 0`. Measured on 2.10.0, on master (ebe4aa786) and on this branch
+([#3137](https://github.com/asc-community/AngouriMath/issues/3137),
+[#3141](https://github.com/asc-community/AngouriMath/issues/3141)).
+
+| Input | 2.10.0 | Master | Now |
+|---|---|---|---|
+| integral of `x^a + x^b` over `[0, 1]` | `1/(b + 1) + 1/(a + 1)` where both converge | the same, for `0 < Re(a) < Re(b)` only, otherwise `NaN` | `1/(b + 1) + 1/(a + 1)` provided `1 + Re(b) > 0` and `Re(a + 1) > 0` |
+| integral of `x^a x^b` over `[0, 1]` | `1/(a + b + 1)` where it converges | provided `Re(a) > 0` and `Re(b) > 0` | provided `1 + Re(a) + Re(b) > 0` |
+| integral of `x^a x^b` over `[1, +oo)` | `(+oo)^(a + b + 1)/(a + b + 1) - 1/(a + b + 1)` | unevaluated | as in 2.10.0 |
+| integral of `x^a ln(x)` over `[0, 1]` | `-1/(a + 1)^2`, less two terms of 0, where it converges | unevaluated | `-1/(a + 1)^2` provided `1 + Re(a) > 0` |
+| integral of `x^a ln(x)` over `[0, 2]` | `NaN` | unevaluated | `2^(a + 1) ln(2)/(a + 1) - 2^(a + 1)/(a + 1)^2` provided `1 + Re(a) > 0` |
+| integral of `x^a ln(x)` over `[1, +oo)` | `NaN` once `a` is a number | unevaluated | `1/(a + 1)^2` provided `1 + Re(a) < 0` |
+| `x x^b` at `0`, from either side or both | `0` for a real `b > 0` | `0` provided `Re(b) > 0` | `0` provided `1 + Re(b) > 0` |
+| `x^a x^b` at `0` from the right | `0` for `a > 0` and `b > 0` | the same | `0` provided `Re(a) + Re(b) > 0` |
+| `x^b sin(x)` at `0` from the right | `0` for a real `b > 0` | `0` provided `Re(b) > 0` | `0` provided `1 + Re(b) > 0` |
+| `x^a ln(x)` at `0` from the right, at `+oo` | unevaluated | unevaluated | `0` provided `Re(a) > 0`, `Re(a) < 0` |
+| `x^a x^(-a)` at `0` from the right | `0` under a condition that never holds | the same | `1` |
+| `x^a e^(-1/x)` at `0` from the right | `0` for a real `a > 0` | `0` provided `Re(a) > 0` | `0` |
+| `1/x - x^c` at `0` from the right | `+oo` | `+oo` | `+oo` provided `1 + Re(c) > 0` |
+
 ### A root where an arccosine's argument is 1 is found, and over the reals a root through an arcsine that is not real is not kept
 
 **Silent: a lost root is answered, and roots that are not real go.** `arccos(x) + x = 1` was answered with two
