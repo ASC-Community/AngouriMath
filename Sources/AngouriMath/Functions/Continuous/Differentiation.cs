@@ -2222,7 +2222,9 @@ namespace AngouriMath
                 Exponent == Integer.One
                 ? Base.DerivativeOver(variable).Provided(Base.DomainCondition) // don't create x^0 which is undefined for x=0
                 : Exponent.Evaled is Number evaled
-                ? ByThePowerRule(evaled is Rational ? evaled : Exponent, variable)
+                // Nor as the number only rounding made it: x^(1 - erf(20)) was differentiated as x^0.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                ? ByThePowerRule(evaled is Rational && !RestsOnARounding(Exponent) ? evaled : Exponent, variable)
                 : Base is Number
                 ? Base.Pow(Exponent) * MathS.Ln(Base) * Exponent.DerivativeOver(variable)
                 : Base.Pow(Exponent) * (Base.DerivativeOver(variable) * Exponent / Base + MathS.Ln(Base) * Exponent.DerivativeOver(variable));

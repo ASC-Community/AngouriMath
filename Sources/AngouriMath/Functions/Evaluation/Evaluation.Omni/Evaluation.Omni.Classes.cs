@@ -502,7 +502,10 @@ namespace AngouriMath
                     return expr;
                 // A NaN only the working digits made is no answer: not sin(e^1000) = 0 evaluates to NaN, as sin(e^1000)
                 // does, and holds. https://github.com/asc-community/AngouriMath/issues/2775
-                if (predicate.Evaled == Boolean.False || predicate.Evaled.IsNaN && !IsANaNOnlyLostDigitsMade(predicate, predicate.Evaled))
+                // Nor is a False read off a value only rounding made: not x (1 - erf(20)) = 0 holds where x is not 0.
+                // https://github.com/asc-community/AngouriMath/issues/3102
+                if ((predicate.Evaled == Boolean.False || predicate.Evaled.IsNaN && !IsANaNOnlyLostDigitsMade(predicate, predicate.Evaled))
+                    && !(predicate.Evaled is Boolean && RestsOnARounding(predicate)))
                     return MathS.NaN;
                 return New(expr, predicate);
             }

@@ -6955,6 +6955,31 @@ is for 2.x: v3 removes the rounding. Measured on master (119ac5680) and on this 
 | `2 floor(erf(20))`, `erf(20)^2 mod 1`, simplified | `2`, `0` | `0`, `erf(20) ^ 2` |
 | `x + erf(2) = 0`, `x + sqrt(6) - sqrt(2) sqrt(3) = 0` | `{ -erf(2) }`, `{ 0 }` | unchanged |
 
+### A product or a power with a constant rounded to 0 in it is not answered as if that were 0
+
+**Silent: an answer changes, and an expression that was made shorter can be left as written.** `1 - tanh(60)` is `1.5e-52`
+and evaluates to 0, and an expression with `x (1 - tanh(60))` in it was simplified without that term, wrong by any amount
+at a large `x`. The product is now kept, and nothing is divided by such a constant, nor a power read as `x^0` for having it
+for an exponent, nor a connective decided by a comparison with it. A divisor rounded to 0 is not 0, and the quotient has a
+value. A constant that does cancel, as `sqrt(6) - sqrt(2) sqrt(3)`, is still 0. This is for 2.x: v3 removes the rounding.
+Measured on master (119ac5680) and on this branch
+([#3102](https://github.com/asc-community/AngouriMath/issues/3102)).
+
+| simplified, but for the equation and the derivative | Was (master) | Now |
+|---|---|---|
+| `x/(1 + x (1 - erf(20)))` | `x` | `x / (1 + x * (1 - erf(20)))` |
+| `sin(x)/(2 + sin(x) (1 - tanh(60)))` | `sin(x) / 2` | `sin(x) / (2 + sin(x) * (1 - (e ^ 120 - 1) / (e ^ 120 + 1)))` |
+| `1/(1 - erf(20))`, `x/(x (1 - erf(20)))` | `NaN` | `1 / (1 - erf(20))`, the same `provided not x = 0` |
+| `0/(1 - erf(20))`, `0^(1 - erf(20))` | `NaN` | `0` |
+| `(1 - erf(20))/(1 - erf(20))`, `(1 - erf(20))^0` | `NaN` | `1` |
+| `(x (1 - erf(20)))^0` | `NaN` | `1 provided not x * (1 - erf(20)) = 0` |
+| `x^(1 - erf(20))` | `1` | `x ^ (1 - erf(20))` |
+| `(x + 1 - erf(20))^2 - x^2` | `0` | `(x + 1 - erf(20)) ^ 2 - x ^ 2` |
+| `not 1 - erf(20) = 0` | `False` | `True` |
+| `x^(1 - erf(20)) = 2`, solved | `{ }` | `{ x : x ^ (1 - erf(20)) = 2 }` |
+| `x^(1 - erf(20))`, differentiated | `0 provided not x = 0` | `(1 - erf(20)) / x` |
+| `x/(1 + x (sqrt(6) - sqrt(2) sqrt(3)))` | `x` | unchanged |
+
 ### A limit at infinity comparing 2^x with 3^x is answered
 
 **Not silent: a limit that was left unevaluated has a value.** Gruntz's algorithm writes each fastest-growing exponential

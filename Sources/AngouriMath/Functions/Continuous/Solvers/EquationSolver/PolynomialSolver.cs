@@ -1709,7 +1709,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // Nor is an exponent the variable is in whose value only rounding made a number:
                     // e^(x (1 - erf(20))) was read as e^0, and e^(x (1 - erf(20))) > 2 was { }.
                     // https://github.com/asc-community/AngouriMath/issues/3097
-                    if (pow_num.ContainsNode(aVar) && Entity.RestsOnARounding(pow_num))
+                    // Nor is any other it made 0: x^(1 - erf(20)) was simplified to 1, as x^0.
+                    // https://github.com/asc-community/AngouriMath/issues/3102
+                    if (pow_num.ContainsNode(aVar) ? Entity.RestsOnARounding(pow_num) : Entity.IsZeroOnlyByRounding(pow_num))
                         return null;
                     // x ^ 0.3 is bad
                     if (!power.AllowFloat && value is not Integer)
