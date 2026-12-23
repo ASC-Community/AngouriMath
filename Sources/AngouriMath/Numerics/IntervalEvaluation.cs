@@ -331,6 +331,114 @@ namespace AngouriMath.Numerics
             try { return Of(expr); }
             finally { (boundVariable, boundRange) = (outerVariable, outerRange); }
         }
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> is shown to be zero nowhere for <paramref name="x"/> from
+        /// <paramref name="lower"/> to <paramref name="upper"/>, either of which can be infinite. False says only that it
+        /// was not shown, and true says nothing of where the expression is undefined: <c>e^(1/x) + 1</c> is zero nowhere.
+        /// </summary>
+        /// <remarks>
+        /// The range is halved until the enclosure over each part leaves out zero, so a true answer is a proof: an
+        /// enclosure holds every value taken there. A part that reaches an infinity is halved by doubling, and the
+        /// last one, <c>[M, +oo)</c>, is read as an interval with an infinite end, over which <c>e^x + 1</c> is
+        /// <c>[e^M, +oo]</c>. A zero stops it at the narrowest part that holds it.
+        /// https://github.com/asc-community/AngouriMath/issues/3073
+        /// </remarks>
+        internal static bool IsNeverZero(Entity expr, Variable x, Number.Real lower, Number.Real upper)
+        {
+            const int Narrowest = 40, MostReadings = 4096;
+            if (lower.IsNaN || upper.IsNaN || expr.Vars.Any(variable => variable != x))
+                return false;
+            var (low, high) = (FromReal(lower).Low, FromReal(upper).High);
+            if (double.IsNaN(low) || double.IsNaN(high) || !(low <= high))
+                return false;
+            var readings = 0;
+            var (outerVariable, outerRange) = (boundVariable, boundRange);
+            try
+            {
+                boundVariable = x;
+                return ExcludesZero(low, high, 0);
+            }
+            finally { (boundVariable, boundRange) = (outerVariable, outerRange); }
+
+            bool ExcludesZero(double from, double to, int depth)
+            {
+                if (++readings > MostReadings)
+                    return false;
+                boundRange = new(from, to);
+                var value = Evaluate(expr);
+                if (value.Re.Low > 0 || value.Re.High < 0 || value.Im.Low > 0 || value.Im.High < 0)
+                    return true;
+                if (depth == Narrowest)
+                    return false;
+                var middle = (Interval.IsFiniteDouble(from), Interval.IsFiniteDouble(to)) switch
+                {
+                    (true, true) => from / 2 + to / 2,
+                    (true, false) => Math.Max(1, Math.Max(2 * from, from / 2)),
+                    (false, true) => Math.Min(-1, Math.Min(2 * to, to / 2)),
+                    _ => 0
+                };
+                // A range no double lies inside is as narrow as it gets.
+                return middle > from && middle < to
+                    && ExcludesZero(from, middle, depth + 1) && ExcludesZero(middle, to, depth + 1);
+            }
+
+            static Interval FromReal(Number.Real value)
+                => value.EDecimal.IsPositiveInfinity() ? Interval.Exactly(double.PositiveInfinity)
+                    : value.EDecimal.IsNegativeInfinity() ? Interval.Exactly(double.NegativeInfinity)
+                    : FromNumber(value).Re;
+        }
+
+        /// <summary>
+        /// An interval that holds every value <paramref name="expr"/> takes for <paramref name="x"/> from
+        /// <paramref name="lower"/> to <paramref name="upper"/>, as the hull of its enclosures over 256 equal parts, or null
+        /// where one of the parts has no finite real enclosure. An infinite end is reached by parts that double.
+        /// </summary>
+        internal static Interval? RangeOver(Entity expr, Variable x, Number.Real lower, Number.Real upper)
+        {
+            const int Parts = 256;
+            const double Finite = 64, Widest = 1L << 40;
+            if (lower.IsNaN || upper.IsNaN || expr.Vars.Any(variable => variable != x))
+                return null;
+            var (low, high) = (lower.IsFinite ? FromNumber(lower).Re.Low : double.NegativeInfinity, upper.IsFinite ? FromNumber(upper).Re.High : double.PositiveInfinity);
+            if (lower.IsFinite && !Interval.IsFiniteDouble(low) || upper.IsFinite && !Interval.IsFiniteDouble(high) || !(low < high))
+                return null;
+            var (least, greatest) = (double.PositiveInfinity, double.NegativeInfinity);
+            // The middle, which is all of a finite range.
+            var (first, last) = (lower.IsFinite ? low : Math.Min(high, 0) - Finite, upper.IsFinite ? high : Math.Max(low, 0) + Finite);
+            var from = first;
+            for (var part = 1; part <= Parts; part++)
+            {
+                var to = part == Parts ? last : Math.Max(from, first + (last - first) / Parts * part);
+                if (!Holds(from, to))
+                    return null;
+                from = to;
+            }
+            for (from = last; from < high;)
+            {
+                var to = from >= Widest ? high : 2 * from;
+                if (!Holds(from, to))
+                    return null;
+                from = to;
+            }
+            for (var to = first; to > low;)
+            {
+                from = to <= -Widest ? low : 2 * to;
+                if (!Holds(from, to))
+                    return null;
+                to = from;
+            }
+            return new(least, greatest);
+
+            bool Holds(double from, double to)
+            {
+                if (Over(expr, x, new(from, to)) is not { IsReal: true, Re: var here } || !Interval.IsFiniteDouble(here.Low) || !Interval.IsFiniteDouble(here.High))
+                    return false;
+                (least, greatest) = (Math.Min(least, here.Low), Math.Max(greatest, here.High));
+                return true;
+            }
+        }
+
         [System.ThreadStatic] private static Variable? boundVariable;
         [System.ThreadStatic] private static Interval boundRange;
 
