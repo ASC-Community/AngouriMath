@@ -2619,6 +2619,47 @@ this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
 | `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
 | `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
 
+### A definite integral through an antiderivative with cases, or with a pole of a polygamma function
+
+**Silent: wrong values become right ones, and an answer across a pole goes.** The antiderivative of `sqrt((x - 1)^2) + 1` is
+one expression for `x > 1` and another for the rest, which differ by a constant at 1, and that constant was left in the
+integral. The range is cut where a case begins or ends; with a symbol for a bound the cases are joined into one continuous
+antiderivative. The poles of `digamma`, `polygamma` and the factorial, at the whole numbers not above 0, were crossed
+unseen, and are kept out by a condition where a bound is a symbol. Measured on 0189aae0d and on this branch
+([#3111](https://github.com/asc-community/AngouriMath/issues/3111), [#3124](https://github.com/asc-community/AngouriMath/issues/3124)).
+
+| Integral | Was | Now |
+|---|---|---|
+| `sqrt((x - 1)^2) + 1` over `[0, 2]` | `2` | `3` |
+| `e^(-sqrt((x - 1)^2))` over `(-oo, +oo)` | `0` | `2` |
+| `sqrt((x - 2)^2) + x` over `[0, a]`, at `a = 3` | `3` | `7` |
+| `polygamma(1, x)` over `[-1/2, 1/2]` | `-2` | unevaluated |
+| `digamma(x)` over `[1, a]` | `ln((a - 1)!)` | `ln((a - 1)!) provided a > 0` |
+
+### A definite integral with a symbol takes off every step of its antiderivative, and stops at every pole
+
+**Silent: wrong values become right ones, `NaN` becomes a value, and some answers gain a condition.** An antiderivative that
+steps at a bound was read at the step, where `sgn(0)` is 0 and `arccotan(0)` is the value from above, and is read from
+inside the range now. Steps and poles were missed where a zero is touched without a change of sign, as that of
+`1 + cos(a x)` is; where the first is more than 10 from the bound that is a number; and beside a sum over the roots of a
+polynomial in `e^x` or `x^(1/3)`. Where such a zero cannot be placed the integral is left unevaluated: `sqrt(1 + cos(a x)) +
+1/(2 + cos(2 x))` over `[0, 1]` had an answer that held for small `a` alone. Measured on 0189aae0d and on this branch
+([#3112](https://github.com/asc-community/AngouriMath/issues/3112), [#3114](https://github.com/asc-community/AngouriMath/issues/3114), [#3115](https://github.com/asc-community/AngouriMath/issues/3115),
+[#3116](https://github.com/asc-community/AngouriMath/issues/3116), [#3117](https://github.com/asc-community/AngouriMath/issues/3117), [#3118](https://github.com/asc-community/AngouriMath/issues/3118),
+[#3122](https://github.com/asc-community/AngouriMath/issues/3122), [#3123](https://github.com/asc-community/AngouriMath/issues/3123)).
+
+| Integral | At | Was | Now |
+|---|---|---|---|
+| `sqrt(sin(x)^2)` over `[0, a]` | `a = 1` | `-0.5403` | `0.4597` |
+| `x arccotan(x - a)` over `[0, a]` | `a = 3` | `10.1109` | `-4.0263` |
+| `sqrt((x^2 - a^2)^2)` over `[0, a]` | `a = 3` | `0` | `18` |
+| `sgn(sin(x)) x` over `[pi, a]` | `a = 4` | `-8` | `-3.0652` |
+| `1/(2 + cos(x - a))` over `[a - pi, a + pi]` | any | `NaN` | `2 pi/sqrt(3)` |
+| `sqrt(1 + cos(a x)) + x` over `[0, 1]` | `a = 5` | `0.1615` | `1.2928` |
+| `1/cos(x/10)^2 + x` over `[0, a]` | `a = 20` | `178.15` | `NaN`, the condition being `-5 pi <= a <= 5 pi` |
+| `1/(x - 1)^2 + 1/(e^(3 x) + e^x + 3)` over `[0, a]` | `a = 2` | `-1.8733` | `NaN`, the condition not holding |
+| `cotanh(x - a)` over `[0, 1]` | `a = 1/2` | `0` | unevaluated; it diverges |
+
 ### A two-sided limit whose sides stop at a pole with a symbol above it is unevaluated, not NaN
 
 **Silent: `NaN`, which says there is no limit, goes where neither side is known.** `(x + a) / (1 - cos(x))` at 0 stops at

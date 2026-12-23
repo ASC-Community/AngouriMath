@@ -106,6 +106,7 @@ namespace AngouriMath.Functions.Algebra
                     {
                         Arctanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
                         Arccotanf(var argument) when argument.ContainsNode(x) => EndsOfTheCut(argument, x, lower, upper, breaks),
+                        _ when GammaArgument(node) is { } argument && argument.ContainsNode(x) => PolesOfGamma(argument, x, lower, upper, breaks),
                         _ => true
                     }
                     && ZeroAtItsBreaks(node, x).All(zero => ZerosOf(zero, x, lower, upper, breaks));
@@ -156,9 +157,75 @@ namespace AngouriMath.Functions.Algebra
                 Secantf(var argument) => new[] { MathS.Cos(argument) },
                 Cotanf(var argument) => new[] { MathS.Sin(argument) },
                 Cosecantf(var argument) => new[] { MathS.Sin(argument) },
+                // One case ends and another begins where the two sides of a comparison are equal: the antiderivative of
+                // sqrt((x - 1)^2) + 1 is x^2/2 for x > 1 and 2x - x^2/2 for the rest, 1/2 and 3/2 at 1.
+                // https://github.com/asc-community/AngouriMath/issues/3111
+                Piecewise piecewise => piecewise.Cases.SelectMany(@case => SidesOf(@case.Predicate, x) ?? Enumerable.Empty<Entity>()).ToArray(),
                 _ => null
             };
             return zeros?.Where(zero => zero.ContainsNode(x)) ?? Enumerable.Empty<Entity>();
+        }
+
+        /// <summary>
+        /// The differences of the two sides of each comparison with <paramref name="x"/> in <paramref name="predicate"/>, one of
+        /// which is 0 where it stops or starts to hold; <see langword="null"/> where it is not built of comparisons.
+        /// </summary>
+        internal static IEnumerable<Entity>? SidesOf(Entity predicate, Variable x)
+        {
+            if (!predicate.ContainsNode(x))
+                return Enumerable.Empty<Entity>();
+            return predicate switch
+            {
+                Greaterf(var left, var right) => new[] { (left - right).InnerSimplified },
+                GreaterOrEqualf(var left, var right) => new[] { (left - right).InnerSimplified },
+                Lessf(var left, var right) => new[] { (left - right).InnerSimplified },
+                LessOrEqualf(var left, var right) => new[] { (left - right).InnerSimplified },
+                Equalsf(var left, var right) => new[] { (left - right).InnerSimplified },
+                Notf(var inner) => SidesOf(inner, x),
+                Andf(var left, var right) => SidesOf(left, x) is { } ofLeft && SidesOf(right, x) is { } ofRight ? ofLeft.Concat(ofRight) : null,
+                Orf(var left, var right) => SidesOf(left, x) is { } ofLeft && SidesOf(right, x) is { } ofRight ? ofLeft.Concat(ofRight) : null,
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// The argument at which <paramref name="node"/> has the poles of the gamma function, at 0 and every negative whole
+        /// number: <c>u + 1</c> of <c>u!</c>, and that of a polygamma function.
+        /// </summary>
+        internal static Entity? GammaArgument(Entity node)
+            => node switch
+            {
+                Factorialf(var argument) => (argument + 1).InnerSimplified,
+                Polygammaf(_, var argument) => argument,
+                _ => null
+            };
+
+        /// <summary>
+        /// Adds the points strictly inside the range where <paramref name="argument"/> is 0 or a negative whole number; false
+        /// where they cannot all be listed. <c>polygamma(1, x)</c>, positive, over <c>[-1/2, 1/2]</c> was -2.
+        /// https://github.com/asc-community/AngouriMath/issues/3124
+        /// </summary>
+        private static bool PolesOfGamma(Entity argument, Variable x, Real lower, Real upper, List<(Entity At, Real Value)> breaks)
+        {
+            if (argument.Vars.Any(variable => variable != x))
+                return false;
+            EDecimal least;
+            if (TreeAnalyzer.TryGetPolyLinear(argument, x, out var slope, out _) && slope.Evaled is Real { IsFinite: true, IsZero: false } linear)
+            {
+                if (argument.Substitute(x, linear.IsNegative ? upper : lower).Evaled is not Real { IsNaN: false } atTheLowerEnd)
+                    return false;
+                least = atTheLowerEnd.EDecimal;
+            }
+            else if (Numerics.IntervalEvaluation.RangeOver(argument, x, lower, upper) is { Low: var low })
+                least = EDecimal.FromDouble(low);
+            else
+                return false;
+            if (least.IsInfinity())
+                return false;
+            for (var pole = 0; least.CompareTo(-pole) <= 0; pole++)
+                if (pole > MostBreaks || !ZerosOf((argument + pole).InnerSimplified, x, lower, upper, breaks))
+                    return false;
+            return true;
         }
 
         /// <summary>
