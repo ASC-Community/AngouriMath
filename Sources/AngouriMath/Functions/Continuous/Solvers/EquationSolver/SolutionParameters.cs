@@ -1643,13 +1643,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// Whether <paramref name="node"/> is real wherever it has a value over the reals, at real
         /// <paramref name="x"/>: built of <paramref name="x"/>, names known real, real numbers, sums,
         /// differences, products, quotients and whole powers, and of rational powers, natural
-        /// logarithms, moduli and powers of a positive number, of what is so in turn.
+        /// logarithms, inverse trigonometric functions, moduli and powers of a positive number, of what
+        /// is so in turn.
         /// </summary>
         /// <remarks>
         /// Over the reals a root leaves every node of the equation a value
         /// (https://github.com/asc-community/AngouriMath/issues/2886): an even root a radicand of at
-        /// least 0, a logarithm a positive argument, and an odd root below the tenth any radicand,
-        /// whose root of a negative number is real here. So where such a node has a value it is real,
+        /// least 0, a logarithm a positive argument, an arcsine an argument in [-1, 1]
+        /// (https://github.com/asc-community/AngouriMath/issues/3010), and an odd root below the tenth
+        /// any radicand, whose root of a negative number is real here. So where such a node has a value it is real,
         /// though <c>sqrt(x)</c> is not real at every real <c>x</c>.
         /// https://github.com/asc-community/AngouriMath/issues/3003
         /// </remarks>
@@ -1665,6 +1667,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Powf(var @base, var exponent) => !@base.ContainsNode(x) && @base.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(exponent, x),
                 Logf(var logBase, var antilogarithm) => !logBase.Vars.Any() && logBase.Evaled is Real { IsPositive: true } && IsRealWhereItHasAValue(antilogarithm, x),
                 Absf(var argument) => IsRealWhereItHasAValue(argument, x),
+                Arcsinf or Arccosf or Arctanf or Arccotanf or Arcsecantf or Arccosecantf => IsRealWhereItHasAValue(node.DirectChildren[0], x),
                 _ => false,
             };
         }

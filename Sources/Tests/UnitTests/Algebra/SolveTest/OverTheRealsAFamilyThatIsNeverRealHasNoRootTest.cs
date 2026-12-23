@@ -51,8 +51,33 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("tan(x) = 1/2 i")]
         [InlineData("cotan(x) = 2i")]
         [InlineData("tan(2x + 1) = -3 + 2i")]
+        // An arcsine is real where it has a value over the reals, from -pi/2 to pi/2.
+        [InlineData("abs(arcsin(x)) = 2")]
+        [InlineData("abs(arccos(x)) = 4")]
+        [InlineData("arcsin(x)^2 = -1")]
+        [InlineData("e^arcsin(x) = -1")]
         public void HasNoRealRoot(string equation)
             => Assert.Equal(Empty, OverTheReals(equation));
+
+        /// <summary>
+        /// An inverse trigonometric function is real where it has a value over the reals, so its modulus is it or its
+        /// negative: <c>abs(arcsin(x)) = 1</c> was <c>{ sin(e^(i r)) provided r in RR and ... }</c>, real at no r but the
+        /// whole multiples of pi. https://github.com/asc-community/AngouriMath/issues/3010
+        /// </summary>
+        [Theory]
+        [InlineData("abs(arcsin(x)) = 1", new[] { -0.8414709848078965, 0.8414709848078965 })]
+        [InlineData("abs(arccos(x)) = 1", new[] { 0.5403023058681398 })]
+        [InlineData("abs(arcsec(x)) = 1", new[] { 1.8508157176809255 })]
+        [InlineData("abs(arccosec(x)) = 1", new[] { -1.1883951057781212, 1.1883951057781212 })]
+        [InlineData("abs(arcsin(x) - 1/4) = 1/2", new[] { -0.24740395925452294, 0.6816387600233342 })]
+        [InlineData("abs(sqrt(arcsin(x))) = 1", new[] { 0.8414709848078965 })]
+        public void TheModulusOfAnInverseTrigonometricFunction(string equation, double[] expected)
+        {
+            var roots = Assert.IsType<FiniteSet>(OverTheReals(equation)).Select(root => (double)root.EvalNumerical().RealPart).OrderBy(root => root).ToArray();
+            Assert.Equal(expected.Length, roots.Length);
+            foreach (var (root, value) in roots.Zip(expected, (root, value) => (root, value)))
+                Assert.Equal(value, root, 12);
+        }
 
         [Fact]
         public void SolveEquationHasNoRealRootEither()

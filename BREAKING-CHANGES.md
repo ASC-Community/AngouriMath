@@ -209,6 +209,7 @@ is now written `ln(3) + y >= 0`. The default codomain, `Domain.Complex`, is unch
 | `cos(sqrt(x)) = -3` | `union({ (arccos(-3) + 2 * pi * n) ^ 2 provided ..., ... }, n in ZZ)` | `{ }` |
 | `tan(x^2 + y^2) = y^2` | `union({ sqrt(arctan(y ^ 2) + pi * n - y ^ 2), -sqrt(arctan(y ^ 2) + pi * n - y ^ 2) }, n in ZZ)` | each `provided arctan(y ^ 2) + pi * n - y ^ 2 >= 0` |
 | `(y x + 1)^2 - 3 (y x + 1) = -3` | `{ 1/2 / y - sqrt(-3) * 1/2 / y, 1/2 / y + sqrt(-3) * 1/2 / y }` | `{ }` |
+| `abs(arcsin(x)) = 1` | `{ sin(e ^ (i * r_1)) provided r_1 in RR and ... }`, real where `r_1` is a multiple of `pi` alone | `{ sin(-1), sin(1) }` |
 | `cos(x^4 - 5 x^2) = 1` | `union({ sqrt((5 - sqrt(25 - 4 * -2 * pi * n)) / 2), ... }, n in ZZ)` | each `provided 25 - 4 * -2 * pi * n >= 0 and (5 - sqrt(25 - 4 * -2 * pi * n)) / 2 >= 0` |
 | `sin(x^3 - x) = pi/4` | Cardano's three roots of `x^3 - x = arcsin(pi/4) + 2 pi n` | the two through a cube root of unity `provided (27 * (-arcsin(pi / 4) + -2 * pi * n)) ^ 2 - 108 <= 0` |
 | `cosh(1/x) = -1` | `{ x : e ^ (1 / x) + e ^ ((-1) / x) = -2 }`, not solved | `{ }` |
