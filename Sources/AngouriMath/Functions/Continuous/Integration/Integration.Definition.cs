@@ -67,6 +67,9 @@ namespace AngouriMath
             ? constantPhases.Integrate(x, from, to) is var integral && !integral.Nodes.Any(node => node is Integralf)
                 ? integral
                 : new Integralf(this, x, (from, to))
+            : InLowestTermsOverTheRange(this, x) is { } reduced && reduced.Integrate(x, from, to) is var ofTheReduced
+                && !ofTheReduced.Nodes.Any(node => node is Integralf)
+            ? ofTheReduced
             // An integrand that can jump -- a piecewise whose conditions mention x, a floor or a
             // ceiling of x -- never goes through an antiderivative between two bounds: the rules
             // integrate it with the case or the step taken for a constant, which is right
@@ -92,6 +95,34 @@ namespace AngouriMath
                 ?? Functions.Algebra.InversionSymmetry.OverTheHalfLine(this, x, from, to)
                 ?? Reflected(this, x, from, to)
                 ?? new Integralf(this, x, (from, to));
+
+        /// <summary>
+        /// The quotient <paramref name="expr"/>, of polynomials with a symbol in them, without their common factor in
+        /// <paramref name="x"/>, or <see langword="null"/> where they have none.
+        /// </summary>
+        /// <remarks>
+        /// The two differ at the zeros of the factor alone, which are isolated where one of its coefficients is a number, so
+        /// they have one integral. A zero of the factor is no pole, and the condition that keeps the poles out of the range
+        /// kept it out as well: <c>(x - a)/(x^2 - a^2)</c> over <c>[0, 1]</c> had no value at <c>a = 1/2</c>, where it is
+        /// <c>ln(3)</c>. https://github.com/asc-community/AngouriMath/issues/3145
+        /// </remarks>
+        private static Entity? InLowestTermsOverTheRange(Entity expr, Variable x)
+        {
+            if (expr is not Divf(var above, var below) || !above.ContainsNode(x) || !below.ContainsNode(x)
+                || !expr.Vars.Any(variable => variable != x)
+                || !Functions.PolynomialGcd.TryCancel(above, below, out var cancelled)
+                || cancelled is not Providedf(Divf(var top, var bottom), Notf(Equalsf(var factor, _)))
+                || !Coefficients(factor).Any(static term => term.Value.Evaled is Number.Complex { IsZero: false }))
+                return null;
+            // Its sign is chosen with that of the factor, and ln(-1 - a) - ln(-a) says less than ln(1 + a) - ln(a).
+            var isTurned = bottom.Evaled is Real { IsNegative: true } || Coefficients(bottom).OrderByDescending(static term => term.Key).Select(static term => term.Value.Evaled)
+                .OfType<Real>().FirstOrDefault(static value => !value.IsZero) is { IsNegative: true };
+            return (isTurned ? (-top).Expand() / (-bottom).Expand() : top / bottom).InnerSimplified;
+
+            IEnumerable<KeyValuePair<EInteger, Entity>> Coefficients(Entity polynomial)
+                => polynomial.ContainsNode(x) && TreeAnalyzer.TryGetPolynomial(polynomial, x, out var monomials)
+                    ? monomials : Enumerable.Empty<KeyValuePair<EInteger, Entity>>();
+        }
 
         /// <summary>
         /// The integral down to <c>-oo</c> as the integral of <c>f(-t)</c> up to <c>+oo</c>, which it is exactly: the

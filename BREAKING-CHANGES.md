@@ -1405,6 +1405,7 @@ is unchanged ([#3074](https://github.com/asc-community/AngouriMath/issues/3074))
 | `1/(a + sin(x))` over `[1, 2]`, at `a = -9/10` | `13.2263... + 7.2073... i`, across two poles | `NaN`; unchanged where there is no pole |
 | `x/(a x^2 + b)` over `[0, 1]`, at `a = 2` and `b = -1` | `-0.7853... i`, across a pole ([#3142](https://github.com/asc-community/AngouriMath/issues/3142)) | `NaN`: provided `b * (a + b) >= 0` where `4 * a * b < 0` |
 | `1/((a + x^4) sqrt(x))` over `[0, 1]`, at `a = -1/2` | `-3.8652... - 1.4404... i`, across a pole | `NaN`; unchanged where there is no pole |
+| `(x^2 - a^2)/(x - a)` over `[0, 1]`, at `a = 0` | `NaN`: provided `not 1 + -a = 0 and not -a = 0` ([#3145](https://github.com/asc-community/AngouriMath/issues/3145)) | `1/2`: `1/2 + a` |
 | `1/(x^2 (x + a))` over `[-1, 1]` | `((-2) * a + ln(a + 1) - ln(a - 1)) / a ^ 2` | as written |
 
 ### A definite integral is not taken across a break of its antiderivative that could not be listed

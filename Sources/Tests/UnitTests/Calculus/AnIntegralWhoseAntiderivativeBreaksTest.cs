@@ -233,5 +233,21 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("arctan(1 / (x + a))", "0", "2", "-1/2", "1", 0.806185268938024256086)]
         public void Issue3142_AGuardAtABoundIsTakenBesideIt(string integrand, string from, string to, string a, string b, double? expected)
             => HasTheValue(expected, Integral(integrand, from, to), a, b);
+
+        // A zero that a common factor takes out is no pole. https://github.com/asc-community/AngouriMath/issues/3145
+        [Theory]
+        [InlineData("(x - a) / (x^2 - a^2)", "0", "1", "1/2", 1.09861228866810969)]
+        [InlineData("(x - a) / (x^2 - a^2)", "0", "1", "2", 0.405465108108164382)]
+        [InlineData("(x - a) / (x^2 - a^2)", "0", "1", "-1/2", null)]
+        [InlineData("(x + a) / (x^2 - a^2)", "0", "1", "-1/2", 1.09861228866810969)]
+        [InlineData("(x + a) / (x^2 - a^2)", "0", "1", "1/2", null)]
+        [InlineData("(x^2 - a^2) / (x - a)", "0", "1", "1/3", 0.833333333333333333)]
+        [InlineData("(x^2 - a^2) / (x - a)", "0", "1", "0", 0.5)]
+        [InlineData("(1 - a x) / (1 - a^2 x^2)", "0", "1", "2", 0.549306144334054846)]
+        [InlineData("(1 - a x) / (1 - a^2 x^2)", "0", "1", "-2", null)]
+        [InlineData("(x^2 - a^2) / (x^4 - a^4)", "0", "1", "1/2", 2.21429743558818101)]
+        [InlineData("(x - a)^2 / (x^2 - a^2)", "0", "1", "1/2", -0.0986122886681096914)]
+        public void Issue3145_ACommonFactorIsNoPole(string integrand, string from, string to, string a, double? expected)
+            => HasTheValue(expected, Integral(integrand, from, to), a, "1");
     }
 }
