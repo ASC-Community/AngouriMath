@@ -96,6 +96,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // the set of x for which it holds. At this level and no further out, so the roots
             // found beside it stay: (x - 1) x! = 0 is { 1 } and the x with x! = 0.
             var outermost = questionsBeingAsked is not { Count: > 0 };
+            // Asked of the equation as it was written, since simplified it has -oo for ln(0) and for ln(1 - erf(250)) alike.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            if (outermost && !compensateSolving && InfiniteTerms.HasOneOnlyRoundingMade(expr))
+                return new ConditionalSet(x, expr.Equalizes(0));
             if (SolveInverting(expr, x, compensateSolving) is { } solved)
                 return solved;
             // One left unsolved for a term rounded away is stated as asked: simplifying it would round the same
@@ -117,6 +121,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (!compensateSolving) expr = expr.InnerSimplified; // don't simplify away the 0 on the right hand side of the subtraction
 
+            var outermost = questionsBeingAsked is not { Count: > 0 };
+            if (outermost)
+                PolynomialSolver.ATermWasRoundedAway = false;
+            // A factor that is 0 for every value of the names is 0, as x * 0 = 0 is read: x (a - a) = 0 was { 0 }, the root of the
+            // other factor, and x / (a - a) = 0, which has a value nowhere, too.
+            // https://github.com/asc-community/AngouriMath/issues/3088
+            if (outermost && PolynomialSolver.WithItsIdenticalZerosWritten(expr, x) is var written
+                && !ReferenceEquals(written, expr))
+                expr = written.InnerSimplified;
+
             // A question this thread is already in the middle of asking is not asked again inside
             // itself: the answer to it is whatever the call asking it first settles, and asking it
             // again only asks it again. Two spellings that undo each other made that a cycle --
@@ -137,10 +151,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // declined as a polynomial, was answered { } through a replacement that had lost its x^3 term.
             // https://github.com/asc-community/AngouriMath/issues/2891
             // Once one has been met, nothing asked inside is answered either, since the answer will not be used.
-            var outermost = asked.Count == 0;
-            if (outermost)
-                PolynomialSolver.ATermWasRoundedAway = false;
-            else if (PolynomialSolver.ATermWasRoundedAway)
+            if (PolynomialSolver.ATermWasRoundedAway)
                 return null;
             asked.Add(question);
             Set? solved;
@@ -151,6 +162,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             finally
             {
                 asked.RemoveAt(asked.Count - 1);
+            }
+            // Nor is an answer of no root one, where a product in the equation is 0 only by rounding: the routes evaluate, and
+            // e^(x (1 - erf(20))) = 2 was 1 = 2.
+            // https://github.com/asc-community/AngouriMath/issues/3087
+            if (solved is { IsSetEmpty: true } && Entity.HasAProductOfARoundedZero(expr))
+            {
+                PolynomialSolver.ATermWasRoundedAway = true;
+                return null;
             }
             // The flag is left set for Solve, which states the equation as asked.
             return outermost && PolynomialSolver.ATermWasRoundedAway ? null : solved;
@@ -169,6 +188,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         {
             if (expr == x)
                 return new Entity[] { 0 }.ToSet();
+
+            // ln(x) ln(0) - 2 is infinite or has no value at every x, and 0 at none.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            if (InfiniteTerms.IsNeverFinite(expr))
+                return Set.Empty;
 
             // An equation that does not mention x at all has either no solutions or every
             // solution, and which of the two is decided by whether what is left is zero.
@@ -388,12 +412,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     foreach (var root in zeros)
                         if (!root.Vars.Any())
                         {
-                            if (IsAZeroOfTheQuotient(root))
-                                kept.Add(root);
+                            if (IsAZeroOfTheQuotient(root) && WhereItHasAValue(quotient, x, root) is { } there)
+                                kept.Add(there);
                         }
                         else
                             kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(quotient, x, compensateSolving),
-                                member => !IsAZeroOfTheQuotient(member)));
+                                member => !IsAZeroOfTheQuotient(member) || WhereItHasAValue(quotient, x, member) is null));
                     return kept.ToSet();
                 }
                 // A product is zero exactly where one of its factors is. Without this the
@@ -419,31 +443,49 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // because that deliberately keeps a root whose residual does not
                     // evaluate to a number at all -- a root is only dropped on positive
                     // evidence, and NaN is not evidence (see SolveStatement.IsSpurious).
+                    // And 0 times anything with a name in it evaluates to 0, so the value does not say it for
+                    // a product with a name: x (ln(x) - a) at 0 is 0 (-oo - a), and evaluates to 0. The
+                    // product's domain condition does.
+                    // https://github.com/asc-community/AngouriMath/issues/3091
                     bool ProductIsDefinedAt(Entity root)
                         => root.Vars.Any()
-                           || product.Substitute(x, root).Evaled is not Complex value
-                           || value.IsFinite;
+                           || (product.Substitute(x, root).Evaled is not Complex value || value.IsFinite)
+                              && WhereItHasAValue(product, x, root) is not null;
                     var fromFactors = factors.Select(factor => Solve(factor, x, compensateSolving)).Unite();
                     // Collapsed first: uniting sets builds a Unionf, and the roots cannot be
-                    // looked at one at a time until it is a finite set again.
+                    // looked at one at a time until it is a finite set again. Where a factor was not
+                    // solved, the roots of the others are: x (x^a - b) = 0.
                     if (fromFactors.InnerSimplified is not FiniteSet found)
-                        return fromFactors;
+                        return WhereTheProductIsDefined(fromFactors);
+                    return WhereTheProductIsDefined(found);
+
+                    Set WhereTheProductIsDefined(Set roots)
+                        => roots switch
+                        {
+                            FiniteSet listed => ThoseWhereTheProductIsDefined(listed),
+                            Unionf(Set one, Set other) => MathS.Union(WhereTheProductIsDefined(one), WhereTheProductIsDefined(other)),
+                            _ => roots
+                        };
+
                     // A family is checked member by member against the poles, which are where
                     // the product's domain condition fails: tan(x) cos(x) = 0 is pi n, not also
                     // pi/2 + 2 pi n, where the tangent has no value, and ln(x) sin(x) = 0 has no
                     // root at 0. https://github.com/asc-community/AngouriMath/issues/2852
-                    List<Entity>? poles = null;
-                    var kept = new List<Entity>();
-                    foreach (var root in found)
-                        if (!root.Vars.Any())
-                        {
-                            if (ProductIsDefinedAt(root))
-                                kept.Add(root);
-                        }
-                        else
-                            kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
-                                member => !ProductIsDefinedAt(member)));
-                    return kept.ToSet();
+                    Set ThoseWhereTheProductIsDefined(FiniteSet listed)
+                    {
+                        List<Entity>? poles = null;
+                        var kept = new List<Entity>();
+                        foreach (var root in listed)
+                            if (!(root is Providedf(var value, _) ? value : root).Vars.Any(IsAParameterOfThisSolve))
+                            {
+                                if (ProductIsDefinedAt(root) && WhereItHasAValue(product, x, root) is { } there)
+                                    kept.Add(there);
+                            }
+                            else
+                                kept.AddRange(SolutionParameters.AwayFromPoles(root, poles ??= PolesOf(product, x, compensateSolving),
+                                    member => !ProductIsDefinedAt(member)));
+                        return kept.ToSet();
+                    }
                 }
                 default:
                     break;
@@ -561,6 +603,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             () => Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified);
                     else
                         solutionsSet = Solve(alt.Substitute(minimumSubtree, newVar), newVar).InnerSimplified;
+                    // An equation every value of the replacement satisfies is one that every x does: a sin(x) = a sin(x) is
+                    // a t = a t. https://github.com/asc-community/AngouriMath/issues/3088
+                    if (solutionsSet == MathS.Sets.C)
+                        return MathS.Sets.C;
                     if (solutionsSet is FiniteSet { IsSetEmpty: true })
                     {
                         // A real replacement with no real root settles it, and another spelling is not asked:
@@ -568,6 +614,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         // and sin(sqrt(x)) sin(y) was answered with logarithms that are real nowhere.
                         // https://github.com/asc-community/AngouriMath/issues/3010
                         if (realReplacement)
+                            return Set.Empty;
+                        // Nor where x cancels, and what is left is not 0: (a tan(x) + b) / (tan(x) - c) = a is
+                        // (a c + b) / (tan(x) - c) = 0, which the spellings in e^(i x) took seconds not to find a root of.
+                        // https://github.com/asc-community/AngouriMath/issues/3088
+                        if (alt.Vars.Any(name => name != x) && IdenticalZero.LeavesNoRootIn(alt, x))
                             return Set.Empty;
                         noReplacementRoot = true;
                     }
@@ -863,6 +914,71 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private static bool IsAFamilyOfThisSolve(Entity root)
             => SolutionParameters.Current is { } scope
                && root.Vars.All(parameter => scope.IsOwnWholeParameter(parameter) && scope.SetOf(parameter) == MathS.Sets.Z);
+
+        /// <summary>Whether <paramref name="name"/> is a parameter this solve minted, and not a name of the caller's.</summary>
+        private static bool IsAParameterOfThisSolve(Variable name) => SolutionParameters.Current?.SetOf(name) is not null;
+
+        /// <summary>
+        /// <paramref name="root"/>, a root of a factor or of the dividend of <paramref name="expr"/>, where
+        /// <paramref name="expr"/> has a value at it, by the condition that says where it has one with
+        /// <paramref name="root"/> written for <paramref name="x"/>; <see langword="null"/> where it has none at any value
+        /// of the names. Only an expression with a name besides <paramref name="x"/> is read: another's value at a number
+        /// says it.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <c>x (ln(x) - a)</c> has a value where <c>not x = 0</c>, so 0 is no root of it, and
+        /// <c>(x - a) (ln(x - a) - 2)</c> where <c>not x - a = 0</c>, which at <c>a</c> is <c>not a - a = 0</c>.
+        /// </para>
+        /// <para>
+        /// A condition that leaves out single values of the names, <c>not a = 0</c> for the root 0 of <c>x / (x - a)</c>, is
+        /// not written, as it is not for <c>b / a</c> as the root of <c>a x = b</c>. One that leaves out more is: 0 is a root of
+        /// <c>x (x^a - b)</c> provided <c>Re(a) &gt; 0</c>.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/3091
+        /// </remarks>
+        private static Entity? WhereItHasAValue(Entity expr, Variable x, Entity root)
+        {
+            if (!expr.Vars.Any(name => name != x))
+                return root;
+            var (bare, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, (Entity?)null);
+            if (SampleInDouble.HasAValue(expr, x, bare))
+                return root;
+            var there = AtTheRoot(expr.DomainCondition);
+            if (there == Entity.Boolean.False)
+                return null;
+            if (there == Entity.Boolean.True || condition is not null && StatementSolver.HasTheConjunct(condition, there))
+                return root;
+            return bare.Provided(condition is null ? there : condition & there);
+
+            // The condition at the root, with "not u = v" read as holding where u and v are not the same for every value of
+            // the names, and as failing where they are.
+            Entity AtTheRoot(Entity condition)
+            {
+                switch (condition)
+                {
+                    case Andf(var left, var right):
+                        // What does not say anything of x is a condition on the equation, not on the root.
+                        var one = left.ContainsNode(x) ? AtTheRoot(left) : Entity.Boolean.True;
+                        var other = right.ContainsNode(x) ? AtTheRoot(right) : Entity.Boolean.True;
+                        return one == Entity.Boolean.False || other == Entity.Boolean.True ? one
+                               : other == Entity.Boolean.False || one == Entity.Boolean.True ? other
+                               : one & other;
+                    case Orf(var left, var right):
+                        var (first, second) = (AtTheRoot(left), AtTheRoot(right));
+                        return first == Entity.Boolean.True || second == Entity.Boolean.False ? first
+                               : second == Entity.Boolean.True || first == Entity.Boolean.False ? second
+                               : first | second;
+                    case Notf(Equalsf(var left, var right)):
+                        var difference = (left - right).Substitute(x, bare);
+                        return difference.Vars.Any() ? IdenticalZero.Of(difference) != IdenticalZero.Verdict.Yes
+                               : difference.Evaled is not Complex { IsZero: true } || Entity.RestsOnARounding(difference);
+                    default:
+                        var simplified = condition.Substitute(x, bare).InnerSimplified;
+                        return simplified.Evaled is Entity.Boolean decided ? decided : simplified;
+                }
+            }
+        }
 
         /// <summary>
         /// The points and the families where <paramref name="expr"/> has no value, as far as its

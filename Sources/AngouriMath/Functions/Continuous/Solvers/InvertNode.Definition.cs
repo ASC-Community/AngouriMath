@@ -28,6 +28,10 @@ namespace AngouriMath
         {
             if (value.InnerSimplified is var simplified && this == x)
                 return new[] { simplified };
+            // No node is infinite where it has a value: sec(x) = ln(0) was answered with its poles, pi / 2 + 2 pi n and -pi / 2 + 2 pi n.
+            // https://github.com/asc-community/AngouriMath/issues/2956
+            if (Functions.Algebra.AnalyticalSolving.InfiniteTerms.IsNeverFinite(simplified))
+                return Enumerable.Empty<Entity>();
             // Over the reals a node real wherever it has a value takes no value that is real nowhere:
             // cos(sqrt(x) - y) = -3 is sqrt(x) - y = arccos(-3) + 2 pi n, and was answered through it.
             // https://github.com/asc-community/AngouriMath/issues/3010

@@ -672,6 +672,61 @@ rationals in the names, and where it is the zero polynomial the roots are `-(b +
 | `(x - y)^3 = y^2` | the same | `y - (-27 y^2)^(1/3) / 3` and the two through a cube root of unity, the two over the reals `provided -27 y^2 = 0` |
 | a cubic with numbers for coefficients, or whose `D0` is 0 at some values of the name only | | unchanged |
 
+### A root that squaring adds to an equation with another name in it is not answered
+
+**Silent: false roots go.** Squaring gives candidates that need not solve the equation as written, and each is put back and
+dropped where it fails. Where a name was left in what it gives, nothing was dropped: `a (x - sqrt(x) - 6) = 0` was
+`{ 4, 9 }`, and at 4 it is `-4 a = 0`. A candidate is now dropped where the equation with it put in is 0 at single values of the
+names at most, as `-4 a` is. One that is a root for a part of the values, as `a^2` is of `sqrt(x) = a`, is answered as before,
+and so is one where a logarithm or an inverse sine of the name is left, of which nothing is shown. A step of a system is not
+changed. Measured on master (119ac5680) and on this branch
+([#3106](https://github.com/asc-community/AngouriMath/issues/3106)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `a (x - sqrt(x) - 6) = 0`, `(x - sqrt(x) - 6) / (x - a) = 0` | `{ 4, 9 }` | `{ 9 }` |
+| `(sqrt(x + 7) - x - 1) (x - a) = 0` | `{ 2, -3, a }` | `{ 2, a }` |
+| `sqrt(a x + 7) - a x = 1` | `{ 2 / a, (-3) / a }` | `{ 2 / a }` |
+| `sqrt(x + a) = x + a - 6` | `{ 4 - a, 9 - a }` | `{ 9 - a }` |
+| `sqrt(a x + 4) - sqrt(a x) = -1` | `{ 9/4 / a }` | `{ }` |
+| `(ln(x) - 2 i pi) (x - a) = 0` | `{ 1, a }` | `{ a }` |
+| `a (sin(x) - sqrt(1 + sin(x)) + 1/4) = 0` | four families | the two through `arcsin(5/4)` |
+| `x - sqrt(x) - 2 + (a - a) x = 0` | `{ 1 provided -2 + a - a = 0, 4 provided (a - a) * 4 = 0 }` | `{ 4 }` |
+| `sqrt(x) = a`, `x - sqrt(x) = a`, `a x - a sqrt(x) = 6 a` | | unchanged |
+
+### An equation with a name in it, where a coefficient or what a formula divides by is 0 for every value of the name, keeps its roots
+
+**Silent: roots that had a value nowhere, or not at some values of the name, become the roots; one shape no longer throws.**
+A coefficient that is 0 for every value of the names in it was a term of the polynomial, so `a x = a x` had the root 0
+alone and `(a + b) x^2 = a x^2 + b x^2 + x - 3` two members over 0. It is now decided whether such a coefficient is 0 for
+every value: by collecting its terms, over a common denominator and with a function or a radical in it read as a name, or by
+simplifying it. So is what the formulas for a cubic and a quartic divide by, where only a polynomial was read before: a cube
+shifted by `1/a` lost a root to `0 / 0`, and a quartic that is biquadratic in a shifted `x`, or whose resolvent has no linear
+term, had `0 / 0` for every member, at each value of the name or at a range of them. Where a coefficient is 0 at each value
+tried and is not shown to be 0 at every one, the equation is left unsolved. A coefficient that is 0 at some values of the
+names only, as the `a` of `a x = b` is, is a term as before. Where `x` cancels from a quotient and what is left is not 0
+for every value of the names, no `x` is a root; a factor that is 0 so is read as 0, and a divisor that is leaves no `x`. Measured on master (7e7da478f) and on this branch
+([#3088](https://github.com/asc-community/AngouriMath/issues/3088),
+[#3089](https://github.com/asc-community/AngouriMath/issues/3089),
+[#3090](https://github.com/asc-community/AngouriMath/issues/3090)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `a x = a x` | `{ 0 }` | `CC` |
+| `a x + 1 = a x` | `{ (-1) / (a + -a) }` | `{ }` |
+| `a sin(x) = a sin(x)` | the multiples of `pi` | `CC` |
+| `x (a - a) = 0`, `(x - 1) (a - a) = 0` | `{ 0 }`, `{ 1 }` | `CC` |
+| `(a - a) / x = 0` | `{ }` | `{ x : not x = 0 and x in CC }`, as `0 / x = 0` is |
+| `x / (a - a) = 0` | `{ 0 }` | `{ }`, as `x / 0 = 0` is |
+| `(a tan(x) + b) / (tan(x) - c) = a` | a family through `arctan(-(-c * -a + b) / (a + -a))` | `{ }` |
+| `(a + b) x^2 = a x^2 + b x^2 + x - 3` | two members over `2 * (a + b + -a + -b)` | `{ 3 }` |
+| `(sin(a)^2 + cos(a)^2 - 1) x^2 + x = 3` | two members over `2 * (sin(a)^2 + cos(a)^2 + -1)` | `{ 3 }` |
+| `(a x + 1)^2 = a^2 x^2 + x` | `InvalidOperationException` | `{ (-1) / (2 * a + -1) }` |
+| `(x + a)^4 = 2` | four members, each `0 / 0` at every `a` tried | `{ -4 * a / 4 + -sqrt(-2 * sqrt(2) / 2), ... }`, the four roots |
+| `x^4 - 6 a x^2 + x - 3 a^2 = 0` | four members, each `0 / 0` at a real `a` above 1/4 | four roots through `(8 * a^3 - 1/8) ^ (1/3)` |
+| `(x + 1/a)^3 = 2` | three members, each `0 / 0` at every `a` tried | `{ -(3 * 1 / a + -3 * 2 ^ (1/3)) / 3, ... }`, the three roots |
+| `a x = b`, `a x^2 + b x + c = 0`, a cubic or a quartic in general coefficients | | unchanged |
+
 ### Over the reals, Cardano's two roots through a cube root of unity are provided where all three are real
 
 **Silent: roots go where they are not real, and gain a condition.** Under `MathS.Settings.Codomain = Domain.Real`,
@@ -920,6 +975,29 @@ on master (e478dfca7) and on this branch ([#2956](https://github.com/asc-communi
 | `log(x, a) = 2` | `{ sqrt(a) }` with the strip: 0 at `a = 0` | the same, provided `not a = 0 and not a = 1` |
 | `(-8) ^ x = 4` | the principal family | `{ 2/3 }` and the principal family |
 
+### An equation between sets is solved by its members, or left unsolved, and not answered `{ }`
+
+**Silent: lost roots are answered.** An equation between two sets in which `x` is not an operand of one side was
+answered `{ }`: `{ x + 1 } = { 2 }`, whose root is 1, and `[1; 2] = [1; 2]`, which holds at every `x`. Two sets of one
+member are now solved as the equation of the members, an interval against one with constant ends as the equations of the
+ends, a set alone as its value, and an equation without `x` is decided. Any other is the set of its roots,
+`{ x : ... }`. The roots of `x \/ A = B` are listed only for a listed `A` and `B` that are known to have them: a part of
+an interval was one root of many. Measured on master (7e7da478f) and on this branch
+([#3081](https://github.com/asc-community/AngouriMath/issues/3081)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `{ x + 1 } = { 2 }` | `{ }` | `{ 1 }` |
+| `{ x } = { 2 }` | `{ x : { x } = { 2 } }` | `{ 2 }` |
+| `[1; x^2] = [1; 4]` | `{ }` | `{ 2, -2 }` |
+| `[x; 2] = [1; 2]` | `{ x : [x; 2] = [1; 2] }` | `{ 1 }` |
+| `x = { 1, 2 }` | `{ }` | `{ { 1, 2 } }` |
+| `[1; 2] = [1; 2]` | `{ }` | `CC` |
+| `{ x } \/ { 1 } = { 1, 2 }` | `{ }` | `{ x : { x, 1 } = { 1, 2 } }` |
+| `{ 1, 2 } \ { x } = { 1 }` | `{ }` | `{ x : { 1, 2 } \ { x } = { 1 } }` |
+| `x \/ [1; 2] = [1; 3]` | `{ (2; 3] }` | `{ x : x \/ [1; 2] = [1; 3] }` |
+| `x \/ { a } = { 1 }` | `{ }` | `{ x : x \/ { a } = { 1 } }` |
+
 ### An inverted logarithm keeps a root only where its value is defined, and over the reals only where the root is real
 
 **Silent: members that are NaN, infinite or not real at some values of the names go there.** What the two entries
@@ -974,6 +1052,56 @@ worse. Measured on master (8eadae349) and on this branch ([#2956](https://github
 | `e ^ (1/x) = c` | `union({ 1 / (ln(c) + 2 * pi * i * n) }, n in ZZ)` | each member also provided `not ln(c) + 2 * pi * i * n = 0` |
 | `tan(1/x) = c` | `union({ 1 / (arctan(c) + pi * n) }, n in ZZ)` | each member also provided `not arctan(c) + pi * n = 0` |
 | `x * ln(b) = c` over the complex numbers, `a x = b`, `x ^ 2 + x + b = 0` | | unchanged |
+
+### An equation with an infinite coefficient, as `ln(0)`, has no root
+
+**Silent: a root that is none goes, and some equations left unsolved are answered `{ }`.** `ln(0)` is `-oo` here, and
+`L f(x) = v` with an infinite `L` holds at no `x`: the left side is infinite, or `0 ln(0)`, which has no value. Dividing
+by `L` asked `f(x) = v / L`, which is `f(x) = 0`, and the check that puts a root back into its equation keeps one with no
+value there, since a decimal root can have none by rounding. So `ln(x) ln(0) = 2` was `{ 1 }`. An equation, simplified,
+that is an infinite number, a sum with such a term, a product with such a factor, a quotient with such a dividend, or a
+positive power or modulus of one of these now has no root; nor has a function equal to an infinite number, a product with
+an infinite factor inside a function, or a power to an infinite exponent equal to a number other than 0. An equation with
+a coefficient that is infinite only because a number in it was rounded to 0, as `ln(1 - erf(250))`, near `-62506`, is
+left unsolved. Of 16843 generated equations (14 functions of `x` times, over, or beside 56 coefficients, infinite, 0,
+without a value and finite, in both codomains, every member checked with mpmath at 60 digits), 1247 wrong answers are
+right, 25 wrong ones are left unsolved, and 319 unsolved and 61 undecided ones are right; no right answer changed.
+Measured on master (7e7da478f, with #3059 and #3060) and on this branch
+([#2956](https://github.com/asc-community/AngouriMath/issues/2956)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `ln(x) * ln(0) = 2`, `ln(x) * (+oo) = 2` | `{ 1 }` | `{ }` |
+| `sin(x) * ln(0) = 2` | `union({ 2 * pi * n, pi + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `sqrt(x) * ln(0) = 2`, `x * (-oo) = 2` | `{ 0 }` | `{ }` |
+| `erf(x) * ln(0) = 2` | `{ x : erf(x) = 0 }` | `{ }` |
+| `x * ln(0) = 2`, `x ^ 2 * ln(0) = 2` | `{ x : x * (-oo) = 2 }`, `{ x : x ^ 2 * (-oo) = 2 }` | `{ }` |
+| `sec(x) = ln(0)` | `union({ pi / 2 + 2 * pi * n, -pi / 2 + 2 * pi * n }, n in ZZ)` | `{ }` |
+| `e ^ (ln(x) * ln(0)) = 2` | `{ 1 }` | `{ }` |
+| `x ^ (+oo) = y` | `{ 1 provided not y = 0 }` | `{ x : x ^ +oo = y }` |
+| `x * ln(0) >= 2` | `(-oo; 0]` | `(-oo; 0)` |
+| `ln(x) * ln(1 - erf(250)) = 2` | `{ 1 }` | `{ x : ln(x) * (-oo) = 2 }` |
+| `(x - 1) * ln(1 - erf(250)) = 0` | `{ }` | `{ x : (x - 1) * (-oo) = 0 }` |
+| `x * ln(b) = c` over the complex numbers, `a x = b`, `x / ln(0) = 0` | | unchanged |
+
+### A product or a quotient with a name in it is not 0 where another factor has no value
+
+**Silent: a root goes, or gains a condition.** A root of one factor where another has no value is no root of the product:
+`x (ln(x) - 2) = 0` is `{ e^2 }`. With a name in the other factor it was kept, since 0 times a number evaluates to 0 with
+a name in it whatever the rest is. The product's domain condition at the root now decides: a root where it fails for every
+value of the names goes, a family loses that member, and one where it holds for a range of values is provided there. A
+condition that fails at single values of the names, `not a = 0` for the root 0 of `x / (x - a)`, is not written, as before.
+Measured on master (7e7da478f) and on this branch ([#3091](https://github.com/asc-community/AngouriMath/issues/3091)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x (ln(x) - a) = 0` | `{ 0, e ^ a provided ... }` | `{ e ^ a provided ... }` |
+| `(x - a) (ln(x - a) - 2) = 0` | `{ a, e ^ 2 + a }` | `{ e ^ 2 + a }` |
+| `(x - b) (1/(x - b) - 2) = 0` | `{ b, 1/2 + b }` | `{ 1/2 + b }` |
+| `x / (ln(x) - a) = 0` | `{ 0 }` | `{ }` |
+| `sin(x) (ln(x) - a) = 0` | every multiple of `pi`, and `e ^ a` | every multiple of `pi` but 0, and `e ^ a` |
+| `x / (x^a - b) = 0` | `{ 0 }` | `{ 0 provided Re(a) > 0 }` |
+| `x (x^a - b) = 0` | `{ 0 } \/ { x : x ^ a - b = 0 }` | `{ 0 provided Re(a) > 0 } \/ { x : x ^ a - b = 0 }` |
 
 ### Over the reals, an exponential equation with a power of a symbol in it keeps its roots where the symbol is 0
 
@@ -1544,6 +1672,25 @@ branch ([#2891](https://github.com/asc-community/AngouriMath/issues/2891)).
 | `x^3 - 3/2 x + (2 - (1 - erf(25))^2) / (2 sqrt(2)) = 0`, over the reals | `-sqrt(2)` | `-sqrt(2)` and the two roots `0.7071... -+ 3.4e-274` |
 | `4 x^4 - 4 sqrt(2) x + 3 + (1 - erf(25)) = 0`, over the reals | `{ sqrt(2)/2 }` | `{ }` |
 | `4 x^4 - 4 sqrt(2) x + 3 + (erf(28) - 1) = 0`, over the reals | `{ sqrt(2)/2 }` | the two roots `0.7071... -+ 2.3e-172` |
+
+### A product with a factor rounded to 0 is not simplified away, and an equation with one in it is not said to have no root
+
+**Silent: values and roots change.** `1 - erf(20)` is `5.4e-176` and evaluates to 0, below the exponents a value is kept
+to. It stays as written, but a sum with a multiple of it did not: `x (1 - erf(20)) - 2` was simplified to `-2`, and
+`x (1 - erf(20)) = 2`, whose root is `2 / (1 - erf(20))`, to `-2 = 0`. The product now stays in the sum. An equation with
+such a product in it that the solver finds no root of is left unsolved, as a polynomial with such a coefficient has been
+since #2891, and a set given by such a condition is not simplified to the empty one. Measured on master (7e7da478f) and on
+this branch ([#3087](https://github.com/asc-community/AngouriMath/issues/3087)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `x (1 - erf(20)) - 2`, simplified | `-2` | `x * (1 - erf(20)) - 2` |
+| `x (1 - erf(250)) = 2` | `{ }` | `{ x : x * (1 - erf(250)) = 2 }` |
+| `x (1 - erf(250)) = 0` | `CC` | `{ 0 }` |
+| `x (sqrt(1 + 10^(-70)) - 1) = 2` | `{ }` | `{ x : x * (sqrt(1 + 10 ^ (-70)) - 1) = 2 }` |
+| `e^(x (1 - erf(20))) = 2` | `{ }` | `{ x : e ^ (x * (1 - erf(20))) = 2 }` |
+| `(x - 1) (x (1 - erf(20)) - 2) = 0` | `{ 1 }` | `{ x : (x - 1) * (x * (1 - erf(20)) - 2) = 0 }` |
+| `x (1 - erf(10)) = 2`, `x (sqrt(6) - sqrt(2) sqrt(3)) = 2` | | unchanged |
 
 ### Over the reals, a family over a continuous parameter keeps only its real members
 
@@ -2610,6 +2757,61 @@ master (07b9f4813) and on this branch ([#2831](https://github.com/asc-community/
 | `sgn(x^2 - 1) = 3` | `{ sqrt(3 * r_1 + 1), -sqrt(3 * r_1 + 1) }` | `{ }` |
 | `sgn(x) = 1 + i` | `{ (1 + i) * r_1 }` | `{ }` |
 | `sgn(x) = a` | `{ a * r_1 }` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` |
+
+### floor, ceil and round take the whole numbers off the real line as well
+
+**Silent: an equation answered `{ }` gets its roots.** Over the complex numbers `floor`, `ceil` and `round` are taken
+componentwise, `floor(5/2 + 3/2 i) = 2 + i`, and an equation with a value `m + n i`, for whole `m` and `n` other than
+0, was answered `{ }`, the value not being in `ZZ`. It is now answered with a parameter for each part. A real value
+and a symbolic one are answered as before, with the real parameter alone, and nothing changes under
+`MathS.Settings.Codomain = Domain.Real`. Measured on master (7e7da478f) and on this branch
+([#3085](https://github.com/asc-community/AngouriMath/issues/3085)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `floor(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 and s_1 in RR and s_1 >= 0 and s_1 < 1 }` |
+| `ceil(x) = 2 + i` | `{ }` | `{ 2 + i - (t_1 + i * s_1) provided ... }`, the same conditions |
+| `round(x) = 2 + i` | `{ }` | `{ 2 + i + t_1 + i * s_1 provided t_1 in RR and t_1 > -1/2 and t_1 < 1/2 and s_1 in RR and s_1 > -1/2 and s_1 < 1/2 }` |
+| `floor(x)^2 = -1` | `{ }` | the families of `i` and of `-i` |
+| `floor(x) = 2` | `{ 2 + t_1 provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` | the same |
+
+### The family of a sign is provided its parameter is positive
+
+**Silent: conditions are added, and families with contradictory conditions become `{ }`.** `sgn(f(x)) = c` is
+`f(x) = c r` for `r = |f(x)| > 0`, and the answer did not state `r > 0`: `sgn(x) = 1` was `{ r_1 }`, which holds
+`-3` at `r_1 = -3`. It is now stated, as `abs` and `floor` state the range of theirs. A modulus is not negative, so
+`sgn(abs(x)) = -1` is `{ }`, over the reals too. And where a parameter is known to range over a real interval, a
+root through a logarithm, an arcsine or an arccosine is no longer provided what holds at every value of it.
+The entries above that show a family over `r_1` show it as it was before this.
+Measured on master (7e7da478f) and on this branch ([#3084](https://github.com/asc-community/AngouriMath/issues/3084)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sgn(x) = 1` | `{ r_1 }` | `{ r_1 provided r_1 > 0 }` |
+| `sgn(x) = -1` | `{ -r_1 }` | `{ -r_1 provided r_1 > 0 }` |
+| `sgn(x) = a` | `{ a * r_1 provided a = 0 or abs(a) = 1 }` | `{ a * r_1 provided (a = 0 or abs(a) = 1) and r_1 > 0 }` |
+| `sgn(ln(x)) = 1` | `{ e ^ r_1 }` | `{ e ^ r_1 provided r_1 > 0 }` |
+| `sgn(arcsin(x)) = 1` | `{ sin(r_1) provided ... }`, in `Re(r_1)` and `Im(r_1)` | `{ sin(r_1) provided r_1 > 0 and r_1 <= 1/2 * pi }` |
+| `floor(ln(x)) = 2` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 and -pi < Im(t_1) and Im(t_1) <= pi }` | `{ e ^ (2 + t_1) provided t_1 in RR and t_1 >= 0 and t_1 < 1 }` |
+| over the reals, `sgn(abs(x)) = -1` | `{ -r_1 provided -r_1 >= 0, r_1 provided -r_1 >= 0 }` | `{ }` |
+
+### Over the reals a family over whole numbers and an interval says where it is real
+
+**Silent: conditions are added, and families with no real member become `{ }`.** Over the reals `floor(sin(x)) = 1` is
+`arcsin(1 + t_1) + 2 pi n` for `0 <= t_1 < 1`, and `arcsin(3/2)`, at `t_1 = 1/2`, is not real. A family over a whole
+number and such a parameter now states where its members are real, as a family over one of them did. What holds at every
+value of the parameter is not said, so `floor(cos(x)) = 0` is answered as before. Nothing changes over the complex
+numbers. Measured with `MathS.Settings.Codomain = Domain.Real` on master (7e7da478f) and on this branch
+([#3095](https://github.com/asc-community/AngouriMath/issues/3095)).
+
+| `.Solve("x")` over the reals | Was (master) | Now |
+|---|---|---|
+| `floor(sin(x)) = 1` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 1 + t_1 <= 1` |
+| `ceil(sin(x)) = 2` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and 2 - t_1 <= 1` |
+| `floor(ln(sin(x))) = 0` | each root `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same, `and e ^ t_1 <= 1` |
+| `sgn(sin(x)) = 1` | `arcsin(r_1) + 2 * pi * n` and `pi - arcsin(r_1) + 2 * pi * n`, with no condition | each `provided r_1 > 0 and r_1 <= 1` |
+| `round(sin(x + 1) + 1/2) = 3` | a family with no member, `provided ... and 3 + t_1 - 1/2 <= 1` | `{ }` |
+| `floor(cos(x)) = 0` | `arccos(t_1) + 2 * pi * n` and `-arccos(t_1) + 2 * pi * n`, each `provided t_1 in RR and t_1 >= 0 and t_1 < 1` | the same |
 
 ### Vandermonde's sum to the second upper index leaves out the terms past it
 
@@ -4819,6 +5021,27 @@ only in decimals, is answered as before ([#2607](https://github.com/asc-communit
 | `2^x + 2^y - 8`, `x - y` | `null` | `[[2 + 2 * pi * i * n_1 / ln(2), …]]` |
 | `x - y`, `ln(x) + ln(y) - 1` | `[[sqrt(e), sqrt(e)]]` | unchanged |
 
+### A set operation is decided by its ends and members as written, evaluated too
+
+**Silent: a decision changes.** Two spellings of one number evaluate to decimals that differ in the last digit, and an
+operation between sets, a subset, an equality of sets and a membership in an operation were decided by those decimals
+once the sets were evaluated, which `Simplify` of a count or a statement does as well. A number written two ways at the
+ends or among the members of the two operands is now given one spelling before they are evaluated. That is done only
+where the difference of the two is shown to be 0 exactly, so `pi` and `pi + 10^(-95)` stay two numbers.
+Measured on master (7e7da478f) and on this branch ([#3083](https://github.com/asc-community/AngouriMath/issues/3083)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `card({ sqrt(8) } /\ (0; 2 * sqrt(2)))`, simplified | `1` | `0` |
+| `({ sqrt(8) } /\ (0; 2 * sqrt(2))) = { }`, simplified | `False` | `True` |
+| `sqrt(8) in (0; sqrt(8)] /\ [2 * sqrt(2); 5)`, simplified | `False` | `True` |
+| `(0; sqrt(8)] subset (0; 2 * sqrt(2))`, simplified | `True` | `False` |
+| `(0; sqrt(8)] = (0; 2 * sqrt(2)]`, simplified | `False` | `True` |
+| `card({ sqrt(8), 1 } \/ { 2 * sqrt(2) })`, simplified | `3` | `2` |
+| `(0; sqrt(8)] /\ [2 * sqrt(2); 5)`, evaluated | `{ }` | `{ 2.828... }` |
+| `[0; 1/sqrt(3)] \/ (-1/2; sqrt(3)/3)`, evaluated | `(-1/2; 0.577...)` | `(-1/2; 0.577...]` |
+| `[sqrt(8); 2 * sqrt(2)]`, evaluated | an interval | `{ 2.828... }` |
+
 ### A listed set less a listed set keeps a member that may equal one taken out
 
 **Silent: wrong answers become right ones.** The difference of two listed sets took out each member of the right
@@ -6471,6 +6694,47 @@ split at 0. A pole on the line still leaves the integral without a finite value
 | `integral(1/(x^3 + 3x - 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.21006…` |
 | `integral(1/(x^3 + x + 1), x, -oo, -1)` | `NaN` | a sum over roots = `-0.45528…` |
 | `integral(1/(x^4 + x + 1), x, -oo, +oo)` | `NaN` | a sum over roots = `2.68354…` |
+
+### An inequality holds only where both of its sides are real
+
+**Silent: points are taken out of an answer.** A comparison has a truth value only between real numbers, and an
+inequality is solved through the difference of its sides, in which a part that is real on some of the line only can
+cancel. The answer kept the points where that part is not real: `sqrt(x) + 1 > sqrt(x)` was `RR`, and at -1 it compares
+`1 + i` with `i`. It is now met with where both sides are real. Where that is not found, as where the terms not real
+could cancel within one side, the answer is `{ x : ... }` with the inequality itself. An inequality whose sides are made
+of `x`, names and real numbers by arithmetic, or by functions real on the whole line, is answered as before.
+Measured on master (7e7da478f) and on this branch, the same over the complex numbers and over the reals
+([#3082](https://github.com/asc-community/AngouriMath/issues/3082)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `sqrt(x) + 1 > sqrt(x)` | `RR` | `[0; +oo)` |
+| `x^2 + sqrt(x) <= sqrt(x) + 4` | `[-2; 2]` | `[0; 2]` |
+| `x + sqrt(x) <= sqrt(x)` | `(-oo; 0]` | `{ 0 }` |
+| `x + sqrt(x^2 - 4) > sqrt(x^2 - 4)` | `(0; +oo)` | `[2; +oo)` |
+| `x + sqrt(-x^2 - 1) > sqrt(-x^2 - 1)` | `(0; +oo)` | `{ }` |
+| `arcsin(x) >= arcsin(x)` | `RR` | `[-1; 1]` |
+| `x + arcsin(x) > arcsin(x)` | `(0; +oo)` | `(0; 1]` |
+| `1/sqrt(x) >= 1/sqrt(x)` | `{ x : True } /\ RR \ { 0 }` | `[0; +oo) \ { 0 }` |
+| `sqrt(x)/sqrt(x) + x > 0` | `(-oo; -1) \/ (0; +oo)` | `{ x : sqrt(x) / sqrt(x) + x > 0 }` |
+| `x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1)` | `(0; +oo)` | `{ x : x + sqrt(x) - sqrt(x - 1) > sqrt(x) - sqrt(x - 1) }` |
+
+### An inequality that is not strict has its ends where a part that is not polynomial cancels
+
+**Silent: ends are added, and decimals leave an answer.** The ends of `<=` and `>=` are the roots of the equation. Where
+a part that is not polynomial cancels, as `sin(x)` in `x^2 + sin(x) <= sin(x) + 2`, the equation was answered with
+decimals, which are not `-sqrt(2)` and `sqrt(2)`: the ends were left out, or the decimals were listed beside the open
+interval. The equation is now that of the polynomial left, and an end is included only where both sides are real.
+Measured on master (7e7da478f) and on this branch ([#3094](https://github.com/asc-community/AngouriMath/issues/3094)).
+
+| `.Solve("x")` | Was (master) | Now |
+|---|---|---|
+| `x^2 + sin(x) <= sin(x) + 2` | `(-sqrt(2); sqrt(2))` | `[-sqrt(2); sqrt(2)]` |
+| `x^2 - 3 + 2^x <= 2^x + 2 * x + 2` | `(1 - sqrt(6); sqrt(6) + 1)` | `[1 - sqrt(6); sqrt(6) + 1]` |
+| `3 - x^2 + e^(-x) <= e^(-x) - 2` | `(-oo; -sqrt(5)) \/ (sqrt(5); +oo)` | `(-oo; -sqrt(5)] \/ [sqrt(5); +oo)` |
+| `sin(x) + x <= sin(x) + pi` | `{ 3.14159… } \/ (-oo; pi)` | `(-oo; pi]` |
+| `2 * (sin(x) + x^2) <= 2 * sin(x) + 5` | `{ -1.58113…, 1.58113… } \/ (-1/2 * sqrt(10); sqrt(10) / 2)` | `[-1/2 * sqrt(10); sqrt(10) / 2]` |
+| `x^2 + sqrt(x) <= sqrt(x) + 2` | `[-sqrt(2); sqrt(2)]` | `[0; sqrt(2)]` |
 
 ### An inequality with abs of x is solved
 

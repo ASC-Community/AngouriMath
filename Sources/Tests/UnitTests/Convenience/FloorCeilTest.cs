@@ -695,6 +695,52 @@ namespace AngouriMath.Tests.Convenience
         }
 
         /// <summary>
+        /// Over the complex numbers <c>floor</c>, <c>ceil</c> and <c>round</c> are taken componentwise and
+        /// take the values <c>m + n i</c>, so <c>floor(x) = 2 + i</c> has the roots <c>2 + i + t + i s</c>
+        /// for <c>t</c> and <c>s</c> in <c>[0, 1)</c>, and not none.
+        /// https://github.com/asc-community/AngouriMath/issues/3085
+        /// </summary>
+        [Theory]
+        [InlineData("floor(x)", "2 + i", 1, "0", "9/10")]
+        [InlineData("floor(x)", "-3i", 1, "0", "9/10")]
+        [InlineData("ceil(x)", "2 + i", 1, "0", "9/10")]
+        [InlineData("round(x)", "2 + i", 1, "-2/5", "2/5")]
+        [InlineData("floor(2x + 1)", "3 - 2i", 1, "0", "9/10")]
+        [InlineData("round(x^2)", "1 + i", 2, "-2/5", "2/5")]
+        [InlineData("floor(x)", "sqrt(-4)", 1, "0", "9/10")]
+        public void Issue3085_AWholeNumberOffTheRealLineHasASquareOfRoots(string function, string value, int families, string low, string high)
+        {
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>($"{function} = {value}".ToEntity().Solve("x"));
+            Assert.Equal(families, solutions.Count);
+            foreach (var solution in solutions)
+            {
+                Assert.Equal(2, solution.Vars.Count);
+                foreach (var t in new[] { low, "1/7", high })
+                    foreach (var s in new[] { low, "1/7", high })
+                    {
+                        var root = solution.Substitute("t_1", t).Substitute("s_1", s).Evaled;
+                        Assert.Equal(value.ToEntity().Evaled, function.ToEntity().Substitute("x", root).Evaled);
+                    }
+                // Outside the square the family has no member.
+                foreach (var (t, s) in new[] { ("1", "0"), ("0", "1"), ("-1/2", "0"), ("0", "-1/2"), ("i/3", "0") })
+                    Assert.True(solution.Substitute("t_1", t).Substitute("s_1", s).Evaled.IsNaN);
+            }
+        }
+
+        /// <summary>A value that is not whole in both parts is still taken nowhere, and over the reals one off the real line is not.</summary>
+        [Theory]
+        [InlineData("floor(x) = 1/2 + i", false)]
+        [InlineData("ceil(x) = 2 + i/2", false)]
+        [InlineData("round(x) = 1/2", false)]
+        [InlineData("floor(x) = 2 + i", true)]
+        [InlineData("floor(arcsin(x)) = 5 + i", true)]
+        public void Issue3085_AValueThatIsNotTakenHasNoRoot(string equation, bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+        }
+
+        /// <summary>
         /// An infinity is its own floor and its own ceil, and NaN propagates —
         /// <a href="https://github.com/asc-community/AngouriMath/issues/830">#830</a>.
         /// </summary>

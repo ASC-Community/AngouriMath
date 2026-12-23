@@ -168,6 +168,15 @@ namespace AngouriMath
                 : factor is Mulf or Divf && factor.Evaled is Integer { IsZero: true } && IsAProductOfARoundedZero(factor, Integer.Zero);
 
         /// <summary>
+        /// Whether a product or a quotient in <paramref name="expr"/>, with a name in it, evaluates to 0 for a factor whose 0
+        /// is one only rounding made: evaluated, <paramref name="expr"/> is another expression, without that product.
+        /// https://github.com/asc-community/AngouriMath/issues/3087
+        /// </summary>
+        internal static bool HasAProductOfARoundedZero(Entity expr)
+            => expr.Nodes.Any(static node => node is Mulf or Divf && node.Vars.Count > 0
+                && node.Evaled is Integer { IsZero: true } zero && IsAProductOfARoundedZero(node, zero));
+
+        /// <summary>
         /// Whether <paramref name="value"/>, the number a floor, a ceiling, a rounding or a remainder of a constant
         /// evaluates to, was read from a decimal at the boundary where its answer changes: the argument, or the quotient of
         /// a remainder, is within <see cref="MathS.Settings.DowncastingTolerance"/> of an integer, or of a half for a
@@ -1089,6 +1098,11 @@ namespace AngouriMath
         /// Or a part that is finite and evaluates to an infinity, <see cref="IsFiniteRoundedOntoAnInfinity"/>: an exact value
         /// resting on one is no more the whole's value. https://github.com/asc-community/AngouriMath/issues/2753
         /// </para>
+        /// <para>
+        /// Or a product with a name in it whose 0 is a factor's that only rounding made, <see cref="IsAProductOfARoundedZero"/>:
+        /// <c>x (1 - erf(20)) - 2</c> was <c>-2</c>, and <c>x (1 - erf(20)) = 2</c> <c>{ }</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3087
+        /// </para>
         /// </summary>
         private static bool HasAPartRoundedPastTheRange(Entity node)
         {
@@ -1099,6 +1113,8 @@ namespace AngouriMath
                 case Number or Variable:
                     return false;
                 case Mulf or Divf or Powf when node.Evaled is Integer { IsZero: true } && CannotBeZero(node) && IsOfExactNumbers(node):
+                    return true;
+                case Mulf or Divf when node.Evaled is Integer { IsZero: true } && IsAProductOfARoundedZero(node, Integer.Zero) && node.Vars.Count > 0:
                     return true;
                 case Sumf or Minusf or Mulf or Divf or Powf or Factorialf or Sinf or Cosf or Erff when IsFiniteRoundedOntoAnInfinity(node):
                     return true;

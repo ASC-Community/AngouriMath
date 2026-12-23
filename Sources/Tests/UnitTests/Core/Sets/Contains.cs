@@ -165,13 +165,13 @@ namespace AngouriMath.Tests.Core.Sets
         public void ARespelledMemberIsOneMember(string set, int count)
             => Assert.Equal(count, Assert.IsType<Set.FiniteSet>(set.ToEntity().Simplify()).Count);
 
-        // Evaluated, the members are decimals that differ in the last digits, which decide
-        // nothing: the operation stays written rather than keeping a member it took out.
+        // The members are given one spelling before they are evaluated: as decimals they differ in the last digits.
+        // https://github.com/asc-community/AngouriMath/issues/3083
         [Theory]
-        [InlineData("{ sqrt(8) } \\ { 2 sqrt(2) }")]
-        [InlineData("{ (1 + sqrt(2))^2 } /\\ { 3 + 2 sqrt(2) }")]
-        public void AnEvaluatedRespellingIsNotDecided(string operation)
-            => Assert.IsNotType<Set.FiniteSet>(operation.ToEntity().Evaled);
+        [InlineData("{ sqrt(8) } \\ { 2 sqrt(2) }", 0)]
+        [InlineData("{ (1 + sqrt(2))^2 } /\\ { 3 + 2 sqrt(2) }", 1)]
+        public void AnEvaluatedRespellingIsOneMember(string operation, int count)
+            => Assert.Equal(count, Assert.IsType<Set.FiniteSet>(operation.ToEntity().Evaled).Count);
 
         [Theory]
         [InlineData("{ x : x = a and x > a }", "a", false)]

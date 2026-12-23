@@ -90,8 +90,11 @@ namespace AngouriMath
             // Over the reals, a factor that need not be real, as ln(b), makes a root that need not be either: e ^ (x ln(b)) = c,
             // solved as x ln(b) = ln(c), was { ln(c) / ln(b) }, which is not real at b = -1 and c = 2.
             // https://github.com/asc-community/AngouriMath/issues/2956
+            // An infinite factor leaves no x, where the quotient by it is 0: ln(ln(x) ln(0)) = 2 was solved as ln(x) = e ^ 2 / (-oo)
+            // and was { 1 }.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Multiplier.ContainsNode(x)
+                InfiniteTerms.IsNeverFinite(Multiplier.ContainsNode(x) ? Multiplicand : Multiplier) ? Enumerable.Empty<Entity>()
+                : Multiplier.ContainsNode(x)
                 ? Powf.OnlyTheRealOnesBy(Multiplicand, Multiplier.Invert(PolynomialSolver.Quotient(value, Multiplicand), x), x)
                 : Powf.OnlyTheRealOnesBy(Multiplier, Multiplicand.Invert(PolynomialSolver.Quotient(value, Multiplier), x), x);
         }
@@ -209,6 +212,11 @@ namespace AngouriMath
                         }
                         return Together(Number.GetAllRootsOf1(pow.Abs()).Select(root => Base.Invert(root * MathS.Pow(value, 1 / Exponent), x)));
                     }
+                    // A power to an infinite real exponent is 0, infinite or without a value, and the preimage v ^ (1 / (-oo)) is 1:
+                    // e ^ (ln(x) ln(0)) = 2 is x ^ (-oo) = 2, and was { 1 }.
+                    // https://github.com/asc-community/AngouriMath/issues/2956
+                    if (Exponent is Real { IsFinite: false } && value.Evaled is not Complex { IsZero: true })
+                        return value.Evaled is Complex ? Enumerable.Empty<Entity>() : null;
                     // A symbolic exponent p leaves the equation unsolved, but for a value of 0. The
                     // preimages of v are e^((ln(v) + 2 pi i k)/p) for each whole k whose
                     // (ln(v) + 2 pi i k)/p is a principal logarithm, as many as p's size allows, and
@@ -1344,16 +1352,21 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
                 var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
+                // The root carries the value's own condition, so it is read without it here: r_1 provided r_1 > 0,
+                // from sgn(ln(x)) = 1, is on the line of a real parameter. https://github.com/asc-community/AngouriMath/issues/3084
+                var bare = value;
+                while (bare is Providedf(var expression, _))
+                    bare = expression;
                 if (Base.ContainsNode(x))
                     // log_x(a) = value => a = x ^ value => x = a ^ (1 / value), a base that is 0 or 1
                     // exactly where a is. Of a negative a only value = 1 has a real logarithm, log(a, a).
                     return Within(Base.Invert(overTheReals ? MathS.Pow(Antilogarithm, 1 / value) : PrincipalPower(Antilogarithm, 1 / value, MathS.Ln(Antilogarithm) / value), x), Both(Defined(value, true), overTheReals
-                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, value, MathS.Ln(Antilogarithm) / value, true))
-                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / value))));
+                        ? (Antilogarithm.ContainsNode(x) ? Boolean.True : ABaseOverTheReals(Antilogarithm, bare, MathS.Ln(Antilogarithm) / bare, true))
+                        : ABase(Antilogarithm, x, InTheStrip(MathS.Ln(Antilogarithm) / bare))));
                 // log_a(x) = value => x = a ^ value
                 return Within(Antilogarithm.Invert(overTheReals ? MathS.Pow(Base, value) : PrincipalPower(Base, value, value * MathS.Ln(Base)), x), Both(Defined(value, false), overTheReals
-                    ? ABaseOverTheReals(Base, value, value * MathS.Ln(Base), false)
-                    : ABase(Base, x, InTheStrip(Base == MathS.e ? value : value * MathS.Ln(Base)))));
+                    ? ABaseOverTheReals(Base, bare, bare * MathS.Ln(Base), false)
+                    : ABase(Base, x, InTheStrip(Base == MathS.e ? bare : bare * MathS.Ln(Base)))));
             }
 
             /// <summary>
@@ -1979,9 +1992,17 @@ namespace AngouriMath
             // has the sign value only where value is one of those, so the preimage is provided it is:
             // without the condition sgn(x) = 2 was answered { 2 r }, whose members have the sign 1.
             // https://github.com/asc-community/AngouriMath/issues/2831
+            //
+            // And r, which is |f(x)|, is stated to be positive: sgn(x) = 1 was answered { r_1 }, which
+            // holds -3 at r_1 = -3. Where the value is 0, value * r is 0 and there is no r to state.
+            // https://github.com/asc-community/AngouriMath/issues/3084
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
-                => Argument.Invert(value * SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false)), x)
-                    ?.Select(c => c.Provided(value.EqualTo(0) | MathS.Abs(value).EqualTo(1)));
+            {
+                var r = SolutionParameters.Mint(Argument + value, "r", MathS.Sets.Interval(0, false, Real.PositiveInfinity, false));
+                var isASign = value.EqualTo(0) | MathS.Abs(value).EqualTo(1);
+                var condition = value.Evaled is Complex { IsZero: true } ? isASign : isASign & new Greaterf(r, 0);
+                return Argument.Invert(value * r, x)?.Select(c => c.Provided(condition));
+            }
         }
 
         partial record Absf
@@ -2001,8 +2022,13 @@ namespace AngouriMath
             // multiple of pi, and abs(x) = a alone { a e^(i r_1) }. Whatever a is: a e^(i r) is real
             // only at a and -a, and a modulus is real and not negative.
             // https://github.com/asc-community/AngouriMath/issues/2908
+            //
+            // A value shown negative by the set of a parameter in it has no preimage: sgn(abs(x)) = -1 is
+            // abs(x) = -r for r > 0. https://github.com/asc-community/AngouriMath/issues/3084
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (value.Vars.Any() && SolutionParameters.SignAgainst(value, 0) is SolutionParameters.Sign.Negative)
+                    return Enumerable.Empty<Entity>();
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && x is Variable real
                     && SolutionParameters.IsRealWithItsParameters(Argument, real))
                     return Argument.Invert(value, x) is { } positive && Argument.Invert(-value, x) is { } negative
@@ -2023,6 +2049,8 @@ namespace AngouriMath
             // their own many-to-one inverses.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (IsAWholeNumberOffTheRealLine(value))
+                    return InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value + t, x)
                     ?.Select(c => c.Provided(
@@ -2030,6 +2058,34 @@ namespace AngouriMath
                         & t.In(MathS.Sets.R)
                         & new GreaterOrEqualf(t, 0)
                         & new Lessf(t, 1)));
+            }
+
+            /// <summary>
+            /// Whether <paramref name="value"/> is a number <c>m + n i</c> for whole <c>m</c> and <c>n</c>
+            /// with <c>n</c> not 0, solved for over the complex numbers. floor, ceil and round are taken
+            /// componentwise, floor(5/2 + 3/2 i) = 2 + i, so each takes these values as well as the whole
+            /// numbers: floor(x) = 2 + i was { }, the value not being in ZZ.
+            /// https://github.com/asc-community/AngouriMath/issues/3085
+            /// </summary>
+            internal static bool IsAWholeNumberOffTheRealLine(Entity value)
+                => !SolutionParameters.AskedOverTheReals
+                    && value.Evaled is Complex { RealPart: Integer, ImaginaryPart: Integer { IsZero: false } };
+
+            /// <summary>
+            /// The preimages of <paramref name="value"/>, one that <see cref="IsAWholeNumberOffTheRealLine"/>:
+            /// where <paramref name="argument"/> is <c>value</c> moved by <c>t + i s</c>, for <c>t</c> and
+            /// <c>s</c> each in <paramref name="offsets"/>.
+            /// </summary>
+            internal static IEnumerable<Entity>? InvertInASquare(
+                Entity argument, Entity value, Entity x, System.Func<Entity, Entity, Entity> move, Set.Interval offsets)
+            {
+                var t = SolutionParameters.Mint(value + argument, "t", offsets);
+                var s = SolutionParameters.Mint(value + argument + t, "s", offsets);
+                Entity Within(Entity offset)
+                    => offset.In(MathS.Sets.R)
+                        & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
+                        & new Lessf(offset, offsets.Right);
+                return argument.Invert(move(value, t + MathS.i * s), x)?.Select(c => c.Provided(Within(t) & Within(s)));
             }
         }
 
@@ -2040,6 +2096,8 @@ namespace AngouriMath
             // is subtracted rather than added.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (Floorf.IsAWholeNumberOffTheRealLine(value))
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part - offset, MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value - t, x)
                     ?.Select(c => c.Provided(
@@ -2059,6 +2117,8 @@ namespace AngouriMath
             // out: every point named is a solution, which is the direction that matters.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
+                if (Floorf.IsAWholeNumberOffTheRealLine(value))
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
                 return Argument.Invert(value + t, x)
                     ?.Select(c => c.Provided(
@@ -2298,13 +2358,17 @@ namespace AngouriMath
             partial record Unionf
             {
                 // f(x) \/ A = value
-                // f(x) = (value \ A) \/ PowerSet(A)
+                // f(x) = (value \ A) \/ PowerSet(A), for a listed value and a listed A. A set that is not
+                // listed has more parts than can be, and whether A is in the value may not be decided: neither
+                // is an equation with no root. https://github.com/asc-community/AngouriMath/issues/3081
                 private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
                 {
                     var (withX, withoutX) = Left.ContainsNode(x) ? (Left, Right) : (Right, Left);
                     if (value is FiniteSet valueFiniteSet && withoutX is FiniteSet A)
                     {
-                        if (A.TryIsSubsetOf(valueFiniteSet, out var isSub) && isSub)
+                        if (!A.TryIsSubsetOf(valueFiniteSet, out var isSub))
+                            return null;
+                        if (isSub)
                         {
                             // What is left of the value is a listed set only where each of its
                             // members is decided to be in A or not; otherwise the preimages are
@@ -2324,7 +2388,7 @@ namespace AngouriMath
                         }
                         else return Empty;
                     }
-                    return withX.InvertNode(value.SetSubtract(withoutX), x);
+                    return null;
                 }
             }
 

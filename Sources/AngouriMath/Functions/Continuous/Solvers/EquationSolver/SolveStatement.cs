@@ -199,6 +199,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>sin(x^3 - x) = pi/4</c> with Cardano's roots of a line in <c>n</c>, which are real for
         /// some <c>n</c> only. A family a step of a system mints is left to the system's rows.
         /// https://github.com/asc-community/AngouriMath/issues/3010
+        /// A member can be through a parameter over a part of the reals as well: <c>floor(sin(x)) = 1</c> is
+        /// <c>arcsin(1 + t_1) + 2 pi n</c> for <c>0 &lt;= t_1 &lt; 1</c>, real where <c>1 + t_1 &lt;= 1</c>. That parameter
+        /// is a real name to the shapes read here, and what holds wherever it ranges is not said.
+        /// https://github.com/asc-community/AngouriMath/issues/3095
         /// </remarks>
         internal static Set WhereTheFamiliesAreReal(Set roots, Entity equation, Variable x)
         {
@@ -209,7 +213,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 .Where(name => name != x && scope.IsOwnWholeParameter(name) && scope.SetOf(name) == MathS.Sets.Z).ToList();
             if (parameters.Count == 0)
                 return roots;
-            return WhereTheRadicalRootsAreReal(finite, equation is Equalsf(var left, var right) ? left - right : equation, IntervalDigits(), parameters) ?? roots;
+            var continua = finite.SelectMany(root => root.Vars).Distinct().Where(name => name != x && scope.IsOwnRealParameter(name)).ToList();
+            return WhereTheRadicalRootsAreReal(finite, equation is Equalsf(var left, var right) ? left - right : equation, IntervalDigits(), parameters, continua) ?? roots;
         }
 
         /// <summary>
@@ -483,26 +488,69 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// numbers that are not, and it is kept. https://github.com/asc-community/AngouriMath/issues/2969
         /// </para>
         /// </remarks>
-        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits, IReadOnlyCollection<Variable>? parameters = null)
+        private static FiniteSet? WhereTheRadicalRootsAreReal(FiniteSet roots, Entity equation, int digits, IReadOnlyCollection<Variable>? parameters = null, IReadOnlyCollection<Variable>? continua = null)
         {
             if (!roots.Any(root => root.Vars.Any()))
                 return null;
             var members = roots.ToList();
+            var overAContinuum = members.Select(root => continua is not null && root.Vars.Any(continua.Contains)).ToList();
+            // One condition for the conditions inside conditions a replacement and its inversion each gave.
+            for (var i = 0; i < members.Count; i++)
+                while (overAContinuum[i] && members[i] is Providedf(Providedf(var expression, var inner), var outer))
+                    members[i] = expression.Provided(Conjoined(inner, outer));
             // A parameter a family minted is read with the family, by WhereTheFamiliesAreReal, which names it.
-            var symbols = parameters is null ? equation.Vars.ToList() : equation.Vars.Concat(parameters).ToList();
+            var symbols = parameters is null ? equation.Vars.ToList() : equation.Vars.Concat(parameters).Concat(continua ?? Enumerable.Empty<Variable>()).ToList();
             // A root that has a condition already, as a quartic's with a name for its leading coefficient has
             // that it is not 0, is weighed without it, and keeps it.
             // A root provided a name equal to a number is that root at the number, wherever it is in the set, and is read
             // there: sin(x^2 - 2x) = y + i y has 1 -+ sqrt(1 + arcsin(y + i y) + 2 pi n) provided y = 0, read at y = 0
             // as the square roots of 1 + 2 pi n, not real at n < 0. https://github.com/asc-community/AngouriMath/issues/3010
             var bare = members.Select(root => root is Providedf(var expression, var condition) ? AtItsPinnedNames(expression, condition) : root).ToList();
+            // arcsin(t_1) with t_1 in [0, 1) is real at each of them, and is read as a real name.
+            var written = new Dictionary<Variable, Entity>();
+            if (continua is { Count: > 0 })
+                for (var i = 0; i < bare.Count; i++)
+                    if (overAContinuum[i])
+                        bare[i] = bare[i].Replace(node =>
+                        {
+                            if (!(node is Arcsinf(var u) ? u.Vars.Any(continua.Contains) && SolutionParameters.IsShownWithinOne(u)
+                                : node is Arccosf(var v) && v.Vars.Any(continua.Contains) && SolutionParameters.IsShownWithinOne(v)))
+                                return node;
+                            var name = written.FirstOrDefault(pair => pair.Value == node).Key;
+                            if (name is null)
+                            {
+                                name = Variable.CreateUnique(new FiniteSet(symbols.Concat(members.SelectMany(root => root.Vars))), "u");
+                                written[name] = node;
+                                symbols.Add(name);
+                            }
+                            return name;
+                        }).InnerSimplified is var simplified and not Providedf ? simplified : bare[i];
             var radicals = bare.Select(root => root.Vars.All(symbols.Contains) ? RadicalRoot.Of(root, digits) : null).ToList();
             var changed = false;
             var result = new List<Entity>();
             Entity Within(int i, Entity condition)
-                => members[i] is Providedf(var expression, var already)
+            {
+                if (overAContinuum[i])
+                {
+                    foreach (var pair in written)
+                        condition = condition.Substitute(pair.Key, pair.Value);
+                    if (WhatIsNotShownToHold(condition) is not { } rest)
+                        return members[i];
+                    condition = rest;
+                }
+                return members[i] is Providedf(var expression, var already)
                     ? HasTheConjunct(already, condition) ? members[i] : expression.Provided(Conjoined(already, condition))
                     : members[i].Provided(condition);
+            }
+            // -1 <= 1 + t_1 holds at every t_1 from 0 up to 1.
+            static Entity? WhatIsNotShownToHold(Entity condition)
+                => condition is Andf(var left, var right)
+                    ? (WhatIsNotShownToHold(left), WhatIsNotShownToHold(right)) switch
+                    {
+                        ({ } first, { } second) => first & second,
+                        var (first, second) => first ?? second,
+                    }
+                    : SolutionParameters.IsShownToHoldWhereDefined(condition) ? null : condition;
             for (var i = 0; i < members.Count; i++)
             {
                 // Read with its family's parameters, a root without one is left to InTheCodomain.
@@ -2189,6 +2237,188 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="answer"/>, to the inequality <paramref name="inequality"/> between
+        /// <paramref name="left"/> and <paramref name="right"/>, where both sides are real; the set of
+        /// <c>x</c> with the inequality where that is not found.
+        /// </summary>
+        /// <remarks>
+        /// An inequality has a truth value only between real numbers, and it is solved through the difference of its
+        /// sides, in which a part that is real on some of the line only can cancel: sqrt(x) + 1 > sqrt(x) was RR, and at
+        /// -1 it compares 1 + i with i. A side built of x and real numbers by arithmetic is real wherever it has a value,
+        /// and its answer is returned as it is. Over the complex numbers a side is read by its value, so that
+        /// sqrt(x)^2 > -5 holds at -1, and over the reals every part of it has to be real.
+        /// https://github.com/asc-community/AngouriMath/issues/3082
+        /// </remarks>
+        private static Set? WhereBothSidesAreReal(Set? answer, Entity left, Entity right, Entity inequality, Variable x)
+        {
+            if (answer is null || IsArithmetic(left, x) && IsArithmetic(right, x) || answer is FiniteSet { IsSetEmpty: true })
+                return answer;
+            if (WhereItIsReal(left, x) is { } conditions && WhereItIsReal(right, x) is { } ofTheRight)
+            {
+                conditions.UnionWith(ofTheRight);
+                if (conditions.Count == 0)
+                    return answer;
+                if (Meet(answer, conditions, x) is { } met)
+                    return (Set)met.InnerSimplified;
+            }
+            // Not found, it does not matter to an answer inside the part of the line on which every part of both sides is real.
+            var everyPart = new HashSet<Entity>();
+            AddConjuncts(left.DomainConditionIn(Core.Domain.Real), x, everyPart);
+            AddConjuncts(right.DomainConditionIn(Core.Domain.Real), x, everyPart);
+            return answer.InnerSimplified is Set { IsSetEmpty: true }
+                || !HasANumberOffTheRealLine(left) && !HasANumberOffTheRealLine(right)
+                    && Meet(MathS.Sets.R, everyPart, x) is { } line
+                    && Core.Sets.SetOperators.Subset(answer, line.InnerSimplified, isExact: true) == Entity.Boolean.True
+                ? answer
+                : new ConditionalSet(x, inequality);
+        }
+
+        /// <summary>The part of <paramref name="set"/> on which every one of <paramref name="conditions"/> holds, or <see langword="null"/> where one is not solved.</summary>
+        private static Set? Meet(Set set, HashSet<Entity> conditions, Variable x)
+        {
+            foreach (var condition in conditions)
+                if (condition is Notf(Equalsf(var one, var another)))
+                {
+                    if (AnalyticalEquationSolver.Solve(one - another, x).InnerSimplified is not FiniteSet zeros || zeros.Any(zero => zero.Vars.Any()))
+                        return null;
+                    set = MathS.SetSubtraction(set, zeros);
+                }
+                else if (Solved(condition, x) is { } holds && !holds.Nodes.Any(node => node is ConditionalSet))
+                    set = MathS.Intersection(set, holds);
+                else
+                    return null;
+            return set;
+        }
+
+        /// <summary>
+        /// Adds the parts of the conjunction <paramref name="condition"/> with <paramref name="x"/> in them, or false where
+        /// one with no name in it does not hold.
+        /// </summary>
+        private static void AddConjuncts(Entity condition, Variable x, HashSet<Entity> conditions)
+        {
+            if (condition is Andf(var one, var another))
+            {
+                AddConjuncts(one, x, conditions);
+                AddConjuncts(another, x, conditions);
+            }
+            else if (condition.ContainsNode(x) || condition.Evaled is Entity.Boolean { Value: false })
+                conditions.Add(condition);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="side"/> is built by sums, differences, products, quotients, whole powers and
+        /// choices of <paramref name="x"/> and of parts without <paramref name="x"/>, each a real number or with a name in it.
+        /// </summary>
+        private static bool IsArithmetic(Entity side, Variable x)
+            => side switch
+            {
+                Variable => true,
+                Number number => number is Real,
+                Sumf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Minusf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Mulf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Divf(var left, var right) => IsArithmetic(left, x) && IsArithmetic(right, x),
+                Powf(var @base, Integer) => IsArithmetic(@base, x),
+                Providedf(var value, _) => IsArithmetic(value, x),
+                Piecewise cases => cases.Cases.All(one => IsArithmetic(one.Expression, x)),
+                _ => !side.ContainsNode(x) && (side.Vars.Any() || side.Evaled is Real),
+            };
+
+        /// <summary>
+        /// Conditions on <paramref name="x"/>, all of which hold exactly where <paramref name="side"/> is real, for a
+        /// real <paramref name="x"/> and real names; <see langword="null"/> where they are not found.
+        /// </summary>
+        private static HashSet<Entity>? WhereItIsReal(Entity side, Variable x)
+        {
+            var conditions = new HashSet<Entity>();
+            var (numbers, partial) = Terms(side.InnerSimplified);
+            // x + i is real nowhere.
+            if (numbers.Evaled is Complex and not Real)
+                return partial.Count == 0 ? new() { Entity.Boolean.False } : null;
+            if (MathS.Settings.Codomain.Value == Core.Domain.Real)
+                return HasANumberOffTheRealLine(side) ? null : Conjuncts(side.DomainConditionIn(Core.Domain.Real));
+            if (partial.Count == 0)
+                return conditions;
+            // Terms real only somewhere can be real together where none is, as sqrt(x) - sqrt(x - 1) could be for x < 0,
+            // unless there is one, or each is a square root under a factor of one sign: i a + i b is not real for a and
+            // b that are not negative, and not both 0.
+            if (partial.Count == 1 && WhereTheTermIsReal(partial[0], x) is { } whereReal)
+                return Conjuncts(whereReal);
+            if (partial.Count > 1 && (partial.All(term => IsASquareRoot(term, x, 1)) || partial.All(term => IsASquareRoot(term, x, -1))))
+                return Conjuncts(partial.Select(term => term.DomainConditionIn(Core.Domain.Real)).Aggregate((all, one) => all & one));
+            // sqrt(x)^2 is x. A quotient by a part that is not real, sqrt(x)/sqrt(x), is 1 only on a condition, and the
+            // solver reads its sign from the product of its two parts, which at -1 is that of i * i.
+            return side.Simplify() is var simplified && !simplified.Nodes.Any(static part => part is Providedf or Piecewise)
+                && IsArithmetic(simplified, x) ? conditions : null;
+
+            // The sum of the terms that are numbers, and the terms with x in them that may be off the real line.
+            (Entity Numbers, List<Entity> Partial) Terms(Entity sum)
+            {
+                Entity numbers = Integer.Zero;
+                var partial = new List<Entity>();
+                foreach (var term in Sumf.LinearChildren(sum))
+                    if (!term.ContainsNode(x))
+                    {
+                        if (!term.Vars.Any())
+                            numbers += term;
+                    }
+                    else if (!IsArithmetic(term, x) && !IsRealWhereverDefined(term, x))
+                        partial.Add(term);
+                return (numbers, partial);
+            }
+
+            HashSet<Entity> Conjuncts(Entity condition)
+            {
+                AddConjuncts(condition, x, conditions);
+                return conditions;
+            }
+        }
+
+        /// <summary>Whether <paramref name="part"/> is real wherever it has a value, for a real <paramref name="x"/> and real names.</summary>
+        private static bool IsRealWhereverDefined(Entity part, Variable x)
+            => TreeAnalyzer.Assuming(part.Vars.Select(name => name.In(Core.Domain.Real)).Aggregate((all, one) => all & one),
+                () => TreeAnalyzer.IsRealValued(part, x));
+
+        /// <summary>
+        /// Where <paramref name="term"/> is real, for a power with a constant exponent, a logarithm to a positive base, an
+        /// arcsine or an arccosine of something real, each real only where its condition over the reals holds, and for one
+        /// times or over a factor built by arithmetic, which is real where the factor is 0 too; otherwise <see langword="null"/>.
+        /// </summary>
+        private static Entity? WhereTheTermIsReal(Entity term, Variable x)
+        {
+            return term switch
+            {
+                Mulf(var factor, var rest) when IsArithmetic(factor, x) => Times(factor, rest),
+                Mulf(var rest, var factor) when IsArithmetic(factor, x) => Times(factor, rest),
+                Divf(var rest, var factor) when IsArithmetic(factor, x) => Times(factor, rest),
+                Divf(var factor, var rest) when IsArithmetic(factor, x) => Times(factor, rest),
+                Powf(var @base, var exponent) when exponent.Evaled is Real { IsFinite: true } => IfReal(@base),
+                Logf(var @base, var argument) when @base.Evaled is Real { IsPositive: true } => IfReal(argument),
+                Arcsinf(var argument) => IfReal(argument),
+                Arccosf(var argument) => IfReal(argument),
+                _ => null,
+            };
+
+            Entity? IfReal(Entity argument) => IsRealWhereverDefined(argument, x) ? term.DomainConditionIn(Core.Domain.Real) : null;
+
+            Entity? Times(Entity factor, Entity rest)
+                => WhereTheTermIsReal(rest, x) is not { } where ? null
+                    : RealConstant(factor, x) is { IsZero: false } ? where
+                    : where | factor.EqualTo(Integer.Zero) & rest.DomainCondition;
+        }
+
+        /// <summary>Whether <paramref name="term"/> is a square root of something real, times a factor of the sign <paramref name="sign"/>.</summary>
+        private static bool IsASquareRoot(Entity term, Variable x, int sign)
+            => term switch
+            {
+                Mulf(var factor, var rest) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Mulf(var rest, var factor) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Divf(var rest, var factor) when RealConstant(factor, x) is { IsZero: false } real => IsASquareRoot(rest, x, real.IsNegative ? -sign : sign),
+                Powf(var @base, Rational { ERational: var half }) => sign > 0 && half.CompareTo(PeterO.Numbers.ERational.Create(1, 2)) == 0 && IsRealWhereverDefined(@base, x),
+                _ => false,
+            };
+
+        /// <summary>
         /// Whether a root demonstrably fails the equation. Anything that cannot be
         /// evaluated to a number -- a root still carrying a symbol of the equation's, or one
         /// whose residual is not finite -- is kept, so that a root is only ever dropped on
@@ -2233,26 +2463,40 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2792
                 if (MathS.Settings.Codomain.Value == Core.Domain.Real && SolutionParameters.IsNeverReal(root))
                     return RootVerdict.Spurious;
+                if (root.Vars.All(SolutionParameters.IsNoParameter))
+                    return VerdictWithNames(equation, x, root);
+                if (root.Vars.Any(SolutionParameters.IsNoParameter) && NothingIsShownWithNames(equation, x, root))
+                    return RootVerdict.Kept;
                 // A member the family's own condition leaves out is no evidence, and the next one is
                 // judged: e^(arccotan(x)) = 1 is answered cotan(2 pi i n) provided not n = 0, and its
                 // member at 0 is cotan(0), which has no value. https://github.com/asc-community/AngouriMath/issues/2946
+                RootVerdict? againstAMember = null;
                 if (!HasXOnlyInsideOneModulus(equation, x) || !SolutionParameters.HasAnAngle(root))
                     for (var passing = 0; ; passing++)
                     {
-                        if (SolutionParameters.AtAMember(root, passing: passing) is not { } member || member.Vars.Any())
-                            return RootVerdict.Kept;
+                        if (SolutionParameters.AtAMember(root, passing: passing) is not { } member)
+                            return againstAMember ?? RootVerdict.Kept;
                         if (member is Providedf { Predicate: var condition } && condition.Evaled == Entity.Boolean.False)
                             continue;
+                        // With a name of the caller's in it, a family is dropped where each member put in fails.
+                        if (member.Vars.Any())
+                        {
+                            if (VerdictWithNames(equation, x, member) is RootVerdict.Kept)
+                                return RootVerdict.Kept;
+                            againstAMember = RootVerdict.Spurious;
+                            continue;
+                        }
                         return Verdict(equation, x, member) is var verdict and not RootVerdict.Kept ? verdict : RootVerdict.Kept;
                     }
                 RootVerdict? against = null;
                 foreach (var angle in Angles)
                 {
-                    if (SolutionParameters.AtAMember(root, angle) is not { } member || member.Vars.Any())
+                    if (SolutionParameters.AtAMember(root, angle) is not { } member)
                         return RootVerdict.Kept;
-                    if (member.Evaled is not Complex { IsFinite: true })
+                    var hasAName = member.Vars.Any();
+                    if (!hasAName && member.Evaled is not Complex { IsFinite: true })
                         continue;
-                    var verdict = Verdict(equation, x, member);
+                    var verdict = hasAName ? VerdictWithNames(equation, x, member) : Verdict(equation, x, member);
                     if (verdict is RootVerdict.Kept)
                         return RootVerdict.Kept;
                     against ??= verdict;
@@ -2275,7 +2519,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return RootVerdict.ShownNotARoot;
                 }
             if (substituted.Vars.Any())
-                return RootVerdict.Kept;
+                return VerdictWithNames(equation, x, root);
             // A fresh tree, since the residual is evaluated below without downcasting, and a tree that
             // was evaluated with it keeps what it was evaluated to wherever the settings come back.
             var afresh = equation.Substitute(x, root);
@@ -2293,6 +2537,96 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? RootVerdict.ShownNotARoot
                 : RootVerdict.Kept;
         }
+
+        /// <summary>
+        /// The verdict on a root where the equation or the root has a name of the caller's in it: spurious where the
+        /// equation with it put in is shown to be 0 at single values of the names at most, and kept otherwise.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The residual of <c>a (x - sqrt(x) - 6) = 0</c> at 4 is <c>-4 a</c>, which is no number, and 4 was kept beside the root 9.
+        /// An answer in names is right for all but single values of them, as <c>b / a</c> is for <c>a x = b</c>, so what is a
+        /// root at those only is none, and what is one for a part of the values is kept: <c>a^2</c> for <c>sqrt(x) = a</c> is a
+        /// root where <c>Re(a) &gt; 0</c>.
+        /// </para>
+        /// <para>
+        /// A root provided some equality of the names holds is a claim at single values, which this says nothing of. A name in a
+        /// step of a system can be an unknown that the next step gives such a value: <c>y (x - sqrt(x) - 6) = 0</c> and
+        /// <c>x = 4</c> has the solution <c>y = 0</c>. An equation that is a polynomial in <paramref name="x"/> as written was
+        /// given no root by a rewrite.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/3106
+        /// </remarks>
+        private static RootVerdict VerdictWithNames(Entity equation, Variable x, Entity root)
+        {
+            if (NothingIsShownWithNames(equation, x, root) || !root.Vars.All(SolutionParameters.IsNoParameter))
+                return RootVerdict.Kept;
+            while (root is Providedf(var inner, var condition))
+            {
+                if (!HoldsBesidesAtSingleValues(condition))
+                    return RootVerdict.Kept;
+                root = inner;
+            }
+            // A factor free of x was taken not to be 0 when the rest was solved, whatever is in it.
+            while (true)
+                switch (equation)
+                {
+                    case Minusf(var left, Integer { IsZero: true }):
+                        equation = left;
+                        break;
+                    case Mulf(var factor, var rest) when !factor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    case Mulf(var rest, var factor) when !factor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    case Divf(var rest, var divisor) when !divisor.ContainsNode(x):
+                        equation = rest;
+                        break;
+                    default:
+                        return NonzeroInGeneral.IsShown(equation.Substitute(x, root)) ? RootVerdict.Spurious : RootVerdict.Kept;
+                }
+
+            // An order, or that two things differ or that one is real, holds for more than single values where it holds.
+            static bool HoldsBesidesAtSingleValues(Entity condition)
+                => condition switch
+                {
+                    Andf(var left, var right) => HoldsBesidesAtSingleValues(left) && HoldsBesidesAtSingleValues(right),
+                    Orf(var left, var right) => HoldsBesidesAtSingleValues(left) && HoldsBesidesAtSingleValues(right),
+                    Notf(Equalsf) or Greaterf or GreaterOrEqualf or Lessf or LessOrEqualf or Inf(_, SpecialSet.Reals) => true,
+                    _ => condition.Evaled == Entity.Boolean.True,
+                };
+        }
+
+        /// <summary>
+        /// Whether <see cref="VerdictWithNames"/> keeps <paramref name="root"/>, a root or a family of them, whatever it leaves:
+        /// asked before a member is put in, which for the roots of a function of a function is most of the work.
+        /// </summary>
+        private static bool NothingIsShownWithNames(Entity equation, Variable x, Entity root)
+        {
+            return !SolutionParameters.IsForOneEquation || IsAPolynomialAsWritten(equation, x)
+                   || !equation.Vars.All(SolutionParameters.IsNoParameter) || NonzeroInGeneral.CannotReadWith(root);
+
+            static bool IsAPolynomialAsWritten(Entity expression, Variable x)
+                => !expression.ContainsNode(x) || expression switch
+                {
+                    Variable => true,
+                    Sumf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Minusf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Mulf(var a, var b) => IsAPolynomialAsWritten(a, x) && IsAPolynomialAsWritten(b, x),
+                    Divf(var a, var b) => !b.ContainsNode(x) && IsAPolynomialAsWritten(a, x),
+                    Powf(var @base, Integer { EInteger.Sign: > 0 }) => IsAPolynomialAsWritten(@base, x),
+                    _ => false,
+                };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="number"/>, with no symbol in it, is over the share <see cref="RelativeResidualTolerance"/>
+        /// of the largest value of any part of it.
+        /// </summary>
+        internal static bool IsLargeBesideEveryValueIn(Entity number)
+            => number.Evaled is Complex { IsFinite: true } value
+               && value.Abs().EDecimal.GreaterThan(LargestValueIn(number).Multiply(RelativeResidualTolerance));
 
         /// <summary>
         /// Whether a root whose residual reads as large beside the terms of <paramref name="equation"/> has, read
@@ -3810,6 +4144,44 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// The real roots of <c>difference = 0</c>, the ends an inequality that is not strict includes. Where parts
+        /// that are not polynomial cancel in <paramref name="difference"/>, they are the roots of the polynomial left,
+        /// which is what the strict inequality is solved as.
+        /// </summary>
+        /// <remarks>
+        /// The equation solver does not cancel them: <c>x^2 + sin(x) - (sin(x) + 2) = 0</c> was answered with the
+        /// decimals of <c>-+sqrt(2)</c>, which are rounded and not those numbers, so <c>x^2 + sin(x) &lt;= sin(x) + 2</c>
+        /// was <c>(-sqrt(2); sqrt(2))</c>. A root where a side has no value or is not real is left out after, by
+        /// <see cref="WithoutPoles"/> and <see cref="WhereBothSidesAreReal"/>.
+        /// https://github.com/asc-community/AngouriMath/issues/3094
+        /// </remarks>
+        private static Set EndsOf(Entity difference, Variable x)
+        {
+            if (!IsWrittenAsAPolynomial(difference, x)
+                && TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials)
+                && monomials.All(monomial => monomial.Key.Sign >= 0 && !monomial.Value.ContainsNode(x)))
+            {
+                Entity polynomial = Integer.Zero;
+                foreach (var monomial in monomials.OrderByDescending(monomial => monomial.Key))
+                    polynomial += monomial.Key.IsZero ? monomial.Value : monomial.Value * MathS.Pow(x, Integer.Create(monomial.Key));
+                polynomial = polynomial.InnerSimplified;
+                if (polynomial.ContainsNode(x))
+                    difference = polynomial;
+            }
+            return RealRoots(AnalyticalEquationSolver.Solve(difference, x));
+
+            static bool IsWrittenAsAPolynomial(Entity node, Variable x)
+                => !node.ContainsNode(x) || node switch
+                {
+                    Variable => true,
+                    Sumf or Minusf or Mulf => node.DirectChildren.All(child => IsWrittenAsAPolynomial(child, x)),
+                    Divf(var dividend, var divisor) => !divisor.ContainsNode(x) && IsWrittenAsAPolynomial(dividend, x),
+                    Powf(var @base, Integer { IsNegative: false }) => IsWrittenAsAPolynomial(@base, x),
+                    _ => false,
+                };
+        }
+
+        /// <summary>
         /// The real members of an equation's roots: a listed root kept where it is a real number, left
         /// out where an enclosure shows its imaginary part is not zero, and left intersected with the
         /// reals where neither is decided, as <c>sqrt(a)</c> is. Roots that are not listed are
@@ -3834,6 +4206,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return undecided is null ? kept : MathS.Union(kept, MathS.Intersection(new FiniteSet(undecided), MathS.Sets.R));
                 case Unionf(Set left, Set right):
                     return MathS.Union(RealRoots(left), RealRoots(right));
+                // An equation that holds everywhere: its two sides are one.
+                case ConditionalSet { Predicate: var predicate } when predicate.InnerSimplified is Entity.Boolean { Value: true }:
+                    return MathS.Sets.R;
                 default:
                     return roots.IsSetEmpty ? roots : MathS.Intersection(roots, MathS.Sets.R);
             }
@@ -3893,19 +4268,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // https://github.com/asc-community/AngouriMath/issues/2585
                 ComparisonSign comparison when MonotoneInverted(comparison, x) is { } inverted => inverted,
 
-                Greaterf(var left, var right) =>
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x),
+                Greaterf(var left, var right) => WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x), Minus(left, right), x), left, right, expr, x),
                 // An inequality is over the reals, so of the equation's roots only the real ones
                 // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
-                LessOrEqualf(var left, var right) =>
+                LessOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
-                        ?.Unite(RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))), Minus(left, right), x),
-                GreaterOrEqualf(var left, var right) =>
+                        ?.Unite(EndsOf(Minus(left, right), x)), Minus(left, right), x), left, right, expr, x),
+                GreaterOrEqualf(var left, var right) => WhereBothSidesAreReal(
                     WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
-                        ? (Set)MathS.Union(above, RealRoots(AnalyticalEquationSolver.Solve(Minus(left, right), x))) : null, Minus(left, right), x),
+                        ? (Set)MathS.Union(above, EndsOf(Minus(left, right), x)) : null, Minus(left, right), x), left, right, expr, x),
 
-                Lessf(var left, var right) =>
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x),
+                Lessf(var left, var right) => WhereBothSidesAreReal(
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x), Minus(left, right), x), left, right, expr, x),
 
                 Variable when expr == x => new FiniteSet(true),
 

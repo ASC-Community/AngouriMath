@@ -733,7 +733,7 @@ namespace AngouriMath
                 /// <inheritdoc/>
                 public override bool IsSetFinite => false;
                 /// <inheritdoc/>
-                public override bool IsSetEmpty => Predicate.Evaled == Boolean.False;
+                public override bool IsSetEmpty => Predicate.Evaled == Boolean.False && !RestsOnARounding(Predicate);
 
                 /// <summary>
                 /// Compares two ConditionalSets

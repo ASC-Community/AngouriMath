@@ -291,6 +291,54 @@ namespace AngouriMath.Tests.Common
             Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", 2).InnerSimplified));
             Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(solutions.Substitute("a", "i").InnerSimplified));
         }
+        // The family of a sign holds the points with that sign and no others: sgn(x) = 1 was { r_1 }, which holds -3
+        // at r_1 = -3. Each member is a root at a positive value of its parameter, and there is none at another.
+        // https://github.com/asc-community/AngouriMath/issues/3084
+        [Theory]
+        [InlineData("sgn(x) = 1", false)]
+        [InlineData("sgn(x) = 1", true)]
+        [InlineData("sgn(x) = -1", false)]
+        [InlineData("sgn(x) = -1", true)]
+        [InlineData("sgn(x) = i", false)]
+        [InlineData("sgn(2x + 1) = 1", false)]
+        [InlineData("sgn(2x + 1) = -1", true)]
+        [InlineData("sgn(x - i) = (3 + 4i)/5", false)]
+        [InlineData("sgn(x^2 + x) = 1", false)]
+        [InlineData("sgn(abs(x)) = 1", true)]
+        [InlineData("sgn(ln(x)) = 1", false)]
+        [InlineData("sgn(ln(x)) = 1", true)]
+        [InlineData("3 sgn(e^x) - 3 = 0", true)]
+        public void Issue3084_AFamilyOfASignHasNoOtherSign(string equation, bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solutions = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.NotEmpty(solutions);
+            var difference = ((Entity.Equalsf)equation.ToEntity()) is var (left, right) ? left - right : throw new Xunit.Sdk.XunitException();
+            foreach (var solution in solutions)
+            {
+                var parameter = Assert.Single(solution.Vars.Where(name => name.Name != "x"));
+                foreach (var point in new[] { "1/3", "2" })
+                    Assert.Equal(0d, difference.Substitute("x", solution.Substitute(parameter, point).InnerSimplified).EvalNumerical().Abs().EDecimal.ToDouble(), 12);
+                foreach (var point in new[] { "0", "-1/3", "-3" })
+                    Assert.True(solution.Substitute(parameter, point).Evaled.IsNaN);
+            }
+        }
+
+        // A modulus is not negative, so its sign is never -1; the family was stated under r_1 > 0 and -r_1 >= 0.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Issue3084_TheSignOfAModulusIsNotNegative(bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>("sgn(abs(x)) = -1".ToEntity().Solve("x")));
+        }
+
+        // A sign of 0 has the one preimage 0, with no parameter to state.
+        [Fact]
+        public void Issue3084_ASignOfZeroHasNoParameter()
+            => Assert.Equal(new Entity.Set.FiniteSet("1"), "sgn(x - 1) = 0".ToEntity().Solve("x"));
+
         // https://github.com/asc-community/AngouriMath/issues/2425
         // Over the reals a positive base to a real power is positive, so e^x = t has a real
         // root only for a positive t. e^x + 1 = 0 was answered { ln(-1) }, which is i pi, and
@@ -1845,6 +1893,366 @@ namespace AngouriMath.Tests.Common
                 Assert.True(expected.All(root => kept.Any(value => Near(value, root))),
                     $"{equation} at b, c = {point.Split(":")[0]}: kept {string.Join(", ", kept)}, expected {string.Join(", ", expected)}, from {solved}");
             }
+        }
+
+        // L f(x) with an infinite L is infinite or has no value, 0 ln(0), and is never a number. Dividing by L asked f(x) = 0:
+        // ln(x) ln(0) = 2 was { 1 }, sin(x) ln(0) = 2 the family pi n, and sec(x) = ln(0) the poles of the secant.
+        // https://github.com/asc-community/AngouriMath/issues/2956
+        [Theory]
+        [InlineData("ln(x) * ln(0) = 2")]
+        [InlineData("ln(x - 3) * ln(0) = 2")]
+        [InlineData("log(2, x) * (ln(0) + 1) = 2")]
+        [InlineData("sqrt(x) * ln(0) = 2")]
+        [InlineData("sin(x) * ln(0) = 2")]
+        [InlineData("tan(x) * ln(0) = 2")]
+        [InlineData("arccos(x) * ln(0) = 2")]
+        [InlineData("floor(x) * ln(0) = 2")]
+        [InlineData("erf(x) * ln(0) = 2")]
+        [InlineData("x * ln(0) = 2")]
+        [InlineData("x ^ 2 * ln(0) = y")]
+        [InlineData("x * (+oo) = 2")]
+        [InlineData("x * (-oo) = 2")]
+        [InlineData("ln(x) * artanh(-1) = 2")]
+        [InlineData("ln(x) * ln(sin(pi)) = 2")]
+        [InlineData("ln(x) * ln(sqrt(6) - sqrt(2) * sqrt(3)) = 2")]
+        [InlineData("ln(x) * integral(1 / t, t, 1, +oo) = 2")]
+        [InlineData("ln(x) * ln(0) + ln(x) = 2")]
+        [InlineData("(ln(x) * ln(0)) ^ 2 = 4")]
+        [InlineData("sqrt(ln(x) * ln(0)) = 2")]
+        [InlineData("ln(ln(x) * ln(0)) = 2")]
+        [InlineData("e ^ (ln(x) * ln(0)) = 2")]
+        [InlineData("sec(x) = ln(0)")]
+        [InlineData("csc(x) = ln(0)")]
+        public void Issue2956_AnInfiniteCoefficientLeavesNoRoot(string equation)
+        {
+            foreach (var codomain in new[] { AngouriMath.Core.Domain.Complex, AngouriMath.Core.Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+            }
+        }
+
+        // An inequality takes the roots of its equation: x ln(0) >= 2 was (-oo; 0], and 0 ln(0) has no value.
+        [Theory]
+        [InlineData("x * ln(0) >= 2")]
+        [InlineData("x * ln(0) <= 2")]
+        public void Issue2956_AnInequalityWithAnInfiniteCoefficientIsWithoutZero(string inequality)
+        {
+            Assert.True(inequality.ToEntity().Solve("x").TryContains(0, out var contains));
+            Assert.False(contains);
+        }
+
+        // A coefficient that is finite has its root, however near ln(0) it is written.
+        [Theory]
+        [InlineData("x * ln(10 ^ (-300)) = 2", "2 / ln(10 ^ (-300))")]
+        [InlineData("ln(x) * ln(1/2) = 2", "e ^ (2 / ln(1/2))")]
+        public void Issue2956_AFiniteCoefficientKeepsItsRoot(string equation, string root)
+        {
+            var solved = Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+            var distance = Assert.IsAssignableFrom<Entity.Number.Real>(MathS.Abs(solved - root.ToEntity()).Evaled);
+            Assert.True(distance.EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) < 0, solved.Stringize());
+        }
+
+        // ln(1 - erf(250)) is near -62506 and evaluates to -oo, so these have a root, and are left unsolved: the first was
+        // { 1 }. The rounding is downcasting's, which v3 removes, and the check with it:
+        // https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
+        [Theory]
+        [InlineData("ln(x) * ln(1 - erf(250)) = 2")]
+        [InlineData("x * ln(1 - erf(250)) = 2")]
+        [InlineData("(x - 1) * ln(1 - erf(250)) = 0")]
+        public void Issue2956_ACoefficientInfiniteOnlyByRoundingIsNotReadAsInfinite(string equation)
+            => Assert.IsType<Entity.Set.ConditionalSet>(equation.ToEntity().Solve("x"));
+
+        // The members of the answer that are there where the names have the values given, as "a = 2, b = -3/7": each evaluates,
+        // and each is a root of the equation with those values in it.
+        private static System.Collections.Generic.List<Entity.Number.Complex> MembersThatAreRootsAt(string equation, string names)
+        {
+            var values = names.Split(',').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0].Trim(), pair => pair[1].ToEntity());
+            Entity At(Entity expression) => values.Aggregate(expression, (current, pair) => current.Substitute(pair.Key, pair.Value));
+            var given = (Entity.Equalsf)At(equation.ToEntity());
+            var members = new System.Collections.Generic.List<Entity.Number.Complex>();
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            foreach (var member in solved)
+            {
+                var (written, condition) = member is Entity.Providedf(var expression, var predicate) ? (expression, predicate) : (member, (Entity)Entity.Boolean.True);
+                if (At(condition).Simplify().Evaled is Entity.Boolean { Value: false })
+                    continue;
+                var value = Assert.IsAssignableFrom<Entity.Number.Complex>(At(written).Evaled);
+                Assert.True(value.IsFinite, $"{member} of {equation} is {value} at {names}");
+                var residual = Assert.IsAssignableFrom<Entity.Number.Complex>((given.Left - given.Right).Substitute("x", value).Evaled);
+                Assert.True(((Entity.Number.Real)Entity.Number.Abs(residual)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) < 0,
+                    $"{member} of {equation} leaves {residual} at {names}");
+                if (!members.Any(other => ((Entity.Number.Real)Entity.Number.Abs(other - value)).EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-60")) < 0))
+                    members.Add(value);
+            }
+            return members;
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3088
+        // A coefficient that is 0 for every value of the names is no term: a x = a x was { 0 }, (a + b) x^2 = a x^2 + b x^2 + x - 3
+        // had two members over 0, and (a x + 1)^2 = a^2 x^2 + x threw.
+        [Theory]
+        [InlineData("(a + b) * x ^ 2 = a * x ^ 2 + b * x ^ 2 + x - 3", "a = 2, b = -3/7", 1)]
+        [InlineData("(sin(a) ^ 2 + cos(a) ^ 2 - 1) * x ^ 2 + x = 3", "a = 2", 1)]
+        [InlineData("(x / a + 1) ^ 2 = x ^ 2 / a ^ 2 + x", "a = 5/3", 1)]
+        [InlineData("(a * x + 1) ^ 2 = a ^ 2 * x ^ 2 + x", "a = 2", 1)]
+        [InlineData("(a * x + 1) ^ 2 = a ^ 2 * x ^ 2 + x", "a = 1 + i", 1)]
+        [InlineData("((a + i) * (a - i) - a ^ 2 - 1) * x ^ 2 + x = b", "a = 2, b = 3", 1)]
+        [InlineData("(sqrt(2) * sqrt(3) * a - sqrt(6) * a) * x ^ 2 + x = b", "a = 2, b = 3", 1)]
+        [InlineData("a * x + 1 = a * x", "a = 2", 0)]
+        [InlineData("(x + a) ^ 3 = x ^ 3 + 2", "a = -5/4", 2)]
+        [InlineData("a * x = b", "a = 2, b = 3", 1)]
+        public void Issue3088_ACoefficientThatIsZeroAtEveryValueOfTheNamesIsNoTerm(string equation, string names, int count)
+            => Assert.Equal(count, MembersThatAreRootsAt(equation, names).Count);
+
+        // https://github.com/asc-community/AngouriMath/issues/3088
+        [Theory]
+        [InlineData("a * x = a * x")]
+        [InlineData("(a + b) * x = a * x + b * x")]
+        [InlineData("(x + a) ^ 2 = x ^ 2 + 2 * a * x + a ^ 2")]
+        [InlineData("a * e ^ x = a * e ^ x")]
+        public void Issue3088_AnIdentityWithANameHoldsEverywhere(string equation)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            foreach (var number in new[] { "0", "2", "-7/3", "1 - 2i" })
+            {
+                Assert.True(solved.TryContains(number, out var contains), $"{equation}: {solved}");
+                Assert.True(contains, $"{number} is not in {solved}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3088
+        // A factor that is 0 for every value of the names makes the product 0 wherever it has a value, and a divisor that is
+        // leaves none: x (a - a) = 0 was { 0 }, and so was x / (a - a) = 0.
+        [Theory]
+        [InlineData("x * (a - a) = 0", "0; 1; 2 - i", "")]
+        [InlineData("(x - 1) * (a - a) = 0", "0; 1; 2 - i", "")]
+        [InlineData("sin(x) * (a * b - b * a) = 0", "0; 1; 2 - i", "")]
+        [InlineData("(x - 1) * (2 ^ (a + 1) - 2 * 2 ^ a) = 0", "0; 1; 2 - i", "")]
+        [InlineData("(a - a) / x = 0", "1; 2 - i", "0")]
+        [InlineData("(a - a) * ln(x) = 0", "1; 2 - i", "0")]
+        [InlineData("(a - a) * (x - 1) / (x - 2) = 0", "0; 1", "2")]
+        [InlineData("x * (a - a) = 2", "", "0; 1; 2 - i")]
+        [InlineData("x / (a - a) = 0", "", "0; 1; 2 - i")]
+        [InlineData("x / (a - a) + x = 2", "", "0; 1; 2 - i")]
+        public void Issue3088_AFactorThatIsZeroAtEveryValueOfTheNamesIsZero(string equation, string held, string left)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            foreach (var (numbers, expected) in new[] { (held, true), (left, false) })
+                foreach (var number in numbers.Split(new[] { ';' }, System.StringSplitOptions.RemoveEmptyEntries))
+                {
+                    Assert.True(solved.TryContains(number.ToEntity(), out var contains), $"{number} in {solved} undecided");
+                    Assert.True(expected == contains, $"{number} in {solved}");
+                }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3088
+        // Where x cancels and what is left is not 0 for every value of the names, no x is a root: over a + -a, each had one.
+        [Theory]
+        [InlineData("(a * tan(x) + b) / (tan(x) - c) = a")]
+        [InlineData("(a * sin(x) + b) / (sin(x) - c) = a")]
+        [InlineData("(a * cotan(b * x) + a ^ 2 - 1) / (cotan(b * x) - (1 - a)) = a")]
+        public void Issue3088_AnEquationThatXCancelsFromHasNoRoot(string equation)
+            => Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")));
+
+        // https://github.com/asc-community/AngouriMath/issues/3088
+        // Where what is left is 0 by an identity, or by a relation between radicals, every x at which the quotient has a value is one.
+        [Theory]
+        [InlineData("(a * sin(x) + sin(a) ^ 2 + cos(a) ^ 2 - 1 - a * c) / (sin(x) - c) = a")]
+        [InlineData("(a * sin(x) + sqrt(6) - sqrt(2) * sqrt(3) - a * c) / (sin(x) - c) = a")]
+        public void Issue3088_AnEquationThatXCancelsFromToZeroIsNotSaidToHaveNoRoot(string equation)
+            => Assert.False(equation.ToEntity().Solve("x").IsSetEmpty);
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // A root that squaring adds is dropped where the equation has a name in it, as where it has none: a (x - sqrt(x) - 6) = 0
+        // was { 4, 9 }, and at 4 it is -4 a = 0. In both codomains.
+        [Theory]
+        [InlineData("a * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(x - sqrt(x) - 6) * (a ^ 2 + 1) = 0", "9", "4")]
+        [InlineData("(ln(a ^ 2) + 7) * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(abs(a) + 1) * (x - sqrt(x) - 6) = 0", "9", "4")]
+        [InlineData("(x - sqrt(x) - 6) * (x - a) = 0", "9; a", "4")]
+        [InlineData("(x - sqrt(x) - 6) / (x - a) = 0", "9", "4")]
+        [InlineData("(sqrt(x + 7) - x - 1) * (x - a) = 0", "2; a", "-3")]
+        [InlineData("a * (sqrt(2x + 3) - x) = 0", "3", "-1")]
+        [InlineData("(sqrt(x + 4) + sqrt(x) - 1) * (x - a) = 0", "a", "9/4")]
+        [InlineData("sqrt(a * x + 7) - a * x = 1", "2 / a", "-3 / a")]
+        [InlineData("sqrt(x + a) = x + a - 6", "9 - a", "4 - a")]
+        [InlineData("sqrt(a * x + 4) - sqrt(a * x) = -1", "", "9/4 / a")]
+        [InlineData("a * (ln(x) - sqrt(ln(x)) - 2) = 0", "e ^ 4", "e")]
+        [InlineData("x - sqrt(x) - 2 + (a - a) * x = 0", "4", "1")]
+        [InlineData("sqrt(x + 7) - x + (a - a) * x = -2", "(5 + sqrt(37)) / 2", "(5 - sqrt(37)) / 2")]
+        [InlineData("x / sqrt(1 - x ^ 2) = 3 + (a - a) * x", "3 / sqrt(10)", "-3 / sqrt(10)")]
+        [InlineData("sqrt(sqrt(x)) - sqrt(x) + (a - a) / x = -1", "((3 + sqrt(5)) / 2) ^ 2", "((3 - sqrt(5)) / 2) ^ 2")]
+        [InlineData("(sin(a) ^ 2 + cos(a) ^ 2 - 1) * x + x - sqrt(x) = 2", "4", "1")]
+        public void Issue3106_ARootOfTheSquaredEquationOnlyIsNotAnsweredBesideAName(string equation, string roots, string added)
+        {
+            foreach (var codomain in new[] { AngouriMath.Core.Domain.Complex, AngouriMath.Core.Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+                // Over the reals the root a is provided the radicands are not negative at it.
+                foreach (var name in new Entity[] { "7/5", codomain == AngouriMath.Core.Domain.Real ? "13/4" : "-11/4" })
+                {
+                    var members = solved.Select(root => (Entity.Number.Complex)root.Substitute("a", name).EvalNumerical()).ToList();
+                    var expected = roots.Split(new[] { ';' }, System.StringSplitOptions.RemoveEmptyEntries).ToList();
+                    foreach (var root in expected)
+                        Assert.Contains(members, member => IsAt(member, root));
+                    Assert.DoesNotContain(members, member => IsAt(member, added));
+                    Assert.Equal(expected.Count, members.Count);
+
+                    bool IsAt(Entity.Number.Complex member, Entity value)
+                        => ((Entity.Number.Real)Entity.Number.Abs(member - (Entity.Number.Complex)value.Substitute("a", name).EvalNumerical()))
+                            .EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1E-40")) < 0;
+                }
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // The families of a sine through a root squaring added, arcsin(-3/4), leave -1/2 - 1/4 - 1/4 times the name.
+        [Theory]
+        [InlineData("a * (sin(x) - sqrt(1 + sin(x)) + 1/4) = 0", "x")]
+        [InlineData("sin(a * x) - sqrt(1 + sin(a * x)) + 1/4 = 0", "a * x")]
+        public void Issue3106_AFamilyOfTheSquaredEquationOnlyIsNotAnsweredBesideAName(string equation, string argument)
+        {
+            var family = Assert.IsType<Entity.Set.IndexedUnionf>(equation.ToEntity().Solve("x"));
+            var members = Assert.IsType<Entity.Set.FiniteSet>(family.Body);
+            Assert.Equal(2, members.Count);
+            foreach (var member in members)
+            {
+                var sine = MathS.Sin(argument.ToEntity().Substitute("x", member)).Substitute((Entity.Variable)family.Var, 1).Substitute("a", "7/5").EvalNumerical();
+                Assert.True(Entity.Number.Abs(sine - "5/4".EvalNumerical()) < 1e-20, $"{member}: {sine}");
+            }
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // What is a root for a part of the values of the name is kept, whichever part: each of these is one at the value given.
+        [Theory]
+        [InlineData("sqrt(x) = a", "a = 3", "9")]
+        [InlineData("x - sqrt(x) = a ^ 2 + a", "a = 2", "9")]
+        [InlineData("x - sqrt(x) = a ^ 2 + a", "a = -3", "9")]
+        [InlineData("sqrt(x + a) = x", "a = -3/16", "1/4")]
+        [InlineData("sqrt(x + a) = x", "a = -3/16", "3/4")]
+        [InlineData("x - sqrt(a ^ 2 * x) - 6 * a ^ 2 = 0", "a = -2", "36")]
+        [InlineData("x - a * sqrt(x) - 6 * a ^ 2 = 0", "a = 2", "36")]
+        [InlineData("x - a * sqrt(x) - 6 * a ^ 2 = 0", "a = -2", "16")]
+        [InlineData("a * (sqrt(x) - a) = 0", "a = 3", "9")]
+        [InlineData("(x - sqrt(x) - 6) * (sqrt(x) - a) = 0", "a = 5", "25")]
+        public void Issue3106_ARootForAPartOfTheValuesOfANameIsKept(string equation, string name, string root)
+        {
+            var (of, value) = (name.Split('=')[0].Trim(), name.Split('=')[1].ToEntity());
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Contains(solved, member => member.Substitute(of, value).Simplify() is var at
+                && at.Evaled is Entity.Number.Complex number && Entity.Number.Abs((Entity.Number.Complex)(number - root.EvalNumerical())) < 1e-20);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3106
+        // In a system the name is another unknown: x = 4 is a solution of y (x - sqrt(x) - 6) = 0 with y = 0.
+        [Fact]
+        public void Issue3106_ARootAtASingleValueOfAnotherUnknownIsNotLostFromASystem()
+        {
+            var rows = MathS.Equations("y * (x - sqrt(x) - 6)", "x + y - 4").Solve("x", "y");
+            Assert.NotNull(rows);
+            Assert.Contains(Enumerable.Range(0, rows!.RowCount), row => rows[row, 0].Evaled == 4 && rows[row, 1].Evaled == 0);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3089
+        // A quartic with a name in it that is biquadratic for every value of the name, or whose resolvent's P is 0 for each:
+        // every member was 0/0, at each value or at those of one sign.
+        [Theory]
+        [InlineData("(x + a) ^ 4 = 2", "a = 3")]
+        [InlineData("(x + a) ^ 4 = 2", "a = -2/5")]
+        [InlineData("(x + 1 / a) ^ 4 = b", "a = 3, b = -2")]
+        [InlineData("(x + a) ^ 4 + b * (x + a) ^ 2 = 1", "a = 2, b = 3")]
+        [InlineData("(x + a) ^ 4 + b * (x + a) ^ 2 = 1", "a = -1/2, b = -7/3")]
+        [InlineData("x ^ 4 - 6 * a * x ^ 2 + x - 3 * a ^ 2 = 0", "a = 2")]
+        [InlineData("x ^ 4 - 6 * a * x ^ 2 + x - 3 * a ^ 2 = 0", "a = -2/3")]
+        [InlineData("x ^ 4 - 6 * a * x ^ 2 + x - 3 * a ^ 2 = 0", "a = 1/3 + i")]
+        // tan(t) = a sin(t) in x = e^(i t).
+        [InlineData("-1/2 * i * a * x ^ 4 + i * x ^ 3 - i * x + 1/2 * i * a = 0", "a = 3")]
+        [InlineData("-1/2 * i * a * x ^ 4 + i * x ^ 3 - i * x + 1/2 * i * a = 0", "a = 1/4")]
+        public void Issue3089_EveryMemberForAQuarticWithANameIsARoot(string equation, string names)
+            => Assert.Equal(4, MembersThatAreRootsAt(equation, names).Count);
+
+        // https://github.com/asc-community/AngouriMath/issues/3090
+        // A cube shifted by what is not a polynomial in the names lost a root to 0/0, as one shifted by a polynomial did (#3017).
+        [Theory]
+        [InlineData("(x + 1 / a) ^ 3 = 2", "a = 3")]
+        [InlineData("(x + 1 / a) ^ 3 = 2", "a = -3/4")]
+        [InlineData("(x + sqrt(a)) ^ 3 = 2", "a = 3")]
+        [InlineData("(x + sin(a)) ^ 3 = b", "a = 2, b = -5")]
+        [InlineData("(x + a / b) ^ 3 = 1", "a = 2, b = -5")]
+        public void Issue3090_EveryMemberForACubeShiftedByAFunctionOfANameIsARoot(string equation, string names)
+            => Assert.Equal(3, MembersThatAreRootsAt(equation, names).Count);
+
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // A root of one factor where another has no value is no root of the product, with a name in it as without: 0 times
+        // ln(0) - a evaluates to 0, and x (ln(x) - a) = 0 kept 0.
+        [Theory]
+        [InlineData("x * (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("x ^ 2 * (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("(x ^ 2 - 1) * (ln(x - 1) - a) = 0", "1", "a = 2")]
+        [InlineData("(x - a) * (ln(x - a) - 2) = 0", "a", "a = 2")]
+        [InlineData("(x - b) * (1 / (x - b) - 2) = 0", "b", "b = 3")]
+        [InlineData("x / (ln(x) - a) = 0", "0", "a = 2")]
+        [InlineData("x * (x - 1) / (ln(x) - a) = 0", "0", "a = 2")]
+        public void Issue3091_ARootWhereAnotherFactorHasNoValueIsNotKept(string equation, string excluded, string names)
+        {
+            var solved = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.DoesNotContain(solved, member => (member - excluded.ToEntity()).Simplify().Evaled == 0);
+            foreach (var root in MembersThatAreRootsAt(equation, names))
+                Assert.NotEqual(excluded.ToEntity().Substitute("a", 2).Substitute("b", 3).Evaled, root);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // A family loses the member where the other factor has no value, and a factor left unsolved does not keep the other's root.
+        [Fact]
+        public void Issue3091_AFamilyLosesTheMemberWhereAnotherFactorHasNoValue()
+        {
+            var solved = Assert.IsAssignableFrom<Entity.Set>("sin(x) * (ln(x) - a) = 0".ToEntity().Solve("x").Substitute("a", 2).InnerSimplified);
+            Assert.True(solved.TryContains(0, out var zero) && !zero, solved.Stringize());
+            Assert.True(solved.TryContains(MathS.pi, out var pi) && pi, solved.Stringize());
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3091
+        // 0^a has a value where Re(a) > 0, and x (x^a - b) = 0 has the root 0 there and only there.
+        [Fact]
+        public void Issue3091_ARootIsProvidedWhereThePowerOfZeroHasAValue()
+        {
+            var solved = Assert.IsType<Entity.Set.FiniteSet>("x / (x ^ a - b) = 0".ToEntity().Solve("x"));
+            var (root, condition) = Assert.IsType<Entity.Providedf>(Assert.Single(solved));
+            Assert.Equal(0, root.Evaled);
+            Assert.Equal(Entity.Boolean.True, condition.Substitute("a", 2).Evaled);
+            Assert.Equal(Entity.Boolean.False, condition.Substitute("a", -1).Evaled);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3087
+        // 1 - erf(20) is 5.4 10^(-176), and evaluates to 0: x (1 - erf(20)) = 2, which has the root 2 / (1 - erf(20)), was
+        // simplified to -2 = 0 and answered { }, as was an equation with that product anywhere in it.
+        [Theory]
+        [InlineData("x * (1 - erf(20)) = 2")]
+        [InlineData("x * (1 - erf(250)) = 2")]
+        [InlineData("a * x * (1 - erf(250)) = 2")]
+        [InlineData("x ^ 2 * (1 - erf(20)) = 2")]
+        [InlineData("x * (sqrt(1 + 10 ^ (-70)) - 1) = 2")]
+        [InlineData("e ^ (x * (1 - erf(20))) = 2")]
+        [InlineData("(x - 1) * (x * (1 - erf(20)) - 2) = 0")]
+        public void Issue3087_AnEquationWithACoefficientRoundedToZeroIsNotSaidToHaveNoRoot(string equation)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            Assert.False(solved is Entity.Set.FiniteSet, $"{equation}: {solved}");
+            Assert.False(solved.IsSetEmpty);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3087
+        // The product is 0 where the other factor is, and only there; where the coefficient cancels as written, everywhere.
+        [Fact]
+        public void Issue3087_AProductWithACoefficientRoundedToZeroIsZeroWhereTheOtherFactorIs()
+        {
+            Assert.Equal(0, Assert.Single(Assert.IsType<Entity.Set.FiniteSet>("x * (1 - erf(250)) = 0".ToEntity().Solve("x"))));
+            Assert.Equal(-1, Assert.Single(Assert.IsType<Entity.Set.FiniteSet>("(x + 1) * (1 - erf(20)) = 0".ToEntity().Solve("x"))));
+            Assert.Equal(MathS.Sets.C, "x * (1 - erf(20)) = x * (1 - erf(20))".ToEntity().Solve("x"));
+            Assert.Empty(Assert.IsType<Entity.Set.FiniteSet>("x * (sqrt(6) - sqrt(2) * sqrt(3)) = 2".ToEntity().Solve("x")));
         }
 
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
