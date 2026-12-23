@@ -2163,6 +2163,29 @@ claim was wrong.
 | `ln(-2 e^((x + 3)^2 ln(x + 2)))`, the same | `0` | `NaN` |
 | `ln(i (floor((x + 2) / 100) + 1) (x + 3) - 2)` | `0` | `NaN` |
 
+### A symbolic derivative with a root of a negative number, or with two arccotangents, is not given a value where the function jumps
+
+**Silent: wrong values become `NaN`.** `f.Differentiate(x)` wrote no condition in two cases, and put in where the function jumps
+it had a value ([#3103](https://github.com/asc-community/AngouriMath/issues/3103)).
+
+- An argument of `x`, real numbers and roots, without a logarithm: `sqrt(x + 2) (x + 3) - 2` crosses the negative reals at -3,
+  where the root is `i`. One that cannot cross by its shape has no condition, as before: `sqrt(x^2 - 1)`, `arcosh(x)`,
+  `x^(1/3)`, `ln(x + sqrt(x^2 - 1))`, `arctan(x / sqrt(1 - x^2))`. The integrator and limits take derivatives
+  without the new conditions.
+- `arccotan` of a real argument beside another one. Where the two jump to the same side and the jumps cancel, the derivative is
+  kept: `arccotan(x) - arccotan(2 x)` at 0 is 1, as it was.
+
+Judged by mpmath's one-sided difference quotients, against the commit before: of 2063 generated with a root, 359 wrong are `NaN` or
+right, and 10 right become `NaN`, where the argument touches its cut at the 6th order. Of 1628 with two or three `arccotan`,
+1285 wrong are `NaN` or right, and 12 right become `NaN`, all with one of `-(x + 3)^2`, which jumps on both sides.
+
+| `f.Differentiate(x)` put in at -3 | Was, on master 119ac5680 | Now |
+|---|---|---|
+| `ln(-2 e^(sqrt(x + 2) (x + 3)^2))`, whose value is apart from both sides' | `0` | `NaN` |
+| `ln(sqrt(x + 2) (x + 3) - 2)`, which jumps | `-1/2 i` | `NaN` |
+| `arccotan(x + 3) + arccotan(x^3 + 27)`, from `-pi` to `pi` | `-28` | `NaN` |
+| `arccotan(x + 3) - arccotan(2 x + 6)` | `1` | the same |
+
 ### A family of roots through arccotan or arccosec loses only the member at the point they leave out
 
 **Silent: `{ }` becomes a family of roots, and some families gain their missing half.** `e^(arccotan(x)) = 1` is

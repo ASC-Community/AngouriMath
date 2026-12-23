@@ -596,6 +596,55 @@ namespace AngouriMath.Tests.Convenience
             AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
         }
 
+        /// <summary>
+        /// Two jumps that had no condition: an argument with a root of a negative number in it and no logarithm, which
+        /// <c>sqrt(x + 2) (x + 3) - 2</c> crosses the negative reals with at -3, and arccot of a real argument beside another
+        /// one, <c>arccotan(x + 3) + arccotan(x^3 + 27)</c>, from -pi to pi there. Where the jumps of two arccots cancel, as in
+        /// <c>arccotan(x) - arccotan(2 x)</c>, the derivative is kept. The expected values are mpmath's one-sided difference
+        /// quotients; NaN is no derivative.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3103">#3103</a>
+        /// </summary>
+        [Theory]
+        [InlineData("ln(-2 e^(sqrt(x + 2) (x + 3)^2))", "-3", double.NaN, 0.0)]
+        [InlineData("ln(-2 e^(-sqrt(x + 2) (x + 3)^2))", "-3", 0.0, 0.0)]
+        [InlineData("ln(sqrt(x + 2) (x + 3) - 2)", "-3", double.NaN, 0.0)]
+        [InlineData("ln(sqrt(x + 2) (x + 3) + 2)", "-3", 0.0, 0.5)]
+        [InlineData("cos(sqrt(sqrt(x + 2) (x + 3) - 4))", "-3", 0.0, -0.9067151019617547)]
+        [InlineData("arccotan(x + 3) + arccotan(x^3 + 27)", "-3", double.NaN, 0.0)]
+        [InlineData("arccotan(x) + arccotan(x + 1)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x) + arccotan(x + 1)", "1", -0.7, 0.0)]
+        [InlineData("arccotan(x) + arccotan(-x)", "0", double.NaN, 0.0)]
+        [InlineData("arccotan(x) - arccotan(2 x)", "0", 1.0, 0.0)]
+        [InlineData("arccotan(3 x + 3) - arccotan(x + 1) + arccotan(x)", "-1", -2.5, 0.0)]
+        [InlineData("arccotan(x ^ 3) - arccotan(x)", "0", 1.0, 0.0)]
+        [InlineData("arccotan(sin(x)) - arccotan(x)", "0", 0.0, 0.0)]
+        [InlineData("arccotan(x) ^ 2 - arccotan(2 x) ^ 2", "0", double.NaN, 0.0)]
+        [InlineData("sin(2 arccotan(x)) + arccotan(x - 1)", "0", 1.5, 0.0)]
+        public void Issue3103_TheSymbolicDerivativeWhereARootOrTwoArccotangentsJump(string input, string at, double re, double im)
+        {
+            var derivative = input.ToEntity().Differentiate("x");
+            AssertTheDerivative(derivative.Substitute("x", at.ToEntity()).Evaled, re, im);
+            AssertTheDerivative(derivative.Simplify().Substitute("x", at.ToEntity()).Evaled, re, im);
+        }
+
+        // Real, on one side of the reals, or of one phase between its zeros: none of these arguments crosses a cut.
+        [Theory]
+        [InlineData("sqrt(x^2 - 1)")]
+        [InlineData("x ^ (1/3)")]
+        [InlineData("arcosh(x)")]
+        [InlineData("arsinh(sqrt(x))")]
+        [InlineData("arsinh(x sqrt(x + 1))")]
+        [InlineData("sqrt(1 - sqrt(x))")]
+        [InlineData("ln(x sqrt(x - 1))")]
+        [InlineData("sqrt(x sqrt(x + 1))")]
+        [InlineData("arctan(x sqrt(x - 1))")]
+        [InlineData("arctan(sqrt(x) (1 - x^2) ^ (-1/4) / sqrt(-sqrt(-9)))")]
+        [InlineData("arcsin(x / sqrt(x^2 + 1))")]
+        [InlineData("ln(2 sqrt(x^2 + x + 1) + 2 x + 1)")]
+        [InlineData("arccotan(x) - arccotan(2 x)")]
+        public void Issue3103_ARootOrAPairThatCannotJumpIsNotConditioned(string input)
+            => Assert.DoesNotContain(input.ToEntity().Differentiate("x").Nodes, node => node is Entity.Imf or Entity.Ref or Entity.Equalsf { Left: Entity.Variable });
+
         private static void AssertTheDerivative(Entity value, double re, double im)
         {
             if (double.IsNaN(re))

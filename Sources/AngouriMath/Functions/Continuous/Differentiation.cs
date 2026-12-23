@@ -288,8 +288,9 @@ namespace AngouriMath
         /// be on the cut's line throughout and to the second otherwise,
         /// and where the condition is long (<see cref="NestedConditionSize"/>), cut down to the parts that fit,
         /// down to the argument being off the cut alone. Built of <c>x</c>
-        /// and real numbers alone, it is read where a logarithm is in it and it can cross the cut:
-        /// <c>ln(x)^2</c> and <c>arctan(ln(x))</c> at -1 can, <c>ln(ln(x))</c> cannot; and where it is
+        /// and real numbers alone, it is read where it can cross the cut:
+        /// <c>ln(x)^2</c> and <c>arctan(ln(x))</c> at -1 can, <c>ln(ln(x))</c> cannot, and nor can <c>x sqrt(x + 1)</c>,
+        /// real or imaginary (<see cref="CannotCrossItsCut"/>); and where it is
         /// real on intervals only and arrives at them from off the reals at a point where it has a
         /// value, there only: <c>x^(3/2) - 1</c> arrives at -1 from below at 0, so ln of it jumps there.
         /// A real root of a negative base, Ei, and li on (0, 1) take neither side's value, and a
@@ -311,7 +312,7 @@ namespace AngouriMath
             if (!anyComplex)
                 return rule;
             // Simplify asks for the derivative of one node of one expression many times over.
-            var key = (this, beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this, variable);
+            var key = (this, beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this, variable, WantedOnAnOpenSet);
             var known = conditionsWritten ??= new();
             if (!known.TryGetValue(key, out var where))
             {
@@ -345,7 +346,14 @@ namespace AngouriMath
         [System.ThreadStatic] private static bool writingACondition;
 
         /// <summary>The conditions <see cref="WhereItDoesNotJump(Entity, Variable)"/> wrote, by node, expression and variable.</summary>
-        [System.ThreadStatic] private static Dictionary<(Entity Node, Entity Whole, Variable Variable), Entity>? conditionsWritten;
+        [System.ThreadStatic] private static Dictionary<(Entity Node, Entity Whole, Variable Variable, bool OnAnOpenSet), Entity>? conditionsWritten;
+
+        /// <summary>
+        /// Whether the derivative is taken to be compared with an integrand, or for a limit, which reads it beside the point:
+        /// there it is wanted on an open set, and a condition for a point of it is only carried along. With one on
+        /// <c>arcsin(x)^pi</c>, <c>limit(ln(arcsin(x)^pi) / ln(x), x, 0)</c> took 51 s, and without 0.6 s.
+        /// </summary>
+        private static bool WantedOnAnOpenSet => Functions.Algebra.Integration.IsIntegrating || readingBesideThePoint > 0 || limitsBeingTaken > 0;
 
         /// <summary>The condition of <see cref="WhereItDoesNotJump(Entity, Variable)"/>: true where there is none.</summary>
         private Entity WhereItDoesNotJump(Variable variable)
@@ -361,9 +369,9 @@ namespace AngouriMath
                 // One of x and real numbers leaves the reals through a root or a logarithm of a negative number. Where
                 // it does so only on intervals, it meets a cut off their ends only along it, and at an end only where
                 // the end is a point it arrives at from off the reals, the 0 of a root's base: there alone a condition
-                // is written. Otherwise it is read only where there is a logarithm in it: reading the roots
-                // antiderivatives are written in wrote conditions on arsinh(x^(5/2))'s derivative, and made the
-                // integrator's check of sqrt(a x^13) / sqrt(1 + x^5)'s hold for x >= 0 alone.
+                // is written. Otherwise it is read as any other, but not where only roots take it off the reals and
+                // the derivative is wanted on an open set: that made the integrator's check of sqrt(a x^13) / sqrt(1 + x^5)'s
+                // hold for x >= 0 alone.
                 if (!HasANumberOffTheRealLine(argument))
                 {
                     List<Entity>? arrivals = alongTheReals && this is not Arccotanf ? new() : null;
@@ -380,7 +388,8 @@ namespace AngouriMath
                             where = And(where, Or(!onTheCut(r, m), holds));
                         continue;
                     }
-                    if (!argument.Nodes.Any(static node => node is Logf))
+                    if (!argument.Nodes.Any(static node => node is Logf)
+                        && (WantedOnAnOpenSet || CannotCrossItsCut(argument, variable, alongTheReals)))
                         continue;
                 }
                 // Imaginary for every real x, i x sin(x) meets the reals at 0 alone, which is on no cut on them a
@@ -531,6 +540,107 @@ namespace AngouriMath
                 || this is Powf(_, var exponent) && (exponent.ContainsNode(variable) || Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is null));
         }
 
+        /// <summary>
+        /// Whether <paramref name="argument"/>, built of <paramref name="variable"/>, real numbers and roots, meets this
+        /// function's cut only along it, by its shape: a product of powers of real expressions has one phase between the
+        /// zeros of those, and is 0 at them, on no cut but arccot's; and <c>v + sqrt(v^2 + 1)</c>, arsinh's, is a negative
+        /// real for no <c>v</c>.
+        /// </summary>
+        private bool CannotCrossItsCut(Entity argument, Variable variable, bool alongTheReals)
+            // A root is 0 with no derivative: arccot(sqrt(x)).
+            => (this is not Arccotanf || argument is Powf(_, var power) && power.Evaled is Real below && below < Integer.One)
+                    && PhaseOf(argument, variable) is not PhaseKind.Unknown
+                || alongTheReals && this is Logf or Powf && argument is Sumf(var left, var right)
+                    && (IsTheRootOfOnePlusTheSquare(right, left) || IsTheRootOfOnePlusTheSquare(left, right));
+
+        // sqrt(v^2 + 1).
+        private static bool IsTheRootOfOnePlusTheSquare(Entity root, Entity v)
+            => root is Powf(Sumf(var a, var b), Rational half) && half == Rational.Create(1, 2)
+                && (b == Integer.One && a is Powf(var u, Integer(2)) && u == v || a == Integer.One && b is Powf(var w, Integer(2)) && w == v);
+
+        /// <summary>What an expression of <c>x</c> and real numbers is a real number times, on each interval between its zeros.</summary>
+        private enum PhaseKind
+        {
+            Unknown = 0,
+            /// <summary>A number of modulus 1.</summary>
+            Fixed,
+            /// <summary>1 or i.</summary>
+            RealOrImaginary,
+            /// <summary>1.</summary>
+            Real,
+        }
+
+        /// <summary>
+        /// The phase of a product of powers of real expressions: <c>t^p</c> is <c>|t|^p e^(i pi p)</c> where <c>t</c> is
+        /// negative, so <c>x sqrt(x + 1)</c> is real or imaginary, and <c>(x sqrt(x + 1))^2</c> real.
+        /// </summary>
+        private static PhaseKind PhaseOf(Entity product, Variable variable)
+        {
+            if (product is not (Mulf or Divf or Powf))
+                return Functions.TreeAnalyzer.IsRealValued(product, variable) ? PhaseKind.Real : PhaseKind.Unknown;
+            return PowersOf(product, variable, out _) is not { } powers ? PhaseKind.Unknown
+                : powers.Keys.Any(@base => !IsRealOrARealRoot(@base, variable)) ? PhaseKind.Fixed
+                : powers.Values.All(static power => power is Integer) ? PhaseKind.Real
+                : powers.Values.All(static power => (2 * power) is Integer) ? PhaseKind.RealOrImaginary : PhaseKind.Fixed;
+        }
+
+        // A real root of a real expression is real too: (-8)^(1/3) is -2.
+        private static bool IsRealOrARealRoot(Entity e, Variable variable)
+            => Functions.TreeAnalyzer.IsRealValued(e, variable)
+                || e is Powf(var @base, var exponent) && !exponent.ContainsNode(variable)
+                    && Numerics.IntervalEvaluation.TheRealRootIsTaken(exponent.Evaled) is not null && Functions.TreeAnalyzer.IsRealValued(@base, variable);
+
+        /// <summary>
+        /// The real powers <paramref name="product"/> is a product of, each base real, a number or itself of one phase, and whether
+        /// the number they are multiplied by is <paramref name="negative"/>; <see langword="null"/> where it is not one.
+        /// </summary>
+        private static Dictionary<Entity, Real>? PowersOf(Entity product, Variable variable, out bool negative)
+        {
+            var powers = new Dictionary<Entity, Real>();
+            var isNegative = false;
+            var read = Gather(product, Integer.One);
+            negative = isNegative;
+            return read ? powers : null;
+
+            bool Add(Entity @base, Real power)
+            {
+                powers[@base] = powers.TryGetValue(@base, out var already) ? already + power : power;
+                return true;
+            }
+
+            // The factors of part to a whole power.
+            bool Gather(Entity part, Integer power)
+            {
+                if (!part.ContainsNode(variable))
+                {
+                    // sqrt(-2) turns the product, by as much for every x.
+                    if (part.Evaled is not Real number)
+                        return part.Evaled is Complex { IsNaN: false, IsZero: false } && Add(part, power);
+                    if (number.IsZero || number.IsNaN)
+                        return false;
+                    isNegative ^= number.IsNegative && !power.EInteger.IsEven;
+                    return true;
+                }
+                switch (part)
+                {
+                    case Variable:
+                        return Add(part, power);
+                    case Mulf(var a, var b):
+                        return Gather(a, power) && Gather(b, power);
+                    case Divf(var a, var b):
+                        return Gather(a, power) && (-power).Evaled is Integer inverse && Gather(b, inverse);
+                    case Powf(var @base, Integer whole):
+                        return (power * whole).Evaled is Integer times && Gather(@base, times);
+                    case Powf(var @base, var exponent) when !exponent.ContainsNode(variable) && exponent.Evaled is Real { IsNaN: false } root:
+                        if (!Functions.TreeAnalyzer.IsRealValued(@base, variable) && PhaseOf(@base, variable) is PhaseKind.Unknown)
+                            return false;
+                        return Numerics.IntervalEvaluation.TheRealRootIsTaken(root) is null ? Add(@base, root * power) : Add(part, power);
+                    default:
+                        return Functions.TreeAnalyzer.IsRealValued(part, variable) && Add(part, power);
+                }
+            }
+        }
+
         private const LeavesTheReals Arrives = LeavesTheReals.OnlyAlongAnInterval | LeavesTheReals.ArrivesWhereFinite;
 
         /// <summary>
@@ -592,6 +702,23 @@ namespace AngouriMath
             if (Functions.TreeAnalyzer.IsRealValued(argument, variable))
                 return LeavesTheReals.Never;
             const LeavesTheReals none = LeavesTheReals.Unknown;
+            if (argument is Mulf or Divf or Powf(_, Integer) && PowersOf(argument, variable, out var negative) is { } powers
+                && powers.Keys.All(@base => IsRealOrARealRoot(@base, variable)))
+            {
+                var roots = powers.Where(static power => power.Value is not Integer).ToList();
+                if (roots.Count is 0)
+                    return LeavesTheReals.Never;
+                if (roots.Count == powers.Count)
+                {
+                    // x sqrt(x) is x^(3/2).
+                    if (roots.Count is 1)
+                        return Scaled(negative ? Integer.MinusOne : Integer.One, HowItLeavesTheReals(roots[0].Key.Pow(roots[0].Value), variable, arrivals));
+                    // Each turns by pi p at most, so together by no more than pi: sqrt(x) sqrt(x + 1).
+                    if (roots.All(static root => root.Value.IsPositive)
+                            && roots.Aggregate((Real)Integer.Zero, static (sum, root) => sum + root.Value) <= Integer.One)
+                        return negative ? LeavesTheReals.Downwards : LeavesTheReals.Upwards;
+                }
+            }
             switch (argument)
             {
                 case Logf(var @base, var antilogarithm) when !@base.ContainsNode(variable) && @base.Evaled is Real { IsPositive: true } b:
@@ -647,10 +774,15 @@ namespace AngouriMath
                     return Scaled(a, HowItLeavesTheReals(b, variable, arrivals));
                 case Mulf(var a, var b) when IsANonZeroConstant(b, variable):
                     return Scaled(b, HowItLeavesTheReals(a, variable, arrivals));
-                case Mulf(var a, var b) when InTheFirstQuadrant(a, variable) && InTheFirstQuadrant(b, variable):
-                    return LeavesTheReals.Upwards;
                 case Divf(var a, var b) when IsANonZeroConstant(b, variable):
                     return Scaled(b, HowItLeavesTheReals(a, variable, arrivals));
+                // Real on the same intervals, and with no value where the real divisor is 0.
+                case Divf(var a, var b) when Functions.TreeAnalyzer.IsRealValued(b, variable):
+                    return HowItLeavesTheReals(a, variable, arrivals) & Arrives;
+                // (a t + b) / (c t + d) with real numbers is real only where t is: (sqrt(x + 1) - 1) / (sqrt(x + 1) + 1).
+                case Divf(var a, var b) when a.Nodes.FirstOrDefault(node => node is Powf(_, not Integer) && node.ContainsNode(variable)) is { } root
+                        && IsLinearIn(a, root) && IsLinearIn(b, root):
+                    return HowItLeavesTheReals(root, variable, arrivals) & Arrives;
                 // The imaginary part of c / t is -c Im(t) / |t|^2.
                 case Divf(var a, var b) when IsANonZeroConstant(a, variable):
                     return Flipped(Scaled(a, HowItLeavesTheReals(b, variable, arrivals)));
@@ -662,6 +794,15 @@ namespace AngouriMath
                     return none;
             }
 
+            bool IsLinearIn(Entity e, Entity t) => e == t || (e switch
+            {
+                _ when !e.ContainsNode(variable) => e.Evaled is Real { IsNaN: false },
+                Sumf(var a, var b) => IsLinearIn(a, t) && IsLinearIn(b, t),
+                Minusf(var a, var b) => IsLinearIn(a, t) && IsLinearIn(b, t),
+                Mulf(var a, var b) => (IsANonZeroConstant(a, variable) || IsANonZeroConstant(b, variable)) && IsLinearIn(a, t) && IsLinearIn(b, t),
+                Divf(var a, var b) => IsANonZeroConstant(b, variable) && IsLinearIn(a, t),
+                _ => false
+            });
             static bool IsANonZeroConstant(Entity e, Variable x) => !e.ContainsNode(x) && e.Evaled is Real { IsZero: false, IsNaN: false };
             static LeavesTheReals Scaled(Entity constant, LeavesTheReals kind)
                 => constant.Evaled is Real { IsNegative: true } ? Flipped(kind) : kind;
@@ -673,11 +814,6 @@ namespace AngouriMath
             static LeavesTheReals Summed(LeavesTheReals a, LeavesTheReals b)
                 => a == LeavesTheReals.Never ? b : b == LeavesTheReals.Never ? a
                     : a & b & (LeavesTheReals.Upwards | LeavesTheReals.Downwards);
-            // A root to at most 1/2 of a real expression: real and positive, or on the positive imaginary axis.
-            static bool InTheFirstQuadrant(Entity e, Variable x)
-                => e is Powf(var @base, var exponent) && !exponent.ContainsNode(x) && exponent.Evaled is Real { IsPositive: true } p
-                    && p.EDecimal.CompareTo(EDecimal.FromString("0.5")) <= 0 && Functions.TreeAnalyzer.IsRealValued(@base, x)
-                    && Numerics.IntervalEvaluation.TheRealRootIsTaken(p) is null;
         }
 
         /// <summary>
@@ -702,6 +838,11 @@ namespace AngouriMath
                 Mulf(var a, var b) when NonZeroConstant(b, variable) => OnTheImaginaryAxisOnlyOnAnOpenSet(a, variable),
                 Divf(var a, var b) when NonZeroConstant(b, variable) => OnTheImaginaryAxisOnlyOnAnOpenSet(a, variable),
                 Divf(var a, var b) when NonZeroConstant(a, variable) => OnTheImaginaryAxisOnlyOnAnOpenSet(b, variable),
+                // Off the axis wherever it is not real: sqrt(2) sqrt(tan(x)) - 1.
+                Sumf(var a, var b) when NonZeroConstant(b, variable) => PhaseOf(a, variable) is PhaseKind.RealOrImaginary,
+                Sumf(var a, var b) when NonZeroConstant(a, variable) => PhaseOf(b, variable) is PhaseKind.RealOrImaginary,
+                Minusf(var a, var b) when NonZeroConstant(b, variable) => PhaseOf(a, variable) is PhaseKind.RealOrImaginary,
+                Minusf(var a, var b) when NonZeroConstant(a, variable) => PhaseOf(b, variable) is PhaseKind.RealOrImaginary,
                 _ => false,
             };
         }
@@ -2389,13 +2530,15 @@ namespace AngouriMath
             // - or G, F with this node moved to A - pi, agrees with F there in value and in
             //   derivative, which then is the rule's: x^2 arccot(x), arccot(x^3)^2, cos(arccot(x^3)).
             //   arccot(x)^2 has slopes pi and -pi at 0, and G's derivative differs.
-            // Where all four derivatives of the argument are 0, and where F holds another arccot of
-            // a real argument, whose jumps can cancel this one's (arccot(x) - arccot(x^3)), the rule
-            // is claimed as before. Where F is G for every x (sin(2 arccot(x)), tan(arccot(x))), it
+            // Where all four derivatives of the argument are 0 the rule is claimed. Where F holds another
+            // arccot of a real argument, whose jump can cancel this one's, G has it moved too where it is
+            // 0 at the point and passes 0 to the same side: arccot(x) - arccot(2 x), arccot(x) - arccot(x^3).
+            // Where F is G for every x (sin(2 arccot(x)), tan(arccot(x))), it
             // does not jump at all. Off the real line the argument is not real near the point, and
             // the rule is kept: at x = i arccot(x^2 + 1) stays at pi/2 on both sides along the real
             // line, with derivative -2 i.
             // https://github.com/asc-community/AngouriMath/issues/2819
+            // https://github.com/asc-community/AngouriMath/issues/3103
             /// <inheritdoc/>
             protected override Entity InnerDifferentiate(Variable variable)
             {
@@ -2404,29 +2547,84 @@ namespace AngouriMath
                 if (ruleOnly || !TreeAnalyzer.IsRealValued(Argument, variable))
                     return rule;
                 var whole = beingDifferentiated is { } outer && outer.ContainsNode(this) ? outer : this;
-                if (whole.Nodes.Any(node => node is Arccotanf other && other != this && other.ContainsNode(variable)
-                        && TreeAnalyzer.IsRealValued(other.Argument, variable)))
+                var others = whole.Nodes.Where(node => node is Arccotanf other && other != this && other.ContainsNode(variable)
+                        && TreeAnalyzer.IsRealValued(other.Argument, variable)).Distinct().Cast<Arccotanf>().ToList();
+                if (others.Count > 0 && WantedOnAnOpenSet)
                     return rule;
                 var saved = (beingDifferentiated, ruleOnly);
                 (beingDifferentiated, ruleOnly) = (null, true);
                 try
                 {
-                    var across = whole.Substitute(this, this - MathS.pi);
-                    var difference = (across - whole).InnerSimplified;
-                    var gap = IsANonZeroNumber(difference) ? (Complex)difference.Evaled : Sampled(difference, variable);
-                    // The points it is read at can all be on one side of a corner F has elsewhere.
-                    if (gap is not null && !IsANonZeroNumber(difference)
-                        && whole.Nodes.Any(node => node != this && node.ContainsNode(variable) && !HasNoBranchOfItsOwn(node, variable)))
-                        gap = AcrossAsOneFormula(whole, new[] { ((Entity)this, this - MathS.pi) }, false, variable);
-                    if (gap is { IsZero: true })
+                    var unlessItIsZero = Or(!Argument.EqualTo(Integer.Zero), !variable.In(Core.Domain.Real));
+                    // Those that jump with this one, to the same side; those that may, as the point says; and those whose
+                    // jumps are not told apart from this one's, which one is in the argument of the other.
+                    List<Entity> together = new() { this };
+                    List<Arccotanf> perhaps = new();
+                    Entity where = Boolean.True;
+                    foreach (var other in others)
+                        if (other.ContainsNode(this) || ContainsNode(other))
+                            where = And(where, !other.Argument.EqualTo(Integer.Zero));
+                        else
+                            switch (SideOf(other, inner, variable))
+                            {
+                                case null:
+                                    perhaps.Add(other);
+                                    break;
+                                case > 0:
+                                    together.Add(other);
+                                    break;
+                            }
+                    // Each choice of those that may, or, past two of them, none and all.
+                    var choices = perhaps.Count > 2 ? new[] { 0, -1 } : Enumerable.Range(0, 1 << perhaps.Count).ToArray();
+                    var agrees = choices.Select(chosen => AgreesAcross(whole,
+                        together.Concat(perhaps.Where((_, index) => (chosen >> index & 1) != 0)).ToList(), variable)).ToList();
+                    if (perhaps.Count <= 2 && where == Boolean.True && agrees.All(static here => here == Boolean.True))
                         return rule;
-                    var where = Or(Or(!Argument.EqualTo(Integer.Zero), !variable.In(Core.Domain.Real)), StaysAboveZero(inner, variable));
-                    if (gap is not null)
-                        return rule.Provided(where);
-                    var acrossDerivative = across.DerivativeOver(variable);
-                    where = Or(where, And(difference.EqualTo(Integer.Zero),
-                        (acrossDerivative - whole.DerivativeOver(variable)).InnerSimplified.EqualTo(Integer.Zero)));
-                    return rule.Provided(where);
+                    var above = StaysAboveZero(inner, variable, Boolean.True);
+                    var condition = Condition(false);
+                    if (others.Count > 0 && condition.Complexity > NestedConditionSize && (condition = Condition(true)).Complexity > NestedConditionSize)
+                        condition = CutDown(unlessItIsZero, condition);
+                    return rule.Provided(condition);
+
+                    // Whether another passes 0 to the same side is read from the product of the arguments, to its fourth
+                    // derivative, or, where that is long, from their first derivatives alone.
+                    Entity Condition(bool isShort)
+                    {
+                        Entity any = Boolean.False;
+                        for (var i = 0; i < choices.Length; i++)
+                        {
+                            var here = agrees[i];
+                            for (var index = 0; index < perhaps.Count && here != Boolean.False; index++)
+                            {
+                                var other = perhaps[index].Argument;
+                                here = And(here, (choices[i] >> index & 1) != 0
+                                    ? And(other.EqualTo(Integer.Zero), IsPositiveBeside(other, true, isShort))
+                                    : Or(!other.EqualTo(Integer.Zero), Or(IsPositiveBeside(other, false, isShort),
+                                        IsWrittenAsAPolynomial(other, variable) ? StaysAboveZero(other.DerivativeOver(variable), variable, Boolean.False) : Boolean.False)));
+                            }
+                            any = Or(any, here);
+                        }
+                        return Or(Or(unlessItIsZero, above), And(where, any));
+                    }
+
+                    // Whether this argument times the other, both 0 at the point, or minus that, is positive on both sides of it.
+                    Entity IsPositiveBeside(Entity other, bool toTheSameSide, bool isShort)
+                    {
+                        var (u, v) = (WithItsSign(Argument), WithItsSign(other));
+                        if (!isShort)
+                            return StaysAboveZero((toTheSameSide ? u * v : -(u * v)).DerivativeOver(variable), variable, Boolean.False);
+                        var slopes = Neat(u.DerivativeOver(variable) * v.DerivativeOver(variable));
+                        return toTheSameSide ? new Greaterf(slopes, Integer.Zero) : new Lessf(slopes, Integer.Zero);
+                    }
+
+                    // One of the same sign and zeros, without odd powers and positive factors: x + 3 for (x + 3)^3 e^x.
+                    Entity WithItsSign(Entity e) => e switch
+                    {
+                        Powf(var @base, Integer { EInteger.IsEven: false } power) when power.IsPositive => WithItsSign(@base),
+                        Mulf(var factor, Powf(var number, _)) when number.Evaled is Real { IsPositive: true } => WithItsSign(factor),
+                        Mulf(Powf(var number, _), var factor) when number.Evaled is Real { IsPositive: true } => WithItsSign(factor),
+                        _ => e
+                    };
                 }
                 finally
                 {
@@ -2434,11 +2632,67 @@ namespace AngouriMath
                 }
             }
 
+            // Where F, with each of these arccots moved to A - pi, agrees with F in value and in derivative: true where it
+            // does for every x, and false where the two differ by a number.
+            private static Entity AgreesAcross(Entity whole, IReadOnlyList<Entity> moved, Variable variable)
+            {
+                if (Weight(whole) is { } weight)
+                    return weight.IsZero ? Boolean.True : Boolean.False;
+                var across = moved.Aggregate(whole, static (it, one) => it.Substitute(one, one - MathS.pi));
+                var difference = (across - whole).InnerSimplified;
+                var gap = IsANonZeroNumber(difference) ? (Complex)difference.Evaled : Sampled(difference, variable);
+                // The points it is read at can all be on one side of a corner F has elsewhere.
+                if (gap is not null && !IsANonZeroNumber(difference)
+                    && whole.Nodes.Any(node => !moved.Contains(node) && node.ContainsNode(variable) && !HasNoBranchOfItsOwn(node, variable)))
+                    gap = AcrossAsOneFormula(whole, moved.Select(static one => (one, one - MathS.pi)).ToList(), false, variable);
+                if (gap is not null)
+                    return gap.IsZero ? Boolean.True : Boolean.False;
+                return And(difference.EqualTo(Integer.Zero),
+                    (across.DerivativeOver(variable) - whole.DerivativeOver(variable)).InnerSimplified.EqualTo(Integer.Zero));
+
+                // The sum of the numbers the moved are multiplied by, where F is a sum of them times numbers and of what has
+                // none of them in it: F changes by -pi times that.
+                Real? Weight(Entity part)
+                {
+                    if (moved.Contains(part))
+                        return Integer.One;
+                    if (!moved.Any(part.ContainsNode))
+                        return Integer.Zero;
+                    return part switch
+                    {
+                        Sumf(var a, var b) => Weight(a) is { } left && Weight(b) is { } right ? left + right : null,
+                        Minusf(var a, var b) => Weight(a) is { } left && Weight(b) is { } right ? left - right : null,
+                        Mulf(Rational number, var a) => Weight(a) is { } one ? number * one : null,
+                        Mulf(var a, Rational number) => Weight(a) is { } one ? number * one : null,
+                        Divf(var a, Rational { IsZero: false } number) => Weight(a) is { } one ? (one / number) as Real : null,
+                        _ => null
+                    };
+                }
+            }
+
+            // Whether the other arccot, where this one's argument passes 0, jumps with it, 1, or not, 0, as its argument is a
+            // positive or a negative number times this one's, an even power, or never 0 with it; null where the point has to say. For two
+            // polynomials u and v, u' v - v' u is 0 where both are, and everywhere where they are a number apart.
+            private int? SideOf(Arccotanf other, Entity inner, Variable variable)
+            {
+                if (other.Argument is Powf(_, Integer { EInteger.IsEven: true }))
+                    return 0;
+                if (!IsWrittenAsAPolynomial(Argument, variable) || !IsWrittenAsAPolynomial(other.Argument, variable)
+                    || Argument.Vars.Any(name => name != variable) || other.Argument.Vars.Any(name => name != variable))
+                    return null;
+                var wronskian = (inner * other.Argument - other.Argument.DerivativeOver(variable) * Argument).Expand().InnerSimplified;
+                if (IsANonZeroNumber(wronskian))
+                    return 0;
+                var point = Rational.Create(2, 7);
+                return wronskian == Integer.Zero && (other.Argument / Argument).Substitute(variable, point).Evaled is Real { IsFinite: true, IsZero: false } ratio
+                    ? ratio.IsPositive ? 1 : 0 : null;
+            }
+
             // Where the argument, 0 at the point, stays at or above 0 around it, read from its
             // derivatives there, the first of them being `first`: the first that is not 0 there, up
             // to the fourth, is of even order and positive. Where the first four are all 0 there it
-            // is not decided, and the rule is kept.
-            private static Entity StaysAboveZero(Entity first, Variable variable)
+            // is not decided, and the answer is `undecided`.
+            private static Entity StaysAboveZero(Entity first, Variable variable, Entity undecided)
             {
                 var derivatives = new List<Entity> { Neat(first) };
                 while (derivatives.Count < 4 && !IsANonZeroNumber(derivatives[derivatives.Count - 1]))
@@ -2454,7 +2708,7 @@ namespace AngouriMath
                             : new Greaterf(derivative, Integer.Zero)));
                     zeroSoFar = And(zeroSoFar, IsANonZeroNumber(derivative) ? Boolean.False : derivative.EqualTo(Integer.Zero));
                 }
-                return derivatives.Count < 4 ? answer : Or(answer, zeroSoFar);
+                return derivatives.Count < 4 ? answer : Or(answer, And(zeroSoFar, undecided));
             }
 
         }
