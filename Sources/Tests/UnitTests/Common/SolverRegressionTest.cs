@@ -2303,6 +2303,46 @@ namespace AngouriMath.Tests.Common
             AssertAmongTheMembers(equation.ToEntity().Solve("x").Substitute("a", "ln(5)"), point, isRoot);
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3104
+        // Every member of e^(2 pi i n) is 1, and of e^(2 pi i n / 2) 1 or -1. The first is where ln(x - 1) has no value, and
+        // the family was answered whole.
+        [Theory]
+        [InlineData("(e^(ln(x)) - 1) * ln(x - 1) = 0", "2")]
+        [InlineData("(e^(2 * ln(x)) - 1) * ln(x - 1) = 0", "2", "-1")]
+        [InlineData("(e^(3 * ln(x)) - 1) * ln(x - 1) = 0", "2", "-1/2 + i * sqrt(3) / 2", "-1/2 - i * sqrt(3) / 2")]
+        [InlineData("(e^(4 * ln(x)) - 1) * ln(x + 1) = 0", "0", "1", "i", "-i")]
+        [InlineData("(e^(2 * ln(x)) - 1) / (x - 1) = 0", "-1")]
+        [InlineData("(e^(2 * ln(x)) - 1) / (x ^ 2 - 1) = 0")]
+        [InlineData("(e^(2 * ln(x - 3)) - 1) * ln(x - 4) = 0", "5", "2")]
+        [InlineData("cos(i * ln(x)) * ln(x + i) = 0", "1 - i", "i")]
+        [InlineData("(e^(2 * ln(x) / 3) - 1) * ln(x - 1) = 0", "2")]
+        // No factor has a pole.
+        [InlineData("e^(ln(x)) = 1", "1")]
+        [InlineData("e^(2 * ln(x)) = 4", "2", "-2")]
+        [InlineData("e^(2 * ln(x) / 3) = 1", "1")]
+        [InlineData("sinh(ln(x)) = 0", "1", "-1")]
+        public void Issue3104_AFamilyOfFinitelyManyValuesIsThoseThatAreRoots(string equation, params string[] expected)
+        {
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x"));
+            Assert.Equal(expected.Length, roots.Count);
+            foreach (var root in expected)
+                Assert.Contains(roots, found => Entity.Number.Abs(found.EvalNumerical() - root.ToEntity().EvalNumerical()) < 1e-40);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3104
+        // Infinitely many values, or more than are listed, or a number of them that hangs on a name: 1 is a root of each.
+        [Theory]
+        [InlineData("e^(sqrt(2) * ln(x)) = 1")]
+        [InlineData("e^(13 * ln(x)) = 1")]
+        [InlineData("e^(a * ln(x)) = 1")]
+        [InlineData("cos(ln(x)) = 1")]
+        public void Issue3104_AnotherFamilyIsLeftOne(string equation)
+        {
+            var solved = equation.ToEntity().Solve("x");
+            Assert.Contains(solved.Nodes, node => node is Entity.Set.IndexedUnionf);
+            AssertAmongTheMembers(solved.Substitute("a", "5/3"), "1", true);
+        }
+
         // The members at the whole numbers nearest 0, as values, since membership in a family with a quotient for its step is
         // not decided for most numbers outside it. A member whose condition fails has none.
         private static void AssertAmongTheMembers(Entity solved, string point, bool isMember)

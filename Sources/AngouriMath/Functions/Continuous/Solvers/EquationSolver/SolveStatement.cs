@@ -64,7 +64,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             using var sharing = Numerics.PreciseEvaluation.SharingPowers();
             List<Entity>? survivors = null;
             List<Entity>? poles = null;
-            var failedARealCandidate = false;
+            var (failed, failedARealCandidate) = (false, false);
             var index = 0;
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
             List<Entity>? realDomain = null;
@@ -97,6 +97,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             return Unsolved(equation, x);
                         case RootVerdict.Spurious:
                             survivors ??= finite.Take(index).ToList();
+                            failed = true;
                             failedARealCandidate |= IsARealNumber(root);
                             break;
                         default:
@@ -116,7 +117,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // -b a / 4. And where some pass, they are an answer with roots missing: a degree-twelve
             // polynomial with roots near 1e-12 had eleven numerical candidates fail and was answered
             // with the twelfth alone. Left unsolved, which says only that the roots were not found.
-            if (IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
+            // A family written as its values is no candidate that fails: e^(ln(x)) = 1, read as x = 1, is { 1 }.
+            // https://github.com/asc-community/AngouriMath/issues/3104
+            if (failed && IsAPolynomialWithARoot(equation, x) || failedARealCandidate && IsARealPolynomial(equation, x))
                 return Unsolved(equation, x);
             return survivors.ToSet();
         }

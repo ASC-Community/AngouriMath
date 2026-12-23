@@ -379,10 +379,146 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>n</c> is no square.
         /// https://github.com/asc-community/AngouriMath/issues/3101
         /// </para>
+        /// <para>
+        /// A family of finitely many values is its values that are no poles; see <see cref="TheFewValuesOf"/>.
+        /// </para>
         /// </remarks>
         internal static IReadOnlyList<Entity> AwayFromPoles(Entity root, IReadOnlyList<Entity> poles,
             Func<Entity, Entity?> whereItHasAValue, Func<Entity, Entity?> conditionAt)
-            => WithoutTheMembersAt(root, poles, whereItHasAValue) ?? new[] { WhereTheMembersAreNoPoles(root, whereItHasAValue, conditionAt) };
+            => TheFewValuesOf(root)?.Select(whereItHasAValue).OfType<Entity>().ToList()
+               ?? WithoutTheMembersAt(root, poles, whereItHasAValue) ?? new[] { WhereTheMembersAreNoPoles(root, whereItHasAValue, conditionAt) };
+
+        /// <summary>
+        /// The values of <paramref name="root"/>, a family through one whole parameter <c>n</c> that takes at most
+        /// <see cref="MostValues"/>, or <see langword="null"/> where it is not shown to be one.
+        /// </summary>
+        /// <remarks>
+        /// <c>n</c> is only in exponentials <c>b^(s n + c)</c> of a positive number <c>b</c> with <c>s ln(b) = 2 pi i r</c> for a
+        /// rational <c>r</c>, each of which repeats after the denominator of <c>r</c>, and so does what is written of them:
+        /// <c>e^(2 pi i n)</c> is 1, and <c>e^(2 pi i n / 2)</c> is 1 and -1. Left a family, the first was a root of
+        /// <c>(e^(ln(x)) - 1) ln(x - 1) = 0</c>, which has no value at 1. The family's own condition can be on <c>n</c> and not
+        /// repeat, as <c>-pi &lt; Im(2 pi i n) / 3 &lt;= pi</c>: then the values at the <c>n</c> it leaves are listed, where it bounds
+        /// them. Where it does not, each value is listed for an <c>n</c> near 0 the condition is shown to hold at, and where one
+        /// has none the family is left as it is.
+        /// https://github.com/asc-community/AngouriMath/issues/3104
+        /// </remarks>
+        private static IReadOnlyList<Entity>? TheFewValuesOf(Entity root)
+        {
+            var (value, condition) = root is Providedf(var expression, var predicate) ? (expression, predicate) : (root, null);
+            if (current is not { } scope
+                || root.Vars.Where(name => scope.SetOf(name) is not null).Distinct().ToList() is not { Count: 1 } parameters
+                || parameters[0] is not Variable n || !scope.IsOwnWholeParameter(n) || !value.ContainsNode(n))
+                return null;
+            var period = 1;
+            if (!Repeats(value))
+                return null;
+            var over = scope.SetOf(n)!;
+            var values = new Entity?[period];
+            var onN = condition is not null && condition.ContainsNode(n) ? condition : null;
+            // The n the condition leaves are listed where it bounds them, and otherwise one near 0 for each value.
+            var bounded = onN is null ? null : WholeNumbersBetweenItsLines(onN, n);
+            foreach (var index in bounded ?? Enumerable.Range(0, period).SelectMany(residue => Nearest.Select(turn => residue + period * turn.EInteger.ToInt32Checked())))
+            {
+                var residue = Mod(EInteger.FromInt32(index), period);
+                if (values[residue] is not null || !over.TryContains(index, out var isIn) || !isIn)
+                    continue;
+                if (onN is not null)
+                    switch (Holds(onN.Substitute(n, index)))
+                    {
+                        case false:
+                            continue;
+                        case null when bounded is null:
+                            continue;
+                        case null:
+                            return null;
+                    }
+                var member = value.Substitute(n, index).InnerSimplified;
+                values[residue] = condition is null || onN is not null ? member : member.Provided(condition);
+            }
+            return bounded is null && values.Any(static listed => listed is null) ? null : values.OfType<Entity>().ToList();
+
+            // The end of -pi < u <= pi at which u is pi is not told from its other side by a value.
+            static bool? Holds(Entity statement)
+                => statement switch
+                {
+                    Andf(var left, var right) => (Holds(left), Holds(right)) switch
+                    {
+                        (false, _) or (_, false) => false,
+                        (true, true) => true,
+                        _ => null,
+                    },
+                    Lessf(var left, var right) when IsZero(left - right) => false,
+                    LessOrEqualf(var left, var right) when IsZero(left - right) => true,
+                    _ => statement.Evaled is Entity.Boolean decided ? (bool)decided : null,
+                };
+
+            static bool IsZero(Entity difference) => difference.InnerSimplified is Integer { IsZero: true };
+
+            bool Repeats(Entity node)
+            {
+                if (!node.ContainsNode(n))
+                    return true;
+                if (node is not Powf(var @base, var exponent) || @base.ContainsNode(n))
+                    return node != n && node.DirectChildren.All(Repeats);
+                if (@base.Vars.Any() || @base.Evaled is not Real { IsFinite: true, IsPositive: true })
+                    return false;
+                var slope = exponent.Differentiate(n).InnerSimplified;
+                if (slope.Vars.Any())
+                    return false;
+                var turns = slope * MathS.Ln(@base) / (2 * MathS.pi * MathS.i);
+                if (turns.Evaled is not Rational { IsZero: false, ERational: var ratio } || RestsOnARounding(turns)
+                    || ratio.ToLowestTerms().Denominator.CompareTo(MostValues) > 0)
+                    return false;
+                var q = ratio.ToLowestTerms().Denominator.ToInt32Checked();
+                return (period = period / Gcd(period, q) * q) <= MostValues;
+            }
+        }
+
+        /// <summary>
+        /// The whole numbers <paramref name="n"/> can be under <paramref name="condition"/>, and one more on either side, where
+        /// two of the orders it is made of hold a line in <paramref name="n"/> above one number and below another, as
+        /// <c>-pi &lt; Im(2 pi i n) / 3</c> and <c>Im(2 pi i n) / 3 &lt;= pi</c> do; otherwise <see langword="null"/>.
+        /// </summary>
+        private static IEnumerable<int>? WholeNumbersBetweenItsLines(Entity condition, Variable n)
+        {
+            EDecimal? low = null, high = null;
+            foreach (var conjunct in Conjuncts(condition))
+                if (conjunct is Lessf or LessOrEqualf && conjunct.DirectChildren is var sides && sides.All(IsALine)
+                    && (sides[1] - sides[0]) is var above
+                    && above.Substitute(n, Integer.Zero).Evaled is Real { IsFinite: true, EDecimal: var at0 }
+                    && above.Substitute(n, Integer.One).Evaled is Real { IsFinite: true, EDecimal: var at1 }
+                    && at1.Subtract(at0, Context) is var slope && !IsTiny(slope))
+                {
+                    var bound = at0.Negate().Divide(slope, Context);
+                    if (slope.Sign > 0)
+                        low = low is null ? bound : EDecimal.Max(low, bound);
+                    else
+                        high = high is null ? bound : EDecimal.Min(high, bound);
+                }
+            if (low is null || high is null || low.Abs().CompareTo(EDecimal.FromInt32(MostBetween)) > 0 || high.Abs().CompareTo(EDecimal.FromInt32(MostBetween)) > 0)
+                return null;
+            var (first, last) = ((int)Math.Floor(low.ToDouble()) - 1, (int)Math.Ceiling(high.ToDouble()) + 1);
+            return first > last ? Enumerable.Empty<int>() : Enumerable.Range(first, last - first + 1).OrderBy(Math.Abs);
+
+            static IEnumerable<Entity> Conjuncts(Entity statement)
+                => statement is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { statement };
+
+            bool IsALine(Entity node)
+                => !node.ContainsNode(n) || node switch
+                {
+                    Variable => true,
+                    Sumf or Minusf or Ref or Imf => node.DirectChildren.All(IsALine),
+                    Mulf(var left, var right) => IsALine(left) && IsALine(right) && !(left.ContainsNode(n) && right.ContainsNode(n)),
+                    Divf(var dividend, var divisor) => IsALine(dividend) && !divisor.ContainsNode(n),
+                    _ => false,
+                };
+        }
+
+        /// <summary>How far from 0 <see cref="WholeNumbersBetweenItsLines"/> lists.</summary>
+        private const int MostBetween = 24;
+
+        /// <summary>The most values <see cref="TheFewValuesOf"/> lists.</summary>
+        private const int MostValues = 12;
 
         /// <summary>
         /// <paramref name="root"/>, a family, provided the condition <paramref name="conditionAt"/> gives for it, where

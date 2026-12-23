@@ -774,6 +774,26 @@ On master the conditions on the first three rows have the form `not S or ...`, w
 fails, and the root is not real there. The last two rows' kept roots are still not real where `a` is below their range, and are
 kept there with no condition (#2975).
 
+### A family of roots with finitely many values is answered as those values
+
+**Silent: the roots are a finite set where they were a family, and one where the equation has no value is gone.** `e^(2 pi i n)` is 1 for every whole
+`n`, and `e^(2 pi i n / 2)` is 1 or -1. Such a family was answered whole, with 1 in it where another factor has no value at 1.
+A family through a whole number `n` that is only in exponentials that repeat, with at most 12 values, is now those values,
+without the poles and without the values its condition on `n` excludes. One with more values, or where their number
+depends on a name, is still a family. Code that reads such an answer as an `IndexedUnionf` gets a `FiniteSet`. Measured on master (119ac5680) and on
+this branch ([#3104](https://github.com/asc-community/AngouriMath/issues/3104)).
+
+| | Was (master) | Now |
+|---|---|---|
+| `(e^(ln(x)) - 1) ln(x - 1) = 0` | `{ 2 }` and `e^(2 pi i n)` | `{ 2 }` |
+| `(e^(2 ln(x)) - 1) ln(x - 1) = 0` | `{ 2 }` and `e^(2 pi i n / 2)` | `{ -1, 2 }` |
+| `(e^(2 ln(x)) - 1)/(x - 1) = 0` | `{ }` | `{ -1 }` |
+| `e^(ln(x)) = 1` | `e^(2 pi i n)` | `{ 1 }` |
+| `e^(2 ln(x)) = 4` | `e^((ln(4) + 2 pi i n) / 2)` provided `-pi < Im(2 pi i n) / 2 <= pi` | `{ 2, -2 }` |
+| `sinh(ln(x)) = 0` | `e^(2 pi i n)` and `e^(i pi + 2 pi i n)` | `{ 1, -1 }` |
+| `e^(ln(x)/2) = -1` | a family whose condition holds for no `n` | `{ }` |
+| `e^(13 ln(x)) = 1`, `e^(a ln(x)) = 1`, `cos(ln(x)) = 1` | a family | unchanged |
+
 ### Over the reals, a root turned off the real line by a root of unity is not answered
 
 **Silent: roots go, and an equation with none left is `{ }`.** The entries above drop a root not real at any real
