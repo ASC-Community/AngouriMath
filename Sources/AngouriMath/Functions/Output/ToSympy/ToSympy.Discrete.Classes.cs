@@ -17,28 +17,31 @@ namespace AngouriMath
                 => this ? "True" : "False";
         }
 
+        // Python's `not`, `and` and `or` ask a symbol for its truth value and answer with it, and `==` compares two
+        // expressions as they are written, so none of them keeps a statement about the symbols one.
+        // https://github.com/asc-community/AngouriMath/issues/3126
         partial record Notf
         {
             internal override string ToSymPy()
-                => $"not {Argument.ToSymPy(Argument.Priority < Priority)}";
+                => $"sympy.Not({Argument.ToSymPy()})";
         }
 
         partial record Andf
         {
             internal override string ToSymPy()
-                => $"{Left.ToSymPy(Left.Priority < Priority)} and {Right.ToSymPy(Right.Priority < Priority)}";
+                => $"sympy.And({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         partial record Orf
         {
             internal override string ToSymPy()
-                => $"{Left.ToSymPy(Left.Priority < Priority)} or {Right.ToSymPy(Right.Priority < Priority)}";
+                => $"sympy.Or({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         partial record Xorf
         {
             internal override string ToSymPy()
-                => $"{Left.ToSymPy(Left.Priority < Priority)} ^ {Right.ToSymPy(Right.Priority < Priority)}";
+                => $"sympy.Xor({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         partial record Impliesf
@@ -50,7 +53,7 @@ namespace AngouriMath
         partial record Equalsf
         {
             internal override string ToSymPy()
-                => $"{Left.ToSymPy(Left.Priority < Priority)} == {Right.ToSymPy(Right.Priority < Priority)}";
+                => $"sympy.Eq({Left.ToSymPy()}, {Right.ToSymPy()})";
         }
 
         partial record Dividesf
@@ -73,7 +76,7 @@ namespace AngouriMath
         {
             // SymPy has no congruence relation either; `Eq(Mod(a - b, n), 0)` is its definition.
             internal override string ToSymPy()
-                => $"sympy.Eq(sympy.Mod({Left.ToSymPy()} - {Right.ToSymPy()}, {Modulus.ToSymPy()}), 0)";
+                => $"sympy.Eq(sympy.Mod({Left.ToSymPy(Left.SymPyPriority < Priority.Minus)} - {Right.ToSymPy(Right.SymPyPriority <= Priority.Minus)}, {Modulus.ToSymPy()}), 0)";
         }
 
         partial record Greaterf

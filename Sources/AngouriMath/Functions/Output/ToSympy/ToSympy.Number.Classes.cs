@@ -13,6 +13,9 @@ namespace AngouriMath
         {
             partial record Complex
             {
+                internal override Priority SymPyPriority
+                    => ImaginaryPart == 0 ? Priority : RealPart == 0 ? Priority.Mul : Priority.Sum;
+
                 internal override string ToSymPy()
                 {
                     if (ImaginaryPart == 0)

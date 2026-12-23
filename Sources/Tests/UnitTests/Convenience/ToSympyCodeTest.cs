@@ -161,5 +161,67 @@ namespace AngouriMath.Tests.Convenience
         [InlineData("x ^ (-1)", "x ** (-1)")]
         public void OnlyAPairOfIntegersIsRewritten(string expression, string expected) =>
             Assert.Contains(expected, MathS.ToSympyCode(expression.ToEntity()));
+
+        /// <summary>
+        /// Python's <c>**</c> groups to the right, and <c>i</c> is written as a product, so each takes parentheses where
+        /// the node takes none. Each body was run in SymPy 1.14 and has the value of the expression it is written for.
+        /// https://github.com/asc-community/AngouriMath/issues/3125
+        /// </summary>
+        [Theory]
+        [InlineData("(x^y)^2", "(x ** y) ** 2")]
+        [InlineData("x^(y^2)", "x ** y ** 2")]
+        [InlineData("(2^x)^x", "(2 ** x) ** x")]
+        [InlineData("((x^a)^b)^c", "((x ** a) ** b) ** c")]
+        [InlineData("sqrt(x)^3", "sympy.sqrt(x) ** 3")]
+        [InlineData("arsinh(x^3)", "sympy.log(x ** 3 + sympy.sqrt((x ** 3) ** 2 + 1), sympy.E)")]
+        [InlineData("a/i", "a / (1 * sympy.I)")]
+        [InlineData("x^i", "x ** (1 * sympy.I)")]
+        [InlineData("i^x", "(1 * sympy.I) ** x")]
+        [InlineData("a + 2i", "a + 2 * sympy.I")]
+        [InlineData("a * i", "a * 1 * sympy.I")]
+        public void AnOperandIsGroupedAsPythonReadsIt(string expression, string body)
+            => Assert.Equal(body, Split(MathS.ToSympyCode(expression)).Body);
+
+        /// <summary>A number with two parts, which the parser writes as a sum and an evaluation as one node.</summary>
+        [Fact]
+        public void AComplexNumberIsOneOperand()
+        {
+            Entity number = Entity.Number.Complex.Create(2, 3);
+            Assert.Equal("x * (2 + 3 * sympy.I)", Split(MathS.ToSympyCode(MathS.Var("x") * number)).Body);
+            Assert.Equal("x - (2 + 3 * sympy.I)", Split(MathS.ToSympyCode(MathS.Var("x") - number)).Body);
+            Assert.Equal("(2 + 3 * sympy.I) ** x", Split(MathS.ToSympyCode(MathS.Pow(number, MathS.Var("x")))).Body);
+        }
+
+        /// <summary>
+        /// A statement about symbols stays one. Python's <c>==</c> is <c>False</c> of <c>x == 3</c>, its <c>and</c>,
+        /// <c>or</c> and <c>not</c> ask <c>a</c> for its truth value, which is <c>True</c>, and its <c>^</c> binds tighter
+        /// than <c>&gt;</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3126
+        /// </summary>
+        [Theory]
+        [InlineData("x = 3", "sympy.Eq(x, 3)")]
+        [InlineData("not a", "sympy.Not(a)")]
+        [InlineData("(a and b) or c", "sympy.Or(sympy.And(a, b), c)")]
+        [InlineData("x > 1 xor y > 2", "sympy.Xor(x > 1, y > 2)")]
+        [InlineData("1 < x < 3", "sympy.And(1 < x, x < 3)")]
+        [InlineData("not (x = 3 and y > 2)", "sympy.Not(sympy.And(sympy.Eq(x, 3), y > 2))")]
+        [InlineData("piecewise(1 provided x = 3, 0 provided true)", "sympy.Piecewise((1, sympy.Eq(x, 3)), (0, True))")]
+        [InlineData("x = a + b (mod n)", "sympy.Eq(sympy.Mod(x - (a + b), n), 0)")]
+        public void AStatementIsOneOfSymPys(string statement, string body)
+            => Assert.Equal(body, Split(MathS.ToSympyCode(statement)).Body);
+
+        /// <summary>
+        /// SymPy's <c>gcd(x, 6)</c> is the gcd of two polynomials and 1, so with a variable in it there is nothing to write.
+        /// https://github.com/asc-community/AngouriMath/issues/3126
+        /// </summary>
+        [Theory]
+        [InlineData("gcd(x, 6)")]
+        [InlineData("lcm(4, x) + 1")]
+        public void AGcdOfAVariableIsRefused(string expression)
+            => Assert.Throws<AngouriMath.Core.Exceptions.NotSufficientlySupportedException>(() => MathS.ToSympyCode(expression));
+
+        /// <summary>A gcd of numbers is the same one in SymPy.</summary>
+        [Fact]
+        public void AGcdOfNumbersIsExported() => Assert.Equal("sympy.gcd(12, 18)", Split(MathS.ToSympyCode("gcd(12, 18)")).Body);
     }
 }
