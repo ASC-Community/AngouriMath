@@ -1761,6 +1761,50 @@ namespace AngouriMath
             return MathS.Piecewise((zero, flat), (answer, Boolean.True));
         }
 
+        /// <summary>
+        /// Where <c>|u|</c> of a real-valued <paramref name="argument"/> <c>u</c> has a derivative: off the zeros of <c>u</c>,
+        /// and at one where <c>u'</c> is 0 too, since <c>u(x + h)</c> is then <c>o(h)</c>, and so is its modulus. The second is
+        /// written only where <c>u</c> can be 0 on an interval, which a modulus, a maximum or a step in it does:
+        /// <c>max(x, |x|)</c> is <c>x</c> for a positive <c>x</c>, where the difference of the two is 0 throughout.
+        /// https://github.com/asc-community/AngouriMath/issues/3120
+        /// </summary>
+        private static Entity OffACorner(Entity argument, Entity derivative, Variable variable)
+            => Or(!argument.EqualTo(Integer.Zero),
+                argument.AnyNode(node => IsPiecewiseIn(node, variable) || IsAStepIn(node, variable))
+                && derivative.InnerSimplified is var inner && !inner.AnyNode(static node => node is Derivativef)
+                    ? inner.EqualTo(Integer.Zero) : Boolean.False);
+
+        private static bool IsPiecewiseIn(Entity node, Variable variable)
+            => node is Absf or Minf or Maxf && node.ContainsNode(variable);
+
+        /// <summary>
+        /// Where a real-valued <paramref name="argument"/> is 0 on an open set, read off the pieces a modulus, a maximum or a
+        /// minimum in it is taken from: <c>max(x, 0)</c> is where <c>x &lt; 0</c>, and <c>x - |x|</c> where <c>x &gt; 0</c>. A
+        /// comparison is written only where its sides are continuous, so that the set is open. False where none is found.
+        /// https://github.com/asc-community/AngouriMath/issues/3120
+        /// </summary>
+        private static Entity WhereZeroAround(Entity argument, Variable variable, int depth = 0)
+        {
+            if (argument.Nodes.FirstOrDefault(node => IsPiecewiseIn(node, variable)) is not { } piecewise)
+                return depth > 0 && Functions.IdenticalZero.CancelsOverItsAtoms(argument) ? Boolean.True : Boolean.False;
+            if (depth >= 3)
+                return Boolean.False;
+            var (difference, above, below) = piecewise switch
+            {
+                Absf(var inner) => (inner, inner, -inner),
+                Maxf(var left, var right) => (left - right, left, right),
+                Minf(var left, var right) => (left - right, right, left),
+                _ => throw new Core.Exceptions.AngouriBugException("Not a modulus, a maximum or a minimum")
+            };
+            if (!TreeAnalyzer.IsRealValued(difference, variable))
+                return Boolean.False;
+            var continuous = TreeAnalyzer.WhereContinuous(difference, variable);
+            return Or(On(above, new Greaterf(difference, Integer.Zero)), On(below, new Lessf(difference, Integer.Zero)));
+
+            Entity On(Entity piece, Entity where)
+                => And(WhereZeroAround(argument.Substitute(piecewise, piece), variable, depth + 1), And(where, continuous));
+        }
+
         private static bool IsAStepIn(Entity node, Variable variable)
             => node is Floorf or Ceilf or Roundf || node is Signumf { Argument: var argument } && TreeAnalyzer.IsRealValued(argument, variable)
             ? node.ContainsNode(variable)
@@ -2878,7 +2922,7 @@ namespace AngouriMath
                     : MathS.Derivative(this, variable);
 
             private Entity Flat(Variable variable)
-                => Floorf.WhereContinuous(this, Argument, variable, Integer.Zero.Provided(!Argument.EqualTo(Integer.Zero)));
+                => Floorf.WhereContinuous(this, Argument, variable, Integer.Zero.Provided(Or(!Argument.EqualTo(Integer.Zero), WhereZeroAround(Argument, variable))));
         }
 
         partial record Absf
@@ -2905,7 +2949,7 @@ namespace AngouriMath
                     : TreeAnalyzer.TryTakeNumericModulusOut(Argument, out var withoutThePhase)
                     ? withoutThePhase.DerivativeOver(variable)
                     : TreeAnalyzer.IsRealValued(Argument, variable)
-                    ? FlatOnItsPieces(this, Argument, variable, MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero)) * inner)
+                    ? FlatOnItsPieces(this, Argument, variable, MathS.Signum(Argument).Provided(OffACorner(Argument, inner, variable)) * inner)
                     : TreeAnalyzer.WhereRealValued(Argument, variable) is { } real
                     ? MathS.Piecewise(
                         (MathS.Signum(Argument).Provided(!Argument.EqualTo(Integer.Zero))
@@ -2929,7 +2973,7 @@ namespace AngouriMath
                     : TreeAnalyzer.IsRealValued(Left - Right, variable)
                     ? ((Left.DerivativeOver(variable) + Right.DerivativeOver(variable)
                         + MathS.Signum(Left - Right) * (Left.DerivativeOver(variable) - Right.DerivativeOver(variable))) / 2)
-                        .Provided(!(Left - Right).EqualTo(Integer.Zero))
+                        .Provided(OffACorner(Left - Right, Left.DerivativeOver(variable) - Right.DerivativeOver(variable), variable))
                     : MathS.Derivative(this, variable);
         }
 
@@ -2943,7 +2987,7 @@ namespace AngouriMath
                     : TreeAnalyzer.IsRealValued(Left - Right, variable)
                     ? ((Left.DerivativeOver(variable) + Right.DerivativeOver(variable)
                         - MathS.Signum(Left - Right) * (Left.DerivativeOver(variable) - Right.DerivativeOver(variable))) / 2)
-                        .Provided(!(Left - Right).EqualTo(Integer.Zero))
+                        .Provided(OffACorner(Left - Right, Left.DerivativeOver(variable) - Right.DerivativeOver(variable), variable))
                     : MathS.Derivative(this, variable);
         }
 

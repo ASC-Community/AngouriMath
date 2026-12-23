@@ -2418,6 +2418,24 @@ left unevaluated. A product of powers with a symbol in the exponents is read thr
 | `lambertw(x)` at `+oo` | unevaluated | `+oo` |
 | `lambertw(x) / ln(x)` at `+oo` | unevaluated | `1` |
 
+### The limit of a definite integral in a parameter is not the integral of the limit where the integrand is not continuous there
+
+**Silent: a wrong 0 goes, and some answers are left unevaluated.** The destination was put into the integrand, or its limit
+was taken under the sign, whatever the integrand did on the range: `integral(e^(x t), t, 0, 1)` at `+oo` was 0 for the 0 the
+exponent is at `t = 0`. The limit goes under the sign where the integrand, with the destination put in, is continuous on the
+whole of a finite range, which the shapes or an enclosure over the range show; at an infinity it is read as a quotient of
+polynomials in the parameter, or in `1/x`. An answer right only because the integrand's limit was right almost everywhere is
+left unevaluated too. Measured on master (119ac5680) and on this branch
+([#3113](https://github.com/asc-community/AngouriMath/issues/3113)).
+
+| `.Limit("x", ...)` | Was (master) | Now |
+|---|---|---|
+| `integral(e^(x t), t, 0, 1)`, `integral(x^t, t, 0, 1)` at `+oo` | `0` | `+oo` |
+| `integral(1 / (1 + e^(x t)), t, -1, 1)` at `+oo` | `0` | `1` |
+| `integral(arctan(x sin(t)), t, 0, 1)` at `+oo`, `integral(x cos(t^3) / (t^2 + x^2), t, 0, 1)` at 0 from the right, `pi/2` | `0` | unevaluated |
+| `integral(cos(t^3) ln(t + x), t, 0, 1)` at 0 | `integral(cos(t ^ 3) * ln(t), t, 0, 1)` | unevaluated |
+| `integral(cos(x t^3), t, 0, 1)` at 0, `integral(sin(t^3), t, 0, x)` at 1, `integral(x cos(t^3) / (t^2 + x^2), t, 0, 1)` at `+oo` | | unchanged |
+
 ### A limit of arg, re or im is read off the parts of the number
 
 **Silent: NaN and wrong limits become right ones, and unevaluated ones get values.** The argument of a number
@@ -2600,6 +2618,19 @@ this branch ([#3093](https://github.com/asc-community/AngouriMath/issues/3093)).
 | `(abs(a x)/x)^2` | `NaN` | unevaluated; each side is `a^2` |
 | `e^(-abs(a x)/x^2)` | `NaN` | unevaluated; each side is 0 |
 | `abs(a x)/x`, `abs(a x)/x^3`, `e^(abs(a x)/x)` | `NaN` | `NaN` |
+
+### A two-sided limit whose sides stop at a pole with a symbol above it is unevaluated, not NaN
+
+**Silent: `NaN`, which says there is no limit, goes where neither side is known.** `(x + a) / (1 - cos(x))` at 0 stops at
+`a / 0` from each side, and was `NaN`, where it is an infinity in the direction of `a`. It is left unevaluated, as each side
+is, unless the values on the two sides differ, as those of `(x + a) / sin(x)` do. Measured on master (119ac5680) and on this
+branch ([#3119](https://github.com/asc-community/AngouriMath/issues/3119)).
+
+| `.Limit("x", 0)` | Was (master) | Now |
+|---|---|---|
+| `(x + a) / (1 - cos(x))`, `(cos(a + x) - 2) / (1 - cos(x))`, `a / (1 - cos(x)) + 1`, `(x + a) / sin(x)^2`, `a / x^2 - 1 / sin(x)` | `NaN` | unevaluated |
+| `1 / x^2 - 1 / sin(a x)`, `1 / x^2 - 1 / (a sin(x))`, `1 / x^2 - 1 / (e^(a x) - 1)` | `NaN` | unevaluated; `+oo` over the reals |
+| `(x + a) / sin(x)`, `a / x`, `abs(a x) / x` | `NaN` | unchanged |
 
 ### A limit of 0 to a power that is not real is read off the exponent's real part
 
@@ -4292,6 +4323,34 @@ smaller term: `beta(10^300, 1/2)` was `sqrt(pi)` where it is `1.77E-150`, and `b
 `10^80 - 0.577…` where it is `10^80 - 115.706…`. Where that rounding moves the value past the caller's digits, and the
 value is not below the exponents, `beta` is now left unevaluated, and so is one more than a million digits past 1, which
 is past the range.
+
+### The derivative of a modulus, a maximum, a minimum or a sign has a value where the argument is 0 on an interval
+
+**Silent: `NaN` becomes the value, and a condition is written longer.** The derivative of `|u|` was provided `u` is not 0, and
+that of `max(u, v)` and `min(u, v)` provided `u - v` is not. Where `u` is 0 on an interval, as `x - |x|` is for a positive `x`,
+that left the interval out. `|u|` has the derivative 0 where `u` and `u'` are both 0, and where the argument has a modulus, a
+maximum or a step in it the condition says so. That of `sgn(u)` holds where the pieces of `u` are 0 on an open set too. The
+derivatives of `abs(x)`, `max(x, 1)` and `sgn(x)` are written as before. Measured on master (119ac5680) and on this branch
+([#3120](https://github.com/asc-community/AngouriMath/issues/3120)).
+
+| `.Differentiate("x")` at | Was (master) | Now |
+|---|---|---|
+| `max(x, abs(x))`, `min(x, abs(x))` at 3, `max(x, min(x, 1))` at 1/2 | `NaN` | `1` |
+| `abs(min(x, 0))` at 3, `abs(max(x, 0))`, `sgn(max(x, 0))` at -3, `sgn(x - abs(x))` at 3, `max(floor(x), 0)` at 1/2 | `NaN` | `0` |
+| `abs(x)`, `max(x, 0)`, `sgn(max(x, 0))` at 0, `max(x, x^2)` at 1 | `NaN` | unchanged |
+
+### The derivative through a logarithm to the base `x` has its value where that logarithm is negative
+
+**Silent: `NaN` becomes the value.** `log(x, 2)` is `ln(2) / ln(x)`, real and negative on `(0, 1)`, so `ln(log(x, 2))` moves
+along the logarithm's cut there and does not cross it. A logarithm to a base with the variable in it was not read as real
+anywhere. Measured on master (119ac5680) and on this branch
+([#3121](https://github.com/asc-community/AngouriMath/issues/3121)).
+
+| `.Differentiate("x")` at `1/2` | Was (master) | Now |
+|---|---|---|
+| `ln(log(x, 2))` | `NaN` | `2.88539008...` |
+| `sqrt(log(x, 2))` | `NaN` | `1.44269504... i` |
+| `ln(log(1 - x^2, 2))` | `NaN` | `-4.63474599...` |
 
 ### The derivative of Si and Shi has its value where the argument is 0
 

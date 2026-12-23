@@ -1672,16 +1672,71 @@ namespace AngouriMath
 
         partial record Integralf
         {
-            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side) =>
-                ComputeLimitImpl(this, x, dist, side) is { } lim ? lim
-                : ComputeLimitImpl(New(
-                    Expression.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim1 ? lim1 : Expression,
-                    Var.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim2 ? lim2 : Var,
-                    Range is var (from, to)
-                    ? (from.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim3 ? lim3 : from,
-                       to.ComputeLimitDivideEtImpera(x, dist, side) is { IsFinite: true } lim4 ? lim4 : to)
-                    : null),
-                    x, dist, side);
+            /// <remarks>
+            /// The limit of an integral is not the integral of the limit: <c>integral(x / (t^2 + x^2), t, 0, 1)</c> is
+            /// <c>arctan(1 / x)</c>, which tends to <c>pi / 2</c> at 0 from above, and the integrand tends to 0. It is where
+            /// the integrand is continuous in both variables at the destination over the whole of a finite range, by
+            /// uniform continuity there, and the rest is left as a limit.
+            /// https://github.com/asc-community/AngouriMath/issues/3113
+            /// </remarks>
+            internal override Entity? ComputeLimitDivideEtImpera(Variable x, Entity dist, ApproachFrom side)
+            {
+                if (ComputeLimitImpl(this, x, dist, side) is { } lim)
+                    return lim;
+                if (Range is not var (from, to) || dist.ContainsNode(Var)
+                    || from.ComputeLimitDivideEtImpera(x, dist, side) is not { IsFinite: true } lower
+                    || to.ComputeLimitDivideEtImpera(x, dist, side) is not { IsFinite: true } upper
+                    || lower.ContainsNode(Var) || upper.ContainsNode(Var))
+                    return null;
+                // The variable of the integral is its own, whatever the name.
+                if (Var == x || !Expression.ContainsNode(x))
+                    return New(Expression, Var, (lower, upper));
+                // A quotient of polynomials in x, as x / (t^2 + x^2), tends to that of its leading coefficients.
+                if (!dist.IsFinite && Var is Variable && Functions.IdenticalZero.LeadingQuotientIn(Expression, x) is var (leading, parts))
+                    return parts.All(part => IsContinuous(part, Var, lower, upper)) ? New(leading, Var, (lower, upper)) : null;
+                var there = dist.IsFinite ? Expression.Substitute(x, dist) : AtInfinity();
+                return IsContinuous(there, Var, lower, upper) ? New(there, Var, (lower, upper)) : null;
+
+                // At an infinity any other integrand is read in s = 1/x, at 0: e^(-t^3 / x^2) is e^(-t^3 s^2).
+                Entity AtInfinity()
+                {
+                    var reciprocal = Variable.CreateUnique(this, "s");
+                    var inIt = Expression.Substitute(x, 1 / reciprocal).Simplify();
+                    while (inIt is Providedf(var value, _))
+                        inIt = value;
+                    return inIt.Substitute(reciprocal, Integer.Zero);
+                }
+            }
+
+            /// <summary>
+            /// Whether <paramref name="integrand"/>, with the destination put in, is shown to be an expression continuous in
+            /// its names on the whole of the range: of functions with no pole and no jump, or with none that jumps and every
+            /// part of it enclosed in a finite real interval over the range. Every part, since 0 times an unbounded one is
+            /// enclosed as 0, as 0 t^(-2) is.
+            /// </summary>
+            private static bool IsContinuous(Entity integrand, Entity variable, Entity lower, Entity upper)
+            {
+                if (integrand.Nodes.All(static node => node is Variable or Complex { IsFinite: true } or Sumf or Minusf or Mulf or Sinf or Cosf or Absf
+                        or Minf or Maxf or Erff or Powf(_, Integer { IsNegative: false }) or Powf(Real { IsFinite: true, IsPositive: true }, _)
+                        or Powf(Constant, _)))
+                    return true;
+                return variable is Variable t && lower.Evaled is Real { IsFinite: true } start && upper.Evaled is Real { IsFinite: true } end
+                       && integrand.Nodes.Distinct().All(node => node switch
+                       {
+                           Variable or Real { IsFinite: true } => true,
+                           // The base stays off the cut of a power that is not whole, and a power of 0 is a positive one.
+                           Powf(var @base, var exponent) when exponent is not Integer
+                               => OverTheRange(@base) is { Low: var least } && (least > 0 || least == 0 && exponent.Evaled is Real { IsPositive: true })
+                                  && OverTheRange(node) is not null,
+                           Sumf or Minusf or Mulf or Divf or Powf or Logf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf or Arctanf
+                               or Arcsinf or Arccosf or Absf or Minf or Maxf or Erff => OverTheRange(node) is not null,
+                           _ => false
+                       });
+
+                Numerics.Interval? OverTheRange(Entity part)
+                    => start < end ? Numerics.IntervalEvaluation.RangeOver(part, t, start, end)
+                       : Numerics.IntervalEvaluation.RangeOver(part, t, end, start);
+            }
         }
 
         // The variable a limit is taken in is bound by it. Where that is the variable approaching, the inner limit does

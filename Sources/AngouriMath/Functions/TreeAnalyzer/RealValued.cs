@@ -296,6 +296,15 @@ namespace AngouriMath.Functions
                 case Logf(var logBase, var antilogarithm) when !logBase.ContainsNode(x)
                         && IsARealNumber(logBase.Evaled) && ((Complex)logBase.Evaled).RealPart.IsPositive:
                     return Both(WhereReal(antilogarithm, x), Bound(antilogarithm, new Greaterf(antilogarithm, Integer.Zero), x));
+                // log(x, 2) is ln(2) / ln(x), real for a positive x other than 1.
+                // https://github.com/asc-community/AngouriMath/issues/3121
+                case Logf(var logBase, var antilogarithm) when logBase.ContainsNode(x):
+                    return Both(
+                        Both(WhereReal(logBase, x), Bound(logBase, new Greaterf(logBase, Integer.Zero) & !logBase.EqualTo(Integer.One), x)),
+                        antilogarithm.ContainsNode(x)
+                            ? Both(WhereReal(antilogarithm, x), Bound(antilogarithm, new Greaterf(antilogarithm, Integer.Zero), x))
+                            : IsARealNumber(antilogarithm.Evaled) && ((Complex)antilogarithm.Evaled).RealPart.IsPositive
+                                ? Entity.Boolean.True : Entity.Boolean.False);
                 // cos(i y) is cosh(y).
                 case Cosf or Secantf:
                     return Either(WhereReal(expr.DirectChildren[0], x), WhereImaginary(expr.DirectChildren[0], x));

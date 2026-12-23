@@ -585,8 +585,16 @@ namespace AngouriMath.Functions.Algebra
                                                             || node is Powf(var @base, var exponent)
                                                             && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true })
                              && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
-                             || limit.Nodes.Any(IsAPole)))
+                             || limit.Nodes.Any(IsAPole)
+                             || limit.Nodes.Any(IsAPoleOfASymbol) && !SidesDifferByValue(expr, x, dest)))
                     ? null : limit;
+
+            // a / 0, a pole wherever a is not 0: a / (1 - cos(x)) at 0 stops there from each side. Both sides of it are left
+            // unevaluated asked alone, and the two-sided limit was NaN. That of (x + a) / sin(x) stops there too and has
+            // sides of opposite sign, which the values say.
+            // https://github.com/asc-community/AngouriMath/issues/3119
+            static bool IsAPoleOfASymbol(Entity node)
+                => node is Divf(var above, var below) && above.Evaled is not Complex && above.Vars.Any() && below.Evaled is Complex { IsZero: true };
 
             // A function, or a quotient, of finite arguments at which it has no finite value: 1 / 0, arctan(i), cot(0). The
             // side tends to an infinity there, in a direction the form does not say. Not 0 / 0 or 0^0, read above.
