@@ -1278,5 +1278,26 @@ namespace AngouriMath.Tests.Common
         [InlineData("not sqrt(6) - sqrt(2) * sqrt(3) = 0", false)]
         public void Issue3102_AConnectiveOfAComparisonIsNotReadOffARounding(string statement, bool holds)
             => Assert.Equal(holds, statement.ToEntity().Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/3129
+        // Each is one thing at one value of the names and another at another: a = 1 / (1 - erf(20)) makes the first true and
+        // a = 2 false, x = 0 the case 1 and x = 1 the case 2.
+        [Theory]
+        [InlineData("a * (1 - erf(20)) in ZZ")]
+        [InlineData("sqrt(x) * (1 - erf(20)) in RR")]
+        [InlineData("a * (1 - tanh(60)) in ZZ")]
+        [InlineData("piecewise(1 provided x * (1 - erf(20)) = 0, 2)")]
+        public void Issue3129_WhatDependsOnANameIsNotDecidedByARounding(string expr)
+            => Assert.NotEmpty(expr.ToEntity().Simplify().Vars);
+
+        // https://github.com/asc-community/AngouriMath/issues/3129
+        [Theory]
+        [InlineData("a * (1 - erf(20)) in CC", "true")]
+        [InlineData("a * (sqrt(6) - sqrt(2) * sqrt(3)) in ZZ", "true")]
+        [InlineData("piecewise(1 provided 1 - erf(20) = 0, 2)", "2")]
+        [InlineData("piecewise(1 provided 1 - erf(20) > 0, 2)", "1")]
+        [InlineData("piecewise(1 provided x * (sqrt(6) - sqrt(2) * sqrt(3)) = 0, 2)", "1")]
+        public void Issue3129_WhatIsTheSameAtEveryValueIsDecided(string expr, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, expr.ToEntity().Simplify());
     }
 }

@@ -6980,6 +6980,24 @@ Measured on master (119ac5680) and on this branch
 | `x^(1 - erf(20))`, differentiated | `0 provided not x = 0` | `(1 - erf(20)) / x` |
 | `x/(1 + x (sqrt(6) - sqrt(2) sqrt(3)))` | `x` | unchanged |
 
+### A rank, an inverse, a membership and a piecewise do not read a value rounded to 0 as 0
+
+**Silent: an answer changes, and a statement that was decided can be left as written.** `1 - erf(20)` is `5.4e-176` and
+evaluates to 0. The rank of `[[1, erf(20)], [1, 1]]`, whose determinant it is, was 1, and simplifying its inverse threw
+`InvalidCastException`. An entry is now 0 only where an enclosure does not show it is not, and the inverse has its entries.
+A product with a name and such a constant in it is no longer said to be in a set for being 0, nor a case of a piecewise
+taken for it. This is for 2.x: v3 removes the rounding. Measured on master (119ac5680) and on this branch
+([#3129](https://github.com/asc-community/AngouriMath/issues/3129)).
+
+| | Was (master) | Now |
+|---|---|---|
+| rank of `[[1, erf(20)], [1, 1]]` | `1` | `2` |
+| `[[1, erf(20)], [1, 1]]^(-1)`, simplified | throws `InvalidCastException` | `[[1 / (1 - erf(20)), -erf(20) / (1 - erf(20))], [(-1) / (1 - erf(20)), 1 / (1 - erf(20))]]` |
+| `a (1 - erf(20)) in ZZ`, simplified | `True` | `a * (1 - erf(20)) in ZZ` |
+| `sqrt(x) (1 - erf(20)) in RR`, simplified | `True` | `sqrt(x) * (1 - erf(20)) in RR` |
+| `piecewise(1 provided x (1 - erf(20)) = 0, 2)`, simplified | `1` | the piecewise |
+| rank of `[[1, erf(20)], [2, 2 erf(20)]]` | `1` | unchanged |
+
 ### A limit at infinity comparing 2^x with 3^x is answered
 
 **Not silent: a limit that was left unevaluated has a value.** Gruntz's algorithm writes each fastest-growing exponential

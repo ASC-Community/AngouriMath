@@ -659,7 +659,7 @@ namespace AngouriMath
                             // apart from the element's in the last digits, and is not decided by it:
                             // the written set is asked instead.
                             (Number or FiniteSet, FiniteSet listed) when !isExact && !listed.TryContains(a, out _) && ContainsAsWritten() is { } written => written,
-                            (var el, Set within) when within.TryContains(el, out var contains) => contains,
+                            (var el, Set within) when !(isExact && IsAMemberByRounding(el, within)) && within.TryContains(el, out var contains) => contains,
                             // A whole number, by what the quantifiers around it establish, is in
                             // ZZ* where it is not negative. https://github.com/asc-community/AngouriMath/issues/1409
                             (var el, Set within) when Functions.Boolean.QuantifierFacts.MembershipAsComparison(el, within) is { } comparison

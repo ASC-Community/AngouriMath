@@ -575,6 +575,14 @@ namespace AngouriMath
                 // each sign of a quantity that is not real came out NaN where it is `2x`.
                 foreach (var oneCase in Cases)
                 {
+                    // Nor is a case taken or passed over by a rounding: piecewise(1 provided x (1 - erf(20)) = 0, 2) was 1.
+                    // https://github.com/asc-community/AngouriMath/issues/3129
+                    if (isExact && oneCase.Predicate is not Boolean && RestsOnARounding(oneCase.Predicate))
+                    {
+                        if (oneCase.Predicate.InnerSimplified is not Boolean decided) goto notYetDecidable;
+                        if (decided == Boolean.True) return oneCase.Expression.InnerSimplified;
+                        continue;
+                    }
                     if (oneCase.Predicate.Evaled.IsNaN) continue;
                     if (oneCase.Predicate.Evaled is not Boolean) goto notYetDecidable;
                     if (oneCase.Predicate.Evaled == Boolean.True) return oneCase.Expression.InnerSimplified(isExact);
@@ -583,7 +591,8 @@ namespace AngouriMath
             notYetDecidable:
                 var res = new List<Providedf>();
                 foreach (var (@case, srcCase) in (Cases, Cases.Select(c => c.New(c.Expression.InnerSimplified(isExact), c.Predicate.InnerSimplified(isExact)))).Zip()) {
-                    if (@case.Predicate.Evaled == Boolean.False || @case.Predicate.Evaled.IsNaN) continue;
+                    var holds = isExact && @case.Predicate is not Boolean && RestsOnARounding(@case.Predicate) ? srcCase.Predicate : @case.Predicate.Evaled;
+                    if (holds == Boolean.False || holds.IsNaN) continue;
                     // A condition on a case's value stays on the value. Where the case's predicate holds and the
                     // condition does not, the case is taken and has no value, so the piecewise has none; joined to
                     // the predicate, the point fell through to the next case instead, and
@@ -610,7 +619,7 @@ namespace AngouriMath
                     {
                         // Not `continue` -- a decidably true predicate still ends the list,
                         // and skipping that check here would carry unreachable cases past it.
-                        if (@case.Predicate.Evaled == Boolean.True) break;
+                        if (holds == Boolean.True) break;
                         continue;
                     }
 
@@ -624,7 +633,7 @@ namespace AngouriMath
                     else
                         res.Add(toAdd);
 
-                    if (@case.Predicate.Evaled == Boolean.True) break;
+                    if (holds == Boolean.True) break;
                 }
                 // Whichever case is taken, if any, its value is NaN, and so is the piecewise. A NaN in some of the
                 // cases is kept, being the value only where its case is taken.

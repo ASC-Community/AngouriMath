@@ -317,9 +317,18 @@ namespace AngouriMath
                    Orf(var left, var right) => (left, right),
                    Xorf(var left, var right) => (left, right),
                    Impliesf(var left, var right) => (left, right),
+                   Inf(var member, var set) when IsAMemberByRounding(member, set) => (member, member),
                    _ => ((Entity?, Entity?)?)null
                } is ({ } l, { } r)
                && (RestsOnARounding(l) || RestsOnARounding(r));
+
+        /// <summary>
+        /// Whether the membership of <paramref name="member"/> in <paramref name="set"/> is read off a 0 only rounding made of an
+        /// expression with a name in it: <c>a (1 - erf(20)) in ZZ</c> was <c>True</c>, as <c>0 in ZZ</c>. Every number is in
+        /// <c>CC</c>. https://github.com/asc-community/AngouriMath/issues/3129
+        /// </summary>
+        internal static bool IsAMemberByRounding(Entity member, Entity set)
+            => set is not Set.SpecialSet.Complexes && member is not (Number or Variable) && member.Vars.Count > 0 && RestsOnARounding(member);
 
         /// <summary>
         /// The sign of <paramref name="left"/> less <paramref name="right"/>, two real constants, where their enclosures in
