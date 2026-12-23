@@ -208,6 +208,44 @@ namespace AngouriMath.Tests.Convenience
         }
 
         /// <summary>
+        /// The derivative is taken with the symbol in it, and has its value at a value of the symbol: for a real
+        /// <c>a</c> the imaginary part of <c>a x</c> is 0 and does not move, so it does not jump, and the derivative
+        /// was NaN at every real <c>a</c>.
+        /// <a href="https://github.com/asc-community/AngouriMath/issues/3136">#3136</a>
+        /// </summary>
+        [Theory]
+        [InlineData("floor(a * x)", "13/10", "1/3", 0.0)]
+        [InlineData("floor(a * x)", "2", "1/2", double.NaN)]
+        [InlineData("floor(a * x)", "0", "1/2", 0.0)]
+        [InlineData("floor(a * x)", "i", "1/2", 0.0)]
+        [InlineData("floor(a * x)", "i", "1", double.NaN)]
+        [InlineData("floor(a * x)", "2 + 3i", "1/3", double.NaN)]
+        [InlineData("a * x - floor(a * x)", "13/10", "1/3", 1.3)]
+        [InlineData("ceil(a * x + b)", "13/10", "1/3", 0.0)]
+        [InlineData("round(a * x)", "3", "1/2", double.NaN)]
+        [InlineData("round(a * x)", "3", "1/3", 0.0)]
+        [InlineData("floor(x / a)", "13/10", "1/3", 0.0)]
+        [InlineData("floor(x / a)", "1/2", "1", double.NaN)]
+        [InlineData("floor(x / a)", "i", "1/3", 0.0)]
+        [InlineData("floor(a * x ^ 2)", "-3i/4", "1/3", 0.0)]
+        [InlineData("floor(sin(a * x))", "13/10", "1/3", 0.0)]
+        [InlineData("floor(a * cos(x) + b * sin(x))", "13/10", "1/3", 0.0)]
+        [InlineData("ceil(x ^ a)", "13/10", "1/3", 0.0)]
+        [InlineData("ceil(x ^ a)", "2", "2", double.NaN)]
+        public void Issue3136_AStepOfASymbolHasADerivativeAtAValueOfIt(string input, string a, string at, double expected)
+        {
+            var value = input.ToEntity().Differentiate("x").Substitute("a", a.ToEntity()).Substitute("b", "2/7".ToEntity())
+                .Substitute("x", at.ToEntity()).EvalNumerical();
+            if (double.IsNaN(expected))
+            {
+                Assert.True(value.IsNaN, $"expected no derivative, got {value}");
+                return;
+            }
+            Assert.False(value.IsNaN, "expected a derivative, got NaN");
+            Assert.True(System.Numerics.Complex.Abs((System.Numerics.Complex)value - expected) < 1e-12, $"{value}");
+        }
+
+        /// <summary>
         /// A step whose argument jumps without landing on one of the step's own jumps:
         /// <c>floor(x) + x/2</c> is 1/2 just below 1 and 3/2 at 1, so <c>floor(floor(x) + x/2)</c>
         /// goes from 0 to 1 there, and the derivative was 0 because 3/2 is not whole. The same for
