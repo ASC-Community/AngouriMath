@@ -87,7 +87,7 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 /// <summary>A real number, how many parts its text has, and how deeply they are nested.</summary>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
-/// <summary>Real numbers with sqrt, e^x, ln, sin, cos and tan.</summary>
+/// <summary>Real numbers with sqrt, e^x, ln, sin, cos, tan, arctan, arcsin and arccos.</summary>
 /// <remarks>Equal parts become one object, as the kernel works out each object once.</remarks>
 internal sealed class TermArithmetic : IArithmetic<CountedTerm>
 {
@@ -108,10 +108,22 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
         ("sin", { } a) => Of(Term.Sin(a.Term), a),
         ("cos", { } a) => Of(Term.Cos(a.Term), a),
         ("tan", { } a) => Of(Once(Term.Sin(a.Term)) / Once(Term.Cos(a.Term)), a, a),
+        ("arctan", { } a) => Of(Term.Arctan(a.Term), a),
+        ("arcsin", { } a) => Arcsin(a),
+        // arccos x = pi/2 - arcsin x, as cos t = sin(pi/2 - t).
+        ("arccos", { } a) => Add(Divide(Name("pi", null), Number(2)), Multiply(Number(-1), Arcsin(a))),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
-        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos and tan")
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
     };
+
+    // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
+    // sin t/(1 + cos t) = tan(t/2), with t/2 from -pi/4 to pi/4. For x beyond -1 and 1 the root has no value, and so all of it has none.
+    private CountedTerm Arcsin(CountedTerm x)
+    {
+        var root = Name("sqrt", Add(Number(1), Multiply(Number(-1), Multiply(x, x))));
+        return Multiply(Number(2), Name("arctan", Divide(x, Add(Number(1), root))));
+    }
 
     // Fractions are worked out at once.
     public CountedTerm Add(CountedTerm a, CountedTerm b) => Fractions(a, b) is var (x, y) ? Number(x + y) : Of(a.Term + b.Term, a, b);

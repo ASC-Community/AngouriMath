@@ -454,6 +454,7 @@ internal sealed class Algebra
         Term.Logarithm(var a) => a,
         Term.Sine(var a) => a,
         Term.Cosine(var a) => a,
+        Term.Arctangent(var a) => a,
         _ => throw new InvalidOperationException($"A term of an unknown kind: {function}.")
     };
 

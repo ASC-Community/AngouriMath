@@ -77,6 +77,9 @@ public readonly partial record struct Enclosure
                 return Of(a, digits, depth + 1, known) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
             case Term.Cosine(var a):
                 return Of(a, digits, depth + 1, known) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
+            // The arctangent rises too.
+            case Term.Arctangent(var a):
+                return Of(a, digits, depth + 1, known) is { } z && Arctan(z.Low, digits) is { } first && Arctan(z.High, digits) is { } last ? new(first.Low, last.High) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }
