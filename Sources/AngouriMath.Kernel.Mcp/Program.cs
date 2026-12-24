@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Runtime.InteropServices;
 using System.Text;
 using AngouriMath.Kernel.Json;
 using AngouriMath.Kernel.Mcp;
@@ -35,24 +36,42 @@ const string Help = """
 
 // UTF-8 whatever the console is set to. The protocol asks for it, and claims are ASCII.
 var utf8 = new UTF8Encoding(false);
+var errors = IsOpen(2) ? Console.Error : TextWriter.Null;
+if (!IsOpen(1))
+{
+    errors.WriteLine("amcheck: standard output is closed, so nobody can read an answer.");
+    return CommandLine.NoAnswer;
+}
 var output = new StreamWriter(StandardOutput(), utf8);
 switch (args)
 {
     case ["mcp"]:
-        return new Server(Input(), output, Console.Error, Claims.Check).Run();
+        return new Server(Input(), output, errors, Claims.Check).Run();
     case ["--help" or "-h"]:
         Console.WriteLine(Help);
         return 0;
     case [var request] when !request.StartsWith('-'):
-        return new CommandLine(output, Console.Error, Claims.Check).Run(request);
+        return new CommandLine(output, errors, Claims.Check).Run(request);
     case [] when Console.IsInputRedirected:
-        return new CommandLine(output, Console.Error, Claims.Check).Run(Input());
+        return new CommandLine(output, errors, Claims.Check).Run(Input());
     default:
-        Console.Error.WriteLine(Help);
+        errors.WriteLine(Help);
         return CommandLine.NoAnswer;
 }
 
-LineReader Input() => new(new StreamReader(Console.OpenStandardInput(), utf8));
+LineReader Input() => new(IsOpen(0) ? new StreamReader(new PatientStream(Console.OpenStandardInput()), utf8) : TextReader.Null);
+
+// Where the program was started with one of its three streams closed, .NET has opened something of its own under that number, and reading
+// from it would never end. What .NET opens is marked to be closed when another program starts, and what we were given cannot be.
+static bool IsOpen(int stream)
+{
+    const int GetFlags = 1, ClosedOnStart = 1;
+    if (OperatingSystem.IsWindows()) return true;
+    var flags = fcntl(stream, GetFlags);
+    return flags >= 0 && (flags & ClosedOnStart) == 0;
+}
+
+[DllImport("libc")] static extern int fcntl(int stream, int command);
 
 // The stream of Console says nothing when a pipe is closed at the other end, and the program would work on for nobody.
 // A FileStream does say so. But it writes to a file from a position of its own, and so over what another program writes.
@@ -62,7 +81,7 @@ static Stream StandardOutput()
     try
     {
         var pipe = new FileStream(new SafeFileHandle(1, ownsHandle: false), FileAccess.Write, bufferSize: 0);
-        if (!pipe.CanSeek) return pipe;
+        if (!pipe.CanSeek) return new PatientStream(pipe);
     }
     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
     return Console.OpenStandardOutput();

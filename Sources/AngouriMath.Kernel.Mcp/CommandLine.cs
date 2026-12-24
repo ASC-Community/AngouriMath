@@ -23,13 +23,19 @@ internal sealed class CommandLine(TextWriter output, TextWriter errors, Func<str
     public int Run(LineReader input)
     {
         int? highest = null;
-        try
+        while (true)
         {
-            while (input.Next(out var line))
-                if (line is null || !string.IsNullOrWhiteSpace(line))
-                    highest = Math.Max(highest ?? 0, Answer(line));
+            string? line;
+            try { if (!input.Next(out line)) break; }
+            catch (IOException e)
+            {
+                errors.WriteLine($"amcheck: the input cannot be read: {e.Message}");
+                return NoAnswer;
+            }
+            if (line is not null && string.IsNullOrWhiteSpace(line)) continue;
+            try { highest = Math.Max(highest ?? 0, Answer(line)); }
+            catch (Exception e) when (NobodyReads(e)) { return NoAnswer; }
         }
-        catch (Exception e) when (NobodyReads(e)) { return NoAnswer; }
         // Without this a script whose first half fails would take "nothing was asked" for "all is proved".
         if (highest is null) errors.WriteLine("amcheck: there is no request on standard input. See amcheck --help.");
         return highest ?? NoAnswer;

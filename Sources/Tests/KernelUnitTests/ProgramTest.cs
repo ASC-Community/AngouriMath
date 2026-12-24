@@ -101,6 +101,48 @@ public class ProgramTest
         Assert.Contains("broken", errors.ToString());
     }
 
+    // As a shell starts it. A server without input has nothing to do and ends well.
+    [Theory]
+    [InlineData(4, "", "<&-")]
+    [InlineData(0, "mcp", "<&-")]
+    [InlineData(4, "", "< /")]
+    [InlineData(4, "mcp", "< /")]
+    [InlineData(4, "'{}'", ">&-")]
+    [InlineData(4, "'{}'", ">&- <&-")]
+    [InlineData(3, "'{}'", "<&- 2>&-")]
+    [InlineData(4, "", ">&- <&- 2>&-")]
+    public void AClosedStream(int code, string arguments, string closed)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var program = Process.Start(new ProcessStartInfo("sh", ["-c", $"exec dotnet \"$0\" {arguments} {closed}", Path.Combine(AppContext.BaseDirectory, "amcheck.dll")]) { RedirectStandardError = true, RedirectStandardOutput = true })!;
+        var errors = program.StandardError.ReadToEndAsync();
+        Ends(program);
+        Assert.Equal((code, code == 4 && !closed.Contains("2>")), (program.ExitCode, errors.Result.StartsWith("amcheck: ")));
+    }
+
+    /// <summary>A stream that takes nothing, and has nothing, each second time that it is asked.</summary>
+    private sealed class Reluctant(int error) : MemoryStream
+    {
+        private bool willing = true;
+        private void Ask() { willing = !willing; if (!willing) throw new IOException("", error); }
+        public override int Read(byte[] buffer, int offset, int count) { Ask(); return base.Read(buffer, offset, Math.Min(count, 7)); }
+        public override void Write(byte[] buffer, int offset, int count) { Ask(); Assert.InRange(count, 1, 512); base.Write(buffer, offset, count); }
+    }
+
+    [Theory]
+    [InlineData(11)]
+    [InlineData(35)]
+    public void AStreamThatDoesNotWait(int error)
+    {
+        var text = string.Concat(Enumerable.Range(0, 500).Select(k => $"{k},"));
+        var stream = new Reluctant(error);
+        var patient = new PatientStream(stream);
+        patient.Write(Encoding.ASCII.GetBytes(text));
+        stream.Position = 0;
+        Assert.Equal(text, new StreamReader(patient).ReadToEnd());
+        Assert.Throws<IOException>(() => new PatientStream(new Reluctant(5)).Write([1], 0, 1));
+    }
+
     // Under Windows the program writes to the stream of Console, which does not tell that a pipe is closed.
     [Theory]
     [InlineData]
@@ -239,6 +281,8 @@ public class ProgramTest
     [InlineData("""{"jsonrpc":"2.0","id":{},"method":"ping"}""", null, -32600)]
     [InlineData("""{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}""", null, -32600)]
     [InlineData("""{"jsonrpc":"2.0","id":"\ud800","method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1.5,"method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":7.0,"method":"ping"}""", null, -32600)]
     [InlineData("""{"jsonrpc":"2.0","id":1}""", "1", -32600)]
     [InlineData("""{"jsonrpc":"2.0","id":1,"method":2}""", "1", -32600)]
     [InlineData("""{"jsonrpc":"2.0","id":1,"method":"\ud800"}""", "1", -32600)]
@@ -418,6 +462,49 @@ public class ProgramTest
         talk.Finish(1);
         talk.Ask(3, 3); talk.Starts(3); talk.Finish(3); talk.Hears(3, 3);
         talk.Finish(2); talk.Hears(1, 2);
+        talk.HearsNothingMore();
+    }
+
+    /// <summary>The same id written in two ways.</summary>
+    [Fact] public void AnIdIsWhatItMeans()
+    {
+        using var talk = new Talk();
+        talk.Say(Call("\"a/b\"", Talk.Request(1))); talk.Starts(1);
+        talk.Say(Call("\"a\\/\\u0062\"", Talk.Request(2)));
+        Assert.Contains("another request with this id is not answered yet", talk.Next());
+        talk.Say("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"\u0061\/b"}}""");
+        talk.HearsPing();
+        talk.Finish(1);
+        talk.HearsNothingMore();
+    }
+
+    [Fact] public void ManyThatWaitDoNotHoldUpAPing()
+    {
+        using var talk = new Talk();
+        for (var k = 1; k <= 4; k++) { talk.Ask(k, k); talk.Starts(k); }
+        for (var k = 5; k <= 300; k++) talk.Ask(k, k);
+        talk.HearsPing();
+        for (var k = 5; k <= 300; k++) talk.Cancel(k);
+        talk.HearsPing();
+        for (var k = 1; k <= 4; k++) { talk.Finish(k); talk.Hears(k, k); }
+        talk.HearsNothingMore();
+        Assert.Empty(talk.Started);
+    }
+
+    [Fact] public void MoreThanCanWait()
+    {
+        using var talk = new Talk();
+        for (var k = 1; k <= 4; k++) { talk.Ask(k, k); talk.Starts(k); }
+        var large = $$"""{"text":"{{new string('a', 200_000)}}"}""";
+        for (var k = 5; k <= 103; k++) talk.Say(Call($"{k}", large));
+        talk.HearsPing();
+        talk.Say(Call("104", large));
+        Assert.Contains("too many requests are waiting", talk.Next());
+        for (var k = 5; k <= 103; k++) talk.Cancel(k);
+        talk.Finish(1); talk.Hears(1, 1);
+        talk.Ask(104, 104); talk.Starts(104);       // there is room again, and the id is free
+        talk.Finish(104); talk.Hears(104, 104);
+        for (var k = 2; k <= 4; k++) { talk.Finish(k); talk.Hears(k, k); }
         talk.HearsNothingMore();
     }
 

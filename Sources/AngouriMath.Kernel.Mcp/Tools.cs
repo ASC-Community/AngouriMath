@@ -35,7 +35,7 @@ internal static class Tools
         """
         Check whether two real numbers are equal, or which is larger. Example: {"left": "e^pi", "relation": ">", "right": "pi^e"}
 
-        A number is written with fractions, decimals, + - * / ^ ( ), pi, e, sqrt, exp, ln, sin, cos, tan, arcsin, arccos, arctan. No variables. Write 2*10^(-3) for 2e-3 and ln(x)/ln(10) for log10(x). In the answer a^b is exp(b*ln(a)).
+        A number is written with fractions, decimals, + - * / ^ ( ), pi, e, sqrt, exp, ln, sin, cos, tan, arcsin, arccos, arctan. No variables. Write 2*10^(-3) for 2e-3 and ln(x)/ln(10) for log10(x). In "claim" some are written with others: a^b as exp(b*ln(a)), tan(x) as sin(x)/cos(x), arcsin and arccos with arctan.
         """;
 
     private const string Roots =

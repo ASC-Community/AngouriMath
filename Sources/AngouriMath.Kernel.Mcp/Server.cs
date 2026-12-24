@@ -28,13 +28,19 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
     private const string Protocol = "io.modelcontextprotocol/";
     private static JsonObject Name => new() { ["name"] = "angourimath-kernel", ["version"] = typeof(Server).Assembly.GetName().Version!.ToString(3) };
 
-    // A claim can take seconds, so other requests go on meanwhile. When this many wait, no more are read until one is done.
-    private const int Workers = 4, MostWaiting = 64;
-    private readonly BlockingCollection<Call> waiting = new(MostWaiting);
+    // A claim can take seconds, so other requests go on meanwhile. Those that wait may have this many characters together. A further one is
+    // refused, and does not wait for room, as then a ping or a cancellation behind it would wait too.
+    private const int Workers = 4, MostWaiting = 20_000_000;
+    private readonly BlockingCollection<Call> waiting = [];
+    private long charactersWaiting;
     private readonly ConcurrentDictionary<string, Call> open = new();
     private readonly TaskCompletionSource<int> ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>A class and not a record: a client may cancel a call and use its id again, and the two calls are not the same.</summary>
+    /// <summary>A class and not a record: if a client cancels a call and uses its id again, the two calls are not the same.</summary>
+    /// <remarks>
+    /// The protocol forbids to use an id again, and this cannot make it safe: the first answer may be under way when the cancellation comes.
+    /// Then only the "claim" in the answer tells which one it is.
+    /// </remarks>
     private sealed class Call(string id, string request, bool modern)
     {
         public string Id => id;
@@ -48,7 +54,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
         public JsonNode? Details => data;
     }
 
-    private const int NotJson = -32700, NotARequest = -32600, UnknownMethod = -32601, WrongParameters = -32602, InternalError = -32603, UnknownVersion = -32022;
+    private const int NotJson = -32700, NotARequest = -32600, UnknownMethod = -32601, WrongParameters = -32602, InternalError = -32603, TooManyWait = -32000, UnknownVersion = -32022;
 
     /// <summary>Serves until the input ends and all is answered, or until nobody reads the answers. Returns the exit code.</summary>
     public int Run()
@@ -58,16 +64,21 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
         workers.ForEach(worker => worker.Start());
         new Thread(() =>
         {
+            var code = 0;
             try
             {
                 while (input.Next(out var line))
                     if (line is null) Send(Refusal(null, new(NotARequest, $"a message is longer than {LineReader.Longest} characters")));
                     else if (!string.IsNullOrWhiteSpace(line)) Receive(line);
             }
-            catch (IOException) { }     // the client is gone, which is an end like any other
+            catch (IOException e)
+            {
+                errors.WriteLine($"amcheck: the input cannot be read: {e.Message}");
+                code = CommandLine.NoAnswer;
+            }
             waiting.CompleteAdding();
             workers.ForEach(worker => worker.Join());
-            ended.TrySetResult(0);
+            ended.TrySetResult(code);
         }) { IsBackground = true }.Start();
         return ended.Task.Result;
     }
@@ -76,6 +87,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
     {
         foreach (var call in waiting.GetConsumingEnumerable())
         {
+            Interlocked.Add(ref charactersWaiting, -call.Request.Length);
             if (!IsOpen(call)) continue;
             JsonObject message;
             try { message = Message(call.Id, "result", Result(Answer(check(call.Request)), call.Modern)); }
@@ -112,9 +124,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
                 Notice(message);
                 return;
             }
-            if (given.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)) throw new RefusedException(NotARequest, "an id has to be a text or a number");
-            if (given.ValueKind == JsonValueKind.String) _ = given.GetString();    // half of a surrogate pair cannot be sent back
-            id = given.GetRawText();
+            id = Id(given) ?? throw new RefusedException(NotARequest, "an id has to be a text or a whole number of at most 18 digits");
             var method = Member(message, "method");
             if (method is null && (Member(message, "result") ?? Member(message, "error")) is not null) return;     // an answer, though nothing was asked
             if (method is not { ValueKind: JsonValueKind.String }) throw new RefusedException(NotARequest, "a request has to have a \"method\", which is a text");
@@ -131,13 +141,21 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
         try
         {
             if (Member(message, "method") is { ValueKind: JsonValueKind.String } method && method.ValueEquals("notifications/cancelled")
-                && Member(Member(message, "params"), "requestId") is { } id)
-                open.TryRemove(id.GetRawText(), out _);
+                && Member(Member(message, "params"), "requestId") is { } given && Id(given) is { } id)
+                open.TryRemove(id, out _);
         }
         catch (Exception e) when (e is RefusedException or InvalidOperationException) { }
     }
 
     /// <summary>The result, or null where a worker will send it.</summary>
+    /// <summary>The id as JSON, or null if it cannot be one. Equal ids give the same: "a/b" may also be written "a\/b".</summary>
+    private static string? Id(JsonElement given) => given.ValueKind switch
+    {
+        JsonValueKind.String => JsonSerializer.Serialize(given.GetString()),
+        JsonValueKind.Number when given.TryGetInt64(out var number) => $"{number}",
+        _ => null
+    };
+
     private JsonObject? Result(string id, string method, JsonElement? parameters)
     {
         var modern = IsModern(parameters);
@@ -162,6 +180,12 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
                 if (arguments is { ValueKind: not JsonValueKind.Object }) throw new RefusedException(WrongParameters, "\"arguments\" has to be a JSON object");
                 var call = new Call(id, arguments?.GetRawText() ?? "{}", modern);
                 if (!open.TryAdd(id, call)) throw new RefusedException(NotARequest, "another request with this id is not answered yet");
+                if (Interlocked.Add(ref charactersWaiting, call.Request.Length) > MostWaiting)
+                {
+                    Interlocked.Add(ref charactersWaiting, -call.Request.Length);
+                    open.TryRemove(id, out _);
+                    throw new RefusedException(TooManyWait, "too many requests are waiting: ask again when some are answered");
+                }
                 waiting.Add(call);
                 return null;
             default:
