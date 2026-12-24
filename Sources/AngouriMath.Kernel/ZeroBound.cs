@@ -6,6 +6,7 @@
 //
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace AngouriMath.Kernel;
 
@@ -32,7 +33,7 @@ internal static class ZeroBound
     /// <summary>u and l, for each way to build a term. Null if they have more binary digits than the limit.</summary>
     private static (BigInteger U, BigInteger L)? Parts(Term term, HashSet<Term> roots, int limit, int depth)
     {
-        if (depth > 1000) return null;
+        if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         (BigInteger U, BigInteger L) result;
         switch (term)
         {
@@ -52,6 +53,7 @@ internal static class ZeroBound
                 result = (v.U * w.L, v.L * w.U);
                 break;
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
+            // (Where a root is 0, the second is 0/0. Then take 0/1 for that root: all rules rise with u and l, so the bound found here is still one.)
             case Term.SquareRoot(var a):
                 roots.Add(term);
                 if (Parts(a, roots, limit, depth + 1) is not var (x, y)) return null;
