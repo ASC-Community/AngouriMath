@@ -47,8 +47,8 @@ public class SinAndCosTest
     // Nothing here proves that a number with sin is 0, so numbers that are 0 stay unknown.
     [Fact] public void SinOfPiIsNotDecided() => Is(Sign.Unknown, Sin(Pi));
     [Fact] public void TanOfHalfPiHasNoValue() => Is(Sign.Unknown, Sin(Pi / 2) / Cos(Pi / 2));
-    [Fact] public void ALargeAngle() => Assert.NotEqual(Sign.Unknown, Decide.SignOf(Sin((Rational)BigInteger.Pow(10, 300))));
-    [Fact] public void ATooLargeAngle() => Is(Sign.Unknown, Sin((Rational)(BigInteger.One << 1100)));
+    [Fact] public void ALargeAngle() => Assert.NotEqual(Sign.Unknown, Decide.SignOf(Sin((Rational)BigInteger.Pow(10, 70))));
+    [Fact] public void ATooLargeAngle() => Is(Sign.Unknown, Sin((Rational)(BigInteger.One << 300)));
 
     // ---- each rounding goes the right way. With few digits a step that is rounded the wrong way shows.
 

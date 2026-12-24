@@ -24,36 +24,43 @@ public readonly partial record struct Enclosure
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits) => Of(term, digits, 0);
+    public static Enclosure? Of(Term term, int digits) => Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
 
-    private static Enclosure? Of(Term term, int digits, int depth)
+    // A part that occurs more than once, such as a in a a, is worked out once.
+    private static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
         if (depth > 1000) return null;
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, digits, depth, known);
+        return result;
+    }
+
+    private static Enclosure? Worked(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
+    {
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
-            case Term.Sum(var a, var b): return Of(a, digits, depth + 1) is { } x && Of(b, digits, depth + 1) is { } y ? Sum(x, y, digits) : null;
-            case Term.Product(var a, var b): return Of(a, digits, depth + 1) is { } p && Of(b, digits, depth + 1) is { } q ? Product(p, q, digits) : null;
+            case Term.Sum(var a, var b): return Of(a, digits, depth + 1, known) is { } x && Of(b, digits, depth + 1, known) is { } y ? Sum(x, y, digits) : null;
+            case Term.Product(var a, var b): return Of(a, digits, depth + 1, known) is { } p && Of(b, digits, depth + 1, known) is { } q ? Product(p, q, digits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
             case Term.Quotient(var a, var b):
-                return Of(a, digits, depth + 1) is { } above && Of(b, digits, depth + 1) is { } below && below.Low.Sign * below.High.Sign > 0
+                return Of(a, digits, depth + 1, known) is { } above && Of(b, digits, depth + 1, known) is { } below && below.Low.Sign * below.High.Sign > 0
                     ? Product(above, new(1 / below.High, 1 / below.Low), digits)
                     : null;
             // The square root rises.
             case Term.SquareRoot(var a):
-                return Of(a, digits, depth + 1) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+                return Of(a, digits, depth + 1, known) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
             // So does e^x.
             case Term.Exponential(var a):
-                return Of(a, digits, depth + 1) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;
+                return Of(a, digits, depth + 1, known) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
-                return Of(a, digits, depth + 1) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
+                return Of(a, digits, depth + 1, known) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
             case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
             case Term.Sine(var a):
-                return Of(a, digits, depth + 1) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
+                return Of(a, digits, depth + 1, known) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
             case Term.Cosine(var a):
-                return Of(a, digits, depth + 1) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
+                return Of(a, digits, depth + 1, known) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }

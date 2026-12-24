@@ -11,8 +11,8 @@ namespace AngouriMath.Kernel;
 
 public readonly partial record struct Enclosure
 {
-    /// <summary>Beyond 2^1024 nothing is shown: sin and cos would take too long.</summary>
-    private const int LargestSizeOfAngle = 1024;
+    /// <summary>Beyond 2^256 nothing is shown: sin and cos would take too long.</summary>
+    private const int LargestSizeOfAngle = 256;
 
     /// <summary>Two whole numbers, Low at most High, that stand for the numbers from Low/2^work to High/2^work.</summary>
     private readonly record struct Steps(BigInteger Low, BigInteger High)

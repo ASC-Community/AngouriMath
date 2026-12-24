@@ -1,0 +1,94 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Text.Json.Nodes;
+using AngouriMath.Kernel.Json;
+using Xunit;
+
+namespace AngouriMath.KernelTests;
+
+public class ComparisonTest
+{
+    private static JsonNode Check(string left, string relation, string right)
+        => JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = relation, ["right"] = right }.ToJsonString()))!;
+
+    private static void Is(string status, string left, string relation, string right) => Assert.Equal(status, (string?)Check(left, relation, right)["status"]);
+    private static void Declined(string reason, string left) { var answer = Check(left, "=", "1"); Assert.Equal(("declined", reason), ((string?)answer["status"], (string?)answer["reason"])); }
+
+    [Theory]
+    [InlineData("e^pi", ">", "pi^e", "exp(pi) > exp(exp(1)*ln(pi))")]
+    [InlineData("sqrt(2) + sqrt(3)", "=", "sqrt(5 + 2sqrt(6))", "sqrt(2) + sqrt(3) = sqrt(5 + 2*sqrt(6))")]
+    [InlineData("1/sqrt(2)", "=", "sqrt(2)/2", "1/sqrt(2) = sqrt(2)/2")]
+    [InlineData("0.1 + 0.2", "=", "0.3", "3/10 = 3/10")]
+    [InlineData("0.999999", "!=", "1", "999999/1000000 != 1")]
+    [InlineData("1", "!=", "0.999999", "1 != 999999/1000000")]
+    [InlineData("355/113", ">=", "pi", "355/113 >= pi")]
+    [InlineData("sqrt(4)", ">=", "2", "sqrt(4) >= 2")]
+    [InlineData("sqrt(4)", "<=", "2", "sqrt(4) <= 2")]
+    [InlineData("2pi - (pi + 1)", ">", "2", "2*pi - (pi + 1) > 2")]
+    [InlineData("(sqrt(2) + 1)*pi/(2pi)", ">", "1", "(sqrt(2) + 1)*pi/(2*pi) > 1")]
+    [InlineData("pi*(1/3)*(2pi)", ">", "6", "pi*(1/3)*(2*pi) > 6")]
+    [InlineData("sin(3)", "<=", "1", "sin(3) <= 1")]
+    [InlineData("tan(1)", ">", "1.55", "sin(1)/cos(1) > 31/20")]
+    [InlineData("2^(1/2)", "=", "sqrt(2)", "sqrt(2) = sqrt(2)")]
+    [InlineData("-(2 - sqrt(3)) - 5", "<", "-5", "-(2 - sqrt(3)) - 5 < -5")]
+    public void Proved(string left, string relation, string right, string claim)
+    {
+        var answer = Check(left, relation, right);
+        Assert.Equal(("proved", claim, null), ((string?)answer["status"], (string?)answer["claim"], (string?)answer["reason"]));
+    }
+
+    [Theory]
+    [InlineData("sqrt(2)", "=", "1.41421356", "the left side is larger")]
+    [InlineData("sqrt(2)", "=", "1.41421357", "the right side is larger")]
+    [InlineData("sqrt(2)", "<", "1.4", "the left side is larger")]
+    [InlineData("pi", ">", "22/7", "the right side is larger")]
+    [InlineData("sqrt(8)", "!=", "2sqrt(2)", "the two sides are equal")]
+    [InlineData("sqrt(8)", "<", "2sqrt(2)", "the two sides are equal")]
+    [InlineData("sqrt(8)", ">", "2sqrt(2)", "the two sides are equal")]
+    [InlineData("e", "<=", "2.7", "the left side is larger")]
+    [InlineData("e", ">=", "2.8", "the right side is larger")]
+    public void Refuted(string left, string relation, string right, string reason)
+    {
+        var answer = Check(left, relation, right);
+        Assert.Equal(("refuted", reason), ((string?)answer["status"], (string?)answer["reason"]));
+    }
+
+    // Equal, but nothing here proves it.
+    [Theory, InlineData("sin(pi)", "0"), InlineData("ln(4)", "2ln(2)"), InlineData("e^(ln(2))", "2"), InlineData("2^(1/3) * 2^(2/3)", "2")]
+    public void Unknown(string left, string right) { foreach (var relation in new[] { "=", "!=", "<", ">", "<=", ">=" }) Is("unknown", left, relation, right); }
+
+    // A side without a value is in no relation to anything, also not where the part without a value seems to cancel.
+    [Theory]
+    [InlineData("ln(0)")] [InlineData("sqrt(-1)")] [InlineData("(-8)^(1/3)")] [InlineData("(-1)^(1/2)")] [InlineData("0*ln(0)")] [InlineData("ln(0)^0")]
+    [InlineData("1/(sqrt(2)^2 - 2)")] [InlineData("(sqrt(2)^2 - 2)^0")] [InlineData("ln(-1) - ln(-1)")] [InlineData("sqrt(-1)*sqrt(-1)")] [InlineData("0/ln(0)")] [InlineData("0^(1/3)")] [InlineData("0^pi")]
+    public void NoValue(string left) { foreach (var relation in new[] { "=", "!=", "<", ">", "<=", ">=" }) foreach (var right in new[] { "0", "1", "-1", left }) Is("unknown", left, relation, right); }
+
+    [Theory]
+    [InlineData("log(100)", "'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)")]
+    [InlineData("i", "'i' is not known here: these are claims about real numbers")]
+    [InlineData("x + 1", "'x' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos and tan")]
+    [InlineData("0^0", "0^0 has no value")]
+    [InlineData("1/0", "a division by 0")]
+    [InlineData("0^(-1)", "a division by 0")]
+    [InlineData("2^3^2", "a power of a power needs brackets")]
+    [InlineData("2^pi^2", "a power of a power needs brackets")]
+    [InlineData("2^(3)^2", "a power of a power needs brackets")]
+    [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos and tan")]
+    [InlineData("1/2pi", "a multiplication sign is missing after a division")]
+    public void NotRead(string left, string reason) => Declined(reason, left);
+
+    [Fact] public void Powers() { Is("proved", "e^2", "<", "7.4"); Is("proved", "e^(-2)", "<", "0.136"); Is("proved", "e^sqrt(2)", ">", "4.11"); Is("proved", "(e^2)^3", ">", "403"); Is("proved", "2^1.5", "=", "sqrt(8)"); Is("proved", "2^(-3/2)", "=", "sqrt(2)/4"); Is("unknown", "(-1)^(3/2)", "<", "1"); }
+    [Fact] public void ManyFunctions() => Declined("checking this would take too long: it has more than 50 different functions and roots", string.Join("+", Enumerable.Range(2, 51).Select(n => $"ln({n})")));
+    [Fact] public void OtherRequests()
+    {
+        Assert.Contains("\\\"relation\\\" has to be", Claims.Check("""{"left": "1", "relation": "==", "right": "1"}"""));
+        Assert.Contains("left has to be a text", Claims.Check("""{"relation": "=", "right": "1"}"""));
+        Assert.Contains("'roots' is not known", Claims.Check("""{"left": "1", "relation": "=", "right": "1", "roots": []}"""));
+        Assert.Contains("'left' is not known", Claims.Check("""{"left": "1", "right": "1"}"""));
+    }
+}

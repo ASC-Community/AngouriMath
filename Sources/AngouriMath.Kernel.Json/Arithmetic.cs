@@ -5,6 +5,8 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Numerics;
+
 namespace AngouriMath.Kernel.Json;
 
 /// <summary>Polynomials in x.</summary>
@@ -80,6 +82,63 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
             ? (a, new(b.Fraction, b.Factor * scale, a.Radicand))
             : throw new NotReadException("two different square roots in one number cannot be stated yet: give the root as an interval");
     }
+}
+
+/// <summary>A real number, and how many parts its text has.</summary>
+internal sealed record CountedTerm(Term Term, long Parts);
+
+/// <summary>Real numbers with sqrt, e^x, ln, sin, cos and tan.</summary>
+internal sealed class TermArithmetic : IArithmetic<CountedTerm>
+{
+    public CountedTerm Number(Rational value) => new(value, 1 + Length.Of(value) / 64);
+
+    public CountedTerm Name(string name, CountedTerm? argument) => (name, argument) switch
+    {
+        ("pi", null) => new(Term.Pi, 1),
+        ("e", null) => new(Term.Exp(1), 1),
+        ("sqrt", { } a) => Of(Term.Sqrt(a.Term), a),
+        ("exp", { } a) => Of(Term.Exp(a.Term), a),
+        ("ln", { } a) => Of(Term.Ln(a.Term), a),
+        ("sin", { } a) => Of(Term.Sin(a.Term), a),
+        ("cos", { } a) => Of(Term.Cos(a.Term), a),
+        ("tan", { } a) => Of(Term.Sin(a.Term) / Term.Cos(a.Term), a, a),
+        ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
+        ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos and tan")
+    };
+
+    // Fractions are worked out at once.
+    public CountedTerm Add(CountedTerm a, CountedTerm b) => Fractions(a, b) is var (x, y) ? Number(x + y) : Of(a.Term + b.Term, a, b);
+    public CountedTerm Multiply(CountedTerm a, CountedTerm b) => Fractions(a, b) is var (x, y) ? Number(x * y) : Of(a.Term * b.Term, a, b);
+
+    public CountedTerm Divide(CountedTerm a, CountedTerm b)
+        => b.Term is Term.Constant { Value.IsZero: true } ? throw new NotReadException("a division by 0")
+         : Fractions(a, b) is var (x, y) ? Number(x / y) : Of(a.Term / b.Term, a, b);
+
+    // a^0 is a/a, so that it has no value where a has none or is 0. And (e^a)^n = e^(n a).
+    public CountedTerm? SpecialPower(CountedTerm value, int power)
+        => power == 0 ? (value.Term is Term.Constant { Value.IsZero: true } ? throw new NotReadException("0^0 has no value") : Divide(value, value))
+         : value.Term is Term.Exponential(var a) ? Name("exp", Multiply(Number(power), value with { Term = a }))
+         : null;
+
+    // a^(n/2) is the square root to the power n, and otherwise a^b = e^(b ln a). For a below 0 neither has a value, so nothing is proved about it.
+    public CountedTerm Power(CountedTerm value, CountedTerm exponent)
+        => value.Term == Term.Exp(1) ? Of(Term.Exp(exponent.Term), exponent)
+         : exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100 ? PowerOfRoot(value, (int)half.Numerator)
+         : Of(Term.Exp(exponent.Term * Term.Ln(value.Term)), value, exponent);
+
+    private static CountedTerm PowerOfRoot(CountedTerm value, int n)
+    {
+        var root = Of(Term.Sqrt(value.Term), value);
+        var power = Enumerable.Repeat(root, Math.Abs(n)).Aggregate((a, b) => Of(a.Term * b.Term, a, b));
+        return n > 0 ? power : Of(1 / power.Term, power);
+    }
+
+    public long Size(CountedTerm value) => value.Parts;
+
+    private static CountedTerm Of(Term term, params CountedTerm[] from) => new(term, 1 + from.Sum(part => part.Parts));
+
+    private static (Rational, Rational)? Fractions(CountedTerm a, CountedTerm b) => a.Term is Term.Constant x && b.Term is Term.Constant y ? (x.Value, y.Value) : null;
 }
 
 internal static class Length

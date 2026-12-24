@@ -13,6 +13,32 @@ public abstract record Term
 {
     private Term() { }
 
+    /// <summary>The number as text, such as "sqrt(2) + 1/3*pi". Brackets are where the reading order needs them.</summary>
+    public sealed override string ToString() => Text(0);
+
+    // How tightly it holds together: 0 for a sum, 1 for a product, 2 for what needs no brackets.
+    private string Text(int needed)
+    {
+        var (holds, text) = this switch
+        {
+            Constant(var value) => (value.Sign < 0 ? 0 : value.Denominator.IsOne ? 2 : 1, value.ToString()),
+            Sum(var a, Product(Constant(var value), var b)) when value == -1 => (0, $"{a.Text(0)} - {b.Text(1)}"),
+            Sum(var a, Constant(var value)) when value.Sign < 0 => (0, $"{a.Text(0)} - {-value}"),
+            Sum(var a, var b) => (0, $"{a.Text(0)} + {b.Text(1)}"),
+            Product(Constant(var value), var b) when value == -1 => (0, $"-{b.Text(1)}"),
+            Product(var a, var b) => (1, $"{a.Text(1)}*{b.Text(2)}"),
+            Quotient(var a, var b) => (1, $"{a.Text(1)}/{b.Text(2)}"),
+            SquareRoot(var a) => (2, $"sqrt({a})"),
+            Exponential(var a) => (2, $"exp({a})"),
+            Logarithm(var a) => (2, $"ln({a})"),
+            CircleNumber => (2, "pi"),
+            Sine(var a) => (2, $"sin({a})"),
+            Cosine(var a) => (2, $"cos({a})"),
+            _ => throw new InvalidOperationException("A term of an unknown kind.")
+        };
+        return holds < needed ? $"({text})" : text;
+    }
+
     /// <summary>A fraction.</summary>
     public sealed record Constant(Rational Value) : Term;
     /// <summary>a + b.</summary>

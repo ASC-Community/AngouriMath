@@ -13,7 +13,9 @@ namespace AngouriMath.Kernel.Json;
 /// <summary>Claims in, verdicts out, both as JSON.</summary>
 /// <remarks>
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
-/// The answer has a "status": "proved", "refuted" with a "reason", or "declined" with a "reason" where the request cannot be read.
+/// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
+/// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
+/// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
 /// </remarks>
 public static class Claims
@@ -24,8 +26,9 @@ public static class Claims
         try
         {
             var json = Object(request);
+            if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
-                if (key is not ("polynomial" or "over" or "roots")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\"");
+                if (key is not ("polynomial" or "over" or "roots")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
             var roots = (json["roots"] as JsonArray ?? throw new NotReadException("\"roots\" has to be a list")).Select(root => Text(root, "a root")).ToList();
             return Text(json["over"], "over") switch
@@ -38,6 +41,48 @@ public static class Claims
             };
         }
         catch (NotReadException notRead) { return Answer("declined", notRead.Message, null); }
+    }
+
+    /// <summary>Every relation is one about the sign of left - right.</summary>
+    private static string Comparison(JsonObject json)
+    {
+        foreach (var (key, _) in json)
+            if (key is not ("left" or "relation" or "right")) throw new NotReadException($"'{key}' is not known: a comparison has \"left\", \"relation\" and \"right\"");
+        var (left, right) = (Side("left"), Side("right"));
+        var relation = Text(json["relation"], "relation");
+        Sign[] holds = relation switch
+        {
+            "=" => [Sign.Zero],
+            "!=" => [Sign.Negative, Sign.Positive],
+            "<" => [Sign.Negative],
+            ">" => [Sign.Positive],
+            "<=" => [Sign.Negative, Sign.Zero],
+            ">=" => [Sign.Positive, Sign.Zero],
+            _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
+        };
+        // Each function takes up to some ten milliseconds, so this is about three seconds at most.
+        if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        var claim = $"{left} {relation} {right}";
+        var sign = Decide.SignOf(left - right);
+        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+             : holds.Contains(sign) ? Answer("proved", null, claim)
+             : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
+
+        static IEnumerable<Term> Functions(Term term) => term switch
+        {
+            Term.Sum(var a, var b) => Functions(a).Concat(Functions(b)),
+            Term.Product(var a, var b) => Functions(a).Concat(Functions(b)),
+            Term.Quotient(var a, var b) => Functions(a).Concat(Functions(b)),
+            Term.SquareRoot(var a) => Functions(a).Append(term),
+            Term.Exponential(var a) => Functions(a).Append(term),
+            Term.Logarithm(var a) => Functions(a).Append(term),
+            Term.Sine(var a) => Functions(a).Append(term),
+            Term.Cosine(var a) => Functions(a).Append(term),
+            Term.CircleNumber => [term],
+            _ => []
+        };
+
+        Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), new TermArithmetic()).Read().Term;
     }
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)
