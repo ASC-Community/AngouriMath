@@ -66,7 +66,7 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
         return bottom.IsZero ? throw new NotReadException("a division by 0") : Multiply(a, Of(b.Fraction / bottom, -b.Factor / bottom, b.Radicand));
     }
 
-    public long Size(Surd value) => Math.Max(Length.Of(value.Fraction), Length.Of(value.Factor));
+    public long Size(Surd value) => new[] { value.Fraction, value.Factor, value.Radicand }.Max(Length.Of);
 
     private static Surd Of(Rational fraction, Rational factor, Rational radicand) => factor.IsZero ? new(fraction, 0, 0) : new(fraction, factor, radicand);
 

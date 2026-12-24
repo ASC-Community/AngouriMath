@@ -29,14 +29,15 @@ internal sealed class NotReadException(string reason) : Exception(reason);
 /// <remarks>There is no multiplication without a sign, except of a number and what follows it: 2x is 2*x, and 1/2x is not read.</remarks>
 internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T : class
 {
-    private const int LongestText = 2000, HighestPower = 100, LongestNumber = 10_000;
+    private const int LongestText = 2000, HighestPower = 100, LongestNumber = 2_000;
     private int at;
 
     public T Read()
     {
         if (text.Length > LongestText) throw new NotReadException($"the text is longer than {LongestText} characters");
         var value = Sum(0);
-        return Peek() == '\0' ? value : throw Unexpected();
+        Peek();
+        return at == text.Length ? value : throw Unexpected();
     }
 
     private T Sum(int depth)
@@ -44,8 +45,8 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         if (depth > 50) throw new NotReadException("the brackets are nested too deeply");
         var value = Signed(depth);
         while (true)
-            if (Take('+')) value = arithmetic.Add(value, Signed(depth));
-            else if (Take('-')) value = arithmetic.Add(value, Opposite(Signed(depth)));
+            if (Take('+')) value = Short(arithmetic.Add(value, Signed(depth)));
+            else if (Take('-')) value = Short(arithmetic.Add(value, Opposite(Signed(depth))));
             else return value;
     }
 
@@ -56,10 +57,10 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         var value = Power(depth, out var isNumber);
         var divided = false;
         while (true)
-            if (Take('*')) value = arithmetic.Multiply(value, SignedPower(depth, out isNumber));
-            else if (Take('/')) (value, divided) = (arithmetic.Divide(value, SignedPower(depth, out isNumber)), true);
+            if (Take('*')) value = Short(arithmetic.Multiply(value, SignedPower(depth, out isNumber)));
+            else if (Take('/')) (value, divided) = (Short(arithmetic.Divide(value, SignedPower(depth, out isNumber))), true);
             else if (isNumber && (char.IsAsciiLetter(Peek()) || Peek() == '('))
-                value = divided ? throw new NotReadException("a multiplication sign is missing after a division") : arithmetic.Multiply(value, Power(depth, out isNumber));
+                value = divided ? throw new NotReadException("a multiplication sign is missing after a division") : Short(arithmetic.Multiply(value, Power(depth, out isNumber)));
             else return value;
     }
 
@@ -80,11 +81,7 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         if (power > HighestPower) throw new NotReadException($"a power is above {HighestPower}");
         if (bracket && !Take(')')) throw Unexpected();
         var result = arithmetic.Number(1);
-        for (var k = 0; k < power; k++)
-        {
-            result = arithmetic.Multiply(result, value);
-            if (arithmetic.Size(result) > LongestNumber) throw new NotReadException("a number gets too long");
-        }
+        for (var k = 0; k < power; k++) result = Short(arithmetic.Multiply(result, value));
         return below0 ? arithmetic.Divide(arithmetic.Number(1), result) : result;
     }
 
@@ -113,7 +110,7 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         if (at >= text.Length || text[at] != '.') return whole;
         at++;
         var start = at;
-        if (!char.IsAsciiDigit(Peek())) throw Unexpected();
+        if (at >= text.Length || !char.IsAsciiDigit(text[at])) throw Unexpected();
         var part = Digits();
         var one = BigInteger.Pow(10, at - start);
         return new(whole * one + part, one);
@@ -125,6 +122,8 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         while (at < text.Length && char.IsAsciiDigit(text[at])) at++;
         return BigInteger.Parse(text.AsSpan(start, at - start));
     }
+
+    private T Short(T value) => arithmetic.Size(value) <= LongestNumber ? value : throw new NotReadException("a number gets too long");
 
     private T Opposite(T value) => arithmetic.Multiply(arithmetic.Number(-1), value);
 

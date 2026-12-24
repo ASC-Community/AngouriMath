@@ -29,7 +29,7 @@ public sealed class Polynomial
     public int Degree => IsZero ? throw new InvalidOperationException("The zero polynomial has no degree.") : coefficients.Length - 1;
 
     /// <summary>The coefficients from the constant term up. The last one is not 0.</summary>
-    public IReadOnlyList<Rational> Coefficients => coefficients;
+    public IReadOnlyList<Rational> Coefficients => Array.AsReadOnly(coefficients);
 
     /// <summary>The sum.</summary>
     public static Polynomial operator +(Polynomial a, Polynomial b)

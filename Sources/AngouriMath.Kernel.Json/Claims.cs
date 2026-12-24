@@ -23,7 +23,7 @@ public static class Claims
     {
         try
         {
-            var json = JsonNode.Parse(request, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject ?? throw new NotReadException("the request has to be a JSON object");
+            var json = Object(request);
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\"");
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
@@ -31,30 +31,53 @@ public static class Claims
             return Text(json["over"], "over") switch
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
-                "complex" => All(p, "complex", roots.Select(Number), RootSet.Check),
-                "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), RootSet.CheckRealIntervals),
-                "real" => All(p, "real", roots.Select(Number), RootSet.CheckReal),
+                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.Check),
+                "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
+                "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
             };
         }
-        catch (JsonException) { return Answer("declined", "the request is not valid JSON, or has a name twice", null); }
         catch (NotReadException notRead) { return Answer("declined", notRead.Message, null); }
     }
 
-    private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<Polynomial, IEnumerable<T>, Finding> check)
+    private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)
     {
-        var all = roots.ToList();
+        // A root that is written twice is one root, and the claim says it once.
+        var all = roots.Distinct().ToList();
+        // The time grows with the square of the degree and with the length of the numbers. Within these limits it is a few seconds at most.
+        if (!p.IsZero && ((long)p.Degree * p.Degree * p.Coefficients.Max(Length.Of) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
+            throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
         var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
         return check(p, all) switch
         {
             Finding.Refuted(var reason) => Answer("refuted", reason, claim),
-            _ => Answer("proved", null, claim)
+            Finding.Proved => Answer("proved", null, claim),
+            var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
         };
     }
 
-    private static string Text(JsonNode? node, string what) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : throw new NotReadException($"{what} has to be a text");
+    private static JsonObject Object(string request)
+    {
+        try
+        {
+            var json = JsonNode.Parse(request, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject;
+            _ = json?.Count;    // the names are read here, and not before
+            return json ?? throw new NotReadException("the request has to be a JSON object");
+        }
+        // The last two are for half of a surrogate pair, which is not a text.
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { throw new NotReadException("the request is not valid JSON, or has a name twice"); }
+    }
+
+    private static string Text(JsonNode? node, string what)
+    {
+        try { return node is JsonValue value && value.TryGetValue<string>(out var text) ? text : throw new NotReadException($"{what} has to be a text"); }
+        catch (InvalidOperationException) { throw new NotReadException($"{what} is not a valid text"); }
+    }
 
     private static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
+
+    private static long Size(QuadraticNumber x) => Math.Max(Length.Of(x.Center), Length.Of(x.Radicand));
+    private static long Size(Interval x) => Math.Max(Length.Of(x.From), Length.Of(x.To));
 
     private static bool IsInterval(string root) => root.Contains(',');
 
