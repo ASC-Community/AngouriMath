@@ -40,6 +40,30 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## Unreleased — since 2.11.1
+
+### A power of a negative multiple of `x` beside a logarithm is integrated with the right sign
+
+**Silent: a wrong answer.** `(d x)^m` was taken apart as `d^m x^m`, which for a negative `d`, a negative `x` and an `m`
+that is not whole differs from it by the factor `e^(2 pi i m)`: -1 for a square root. `sqrt(-x) ln(-x)` is real for
+`x < 0` alone, and had the negative of an antiderivative there. For a number `d < 0` the integral is taken in `u = -x`;
+for a symbol the power stays whole beside a logarithm other than `ln(x)`, and beside whole powers of `ln(x)`, so some
+answers that were right are written with `(d x)^m` in place of `d^m x^m`.
+[#3158](https://github.com/asc-community/AngouriMath/issues/3158)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(-x) * ln(-x), x, -4, -1)` | `28/9 - 16/3 ln(4)`, which is -4.28246 | 4.28246 |
+| `integral(sqrt(-x) / ln(-x), x, -4, -2)` | -3.25060 | 3.25060 |
+| `integral(ln(-x) / sqrt(-x), x, -4, -1)` | -1.54518 | 1.54518 |
+| `integral((-x)^(3/4) * ln(-x), x, -2, -1)` | `-0.56048 i` | 0.56048 |
+| `integral(sqrt(abs(x)) * ln(abs(x)), x, -2, -1)` | -0.49438 | 0.49438 |
+| `integral((-x)^a * ln(-x), x, -2, -1)` at `a = 1/2` | -0.49438 | 0.49438 |
+| `integral(sqrt(b x) * ln(b x), x, -2, -1)` at `b = -3` | -3.17577 | 3.17577 |
+| antiderivative of `(b x)^a ln(b x)` | `b^a x^(a + 1) ln(b x)/(a + 1) - b^a x^(a + 1)/(a + 1)^2` | `(b x)^a x ln(b x)/(a + 1) - (b x)^a x/(a + 1)^2` |
+
+---
+
 ## 2.11.1 — since 2.11.0
 
 ### In WebAssembly, `i` is the imaginary unit again

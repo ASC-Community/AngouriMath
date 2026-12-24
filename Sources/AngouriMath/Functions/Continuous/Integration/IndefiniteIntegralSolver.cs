@@ -24173,6 +24173,82 @@ namespace AngouriMath.Functions.Algebra
         private const int MaximumAnsatzDegree = 64;
 
         /// <summary>
+        /// The factor <c>(d x)^m</c> of an integrand, with the sign of <see cref="Exponent"/> turned
+        /// where it stands below the bar.
+        /// </summary>
+        private sealed record PowerOfAMultiple(Entity Multiplier, Entity Exponent);
+
+        /// <summary>
+        /// <c>(d x)^m</c> read from <paramref name="factor"/> for a <c>d</c> and an <c>m</c> without
+        /// <paramref name="x"/>, or <see langword="null"/>.
+        /// </summary>
+        private static PowerOfAMultiple? ReadAPowerOfAMultiple(Entity factor, bool underneath, Entity.Variable x)
+            => factor is Powf(Mulf(var left, var right), var exponent) && (left == x) != (right == x)
+               && (left == x ? right : left) is var multiplier && !multiplier.ContainsNode(x) && !exponent.ContainsNode(x)
+                ? new(multiplier, underneath ? -exponent : exponent) : null;
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has a factor <c>(d x)^m</c> for a number <c>d</c> below 0
+        /// and an <c>m</c> that is not a whole number.
+        /// </summary>
+        /// <remarks>
+        /// <c>(d x)^m</c> is <c>d^m x^m</c> times <c>e^(-2 pi i m)</c> where <c>d</c> and <c>x</c> are
+        /// both negative, and those <c>x</c> are the ones where it is real. In <c>u = -x</c> the
+        /// multiplier is positive and <c>(-d u)^m = (-d)^m u^m</c> everywhere.
+        /// https://github.com/asc-community/AngouriMath/issues/3158
+        /// </remarks>
+        private static bool HoldsAFractionalPowerOfANegativeMultiple(Entity expr, Entity.Variable x) => expr switch
+        {
+            Mulf(var left, var right) => HoldsAFractionalPowerOfANegativeMultiple(left, x) || HoldsAFractionalPowerOfANegativeMultiple(right, x),
+            Divf(var numerator, var denominator) => HoldsAFractionalPowerOfANegativeMultiple(numerator, x) || HoldsAFractionalPowerOfANegativeMultiple(denominator, x),
+            Powf(Mulf(var left, var right), var exponent) => (left == x || right == x)
+                && (left == x ? right : left).Evaled is Number.Real { IsNegative: true }
+                && !exponent.ContainsNode(x) && exponent.Evaled is not Number.Integer,
+            _ => false
+        };
+
+        /// <summary>
+        /// The integral of <paramref name="expr"/> by <paramref name="solve"/> under <c>u = -x</c>,
+        /// written back in <paramref name="x"/>.
+        /// </summary>
+        private static Entity? UnderTheOppositeVariable(Entity expr, Entity.Variable x, System.Func<Entity, Entity.Variable, Entity?> solve)
+        {
+            var u = Variable.CreateUnique(expr, "u");
+            var inU = expr
+                .Replace(node => node is Powf && HoldsAFractionalPowerOfANegativeMultiple(node, x) && ReadAPowerOfAMultiple(node, underneath: false, x) is { } power
+                    ? MathS.Pow(-power.Multiplier * u, power.Exponent) : node)
+                .Substitute(x, -u).InnerSimplified;
+            if (HoldsAFractionalPowerOfANegativeMultiple(inU, u))
+                return null;
+            return solve(inU, u) is { } inTheOpposite ? (-inTheOpposite).Substitute(u, -x).InnerSimplified : null;
+        }
+
+        /// <summary>
+        /// <paramref name="constant"/> with <c>d^m</c> taken into it, and no multiple left, where
+        /// <c>(d x)^m = d^m x^m</c>: for a whole <c>m</c>, for a positive number <c>d</c>, and where
+        /// <paramref name="whereXIsPositive"/>. Otherwise both as they are, for
+        /// <see cref="ThePowerOfX"/>: a symbol <c>d</c> may be negative.
+        /// https://github.com/asc-community/AngouriMath/issues/3158
+        /// </summary>
+        private static (Entity Constant, PowerOfAMultiple? Multiple) WithTheMultiplierTakenOut(Entity constant, PowerOfAMultiple? multiple, bool whereXIsPositive)
+            => multiple is not null && (whereXIsPositive || multiple.Exponent.Evaled is Number.Integer || multiple.Multiplier.Evaled is Number.Real { IsPositive: true })
+                ? (constant * MathS.Pow(multiple.Multiplier, multiple.Exponent), null)
+                : (constant, multiple);
+
+        /// <summary>
+        /// <c>x^k</c>, or <c>(d x)^m x^(k - m)</c> where <c>(d x)^m</c> was read as <c>x^m</c>. Their
+        /// quotient is a constant on either side of 0, and not the same one on both, so the second
+        /// has the derivative that <c>d^m x^k</c> has for a positive <c>d</c>, for every <c>d</c>.
+        /// </summary>
+        private static Entity ThePowerOfX(Entity.Variable x, Entity k, PowerOfAMultiple? multiple)
+        {
+            if (multiple is null)
+                return k == Number.Integer.Zero ? Number.Integer.One : MathS.Pow(x, k);
+            return MathS.Pow(multiple.Multiplier * x, multiple.Exponent)
+                * MathS.Pow(x, Functions.PartialFractions.Bare((k - multiple.Exponent).Simplify()));
+        }
+
+        /// <summary>
         /// A power of x times a whole power of its logarithm, <c>x^p ln(x)^n</c>, by the
         /// closed reduction
         /// <c>x^(p + 1) sum_(k = 0..n) (-1)^k n!/(n - k)! ln(x)^(n - k)/(p + 1)^(k + 1)</c>, for
@@ -24194,7 +24270,10 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveAPowerTimesAPowerOfTheLogarithm(Entity expr, Entity.Variable x)
         {
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAPowerOfTheLogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             var n = 0;
             Entity constant = Number.Integer.One;
             var logarithm = MathS.Ln(x);
@@ -24210,13 +24289,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
-                else if (factor is Powf(Mulf(var scale, var scaled), var scaledExponent) && scaled == x && !scale.ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    // `(d x)^m` as `d^m x^m`, the generic case, as the table's power rule takes it.
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(scale, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (factor == logarithm && n == 0 && !underneath)
                     n = 1;
                 else if (factor is Powf(var l, Number.Integer whole) && l == logarithm && whole.EInteger.Sign > 0 && whole.EInteger.CanFitInInt32() && n == 0 && !underneath)
@@ -24234,6 +24308,7 @@ namespace AngouriMath.Functions.Algebra
             p = (p ?? Number.Integer.Zero).InnerSimplified;
             if (p.Evaled is Number.Complex and not Number.Real)
                 return null;
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: false);
             // The factor F and s with F' = s/x: ln x itself, or A + B ln(c x^r) with s = B r.
             Entity slopeOfF = Number.Integer.One;
             if (affine is { })
@@ -24244,12 +24319,12 @@ namespace AngouriMath.Functions.Algebra
                     return null;
             }
             if ((p + 1).InnerSimplified.Evaled is Number.Complex { IsZero: true })
-                return (constant * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF)).InnerSimplified;
+                return (constant * ThePowerOfX(x, Number.Integer.Zero, multiple) * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF)).InnerSimplified;
             // Written out term by term, each with its coefficient folded: the derivative of
             // `x^3 ln(x)/3 - x^3/9` cancels symbolically against `x^2 ln(x)`, where a nested
             // `x^3 (ln(x)/3 - 1/9)` left a residual the simplifier did not close.
             var pPlusOne = (p + 1).InnerSimplified;
-            var powerOfX = MathS.Pow(x, pPlusOne);
+            var powerOfX = ThePowerOfX(x, pPlusOne, multiple);
             Entity sum = Number.Integer.Zero;
             var fallingFactorial = EInteger.One;   // n!/(n - k)!
             for (var k = 0; k <= n; k++)
@@ -24284,7 +24359,10 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveAPowerTimesAHalfOddPowerOfTheLogarithm(Entity expr, Entity.Variable x)
         {
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAHalfOddPowerOfTheLogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Number.Rational? n = null;
             Entity constant = Number.Integer.One;
             Entity? logarithm = null;
@@ -24300,12 +24378,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
-                else if (factor is Powf(Mulf(var scale, var scaled), var scaledExponent) && scaled == x && !scale.ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(scale, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (n is null && factor is Powf(var f, Number.Rational half) && half.ERational.Denominator.Equals(EInteger.FromInt32(2)))
                 {
                     if (f == MathS.Ln(x) || IsAffineInALogarithmOfAPowerOfX(f, x))
@@ -24332,6 +24406,9 @@ namespace AngouriMath.Functions.Algebra
             p = (p ?? Number.Integer.Zero).InnerSimplified;
             if (p.Evaled is Number.Complex and not Number.Real)
                 return null;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             Entity slopeOfF = Number.Integer.One;
             if (logarithm != MathS.Ln(x))
             {
@@ -24340,11 +24417,11 @@ namespace AngouriMath.Functions.Algebra
                     return null;
             }
             if (polynomial is null)
-                return HalfOddLogarithmicTerm(p, logarithm, n, slopeOfF, x) is { } single ? (constant * single).InnerSimplified : null;
+                return HalfOddLogarithmicTerm(p, multiple, logarithm, n, slopeOfF, x) is { } single ? (constant * single).InnerSimplified : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (HalfOddLogarithmicTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, logarithm, n, slopeOfF, x) is not { } term)
+                if (HalfOddLogarithmicTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, logarithm, n, slopeOfF, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24399,11 +24476,11 @@ namespace AngouriMath.Functions.Algebra
         /// The integral of <c>x^q F^n</c> for a half-odd <c>n</c> and <c>F' = s/x</c>: see
         /// <see cref="SolveAPowerTimesAHalfOddPowerOfTheLogarithm"/>.
         /// </summary>
-        private static Entity? HalfOddLogarithmicTerm(Entity q, Entity logarithm, Number.Rational n, Entity slopeOfF, Entity.Variable x)
+        private static Entity? HalfOddLogarithmicTerm(Entity q, PowerOfAMultiple? multiple, Entity logarithm, Number.Rational n, Entity slopeOfF, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             if (qPlusOne.Evaled is Number.Complex { IsZero: true })
-                return MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF);
+                return ThePowerOfX(x, Number.Integer.Zero, multiple) * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF);
             // t^(2n + 1) e^((q + 1) t^2/s) in a variable of its own, for the table's moments.
             var t = Variable.CreateUnique(logarithm, "t");
             var power = (2 * n.ERational + ERational.One).ToEInteger();
@@ -24416,7 +24493,7 @@ namespace AngouriMath.Functions.Algebra
             // x^(q + 1) e^(-(q + 1) ln(x)) is 1 wherever ln(x) is real, so for ln(x) itself it is left out.
             Entity theConstant = logarithm == MathS.Ln(x)
                 ? Number.Integer.One
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -qPlusOne * logarithm / slopeOfF);
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -qPlusOne * logarithm / slopeOfF);
             return 2 / slopeOfF * theConstant * answerInT.Substitute(t, MathS.Sqrt(logarithm));
         }
 
@@ -24441,7 +24518,10 @@ namespace AngouriMath.Functions.Algebra
         {
             if (expr is not (Divf or Powf or Mulf) || !expr.Nodes.Any(node => node is Logf))
                 return null;
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerOverAPowerOfALogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Entity constant = Number.Integer.One;
             Entity? affine = null;
             var k = 0;
@@ -24458,13 +24538,8 @@ namespace AngouriMath.Functions.Algebra
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
                 // (g x)^m, as a substitution u = (a + b x)/(c + d x) leaves (a g + b g x)^m.
-                else if (factor is Powf(Mulf(var left, var right), var scaledExponent) && (left == x) != (right == x)
-                         && !(left == x ? right : left).ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(left == x ? right : left, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (affine is null && AReciprocalPowerOfALogarithm(factor, underneath, x) is { } read)
                     (affine, k) = read;
                 else if (polynomial is null && !underneath && TreeAnalyzer.TryGetPolynomial(factor, x, out var monomials)
@@ -24503,16 +24578,19 @@ namespace AngouriMath.Functions.Algebra
             if (rate.ContainsNode(x) || rate.Evaled is Number.Complex { IsZero: true } || rate.Nodes.Any(node => node == MathS.NaN))
                 return null;
             p = (p ?? Number.Integer.Zero).InnerSimplified;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             // Bare: the simplification attaches `provided not B r = 0` to the quotients it
             // cancels, and the generic case is what every rule answers in. Carried, it is what a
             // substitution above checks the answer's derivative against, and fails at every point.
             if (polynomial is null)
-                return AReciprocalPowerOfALogarithmTerm(p, affine, k, logarithm, slope, intercept, rate, x) is { } single
+                return AReciprocalPowerOfALogarithmTerm(p, multiple, affine, k, logarithm, slope, intercept, rate, x) is { } single
                     ? Functions.PartialFractions.Bare((constant * single).InnerSimplified) : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (AReciprocalPowerOfALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, affine, k, logarithm, slope, intercept, rate, x) is not { } term)
+                if (AReciprocalPowerOfALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, affine, k, logarithm, slope, intercept, rate, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24551,7 +24629,7 @@ namespace AngouriMath.Functions.Algebra
         /// The integral of <c>x^q F^(-k)</c> for <c>F = A + B L</c> and <c>L' = s/x</c>: see
         /// <see cref="SolveAPowerOverAPowerOfALogarithm"/>.
         /// </summary>
-        private static Entity? AReciprocalPowerOfALogarithmTerm(Entity q, Entity affine, int k, Entity logarithm, Entity slope, Entity intercept, Entity rate, Entity.Variable x)
+        private static Entity? AReciprocalPowerOfALogarithmTerm(Entity q, PowerOfAMultiple? multiple, Entity affine, int k, Entity logarithm, Entity slope, Entity intercept, Entity rate, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             if (qPlusOne.Evaled is Number.Complex { IsZero: true })
@@ -24563,7 +24641,7 @@ namespace AngouriMath.Functions.Algebra
             // x^(q + 1) e^(-(q + 1) t/(B s)), which for ln(x) itself is e^(-(q + 1) A/B).
             Entity theConstant = logarithm == MathS.Ln(x)
                 ? MathS.Pow(MathS.e, (-qPlusOne * intercept / slope).InnerSimplified)
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -growth * affine);
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -growth * affine);
             return theConstant / (slope * rate) * inT.Substitute(t, affine);
         }
 
@@ -24595,7 +24673,10 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (TheLogarithmOfAPowerOfX(theExponential.Exponent, x) is not { } logarithm)
                 return LinearUnderALogarithm(theExponential.Exponent, x) is { } linear ? UnderTheLinearUnderTheLogarithm(expr, x, linear, SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm) : null;
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Entity constant = Number.Integer.One;
             Entity? @base = null, exponent = null;
             Dictionary<EInteger, Entity>? polynomial = null;
@@ -24610,13 +24691,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var b, var e) && b == x && !e.ContainsNode(x) && p is null)
                     p = underneath ? -e : e;
-                else if (factor is Powf(Mulf(var left, var right), var scaledExponent) && (left == x) != (right == x)
-                         && !(left == x ? right : left).ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(left == x ? right : left, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (exponent is null && factor is Powf(var g, var power) && !g.ContainsNode(x) && power.ContainsNode(x))
                     (@base, exponent) = (g, underneath ? -power : power);
                 else if (polynomial is null && !underneath && TreeAnalyzer.TryGetPolynomial(factor, x, out var monomials)
@@ -24636,12 +24712,15 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var exponentInT = @base == MathS.e ? inT : inT * MathS.Ln(@base);
             p = (p ?? Number.Integer.Zero).InnerSimplified;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             if (polynomial is null)
-                return ExponentialOfAQuadraticInALogarithmTerm(p, exponentInT, t, logarithm, rate, x) is { } single ? (constant * single).InnerSimplified : null;
+                return ExponentialOfAQuadraticInALogarithmTerm(p, multiple, exponentInT, t, logarithm, rate, x) is { } single ? (constant * single).InnerSimplified : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (ExponentialOfAQuadraticInALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, exponentInT, t, logarithm, rate, x) is not { } term)
+                if (ExponentialOfAQuadraticInALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, exponentInT, t, logarithm, rate, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24653,7 +24732,7 @@ namespace AngouriMath.Functions.Algebra
         /// <paramref name="t"/> standing for <paramref name="logarithm"/> and <c>L' = s/x</c>: see
         /// <see cref="SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm"/>.
         /// </summary>
-        private static Entity? ExponentialOfAQuadraticInALogarithmTerm(Entity q, Entity exponentInT, Entity.Variable t, Entity logarithm, Entity rate, Entity.Variable x)
+        private static Entity? ExponentialOfAQuadraticInALogarithmTerm(Entity q, PowerOfAMultiple? multiple, Entity exponentInT, Entity.Variable t, Entity logarithm, Entity rate, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             var atMinusOne = qPlusOne.Evaled is Number.Complex { IsZero: true };
@@ -24662,8 +24741,8 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             // x^(q + 1) e^(-(q + 1) ln(x)) is 1 wherever ln(x) is real, so for ln(x) itself it is left out.
             Entity theConstant = atMinusOne || logarithm == MathS.Ln(x)
-                ? Number.Integer.One
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -qPlusOne * logarithm / rate);
+                ? ThePowerOfX(x, Number.Integer.Zero, multiple)
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -qPlusOne * logarithm / rate);
             return theConstant / rate * answerInT.Substitute(t, logarithm);
         }
 
