@@ -40,7 +40,7 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.11.1
+## 2.11.2 — since 2.11.1
 
 ### A power of a negative multiple of `x` beside a logarithm is integrated with the right sign
 
