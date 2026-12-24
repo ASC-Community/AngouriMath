@@ -26,6 +26,9 @@ public readonly record struct QuadraticNumber
     /// <summary>Whether the root is subtracted. False where r is 0.</summary>
     public bool Minus { get; }
 
+    /// <summary>Whether this is a real number: the square root of a number below 0 is not.</summary>
+    public bool IsReal => Radicand.Sign >= 0;
+
     private QuadraticNumber(Rational center, Rational radicand, bool minus)
     {
         if (radicand.ExactSquareRoot() is { } root) (Center, Radicand, Minus) = (minus ? center - root : center + root, 0, false);
