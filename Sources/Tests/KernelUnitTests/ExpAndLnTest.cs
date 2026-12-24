@@ -93,7 +93,8 @@ public class ExpAndLnTest
     [Fact] public void EBetweenFractions() { Is(Sign.Positive, Exp(1) - new Rational(2718281828, 1000000000)); Is(Sign.Negative, Exp(1) - new Rational(2718281829, 1000000000)); }
     // e^x > 1 + x for each x that is not 0, here by about x^2/2 = 10^-600 / 2
     [Fact] public void EToATinyNumber() { Is(Sign.Positive, Exp(Tiny) - 1 - Tiny); Is(Sign.Negative, Ln(1 + Tiny) - Tiny); Is(Sign.Positive, Ln(1 + Tiny)); }
-    [Fact] public void LargeExponents() { Is(Sign.Positive, Exp(-60000)); Is(Sign.Unknown, Exp(70000)); Is(Sign.Unknown, Exp(-70000)); }
+    [Fact] public void LargeExponents() { Is(Sign.Positive, Exp(-16000)); Is(Sign.Unknown, Exp(17000)); Is(Sign.Unknown, Exp(-17000)); }
+    [Fact] public void ProductsOfLargePowers() { Is(Sign.Positive, Exp(10000) * Exp(10000)); Is(Sign.Unknown, Exp(12000) * Exp(12000)); Is(Sign.Unknown, 1 / Exp(12000) / Exp(12000)); }
 
     // Nothing here proves that a number with e^x or ln x is 0, so numbers that are 0 stay unknown.
     [Fact] public void EToLn2IsNotDecided() => Is(Sign.Unknown, Exp(Ln(2)) - 2);

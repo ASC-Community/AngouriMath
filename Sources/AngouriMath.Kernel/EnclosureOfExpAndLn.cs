@@ -11,8 +11,8 @@ namespace AngouriMath.Kernel;
 
 public readonly partial record struct Enclosure
 {
-    /// <summary>Beyond e^65536 and e^-65536 nothing is shown: the numbers would be too long.</summary>
-    private const int LargestExponent = 1 << 16;
+    /// <summary>Beyond e^16384 and e^-16384 nothing is shown: the numbers would be too long.</summary>
+    private const int LargestExponent = 1 << 14;
 
     /// <summary>An enclosure of e^x, or null if x is too large.</summary>
     internal static Enclosure? Exp(Rational x, int digits)
