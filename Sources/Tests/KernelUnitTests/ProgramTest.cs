@@ -501,6 +501,7 @@ public class ProgramTest
         talk.Say(Call("104", large));
         Assert.Contains("too many requests are waiting", talk.Next());
         for (var k = 5; k <= 103; k++) talk.Cancel(k);
+        talk.HearsPing();       // the cancellations have been read
         talk.Finish(1); talk.Hears(1, 1);
         talk.Ask(104, 104); talk.Starts(104);       // there is room again, and the id is free
         talk.Finish(104); talk.Hears(104, 104);
