@@ -120,6 +120,25 @@ gives now, at a zero of either sign.
 
 [#3166](https://github.com/asc-community/AngouriMath/issues/3166)
 
+### Compiled to a whole number, a value is not cut to the one below by its rounding
+
+**Silent.** `Compile<int, int>` computes in `double` and cuts off the decimals, and `8^(2/3)` is 3.9999999999999996 there.
+A double that lies so close to a whole number that its rounding can have put it on that side is evaluated at the argument
+instead, and the decimals of the evaluated value are cut off. So also for `long`, for `BigInteger` and for their nullable
+types.
+
+| Compiled | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `x^(2/3)` | 8, 27 | 3, 8 | 4, 9 |
+| `x^(1/3)` | 64 | 3 | 4 |
+| `log(10, x)` | 1000 | 2 | 3 |
+| `2 * cos(pi * x / 3)` | 2 | 0 | -1 |
+
+A value that is not whole has its decimals cut off as before, however near it is: `x - 1/x` at 30000000 is 29999999. A call
+that evaluates takes about 0.1 to 0.3 ms in place of some 30 ns; the others take a few nanoseconds more. With a
+`CompilationProtocol` of your own, or with an argument that is a matrix, the double is cut as before.
+[#3167](https://github.com/asc-community/AngouriMath/issues/3167)
+
 ---
 
 ## 2.11.1 — since 2.11.0
