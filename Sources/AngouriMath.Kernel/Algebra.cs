@@ -1,0 +1,151 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Runtime.CompilerServices;
+
+namespace AngouriMath.Kernel;
+
+/// <summary>Shows that a number is 0 by the rules of algebra, such as pi (e + 1) - e pi - pi.</summary>
+/// <remarks>
+/// Every function in the number, such as pi or ln 2, becomes a letter. With letters, a number is one polynomial over another, by
+/// the rules for adding, multiplying and dividing fractions. If all coefficients of the polynomial above are 0, the number is 0,
+/// whatever the letters stand for. Two functions become the same letter only if they are the same function of equal numbers.
+/// The coefficients have no functions, only fractions and roots, so <see cref="ZeroBound"/> decides about them.
+/// In a number without functions, the roots are the letters.
+/// </remarks>
+internal sealed class Algebra
+{
+    private readonly record struct Fraction(Dictionary<string, Term> Above, Dictionary<string, Term> Below);
+
+    private readonly bool rootsAreLetters;
+    private readonly List<(Term Function, Fraction? Argument)> letters = [];
+    private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
+    private int work;
+
+    private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
+
+    /// <summary>True if this shows that the term is 0. The term has to have a value, so nothing in it is divided by 0.</summary>
+    public static bool ShowsZero(Term term)
+    {
+        var algebra = new Algebra(rootsAreLetters: false);
+        if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
+        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && IsZero(fraction.Above);
+    }
+
+    private static bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
+
+    private bool HasLetters(Term term)
+    {
+        if (!knownToHaveLetters.TryGetValue(term, out var result))
+            knownToHaveLetters[term] = result = term switch
+            {
+                Term.Constant => false,
+                Term.Sum(var a, var b) => HasLetters(a) || HasLetters(b),
+                Term.Product(var a, var b) => HasLetters(a) || HasLetters(b),
+                Term.Quotient(var a, var b) => HasLetters(a) || HasLetters(b),
+                Term.SquareRoot(var a) => rootsAreLetters || HasLetters(a),
+                _ => true
+            };
+        return result;
+    }
+
+    // Null if this takes too much work.
+    private Fraction? Read(Term term)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term);
+        return result;
+    }
+
+    private Fraction? Worked(Term term)
+    {
+        if (!HasLetters(term)) return new(new() { [""] = term }, One);
+        switch (term)
+        {
+            // a/b + c/d = (a d + c b)/(b d)
+            case Term.Sum(var a, var b): return Read(a) is { } x && Read(b) is { } y ? Sum(x, y) : null;
+            case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
+            case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
+            default: return new(new() { [Letter(term).ToString()] = 1 }, One);
+        }
+    }
+
+    // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
+    private char Letter(Term function)
+    {
+        var argument = Argument(function) is { } a ? Read(a) : null;
+        var index = letters.FindIndex(letter => letter.Function.GetType() == function.GetType() && HaveEqualArguments(letter, (function, argument)));
+        if (index < 0)
+        {
+            index = letters.Count;
+            letters.Add((function, argument));
+        }
+        return (char)('a' + index);
+    }
+
+    private bool HaveEqualArguments((Term Function, Fraction? Argument) f, (Term Function, Fraction? Argument) g)
+        => ReferenceEquals(Argument(f.Function), Argument(g.Function))
+           || f.Argument is { } a && g.Argument is { } b && Difference(a, b) is { } difference && IsZero(difference.Above);
+
+    private static Term? Argument(Term function) => function switch
+    {
+        Term.CircleNumber => null,
+        Term.SquareRoot(var a) => a,
+        Term.Exponential(var a) => a,
+        Term.Logarithm(var a) => a,
+        Term.Sine(var a) => a,
+        Term.Cosine(var a) => a,
+        _ => throw new InvalidOperationException($"A term of an unknown kind: {function}.")
+    };
+
+    // ---- polynomials: for each product of letters, such as "aab", its coefficient
+
+    private static Dictionary<string, Term> One => new() { [""] = 1 };
+
+    private static bool IsOne(Dictionary<string, Term> p) => p.Count == 1 && p.TryGetValue("", out var c) && c is Term.Constant(var value) && value == 1;
+
+    private static Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below) => above is null || below is null ? null : new(above, below);
+
+    private Fraction? Difference(Fraction x, Fraction y) => Product(y.Above, new() { [""] = -1 }) is { } minus ? Sum(x, y with { Above = minus }) : null;
+
+    private Fraction? Sum(Fraction x, Fraction y)
+        => ReferenceEquals(x.Below, y.Below) || IsOne(x.Below) && IsOne(y.Below) ? new(Sum(x.Above, y.Above), x.Below)
+         : Product(x.Above, y.Below) is { } p && Product(y.Above, x.Below) is { } q ? Over(Sum(p, q), Product(x.Below, y.Below))
+         : null;
+
+    private static Dictionary<string, Term> Sum(Dictionary<string, Term> p, Dictionary<string, Term> q)
+    {
+        var sum = new Dictionary<string, Term>(p);
+        foreach (var (product, c) in q) Add(sum, product, c);
+        return sum;
+    }
+
+    private Dictionary<string, Term>? Product(Dictionary<string, Term> p, Dictionary<string, Term> q)
+    {
+        if (IsOne(p)) return q;
+        if (IsOne(q)) return p;
+        var result = new Dictionary<string, Term>();
+        foreach (var (a, c) in p)
+            foreach (var (b, d) in q)
+            {
+                // A product of fractions is done at once. One with roots is worked out later, and more than once.
+                var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
+                work += both is null ? 10 : 1;
+                if (work > 20_000 || a.Length + b.Length > 100) return null;
+                Add(result, string.Concat((a + b).Order()), both ?? c * d);
+            }
+        return result;
+    }
+
+    private static void Add(Dictionary<string, Term> sum, string product, Term c)
+    {
+        var total = !sum.TryGetValue(product, out var before) ? c : before is Term.Constant(var x) && c is Term.Constant(var y) ? x + y : before + c;
+        if (total is Term.Constant { Value.IsZero: true }) sum.Remove(product);
+        else sum[product] = total;
+    }
+}

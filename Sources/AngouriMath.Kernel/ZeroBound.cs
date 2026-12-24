@@ -25,15 +25,22 @@ internal static class ZeroBound
     public static int? Digits(Term term, int limit)
     {
         var roots = new HashSet<Term>();
-        if (Parts(term, roots, limit, 0) is not var (u, l) || roots.Count > 20) return null;
+        if (Parts(term, roots, limit, 0, new(ReferenceEqualityComparer.Instance)) is not var (u, l) || roots.Count > 20) return null;
         var digits = ((1L << roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
         return digits <= limit ? (int)digits : null;
     }
 
-    /// <summary>u and l, for each way to build a term. Null if they have more binary digits than the limit.</summary>
-    private static (BigInteger U, BigInteger L)? Parts(Term term, HashSet<Term> roots, int limit, int depth)
+    // A part that occurs more than once is worked out once.
+    private static (BigInteger U, BigInteger L)? Parts(Term term, HashSet<Term> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L)?> known)
     {
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, roots, limit, depth, known);
+        return result;
+    }
+
+    /// <summary>u and l, for each way to build a term. Null if they have more binary digits than the limit.</summary>
+    private static (BigInteger U, BigInteger L)? Worked(Term term, HashSet<Term> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L)?> known)
+    {
         (BigInteger U, BigInteger L) result;
         switch (term)
         {
@@ -55,7 +62,7 @@ internal static class ZeroBound
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
             // (Where a root is 0, the second is 0/0. Then take 0/1 for that root: all rules rise with u and l, so the bound found here is still one.)
             case Term.SquareRoot(var a):
-                if (Parts(a, roots, limit, depth + 1) is not var (x, y)) return null;
+                if (Parts(a, roots, limit, depth + 1, known) is not var (x, y)) return null;
                 // Only now, as this goes through all of the term, and it is known not to be nested too deeply.
                 roots.Add(term);
                 result = x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y));
@@ -68,7 +75,7 @@ internal static class ZeroBound
         return result.U.GetBitLength() <= limit && result.L.GetBitLength() <= limit ? result : null;
 
         ((BigInteger U, BigInteger L), (BigInteger U, BigInteger L))? Both(Term a, Term b)
-            => Parts(a, roots, limit, depth + 1) is { } first && Parts(b, roots, limit, depth + 1) is { } second ? (first, second) : null;
+            => Parts(a, roots, limit, depth + 1, known) is { } first && Parts(b, roots, limit, depth + 1, known) is { } second ? (first, second) : null;
     }
 
     private static BigInteger RootAbove(BigInteger n) => Rational.FloorSquareRoot(n) + 1;

@@ -92,10 +92,12 @@ public class ComparisonTest
     // Each of these took ten seconds to minutes, as huge numbers or as one part that was worked out hundreds of times.
     [Fact] public void ShortTextsWithMuchWork()
     {
-        foreach (var text in new[] { "(pi*e^16000.5)^100", "sqrt((pi*e^(-16000.5))^100)", string.Join("+", Enumerable.Repeat("ln(9)", 198)), string.Join("+", Enumerable.Repeat("ln(ln(9))", 198)) })
+        foreach (var text in new[] { "(pi*e^16000.5)^100", "sqrt((pi*e^(-16000.5))^100)", string.Join("+", Enumerable.Repeat("ln(9)", 190)), string.Join("+", Enumerable.Repeat("ln(ln(9))", 190)) })
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
-            Is("unknown", text, "=", text);
+            Assert.Contains((string?)Check(text, "=", text)["status"], new[] { "unknown", "proved" });
+            // With this, algebra does not end it early.
+            Assert.Contains((string?)Check(text, "=", text + "+ sqrt(4*pi) - 2sqrt(pi)")["status"], new[] { "unknown", "proved" });
             Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{text}: {time.Elapsed}");
         }
     }

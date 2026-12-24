@@ -49,8 +49,11 @@ public class SignTest
     [Fact] public void SmallFractionsThatAreEqual() => Is(Sign.Zero, Tiny * Sqrt(2) * Sqrt(2) - Tiny * 2);
     // The sum of the roots of 2 to 9 less itself in another order: 8 roots, so 256 conjugates.
     [Fact] public void ManyRoots() => Is(Sign.Zero, Enumerable.Range(2, 8).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 8).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
-    // With 30 roots the bound is out of reach, so nothing is said.
-    [Fact] public void TooManyRoots() => Is(Sign.Unknown, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 30).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
+    // With 30 roots the bound is out of reach. Algebra shows that it is 0, with a letter for each root.
+    [Fact] public void TooManyRootsForTheBound() => Is(Sign.Zero, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 30).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
+
+    // The root of 4 n is twice the root of n, but not by algebra alone.
+    [Fact] public void TooManyRootsAndNotEqualByAlgebra() => Is(Sign.Unknown, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(4 * n)) - Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + 2 * Sqrt(n)));
 
     // ---- the bound itself, worked out by hand: (2^n - 1) (binary digits of u) + (binary digits of l), for n different roots
 
