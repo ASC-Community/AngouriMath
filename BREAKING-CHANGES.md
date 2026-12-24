@@ -81,6 +81,27 @@ unevaluated.
 | `integral(sqrt(abs(x + 2)) * sin(sgn(x + 2)), x, -3, -2)` | `2/3 sin(1)` | `-2/3 sin(1)` |
 | `integral(sqrt(abs(2x - 10)) * abs(x - 5), x)` | `-1/5 abs(2x - 10)^(3/2) abs(x - 5) + C` | unevaluated |
 
+### Nothing is substituted into a derivative or an integral left unevaluated inside an integrand
+
+**Silent: a wrong answer.** By parts leaves `derivative(abs(a + x^3), x)` for a symbol `a`. Under `u = x^3` this became
+`derivative(abs(a + u), x)`, which is 0, so the modulus was integrated as a constant. An integrand that holds the variable
+under a derivative, an inner integral, a sum, a limit or another operator that binds a variable is now taken apart term by
+term and read as a function times its derivative, and otherwise left unevaluated.
+[#3160](https://github.com/asc-community/AngouriMath/issues/3160)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(ln(1 + abs(x^3 + a)), x, 0, 1)` | `ln(1 + abs(1 + a))`, 1.0986 at `a = 1` for 0.8035 | unevaluated |
+| `integral(ln(1 + abs(x^2 + a)) * x, x, 0, 1)` | `ln(abs(a + 1) + 1) / 2`, 0.5493 at `a = 1` for 0.4548 | unevaluated |
+| `integral(ln(1 + abs(a + x^3)), x)` | `ln(1 + abs(a + x^3)) * x + C` | unevaluated |
+| `integral(abs(x^3 - a) * e^x, x, 0, 1)` | `e * abs(1 - a) - abs(a)` | unevaluated |
+| `integral(abs(x^2 - a) * arctan(x), x)` | `abs(x^2 - a) * (x * arctan(x) - ln(1 + x^2) / 2) + C` | unevaluated |
+| `integral(x * integral(e^(t^3 * x^2) * sin(t), t, 0, 1), x)` | `(1 - cos(1)) * e^(t^3 * x^2) / (2 * t^3) + C` | unevaluated |
+| `integral(derivative(abs(a + x^3), x), x)` | `C` | `abs(a + x^3) + C` |
+| `integral(derivative(apply(f, x), x) * apply(f, x), x)` | unevaluated | `apply(f, x)^2 / 2 + C` |
+| `integral(arg(x) * e^x, x)` | unevaluated | `arg(x) * e^x + C` |
+| `integral(phi(x^2) * e^x, x)` | `phi(x^2) * e^x + C`, where `phi(x^2)` has a value at isolated points | unevaluated |
+
 ---
 
 ## 2.11.1 — since 2.11.0

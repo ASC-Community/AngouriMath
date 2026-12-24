@@ -2612,6 +2612,12 @@ namespace AngouriMath.Functions.Algebra
                 return ComputeAsTheSameQuestion(underTheCondition, x, integrateByParts) is { } underIt
                     ? new Entity.Providedf(underIt, condition)
                     : null;
+            // The rules below rewrite the integrand node by node, and inside a derivative by x, or anything that binds a
+            // variable, that changes what it says. https://github.com/asc-community/AngouriMath/issues/3160
+            if (OperatorsOverTheVariable.Holds(expr, x))
+                return OperatorsOverTheVariable.WithoutTheDerivativesOfSigns(expr, x) is var withoutSigns && withoutSigns != expr
+                    ? ComputeAsTheSameQuestion(Functions.PartialFractions.Bare(withoutSigns.InnerSimplified), x, integrateByParts)
+                    : OperatorsOverTheVariable.Integrated(expr, x, integrateByParts);
             if ((IntegralPatterns.TryStandardIntegrals(expr, x)) is { } answer) return answer;
             // A product of powers of one linear, before anything gathers them (#2780).
             if ((answer = IndefiniteIntegralSolver.SolveByAProductOfPowersOfOneLinear(expr, x)) is { }) return answer;
