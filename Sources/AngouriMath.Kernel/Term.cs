@@ -7,7 +7,7 @@
 
 namespace AngouriMath.Kernel;
 
-/// <summary>A real number, written with fractions, + * /, square roots, e^x and ln x.</summary>
+/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x and cos x.</summary>
 /// <remarks>It may have no value: a division by 0, the square root of a number below 0, and ln x for x at most 0 have none.</remarks>
 public abstract record Term
 {
@@ -28,6 +28,12 @@ public abstract record Term
     public sealed record Exponential(Term A) : Term;
     /// <summary>ln a, for a above 0.</summary>
     public sealed record Logarithm(Term A) : Term;
+    /// <summary>pi.</summary>
+    public sealed record CircleNumber : Term;
+    /// <summary>sin a, with a in radians.</summary>
+    public sealed record Sine(Term A) : Term;
+    /// <summary>cos a, with a in radians.</summary>
+    public sealed record Cosine(Term A) : Term;
 
     /// <summary>A fraction.</summary>
     public static implicit operator Term(Rational value) => new Constant(value);
@@ -47,4 +53,10 @@ public abstract record Term
     public static Term Exp(Term a) => new Exponential(a);
     /// <summary>ln a, for a above 0.</summary>
     public static Term Ln(Term a) => new Logarithm(a);
+    /// <summary>pi.</summary>
+    public static Term Pi { get; } = new CircleNumber();
+    /// <summary>sin a, with a in radians.</summary>
+    public static Term Sin(Term a) => new Sine(a);
+    /// <summary>cos a, with a in radians.</summary>
+    public static Term Cos(Term a) => new Cosine(a);
 }

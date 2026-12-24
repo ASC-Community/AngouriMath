@@ -49,6 +49,11 @@ public readonly partial record struct Enclosure
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
                 return Of(a, digits, depth + 1) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
+            case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
+            case Term.Sine(var a):
+                return Of(a, digits, depth + 1) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
+            case Term.Cosine(var a):
+                return Of(a, digits, depth + 1) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }

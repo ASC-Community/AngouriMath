@@ -32,9 +32,9 @@ public static class Decide
     /// </remarks>
     public static Sign SignOf(Term term)
     {
-        const int First = 64, Last = 16384;
+        const int First = 64, Last = 16384, LastWithoutBound = 4096;
         var bound = ZeroBound.Digits(term, Last - First);
-        for (var digits = First; digits <= Last; digits *= 4)
+        for (var digits = First; digits <= (bound is null ? LastWithoutBound : Last); digits *= 4)
             if (Enclosure.Of(term, digits) is { } number)
             {
                 if (number.Low.Sign > 0) return Sign.Positive;
