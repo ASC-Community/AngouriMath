@@ -64,17 +64,18 @@ public readonly record struct Rational
     public Rational? ExactSquareRoot()
         => WholeSquareRoot(Numerator) is { } above && WholeSquareRoot(Denominator) is { } below ? new Rational(above, below) : null;
 
-    private static BigInteger? WholeSquareRoot(BigInteger n)
+    private static BigInteger? WholeSquareRoot(BigInteger n) => n.Sign >= 0 && FloorSquareRoot(n) is var r && r * r == n ? r : null;
+
+    /// <summary>The largest whole r with r^2 at most n, for n at least 0: one binary digit at a time from the highest.</summary>
+    internal static BigInteger FloorSquareRoot(BigInteger n)
     {
-        if (n.Sign < 0) return null;
-        // The largest whole r with r^2 <= n, one binary digit at a time from the highest.
         var r = BigInteger.Zero;
         for (var bit = (int)(n.GetBitLength() / 2); bit >= 0; bit--)
         {
             var next = r + (BigInteger.One << bit);
             if (next * next <= n) r = next;
         }
-        return r * r == n ? r : null;
+        return r;
     }
 
     /// <summary>Such as "-3/4" or "5".</summary>
