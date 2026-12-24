@@ -22021,24 +22021,35 @@ namespace AngouriMath.Functions.Algebra
             var compared = 0;
             foreach (var at in new[] { "0.29", "1.43", "3.17", "0.61" })
             {
-                var point = Number.Real.Create(EDecimal.FromString(at));
-                // A point where either side has no value is not a verdict.
-                if (left.Substitute(x, point).Evaled is not Number.Complex l || right.Substitute(x, point).Evaled is not Number.Complex r
-                    || l.IsNaN || r.IsNaN || r.Abs().EDecimal.CompareTo(EDecimal.FromString("1e-30")) < 0)
+                if (RatioAt(at) is not { } here)
                     continue;
-                var here = l / r;
                 if (ratio is null)
                     ratio = here;
-                else
-                {
-                    var difference = (here - ratio).Abs().EDecimal;
-                    var scale = EDecimal.Max(EDecimal.One, ratio.Abs().EDecimal);
-                    if (difference.CompareTo(scale.Multiply(EDecimal.FromString("1e-9"))) > 0)
-                        return false;
-                }
+                else if (Differs(here, ratio))
+                    return false;
                 compared++;
             }
-            return compared >= 2;
+            if (compared < 2 || ratio is null)
+                return false;
+            // The constant beyond the zero of a modulus or a sign is another one, and the four points may all
+            // lie on one side of it: `abs(x - 5)` is `-(x - 5)` at each. Where the ratio is not real, neither
+            // side of it is what a real integrand asks about.
+            // https://github.com/asc-community/AngouriMath/issues/3159
+            foreach (var at in PointsBetweenTheRealRoots.OnEitherSideOfEverySign(left, x).Concat(PointsBetweenTheRealRoots.OnEitherSideOfEverySign(right, x)))
+                if (RatioAt(at) is { ImaginaryPart.IsZero: true } beyond && Differs(beyond, ratio))
+                    return false;
+            return true;
+
+            // Null where either side has no value, which is not a verdict.
+            Number.Complex? RatioAt(string at)
+            {
+                var point = Number.Real.Create(EDecimal.FromString(at));
+                return left.Substitute(x, point).Evaled is not Number.Complex l || right.Substitute(x, point).Evaled is not Number.Complex r
+                    || l.IsNaN || r.IsNaN || r.Abs().EDecimal.CompareTo(EDecimal.FromString("1e-30")) < 0 ? null : l / r;
+            }
+
+            static bool Differs(Number.Complex here, Number.Complex ratio)
+                => (here - ratio).Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, ratio.Abs().EDecimal).Multiply(EDecimal.FromString("1e-9"))) > 0;
         }
 
         /// <summary>

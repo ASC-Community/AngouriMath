@@ -62,6 +62,25 @@ answers that were right are written with `(d x)^m` in place of `d^m x^m`.
 | `integral(sqrt(b x) * ln(b x), x, -2, -1)` at `b = -3` | -3.17577 | 3.17577 |
 | antiderivative of `(b x)^a ln(b x)` | `b^a x^(a + 1) ln(b x)/(a + 1) - b^a x^(a + 1)/(a + 1)^2` | `(b x)^a x ln(b x)/(a + 1) - (b x)^a x/(a + 1)^2` |
 
+### Beyond the zero of a modulus, one function is no longer taken for a constant multiple of another
+
+**Silent: a wrong answer.** The integrator decided whether one function is a constant multiple of another at `x = 0.29`,
+0.61, 1.43 and 3.17. `abs(x - 5)` is `-(x - 5)` at all four, and `x - 5` above 5, so integrals over a range past the zero
+came out with the wrong sign. The two are now compared on both sides of each zero of a modulus, a sign or the root of an
+even power. A definite integral is split there and answered; an antiderivative that held on one side alone is left
+unevaluated.
+[#3159](https://github.com/asc-community/AngouriMath/issues/3159)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 5, 6)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 3, 8)` | `16/5 - 18/5 sqrt(6)` | `16/5 + 18/5 sqrt(6)` |
+| `integral(sqrt(abs(2x + 2)) * abs(x + 1), x, -2, -1)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(abs(x - 5) * abs(5 - x)^(3/2), x, 5, 6)` | `-2/7` | `2/7` |
+| `integral(abs(x - 5) * sgn(x - 5)^a, x, 6, 7)` | `-3/2` | `3/2` |
+| `integral(sqrt(abs(x + 2)) * sin(sgn(x + 2)), x, -3, -2)` | `2/3 sin(1)` | `-2/3 sin(1)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x)` | `-1/5 abs(2x - 10)^(3/2) abs(x - 5) + C` | unevaluated |
+
 ---
 
 ## 2.11.1 — since 2.11.0
