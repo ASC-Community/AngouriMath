@@ -73,6 +73,37 @@ namespace AngouriMath.Tests.Calculus
         public void AnAnswerThatHoldsAsItIsIsKept(string piecewise, string derivative)
             => Assert.Equal(derivative.ToEntity().Simplify(), piecewise.ToEntity().Differentiate("x").Simplify());
 
+        // A condition that holds everywhere, or on whole stretches, is no place where one case gives way to another.
+        [Theory]
+        [InlineData("piecewise(x provided ln(e^x) = x, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided sin(x)^2 + cos(x)^2 = 1, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided floor(x) = 2, x^2 provided true)", "5/2", "1")]
+        [InlineData("piecewise(x provided floor(x) = 2, x^2 provided true)", "7/2", "7")]
+        [InlineData("piecewise(x provided x/x = 1, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided abs(x) > 1, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided abs(x) > 1, x^2 provided true)", "1/3", "2/3")]
+        // e^(-x) is as good as 0 at a large x, and is not 0.
+        [InlineData("piecewise(x provided e^(-x) > 0, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided x e^(-x^2) > 0, x^2 provided true)", "3", "1")]
+        [InlineData("piecewise(x provided x e^(-x^2) > 0, x^2 provided true)", "-3", "-6")]
+        public void AConditionThatStaysTrueIsNoJoint(string piecewise, string at, string derivative)
+            => Assert.Equal(derivative.ToEntity().Evaled, piecewise.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        [Theory]
+        [InlineData("piecewise(x provided floor(x) = 2, x^2 provided true)", "2")]
+        [InlineData("piecewise(x provided abs(x) > 1, x^2 provided true)", "1")]
+        [InlineData("piecewise(x provided x/x = 1, x^2 provided true)", "0")]
+        public void NorHasItADerivativeWhereItChanges(string piecewise, string at)
+            => Assert.Equal(MathS.NaN, piecewise.ToEntity().Differentiate("x").Substitute("x", at.ToEntity()).Evaled);
+
+        // It is x^2 below 0 and x from 0 on: the derivative exists but at 0, and where that is is not found.
+        [Theory]
+        [InlineData("piecewise(x provided abs(x) = x, x^2 provided true)")]
+        [InlineData("piecewise(x provided sqrt(x^2) = x, x^2 provided true)")]
+        [InlineData("piecewise(x provided abs(x - a) = x - a, x^2 provided true)")]
+        public void AConditionThatHoldsOnPartOfTheLineLeavesItUnevaluated(string piecewise)
+            => Assert.IsType<Derivativef>(piecewise.ToEntity().Differentiate("x"));
+
         // Every point is a limit of rational ones and of others, so no case holds around any.
         [Fact]
         public void APredicateThatIsNotReadLeavesTheDerivativeUnevaluated()

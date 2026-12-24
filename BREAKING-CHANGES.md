@@ -99,6 +99,7 @@ derivative stays as it was, and a case that holds at a single point has the slop
 | of `piecewise(1 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | `piecewise(2 provided x = 1, 2 * x provided true)` |
 | of `piecewise(x^2 provided x > a, 0 provided true)` | `piecewise(2 * x provided x > a, 0 provided true)` | the same, `provided not x = a` |
 | of `piecewise(1 provided x in QQ, 0 provided true)` | `0` | unevaluated |
+| of `piecewise(x provided abs(x) = x, x^2 provided true)` | `piecewise(1 provided abs(x) = x, 2 * x provided true)` | unevaluated |
 
 A product or a power of a piecewise is differentiated by its rule, and has no value where a factor has none: `Differentiate`
 of `x * piecewise(x provided x > 0, -x provided true)`, taken at 0 before it is simplified, was 0, which is right, and is

@@ -69,14 +69,67 @@ namespace AngouriMath
                     foreach (var (left, right, difference) in comparisons)
                         if (RootsOf(difference) is { } roots)
                             points.AddRange(roots.Where(root => !points.Contains(root)));
-                        else if (!MeetWherever(left, right, difference))
+                        else if (!IsConstantBesideWhatIsExcluded(difference) && !MeetWherever(left, right, difference))
+                        {
+                            if (IsZeroOnAStretch(difference))
+                                return null;
                             Exclude(!left.EqualTo(right));
+                        }
                     foreach (var point in points)
                         At(point);
                     Entity answer = isolated.Count == 0 ? derivative
                         : derivative.New(isolated.Select(at => new Providedf(at.Slope, at.Predicate)).Concat(derivative.Cases));
                     return excluded.Count == 0 ? answer : answer.Provided(excluded.Aggregate((a, b) => a & b));
                 }
+
+                /// <summary>
+                /// Whether <paramref name="difference"/> has the derivative 0, and so, being continuous, one value on each stretch
+                /// between the points where it or that derivative is not defined, which are excluded. The truth of the
+                /// comparison does not change on such a stretch: <c>ln(e^x) = x</c> holds at every real x, and is no place where
+                /// one case gives way to another.
+                /// </summary>
+                private bool IsConstantBesideWhatIsExcluded(Entity difference)
+                {
+                    if (!MayBeConstantIn(difference, x) || IdenticallyZero(difference.DerivativeOver(x), x) is not { } zero)
+                        return false;
+                    foreach (var defined in new[] { difference.DomainCondition, zero is Providedf { Predicate: var condition } ? condition : Boolean.True })
+                        if (defined.InnerSimplified is var where && where != Boolean.True)
+                            Exclude(where);
+                    return true;
+                }
+
+                /// <summary>
+                /// Whether <paramref name="difference"/> is found to be 0 on a stretch of the line and not at single points, as
+                /// <c>abs(x) - x</c> is from 0 on: it is where it is 0 at a point picked at random. The derivative does exist inside
+                /// such a stretch, and to exclude every point where the two sides are equal would deny it.
+                /// </summary>
+                /// <remarks>
+                /// An analytic function that is 0 on a stretch is 0 everywhere, so only a difference with a node that is not analytic
+                /// is asked, and <c>e^(-x)</c>, which is as good as 0 at a large x, is not taken for one that is 0 there.
+                /// </remarks>
+                private bool IsZeroOnAStretch(Entity difference)
+                {
+                    if (!difference.Nodes.Any(node => node.ContainsNode(x) && !IsAnalytic(node)))
+                        return false;
+                    var pinned = difference;
+                    var pin = Rational.Create(17, 13);
+                    foreach (var symbol in difference.Vars.Where(symbol => symbol != x).ToList())
+                        pinned = pinned.Substitute(symbol, pin = (Rational)(pin + Rational.Create(5, 7)));
+                    return OnTheLine.Any(point => pinned.Substitute(x, (Entity)point).Evaled is Complex { IsFinite: true } value
+                        && value.Abs().EDecimal.CompareTo(Negligible) < 0);
+                }
+
+                private static bool IsAnalytic(Entity node)
+                    => node is Variable or Sumf or Minusf or Mulf or Divf or Sinf or Cosf or Tanf or Cotanf or Secantf or Cosecantf
+                        or Erff or Erfcf or Erfif or Factorialf
+                        or Powf(_, Integer) or Powf(Number { IsConstant: true } or Variable { IsConstant: true }, _);
+
+                [ConstantField]
+                private static readonly string[] OnTheLine = { "-311/7", "-97/11", "-41/13", "-17/12", "-7/19", "5/17", "13/11", "37/16", "59/9", "331/8" };
+
+                /// <summary>Far above what rounding leaves of a difference that is 0, and far below one that is not.</summary>
+                [ConstantField]
+                private static readonly PeterO.Numbers.EDecimal Negligible = PeterO.Numbers.EDecimal.Create(1, -50);
 
                 private void Exclude(Entity condition)
                 {
