@@ -22,10 +22,15 @@ internal static class ZeroBound
 {
     /// <summary>A whole number b such that the term's value is 0 if it is less than 2^-b in size. Null if b would be above the limit.</summary>
     /// <remarks>The term has to have a value.</remarks>
-    public static int? Digits(Term term, int limit)
+    public static int? Digits(Term term, int limit) => Digits(term, limit, out _);
+
+    /// <summary>The same, and how many different parts the term has.</summary>
+    public static int? Digits(Term term, int limit, out int parts)
     {
-        var roots = new HashSet<int>();
-        if (Parts(term, roots, limit, 0, new(ReferenceEqualityComparer.Instance), []) is not var (u, l, _) || roots.Count > 20) return null;
+        var (roots, known) = (new HashSet<int>(), new Dictionary<Term, (BigInteger U, BigInteger L, int Number)?>(ReferenceEqualityComparer.Instance));
+        var bounds = Parts(term, roots, limit, 0, known, []);
+        parts = known.Count;
+        if (bounds is not var (u, l, _) || roots.Count > 20) return null;
         var digits = ((1L << roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
         return digits <= limit ? (int)digits : null;
     }

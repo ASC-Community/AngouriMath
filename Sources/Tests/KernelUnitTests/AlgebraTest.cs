@@ -222,6 +222,33 @@ public class AlgebraTest
         }
     }
 
+    // Work is counted by the length of the fractions. Without that, this one took minutes with 250 digits.
+    [Fact] public void LongFractions()
+    {
+        Assert.Equal("proved", Check("(pi + 1/3)^40", "((pi + 1/3)^20)^2"));
+        Assert.Equal("unknown", Check($"(pi + 1/{new string('7', 250)})^90", $"((pi + 1/{new string('7', 250)})^45)^2"));
+    }
+
+    // The same sum of 11 roots in every coefficient. That is too many for the bound, so in each of them the roots become letters.
+    [Fact] public void ManyRootsInEachCoefficient()
+    {
+        var roots = new[] { 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31 }.Select(n => $"sqrt({n})").ToArray();
+        Assert.Equal("proved", Check($"({string.Join("+", roots)})*(1 + pi)^20", $"({string.Join("+", roots.Reverse())})*(1 + pi)^20"));
+    }
+
+    // pi^101 is too long a product, and so a product of two powers of e once had to know itself first. That took all of a small stack.
+    [Fact] public void AProductOfPowersThatNeedsItself()
+        => OnAStackOf(1024, () => Assert.NotEqual("refuted", Check("exp(10^(-50)*pi*pi^(301/3)+(2+exp(10^(-50)*pi*pi^(301/3)/2))^(7/3))/exp((2+exp(10^(-50)*pi*pi^(301/3)/2))^(7/3))", "exp(10^(-50)*pi*pi^(301/3))")));
+
+    internal static void OnAStackOf(int kilobytes, Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() => { try { action(); } catch (Exception e) { failure = e; } }, kilobytes * 1024);
+        thread.Start();
+        thread.Join();
+        if (failure is not null) throw failure;
+    }
+
     [Fact] public void TooMuchWork() { var text = "(" + string.Join("+", Enumerable.Range(2, 20).Select(n => $"ln({n})")) + ")^20"; Assert.Equal("unknown", Check(text, "1*" + text + "*1 + 0*pi")); }
 
     // Two numbers without a bound of their own, and without a letter: these must not send the question round in circles.
