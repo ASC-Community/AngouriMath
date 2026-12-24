@@ -50,6 +50,14 @@ public class ArctanTest
     // tan has the same value at t and at t + pi, but only one of the two is the arctangent.
     [Fact] public void OfTan2IsNot2() { Is(Sign.Negative, Arctan(Sin(2) / Cos(2))); Begins("1.14159265358979323846264338327950288", -1 * Arctan(Sin(2) / Cos(2))); }
 
+    /// <summary>The guess is as good as the enclosure asks for, also just below a power of 3, as its digits triple.</summary>
+    [Fact] public void IsNarrowAtEachPrecision()
+    {
+        foreach (var x in new[] { new Rational(1, 1000), new Rational(1, 2), 1, new Rational(5, 2), 1000 })
+            foreach (var digits in new[] { 8, 9, 26, 27, 64, 80, 81, 240, 243, 256, 728, 729, 730, 1024, 2187 })
+                Assert.True(Enclosure.Of(Arctan(x), digits) is { Low: var low, High: var high } && (high - low - new Rational(40, BigInteger.One << digits)).Sign < 0, $"arctan({x}) at {digits} digits");
+    }
+
     // Nothing here knows a value of arctan, or that tan and arctan undo each other.
     [Fact] public void Arctan1IsAQuarterOfPi() => Is(Sign.Unknown, 4 * Arctan(1) - Pi);
     [Fact] public void TanOfArctan2Is2() => Is(Sign.Unknown, Sin(Arctan(2)) / Cos(Arctan(2)) - 2);

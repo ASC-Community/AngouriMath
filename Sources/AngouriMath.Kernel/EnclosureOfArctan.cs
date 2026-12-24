@@ -41,7 +41,8 @@ public readonly partial record struct Enclosure
     private static Rational GuessedArctan(Rational x, int digits)
     {
         var y = new Rational(4, 5);
-        for (var right = 1; right < digits; right *= 3)
+        // At the start 4/5 may have none right, and later rounds never quite make up for it: they reach at least 7/8 of what is counted.
+        for (var right = 1; 7 * right < 8 * digits; right *= 3)
         {
             var work = Math.Min(3 * right, digits) + 30;
             var (sin, cos) = SinAndCos(y, work)!.Value;
