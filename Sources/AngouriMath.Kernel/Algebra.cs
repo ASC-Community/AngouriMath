@@ -20,6 +20,7 @@ namespace AngouriMath.Kernel;
 /// Before ln x becomes a letter, it is written with simpler ones, by the rules at <see cref="Ln"/>.
 /// A power of e becomes a letter too, but a product has at most one: e^a e^b = e^(a + b). See <see cref="Settled"/> for the rest.
 /// A product also has at most one sine or cosine, as two of them are a sum: sin a sin b = (cos(a - b) - cos(a + b))/2. See <see cref="SineOrCosine"/>.
+/// A sine or cosine of n arctan a + b, for a whole number n, is written with those of b. See <see cref="WithLessArctan"/>.
 /// </remarks>
 internal sealed class Algebra
 {
@@ -37,6 +38,8 @@ internal sealed class Algebra
     private readonly List<Fraction> angles = [];
     private readonly Dictionary<string, (int Index, int Sign)> knownAngles = [];
     private readonly Dictionary<string, Dictionary<string, Term>?> knownPairsOfAngles = [];
+    private readonly Dictionary<char, Fraction?> knownWithLessArctan = [];
+    private readonly Dictionary<(int, int), (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)?> knownOfArctan = [];
     // One step of work takes up to some 0.1 milliseconds. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
     private const int MostWork = 20_000;
     private int work;
@@ -225,17 +228,22 @@ internal sealed class Algebra
         return sum;
     }
 
-    // The k for which the angle is x + k pi/12 with as simple an x as possible. The rules hold for each k, so this only decides what is recognised.
+    // How often a letter is in the angle: a c for which angle - c letter is as simple as possible. The rules hold for each c, so this only decides what is recognised.
+    private static Rational NumberOf(int letter, Fraction angle)
+    {
+        // For pi in (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
+        var last = angle.Below.Keys.Max(StringComparer.Ordinal)!;
+        return angle.Above.TryGetValue(string.Concat(((char)('a' + letter) + last).Order()), out var c) && c is Term.Constant(var above) && angle.Below[last] is Term.Constant(var below) && !below.IsZero ? above / below : 0;
+    }
+
+    // The k for which the angle is x + k pi/12 with as simple an x as possible.
     private BigInteger Twelfths(Fraction angle)
     {
         var pi = letters.FindIndex(letter => letter.Function is Term.CircleNumber);
-        // In (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
-        var last = angle.Below.Keys.Max(StringComparer.Ordinal)!;
-        if (pi < 0 || !angle.Above.TryGetValue(string.Concat(((char)('a' + pi) + last).Order()), out var c)) return 0;
-        if (c is not Term.Constant(var above) || angle.Below[last] is not Term.Constant(var below) || below.IsZero) return 0;
+        if (pi < 0) return 0;
         // The one that leaves the smallest denominator, and then the smallest size: 5/7 stays, and 2/9 = 4/12 - 1/9.
         // For x and -x it leaves opposite numbers. 1/8 is as far from 0 as from 3/12, and then the even k is taken.
-        var value = above / below;
+        var value = NumberOf(pi, angle);
         return Enumerable.Range(-6, 14).Select(j => Floor(12 * value) + j).MinBy(k =>
         {
             var left = value - new Rational(k, 12);
@@ -283,11 +291,63 @@ internal sealed class Algebra
         return knownPairsOfAngles[a + b] = result;
     }
 
-    /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a.</summary>
+    /// <summary>cos(n t) and sin(n t) for t = arctan a and n = 1, 2, 4, 8, ..., both over the same polynomial.</summary>
+    /// <remarks>
+    /// sin t = a cos t, and sin^2 t + cos^2 t = 1, so cos^2 t = 1/(1 + a^2). As t is between -pi/2 and pi/2, cos t is above 0. Hence
+    /// cos t = 1/sqrt(1 + a^2). There is no root in cos 2t = (cos^2 t - sin^2 t)/(cos^2 t + sin^2 t) and sin 2t = 2 sin t cos t/(cos^2 t + sin^2 t).
+    /// Both stay the same with x cos t and x sin t in place of cos t and sin t, for any x except 0. For a = p/q these can be q and p. Then 4t follows from 2t, and so on.
+    /// </remarks>
+    private (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)? OfArctan(int letter, int n)
+    {
+        if (letters[letter] is not (Term.Arctangent(var a), var (p, q))) return null;
+        // Known ones are the same objects, so that Settled sees that they have the same polynomial below.
+        if (knownOfArctan.TryGetValue((letter, n), out var known)) return known;
+        (Dictionary<string, Term>, Dictionary<string, Term>, Dictionary<string, Term>)? result = null;
+        if (n == 1)
+        {
+            if (Read(1 / Term.Sqrt(1 + a * a)) is var (above, below) && Product(q, above) is { } cos && Product(p, above) is { } sin && Product(q, below) is { } all) result = (cos, sin, all);
+        }
+        else if ((n == 2 ? (q, p, q) : OfArctan(letter, n / 2)) is var (c, s, _) && Product(c, c) is { } cc && Product(s, s) is { } ss && Product(c, s) is { } cs)
+            result = (Sum(cc, Negative(ss)), Sum(cs, cs), Sum(cc, ss));
+        return knownOfArctan[(letter, n)] = result;
+    }
+
+    /// <summary>The sine or cosine for this letter, if its angle is c arctan a + b with c above 1/2 or below -1/2, written with a c that is closer to 0. Otherwise null.</summary>
+    /// <remarks>
+    /// For t = n arctan a: sin(b + t) = sin b cos t + cos b sin t and cos(b + t) = cos b cos t - sin b sin t.
+    /// <see cref="Settled"/> asks again until c is from -1/2 to 1/2. So a whole c becomes 0.
+    /// </remarks>
+    private Fraction? WithLessArctan(char letter)
+    {
+        if (knownWithLessArctan.TryGetValue(letter, out var known)) return known;
+        // Null while this is worked out: then it never waits for itself.
+        knownWithLessArctan[letter] = null;
+        var (angle, cosine) = (angles[(letter - FirstAngle) / 2], (letter - FirstAngle) % 2 == 1);
+        for (var arctan = 0; arctan < letters.Count; arctan++)
+        {
+            var (c, n) = (NumberOf(arctan, angle), 1);
+            var twice = 2 * c.Sign * c;
+            if ((twice - 1).Sign <= 0) continue;
+            // The largest n below |c| + 1/2, so that what is left is above -1/2.
+            while (n < 1 << 20 && (twice + 1 - 4 * n).Sign > 0) n *= 2;
+            // Null for a letter that is not an arctangent.
+            if (OfArctan(arctan, n) is not var (cos, sin, below)) continue;
+            if (c.Sign < 0) sin = Negative(sin);
+            return knownWithLessArctan[letter] = Sum(angle, new(new() { [((char)('a' + arctan)).ToString()] = -n * c.Sign }, One)) is { } b
+                && SineOrCosine(cosine, b) is { } same && SineOrCosine(!cosine, b) is { } other && Product(same, cos) is { } x && Product(other, sin) is { } y
+                ? new(Sum(x, cosine ? Negative(y) : y), below)
+                : null;
+        }
+        return null;
+    }
+
+    /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a, and without sines such as sin(arctan x + a).</summary>
     private Dictionary<string, Term>? Settled(Dictionary<string, Term> polynomial)
     {
         if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        if (!polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
+        // The sines come first. What is below them can have powers of e, so if both were done together, each round would bring in new powers.
+        var hasArctan = polynomial.Keys.Any(product => Split(product).Angle is var angle && angle != "" && WithLessArctan(angle[0]) is not null);
+        if (!hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
         // For each polynomial below, the sum of all that is above it.
         var above = new Dictionary<Dictionary<string, Term>, Dictionary<string, Term>>(ReferenceEqualityComparer.Instance);
         var one = One;
@@ -295,15 +355,19 @@ internal sealed class Algebra
         {
             Fraction? part = new(new() { [product] = c }, one);
             var (others, power, angle) = Split(product);
-            if (power != "" && Parts(power[0]) is var (factor, rest))
+            if (hasArctan)
+            {
+                if (angle != "" && WithLessArctan(angle[0]) is var (over, under)) part = Product(new() { [others + power] = c }, over) is { } r ? new(r, under) : null;
+            }
+            else if (power != "" && Parts(power[0]) is var (factor, rest))
                 part = Product(new() { [others + angle] = c }, factor.Above) is { } p && Exp(rest) is { } e && Product(p, e.Above) is { } q ? new(q, factor.Below) : null;
             if (part is not { } found) return null;
             above[found.Below] = above.TryGetValue(found.Below, out var before) ? Sum(before, found.Above) : found.Above;
         }
         Fraction? sum = new(new(), One);
-        foreach (var (below, over) in above) sum = sum is { } x ? Sum(x, new(over, below)) : null;
+        foreach (var (below, all) in above) sum = sum is { } x ? Sum(x, new(all, below)) : null;
         work++;
-        return sum is { } all && !TooMuch ? Settled(all.Above) : null;
+        return sum is { } total && !TooMuch ? Settled(total.Above) : null;
     }
 
     // e^(c ln x + a) = x^n e^((c - n) ln x + a), with n the whole part of c, and with square roots of x in the same way. Null if there is nothing to take out.
@@ -485,6 +549,8 @@ internal sealed class Algebra
         foreach (var (product, c) in q) Add(sum, product, c);
         return sum;
     }
+
+    private static Dictionary<string, Term> Negative(Dictionary<string, Term> p) => p.ToDictionary(part => part.Key, part => Times(-1, part.Value));
 
     private Dictionary<string, Term>? Product(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
