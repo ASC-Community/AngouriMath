@@ -28,7 +28,7 @@ internal sealed class Algebra
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, Fraction?> knownLogarithms = new(ReferenceEqualityComparer.Instance);
-    // Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
+    // One step of work takes up to some 0.1 milliseconds. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
     private const int MostWork = 20_000;
     private int work;
     private bool TooMuch => work > MostWork;
@@ -40,16 +40,31 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
-        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above) && !algebra.TooMuch;
+        return algebra.Shows(term);
     }
+
+    private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction.Above) && !TooMuch;
 
     private bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(IsZero);
 
     private bool IsZero(Term c)
     {
         if (c is Term.Constant(var value)) return value.IsZero;
-        // This can take up to some twenty milliseconds.
-        work += 100;
+        var bound = ZeroBound.Digits(c, 16384, out var parts);
+        work += 1 + parts / 20;
+        if (TooMuch || Enclosure.Of(c, 64) is { } near && near.Low.Sign * near.High.Sign > 0) return false;
+        if (bound is not { } digits)
+        {
+            // It has too many roots, so here too each root becomes a letter.
+            var other = new Algebra(rootsAreLetters: true) { work = work };
+            var isZero = other.Shows(c);
+            work = other.work;
+            return isZero;
+        }
+        // The enclosures have 64 digits, 256, 1024, ... until they are finer than the bound, and the time rises with the square of that.
+        long needed = 64;
+        while (needed <= digits && needed < 16384) needed *= 4;
+        work += (int)Math.Min(parts * needed * needed / 20_000_000, MostWork);
         return !TooMuch && Decide.SignOf(c) == Sign.Zero;
     }
 
@@ -196,12 +211,20 @@ internal sealed class Algebra
             foreach (var (b, d) in q)
             {
                 // A product of fractions is done at once. One with roots is worked out later, and more than once.
-                var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
-                work += both is null ? 10 : 1;
+                var (x, y) = ((c as Term.Constant)?.Value, (d as Term.Constant)?.Value);
+                work += x is { } v && y is { } w ? Steps(v, w) : 10;
                 if (TooMuch || a.Length + b.Length > 100) return null;
+                var both = x * y;
                 Add(result, string.Concat((a + b).Order()), both ?? c * d);
             }
         return result;
+    }
+
+    // The time for a product of fractions, and for adding it to another, rises with the square of their length.
+    private static int Steps(Rational x, Rational y)
+    {
+        var digits = new[] { x.Numerator, x.Denominator, y.Numerator, y.Denominator }.Sum(n => n.GetBitLength());
+        return 1 + (int)Math.Min(digits * digits / 200_000_000, MostWork);
     }
 
     private static void Add(Dictionary<string, Term> sum, string product, Term c)
