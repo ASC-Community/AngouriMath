@@ -105,6 +105,21 @@ of `x * piecewise(x provided x > 0, -x provided true)`, taken at 0 before it is 
 `NaN` now, as it is for `x * abs(x)`.
 [#3165](https://github.com/asc-community/AngouriMath/issues/3165)
 
+### Compiled `arccotan` is `pi/2` at 0
+
+**Silent.** It was computed as the arctangent of the reciprocal, which 0 does not have. Every compiler gives what evaluation
+gives now, at a zero of either sign.
+
+| Compiled | At | Was (2.11.1) | Now, and evaluated |
+|---|---|---|---|
+| `arccotan(x)`, fast expression and over `Complex` | 0 | `NaN` | `pi/2` |
+| `arccotan(-x)`, `arccotan(x * (x - 1))`, over `double` and `float` | 0 | `-pi/2` | `pi/2` |
+| `arccotan(1/x)`, over `double` and `float` | `-oo` | `-pi/2` | `pi/2` |
+| `arctan(x)`, fast expression and over `Complex` | `+oo`, `-oo` | `NaN` | `pi/2`, `-pi/2` |
+| `cotan(x)`, `cosec(x)`, over `double` and `float` | 0 | `+oo` | `NaN` |
+
+[#3166](https://github.com/asc-community/AngouriMath/issues/3166)
+
 ---
 
 ## 2.11.1 — since 2.11.0
