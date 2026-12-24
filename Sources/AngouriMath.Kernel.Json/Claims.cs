@@ -48,6 +48,7 @@ public static class Claims
     {
         foreach (var (key, _) in json)
             if (key is not ("left" or "relation" or "right")) throw new NotReadException($"'{key}' is not known: a comparison has \"left\", \"relation\" and \"right\"");
+        var arithmetic = new TermArithmetic();
         var (left, right) = (Side("left"), Side("right"));
         var relation = Text(json["relation"], "relation");
         Sign[] holds = relation switch
@@ -82,7 +83,7 @@ public static class Claims
             _ => []
         };
 
-        Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), new TermArithmetic()).Read().Term;
+        Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)

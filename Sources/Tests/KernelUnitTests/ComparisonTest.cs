@@ -79,10 +79,35 @@ public class ComparisonTest
     [InlineData("2^pi^2", "a power of a power needs brackets")]
     [InlineData("2^(3)^2", "a power of a power needs brackets")]
     [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos and tan")]
+    [InlineData("1e-3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
+    [InlineData("sqrt(6.02E+23)", "'6.02E' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
+    [InlineData("1e3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
+    [InlineData("0.3(3)", "a multiplication sign is missing after a decimal")]
     [InlineData("1/2pi", "a multiplication sign is missing after a division")]
     public void NotRead(string left, string reason) => Declined(reason, left);
 
     [Fact] public void Powers() { Is("proved", "e^2", "<", "7.4"); Is("proved", "e^(-2)", "<", "0.136"); Is("proved", "e^sqrt(2)", ">", "4.11"); Is("proved", "(e^2)^3", ">", "403"); Is("proved", "2^1.5", "=", "sqrt(8)"); Is("proved", "2^(-3/2)", "=", "sqrt(2)/4"); Is("unknown", "(-1)^(3/2)", "<", "1"); }
+    [Fact] public void EBesideANumber() { Is("proved", "2e - 3", ">", "2.4"); Is("proved", "2e", ">", "5.4"); Is("proved", "2e^(-3)", "<", "0.1"); Is("proved", "2*e-3", ">", "2.4"); }
+    [Fact] public void ALongSum() => Declined("the number is nested too deeply, or has more than 200 parts in a row", string.Join("+", Enumerable.Repeat("pi", 201)));
+    // Each of these took ten seconds to minutes, as huge numbers or as one part that was worked out hundreds of times.
+    [Fact] public void ShortTextsWithMuchWork()
+    {
+        foreach (var text in new[] { "(pi*e^16000.5)^100", "sqrt((pi*e^(-16000.5))^100)", string.Join("+", Enumerable.Repeat("ln(9)", 198)), string.Join("+", Enumerable.Repeat("ln(ln(9))", 198)) })
+        {
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            Is("unknown", text, "=", text);
+            Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{text}: {time.Elapsed}");
+        }
+    }
+    [Fact] public void OnASmallStack()
+    {
+        var text = string.Join("+", Enumerable.Repeat("pi", 199));
+        string? status = null;
+        var thread = new Thread(() => status = (string?)Check(text, ">", "1")["status"], 256 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.True(status is "proved" or "unknown", status);
+    }
     [Fact] public void ManyFunctions() => Declined("checking this would take too long: it has more than 50 different functions and roots", string.Join("+", Enumerable.Range(2, 51).Select(n => $"ln({n})")));
     [Fact] public void OtherRequests()
     {

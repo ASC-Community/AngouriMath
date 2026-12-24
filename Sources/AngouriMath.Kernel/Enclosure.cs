@@ -6,6 +6,7 @@
 //
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace AngouriMath.Kernel;
 
@@ -21,18 +22,33 @@ public readonly partial record struct Enclosure
     /// <summary>At least the number.</summary>
     public Rational High { get; }
 
+    /// <summary>Beyond 2^32768 and below 2^-32768 nothing is shown: the numbers would be too long.</summary>
+    private const int LargestSize = 1 << 15;
+
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits) => Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
+    public static Enclosure? Of(Term term, int digits)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
+        return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
+    }
 
     // A part that occurs more than once, such as a in a a, is worked out once.
     private static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
-        if (depth > 1000) return null;
-        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, digits, depth, known);
+        if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (!known.TryGetValue(term, out var result))
+        {
+            result = Worked(term, digits, depth, known);
+            if (result is { } found && term is not Term.Constant && !(IsOfUsualSize(found.Low) && IsOfUsualSize(found.High))) result = null;
+            known[term] = result;
+        }
         return result;
+
+        // Without this, a power such as (e^10000)^100 would have millions of digits.
+        static bool IsOfUsualSize(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
     }
 
     private static Enclosure? Worked(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)

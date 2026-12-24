@@ -97,12 +97,22 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
     /// <summary>A whole number, or one in brackets, which may be below 0: 3^2, 3^(2) and 10^(-2).</summary>
     private static readonly Regex WholePower = new(@"\G *(?:(?>(?<n>[0-9]+))(?![.])|\( *(?<minus>-?) *(?>(?<n>[0-9]+)) *\))");
 
+    private static readonly Regex PowerOfTen = new(@"\G[eE][+-]?[0-9]");
+
     private static NotReadException PowerOfPower() => new("a power of a power needs brackets");
 
     private T Atom(int depth, out bool isNumber)
     {
         isNumber = char.IsAsciiDigit(Peek());
-        if (isNumber) return arithmetic.Number(Decimal());
+        if (isNumber)
+        {
+            var from = at;
+            var number = arithmetic.Number(Decimal());
+            // 1e-3 is 1/1000 to many programs and e - 3 by the rules here, and 0.3(3) is 1/3 to some readers. Neither is guessed.
+            if (PowerOfTen.IsMatch(text, at)) throw new NotReadException($"'{text[from..at]}{text[at]}' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...");
+            if (at < text.Length && text[at] == '(' && text.AsSpan(from, at - from).Contains('.')) throw new NotReadException("a multiplication sign is missing after a decimal");
+            return number;
+        }
         if (Take('('))
         {
             var inside = Sum(depth + 1);
