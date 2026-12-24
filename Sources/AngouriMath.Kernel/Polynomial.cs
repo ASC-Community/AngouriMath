@@ -114,12 +114,30 @@ public sealed class Polynomial
     /// <summary>The value at a fraction.</summary>
     public Rational At(Rational x) => coefficients.Reverse().Aggregate((Rational)0, (value, c) => value * x + c);
 
+    /// <summary>This polynomial divided by x - a as often as that goes. Its roots are the other roots of this one.</summary>
+    internal Polynomial WithoutRoot(Rational a)
+    {
+        var p = this;
+        while (p.At(a).IsZero)
+        {
+            // Horner's scheme: the values on the way to p(a) are the coefficients of p/(x - a), from the highest down.
+            var quotient = new Rational[p.Degree];
+            Rational value = 0;
+            for (var k = p.Degree; k > 0; k--) quotient[k - 1] = value = value * a + p.coefficients[k];
+            p = new(quotient);
+        }
+        return p;
+    }
+
+    private List<Polynomial>? sturmSequence;
+
     /// <summary>p, p', and then each time minus the remainder of the two before, until that is 0.</summary>
     private List<Polynomial> SturmSequence()
     {
+        if (sturmSequence is not null) return sturmSequence;
         var sequence = new List<Polynomial> { this };
         for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).Opposite()) sequence.Add(next);
-        return sequence;
+        return sturmSequence = sequence;
     }
 
     /// <summary>This times a number below 0. Which one makes no difference to a sign, and this one keeps the numbers short.</summary>
