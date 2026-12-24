@@ -39,6 +39,36 @@ public static class RootSet
         return Check(p, numbers, p => p.CountDifferentRealRoots(), "real ");
     }
 
+    /// <summary>Whether each interval holds exactly one real root of p, no two overlap, and p has no other real roots.</summary>
+    /// <remarks>
+    /// This can state the real roots of every polynomial, also those that have no formula. Intervals that do not overlap hold different
+    /// roots, so if there are as many intervals as different real roots, there is no other.
+    /// </remarks>
+    public static Finding CheckRealIntervals(Polynomial p, IEnumerable<Interval> claimed)
+    {
+        if (p.IsZero) return new Finding.Refuted("every real number is a root of the zero polynomial");
+        var different = claimed.ToHashSet();
+        foreach (var one in different)
+            if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
+        foreach (var one in different)
+            foreach (var other in different)
+                if (one != other && (other.From - one.From).Sign >= 0 && (one.To - other.From).Sign > 0) return new Finding.Refuted($"{one} and {other} overlap");
+
+        var count = p.CountDifferentRealRoots();
+        return different.Count == count ? new Finding.Proved() : new Finding.Refuted($"there are {count} different real roots, and {different.Count} are given");
+    }
+
+    private static string? WhyNotOneRoot(Polynomial p, Interval one)
+    {
+        if ((one.To - one.From).Sign < 0) return $"{one.From} is above {one.To}";
+        if (one.From == one.To) return p.At(one.From).IsZero ? null : $"{one} is not a root";
+        // Sturm's theorem needs ends that are not roots.
+        foreach (var end in new[] { one.From, one.To })
+            if (p.At(end).IsZero) return $"{end} is a root, and an end of {one}";
+        var count = p.CountDifferentRealRoots(one.From, one.To);
+        return count == 1 ? null : $"{one} holds {count} different roots";
+    }
+
     private static Finding Check(Polynomial p, IEnumerable<QuadraticNumber> claimed, Func<Polynomial, int> countRoots, string kind)
     {
         if (p.IsZero) return new Finding.Refuted($"every {kind}number is a root of the zero polynomial");

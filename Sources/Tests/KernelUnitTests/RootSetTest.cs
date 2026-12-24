@@ -72,6 +72,41 @@ public sealed class RootSetTest
     // x^4 - 2 has the real roots +-2^(1/4), which are not of the form c +- sqrt(r). The count is right, so nothing that can be given is complete.
     [Fact] public void ASetThatCannotBeWrittenIsNotProved() => RefutedReal("there are 2 different real roots, and 0 are given", new(-2, 0, 0, 0, 1));
 
+    // ---- real roots in intervals
+
+    private static Interval In(Rational from, Rational to) => new(from, to);
+    private static void ProvedIn(Polynomial p, params Interval[] claimed) => Assert.IsType<Finding.Proved>(RootSet.CheckRealIntervals(p, claimed));
+    private static void RefutedIn(string reason, Polynomial p, params Interval[] claimed) => Assert.Equal(new Finding.Refuted(reason), RootSet.CheckRealIntervals(p, claimed));
+
+    // x^3 - 2 at 1 is -1 and at 2 is 6, and it only rises. The root is the cube root of 2.
+    [Fact] public void TheCubeRootOf2IsBetween1And2() => ProvedIn(new(-2, 0, 0, 1), In(1, 2));
+    // x^5 - x - 1 has one real root, about 1.167, and no formula with roots for it.
+    [Fact] public void ARootWithoutAFormula() => ProvedIn(new(-1, -1, 0, 0, 0, 1), In(1, 2));
+    // x (x^2 - 2)
+    [Fact] public void ExactRootsAndIntervalsTogether() => ProvedIn(new(0, -2, 0, 1), In(-2, -1), In(0, 0), In(1, 2));
+    [Fact] public void ARootMissingFromTheIntervals() => RefutedIn("there are 3 different real roots, and 2 are given", new(0, -2, 0, 1), In(0, 0), In(1, 2));
+    [Fact] public void AnIntervalWithoutARoot() => RefutedIn("(2, 3) holds 0 different roots", new(-2, 0, 0, 1), In(2, 3));
+    [Fact] public void AnIntervalWithTwoRoots() => RefutedIn("(-2, 2) holds 2 different roots", new(-2, 0, 1), In(-2, 2));
+    [Fact] public void ADoubleRootInAnIntervalIsOneRoot() => ProvedIn(new Polynomial(-2, 0, 0, 1) * new Polynomial(-2, 0, 0, 1), In(1, 2));
+    [Fact] public void AnEndMayNotBeARoot() => RefutedIn("1 is a root, and an end of (1, 2)", new(-1, 1), In(1, 2));
+    [Fact] public void TheOtherEndMayNotBeARoot() => RefutedIn("1 is a root, and an end of (0, 1)", new(-1, 1), In(0, 1));
+    [Fact] public void AnIntervalTheWrongWayRound() => RefutedIn("2 is above 1", new(-2, 0, 0, 1), In(2, 1));
+    [Fact] public void AFractionThatIsNotARoot() => RefutedIn("5/4 is not a root", new(-2, 0, 0, 1), In(new(5, 4), new(5, 4)));
+    // The same root of x^2 - 2 twice, in two ways: this must not count as both roots.
+    [Fact] public void OneRootInTwoIntervals() => RefutedIn("(1, 2) and (5/4, 3) overlap", new(-2, 0, 1), In(1, 2), In(new(5, 4), 3));
+    [Fact] public void OneRootInAnIntervalInsideAnother() => RefutedIn("(1, 3) and (5/4, 2) overlap", new(-2, 0, 1), In(new(5, 4), 2), In(1, 3));
+    [Fact] public void OneRootAsANumberAndInAnInterval() => RefutedIn("(0, 2) and 1 overlap", new(-1, 0, 1), In(1, 1), In(0, 2));
+    [Fact] public void TwoIntervalsWithTheSameStart() => Assert.IsType<Finding.Refuted>(RootSet.CheckRealIntervals(new(-2, 0, 1), [In(1, 2), In(1, 3)]));
+    [Fact] public void AnIntervalGivenTwiceIsOneRoot() => RefutedIn("there are 2 different real roots, and 1 are given", new(-2, 0, 1), In(1, 2), In(1, 2));
+    // x (x - 2): the two intervals share the end 1, which is not a root.
+    [Fact] public void IntervalsMayShareAnEnd() => ProvedIn(new(0, -2, 1), In(-1, 1), In(1, 3));
+    [Fact] public void EveryRealNumberIsARootOfZeroInIntervalsToo() => RefutedIn("every real number is a root of the zero polynomial", new(), In(0, 1));
+    // x - 1: an end that is a root, on either side, and ends the wrong way round or the same.
+    [Theory, InlineData(1, 2), InlineData(0, 1), InlineData(3, 2), InlineData(2, 2)]
+    public void CountingRefusesEndsThatDoNotMeetTheTheorem(int from, int to) => Assert.Throws<ArgumentException>(() => new Polynomial(-1, 1).CountDifferentRealRoots(from, to));
+    // 1 + 2x + 3x^2 at 1/2 is 1 + 1 + 3/4.
+    [Fact] public void TheValueAtAFraction() => Assert.Equal(new Rational(11, 4), new Polynomial(1, 2, 3).At(new(1, 2)));
+
     // ---- products of factors whose roots are known, as in Tests/Harnesses/RootCheck
 
     private static readonly (Polynomial Factor, QuadraticNumber[] Roots)[] Pool =
@@ -103,6 +138,10 @@ public sealed class RootSetTest
             var real = roots.Where(r => r.IsReal).ToList();
             Assert.IsType<Finding.Proved>(RootSet.CheckReal(p, real));
             foreach (var root in real) Assert.IsType<Finding.Refuted>(RootSet.CheckReal(p, real.Where(r => r != root)));
+            // The same real roots by intervals: each between two neighbouring multiples of 1/1000, or exactly.
+            var intervals = real.Select(Around).ToList();
+            Assert.IsType<Finding.Proved>(RootSet.CheckRealIntervals(p, intervals));
+            foreach (var one in intervals) Assert.IsType<Finding.Refuted>(RootSet.CheckRealIntervals(p, intervals.Where(other => other != one)));
             if (real.Count < roots.Count) Assert.IsType<Finding.Refuted>(RootSet.CheckReal(p, roots));
             foreach (var root in roots)
             {
@@ -121,4 +160,12 @@ public sealed class RootSetTest
     [Fact]
     public void TheKernelReferencesOnlyTheRuntime() =>
         Assert.All(typeof(RootSet).Assembly.GetReferencedAssemblies(), a => Assert.StartsWith("System.", a.Name));
+
+    private static Interval Around(QuadraticNumber x)
+    {
+        if (x.Radicand.IsZero) return new(x.Center, x.Center);
+        var approximation = (double)x.Center.Numerator / (double)x.Center.Denominator + (x.Minus ? -1 : 1) * Math.Sqrt((double)x.Radicand.Numerator / (double)x.Radicand.Denominator);
+        var below = new System.Numerics.BigInteger(Math.Floor(approximation * 1000));
+        return new(new(below, 1000), new(below + 1, 1000));
+    }
 }

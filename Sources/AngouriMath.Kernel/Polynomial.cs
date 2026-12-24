@@ -91,31 +91,43 @@ public sealed class Polynomial
     public int CountDifferentRoots() => Degree - GreatestCommonDivisor(this, Derivative()).Degree;
 
     /// <summary>The number of different real roots of a polynomial that is not 0.</summary>
-    /// <remarks>
-    /// Sturm's theorem. Start with p and p', and let each next polynomial be minus the remainder of the two before it, until that
-    /// is 0. Write down the signs of these polynomials at a point, leave out the zeros, and count how often the sign changes. That
-    /// count at a, less that count at b, is the number of different roots between a and b, for a below b with p(a) and p(b) not 0.
-    /// Far enough to the left and to the right no polynomial of the sequence has a root any more, and its sign is that of its
-    /// highest term.
-    /// </remarks>
+    /// <remarks>Sturm's theorem, with a so far to the left and b so far to the right that every sign is that of the highest term.</remarks>
     public int CountDifferentRealRoots()
     {
-        if (Degree == 0) return 0;
-        var sequence = new List<Polynomial> { this, Derivative() };
-        while (sequence[^2].Remainder(sequence[^1]) is { IsZero: false } remainder)
-        {
-            // Dividing by a number above 0 changes no sign and keeps the numbers short.
-            var size = remainder.coefficients[^1].Sign * remainder.coefficients[^1];
-            sequence.Add(new(remainder.coefficients.Select(c => -c / size)));
-        }
-        var right = sequence.Select(q => q.coefficients[^1].Sign);
-        var left = sequence.Select(q => q.coefficients[^1].Sign * (q.Degree % 2 == 0 ? 1 : -1));
-        return SignChanges(left) - SignChanges(right);
+        var sequence = SturmSequence();
+        return SignChanges(sequence.Select(q => q.coefficients[^1].Sign * (q.Degree % 2 == 0 ? 1 : -1))) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
     }
+
+    /// <summary>The number of different real roots between a and b, for a below b, where neither is a root.</summary>
+    /// <remarks>
+    /// Sturm's theorem. Write down the signs of the polynomials of the sequence at a point, leave out the zeros, and count how often
+    /// the sign changes. That count at a, less that count at b, is the number of different roots between a and b.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A hypothesis does not hold.</exception>
+    public int CountDifferentRealRoots(Rational a, Rational b)
+    {
+        if ((b - a).Sign <= 0 || At(a).IsZero || At(b).IsZero) throw new ArgumentException("a has to be below b, and neither may be a root.");
+        var sequence = SturmSequence();
+        return SignChanges(sequence.Select(q => q.At(a).Sign)) - SignChanges(sequence.Select(q => q.At(b).Sign));
+    }
+
+    /// <summary>The value at a fraction.</summary>
+    public Rational At(Rational x) => coefficients.Reverse().Aggregate((Rational)0, (value, c) => value * x + c);
+
+    /// <summary>p, p', and then each time minus the remainder of the two before, until that is 0.</summary>
+    private List<Polynomial> SturmSequence()
+    {
+        var sequence = new List<Polynomial> { this };
+        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).Opposite()) sequence.Add(next);
+        return sequence;
+    }
+
+    /// <summary>This times a number below 0. Which one makes no difference to a sign, and this one keeps the numbers short.</summary>
+    private Polynomial Opposite() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
 
     private static int SignChanges(IEnumerable<int> signs)
     {
-        var all = signs.ToList();
+        var all = signs.Where(sign => sign != 0).ToList();
         return all.Zip(all.Skip(1)).Count(pair => pair.First != pair.Second);
     }
 }
