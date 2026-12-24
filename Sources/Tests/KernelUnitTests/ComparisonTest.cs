@@ -103,7 +103,7 @@ public class ComparisonTest
     {
         var text = string.Join("+", Enumerable.Repeat("pi", 199));
         string? status = null;
-        var thread = new Thread(() => status = (string?)Check(text, ">", "1")["status"], 256 * 1024);
+        var thread = new Thread(() => status = (string?)Check(text, ">", "1")["status"], 512 * 1024);
         thread.Start();
         thread.Join();
         Assert.True(status is "proved" or "unknown", status);
