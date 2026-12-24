@@ -121,6 +121,25 @@ that of a floor is. With a symbol in a bound or in the divisor, or over a half l
 | `integral((x mod 1)^2, x, 0, a)` | `(a mod 1)^3 / 3`, which holds for `0 <= a < 1` | unevaluated |
 | `integral(round(x) * e^(-x), x, 0, +oo)` | `0` | unevaluated |
 
+### A definite integral with a symbol in a bound is right where that bound is at a jump of the antiderivative
+
+**Silent: a wrong answer at one value of the symbol.** The jump was taken half way there, as `sgn(0)` is, where `arccotan(0)`
+is the limit from above. It is now taken as the antiderivative is at that point, so `sgn(arccotan(a - 1))`, which is 1 at
+`a = 1`, stands in some answers where `sgn(a - 1)` did. A limit under a condition on the symbols is also decided now, which
+gives some integrals a value over more of their bounds. Where it depends on the sign of a symbol which limit it is, the answer
+has a condition that leaves the wrong one out.
+[#3164](https://github.com/asc-community/AngouriMath/issues/3164)
+
+| Input | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `integral(arccotan(x - 1) * x, x, a, 2)` | `a = 1` | `0.846574` | `1.631972` |
+| `integral(sqrt((x + 1/2)^2) * e^(a x), x, -1, -a)` | `a = 1/2` | `-3.032653` | `0.082550` |
+| the same | `a = 1/4` | `NaN`, from `provided -a <= -1/2` | `0.130291` |
+| `integral(x * arccotan(x - a), x, 1, a)` | `a = 1` | `-0.785398` | `0` |
+| `integral(arccotan(x)^2 / (1 + x^2), x, a, 1)` | `a = 0` | `2.422365` | `1.130437` |
+| `integral(sin(x) * cos(x) * arccotan(sin(x)), x, 1, a)` | `a = pi` | `1.191358` | `-0.379438` |
+| `integral(arccotan(b x + c) * x, x, 0, 1)` | `b = 1`, `c = -1` | `0.938825` | `NaN`, where `-0.631972` is right |
+
 ---
 
 ## 2.11.1 — since 2.11.0

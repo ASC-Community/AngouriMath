@@ -1218,8 +1218,11 @@ namespace AngouriMath
                 var argument = node.DirectChildren[0];
                 if (node is not Arctanf && AtTheBoundItself(argument).Evaled is Number.Complex { IsZero: true })
                 {
+                    // Where the bounds are equal sgn(u) is 0 at both, and arccotan(u) is pi/2.
+                    // https://github.com/asc-community/AngouriMath/issues/3164
                     if (SignBeside(argument) is { } sign)
-                        limits[node] = node is Signumf ? sign : (MathS.pi / 2 * sign).InnerSimplified;
+                        limits[node] = node is Signumf ? sign
+                            : (MathS.pi / 2 * (sign is Signumf(var signed) ? MathS.Signum(MathS.Arccotan(signed)) : sign)).InnerSimplified;
                     continue;
                 }
                 var tangents = argument.Nodes.OfType<Tanf>().Where(tangent => tangent.ContainsNode(x)).Distinct().ToList();
