@@ -1,0 +1,441 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AngouriMath.Kernel.Json;
+using AngouriMath.Kernel.Mcp;
+using Xunit;
+
+namespace AngouriMath.KernelTests;
+
+/// <summary>The program amcheck, run as it is built, and its server with a kernel that is slow or broken on purpose.</summary>
+public class ProgramTest
+{
+    private const string EToThePi = """{"left": "e^pi", "relation": ">", "right": "pi^e"}""";
+    private const string EToThePiAnswer = """{"status":"proved","claim":"exp(pi) > exp(exp(1)*ln(pi))"}""";
+    private const string False = """{"left": "1", "relation": ">", "right": "2"}""";
+    private const string Unknown = """{"left": "sqrt(-1)", "relation": "=", "right": "1"}""";
+
+    /// <summary>Only so that a fault here fails and does not hang.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
+
+    // ---- the command line
+
+    private static Process Started(params string[] arguments)
+    {
+        var start = new ProcessStartInfo("dotnet", [Path.Combine(AppContext.BaseDirectory, "amcheck.dll"), .. arguments])
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false)
+        };
+        return Process.Start(start)!;
+    }
+
+    private static (int Code, string Output, string Errors) Ran(string input, params string[] arguments)
+    {
+        using var program = Started(arguments);
+        var errors = program.StandardError.ReadToEndAsync();
+        var output = program.StandardOutput.ReadToEndAsync();
+        program.StandardInput.Write(input);
+        program.StandardInput.Close();
+        Ends(program);
+        return (program.ExitCode, output.Result, errors.Result);
+    }
+
+    private static void Ends(Process program)
+    {
+        if (program.WaitForExit(Patience)) return;
+        program.Kill();
+        Assert.True(false, "the program does not end");
+    }
+
+    [Theory]
+    [InlineData(0, EToThePi)]
+    [InlineData(1, False)]
+    [InlineData(2, Unknown)]
+    [InlineData(3, "{}")]
+    public void OneRequest(int code, string request) => Assert.Equal((code, Claims.Check(request) + "\n", ""), Ran("", request));
+
+    [Fact] public void ManyRequests()
+    {
+        var tooLong = new string(' ', LineReader.Longest) + "{}";
+        var (code, output, errors) = Ran($"{EToThePi}\r\n\n  \n{False}\nnot JSON\n{tooLong}\n{EToThePi}");
+        Assert.Equal([EToThePiAnswer, Claims.Check(False), Claims.Check("not JSON"), """{"status":"declined","reason":"the request is longer than 250000 characters"}""", EToThePiAnswer, ""], output.Split('\n'));
+        Assert.Equal((3, ""), (code, errors));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n \n")]
+    [InlineData("", "--unknown")]
+    [InlineData("", EToThePi, EToThePi)]
+    public void NothingIsAsked(string input, params string[] arguments)
+    {
+        var (code, output, errors) = Ran(input, arguments);
+        Assert.Equal((4, ""), (code, output));
+        Assert.Contains("amcheck", errors);
+    }
+
+    [Fact] public void Help()
+    {
+        var (code, output, _) = Ran("", "--help");
+        Assert.Equal(0, code);
+        foreach (var example in output.Split('\'').Where(part => part.StartsWith('{'))) Assert.Contains("\"proved\"", Claims.Check(example));
+    }
+
+    [Fact] public void AnErrorInTheProgramIsNotAVerdict()
+    {
+        var (output, errors) = (new StringWriter(), new StringWriter());
+        Assert.Equal(4, new CommandLine(output, errors, _ => throw new InvalidOperationException("broken")).Run(new LineReader(new StringReader("a\nb"))));
+        var line = """{"status":"failed","reason":"an error in this program: nothing was found out about the claim"}""" + "\n";
+        Assert.Equal(line + line, output.ToString());
+        Assert.Contains("broken", errors.ToString());
+    }
+
+    // Under Windows the program writes to the stream of Console, which does not tell that a pipe is closed.
+    [Theory]
+    [InlineData]
+    [InlineData("mcp")]
+    public void NobodyReadsTheAnswers(params string[] arguments)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using var program = Started(arguments);
+        program.StandardOutput.Close();
+        try
+        {
+            for (var watch = Stopwatch.StartNew(); !program.HasExited && watch.Elapsed < Patience;) program.StandardInput.Write("""{"jsonrpc":"2.0","id":1,"method":"ping"}""" + "\n");
+        }
+        catch (IOException) { }
+        Ends(program);
+        Assert.Equal((4, ""), (program.ExitCode, program.StandardError.ReadToEnd()));
+    }
+
+    // ---- a whole conversation with the program
+
+    private const string Meta = """
+        "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
+        """;
+
+    /// <summary>The answers by id. Every line of the output has to be a message.</summary>
+    private static Dictionary<string, JsonNode> Conversation(params string[] messages)
+    {
+        var (code, output, errors) = Ran(string.Concat(messages.Select(message => message + "\n")), "mcp");
+        Assert.Equal((0, ""), (code, errors));
+        var answers = output.Split('\n')[..^1].Select(line => JsonNode.Parse(line)!).ToList();
+        Assert.All(answers, answer => Assert.Equal("2.0", (string?)answer["jsonrpc"]));
+        return answers.ToDictionary(answer => answer["id"]?.ToJsonString() ?? "none");
+    }
+
+    private static string Asked(string id, string method, string parameters) => $$"""{"jsonrpc":"2.0","id":{{id}},"method":"{{method}}","params":{ {{parameters}} } }""";
+    private static string Call(string id, string request, string tool = "check_comparison") => Asked(id, "tools/call", $$""" "name":"{{tool}}","arguments":{{request}} """);
+
+    [Theory]
+    [InlineData("2025-11-25", "2025-11-25")]
+    [InlineData("2024-11-05", "2024-11-05")]
+    [InlineData("2025-03-26", "2025-11-25")]
+    [InlineData("2026-07-28", "2025-11-25")]              // it has no handshake
+    public void WithAHandshake(string asked, string given)
+    {
+        var answers = Conversation(
+            Asked("0", "initialize", $$""" "protocolVersion":"{{asked}}","capabilities":{},"clientInfo":{"name":"test","version":"1"} """),
+            """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
+            """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""",
+            Call("2", EToThePi),
+            Call("\"three\"", """{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}""", "check_roots"),
+            Call("4", "{}"),
+            """{"jsonrpc":"2.0","id":5,"method":"ping","params":{}}""");
+        Assert.Equal(6, answers.Count);
+        Assert.Equal(given, (string?)answers["0"]["result"]!["protocolVersion"]);
+        Assert.Equal("angourimath-kernel", (string?)answers["0"]["result"]!["serverInfo"]!["name"]);
+        Assert.Equal(["check_comparison", "check_roots"], answers["1"]["result"]!["tools"]!.AsArray().Select(tool => (string?)tool!["name"]));
+        var result = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = EToThePiAnswer }), ["isError"] = false };
+        Assert.Equal(result.ToJsonString(), answers["2"]["result"]!.ToJsonString());
+        Assert.Equal("""{"status":"proved","claim":"the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)"}""", Text(answers["\"three\""]));
+        Assert.Equal((true, Claims.Check("{}")), ((bool)answers["4"]["result"]!["isError"]!, Text(answers["4"])));
+        Assert.Equal("{}", answers["5"]["result"]!.ToJsonString());
+    }
+
+    private static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static string? Text(JsonNode answer) => (string?)answer["result"]!["content"]![0]!["text"];
+
+    [Fact] public void WithoutAHandshake()
+    {
+        var answers = Conversation(
+            Asked("1", "server/discover", Meta),
+            Asked("2", "tools/list", Meta),
+            Asked("3", "tools/call", $$""" "name":"check_comparison","arguments":{{EToThePi}},{{Meta}} """),
+            Asked("4", "tools/list", Meta.Replace("2026-07-28", "1900-01-01")),
+            """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}""",
+            """{"jsonrpc":"2.0","id":6,"method":"server/discover"}""",
+            Asked("7", "ping", Meta),
+            Asked("8", "initialize", Meta));
+        foreach (var id in new[] { "1", "2", "3" })
+            Assert.Equal(("complete", "angourimath-kernel"), ((string?)answers[id]["result"]!["resultType"], (string?)answers[id]["result"]!["_meta"]!["io.modelcontextprotocol/serverInfo"]!["name"]));
+        foreach (var id in new[] { "1", "2" })
+            Assert.Equal((3_600_000, "public"), ((int)answers[id]["result"]!["ttlMs"]!, (string?)answers[id]["result"]!["cacheScope"]));
+        Assert.Equal("""["2026-07-28"]""", answers["1"]["result"]!["supportedVersions"]!.ToJsonString());
+        Assert.Equal(EToThePiAnswer, Text(answers["3"]));
+        Assert.Equal("""{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"1900-01-01"}}""", answers["4"]["error"]!.ToJsonString());
+        Assert.Equal([-32602, -32602, -32601, -32601], new[] { "5", "6", "7", "8" }.Select(id => (int)answers[id]["error"]!["code"]!));
+    }
+
+    // ---- what a model reads about the tools is true
+
+    [Fact] public void TheExamplesInTheToolsAreProved()
+    {
+        foreach (var tool in Tools.List())
+        {
+            var description = (string)tool!["description"]!;
+            var example = description[(description.IndexOf("Example: ") + 9)..description.IndexOf('\n')];
+            Assert.StartsWith("""{"status":"proved",""", Claims.Check(example));
+            Assert.Equal(tool["inputSchema"]!["required"]!.ToJsonString(), new JsonArray([.. JsonNode.Parse(example)!.AsObject().Select(member => JsonValue.Create(member.Key))]).ToJsonString());
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"left": "2*10^(-3)", "relation": "=", "right": "0.002"}""")]
+    [InlineData("""{"left": "ln(100)/ln(10)", "relation": "=", "right": "2"}""")]
+    [InlineData("""{"left": "(sin(1) + cos(1))*tan(1)/sqrt(2) - pi", "relation": "!=", "right": "exp(1)^2"}""")]
+    [InlineData("""{"polynomial": "x^2 - x - 1", "over": "real", "roots": ["(1 - sqrt(5))/2", "(1 + sqrt(5))/2"]}""")]
+    [InlineData("""{"polynomial": "x^2 + 2/3", "over": "complex", "roots": ["i*sqrt(2/3)", "-sqrt(-2/3)"]}""")]
+    [InlineData("""{"polynomial": "x^4 - 2x", "over": "real", "roots": ["0", "(1, 3/2)"]}""")]
+    [InlineData("""{"polynomial": "x^2 + 1", "over": "real", "roots": []}""")]
+    public void WhatTheToolsSayCanBeWritten(string request) => Assert.StartsWith("""{"status":"proved",""", Claims.Check(request));
+
+    [Fact] public void EveryChoiceInASchemaIsRead()
+    {
+        foreach (var relation in Tools.List()[0]!["inputSchema"]!["properties"]!["relation"]!["enum"]!.AsArray())
+            Assert.DoesNotContain("declined", Claims.Check($$"""{"left": "1", "relation": {{relation!.ToJsonString()}}, "right": "2"}"""));
+        foreach (var over in Tools.List()[1]!["inputSchema"]!["properties"]!["over"]!["enum"]!.AsArray())
+            Assert.DoesNotContain("declined", Claims.Check($$"""{"polynomial": "x", "over": {{over!.ToJsonString()}}, "roots": ["0"]}"""));
+    }
+
+    // ---- the server and messages that make no sense: each line, and the code of the error, with the id where it can be read
+
+    private static string Served(string messages, Func<string, string> check)
+    {
+        var output = new StringWriter();
+        Assert.Equal(0, Task.Run(new Server(new LineReader(new StringReader(messages)), output, new StringWriter(), check).Run).WaitAsync(Patience).GetAwaiter().GetResult());
+        return output.ToString();
+    }
+
+    [Theory]
+    [InlineData("not JSON", null, -32700)]
+    [InlineData("\0", null, -32700)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"ping"}{}""", null, -32700)]
+    [InlineData("1", null, -32600)]
+    [InlineData("""[{"jsonrpc":"2.0","id":1,"method":"ping"}]""", null, -32600)]
+    [InlineData("{}", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":null,"method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":{},"method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":"\ud800","method":"ping"}""", null, -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1}""", "1", -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":2}""", "1", -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"\ud800"}""", "1", -32600)]
+    [InlineData("""{"jsonrpc":"2.0","id":"a\"b","method":"nothing"}""", "\"a\\\"b\"", -32601)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call"}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":[]}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":7}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_roots","arguments":[]}}""", "1", -32602)]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_roots","arguments":{},"arguments":{}}}""", "1", -32600)]
+    public void NoSense(string message, string? id, int code)
+    {
+        // The server goes on after it.
+        var answers = Served(message + "\n" + """{"jsonrpc":"2.0","id":"next","method":"ping"}""", _ => throw new InvalidOperationException()).Split('\n');
+        Assert.Equal(3, answers.Length);
+        var answer = JsonNode.Parse(answers[0])!;
+        Assert.Equal((id, code), (answer["id"]?.ToJsonString(Relaxed), (int)answer["error"]!["code"]!));
+        Assert.Equal("""{"jsonrpc":"2.0","id":"next","result":{}}""", answers[1]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  \r")]
+    [InlineData("""{"jsonrpc":"2.0","method":"nothing"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"\ud800"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"ping","method":"ping"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"notifications/cancelled"}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}""")]
+    [InlineData("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId\ud800":99}}""")]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"result":{}}""")]
+    public void NotAnswered(string message) => Assert.Equal("", Served(message, _ => throw new InvalidOperationException()));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\n")]
+    public void TheLongestLine(string end)
+    {
+        var longest = new string('x', LineReader.Longest);
+        Assert.True(new LineReader(new StringReader(longest + end)).Next(out var text));
+        Assert.Equal(longest, text);
+        Assert.True(new LineReader(new StringReader(longest + "x" + end)).Next(out text));
+        Assert.Null(text);
+    }
+
+    [Fact] public void ALineThatIsTooLong()
+    {
+        var answers = Served(new string('x', 3 * LineReader.Longest) + "\n" + """{"jsonrpc":"2.0","id":1,"method":"ping"}""", Claims.Check).Split('\n');
+        Assert.Equal(["""{"jsonrpc":"2.0","error":{"code":-32600,"message":"a message is longer than 250000 characters"}}""", """{"jsonrpc":"2.0","id":1,"result":{}}""", ""], answers);
+    }
+
+    /// <summary>A library that reads the arguments keeps the last of two equal names, and "2 = 2" would be proved.</summary>
+    [Fact] public void TheRequestReachesTheKernelAsItIs()
+    {
+        const string request = """{"left": "1", "left":  "2", "relation": "=", "right": "\u0032"}""";
+        var seen = new ConcurrentQueue<string>();
+        var answer = JsonNode.Parse(Served(Call("1", request), text => { seen.Enqueue(text); return Claims.Check(text); }))!;
+        Assert.Equal([request], seen);
+        Assert.Equal("""{"status":"declined","reason":"the request is not valid JSON, or has a name twice"}""", Text(answer));
+    }
+
+    [Theory]
+    [InlineData("""{"status":"proved","claim":"a \"b\" \\ \n + é 𝔸 <&>"}""")]
+    [InlineData("""  { "status" : "unknown" }  """)]
+    public void TheAnswerIsPassedOnAsItIs(string answer) => Assert.Equal(answer, Text(JsonNode.Parse(Served(Call("1", "{}"), _ => answer))!));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("no JSON")]
+    [InlineData("{}")]
+    [InlineData(null)]
+    public void AnErrorInTheKernelIsNotAVerdict(string? answer)
+    {
+        var message = JsonNode.Parse(Served(Call("1", "{}"), _ => answer ?? throw new InvalidOperationException("broken")))!;
+        Assert.Equal((1, -32603), ((int)message["id"]!, (int)message["error"]!["code"]!));
+    }
+
+    // ---- several requests at once, with a kernel that waits until it is told to go on
+
+    private sealed class Talk : IDisposable
+    {
+        private readonly AnonymousPipeServerStream toServer = new(PipeDirection.Out), fromServer = new(PipeDirection.In);
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> gates = new();
+        private readonly StreamWriter input;
+        private readonly StreamReader output;
+        private readonly Task<int> server;
+        private volatile bool over;
+        public readonly BlockingCollection<string> Started = [];
+
+        public Talk()
+        {
+            var read = new StreamReader(new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle));
+            var write = new StreamWriter(new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle));
+            (input, output) = (new(toServer) { AutoFlush = true }, new(fromServer));
+            server = Task.Factory.StartNew(() => { var code = new Server(new LineReader(read), write, TextWriter.Null, Check).Run(); write.Dispose(); return code; }, TaskCreationOptions.LongRunning);
+        }
+
+        private TaskCompletionSource Gate(string name) => gates.GetOrAdd(name, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        private string Check(string request)
+        {
+            Started.Add(request);
+            var gate = Gate(request);
+            if (!over) gate.Task.Wait();
+            return $$"""{"status":"proved","claim":{{request}}}""";
+        }
+
+        public void Say(string message) => input.WriteLine(message);
+        public void Ask(int id, int request) => Say(Call($"{id}", Request(request)));
+        public void Cancel(int id) => Say($$"""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":{{id}} } }""");
+        public void Finish(int request) => Gate(Request(request)).SetResult();
+        public static string Request(int request) => $$"""{"request":{{request}}}""";
+        public void Starts(int request) => Assert.Equal(Request(request), Started.TryTake(out var started, Patience) ? started : "nothing");
+
+        public void Hears(int id, int request)
+        {
+            var message = JsonNode.Parse(Next()!)!;
+            Assert.Equal((id, $$"""{"status":"proved","claim":{{Request(request)}}}"""), ((int)message["id"]!, Text(message)));
+        }
+        public void HearsPing() => Assert.Equal("""{"jsonrpc":"2.0","id":0,"result":{}}""", Ping());
+        public string? Ping() { Say("""{"jsonrpc":"2.0","id":0,"method":"ping"}"""); return Next(); }
+        public void HearsNothingMore() { input.Close(); Assert.Null(Next()); Assert.Equal(0, server.Result); }
+        public string? Next() => Task.Run(output.ReadLine).WaitAsync(Patience).GetAwaiter().GetResult();
+
+        // Where a test has failed, a request may still wait, and the pipe would wait for it.
+        public void Dispose()
+        {
+            over = true;
+            foreach (var gate in gates.Values) gate.TrySetResult();
+            input.Dispose();
+            output.Dispose();
+        }
+    }
+
+    [Fact] public void ASlowRequestDoesNotHoldUpTheOthers()
+    {
+        using var talk = new Talk();
+        talk.Ask(1, 1); talk.Starts(1);
+        talk.HearsPing();
+        talk.Ask(2, 2); talk.Starts(2);
+        talk.Finish(2); talk.Hears(2, 2);
+        talk.Finish(1); talk.Hears(1, 1);
+        talk.HearsNothingMore();
+    }
+
+    [Fact] public void ACancelledRequestIsNotAnswered()
+    {
+        using var talk = new Talk();
+        talk.Ask(1, 1); talk.Starts(1);
+        talk.Cancel(1);
+        talk.HearsPing();       // the cancellation has been read
+        talk.Finish(1);
+        talk.HearsNothingMore();
+    }
+
+    [Fact] public void ACancelledRequestThatWaitsIsNotStarted()
+    {
+        using var talk = new Talk();
+        for (var k = 1; k <= 4; k++) { talk.Ask(k, k); talk.Starts(k); }
+        talk.Ask(5, 5); talk.Ask(6, 6);
+        talk.Cancel(5);
+        talk.HearsPing();
+        talk.Finish(1); talk.Hears(1, 1);
+        talk.Starts(6);
+        for (var k = 2; k <= 4; k++) { talk.Finish(k); talk.Hears(k, k); }
+        talk.Finish(6); talk.Hears(6, 6);
+        talk.HearsNothingMore();
+        Assert.Empty(talk.Started);
+    }
+
+    /// <summary>The verdict on the first claim must not come back as the verdict on the second.</summary>
+    [Fact] public void AnIdThatIsUsedAgainAfterACancellation()
+    {
+        using var talk = new Talk();
+        talk.Ask(1, 1); talk.Starts(1);
+        talk.Cancel(1);
+        talk.Ask(1, 2); talk.Starts(2);
+        talk.Finish(1);
+        talk.Ask(3, 3); talk.Starts(3); talk.Finish(3); talk.Hears(3, 3);
+        talk.Finish(2); talk.Hears(1, 2);
+        talk.HearsNothingMore();
+    }
+
+    [Fact] public void AnIdThatIsInUse()
+    {
+        using var talk = new Talk();
+        talk.Ask(1, 1); talk.Starts(1);
+        talk.Ask(1, 2);
+        Assert.Contains("another request with this id is not answered yet", talk.Next());
+        talk.Finish(1); talk.Hears(1, 1);
+        talk.HearsNothingMore();
+    }
+
+    [Fact] public void MoreRequestsThanCanWait()
+    {
+        var calls = string.Join('\n', Enumerable.Range(0, 500).Select(k => Call($"{k}", $$"""{"left": "{{k}} + pi", "relation": "=", "right": "pi + {{k}}"}""")));
+        var answers = Served(calls, Claims.Check).Split('\n')[..^1].Select(line => JsonNode.Parse(line)!).ToDictionary(answer => (int)answer["id"]!);
+        Assert.Equal(500, answers.Count);
+        for (var k = 0; k < 500; k++) Assert.Equal($$"""{"status":"proved","claim":"{{k}} + pi = pi + {{k}}"}""", Text(answers[k]));
+    }
+}

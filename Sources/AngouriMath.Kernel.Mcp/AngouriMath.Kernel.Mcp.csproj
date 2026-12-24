@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  The program amcheck: AI agents (over the Model Context Protocol) and scripts ask the kernel to check a claim.
+  Nothing here is trusted: it hands the text of a request to AngouriMath.Kernel.Json and passes the answer on.
+  https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>amcheck</AssemblyName>
+    <Version>0.1.0</Version>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AngouriMath.Kernel.Json/AngouriMath.Kernel.Json.csproj" />
+    <InternalsVisibleTo Include="KernelUnitTests" />
+  </ItemGroup>
+
+</Project>

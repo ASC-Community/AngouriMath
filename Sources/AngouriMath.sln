@@ -63,6 +63,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AngouriMath.Kernel", "Angou
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AngouriMath.Kernel.Json", "AngouriMath.Kernel.Json\AngouriMath.Kernel.Json.csproj", "{470A902B-86FC-59AB-9276-AA37ADF4B197}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AngouriMath.Kernel.Mcp", "AngouriMath.Kernel.Mcp\AngouriMath.Kernel.Mcp.csproj", "{EF77C4F8-DF1E-5C25-9552-CDDA7C6D1F75}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "KernelUnitTests", "Tests\KernelUnitTests\KernelUnitTests.csproj", "{B1F6A2C4-3E78-4D0B-8C39-5A7D1E4F9B22}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Utils", "Utils", "{DC3A3E46-854E-403D-8FA5-561DF66277D4}"
@@ -181,6 +183,10 @@ Global
 		{470A902B-86FC-59AB-9276-AA37ADF4B197}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{470A902B-86FC-59AB-9276-AA37ADF4B197}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{470A902B-86FC-59AB-9276-AA37ADF4B197}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EF77C4F8-DF1E-5C25-9552-CDDA7C6D1F75}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EF77C4F8-DF1E-5C25-9552-CDDA7C6D1F75}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EF77C4F8-DF1E-5C25-9552-CDDA7C6D1F75}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EF77C4F8-DF1E-5C25-9552-CDDA7C6D1F75}.Release|Any CPU.Build.0 = Release|Any CPU
 		{B1F6A2C4-3E78-4D0B-8C39-5A7D1E4F9B22}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B1F6A2C4-3E78-4D0B-8C39-5A7D1E4F9B22}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B1F6A2C4-3E78-4D0B-8C39-5A7D1E4F9B22}.Release|Any CPU.ActiveCfg = Release|Any CPU

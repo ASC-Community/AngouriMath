@@ -1,0 +1,69 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Text;
+using AngouriMath.Kernel.Json;
+using AngouriMath.Kernel.Mcp;
+using Microsoft.Win32.SafeHandles;
+
+const string Help = """
+    amcheck: checks a mathematical claim, and says whether it is proved.
+
+      amcheck '{"left": "e^pi", "relation": ">", "right": "pi^e"}'
+      amcheck '{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}'
+      amcheck < claims.txt    one request on each line, one answer on each line; empty lines are left out
+      amcheck mcp             serves AI agents over the Model Context Protocol, on standard input and output
+
+    The answer is JSON with a "status":
+      proved      the claim is true
+      refuted     the claim is false, and "reason" says why
+      unknown     neither was proved; this does not mean that the claim is false
+      declined    the request cannot be read or is too large, and "reason" says what is wrong
+    "claim" is what was checked. Compare it with what you meant.
+
+    Exit code, and with several requests the highest of them:
+      0  proved
+      1  refuted
+      2  unknown
+      3  declined
+      4  no answer: no request, wrong arguments, an error in this program, or nobody reads the answers
+    """;
+
+// UTF-8 whatever the console is set to. The protocol asks for it, and claims are ASCII.
+var utf8 = new UTF8Encoding(false);
+var output = new StreamWriter(StandardOutput(), utf8);
+switch (args)
+{
+    case ["mcp"]:
+        return new Server(Input(), output, Console.Error, Claims.Check).Run();
+    case ["--help" or "-h"]:
+        Console.WriteLine(Help);
+        return 0;
+    case [var request] when !request.StartsWith('-'):
+        return new CommandLine(output, Console.Error, Claims.Check).Run(request);
+    case [] when Console.IsInputRedirected:
+        return new CommandLine(output, Console.Error, Claims.Check).Run(Input());
+    default:
+        Console.Error.WriteLine(Help);
+        return CommandLine.NoAnswer;
+}
+
+LineReader Input() => new(new StreamReader(Console.OpenStandardInput(), utf8));
+
+// The stream of Console says nothing when a pipe is closed at the other end, and the program would work on for nobody.
+// A FileStream does say so. But it writes to a file from a position of its own, and so over what another program writes.
+static Stream StandardOutput()
+{
+    if (OperatingSystem.IsWindows()) return Console.OpenStandardOutput();
+    try
+    {
+        var pipe = new FileStream(new SafeFileHandle(1, ownsHandle: false), FileAccess.Write, bufferSize: 0);
+        if (!pipe.CanSeek) return pipe;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+    return Console.OpenStandardOutput();
+}
