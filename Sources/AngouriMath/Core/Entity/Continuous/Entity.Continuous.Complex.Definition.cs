@@ -62,15 +62,19 @@ namespace AngouriMath
                         _ => Priority.Mul
                     };
 
+                // The constants of this class are made of new parts and not of the constants of Integer and Real: a part
+                // that is still null, where the static initialisers run inside one another, is read as 0.
+                // https://github.com/asc-community/AngouriMath/issues/3152
+
                 /// <summary>
                 /// An imaginary one. You can use it to avoid allocations
                 /// </summary>
-                [ConstantField] public static readonly Complex ImaginaryOne = new Complex(0, 1);
+                [ConstantField] public static readonly Complex ImaginaryOne = new Complex(Integer.CreateNotShared(EInteger.Zero), Integer.CreateNotShared(EInteger.One));
 
                 /// <summary>
                 /// An imaginary minus one. You can use it to avoid allocations
                 /// </summary>
-                [ConstantField] public static readonly Complex MinusImaginaryOne = new Complex(0, -1);
+                [ConstantField] public static readonly Complex MinusImaginaryOne = new Complex(Integer.CreateNotShared(EInteger.Zero), Integer.CreateNotShared(-EInteger.One));
 
                 /// <inheritdoc/>
                 protected override bool ThisIsFinite => RealPart.EDecimal.IsFinite && ImaginaryPart.EDecimal.IsFinite;
@@ -232,19 +236,19 @@ namespace AngouriMath
 
                 /// <summary>-oo + -ooi</summary>
                 [ConstantField] public static readonly Complex NegNegInfinity =
-                    new Complex(Real.NegativeInfinity, Real.NegativeInfinity);
+                    new Complex(Real.CreateWithoutDowncasting(EDecimal.NegativeInfinity), Real.CreateWithoutDowncasting(EDecimal.NegativeInfinity));
 
                 /// <summary>-oo + +ooi</summary>
                 [ConstantField] public static readonly Complex NegPosInfinity =
-                    new Complex(Real.NegativeInfinity, Real.PositiveInfinity);
+                    new Complex(Real.CreateWithoutDowncasting(EDecimal.NegativeInfinity), Real.CreateWithoutDowncasting(EDecimal.PositiveInfinity));
 
                 /// <summary>+oo + -ooi</summary>
                 [ConstantField] public static readonly Complex PosNegInfinity =
-                    new Complex(Real.PositiveInfinity, Real.NegativeInfinity);
+                    new Complex(Real.CreateWithoutDowncasting(EDecimal.PositiveInfinity), Real.CreateWithoutDowncasting(EDecimal.NegativeInfinity));
 
                 /// <summary>+oo + +ooi</summary>
                 [ConstantField] public static readonly Complex PosPosInfinity =
-                    new Complex(Real.PositiveInfinity, Real.PositiveInfinity);
+                    new Complex(Real.CreateWithoutDowncasting(EDecimal.PositiveInfinity), Real.CreateWithoutDowncasting(EDecimal.PositiveInfinity));
 
                 /// <summary>Parses a <see cref="string"/> into <see cref="Complex"/></summary>
                 /// <returns><see cref="Complex"/></returns>

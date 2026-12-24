@@ -43,7 +43,23 @@ namespace AngouriMath
                 /// To be removed with the decimals' range for v3:
                 /// https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225
                 /// </summary>
-                [System.ThreadStatic] internal static int ValuesPastTheRange;
+                internal static int ValuesPastTheRange { get => RangeRecord.Flags; set => RangeRecord.Flags = value; }
+
+                /// <summary>
+                /// The fields behind <see cref="ValuesPastTheRange"/> and <see cref="SizePastTheRange"/>, in a class with no
+                /// static initialiser. The constructor of <see cref="Real"/> reads them, and as fields of <see cref="Real"/>
+                /// they made it start the static initialiser of <see cref="Real"/>, and through it that of
+                /// <see cref="Complex"/>, where the first number made was one of <see cref="Integer"/>'s constants. Under
+                /// Mono, which WebAssembly runs on, <c>MathS.i</c> was then made of an <see cref="Integer.One"/> that was
+                /// still null, and was 0.
+                /// https://github.com/asc-community/AngouriMath/issues/3152
+                /// </summary>
+                private static class RangeRecord
+                {
+                    [System.ThreadStatic] internal static int Flags;
+                    [System.ThreadStatic] internal static double Size;
+                }
+
                 internal const int PastTheRange = 1, FlushedPositive = 2, FlushedNegative = 4, SizeRecorded = 8;
 
                 /// <summary>
@@ -51,7 +67,7 @@ namespace AngouriMath
                 /// <see cref="NoteASize"/>; NaN where two were, and which is the node's is not known.
                 /// https://github.com/asc-community/AngouriMath/issues/2851
                 /// </summary>
-                [System.ThreadStatic] internal static double SizePastTheRange;
+                internal static double SizePastTheRange { get => RangeRecord.Size; set => RangeRecord.Size = value; }
 
                 /// <summary>A value past the range whose size is known, ten to the <paramref name="log10Size"/>.</summary>
                 internal static void NoteASize(double log10Size)

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!--
+  The checks of AotSmokeTest, run in WebAssembly by Node. Its runtime is Mono, which starts static
+  initialisers in another order than CoreCLR: MathS.i was 0 there, and right everywhere the other tests run
+  (https://github.com/asc-community/AngouriMath/issues/3152).
+
+  Publish it, then run `node main.mjs` in the published wwwroot. It needs no workload.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\AotSmokeTest\Program.cs" />
+    <TrimmerRootAssembly Include="AngouriMath" />
+    <ProjectReference Include="..\..\AngouriMath\AngouriMath.csproj">
+      <SetTargetFramework>TargetFramework=net10.0</SetTargetFramework>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>
