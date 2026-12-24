@@ -55,7 +55,7 @@ namespace AngouriMath.Functions.Algebra
     /// </para>
     /// <para>
     /// <b>Where something in the variable is a whole number</b> -- a floor or a ceiling of
-    /// <c>x^2</c>, of <c>sin(pi x/2)</c> -- the breaks are those points, which
+    /// <c>x^2</c>, of <c>sin(pi x/2)</c>, a remainder or a rounding -- the breaks are those points, which
     /// <see cref="StepPieces"/> finds and proves to be all of them over a range with numeric
     /// bounds; each piece is then integrated with its step a constant.
     /// </para>
@@ -71,7 +71,7 @@ namespace AngouriMath.Functions.Algebra
     {
         /// <summary>
         /// Whether the integrand can jump in <paramref name="x"/>: a piecewise whose conditions
-        /// mention it, or a floor or ceiling of something in it.
+        /// mention it, or a floor, a ceiling, a rounding or a remainder of something in it.
         /// </summary>
         internal static bool HasABreak(Entity expr, Variable x)
             => expr.Nodes.Any(node => IsABreak(node, x));
@@ -81,6 +81,8 @@ namespace AngouriMath.Functions.Algebra
             {
                 Floorf(var argument) => argument.ContainsNode(x),
                 Ceilf(var argument) => argument.ContainsNode(x),
+                Roundf(var argument) => argument.ContainsNode(x),
+                Modf => node.ContainsNode(x),
                 Piecewise piecewise => piecewise.Cases.Any(c => c.Predicate.ContainsNode(x)),
                 // A condition on the variable is a one-case piecewise whose other case is undefined.
                 Providedf provided => provided.Predicate.ContainsNode(x),
@@ -91,6 +93,32 @@ namespace AngouriMath.Functions.Algebra
         {
             if (expr.Nodes.Any(node => node is Piecewise or Providedf && IsABreak(node, x)))
                 return OverCaseBoundaries(expr, x, from, to);
+            var inFloors = InFloors(expr, x);
+            return AtTheSteps(inFloors, x, from, to) ?? (inFloors == expr ? null : AtTheSteps(expr, x, from, to));
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> with <c>a mod b</c> of something in <paramref name="x"/> written <c>a - b floor(a/b)</c>,
+        /// which it is, and <c>round(u)</c> written <c>floor(u + 1/2)</c>, which it is except where <c>u</c> is half an odd
+        /// number, points the integral does not see.
+        /// </summary>
+        /// <remarks>
+        /// Both jump where the floors do, and went through an antiderivative across the jumps: the integral of
+        /// <c>(x mod 1)^2</c> over <c>[0, 3]</c> was 0, where it is 1.
+        /// https://github.com/asc-community/AngouriMath/issues/3161
+        /// </remarks>
+        private static Entity InFloors(Entity expr, Variable x)
+            => expr.Replace(node => node switch
+            {
+                Modf(var dividend, var divisor) when node.ContainsNode(x) => divisor == Integer.One
+                    ? dividend - new Floorf(dividend)
+                    : dividend - divisor * new Floorf((dividend / divisor).InnerSimplified),
+                Roundf(var argument) when argument.ContainsNode(x) => new Floorf((argument + Rational.Create(1, 2)).InnerSimplified),
+                _ => node
+            });
+
+        private static Entity? AtTheSteps(Entity expr, Variable x, Entity from, Entity to)
+        {
             if (expr.Nodes.Any(node => node is Floorf(var f) && f != x && f.ContainsNode(x) || node is Ceilf(var c) && c != x && c.ContainsNode(x)))
                 return OverStepPieces(expr, x, from, to);
             if (HasAStep(expr, x))

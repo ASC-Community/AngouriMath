@@ -102,6 +102,25 @@ term and read as a function times its derivative, and otherwise left unevaluated
 | `integral(arg(x) * e^x, x)` | unevaluated | `arg(x) * e^x + C` |
 | `integral(phi(x^2) * e^x, x)` | `phi(x^2) * e^x + C`, where `phi(x^2)` has a value at isolated points | unevaluated |
 
+### A definite integral of a remainder or a rounding is split where it jumps
+
+**Silent: a wrong answer.** `x mod 1` and `round(x)` in an integrand were taken through an antiderivative across their
+jumps. A remainder is now written `a - b floor(a/b)` and a rounding `floor(u + 1/2)`, and the integral split at the jumps, as
+that of a floor is. With a symbol in a bound or in the divisor, or over a half line, it is left unevaluated.
+[#3161](https://github.com/asc-community/AngouriMath/issues/3161)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral((x mod 1)^2, x, 0, 3)` | `0` | `1` |
+| `integral((x mod 1)^2, x, 0, 3/2)` | `1/24` | `3/8` |
+| `integral(sin(x mod 1), x, 0, 3)` | `0` | `3 - 3 * cos(1)` |
+| `integral((x mod 1) * e^x, x, 0, 3)` | `1 - e^3` | `1 + e + e^2` |
+| `integral(round(x) * e^x, x, 0, 3)` | `3 * e^3` | `3 * e^3 - (e^(3/2) + sqrt(e) + e^(5/2))` |
+| `integral(abs(x - round(x)), x, 0, 3)` | `0` | `3/4` |
+| `integral(x mod 1, x, 0, 3)` | unevaluated | `3/2` |
+| `integral((x mod 1)^2, x, 0, a)` | `(a mod 1)^3 / 3`, which holds for `0 <= a < 1` | unevaluated |
+| `integral(round(x) * e^(-x), x, 0, +oo)` | `0` | unevaluated |
+
 ---
 
 ## 2.11.1 — since 2.11.0
