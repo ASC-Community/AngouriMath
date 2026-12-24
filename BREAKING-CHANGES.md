@@ -70,6 +70,21 @@ A piecewise whose condition is not decided near the destination stays inside the
 the bound `x` free in it. The derivative of `floor(x / 2 + iverson(x > 0))` at 0, which asks such a limit, is `NaN` and was
 unevaluated. [#3162](https://github.com/asc-community/AngouriMath/issues/3162)
 
+### `>=` and `<=` keep every number where a symbol is 0
+
+**Silent.** The case an answer has for a leading coefficient of 0 was that of the strict inequality, so
+`b > 0 and x in RR and a = 0` stood where `b >= 0` belongs, and the roots, written over `a`, had no value there.
+
+| Inequality | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `a x + b >= 0` | `a = b = 0` | `{ }` | `RR` |
+| `a x <= a` | `a = 0` | `{ }` | `RR` |
+| `a x >= 0` | `a = 0` | `{ 0 }` | `RR` |
+| `a x^2 + x - 2 >= 0` | `a = 0` | `(2; +oo)` | `[2; +oo)` |
+| `(x - a)/(x - 1) >= 1` | `a = 1` | `{ }` | `RR \ { 1 }` |
+
+The strict inequalities answer as before. [#3163](https://github.com/asc-community/AngouriMath/issues/3163)
+
 ---
 
 ## 2.11.1 — since 2.11.0
