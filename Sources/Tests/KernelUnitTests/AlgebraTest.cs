@@ -110,7 +110,37 @@ public class AlgebraTest
     [Fact] public void FunctionsInsideEachOther() => Assert.Equal("proved", Check(string.Concat(Enumerable.Repeat("ln(1+", 20)) + "pi" + new string(')', 20), string.Concat(Enumerable.Repeat("ln(", 20)) + "pi" + string.Concat(Enumerable.Repeat("+1)", 20))));
 
     // Its coefficients have parts that occur very often. Counted each time, this would never end.
-    [Fact] public void CoefficientsWithPartsInCommon() => Assert.Equal("proved", Check("(pi+sqrt(2)+sqrt(3))^30", "(sqrt(3)+pi+sqrt(2))^30"));
+    [Fact] public void CoefficientsWithPartsInCommon() => Assert.Equal("proved", Check("(pi+sqrt(2)+sqrt(3))^26", "(sqrt(3)+pi+sqrt(2))^26"));
+
+    // x times itself, that times itself, and so on: 2^60 parts, but only 60 different ones.
+    [Fact] public void ARootOfAPartThatOccursOften() => Is(Sign.Zero, Sqrt(Enumerable.Range(0, 60).Aggregate((Term)1, (x, _) => x * x)) - 1);
+
+    // This has more than 100 letters, so it is not read. Then each sine of a sum with it gets a letter of its own.
+    private static readonly Term Unread = Enumerable.Range(0, 101).Aggregate((Term)1, (product, _) => product * (Pi / 3));
+
+    // Each new letter is compared with all others. With 300 letters that is too much work, and then nothing is shown, not even that pi is pi.
+    [Fact] public void TooManyLetters() => Is(Sign.Unknown, Enumerable.Range(1, 300).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Sin(Unread + k)));
+
+    [Fact] public void NotTooManyLetters() => Is(Sign.Zero, Enumerable.Range(1, 100).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Sin(Unread + k)));
+
+    // Every x is the one before with 250 zeros added, so the last is nested 15,000 deep, but its enclosure is known from the ones before.
+    // In each sine the first part is not read, and so the x beside it is not looked at before the end.
+    [Fact] public void APartThatIsNestedTooDeeplyAndKnownInParts()
+    {
+        var (x, sum) = (Pi, (Term)0);
+        for (var k = 0; k < 60; k++)
+        {
+            x = Enumerable.Range(0, 250).Aggregate(x, (y, _) => y + 0);
+            sum += Sin(Unread + x);
+        }
+        var sign = Sign.Zero;
+        var thread = new Thread(() => sign = Decide.SignOf(0 * sum + 0 * x + (Sin(1) - Sin(1))), 1536 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Equal(Sign.Unknown, sign);
+    }
+
+    private static void Is(Sign expected, Term term) => Assert.Equal(expected, Decide.SignOf(term));
 
     [Fact] public void TooMuchWork() { var text = "(" + string.Join("+", Enumerable.Range(2, 20).Select(n => $"ln({n})")) + ")^20"; Assert.Equal("unknown", Check(text, "1*" + text + "*1 + 0*pi")); }
 

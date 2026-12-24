@@ -28,7 +28,10 @@ internal sealed class Algebra
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, Fraction?> knownLogarithms = new(ReferenceEqualityComparer.Instance);
+    // Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
+    private const int MostWork = 20_000;
     private int work;
+    private bool TooMuch => work > MostWork;
 
     private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
 
@@ -37,13 +40,23 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
-        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && IsZero(fraction.Above);
+        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above);
     }
 
-    private static bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
+    private bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(IsZero);
+
+    private bool IsZero(Term c)
+    {
+        if (c is Term.Constant(var value)) return value.IsZero;
+        // This can take up to some ten milliseconds.
+        work += 100;
+        return !TooMuch && Decide.SignOf(c) == Sign.Zero;
+    }
 
     private bool HasLetters(Term term)
     {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) work = MostWork + 1;
+        if (TooMuch) return true;
         if (!knownToHaveLetters.TryGetValue(term, out var result))
             knownToHaveLetters[term] = result = term switch
             {
@@ -60,7 +73,7 @@ internal sealed class Algebra
     // Null if this takes too much work.
     private Fraction? Read(Term term)
     {
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term);
         return result;
     }
@@ -79,13 +92,13 @@ internal sealed class Algebra
         }
     }
 
-    private Fraction Alone(Term function) => new(new() { [Letter(function).ToString()] = 1 }, One);
+    private Fraction? Alone(Term function) => Letter(function) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
 
     /// <summary>ln |x|, written with simpler logarithms. That is ln x, as ln x has a value and so x is above 0.</summary>
     /// <remarks>With |x| the rules hold for all numbers except 0. So no part of x has to be shown to be above 0.</remarks>
     private Fraction? Ln(Term x)
     {
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!knownLogarithms.TryGetValue(x, out var result)) knownLogarithms[x] = result = Worked();
         return result;
 
@@ -115,16 +128,18 @@ internal sealed class Algebra
         {
             var times = 0;
             for (; (n % k).IsZero; n /= k) times++;
-            if (times > 0 && sum is { } before) sum = Times(times, Alone(Term.Ln(k))) is { } part ? Sum(before, part) : null;
+            if (times > 0 && sum is { } before) sum = Alone(Term.Ln(k)) is { } ln && Times(times, ln) is { } part ? Sum(before, part) : null;
         }
-        return n.IsOne || sum is not { } all ? sum : Sum(all, Alone(Term.Ln(new Rational(n, 1))));
+        return n.IsOne ? sum : sum is { } all && Alone(Term.Ln(new Rational(n, 1))) is { } left ? Sum(all, left) : null;
     }
 
     // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
-    private char Letter(Term function)
+    private char? Letter(Term function)
     {
         var argument = Argument(function) is { } a ? Read(a) : null;
         var index = letters.FindIndex(letter => letter.Function.GetType() == function.GetType() && HaveEqualArguments(letter, (function, argument)));
+        work += letters.Count;
+        if (TooMuch) return null;
         if (index < 0)
         {
             index = letters.Count;
@@ -183,7 +198,7 @@ internal sealed class Algebra
                 // A product of fractions is done at once. One with roots is worked out later, and more than once.
                 var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
                 work += both is null ? 10 : 1;
-                if (work > 20_000 || a.Length + b.Length > 100) return null;
+                if (TooMuch || a.Length + b.Length > 100) return null;
                 Add(result, string.Concat((a + b).Order()), both ?? c * d);
             }
         return result;
