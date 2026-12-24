@@ -138,5 +138,65 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         [Fact]
         public void ARootThatDividesByAnUnknownIsDeclined()
             => Assert.Null(Solve(new[] { "e^(x*y) - 1" }, new[] { "x", "y" }));
+
+        // Over the reals that root is 0 provided not x = 0, and the place it leaves out is solved apart: beside
+        // x (x - 1) = 0 the answer was [[1, 0]], without (0, y) for every y.
+        [Theory]
+        [InlineData(new[] { "e^(x*y) - 1", "x*(x - 1)" }, new[] { 0.0, 5, 1, 0 }, 2)]
+        [InlineData(new[] { "e^(x*y) - 1", "x^2 - 4" }, new[] { 2.0, 0, -2, 0 }, 2)]
+        [InlineData(new[] { "e^(x*y) - 1" }, new[] { 0.0, 5, 5, 0 }, 2)]
+        [InlineData(new[] { "x^y - 1", "2*x + y - 4" }, new[] { 1.0, 2, 2, 0 }, 2)]
+        public void ARootLeftOutByItsConditionIsSolvedApartOverTheReals(string[] equations, double[] points, int rows)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            var solutions = Solve(equations, new[] { "x", "y" });
+            Assert.NotNull(solutions);
+            Assert.Equal(rows, solutions!.RowCount);
+            for (var start = 0; start < points.Length; start += 2)
+                Assert.True(Represents(solutions, new[] { "x", "y" }, points.Skip(start).Take(2).ToArray()), $"{solutions}");
+        }
+
+        /// <summary>
+        /// A root that divides by another unknown is every root where the equation has no solution at a zero of the divisor:
+        /// <c>1/x + 1/y = 5</c> has none at <c>x = 0</c> nor at <c>x = 1/5</c>. These were declined for that division. The rows
+        /// are the solutions by hand, at n = 0 of a family.
+        /// https://github.com/asc-community/AngouriMath/issues/3144
+        /// </summary>
+        [Theory]
+        [InlineData(new[] { "1/x + 1/y - 5", "1/x - 1/y - 1" }, new[] { "x", "y" }, new[] { 1 / 3.0, 0.5 })]
+        [InlineData(new[] { "1/x + 1/y - 5", "1/x - 1/y - 1" }, new[] { "y", "x" }, new[] { 0.5, 1 / 3.0 })]
+        [InlineData(new[] { "1/x + 1/y - 1/2", "x - 3" }, new[] { "x", "y" }, new[] { 3.0, 6 })]
+        [InlineData(new[] { "1/x + 1/y - 0.5", "x - 3" }, new[] { "x", "y" }, new[] { 3.0, 6 })]
+        [InlineData(new[] { "2/x + 3/y - 13", "5/x - 4/y + 2" }, new[] { "x", "y" }, new[] { 0.5, 1 / 3.0 })]
+        [InlineData(new[] { "1/x + 1/y - 5/6", "1/y + 1/z - 7/12", "1/x + 1/z - 3/4" }, new[] { "x", "y", "z" }, new[] { 2.0, 3, 4 })]
+        [InlineData(new[] { "sqrt(x*y) - 3", "x - 9" }, new[] { "x", "y" }, new[] { 9.0, 1 })]
+        [InlineData(new[] { "1/x + 1/y - 1/2", "sqrt(x*y) - 5" }, new[] { "x", "y" }, new[] { 10, 2.5, 2.5, 10 })]
+        [InlineData(new[] { "a*e^(-5k) - 5", "a - 10" }, new[] { "a", "k" }, new[] { 10, 0.13862943611198906 })]
+        [InlineData(new[] { "x*ln(y) - 2", "x - 1" }, new[] { "x", "y" }, new[] { 1, 7.38905609893065 })]
+        [InlineData(new[] { "x*e^y - 4", "x - 2" }, new[] { "x", "y" }, new[] { 2, 0.6931471805599453 })]
+        public void ARootThatLeavesNoneOutIsTaken(string[] equations, string[] variables, double[] points)
+        {
+            foreach (var domain in new[] { AngouriMath.Core.Domain.Complex, AngouriMath.Core.Domain.Real })
+            {
+                using var _ = MathS.Settings.Codomain.Set(domain);
+                var solutions = Solve(equations, variables);
+                Assert.NotNull(solutions);
+                Assert.Equal(points.Length / variables.Length, solutions!.RowCount);
+                for (var start = 0; start < points.Length; start += variables.Length)
+                    Assert.True(Represents(solutions, variables, points.Skip(start).Take(variables.Length).ToArray()), $"{solutions}");
+            }
+        }
+
+        /// <summary>
+        /// A power of a named base, taken as not 0, is never 0: the roots were <c>log(a, 0) + 2 pi i n / ln(a)</c>, infinities.
+        /// https://github.com/asc-community/AngouriMath/issues/3143
+        /// </summary>
+        [Theory]
+        [InlineData("a^x", "{ }")]
+        [InlineData("x * a^x", "{ 0 }")]
+        [InlineData("(x^2 - 1) * b^(-x)", "{ 1, -1 }")]
+        [InlineData("p * (1 + r)^x", "{ }")]
+        public void APowerOfANamedBaseIsNeverZero(string equation, string expected)
+            => Assert.Equal(expected.ToEntity(), equation.ToEntity().EqualTo(0).Solve("x"));
     }
 }

@@ -74,6 +74,103 @@ namespace AngouriMath.Tests.Calculus
                 AssertHasTheValuesOf(expected, At(expression, "a", side), "3/5", "-7/10", "19/10");
         }
 
+        /// <summary>
+        /// <c>|x^p|</c> is <c>|x|^Re(p)</c> up to a bounded factor on either side of 0 and at an infinity, so a product of
+        /// powers tends to 0 where the real parts of its exponents sum to more than 0, or to less at an infinity, and a
+        /// logarithm beside one changes nothing. Where they do not the limit is not said to be 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// https://github.com/asc-community/AngouriMath/issues/3141
+        /// </summary>
+        [Theory]
+        [InlineData("x*x^b", "0", ApproachFrom.Right, "0 -1/2 3", "-1 -3/2")]
+        [InlineData("x*x^b", "0", ApproachFrom.Left, "0 -1/2 3", "-1 -3/2")]
+        [InlineData("x*x^b", "0", ApproachFrom.BothSides, "0 -1/2 3", "-1 -3/2")]
+        [InlineData("x*x^b", "0", ApproachFrom.Right, "-1/2+i 2-5i", "-3/2+i")]
+        [InlineData("x*x^a*x^(b-a)", "0", ApproachFrom.Right, "-1/2 2", "-3/2")]
+        [InlineData("x^b*sqrt(x)", "0", ApproachFrom.Right, "-1/3 2", "-1/2 -2")]
+        [InlineData("x^b*sin(x)", "0", ApproachFrom.Right, "-1/2 2", "-3/2")]
+        [InlineData("x^b*(x - sin(x))", "0", ApproachFrom.Right, "-5/2 2", "-7/2")]
+        [InlineData("x^b*ln(x)", "0", ApproachFrom.Right, "1/10 2", "0 -1")]
+        [InlineData("x^b*ln(x)", "0", ApproachFrom.Left, "1/10 2", "0 -1")]
+        [InlineData("x^(b+1)*ln(x)^2", "0", ApproachFrom.Right, "-9/10 2", "-1 -2")]
+        [InlineData("x^(b+1)/(b+1)*ln(x) - x^(b+1)/(b+1)^2", "0", ApproachFrom.Right, "-9/10 2", "-2")]
+        [InlineData("x^b*ln(x)", "+oo", ApproachFrom.BothSides, "-1/10 -2", "0 1")]
+        [InlineData("x^b*ln(x)/x", "+oo", ApproachFrom.BothSides, "9/10 -2", "1 2")]
+        [InlineData("x^b*ln(x) + x^b", "+oo", ApproachFrom.BothSides, "-1/10 -2", "0 1")]
+        [InlineData("(x-1)*(x-1)^b", "1", ApproachFrom.Right, "-1/2 2", "-3/2")]
+        [InlineData("x*x^b/(x + b)", "0", ApproachFrom.Right, "-1/2 2", "0 -3/2")]
+        public void Issue3137_AProductOfPowersVanishesWhereItsExponentsSumSaysSo(string expression, string destination, ApproachFrom side, string where, string elsewhere)
+        {
+            var limit = At(expression, destination, side);
+            Assert.DoesNotContain(limit.Nodes, node => node is Entity.Limitf);
+            foreach (var value in where.Split(' '))
+                Assert.Equal(Entity.Number.Integer.Zero, limit.Substitute("b", value.ToEntity()).Substitute("a", 5).Evaled);
+            foreach (var value in elsewhere.Split(' '))
+                Assert.NotEqual(Entity.Number.Integer.Zero, limit.Substitute("b", value.ToEntity()).Substitute("a", 5).Evaled);
+        }
+
+        /// <summary>
+        /// An exponential outgrows every power, and powers whose exponents cancel leave the limit to the rest, from the side
+        /// where the base is positive. https://github.com/asc-community/AngouriMath/issues/3141
+        /// </summary>
+        [Theory]
+        [InlineData("x^a*ln(x)*e^(-x)", "+oo", "0")]
+        [InlineData("x^a*ln(x)*e^(-1/x)", "0", "0")]
+        [InlineData("x^a*x^(1-a)", "0", "0")]
+        [InlineData("x^a*x^(-a)", "0", "1")]
+        [InlineData("x^a*x^(-a)*sin(x)/x", "0", "1")]
+        public void Issue3141_WhereTheSymbolDoesNotMatterThereIsNoCondition(string expression, string destination, string expected)
+            => Assert.Equal(expected.ToEntity(), At(expression, destination, destination == "0" ? ApproachFrom.Right : ApproachFrom.BothSides).Evaled);
+
+        /// <summary>
+        /// A quotient of powers at 0 is still read as a power of an infinity, which has the value where it grows too, and a
+        /// term that is 0 under a condition keeps the condition in a sum: 1/x - x^c is -oo for c = -2.
+        /// https://github.com/asc-community/AngouriMath/issues/3137
+        /// </summary>
+        [Theory]
+        [InlineData("x^a/x^b", "1", "0")]
+        [InlineData("x^a/x^b", "3", "+oo")]
+        [InlineData("1/x - x^(2-b)", "1", "+oo")]
+        [InlineData("1/x - x^(2-b)", "4", "NaN")]
+        [InlineData("x^2/x^b - x^(1-b)*ln(x)", "1/2", "0")]
+        public void Issue3137_TheAnswerIsNotNarrowedNorWidened(string expression, string b, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, At(expression, "0", ApproachFrom.Right).Substitute("a", 2).Substitute("b", b.ToEntity()).Evaled);
+
+        /// <summary>An infinite term decides a sum exactly where it outgrows the powers beside it, of either sign.</summary>
+        [Theory]
+        [InlineData("1/x - x^b", "-1/2", "+oo")]
+        [InlineData("1/x - x^b", "2", "+oo")]
+        [InlineData("1/x - x^b", "-2", "NaN")]
+        [InlineData("1/x + x^b", "-2", "+oo")]
+        [InlineData("x^b - 1/x", "-1/2", "-oo")]
+        [InlineData("x^a - (1/x - x^b)", "-1/2", "-oo")]
+        [InlineData("1/x - x^b - x^a", "-1/2", "+oo")]
+        [InlineData("1/x - x^b - x^a", "-3", "NaN")]
+        [InlineData("e^(1/x) - x^b", "-3", "+oo")]
+        [InlineData("ln(x) + x^b", "1/2", "-oo")]
+        [InlineData("ln(x) + x^b", "-1/2", "NaN")]
+        public void Issue3137_AnInfinityBesideAPowerItOutgrows(string expression, string b, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, At(expression, "0", ApproachFrom.Right).Substitute("a", "-1/3".ToEntity()).Substitute("b", b.ToEntity()).Evaled);
+
+        /// <summary>A sum of powers beside an infinity has the infinity's sign only where each of its terms has.</summary>
+        [Theory]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a - 3*ln(x)*x^b)", "1", "+oo")]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a - 3*ln(x)*x^b)", "3", "NaN")]
+        [InlineData("x^2*ln(x)^2 + ln(x)*(ln(x)*x^a - x^b)", "3", "NaN")]
+        [InlineData("x^2*ln(x)^2 + (ln(x)^2*x^a + 3*ln(x)*x^b)", "3", "+oo")]
+        public void Issue3137_ASumOfPowersBesideAnInfinity(string expression, string b, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, At(expression, "+oo", ApproachFrom.BothSides).Substitute("a", "3/2".ToEntity()).Substitute("b", b.ToEntity()).Evaled);
+
+        /// <summary>A power that is a step of the limit keeps its value where it grows, and a base that is 0 where a is.</summary>
+        [Theory]
+        [InlineData("a*e^(-(x^a))", "+oo", "2", "1", "0")]
+        [InlineData("x*(a*x)^b", "0", "3", "-1/2", "0")]
+        [InlineData("x*(a*x)^b", "0", "0", "1", "0")]
+        [InlineData("x*(a*x)^b", "0", "0", "-1/2", "NaN")]
+        public void Issue3137_AStepIsNotNarrowed(string expression, string destination, string a, string b, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, At(expression, destination, destination == "0" ? ApproachFrom.Right : ApproachFrom.BothSides)
+                .Substitute("a", a.ToEntity()).Substitute("b", b.ToEntity()).Evaled);
+
         /// <summary>https://github.com/asc-community/AngouriMath/issues/3066</summary>
         [Fact]
         public void Issue3066_TheReciprocalOfALogarithmsDifferenceQuotientIsThePoint()

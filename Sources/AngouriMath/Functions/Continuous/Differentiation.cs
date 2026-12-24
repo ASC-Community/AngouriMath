@@ -3061,7 +3061,10 @@ namespace AngouriMath
                     return Integer.Zero.Provided(!onAJump(argument));
                 if (TreeAnalyzer.TrySplitIntoParts(argument, variable, out var real, out var imaginary))
                 {
-                    var jumps = new[] { real, imaginary }.Where(part => part.ContainsNode(variable)).Select(onAJump).ToList();
+                    // x Im(a) moves with x and stays 0 where a is real, so a symbol asks where each part stays put.
+                    // https://github.com/asc-community/AngouriMath/issues/3136
+                    var jumps = new[] { real, imaginary }.Select(part => Crossing(part, WhereItsCoefficientsAreZero(part), Boolean.False))
+                        .Where(crossing => crossing != Boolean.False).ToList();
                     return jumps.Count is 0 ? Integer.Zero : Integer.Zero.Provided(!jumps.Aggregate((a, b) => a | b));
                 }
                 // Where the parts are not read, re and im are asked, except where a part is
@@ -3076,6 +3079,7 @@ namespace AngouriMath
                 if (simplified.ContainsNode(variable) && TreeAnalyzer.IsRealValued(simplified, variable))
                     return Integer.Zero.Provided(!onAJump(argument));
                 var (realConstant, imaginaryConstant) = TreeAnalyzer.WherePartsAreConstant(argument, variable);
+                imaginaryConstant = Or(imaginaryConstant, TreeAnalyzer.WhereRealForRealSymbols(argument, variable));
                 var imaginaryKeepsSide = side is 0 ? Boolean.False : TreeAnalyzer.WhereImaginaryPartKeepsSign(argument, variable, side);
                 if (simplified != argument && simplified.ContainsNode(variable))
                 {
@@ -3098,6 +3102,25 @@ namespace AngouriMath
                     return keepsSide == Boolean.False ? crossing
                         : crossing & !(keepsSide == Boolean.True ? part.EqualTo(Integer.Zero) : part.EqualTo(Integer.Zero) & keepsSide);
                 }
+
+                // c f(x) + d is constant where c = 0, which is asked of a c that is not a number.
+                Entity WhereItsCoefficientsAreZero(Entity part)
+                    => !part.ContainsNode(variable) ? Boolean.True : part switch
+                    {
+                        Sumf(var a, var b) => And(WhereItsCoefficientsAreZero(a), WhereItsCoefficientsAreZero(b)),
+                        Minusf(var a, var b) => And(WhereItsCoefficientsAreZero(a), WhereItsCoefficientsAreZero(b)),
+                        Mulf(var a, var b) => Or(IsZero(a), IsZero(b)),
+                        Divf(var a, _) => IsZero(a),
+                        _ => Boolean.False
+                    };
+
+                Entity IsZero(Entity factor)
+                    => factor.ContainsNode(variable) ? (factor is Mulf or Divf ? WhereItsCoefficientsAreZero(factor) : Boolean.False)
+                    : factor.Evaled is Number ? Boolean.False : factor.EqualTo(Integer.Zero);
+
+                static Entity And(Entity a, Entity b)
+                    => a == Boolean.False || b == Boolean.False ? Boolean.False
+                    : a == Boolean.True || a == b ? b : b == Boolean.True ? a : a & b;
 
                 static Entity Or(Entity a, Entity b)
                     => a == Boolean.True || b == Boolean.True ? Boolean.True

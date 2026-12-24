@@ -184,17 +184,23 @@ namespace AngouriMath.Functions
                         when TrySplit(multiplier, x, out var ar, out var ai) && TrySplit(multiplicand, x, out var br, out var bi):
                         (re, im) = (Less(Times(ar, br), Times(ai, bi)), Plus(Times(ar, bi), Times(ai, br)));
                         return true;
-                    // Divided by what is real, part by part; by a nonzero number off the real line,
+                    // Divided by what is real, part by part; by a constant that is not known to be,
                     // as a product with its reciprocal.
                     case Divf(var dividend, var divisor) when IsRealValued(divisor, x)
                         && TrySplit(dividend, x, out var ar, out var ai):
                         (re, im) = (IsZero(ar) ? ar : ar / divisor, IsZero(ai) ? ai : ai / divisor);
                         return true;
                     case Divf(var dividend, var divisor) when !divisor.ContainsNode(x)
-                        && divisor.Evaled is Complex { IsNaN: false, IsZero: false } number
                         && TrySplit(dividend, x, out var ar, out var ai):
-                        var reciprocal = (Complex)(Integer.One / number).Evaled;
-                        var (cr, ci) = ((Entity)reciprocal.RealPart, (Entity)reciprocal.ImaginaryPart);
+                        var (cr, ci) = divisor.Evaled switch
+                        {
+                            Complex { IsNaN: false, IsZero: false } number when (Complex)(Integer.One / number).Evaled is var reciprocal
+                                => ((Entity)reciprocal.RealPart, (Entity)reciprocal.ImaginaryPart),
+                            var constant when constant is Number => (null, null),
+                            _ => (new Ref(1 / divisor), new Imf(1 / divisor))
+                        };
+                        if (cr is null || ci is null)
+                            return false;
                         (re, im) = (Less(Times(ar, cr), Times(ai, ci)), Plus(Times(ar, ci), Times(ai, cr)));
                         return true;
                     default:
@@ -253,6 +259,21 @@ namespace AngouriMath.Functions
                 var (p, q) = (number.RealPart.IsZero, number.ImaginaryPart.IsZero);
                 return (Both(p ? Entity.Boolean.True : wr, q ? Entity.Boolean.True : wi), Both(p ? Entity.Boolean.True : wi, q ? Entity.Boolean.True : wr));
             }
+        }
+
+        /// <summary>
+        /// Where <paramref name="expr"/> is real on an open set around a real point of <paramref name="x"/> because its
+        /// other symbols are real: <c>a in RR</c> for <c>sin(a x)</c>. <see cref="Entity.Boolean.False"/> where it has no
+        /// other symbol, or nothing is known.
+        /// </summary>
+        /// <remarks><a href="https://github.com/asc-community/AngouriMath/issues/3136">#3136</a></remarks>
+        internal static Entity WhereRealForRealSymbols(Entity expr, Variable x)
+        {
+            var symbols = expr.FreeVariables.Where(symbol => symbol != x).ToList();
+            if (symbols.Count is 0)
+                return Entity.Boolean.False;
+            var areReal = symbols.Select(symbol => (Entity)symbol.In(MathS.Sets.R)).Aggregate(Both);
+            return Both(Assuming(areReal, () => WhereReal(expr, x)), areReal);
         }
 
         /// <summary>
