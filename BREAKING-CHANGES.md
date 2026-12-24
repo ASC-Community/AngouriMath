@@ -85,6 +85,26 @@ unevaluated. [#3162](https://github.com/asc-community/AngouriMath/issues/3162)
 
 The strict inequalities answer as before. [#3163](https://github.com/asc-community/AngouriMath/issues/3163)
 
+### The derivative of a piecewise has no value where its cases do not join
+
+**Silent.** Each case was differentiated under its own condition, which gave a slope also at a point where the cases differ
+in value or in slope. Such a point is excluded now, as 0 is in the derivative of `abs(x)`. Where the cases join in both, the
+derivative stays as it was, and a case that holds at a single point has the slope of the function around it.
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| derivative of `piecewise(x provided x > 0, x^2 provided true)` | `piecewise(1 provided x > 0, 2 * x provided true)` | the same, `provided not x = 0` |
+| of `piecewise(5 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | the same, `provided not x = 1` |
+| of `piecewise(1 provided x > 0, 0 provided true)` | `0` | `0 provided not x = 0` |
+| of `piecewise(1 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | `piecewise(2 provided x = 1, 2 * x provided true)` |
+| of `piecewise(x^2 provided x > a, 0 provided true)` | `piecewise(2 * x provided x > a, 0 provided true)` | the same, `provided not x = a` |
+| of `piecewise(1 provided x in QQ, 0 provided true)` | `0` | unevaluated |
+
+A product or a power of a piecewise is differentiated by its rule, and has no value where a factor has none: `Differentiate`
+of `x * piecewise(x provided x > 0, -x provided true)`, taken at 0 before it is simplified, was 0, which is right, and is
+`NaN` now, as it is for `x * abs(x)`.
+[#3165](https://github.com/asc-community/AngouriMath/issues/3165)
+
 ---
 
 ## 2.11.1 — since 2.11.0

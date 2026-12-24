@@ -108,6 +108,11 @@ namespace AngouriMath
                             when expr.InnerDifferentiate(var, asInt) is var res and not Derivativef
                             && !res.ContainsNode(new Derivativef(expr, var, asInt))
                             => Core.Binding.Written(var, res.InnerSimplified(isExact)),
+                        // Not lifted out of the cases of a piecewise chosen by the variable, whose derivatives are not
+                        // the piecewise's where one gives way to another.
+                        // https://github.com/asc-community/AngouriMath/issues/3165
+                        (Piecewise { Cases: var cases } expr, Variable var, _) when cases.Any(@case => @case.Predicate.ContainsNode(var))
+                            => New(expr, var),
                         (var expr, Variable var, int asInt) => null,
                         (Application, _, _) => null,
                         // Differentiating with respect to a subexpression rather than a variable
