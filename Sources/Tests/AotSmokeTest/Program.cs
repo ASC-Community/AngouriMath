@@ -32,6 +32,7 @@ namespace AngouriMath.AotSmokeTest
             Console.WriteLine($"AngouriMath AOT/trimming smoke test, runtime {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
             Console.WriteLine();
 
+            Constants();
             Parsing();
             Simplification();
             Solving();
@@ -83,6 +84,25 @@ namespace AngouriMath.AotSmokeTest
         // reordering that the trimmer had nothing to do with.
         private static Complex At(Entity expr, string variable, Complex value)
             => expr.Substitute(variable, (Entity.Number.Complex)value).EvalNumerical().ToNumerics();
+
+        // First of all, because what a constant is made of depends on which class is used first. In WebAssembly i was 0.
+        // https://github.com/asc-community/AngouriMath/issues/3152
+        private static void Constants()
+        {
+            Section("constants");
+
+            Check("i", MathS.i.ToNumerics() == Complex.ImaginaryOne, MathS.i.Stringize());
+            Check("-i", Entity.Number.Complex.MinusImaginaryOne.ToNumerics() == -Complex.ImaginaryOne, Entity.Number.Complex.MinusImaginaryOne.Stringize());
+            Check("i squared", MathS.FromString("i ^ 2").Evaled == Entity.Number.Integer.MinusOne, MathS.FromString("i ^ 2").Evaled.Stringize());
+            var infinities = new[] { Entity.Number.Complex.NegNegInfinity, Entity.Number.Complex.NegPosInfinity,
+                Entity.Number.Complex.PosNegInfinity, Entity.Number.Complex.PosPosInfinity };
+            Check("the complex infinities", infinities.Select(z => (z.RealPart.IsNegative, z.ImaginaryPart.IsNegative))
+                    .SequenceEqual(new[] { (true, true), (true, false), (false, true), (false, false) })
+                    && infinities.All(z => !z.RealPart.EDecimal.IsFinite && !z.ImaginaryPart.EDecimal.IsFinite),
+                string.Join(", ", infinities.Select(z => z.Stringize())));
+            var cubic = MathS.FromString("x ^ 3 - 3 * x + 1").SolveEquation("x");
+            Check("the three roots of a cubic", cubic is Entity.Set.FiniteSet { Count: 3 }, cubic.Stringize());
+        }
 
         private static void Parsing()
         {

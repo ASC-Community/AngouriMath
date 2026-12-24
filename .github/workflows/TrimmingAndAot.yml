@@ -61,3 +61,13 @@ jobs:
     - name: 'Run the NativeAOT binary'
       shell: bash
       run: ./artifacts/aot/AotSmokeTest
+
+    # The same checks in WebAssembly, whose runtime is Mono and not CoreCLR: MathS.i was 0 there and right
+    # everywhere else. https://github.com/asc-community/AngouriMath/issues/3152
+    # One system is enough, because what is published is the same on each.
+    - name: 'Publish for WebAssembly and run it in Node'
+      if: ${{ matrix.os == 'ubuntu-latest' }}
+      run: |
+        dotnet publish Sources/Tests/WasmSmokeTest/WasmSmokeTest.csproj -c Release -o artifacts/wasm
+        cd artifacts/wasm/wwwroot
+        node main.mjs

@@ -19,6 +19,16 @@ dotnet publish Sources/Tests/AotSmokeTest/AotSmokeTest.csproj -c Release -r linu
 half also needs `clang` and `zlib1g-dev`; on Windows the MSVC build tools; on macOS the Xcode
 command line tools.
 
+The same checks run in WebAssembly, from `Sources/Tests/WasmSmokeTest`, which needs Node and no workload:
+
+```
+dotnet publish Sources/Tests/WasmSmokeTest/WasmSmokeTest.csproj -c Release -o artifacts/wasm
+cd artifacts/wasm/wwwroot && node main.mjs
+```
+
+The runtime there is Mono, which starts static initialisers in another order than CoreCLR. `MathS.i` was 0 in
+WebAssembly alone ([#3152](https://github.com/asc-community/AngouriMath/issues/3152)).
+
 ## Two things it checks, and they are not the same
 
 **Publishing.** The project sets `TrimmerSingleWarn=false` so a warning names a line rather than an

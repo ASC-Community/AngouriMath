@@ -40,6 +40,28 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## Unreleased — since 2.11.0
+
+### In WebAssembly, `i` is the imaginary unit again
+
+**Silent.** 2.11.0 read `i` as `0` in WebAssembly, and gave the answers that follow from it. On the desktop 2.11.0 was
+right, and its answers do not change; 2.10.0 was right in both. The four constants `Complex.NegNegInfinity` to
+`Complex.PosPosInfinity` were `0` there too.
+
+| In WebAssembly | Was (2.11.0) | Now |
+|---|---|---|
+| `MathS.i` | `0` | `i` |
+| `i^2` evaluated | `0` | `-1` |
+| `(-8)^(1/3)` evaluated | `2` | `-2` |
+| `sin(x) + cos(x) = 1` | `{  }` | `union({ 2 * pi * n, pi / 2 + 2 * pi * n }, n in ZZ)` |
+| `e^x = 3` | `{ ln(3) }` | `union({ ln(3) + 2 * pi * i * n }, n in ZZ)` |
+| `x^3 - 3x + 1 = 0` | `{ x : x ^ 3 - 3 * x + 1 = 0 }` | its three roots |
+
+`i` was made of the shared constants for 0 and 1 while those were still null, because the runtime there starts static
+initialisers in another order. [#3152](https://github.com/asc-community/AngouriMath/issues/3152)
+
+---
+
 ## 2.11.0 — since 2.10.0
 
 **How to read "Was".** These entries were written one change at a time. *Was (2.10.0)* is 2.10.0's answer. *Was (master)*,

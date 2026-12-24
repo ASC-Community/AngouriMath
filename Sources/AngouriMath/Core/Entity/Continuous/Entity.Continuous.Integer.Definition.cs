@@ -27,6 +27,13 @@ namespace AngouriMath
                 public EInteger EInteger { get; }
 
                 /// <summary>
+                /// An integer that is not one of the constants below, for a constant of another class: those can still be
+                /// null where the static initialisers of the number classes run inside one another.
+                /// https://github.com/asc-community/AngouriMath/issues/3152
+                /// </summary>
+                internal static Integer CreateNotShared(EInteger value) => new Integer(value);
+
+                /// <summary>
                 /// A zero, you can use it to avoid allocations
                 /// </summary>
                 [ConstantField] public static readonly Integer Zero = new Integer(EInteger.Zero);
