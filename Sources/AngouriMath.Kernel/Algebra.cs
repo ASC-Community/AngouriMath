@@ -18,6 +18,7 @@ namespace AngouriMath.Kernel;
 /// The coefficients have no functions, only fractions and roots, so <see cref="ZeroBound"/> decides about them.
 /// In a number without functions, the roots are the letters.
 /// Before ln x becomes a letter, it is written with simpler ones, by the rules at <see cref="Ln"/>.
+/// A power of e becomes a letter too, but a product has at most one: e^a e^b = e^(a + b). See <see cref="Settled"/> for the rest.
 /// </remarks>
 internal sealed class Algebra
 {
@@ -28,6 +29,10 @@ internal sealed class Algebra
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, Fraction?> knownLogarithms = new(ReferenceEqualityComparer.Instance);
+    private readonly List<Fraction> exponents = [];
+    private readonly Dictionary<char, (Fraction Factor, Fraction Remaining)?> knownParts = [];
+    private readonly Dictionary<string, Fraction?> knownFactors = [];
+    private const int MostWork = 20_000;
     private int work;
 
     private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
@@ -37,10 +42,10 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
-        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && IsZero(fraction.Above);
+        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above);
     }
 
-    private static bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
+    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && settled.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
 
     private bool HasLetters(Term term)
     {
@@ -75,9 +80,136 @@ internal sealed class Algebra
             case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
             case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
             case Term.Logarithm(var a): return Ln(a);
+            case Term.Exponential(var a) when Read(a) is { } exponent: return Exp(exponent);
+            // The root of a is e^((ln a)/2), if a is above 0.
+            case Term.SquareRoot(var a) when SignOf(a) > 0 && Ln(a) is { } ln && Times(new Rational(1, 2), ln) is { } half: return Exp(half);
             default: return Alone(term);
         }
     }
+
+    // ---- powers of e
+
+    private const char FirstPower = '\u1000';
+
+    private Fraction Exp(Fraction exponent) => new(new() { [Power(exponent)] = 1 }, One);
+
+    // The letter for e^exponent, and no letter for e^0. Equal exponents have the same letter.
+    private string Power(Fraction exponent)
+    {
+        if (IsZero(exponent.Above)) return "";
+        var index = exponents.FindIndex(other => Difference(other, exponent) is { } difference && IsZero(difference.Above));
+        if (index < 0)
+        {
+            index = exponents.Count;
+            exponents.Add(exponent);
+        }
+        return ((char)(FirstPower + index)).ToString();
+    }
+
+    // Two products of letters times each other. The letters for powers of e come last, as they are the highest.
+    private string? Together(string a, string b)
+    {
+        var all = string.Concat((a + b).Order());
+        if (all.Length < 2 || all[^2] < FirstPower) return all;
+        return Sum(exponents[all[^2] - FirstPower], exponents[all[^1] - FirstPower]) is { } sum ? all[..^2] + Power(sum) : null;
+    }
+
+    /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a.</summary>
+    private Dictionary<string, Term>? Settled(Dictionary<string, Term> polynomial)
+    {
+        if (!polynomial.Keys.Any(product => product != "" && product[^1] >= FirstPower && Parts(product[^1]) is not null)) return polynomial;
+        // For each polynomial below, the sum of all that is above it.
+        var above = new Dictionary<Dictionary<string, Term>, Dictionary<string, Term>>(ReferenceEqualityComparer.Instance);
+        var one = One;
+        foreach (var (product, c) in polynomial)
+        {
+            Fraction? part = new(new() { [product] = c }, one);
+            if (product != "" && product[^1] >= FirstPower && Parts(product[^1]) is var (factor, rest))
+                part = Product(new() { [product[..^1]] = c }, factor.Above) is { } p && Product(p, Exp(rest).Above) is { } q ? new(q, factor.Below) : null;
+            if (part is not { } found) return null;
+            above[found.Below] = above.TryGetValue(found.Below, out var before) ? Sum(before, found.Above) : found.Above;
+        }
+        Fraction? sum = new(new(), One);
+        foreach (var (below, over) in above) sum = sum is { } x ? Sum(x, new(over, below)) : null;
+        return sum is { } all && ++work < MostWork ? Settled(all.Above) : null;
+    }
+
+    // e^(c ln x + a) = x^n e^((c - n) ln x + a), with n the whole part of c, and with square roots of x in the same way. Null if there is nothing to take out.
+    private (Fraction Factor, Fraction Remaining)? Parts(char power)
+    {
+        if (knownParts.TryGetValue(power, out var known)) return known;
+        var exponent = exponents[power - FirstPower];
+        Fraction? rest = exponent;
+        var taken = new List<(Fraction X, Term Size, BigInteger Whole, Rational Roots)>();
+        var name = "";
+        if (IsOne(exponent.Below))
+            foreach (var (product, c) in exponent.Above)
+            {
+                if (product.Length != 1 || product[0] >= FirstPower || c is not Term.Constant(var value)) continue;
+                if (letters[product[0] - 'a'] is not (Term.Logarithm(var x), { } argument)) continue;
+                // c = whole + roots + a fraction of 0 up to 1, where roots is 1/2, 1/4, 3/4, 1/8, ...: these are square roots of x.
+                // For an x without functions they can be part of a coefficient.
+                var roots = rootsAreLetters || HasLetters(x) ? 0 : PartOverPowerOf2(value);
+                var whole = Floor(value - roots);
+                // The letter stands for ln |x|, so its power is |x|.
+                var sign = whole.IsZero && roots.IsZero ? 0 : SignOf(x);
+                if (sign == 0) continue;
+                if (Times(sign, argument) is not { } size) return knownParts[power] = null;
+                taken.Add((size, sign > 0 ? x : -1 * x, whole, roots));
+                name += $"{product}{whole + roots} ";
+                rest = rest is { } r && Product(new() { [product] = 1 }, new() { [""] = -(roots + whole) }) is { } minus ? Sum(r, new(minus, One)) : null;
+            }
+        if (taken.Count == 0) return knownParts[power] = null;
+        // Equal factors are the same object, so that Settled sees that they have the same polynomial below.
+        if (!knownFactors.TryGetValue(name, out var factor))
+        {
+            factor = new(One, One);
+            foreach (var (x, size, whole, roots) in taken)
+            {
+                factor = factor is { } f && ToThe(x, whole) is { } g ? Over(Product(f.Above, g.Above), Product(f.Below, g.Below)) : null;
+                if (!roots.IsZero) factor = factor is { } h && Product(h.Above, new() { [""] = Roots(size, roots) }) is { } withRoots ? h with { Above = withRoots } : null;
+            }
+            knownFactors[name] = factor;
+        }
+        return knownParts[power] = factor is { } all && rest is { } remains ? (all, remains) : null;
+    }
+
+    private static BigInteger Floor(Rational x) => BigInteger.DivRem(x.Numerator, x.Denominator, out var left) - (left.Sign < 0 ? 1 : 0);
+
+    // For 5/12 = 2/3 - 1/4 = 2/3 + 3/4 - 1 it is 3/4: what is left has an odd denominator. The answer is at least 0 and below 1. At most 1/16 is looked at.
+    private static Rational PartOverPowerOf2(Rational x)
+    {
+        for (var u = 0; u < 16; u++)
+            if (!(x - new Rational(u, 16)).Denominator.IsEven) return new(u, 16);
+        return 0;
+    }
+
+    // x^(1/2) for 1/2, x^(1/2) times x^(1/4) for 3/4, and so on.
+    private static Term Roots(Term x, Rational power)
+    {
+        Term result = 1;
+        for (var (root, left) = (x, power); !left.IsZero;)
+        {
+            (root, left) = (Term.Sqrt(root), 2 * left);
+            if ((left - 1).Sign < 0) continue;
+            (result, left) = (result * root, left - 1);
+        }
+        return result;
+    }
+
+    private Fraction? ToThe(Fraction x, BigInteger n)
+    {
+        if (BigInteger.Abs(n) > 100) return null;
+        var (above, below) = n.Sign < 0 ? (x.Below, x.Above) : (x.Above, x.Below);
+        Fraction? result = new(One, One);
+        for (var k = 0; k < BigInteger.Abs(n); k++) result = result is { } r ? Over(Product(r.Above, above), Product(r.Below, below)) : null;
+        return result;
+    }
+
+    // 1, -1, or 0 if this does not show the sign.
+    private static int SignOf(Term x) => Enclosure.Of(x, 64) is { } number ? number.Low.Sign > 0 ? 1 : number.High.Sign < 0 ? -1 : 0 : 0;
+
+    // ---- the letters
 
     private Fraction Alone(Term function) => new(new() { [Letter(function).ToString()] = 1 }, One);
 
@@ -135,7 +267,10 @@ internal sealed class Algebra
 
     private bool HaveEqualArguments((Term Function, Fraction? Argument) f, (Term Function, Fraction? Argument) g)
         => ReferenceEquals(Argument(f.Function), Argument(g.Function))
-           || f.Argument is { } a && g.Argument is { } b && Difference(a, b) is { } difference && IsZero(difference.Above);
+           || f.Argument is { } a && g.Argument is { } b
+              && (Difference(a, b) is { } difference && IsZero(difference.Above)
+                  // The letter stands for ln |x|, which is ln |-x| too.
+                  || f.Function is Term.Logarithm && Sum(a, b) is { } sum && IsZero(sum.Above));
 
     private static Term? Argument(Term function) => function switch
     {
@@ -154,7 +289,11 @@ internal sealed class Algebra
 
     private static bool IsOne(Dictionary<string, Term> p) => p.Count == 1 && p.TryGetValue("", out var c) && c is Term.Constant(var value) && value == 1;
 
-    private static Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below) => above is null || below is null ? null : new(above, below);
+    // Over a fraction, such as 3, it is a polynomial again.
+    private Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below)
+        => above is null || below is null ? null
+         : below.Count == 1 && below.TryGetValue("", out var c) && c is Term.Constant(var value) && !value.IsZero ? Times(1 / value, new(above, One))
+         : new(above, below);
 
     private Fraction? Difference(Fraction x, Fraction y) => Times(-1, y) is { } minus ? Sum(x, minus) : null;
 
@@ -183,8 +322,8 @@ internal sealed class Algebra
                 // A product of fractions is done at once. One with roots is worked out later, and more than once.
                 var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
                 work += both is null ? 10 : 1;
-                if (work > 20_000 || a.Length + b.Length > 100) return null;
-                Add(result, string.Concat((a + b).Order()), both ?? c * d);
+                if (work > MostWork || a.Length + b.Length > 100 || Together(a, b) is not { } product) return null;
+                Add(result, product, both ?? c * d);
             }
         return result;
     }
