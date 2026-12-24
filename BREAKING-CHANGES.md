@@ -40,7 +40,7 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.11.0
+## 2.11.1 — since 2.11.0
 
 ### In WebAssembly, `i` is the imaginary unit again
 
