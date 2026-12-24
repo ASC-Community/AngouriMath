@@ -57,6 +57,8 @@ internal static class ZeroBound
                 if (Parts(a, roots, limit, depth + 1) is not var (x, y)) return null;
                 result = x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y));
                 break;
+            // There is no such bound for these.
+            case Term.Exponential or Term.Logarithm: return null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
         result = (BigInteger.Max(result.U, 1), BigInteger.Max(result.L, 1));

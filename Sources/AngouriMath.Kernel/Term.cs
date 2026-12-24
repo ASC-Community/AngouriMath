@@ -7,8 +7,8 @@
 
 namespace AngouriMath.Kernel;
 
-/// <summary>A real number, written with fractions, + * / and square roots.</summary>
-/// <remarks>It may have no value: a division by 0 and the square root of a number below 0 have none.</remarks>
+/// <summary>A real number, written with fractions, + * /, square roots, e^x and ln x.</summary>
+/// <remarks>It may have no value: a division by 0, the square root of a number below 0, and ln x for x at most 0 have none.</remarks>
 public abstract record Term
 {
     private Term() { }
@@ -24,6 +24,11 @@ public abstract record Term
     /// <summary>The square root of a, at least 0.</summary>
     public sealed record SquareRoot(Term A) : Term;
 
+    /// <summary>e^a.</summary>
+    public sealed record Exponential(Term A) : Term;
+    /// <summary>ln a, for a above 0.</summary>
+    public sealed record Logarithm(Term A) : Term;
+
     /// <summary>A fraction.</summary>
     public static implicit operator Term(Rational value) => new Constant(value);
     /// <summary>A whole number.</summary>
@@ -38,4 +43,8 @@ public abstract record Term
     public static Term operator /(Term a, Term b) => new Quotient(a, b);
     /// <summary>The square root, at least 0.</summary>
     public static Term Sqrt(Term a) => new SquareRoot(a);
+    /// <summary>e^a.</summary>
+    public static Term Exp(Term a) => new Exponential(a);
+    /// <summary>ln a, for a above 0.</summary>
+    public static Term Ln(Term a) => new Logarithm(a);
 }

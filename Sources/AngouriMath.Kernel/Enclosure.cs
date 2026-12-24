@@ -14,7 +14,7 @@ namespace AngouriMath.Kernel;
 /// Each operation keeps this true: if x is in a and y is in b, then x + y is in a + b, and so on. An end that is not exact is
 /// rounded away from the number. So an enclosure is a proved statement about the number, however rough it is.
 /// </remarks>
-public readonly record struct Enclosure
+public readonly partial record struct Enclosure
 {
     /// <summary>At most the number.</summary>
     public Rational Low { get; }
@@ -33,7 +33,7 @@ public readonly record struct Enclosure
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
-            case Term.Sum(var a, var b): return Of(a, digits, depth + 1) is { } x && Of(b, digits, depth + 1) is { } y ? Rounded(x.Low + y.Low, x.High + y.High, digits) : null;
+            case Term.Sum(var a, var b): return Of(a, digits, depth + 1) is { } x && Of(b, digits, depth + 1) is { } y ? Sum(x, y, digits) : null;
             case Term.Product(var a, var b): return Of(a, digits, depth + 1) is { } p && Of(b, digits, depth + 1) is { } q ? Product(p, q, digits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
             case Term.Quotient(var a, var b):
@@ -43,6 +43,12 @@ public readonly record struct Enclosure
             // The square root rises.
             case Term.SquareRoot(var a):
                 return Of(a, digits, depth + 1) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+            // So does e^x.
+            case Term.Exponential(var a):
+                return Of(a, digits, depth + 1) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;
+            // And so does ln x, which has a value for x above 0 only.
+            case Term.Logarithm(var a):
+                return Of(a, digits, depth + 1) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }
@@ -60,6 +66,9 @@ public readonly record struct Enclosure
     private static Rational RoundedDown(Rational x, int digits)
     {
         if (x.Numerator.GetBitLength() <= digits && x.Denominator.GetBitLength() <= digits) return x;
+        // m/2^k: turn the digits of m after the first ones into zeros. That rounds down for m below 0 too, as >> does.
+        if (x.Denominator.IsPowerOfTwo)
+            return Math.Max(0, (int)x.Numerator.GetBitLength() - digits) is var last && last == 0 ? x : new((x.Numerator >> last) << last, x.Denominator);
         var s = digits - Size(x);
         return PowerOf2(-s) * Floor(x * PowerOf2(s));
     }

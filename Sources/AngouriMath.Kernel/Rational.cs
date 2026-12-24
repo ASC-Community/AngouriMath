@@ -26,6 +26,14 @@ public readonly record struct Rational
     public Rational(BigInteger numerator, BigInteger denominator)
     {
         if (denominator.IsZero) throw new DivideByZeroException();
+        // The ends of enclosures have a power of 2 below the line. Then only zeros at the end of both can be left out, which is much faster.
+        if (denominator.IsPowerOfTwo && !numerator.IsZero)
+        {
+            var zeros = (int)BigInteger.Min(BigInteger.TrailingZeroCount(numerator), BigInteger.TrailingZeroCount(denominator));
+            Numerator = numerator >> zeros;
+            this.denominator = denominator >> zeros;
+            return;
+        }
         var common = BigInteger.GreatestCommonDivisor(numerator, denominator) * denominator.Sign;
         Numerator = numerator / common;
         this.denominator = denominator / common;

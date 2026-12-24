@@ -39,6 +39,7 @@ public static class Decide
             {
                 if (number.Low.Sign > 0) return Sign.Positive;
                 if (number.High.Sign < 0) return Sign.Negative;
+                if (number.Low.IsZero && number.High.IsZero) return Sign.Zero;
                 if (bound is { } b && IsWithin(number.Low) && IsWithin(number.High)) return Sign.Zero;
 
                 bool IsWithin(Rational end) => (end * end * (BigInteger.One << (2 * b)) - 1).Sign < 0;
