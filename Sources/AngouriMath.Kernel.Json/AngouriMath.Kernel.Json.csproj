@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  Reads a claim from JSON, lets AngouriMath.Kernel check it, and writes the verdict.
+  https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AngouriMath.Kernel/AngouriMath.Kernel.csproj" />
+  </ItemGroup>
+
+</Project>

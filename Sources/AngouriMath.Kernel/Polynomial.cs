@@ -28,6 +28,13 @@ public sealed class Polynomial
     /// <exception cref="InvalidOperationException">This is the zero polynomial.</exception>
     public int Degree => IsZero ? throw new InvalidOperationException("The zero polynomial has no degree.") : coefficients.Length - 1;
 
+    /// <summary>The coefficients from the constant term up. The last one is not 0.</summary>
+    public IReadOnlyList<Rational> Coefficients => coefficients;
+
+    /// <summary>The sum.</summary>
+    public static Polynomial operator +(Polynomial a, Polynomial b)
+        => new(Enumerable.Range(0, Math.Max(a.coefficients.Length, b.coefficients.Length)).Select(k => a.coefficients.ElementAtOrDefault(k) + b.coefficients.ElementAtOrDefault(k)));
+
     /// <summary>The product.</summary>
     public static Polynomial operator *(Polynomial a, Polynomial b)
     {
@@ -129,5 +136,21 @@ public sealed class Polynomial
     {
         var all = signs.Where(sign => sign != 0).ToList();
         return all.Zip(all.Skip(1)).Count(pair => pair.First != pair.Second);
+    }
+
+    /// <summary>Such as "x^3 - 1/2*x + 5", the highest power first.</summary>
+    public override string ToString()
+    {
+        var text = "";
+        for (var k = coefficients.Length - 1; k >= 0; k--)
+        {
+            var c = coefficients[k];
+            if (c.IsZero) continue;
+            var size = c.Sign < 0 ? -c : c;
+            var power = k switch { 0 => "", 1 => "x", _ => $"x^{k}" };
+            text += (text, c.Sign) switch { ("", < 0) => "-", ("", _) => "", (_, < 0) => " - ", _ => " + " };
+            text += k == 0 ? $"{size}" : size == 1 ? power : $"{size}*{power}";
+        }
+        return text == "" ? "0" : text;
     }
 }
