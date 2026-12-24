@@ -1,0 +1,82 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Numerics;
+
+namespace AngouriMath.Kernel;
+
+/// <summary>An exact fraction, always in lowest terms with a positive denominator.</summary>
+public readonly record struct Rational
+{
+    private readonly BigInteger denominator;
+
+    /// <summary>The number above the line; it carries the sign.</summary>
+    public BigInteger Numerator { get; }
+
+    /// <summary>The number below the line, at least 1. (A default value has 0 stored and is the number 0/1.)</summary>
+    public BigInteger Denominator => denominator.IsZero ? BigInteger.One : denominator;
+
+    /// <summary>The fraction numerator/denominator.</summary>
+    /// <exception cref="DivideByZeroException">The denominator is 0.</exception>
+    public Rational(BigInteger numerator, BigInteger denominator)
+    {
+        if (denominator.IsZero) throw new DivideByZeroException();
+        var common = BigInteger.GreatestCommonDivisor(numerator, denominator) * denominator.Sign;
+        Numerator = numerator / common;
+        this.denominator = denominator / common;
+    }
+
+    /// <summary>A whole number is a fraction.</summary>
+    public static implicit operator Rational(BigInteger value) => new(value, BigInteger.One);
+    /// <summary>A whole number is a fraction.</summary>
+    public static implicit operator Rational(int value) => new(value, BigInteger.One);
+
+    /// <summary>-1, 0 or 1.</summary>
+    public int Sign => Numerator.Sign;
+    /// <summary>Whether this is 0.</summary>
+    public bool IsZero => Numerator.IsZero;
+
+    /// <summary>The sum.</summary>
+    public static Rational operator +(Rational a, Rational b) => new(a.Numerator * b.Denominator + b.Numerator * a.Denominator, a.Denominator * b.Denominator);
+    /// <summary>The number with the other sign.</summary>
+    public static Rational operator -(Rational a) => new(-a.Numerator, a.Denominator);
+    /// <summary>The difference.</summary>
+    public static Rational operator -(Rational a, Rational b) => a + -b;
+    /// <summary>The product.</summary>
+    public static Rational operator *(Rational a, Rational b) => new(a.Numerator * b.Numerator, a.Denominator * b.Denominator);
+    /// <summary>The quotient.</summary>
+    /// <exception cref="DivideByZeroException">The divisor is 0.</exception>
+    public static Rational operator /(Rational a, Rational b) => new(a.Numerator * b.Denominator, a.Denominator * b.Numerator);
+
+    /// <summary>Equal fractions have equal parts, because both are in lowest terms.</summary>
+    public bool Equals(Rational other) => Numerator == other.Numerator && Denominator == other.Denominator;
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(Numerator, Denominator);
+
+    /// <summary>
+    /// The square root, at least 0, if it is a fraction; else null. A fraction in lowest terms is the square of a
+    /// fraction exactly if its numerator and its denominator are squares of whole numbers.
+    /// </summary>
+    public Rational? ExactSquareRoot()
+        => WholeSquareRoot(Numerator) is { } above && WholeSquareRoot(Denominator) is { } below ? new Rational(above, below) : null;
+
+    private static BigInteger? WholeSquareRoot(BigInteger n)
+    {
+        if (n.Sign < 0) return null;
+        // The largest whole r with r^2 <= n, one binary digit at a time from the highest.
+        var r = BigInteger.Zero;
+        for (var bit = (int)(n.GetBitLength() / 2); bit >= 0; bit--)
+        {
+            var next = r + (BigInteger.One << bit);
+            if (next * next <= n) r = next;
+        }
+        return r * r == n ? r : null;
+    }
+
+    /// <summary>Such as "-3/4" or "5".</summary>
+    public override string ToString() => Denominator.IsOne ? Numerator.ToString() : $"{Numerator}/{Denominator}";
+}

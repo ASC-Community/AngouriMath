@@ -1,0 +1,92 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+namespace AngouriMath.Kernel;
+
+/// <summary>A polynomial in one unknown with fractions as coefficients.</summary>
+public sealed class Polynomial
+{
+    // From the constant term up, with a last coefficient that is not 0. The zero polynomial has none.
+    private readonly Rational[] coefficients;
+
+    /// <summary>The polynomial c0 + c1 x + c2 x^2 + ...</summary>
+    public Polynomial(params IEnumerable<Rational> fromTheConstantUp)
+    {
+        var all = fromTheConstantUp.ToList();
+        while (all.Count > 0 && all[^1].IsZero) all.RemoveAt(all.Count - 1);
+        coefficients = [.. all];
+    }
+
+    /// <summary>Whether this is the polynomial 0, which has every number as a root.</summary>
+    public bool IsZero => coefficients.Length == 0;
+
+    /// <summary>The highest power of x. The zero polynomial has no degree.</summary>
+    /// <exception cref="InvalidOperationException">This is the zero polynomial.</exception>
+    public int Degree => IsZero ? throw new InvalidOperationException("The zero polynomial has no degree.") : coefficients.Length - 1;
+
+    /// <summary>The product.</summary>
+    public static Polynomial operator *(Polynomial a, Polynomial b)
+    {
+        if (a.IsZero || b.IsZero) return new();
+        var product = new Rational[a.Degree + b.Degree + 1];
+        for (var i = 0; i <= a.Degree; i++)
+            for (var j = 0; j <= b.Degree; j++)
+                product[i + j] += a.coefficients[i] * b.coefficients[j];
+        return new(product);
+    }
+
+    /// <summary>The derivative: k c x^(k - 1) for each term c x^k.</summary>
+    public Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
+
+    /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0.</summary>
+    private Polynomial Remainder(Polynomial divisor)
+    {
+        var rest = this;
+        while (!rest.IsZero && rest.Degree >= divisor.Degree)
+        {
+            // Subtract the multiple of the divisor that takes away the highest term.
+            var factor = rest.coefficients[^1] / divisor.coefficients[^1];
+            var shift = rest.Degree - divisor.Degree;
+            rest = new(rest.coefficients.Take(rest.Degree).Select((c, k) => k < shift ? c : c - factor * divisor.coefficients[k - shift]));
+        }
+        return rest;
+    }
+
+    /// <summary>The greatest common divisor, up to a constant factor, by Euclid's algorithm.</summary>
+    public static Polynomial GreatestCommonDivisor(Polynomial a, Polynomial b)
+    {
+        while (!b.IsZero)
+        {
+            (a, b) = (b, a.Remainder(b));
+            // Dividing by the highest coefficient changes no divisor and keeps the numbers short.
+            if (!b.IsZero) { var highest = b.coefficients[^1]; b = new(b.coefficients.Select(c => c / highest)); }
+        }
+        return a;
+    }
+
+    /// <summary>Whether the polynomial is 0 at x.</summary>
+    /// <remarks>
+    /// With s = sqrt(r), every value is u + v s for fractions u and v, since s^2 = r. If r is 0 the value is u. Otherwise s is
+    /// irrational, and u + v s = 0 only for u = v = 0: with v not 0, s would be the fraction -u/v.
+    /// </remarks>
+    public bool IsZeroAt(QuadraticNumber x)
+    {
+        Rational u = 0, v = 0, c = x.Center, d = x.Radicand.IsZero ? 0 : x.Minus ? -1 : 1;
+        // Horner's scheme: value := value * (c + d s) + the next coefficient.
+        foreach (var coefficient in coefficients.Reverse())
+            (u, v) = (u * c + v * d * x.Radicand + coefficient, u * d + v * c);
+        return u.IsZero && v.IsZero;
+    }
+
+    /// <summary>The number of different complex roots of a polynomial that is not 0.</summary>
+    /// <remarks>
+    /// Over the complex numbers p = a (x - z1)^m1 ... (x - zk)^mk, with m1 + ... + mk = deg p. The derivative has the factor (x - zi)
+    /// exactly mi - 1 times, so the greatest common divisor of p and p' has degree deg p - k. The algorithm of Euclid gives the same
+    /// divisor over the fractions as over the complex numbers.
+    /// </remarks>
+    public int CountDifferentRoots() => Degree - GreatestCommonDivisor(this, Derivative()).Degree;
+}

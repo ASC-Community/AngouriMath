@@ -1,0 +1,30 @@
+name: 'Kernel Test'
+
+# The kernel references nothing, so its tests need no more than its own folder and run in seconds.
+# https://github.com/asc-community/AngouriMath/issues/2766
+on:
+  push:
+    branches:
+      - master
+      - v3
+  pull_request:
+    branches:
+      - '*'
+
+permissions:
+  contents: read
+
+jobs:
+  Test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Setup .NET 10
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: '10.x'
+
+    - name: Test
+      run: dotnet test Sources/Tests/KernelUnitTests -c Release

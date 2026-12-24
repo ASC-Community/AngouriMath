@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  The part of AngouriMath that has to be right: it checks a claim and says whether it is proved.
+  It references nothing, so nothing outside this folder can make a false claim pass, and it is
+  meant to be read whole.
+  https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>
