@@ -24,21 +24,25 @@ public readonly record struct Enclosure
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits)
+    public static Enclosure? Of(Term term, int digits) => Of(term, digits, 0);
+
+    private static Enclosure? Of(Term term, int digits, int depth)
     {
+        // Nothing is shown about a term that is nested deeper than this: going on would end the program.
+        if (depth > 1000) return null;
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
-            case Term.Sum(var a, var b): return Of(a, digits) is { } x && Of(b, digits) is { } y ? Rounded(x.Low + y.Low, x.High + y.High, digits) : null;
-            case Term.Product(var a, var b): return Of(a, digits) is { } p && Of(b, digits) is { } q ? Product(p, q, digits) : null;
+            case Term.Sum(var a, var b): return Of(a, digits, depth + 1) is { } x && Of(b, digits, depth + 1) is { } y ? Rounded(x.Low + y.Low, x.High + y.High, digits) : null;
+            case Term.Product(var a, var b): return Of(a, digits, depth + 1) is { } p && Of(b, digits, depth + 1) is { } q ? Product(p, q, digits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
             case Term.Quotient(var a, var b):
-                return Of(a, digits) is { } above && Of(b, digits) is { } below && below.Low.Sign * below.High.Sign > 0
+                return Of(a, digits, depth + 1) is { } above && Of(b, digits, depth + 1) is { } below && below.Low.Sign * below.High.Sign > 0
                     ? Product(above, new(1 / below.High, 1 / below.Low), digits)
                     : null;
             // The square root rises.
             case Term.SquareRoot(var a):
-                return Of(a, digits) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+                return Of(a, digits, depth + 1) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }

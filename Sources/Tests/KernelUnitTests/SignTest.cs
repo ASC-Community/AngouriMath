@@ -99,6 +99,8 @@ public class SignTest
     // It is the root of 0, but nothing here shows that the number below the root is not below 0.
     [Fact] public void ARootThatMayNotExistHasNoEnclosure() => Assert.Null(Enclosure.Of(Sqrt(Sqrt(2) * Sqrt(2) - 2), 64));
     [Fact] public void NothingFollowsFromARootThatMayNotExist() => Is(Sign.Unknown, 1 + Sqrt(Sqrt(2) * Sqrt(2) - 2));
+    [Fact] public void ATermNestedTooDeeplyIsUnknown() => Is(Sign.Unknown, Enumerable.Range(0, 100_000).Aggregate((Term)1, (sum, _) => sum + 1));
+    [Fact] public void ALongSumIsDecided() => Is(Sign.Positive, Enumerable.Range(0, 900).Aggregate((Term)1, (sum, _) => sum + 1));
     // Far smaller than the last binary digit of the finest enclosure would be, if digits were counted from the point.
     [Fact] public void ANumberSmallerThanAnyFixedStep() => Is(Sign.Positive, Tiny * Tiny * Tiny * Tiny * Tiny * Tiny * Sqrt(2));
 }
