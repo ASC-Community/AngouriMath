@@ -79,6 +79,7 @@ public static class Claims
             Term.Logarithm(var a) => Functions(a).Append(term),
             Term.Sine(var a) => Functions(a).Append(term),
             Term.Cosine(var a) => Functions(a).Append(term),
+            Term.Arctangent(var a) => Functions(a).Append(term),
             Term.CircleNumber => [term],
             _ => []
         };

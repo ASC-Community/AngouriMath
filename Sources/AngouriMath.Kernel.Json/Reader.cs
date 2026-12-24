@@ -91,7 +91,7 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
             result = value;
             for (var k = 1; k < power; k++) result = Short(arithmetic.Multiply(result, value));
         }
-        return whole.Groups["minus"].Length > 0 ? arithmetic.Divide(arithmetic.Number(1), result) : result;
+        return Short(whole.Groups["minus"].Length > 0 ? arithmetic.Divide(arithmetic.Number(1), result) : result);
     }
 
     /// <summary>A whole number, or one in brackets, which may be below 0: 3^2, 3^(2) and 10^(-2).</summary>
@@ -124,7 +124,8 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         var name = text[start..at];
         if (!Take('(')) return arithmetic.Name(name, null);
         var argument = Sum(depth + 1);
-        return Take(')') ? arithmetic.Name(name, argument) : throw Unexpected();
+        // This may hold the argument more than once: tan(x) is sin(x)/cos(x). So forty of them in each other would never end.
+        return Take(')') ? Short(arithmetic.Name(name, argument)) : throw Unexpected();
     }
 
     /// <summary>A decimal is the fraction it is written as: 1.25 is 5/4.</summary>

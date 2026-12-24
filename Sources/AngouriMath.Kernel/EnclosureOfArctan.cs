@@ -1,0 +1,52 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+namespace AngouriMath.Kernel;
+
+public readonly partial record struct Enclosure
+{
+    /// <summary>An enclosure of arctan x, or null if none is found.</summary>
+    private static Enclosure? Arctan(Rational x, int digits)
+    {
+        if (x.IsZero) return new(0, 0);
+        // arctan(-x) = -arctan x
+        if (x.Sign < 0) return Arctan(-x, digits) is { } opposite ? new(-opposite.High, -opposite.Low) : null;
+        return Arctan(x, GuessedArctan(x, digits), digits);
+    }
+
+    /// <summary>An enclosure of arctan x around the guess, for x at least 0. With a poor guess it is wide, or null, but never wrong.</summary>
+    /// <remarks>
+    /// Let t = arctan x. Then t is in [0, pi/2), and sin t = x cos t with cos t above 0. So for each b
+    ///   sin(b - t) = sin b cos t - cos b sin t = cos t (sin b - x cos b).
+    /// For b from -1 to 3, b - t is above -1 - pi/2 and at most 3, so it is between -pi and pi. There, sin(b - t) has the sign of b - t.
+    /// So if sin a - x cos a &lt;= 0, then a &lt;= arctan x, and if sin b - x cos b &gt;= 0, then arctan x &lt;= b.
+    /// </remarks>
+    internal static Enclosure? Arctan(Rational x, Rational guess, int digits)
+    {
+        for (var margin = PowerOf2(4 - digits); (margin - 1).Sign < 0; margin *= 16)
+        {
+            var (a, b) = (guess - margin, guess + margin);
+            if ((a + 1).Sign < 0 || (b - 3).Sign > 0) return null;
+            var ((sinA, cosA), (sinB, cosB)) = (SinAndCos(a, digits)!.Value, SinAndCos(b, digits)!.Value);
+            if ((sinA.High - x * cosA.Low).Sign <= 0 && (sinB.Low - x * cosB.High).Sign >= 0) return new(a, b);
+        }
+        return null;
+    }
+
+    // arctan x = y + arctan u for u = (x cos y - sin y)/(cos y + x sin y). As arctan u is about u, y + u has about three times as many right digits as y.
+    private static Rational GuessedArctan(Rational x, int digits)
+    {
+        var y = new Rational(4, 5);
+        for (var right = 1; right < digits; right *= 3)
+        {
+            var work = Math.Min(3 * right, digits) + 30;
+            var (sin, cos) = SinAndCos(y, work)!.Value;
+            y = RoundedDown(y + (x * cos.Low - sin.Low) / (cos.Low + x * sin.Low), work);
+        }
+        return y;
+    }
+}

@@ -68,7 +68,7 @@ internal static class ZeroBound
                 (result, written) = (x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y)), (typeof(Term.SquareRoot), 0, under, 0));
                 break;
             // There is no such bound for these.
-            case Term.Exponential or Term.Logarithm or Term.CircleNumber or Term.Sine or Term.Cosine: return null;
+            case Term.Exponential or Term.Logarithm or Term.CircleNumber or Term.Sine or Term.Cosine or Term.Arctangent: return null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
         result = (BigInteger.Max(result.U, 1), BigInteger.Max(result.L, 1));

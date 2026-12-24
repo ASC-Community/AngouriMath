@@ -7,7 +7,7 @@
 
 namespace AngouriMath.Kernel;
 
-/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x and cos x.</summary>
+/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x, cos x and arctan x.</summary>
 /// <remarks>It may have no value: a division by 0, the square root of a number below 0, and ln x for x at most 0 have none.</remarks>
 public abstract record Term
 {
@@ -34,6 +34,7 @@ public abstract record Term
             CircleNumber => (2, "pi"),
             Sine(var a) => (2, $"sin({a})"),
             Cosine(var a) => (2, $"cos({a})"),
+            Arctangent(var a) => (2, $"arctan({a})"),
             _ => throw new InvalidOperationException("A term of an unknown kind.")
         };
         return holds < needed ? $"({text})" : text;
@@ -60,6 +61,8 @@ public abstract record Term
     public sealed record Sine(Term A) : Term;
     /// <summary>cos a, with a in radians.</summary>
     public sealed record Cosine(Term A) : Term;
+    /// <summary>arctan a: the angle between -pi/2 and pi/2 whose tangent is a.</summary>
+    public sealed record Arctangent(Term A) : Term;
 
     /// <summary>A fraction.</summary>
     public static implicit operator Term(Rational value) => new Constant(value);
@@ -85,4 +88,6 @@ public abstract record Term
     public static Term Sin(Term a) => new Sine(a);
     /// <summary>cos a, with a in radians.</summary>
     public static Term Cos(Term a) => new Cosine(a);
+    /// <summary>arctan a: the angle between -pi/2 and pi/2 whose tangent is a.</summary>
+    public static Term Arctan(Term a) => new Arctangent(a);
 }
