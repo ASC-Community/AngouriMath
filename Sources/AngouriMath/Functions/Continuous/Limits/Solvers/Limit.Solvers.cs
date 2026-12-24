@@ -62,7 +62,7 @@ namespace AngouriMath.Functions.Algebra
             // nodes decline a jump themselves (LimitOfAStepFunction, Signumf's override), and this is where the declined
             // node was answered anyway, as part of the expression it is in.
             // https://github.com/asc-community/AngouriMath/issues/2266
-            if (res.Nodes.Any(SitsOnAJump))
+            if (res.Nodes.Any(SitsOnAJump) || expr.Nodes.Any(node => LimitFunctional.JumpsWhereItIsPutIn(node, x, Infinity)))
                 return null;
             // Nor where an argument is taken of two infinite parts, whose direction is a comparison of their rates that the
             // arithmetic did not make: arg(-oo - ooi) evaluates to -3 pi/4 whichever way the number points, and
@@ -436,6 +436,13 @@ namespace AngouriMath.Functions.Algebra
                     return (-1, 1);
                 case Arctanf or Arccotanf when IsRealValued(expr.DirectChildren[0], x):
                     return Widened(-System.Math.PI / 2, System.Math.PI / 2);
+                // A remainder lies between 0 and its divisor, and a bracket is 0 or 1 where its statement is one about
+                // real numbers. https://github.com/asc-community/AngouriMath/issues/3162
+                case Modf(var dividend, var modulus) when !modulus.ContainsNode(x) && IsRealValued(dividend, x):
+                    return modulus.Evaled is Real { IsFinite: true, IsNaN: false, IsZero: false } period
+                        ? Widened(System.Math.Min(period.AsDouble(), 0), System.Math.Max(period.AsDouble(), 0)) : null;
+                case Iversonf(var statement) when IsAStatementAboutReals(statement):
+                    return (0, 1);
                 case Absf(var argument):
                     if (Enclosure(argument, x) is not var (low, high))
                         return null;
@@ -474,6 +481,16 @@ namespace AngouriMath.Functions.Algebra
                 default:
                     return null;
             }
+
+            // Not a divisibility or a congruence, which has no truth value off the whole numbers.
+            bool IsAStatementAboutReals(Entity statement)
+                => statement switch
+                {
+                    Notf or Andf or Orf => statement.DirectChildren.All(IsAStatementAboutReals),
+                    Lessf or LessOrEqualf or Greaterf or GreaterOrEqualf or Equalsf => statement.DirectChildren.All(side => IsRealValued(side, x)),
+                    Set.Inf(var element, var set) => IsRealValued(element, x) && !set.ContainsNode(x),
+                    _ => false
+                };
 
             // double.IsFinite is not on netstandard2.0, which the library ships.
             static bool IsAFiniteDouble(double value) => !double.IsNaN(value) && !double.IsInfinity(value);

@@ -281,11 +281,15 @@ namespace AngouriMath.Tests.Convenience
                 Issue2785_ADerivativeIsDeclinedOnlyWhereTheExpressionJumps(input, at, re, im);
         }
 
-        // An argument not known to be continuous anywhere is asked only its one-sided limits, and
-        // where they are not found the derivative is left unevaluated: iverson(x > 0) jumps at 0.
+        // An argument not known to be continuous anywhere is asked only its one-sided limits, which are -1 and 1 here:
+        // iverson(x > 0) jumps at 0. https://github.com/asc-community/AngouriMath/issues/3162
         [Fact]
-        public void Issue2812_AnArgumentNotKnownToBeContinuousIsDeclinedWhereItsLimitsAreNotFound()
-            => Assert.False("floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x").Substitute("x", 0).Evaled is Entity.Number);
+        public void Issue2812_AnArgumentNotKnownToBeContinuousIsAskedItsOneSidedLimits()
+        {
+            var derivative = "floor(x / 2 + iverson(x > 0))".ToEntity().Differentiate("x");
+            Assert.Equal(MathS.NaN, derivative.Substitute("x", 0).Evaled);
+            Assert.Equal(Entity.Number.Integer.Zero, derivative.Substitute("x", 1).Evaled);
+        }
 
         // e ^ ln(t) is t and sqrt(t) ^ 2 is t on either side of the logarithm's cut, so neither
         // argument jumps and no one-sided limit is asked: at i/2, i x is -1/2 and moving x along

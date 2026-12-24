@@ -507,10 +507,14 @@ namespace AngouriMath
             // A condition on the name the limit binds stays inside it, where it says which points
             // near the destination the body has a value at: lifted out, 1 provided not t = 0 left t
             // free outside the limit of floor(round(t / t)).
+            // So do the predicates of a piecewise: x provided sin(1/x) > 0, 1 otherwise, at 0 was that piecewise of the
+            // cases' limits, with x free in it. https://github.com/asc-community/AngouriMath/issues/3162
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
             {
-                if (Expression.InnerSimplified(isExact) is Providedf { Predicate: var predicate } body && predicate.ContainsNode(Var))
+                if (Expression.InnerSimplified(isExact) is var body
+                    && (body is Providedf { Predicate: var predicate } && predicate.ContainsNode(Var)
+                        || body is Piecewise { Cases: var cases } && cases.Any(@case => @case.Predicate.ContainsNode(Var))))
                 {
                     var destination = Destination.InnerSimplified(isExact);
                     return Limited(body, destination, (Var, ApproachFrom)) ?? New(body, Var, destination, ApproachFrom);

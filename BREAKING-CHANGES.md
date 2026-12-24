@@ -40,6 +40,38 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.2 — since 2.11.1
+
+### A limit sees the jumps of `mod`, `iverson` and `primepi`
+
+**Silent.** The limit of an expression with one of these inside was the value at the destination, where the function jumps
+there: `(x mod 1)^2` had the limit 0 at 3 from both sides, and from below its values go to 1. Each side now has the limit of
+the values on it, and the two-sided limit is `NaN`, no limit, where the sides differ. The same holds for a jump of `arg` at
+its cut, for the cases of a piecewise inside an expression, and at an infinity.
+
+| Limit | Was (2.11.1): left, right, two-sided | Now |
+|---|---|---|
+| `(x mod 1)^2` at 3 | 0, 0, 0 | 1, 0, `NaN` |
+| `(x mod 1) + x` at 3 | 3, 3, 3 | 4, 3, `NaN` |
+| `(x mod 1)/x` at 0 | 1, 1, 1 | `-oo`, 1, `NaN` |
+| `iverson(x > 3) * x` at 3 | 0, 0, 0 | 0, 3, `NaN` |
+| `iverson(x = 3) * x` at 3 | 3, 3, 3 | 0, 0, 0 |
+| `primepi(x)^2` at 3 | 4, 4, 4 | 1, 4, `NaN` |
+| `e^(x mod 2)` at 4 | 1, 1, 1 | `e^2`, 1, `NaN` |
+| `(x mod 1) + (-x mod 1)` at 0 | 0, 0, 0 | 1, 1, 1 |
+| `2 * arg(-1 + i * x)` at 0 | `-2 pi`, `2 pi`, `2 pi` | `-2 pi`, `2 pi`, `NaN` |
+| `((3 - 1/x) mod 3) * 2` at `+oo` | 0 | 6 |
+| `x mod 1` at 3 | unevaluated | 1, 0, `NaN` |
+| `gcd(x, 6) * x` at 3 | 9, 9, 9 | unevaluated |
+
+A function of whole numbers, such as `gcd`, `lcm` and `phi`, has no values beside one, and its limit is left unevaluated.
+A piecewise whose condition is not decided near the destination stays inside the limit: that of
+`piecewise(x provided x > 3, 1 provided true)` at a symbol `a` was `piecewise(a provided x > 3, 1 provided true)`, with
+the bound `x` free in it. The derivative of `floor(x / 2 + iverson(x > 0))` at 0, which asks such a limit, is `NaN` and was
+unevaluated. [#3162](https://github.com/asc-community/AngouriMath/issues/3162)
+
+---
+
 ## 2.11.1 — since 2.11.0
 
 ### In WebAssembly, `i` is the imaginary unit again
