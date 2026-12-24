@@ -55,8 +55,9 @@ internal static class ZeroBound
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
             // (Where a root is 0, the second is 0/0. Then take 0/1 for that root: all rules rise with u and l, so the bound found here is still one.)
             case Term.SquareRoot(var a):
-                roots.Add(term);
                 if (Parts(a, roots, limit, depth + 1) is not var (x, y)) return null;
+                // Only now, as this goes through all of the term, and it is known not to be nested too deeply.
+                roots.Add(term);
                 result = x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y));
                 break;
             // There is no such bound for these.
