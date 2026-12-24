@@ -31,10 +31,60 @@ public class SignTest
     // sqrt(1 + t) - 1 is about t/2
     [Fact] public void ATinyDifference() => Is(Sign.Positive, Sqrt(1 + Tiny) - 1);
     // (sqrt(2) - 1)^2 = 3 - 2 sqrt(2)
-    [Fact] public void EqualNumbersInTwoFormsAreNotDecided() => Is(Sign.Unknown, (Sqrt(2) - 1) * (Sqrt(2) - 1) - (3 - 2 * Sqrt(2)));
-    [Fact] public void Sqrt2Squared() => Is(Sign.Unknown, Sqrt(2) * Sqrt(2) - 2);
+    [Fact] public void EqualNumbersInTwoForms() => Is(Sign.Zero, (Sqrt(2) - 1) * (Sqrt(2) - 1) - (3 - 2 * Sqrt(2)));
+    [Fact] public void Sqrt2Squared() => Is(Sign.Zero, Sqrt(2) * Sqrt(2) - 2);
     [Fact] public void ExactRootsGiveAnExact0() => Is(Sign.Zero, Sqrt(new Rational(9, 4)) - new Rational(3, 2));
     [Fact] public void AProductWith0Is0IfTheOtherHasAValue() => Is(Sign.Zero, 0 * Sqrt(2));
+
+    // ---- 0, proved by a bound
+
+    [Fact] public void Sqrt2TimesSqrt3IsSqrt6() => Is(Sign.Zero, Sqrt(2) * Sqrt(3) - Sqrt(6));
+    // (sqrt(2) + sqrt(3))^2 = 5 + 2 sqrt(6)
+    [Fact] public void ARootInsideARoot() => Is(Sign.Zero, Sqrt(2) + Sqrt(3) - Sqrt(5 + 2 * Sqrt(6)));
+    [Fact] public void ARootInsideARootThatIsAlmostEqual() => Is(Sign.Positive, Sqrt(2) + Sqrt(3) - Sqrt(5 + 2 * Sqrt(6) - Tiny));
+    [Fact] public void OneOverSqrt2IsHalfOfSqrt2() => Is(Sign.Zero, 1 / Sqrt(2) - Sqrt(2) / 2);
+    // 1/(sqrt(2) + 1) = sqrt(2) - 1
+    [Fact] public void AQuotient() => Is(Sign.Zero, 1 / (Sqrt(2) + 1) - Sqrt(2) + 1);
+    [Fact] public void SmallFractionsAreNot0() => Is(Sign.Positive, Tiny * Sqrt(2) * Sqrt(2) - Tiny * new Rational(19, 10));
+    [Fact] public void SmallFractionsThatAreEqual() => Is(Sign.Zero, Tiny * Sqrt(2) * Sqrt(2) - Tiny * 2);
+    // The sum of the roots of 2 to 9 less itself in another order: 8 roots, so 256 conjugates.
+    [Fact] public void ManyRoots() => Is(Sign.Zero, Enumerable.Range(2, 8).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 8).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
+    // With 30 roots the bound is out of reach, so nothing is said.
+    [Fact] public void TooManyRoots() => Is(Sign.Unknown, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 30).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
+
+    // ---- the bound itself, worked out by hand: (2^n - 1) (binary digits of u) + (binary digits of l), for n different roots
+
+    private static void Bound(int expected, Term term) => Assert.Equal(expected, ZeroBound.Digits(term, 1000));
+
+    [Fact] public void BoundOfAFraction() => Bound(0 + 3, new Rational(3, 7));                              // l = 7
+    [Fact] public void BoundOfARoot() => Bound(2 + 1, Sqrt(2));                                             // u = 2, l = 1
+    [Fact] public void BoundOfASum() => Bound(5 + 3, Sqrt(2) + new Rational(5, 7));                         // u = 2*7 + 5*1 = 19, l = 7
+    [Fact] public void BoundOfAProduct() => Bound(4 + 3, Sqrt(2) * new Rational(5, 7));                     // u = 2*5 = 10, l = 7
+    [Fact] public void BoundOfAQuotient() => Bound(4 + 3, Sqrt(2) / new Rational(5, 7));                    // u = 2*7 = 14, l = 5
+    [Fact] public void BoundOfTheRootOfAFractionAbove1() => Bound(3 + 2, Sqrt(new Rational(5, 3)));         // u = 4, above the root of 15, and l = 3
+    [Fact] public void BoundOfTheRootOfAFractionBelow1() => Bound(2 + 3, Sqrt(new Rational(3, 5)));         // u = 3, l = 4
+    [Fact] public void BoundWithTwoRoots() => Bound(3 * 3 + 1, Sqrt(2) + Sqrt(3));                          // u = 2 + 2 = 4, l = 1
+    [Fact] public void ARootThatOccursTwiceCountsOnce() => Bound(4 + 1, Sqrt(2) * Sqrt(2) + Sqrt(2) * Sqrt(2));   // u = 4 + 4 = 8, l = 1
+    [Fact] public void NoBoundAboveTheLimit() { Assert.Equal(10, ZeroBound.Digits(Sqrt(2) + Sqrt(3), 10)); Assert.Null(ZeroBound.Digits(Sqrt(2) + Sqrt(3), 9)); }
+
+    // ---- numbers that are close to their bound, and not 0
+
+    // 99^2 = 9801 and 2 * 70^2 = 9800, so this is about 0.0000722. Its bound is 1/(239 * 70), about 0.0000598.
+    [Fact] public void AFractionCloseToSqrt2() => Is(Sign.Positive, new Rational(99, 70) - Sqrt(2));
+
+    // (sqrt(2) - 1)^k is 2^(-1.27 k), and its bound is about 2^(-1.58 k).
+    [Theory, InlineData(10), InlineData(100), InlineData(700)]
+    public void APowerOfSqrt2Less1(int k) => Is(Sign.Positive, Enumerable.Repeat(Sqrt(2) - 1, k).Aggregate((a, b) => a * b));
+    // The same power written as p - q sqrt(2), the difference of two large numbers. For 30 and 115 its first enclosure, of 64 or 256
+    // binary digits, contains 0 and is already narrower than the square root of the bound.
+    [Theory, InlineData(10), InlineData(30), InlineData(100), InlineData(115), InlineData(700)]
+    public void APowerOfSqrt2Less1MultipliedOut(int k)
+    {
+        // (p - q s)(s - 1) = (-p - 2 q) + (p + q) s for s = sqrt(2)
+        var (p, q) = (BigInteger.One, BigInteger.Zero);
+        for (var i = 0; i < k; i++) (p, q) = (-p - 2 * q, -p - q);
+        Is(Sign.Positive, (Rational)p - (Rational)q * Sqrt(2));
+    }
 
     // ---- no value
 

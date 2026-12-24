@@ -15,4 +15,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="KernelUnitTests" />
+  </ItemGroup>
+
 </Project>

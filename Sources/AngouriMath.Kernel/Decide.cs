@@ -5,6 +5,8 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Numerics;
+
 namespace AngouriMath.Kernel;
 
 /// <summary>What is proved about the sign of a number.</summary>
@@ -25,17 +27,21 @@ public static class Decide
 {
     /// <summary>The sign of a number, from finer and finer enclosures.</summary>
     /// <remarks>
-    /// An enclosure with both ends above 0 proves that the number is. One that contains 0 proves nothing, however narrow it is: only
-    /// the enclosure [0, 0] proves that a number is 0. So sqrt(2) sqrt(2) - 2 is unknown here.
+    /// An enclosure with both ends above 0 proves that the number is. One that contains 0 proves nothing by itself, however narrow it
+    /// is. It proves that the number is 0 if it lies within the number's own <see cref="ZeroBound"/>.
     /// </remarks>
     public static Sign SignOf(Term term)
     {
-        for (var digits = 64; digits <= 4096; digits *= 4)
+        const int First = 64, Last = 16384;
+        var bound = ZeroBound.Digits(term, Last - First);
+        for (var digits = First; digits <= Last; digits *= 4)
             if (Enclosure.Of(term, digits) is { } number)
             {
                 if (number.Low.Sign > 0) return Sign.Positive;
                 if (number.High.Sign < 0) return Sign.Negative;
-                if (number.Low.IsZero && number.High.IsZero) return Sign.Zero;
+                if (bound is { } b && IsWithin(number.Low) && IsWithin(number.High)) return Sign.Zero;
+
+                bool IsWithin(Rational end) => (end * end * (BigInteger.One << (2 * b)) - 1).Sign < 0;
             }
         return Sign.Unknown;
     }

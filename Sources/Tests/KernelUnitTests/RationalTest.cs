@@ -51,4 +51,18 @@ public sealed class RationalTest
         Assert.Equal(new Rational(large, 3), new Rational(large * large, 9).ExactSquareRoot());
         Assert.Null(new Rational(large * large + 1, 9).ExactSquareRoot());
     }
+
+    // Every n up to 5000, and numbers on both sides of large squares.
+    [Fact] public void TheSquareRootRoundedDown()
+    {
+        var numbers = Enumerable.Range(0, 5000).Select(n => (BigInteger)n).ToList();
+        for (var bits = 10; bits < 700; bits += 23)
+            foreach (var root in new[] { BigInteger.One << bits, (BigInteger.One << bits) - 1, (BigInteger.One << bits) / 3 })
+                numbers.AddRange([root * root - 1, root * root, root * root + 1, root * root + 2 * root]);
+        foreach (var n in numbers)
+        {
+            var r = Rational.FloorSquareRoot(n);
+            Assert.True(r * r <= n && n < (r + 1) * (r + 1), $"{n}");
+        }
+    }
 }
