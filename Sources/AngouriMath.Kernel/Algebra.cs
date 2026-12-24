@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace AngouriMath.Kernel;
@@ -16,6 +17,7 @@ namespace AngouriMath.Kernel;
 /// whatever the letters stand for. Two functions become the same letter only if they are the same function of equal numbers.
 /// The coefficients have no functions, only fractions and roots, so <see cref="ZeroBound"/> decides about them.
 /// In a number without functions, the roots are the letters.
+/// Before ln x becomes a letter, it is written with simpler ones, by the rules at <see cref="Ln"/>.
 /// </remarks>
 internal sealed class Algebra
 {
@@ -25,6 +27,7 @@ internal sealed class Algebra
     private readonly List<(Term Function, Fraction? Argument)> letters = [];
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Term, Fraction?> knownLogarithms = new(ReferenceEqualityComparer.Instance);
     private int work;
 
     private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
@@ -71,8 +74,50 @@ internal sealed class Algebra
             case Term.Sum(var a, var b): return Read(a) is { } x && Read(b) is { } y ? Sum(x, y) : null;
             case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
             case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
-            default: return new(new() { [Letter(term).ToString()] = 1 }, One);
+            case Term.Logarithm(var a): return Ln(a);
+            default: return Alone(term);
         }
+    }
+
+    private Fraction Alone(Term function) => new(new() { [Letter(function).ToString()] = 1 }, One);
+
+    /// <summary>ln |x|, written with simpler logarithms. That is ln x, as ln x has a value and so x is above 0.</summary>
+    /// <remarks>With |x| the rules hold for all numbers except 0. So no part of x has to be shown to be above 0.</remarks>
+    private Fraction? Ln(Term x)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (!knownLogarithms.TryGetValue(x, out var result)) knownLogarithms[x] = result = Worked();
+        return result;
+
+        Fraction? Worked()
+        {
+            switch (x)
+            {
+                case Term.Constant(var value): return LnOfWhole(BigInteger.Abs(value.Numerator)) is { } n && LnOfWhole(value.Denominator) is { } d ? Difference(n, d) : null;
+                // ln |a b| = ln |a| + ln |b|
+                case Term.Product(var a, var b): return Ln(a) is { } p && Ln(b) is { } q ? Sum(p, q) : null;
+                // ln |a/b| = ln |a| - ln |b|
+                case Term.Quotient(var a, var b): return Ln(a) is { } v && Ln(b) is { } w ? Difference(v, w) : null;
+                // ln of the root of a = (ln |a|)/2
+                case Term.SquareRoot(var a): return Ln(a) is { } r ? Times(new Rational(1, 2), r) : null;
+                // ln e^a = a
+                case Term.Exponential(var a): return Read(a);
+                default: return Alone(Term.Ln(x));
+            }
+        }
+    }
+
+    // For n above 0: ln(2^3 5 k) = 3 ln 2 + ln 5 + ln k, for what is left after dividing by 2, 3, 4, ... as often as possible.
+    private Fraction? LnOfWhole(BigInteger n)
+    {
+        Fraction? sum = new(new(), One);
+        for (var k = 2; k < 10_000 && n > 1; k++)
+        {
+            var times = 0;
+            for (; (n % k).IsZero; n /= k) times++;
+            if (times > 0 && sum is { } before) sum = Times(times, Alone(Term.Ln(k))) is { } part ? Sum(before, part) : null;
+        }
+        return n.IsOne || sum is not { } all ? sum : Sum(all, Alone(Term.Ln(new Rational(n, 1))));
     }
 
     // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
@@ -111,7 +156,9 @@ internal sealed class Algebra
 
     private static Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below) => above is null || below is null ? null : new(above, below);
 
-    private Fraction? Difference(Fraction x, Fraction y) => Product(y.Above, new() { [""] = -1 }) is { } minus ? Sum(x, y with { Above = minus }) : null;
+    private Fraction? Difference(Fraction x, Fraction y) => Times(-1, y) is { } minus ? Sum(x, minus) : null;
+
+    private Fraction? Times(Rational c, Fraction x) => Product(x.Above, new() { [""] = c }) is { } above ? x with { Above = above } : null;
 
     private Fraction? Sum(Fraction x, Fraction y)
         => ReferenceEquals(x.Below, y.Below) || IsOne(x.Below) && IsOne(y.Below) ? new(Sum(x.Above, y.Above), x.Below)

@@ -96,9 +96,9 @@ public class ExpAndLnTest
     [Fact] public void LargeExponents() { Is(Sign.Positive, Exp(-16000)); Is(Sign.Unknown, Exp(17000)); Is(Sign.Unknown, Exp(-17000)); }
     [Fact] public void ProductsOfLargePowers() { Is(Sign.Positive, Exp(10000) * Exp(10000)); Is(Sign.Unknown, Exp(12000) * Exp(12000)); Is(Sign.Unknown, 1 / Exp(12000) / Exp(12000)); }
 
-    // Nothing here proves that a number with e^x or ln x is 0, so numbers that are 0 stay unknown.
+    [Fact] public void Ln4IsTwiceLn2() => Is(Sign.Zero, Ln(4) - 2 * Ln(2));
+    // There are no rules for e^x yet, so this stays unknown.
     [Fact] public void EToLn2IsNotDecided() => Is(Sign.Unknown, Exp(Ln(2)) - 2);
-    [Fact] public void Ln4IsTwiceLn2IsNotDecided() => Is(Sign.Unknown, Ln(4) - 2 * Ln(2));
     [Fact] public void EToLn2AlmostEqual() => Is(Sign.Negative, Exp(Ln(2)) - 2 - Tiny);
 
     [Fact] public void LnOf0AndBelowHasNoValue() { Is(Sign.Unknown, Ln(0)); Is(Sign.Unknown, Ln(-1)); Is(Sign.Unknown, Ln(Sqrt(2) * Sqrt(2) - 2)); }

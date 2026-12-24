@@ -59,7 +59,7 @@ public class ComparisonTest
     }
 
     // Equal, but nothing here proves it.
-    [Theory, InlineData("sin(pi)", "0"), InlineData("ln(4)", "2ln(2)"), InlineData("e^(ln(2))", "2"), InlineData("2^(1/3) * 2^(2/3)", "2")]
+    [Theory, InlineData("sin(pi)", "0"), InlineData("e^(ln(2))", "2"), InlineData("2^(1/3) * 2^(2/3)", "2")]
     public void Unknown(string left, string right) { foreach (var relation in new[] { "=", "!=", "<", ">", "<=", ">=" }) Is("unknown", left, relation, right); }
 
     // A side without a value is in no relation to anything, also not where the part without a value seems to cancel.

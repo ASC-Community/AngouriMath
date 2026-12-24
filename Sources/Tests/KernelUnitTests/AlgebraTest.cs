@@ -47,7 +47,6 @@ public class AlgebraTest
     [InlineData("pi*sqrt(2)", "pi*(sqrt(2) + 10^(-99)*sqrt(3))", "refuted")]
     [InlineData("pi*(sqrt(2) + 10^(-99)*sqrt(3))", "pi*sqrt(2)", "refuted")]
     [InlineData("pi + 10^(-99)*sin(1)", "pi + 10^(-99)*cos(1)", "refuted")]
-    [InlineData("ln(4)", "2ln(2)", "unknown")]
     [InlineData("sin(1)^2 + cos(1)^2", "1", "unknown")]
     [InlineData("sqrt(pi)*sqrt(pi)", "pi", "unknown")]
     [InlineData("sin(pi)", "0", "unknown")]
@@ -60,6 +59,52 @@ public class AlgebraTest
 
     // 25 roots are too many for the bound, and 2^25 choices of signs.
     [Fact] public void ManyRoots() { var text = string.Join("+", Enumerable.Range(2, 25).Select(n => $"sqrt({n})")); Assert.Equal("proved", Check(text, text)); }
+
+    // ---- rules for ln
+
+    [Theory]
+    [InlineData("ln(4)", "2ln(2)")]
+    [InlineData("ln(12)", "2ln(2) + ln(3)")]
+    [InlineData("ln(2/9)", "ln(2) - 2ln(3)")]
+    [InlineData("ln(1)", "0")]
+    [InlineData("ln(8)/ln(2)", "3")]
+    [InlineData("ln(9)/ln(3)", "ln(4)/ln(2)")]
+    [InlineData("ln(10007*10009) - ln(10009*10007)", "0")]
+    [InlineData("ln(2*9973*10007)", "ln(2) + ln(9973) + ln(10007)")]
+    [InlineData("ln(2pi)", "ln(2) + ln(pi)")]
+    [InlineData("ln(pi/3)", "ln(pi) - ln(3)")]
+    [InlineData("ln(pi^3)", "3ln(pi)")]
+    [InlineData("ln(sqrt(2))", "ln(2)/2")]
+    [InlineData("ln(sqrt(pi*ln(3)))", "(ln(pi) + ln(ln(3)))/2")]
+    [InlineData("ln(1/(sqrt(2) + 1))", "-ln(sqrt(2) + 1)")]
+    [InlineData("ln(e)", "1")]
+    [InlineData("ln(e^(pi + 1))", "pi + 1")]
+    [InlineData("ln(2^(1/3))", "ln(2)/3")]
+    [InlineData("sin(ln(4))", "sin(2ln(2))")]
+    public void RulesForLn(string left, string right) => Assert.Equal("proved", Check(left, right));
+
+    [Theory]
+    // Both parts are below 0. The product is not, so its ln has a value, but those of the parts have none.
+    [InlineData("ln((-2)*(-pi))", "ln(2pi)", "proved")]
+    [InlineData("ln((-pi)/(-2))", "ln(pi) - ln(2)", "proved")]
+    [InlineData("ln((-2)*(-pi))", "ln(-2) + ln(-pi)", "unknown")]
+    [InlineData("ln((-pi)/(-2))", "ln(-pi) - ln(-2)", "unknown")]
+    [InlineData("ln((-pi)*(-pi))", "2ln(-pi)", "unknown")]
+    [InlineData("ln((-ln(3))*(-pi))", "ln((-pi)*(-ln(3)))", "proved")]
+    // ln(4) is 2 ln(2), but the rules look only at how the number inside is written.
+    [InlineData("ln(ln(4))", "ln(2) + ln(ln(2))", "unknown")]
+    // Nothing above 10,000 is looked for as a divisor.
+    [InlineData("ln(10007*10009)", "ln(10007) + ln(10009)", "unknown")]
+    [InlineData("ln(-2)", "ln(2)", "unknown")]
+    // Close, but not equal.
+    [InlineData("ln(4)", "2ln(2 + 10^(-99))", "refuted")]
+    [InlineData("ln(4 + 10^(-99))", "2ln(2)", "refuted")]
+    [InlineData("pi + 10^(-99)*ln(10007)", "pi + 10^(-99)*ln(10009)", "refuted")]
+    [InlineData("ln(2^(1/3)) + 10^(-99)", "ln(2)/3", "refuted")]
+    public void WhereTheRulesForLnEnd(string left, string right, string status) => Assert.Equal(status, Check(left, right));
+
+    // x = e^(1/2^30), and that times itself 30 times over is e. There are 2^30 parts, but only 30 different ones.
+    [Fact] public void LnOfAPartThatOccursOften() => Assert.Equal(Sign.Zero, Decide.SignOf(Ln(Enumerable.Range(0, 30).Aggregate(Exp(new Rational(1, 1 << 30)), (x, _) => x * x)) - 1));
 
     // The same functions inside each other, 20 deep, with their arguments in another order.
     [Fact] public void FunctionsInsideEachOther() => Assert.Equal("proved", Check(string.Concat(Enumerable.Repeat("ln(1+", 20)) + "pi" + new string(')', 20), string.Concat(Enumerable.Repeat("ln(", 20)) + "pi" + string.Concat(Enumerable.Repeat("+1)", 20))));
