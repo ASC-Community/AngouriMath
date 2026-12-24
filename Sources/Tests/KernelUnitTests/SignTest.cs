@@ -67,6 +67,20 @@ public class SignTest
     [Fact] public void BoundOfTheRootOfAFractionAbove1() => Bound(3 + 2, Sqrt(new Rational(5, 3)));         // u = 4, above the root of 15, and l = 3
     [Fact] public void BoundOfTheRootOfAFractionBelow1() => Bound(2 + 3, Sqrt(new Rational(3, 5)));         // u = 3, l = 4
     [Fact] public void BoundWithTwoRoots() => Bound(3 * 3 + 1, Sqrt(2) + Sqrt(3));                          // u = 2 + 2 = 4, l = 1
+    // Two roots count as two if what is under them is written in another way, wherever the difference is.
+    [Fact] public void RootsThatDifferInOnePart()
+    {
+        Term one = 1, two = 2;
+        Bound(3 * 3 + 1, Sqrt(one + 1) + Sqrt(one + 2));      // u = 2 + 2 = 4, l = 1
+        Bound(3 * 3 + 1, Sqrt(one + 1) + Sqrt(two + 1));
+        Bound(3 * 3 + 1, Sqrt(one * 2) + Sqrt(one * 3));
+        Bound(3 * 3 + 1, Sqrt(two * 1) + Sqrt((Term)3 * 1));
+        Bound(3 * 3 + 1, Sqrt(one * 2) + Sqrt(one + 2));
+        Bound(3 * 3 + 1, Sqrt(two / 1) + Sqrt((Term)3 / 1));
+        Bound(3 * 3 + 1, Sqrt(two / 1) + Sqrt(two * 1));
+        Bound(3 * 4 + 2, Sqrt(two / 1) + Sqrt(two / 3));      // u = 2*3 + 2*1 = 8, l = 3
+        Bound(15 * 3 + 1, Sqrt(Sqrt(2)) + Sqrt(Sqrt(3)));     // four roots: those of 2 and 3, and the roots of these
+    }
     [Fact] public void ARootThatOccursTwiceCountsOnce() => Bound(4 + 1, Sqrt(2) * Sqrt(2) + Sqrt(2) * Sqrt(2));   // u = 4 + 4 = 8, l = 1
     [Fact] public void NoBoundAboveTheLimit() { Assert.Equal(10, ZeroBound.Digits(Sqrt(2) + Sqrt(3), 10)); Assert.Null(ZeroBound.Digits(Sqrt(2) + Sqrt(3), 9)); }
 

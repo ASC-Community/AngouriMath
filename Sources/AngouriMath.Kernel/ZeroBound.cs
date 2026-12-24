@@ -24,58 +24,59 @@ internal static class ZeroBound
     /// <remarks>The term has to have a value.</remarks>
     public static int? Digits(Term term, int limit)
     {
-        var roots = new HashSet<Term>();
-        if (Parts(term, roots, limit, 0, new(ReferenceEqualityComparer.Instance)) is not var (u, l) || roots.Count > 20) return null;
+        var roots = new HashSet<int>();
+        if (Parts(term, roots, limit, 0, new(ReferenceEqualityComparer.Instance), []) is not var (u, l, _) || roots.Count > 20) return null;
         var digits = ((1L << roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
         return digits <= limit ? (int)digits : null;
     }
 
-    // A part that occurs more than once is worked out once.
-    private static (BigInteger U, BigInteger L)? Parts(Term term, HashSet<Term> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L)?> known)
+    // A part that occurs more than once is worked out once. Equal parts get the same number, and so equal roots are counted once.
+    private static (BigInteger U, BigInteger L, int Number)? Parts(Term term, HashSet<int> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L, int Number)?> known, Dictionary<(Type, Rational, int, int), int> numbers)
     {
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, roots, limit, depth, known);
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, roots, limit, depth, known, numbers);
         return result;
     }
 
     /// <summary>u and l, for each way to build a term. Null if they have more binary digits than the limit.</summary>
-    private static (BigInteger U, BigInteger L)? Worked(Term term, HashSet<Term> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L)?> known)
+    private static (BigInteger U, BigInteger L, int Number)? Worked(Term term, HashSet<int> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L, int Number)?> known, Dictionary<(Type, Rational, int, int), int> numbers)
     {
         (BigInteger U, BigInteger L) result;
+        (Type, Rational, int, int) written;
         switch (term)
         {
-            case Term.Constant(var value): result = (BigInteger.Abs(value.Numerator), value.Denominator); break;
+            case Term.Constant(var value): (result, written) = ((BigInteger.Abs(value.Numerator), value.Denominator), (typeof(Term.Constant), value, 0, 0)); break;
             // U1/L1 + U2/L2 = (U1 L2 + U2 L1)/(L1 L2)
             case Term.Sum(var a, var b):
                 if (Both(a, b) is not var (p, q)) return null;
-                result = (p.U * q.L + q.U * p.L, p.L * q.L);
+                (result, written) = ((p.U * q.L + q.U * p.L, p.L * q.L), (typeof(Term.Sum), 0, p.Number, q.Number));
                 break;
             case Term.Product(var a, var b):
                 if (Both(a, b) is not var (r, s)) return null;
-                result = (r.U * s.U, r.L * s.L);
+                (result, written) = ((r.U * s.U, r.L * s.L), (typeof(Term.Product), 0, r.Number, s.Number));
                 break;
             // (U1/L1)/(U2/L2) = (U1 L2)/(L1 U2)
             case Term.Quotient(var a, var b):
                 if (Both(a, b) is not var (v, w)) return null;
-                result = (v.U * w.L, v.L * w.U);
+                (result, written) = ((v.U * w.L, v.L * w.U), (typeof(Term.Quotient), 0, v.Number, w.Number));
                 break;
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
             // (Where a root is 0, the second is 0/0. Then take 0/1 for that root: all rules rise with u and l, so the bound found here is still one.)
             case Term.SquareRoot(var a):
-                if (Parts(a, roots, limit, depth + 1, known) is not var (x, y)) return null;
-                // Only now, as this goes through all of the term, and it is known not to be nested too deeply.
-                roots.Add(term);
-                result = x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y));
+                if (Parts(a, roots, limit, depth + 1, known, numbers) is not var (x, y, under)) return null;
+                roots.Add(under);
+                (result, written) = (x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y)), (typeof(Term.SquareRoot), 0, under, 0));
                 break;
             // There is no such bound for these.
             case Term.Exponential or Term.Logarithm or Term.CircleNumber or Term.Sine or Term.Cosine: return null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
         result = (BigInteger.Max(result.U, 1), BigInteger.Max(result.L, 1));
-        return result.U.GetBitLength() <= limit && result.L.GetBitLength() <= limit ? result : null;
+        if (!numbers.TryGetValue(written, out var number)) numbers[written] = number = numbers.Count;
+        return result.U.GetBitLength() <= limit && result.L.GetBitLength() <= limit ? (result.U, result.L, number) : null;
 
-        ((BigInteger U, BigInteger L), (BigInteger U, BigInteger L))? Both(Term a, Term b)
-            => Parts(a, roots, limit, depth + 1, known) is { } first && Parts(b, roots, limit, depth + 1, known) is { } second ? (first, second) : null;
+        ((BigInteger U, BigInteger L, int Number), (BigInteger U, BigInteger L, int Number))? Both(Term a, Term b)
+            => Parts(a, roots, limit, depth + 1, known, numbers) is { } first && Parts(b, roots, limit, depth + 1, known, numbers) is { } second ? (first, second) : null;
     }
 
     private static BigInteger RootAbove(BigInteger n) => Rational.FloorSquareRoot(n) + 1;

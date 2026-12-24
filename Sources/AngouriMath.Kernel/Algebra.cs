@@ -32,8 +32,11 @@ internal sealed class Algebra
     private readonly List<Fraction> exponents = [];
     private readonly Dictionary<char, (Fraction Factor, Fraction Remaining)?> knownParts = [];
     private readonly Dictionary<string, Fraction?> knownFactors = [];
+    private readonly Dictionary<string, string?> knownPairs = [];
+    // Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
     private const int MostWork = 20_000;
     private int work;
+    private bool TooMuch => work > MostWork;
 
     private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
 
@@ -45,10 +48,20 @@ internal sealed class Algebra
         return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above);
     }
 
-    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && settled.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
+    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && settled.Values.All(IsZero);
+
+    private bool IsZero(Term c)
+    {
+        if (c is Term.Constant(var value)) return value.IsZero;
+        // This can take up to some ten milliseconds.
+        work += 100;
+        return !TooMuch && Decide.SignOf(c) == Sign.Zero;
+    }
 
     private bool HasLetters(Term term)
     {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) work = MostWork + 1;
+        if (TooMuch) return true;
         if (!knownToHaveLetters.TryGetValue(term, out var result))
             knownToHaveLetters[term] = result = term switch
             {
@@ -65,7 +78,7 @@ internal sealed class Algebra
     // Null if this takes too much work.
     private Fraction? Read(Term term)
     {
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term);
         return result;
     }
@@ -91,13 +104,16 @@ internal sealed class Algebra
 
     private const char FirstPower = '\u1000';
 
-    private Fraction Exp(Fraction exponent) => new(new() { [Power(exponent)] = 1 }, One);
+    private Fraction? Exp(Fraction exponent) => Power(exponent) is { } power ? new(new() { [power] = 1 }, One) : null;
 
     // The letter for e^exponent, and no letter for e^0. Equal exponents have the same letter.
-    private string Power(Fraction exponent)
+    // Each new one is compared with all others here too, so there are at most 200. The other letters never come near FirstPower.
+    private string? Power(Fraction exponent)
     {
         if (IsZero(exponent.Above)) return "";
         var index = exponents.FindIndex(other => Difference(other, exponent) is { } difference && IsZero(difference.Above));
+        work += exponents.Count;
+        if (TooMuch) return null;
         if (index < 0)
         {
             index = exponents.Count;
@@ -111,7 +127,9 @@ internal sealed class Algebra
     {
         var all = string.Concat((a + b).Order());
         if (all.Length < 2 || all[^2] < FirstPower) return all;
-        return Sum(exponents[all[^2] - FirstPower], exponents[all[^1] - FirstPower]) is { } sum ? all[..^2] + Power(sum) : null;
+        if (!knownPairs.TryGetValue(all[^2..], out var power))
+            knownPairs[all[^2..]] = power = Sum(exponents[all[^2] - FirstPower], exponents[all[^1] - FirstPower]) is { } sum ? Power(sum) : null;
+        return power is null ? null : all[..^2] + power;
     }
 
     /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a.</summary>
@@ -125,13 +143,14 @@ internal sealed class Algebra
         {
             Fraction? part = new(new() { [product] = c }, one);
             if (product != "" && product[^1] >= FirstPower && Parts(product[^1]) is var (factor, rest))
-                part = Product(new() { [product[..^1]] = c }, factor.Above) is { } p && Product(p, Exp(rest).Above) is { } q ? new(q, factor.Below) : null;
+                part = Product(new() { [product[..^1]] = c }, factor.Above) is { } p && Exp(rest) is { } e && Product(p, e.Above) is { } q ? new(q, factor.Below) : null;
             if (part is not { } found) return null;
             above[found.Below] = above.TryGetValue(found.Below, out var before) ? Sum(before, found.Above) : found.Above;
         }
         Fraction? sum = new(new(), One);
         foreach (var (below, over) in above) sum = sum is { } x ? Sum(x, new(over, below)) : null;
-        return sum is { } all && ++work < MostWork ? Settled(all.Above) : null;
+        work++;
+        return sum is { } all && !TooMuch ? Settled(all.Above) : null;
     }
 
     // e^(c ln x + a) = x^n e^((c - n) ln x + a), with n the whole part of c, and with square roots of x in the same way. Null if there is nothing to take out.
@@ -211,13 +230,13 @@ internal sealed class Algebra
 
     // ---- the letters
 
-    private Fraction Alone(Term function) => new(new() { [Letter(function).ToString()] = 1 }, One);
+    private Fraction? Alone(Term function) => Letter(function) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
 
     /// <summary>ln |x|, written with simpler logarithms. That is ln x, as ln x has a value and so x is above 0.</summary>
     /// <remarks>With |x| the rules hold for all numbers except 0. So no part of x has to be shown to be above 0.</remarks>
     private Fraction? Ln(Term x)
     {
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!knownLogarithms.TryGetValue(x, out var result)) knownLogarithms[x] = result = Worked();
         return result;
 
@@ -247,16 +266,18 @@ internal sealed class Algebra
         {
             var times = 0;
             for (; (n % k).IsZero; n /= k) times++;
-            if (times > 0 && sum is { } before) sum = Times(times, Alone(Term.Ln(k))) is { } part ? Sum(before, part) : null;
+            if (times > 0 && sum is { } before) sum = Alone(Term.Ln(k)) is { } ln && Times(times, ln) is { } part ? Sum(before, part) : null;
         }
-        return n.IsOne || sum is not { } all ? sum : Sum(all, Alone(Term.Ln(new Rational(n, 1))));
+        return n.IsOne ? sum : sum is { } all && Alone(Term.Ln(new Rational(n, 1))) is { } left ? Sum(all, left) : null;
     }
 
     // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
-    private char Letter(Term function)
+    private char? Letter(Term function)
     {
         var argument = Argument(function) is { } a ? Read(a) : null;
         var index = letters.FindIndex(letter => letter.Function.GetType() == function.GetType() && HaveEqualArguments(letter, (function, argument)));
+        work += letters.Count;
+        if (TooMuch) return null;
         if (index < 0)
         {
             index = letters.Count;
@@ -322,7 +343,7 @@ internal sealed class Algebra
                 // A product of fractions is done at once. One with roots is worked out later, and more than once.
                 var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
                 work += both is null ? 10 : 1;
-                if (work > MostWork || a.Length + b.Length > 100 || Together(a, b) is not { } product) return null;
+                if (TooMuch || a.Length + b.Length > 100 || Together(a, b) is not { } product) return null;
                 Add(result, product, both ?? c * d);
             }
         return result;
