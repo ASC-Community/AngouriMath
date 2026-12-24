@@ -101,6 +101,9 @@ jobs:
         (cd Sources/Utils && dotnet run --project Utils ExportsGenerator)
         rm -rf Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
         mkdir Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
+        # The first publish leaves its debug symbols, a folder, in here after its files were copied out,
+        # and the copy of the second publish fails on a folder.
+        rm -rf Sources/Wrappers/AngouriMath.CPP.Exporting/bin/release/net10.0/osx-arm64/publish
         (cd Sources/Wrappers/AngouriMath.CPP.Exporting && dotnet publish -p:NativeLib=Shared -p:SelfContained=true -r osx-arm64 -c release)
         cd Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
         mv AngouriMath.CPP.Exporting.dylib libAngouriMath.CPP.Exporting.dylib
