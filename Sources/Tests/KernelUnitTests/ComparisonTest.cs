@@ -59,7 +59,7 @@ public class ComparisonTest
     }
 
     // Equal, but nothing here proves it.
-    [Theory, InlineData("sin(pi)", "0")]
+    [Theory, InlineData("cos(pi/7) - cos(2pi/7) + cos(3pi/7)", "1/2")]
     public void Unknown(string left, string right) { foreach (var relation in new[] { "=", "!=", "<", ">", "<=", ">=" }) Is("unknown", left, relation, right); }
 
     // A side without a value is in no relation to anything, also not where the part without a value seems to cancel.

@@ -47,8 +47,8 @@ public class AlgebraTest
     [InlineData("pi*sqrt(2)", "pi*(sqrt(2) + 10^(-99)*sqrt(3))", "refuted")]
     [InlineData("pi*(sqrt(2) + 10^(-99)*sqrt(3))", "pi*sqrt(2)", "refuted")]
     [InlineData("pi + 10^(-99)*sin(1)", "pi + 10^(-99)*cos(1)", "refuted")]
-    [InlineData("sin(1)^2 + cos(1)^2", "1", "unknown")]
-    [InlineData("sin(pi)", "0", "unknown")]
+    [InlineData("cos(pi/7) - cos(2pi/7) + cos(3pi/7)", "1/2", "unknown")]
+    [InlineData("sin(sqrt(2)*pi)", "-sin((sqrt(2) + 1)*pi)", "unknown")]
     // These have no value, so they are not equal to anything, not even to themselves.
     [InlineData("ln(-1)", "ln(-1)", "unknown")]
     [InlineData("0*(1/(pi - pi))", "0", "unknown")]
@@ -164,6 +164,79 @@ public class AlgebraTest
     // 0 cannot be told from a small number, so the root of it stays a letter.
     [InlineData("sqrt(pi - pi)", "0", "unknown")]
     public void WhereTheRulesForPowersEnd(string left, string right, string status) => Assert.Equal(status, Check(left, right));
+
+    [Theory]
+    // Two of them are a sum.
+    [InlineData("sin(1)^2 + cos(1)^2", "1")]
+    [InlineData("2sin(1)*sin(2)", "cos(1) - cos(3)")]
+    [InlineData("2cos(1)*cos(2)", "cos(1) + cos(3)")]
+    [InlineData("2sin(1)*cos(2)", "sin(3) - sin(1)")]
+    [InlineData("2cos(1)*sin(2)", "sin(3) + sin(1)")]
+    [InlineData("sin(pi^2 + e)", "sin(pi^2)*cos(e) + cos(pi^2)*sin(e)")]
+    [InlineData("cos(pi^2 + e)", "cos(pi^2)*cos(e) - sin(pi^2)*sin(e)")]
+    [InlineData("sin(2)/cos(1)", "2sin(1)")]
+    [InlineData("4sin(1)^3", "3sin(1) - sin(3)")]
+    [InlineData("exp(sin(1)^2)*exp(cos(1)^2)", "e")]
+    [InlineData("exp(1/3)*sin(1)*exp(2/3)*cos(1)*pi", "e*pi*sin(2)/2")]
+    [InlineData("2^(1/3)*sin(1)*2^(2/3)*cos(1)*pi", "pi*sin(2)")]
+    // An angle and the opposite one.
+    [InlineData("sin(-1)", "-sin(1)")]
+    [InlineData("cos(1 - ln(2))", "cos(ln(2) - 1)")]
+    [InlineData("sin(pi^2 - e)*pi", "-pi*sin(e - pi^2)")]
+    // k pi/12, for each k from 0 to 6, and then once around.
+    [InlineData("sin(0*pi)", "0")]
+    [InlineData("sin(pi/12)", "(sqrt(6) - sqrt(2))/4")]
+    [InlineData("sin(pi/6)", "1/2")]
+    [InlineData("sin(pi/4)", "sqrt(2)/2")]
+    [InlineData("sin(pi/3)", "sqrt(3)/2")]
+    [InlineData("sin(5pi/12)", "(sqrt(6) + sqrt(2))/4")]
+    [InlineData("sin(pi/2)", "1")]
+    [InlineData("sin(2pi/3)", "sqrt(3)/2")]
+    [InlineData("sin(pi)", "0")]
+    [InlineData("sin(7pi/6)", "-1/2")]
+    [InlineData("sin(-7pi/4)", "sqrt(2)/2")]
+    [InlineData("sin(1000001pi/2)", "1")]
+    [InlineData("cos(0*pi)", "1")]
+    [InlineData("cos(pi/3)", "1/2")]
+    [InlineData("cos(2pi/3)", "-1/2")]
+    [InlineData("cos(pi)", "-1")]
+    [InlineData("cos(-17pi/6)", "-sqrt(3)/2")]
+    // An angle with such a part.
+    [InlineData("sin(1 + pi/3)", "sin(1)/2 + sqrt(3)*cos(1)/2")]
+    [InlineData("cos(1 + pi/3)", "cos(1)/2 - sqrt(3)*sin(1)/2")]
+    [InlineData("cos(pi/2 - 1)", "sin(1)")]
+    [InlineData("sin(1/pi + pi/2)", "cos(1/pi)")]
+    [InlineData("sin((1 - pi^2)/(2pi))", "-cos(1/(2pi))")]
+    [InlineData("sin((1 + pi)*pi/(1 + pi))", "0")]
+    [InlineData("sin(sqrt(2)*sqrt(3))*pi", "pi*sin(sqrt(6))")]
+    // Other fractions of pi.
+    [InlineData("sin(3pi/7)", "sin(4pi/7)")]
+    [InlineData("sin(5pi/7)", "cos(3pi/14)")]
+    [InlineData("sin(pi/8)", "cos(3pi/8)")]
+    [InlineData("sin(pi/24)", "cos(11pi/24)")]
+    [InlineData("sin(pi/8)^2", "(2 - sqrt(2))/4")]
+    [InlineData("sin(pi/9) + sin(2pi/9)", "sin(4pi/9)")]
+    [InlineData("8cos(pi/9)^3 - 6cos(pi/9)", "1")]
+    public void RulesForSinAndCos(string left, string right) => Assert.Equal("proved", Check(left, right));
+
+    // What would be equal with one sign or one function changed, hidden behind 10^(-99), so that only algebra could show it.
+    [Theory]
+    [InlineData("2sin(1)*sin(2)", "cos(1) + cos(3)")]
+    [InlineData("2sin(1)*cos(2)", "sin(3) + sin(1)")]
+    [InlineData("sin(1)^2", "1 + cos(1)^2")]
+    [InlineData("sin(1)", "cos(1)")]
+    [InlineData("sin(-1)", "sin(1)")]
+    [InlineData("sin(1 + pi)", "sin(1)")]
+    [InlineData("sin(1 + pi/2)", "-cos(1)")]
+    [InlineData("cos(1 + pi/2)", "sin(1)")]
+    [InlineData("sin(pi/7)", "sin(2pi/7)")]
+    [InlineData("pi*exp(1/3)*sin(1)", "ln(3)*exp(1/3)*sin(1)")]
+    [InlineData("exp(1/3)*sin(1)", "exp(1/2)*sin(1)")]
+    [InlineData("exp(1/3)*sin(1)", "exp(1/3)*sin(2)")]
+    [InlineData("sin(1/pi)", "sin(2/pi)")]
+    [InlineData("sin(1/pi)", "sin(1/pi^2)")]
+    [InlineData("sin(sqrt(2))", "sin(sqrt(2) + 10^(-99)*sqrt(3))")]
+    public void NearlyRulesForSinAndCos(string left, string right) => Assert.Equal("refuted", Check($"1 + 10^(-99)*({left})", $"1 + 10^(-99)*({right})"));
 
     // x = e^(1/2^30), and that times itself 30 times over is e. There are 2^30 parts, but only 30 different ones.
     [Fact] public void LnOfAPartThatOccursOften() => Assert.Equal(Sign.Zero, Decide.SignOf(Ln(Enumerable.Range(0, 30).Aggregate(Exp(new Rational(1, 1 << 30)), (x, _) => x * x)) - 1));
