@@ -69,7 +69,7 @@ internal sealed class Algebra
         // The enclosures have 64 digits, 256, 1024, ... until they are finer than the bound, and the time rises with the square of that.
         long needed = 64;
         while (needed <= digits && needed < 16384) needed *= 4;
-        work += (int)Math.Min(parts * needed * needed / 20_000_000, MostWork);
+        work += (int)Math.Min(parts * needed * needed / 8_000_000, MostWork);
         return !TooMuch && Decide.SignOf(c) == Sign.Zero;
     }
 
