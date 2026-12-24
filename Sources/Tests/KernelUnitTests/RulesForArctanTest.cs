@@ -146,4 +146,156 @@ public class RulesForArctanTest
         Assert.NotEqual("refuted", Check(text, "1/sqrt(20 + pi^2)"));
         Assert.NotEqual("refuted", Check(string.Concat(Enumerable.Repeat("sin(3*arctan(", 15)) + "pi" + string.Concat(Enumerable.Repeat("))", 15)), string.Concat(Enumerable.Repeat("sin(3*arctan(", 15)) + "pi+0*pi" + string.Concat(Enumerable.Repeat("))", 15))));
     });
+
+    // ---- sums of arctangents
+
+    [Theory]
+    [InlineData("4arctan(1)", "pi")]
+    [InlineData("arctan(-1/3)", "-arctan(1/3)")]
+    [InlineData("arctan(-pi)", "-arctan(pi)")]
+    [InlineData("arctan(2) + arctan(1/2)", "pi/2")]
+    [InlineData("arctan(-2) + arctan(-1/2)", "-pi/2")]
+    [InlineData("arctan(ln(2)) + arctan(1/ln(2))", "pi/2")]
+    [InlineData("arctan(1) + arctan(2) + arctan(3)", "pi")]
+    [InlineData("4arctan(1/5) - arctan(1/239)", "pi/4")]
+    [InlineData("44arctan(1/57) + 7arctan(1/239) - 12arctan(1/682) + 24arctan(1/12943)", "pi/4")]
+    [InlineData("arctan(1/2) + arctan(1/5) + arctan(1/8)", "pi/4")]
+    // Fractions of arctangents and of pi.
+    [InlineData("arctan(1)/2 + arctan(2)/2 + arctan(3)/2", "pi/2")]
+    [InlineData("arctan(2)/3 + arctan(1/2)/3", "pi/6")]
+    [InlineData("10^20*arctan(1/2) + 10^20*arctan(1/3)", "10^20*pi/4")]
+    [InlineData("arctan(sqrt(3))", "pi/3")]
+    [InlineData("arctan(2 - sqrt(3))", "pi/12")]
+    [InlineData("arctan(sqrt(2) - 1)", "pi/8")]
+    [InlineData("arctan(sqrt(1 - 2/sqrt(5)))", "pi/10")]
+    // arcsin and arccos.
+    [InlineData("arcsin(1/2)", "pi/6")]
+    [InlineData("arcsin(-1)", "-pi/2")]
+    [InlineData("arccos(1/sqrt(2))", "pi/4")]
+    [InlineData("arccos(-1)", "pi")]
+    [InlineData("arcsin(3/5)", "arctan(3/4)")]
+    [InlineData("arcsin(3/5)", "2arctan(1/3)")]
+    [InlineData("arccos(-1/3)", "pi - arccos(1/3)")]
+    [InlineData("arcsin(1/pi)", "arctan(1/(pi*sqrt(1 - 1/pi^2)))")]
+    [InlineData("arcsin(3/5) + arcsin(4/5)", "pi/2")]
+    // Something else in the sum.
+    [InlineData("arctan(tan(1))", "1")]
+    [InlineData("arctan(tan(2))", "2 - pi")]
+    [InlineData("arctan(tan(pi/7))", "pi/7")]
+    [InlineData("arctan((ln(2) + 2 - sqrt(3))/(1 - ln(2)*(2 - sqrt(3))))", "arctan(ln(2)) + pi/12")]
+    [InlineData("arctan(2) + ln(4) + arctan(1/2)", "pi/2 + 2ln(2)")]
+    [InlineData("arctan(2)*pi*sqrt(2)*sqrt(3) + arctan(1)", "arctan(2)*pi*sqrt(6) + pi/4")]
+    // Part of something else.
+    [InlineData("ln(2)*arctan(1)", "ln(2)*pi/4")]
+    [InlineData("ln(2)*arctan(1) + ln(3)*arctan(2) + ln(3)*arctan(1/2) + arctan(3)", "ln(2)*pi/4 + ln(3)*pi/2 + pi/2 - arctan(1/3)")]
+    [InlineData("pi*arctan(1)", "pi^2/4")]
+    [InlineData("arctan(1)/pi", "1/4")]
+    [InlineData("1/arctan(1)", "4/pi")]
+    [InlineData("1/pi + arctan(tan(3/2))", "1/pi + 3/2")]
+    [InlineData("arctan(1)*arctan(2)", "pi*arctan(2)/4")]
+    [InlineData("arctan(2)*arctan(3) + arctan(2)*arctan(1/3)", "arctan(2)*pi/2")]
+    [InlineData("exp(4arctan(1))", "exp(pi)")]
+    [InlineData("exp(4arctan(1)) + 4arctan(1)", "exp(pi) + pi")]
+    [InlineData("sin(4arctan(1)/7)", "sin(pi/7)")]
+    [InlineData("tan(4arctan(1)/7)*ln(2)", "tan(pi/7)*ln(2)")]
+    [InlineData("arctan(arctan(1))", "arctan(pi/4)")]
+    public void SumsOfArctan(string left, string right)
+    {
+        Assert.Equal("proved", Check(left, right));
+        Assert.Equal("proved", Check($"1 + 10^(-99)*({left})", $"1 + 10^(-99)*({right})"));
+        Assert.Equal("refuted", Check($"1 + 10^(-99)*({left})", $"1 + 10^(-99)*({right} + 10^(-40))"));
+    }
+
+    // The sine of the difference is 0 in the first ones. In the others a sign or a number is changed. Hidden behind 10^(-99), so that only algebra could show it.
+    [Theory]
+    [InlineData("arctan(1) + arctan(2) + arctan(3)", "0")]
+    [InlineData("arctan(1) + arctan(2) + arctan(3)", "2pi")]
+    [InlineData("arctan(2) + arctan(3)", "-pi/4")]
+    [InlineData("arctan(tan(2))", "2")]
+    [InlineData("4arctan(1)", "0")]
+    [InlineData("4arctan(1)", "2pi")]
+    [InlineData("ln(2)*4arctan(1)", "ln(2)*2pi")]
+    [InlineData("arctan(1)/5 + arctan(2)/5 + arctan(3)/5", "0")]
+    [InlineData("arccos(-1/3) + arccos(1/3)", "0")]
+    [InlineData("arctan(2) + arctan(1/2)", "-pi/2")]
+    [InlineData("arctan(-2)", "arctan(2)")]
+    [InlineData("arctan(2) + arctan(1/2)", "pi/3")]
+    [InlineData("arctan(1)", "pi/4 + arctan(10^(-50))")]
+    [InlineData("ln(2)*arctan(1) + ln(3)*arctan(2) + ln(3)*arctan(1/2)", "ln(3)*pi/4 + ln(2)*pi/2")]
+    [InlineData("ln(2)*arctan(1)", "ln(2)*pi/4 + ln(3)")]
+    [InlineData("arctan(1)*arctan(2)", "pi*arctan(3)/4")]
+    [InlineData("ln(2)*arctan(1)", "pi/4")]
+    // A power of e beside an angle that is 0.
+    [InlineData("arctan(1) + sqrt(pi)", "pi/4")]
+    [InlineData("arctan(1) + exp(1)", "pi/4")]
+    [InlineData("ln(2)*arctan(1) + ln(2)*exp(1)", "ln(2)*pi/4")]
+    public void NearlySumsOfArctan(string left, string right) => Assert.Equal("refuted", Check($"1 + 10^(-99)*({left})", $"1 + 10^(-99)*({right})"));
+
+    // x - x is 0, but with x = 10^40 pi an enclosure of 64 binary digits only shows that it is between -10^21 and 10^21, and so the arctangent between -pi/2 and pi/2.
+    // Here the sine of twice the difference is 0, and its enclosure contains 0. But that goes beyond 3, or below -3.
+    [Theory]
+    [InlineData("arctan(2 + 10^40*pi - 10^40*pi) + arctan(1/2)", "refuted")]
+    [InlineData("arctan(-2 + 10^40*pi - 10^40*pi) + arctan(-1/2)", "refuted")]
+    [InlineData("arctan(2 + 10^40*pi - 10^40*pi) - arctan(2)", "proved")]
+    public void WhereTheEnclosureIsWide(string left, string status) => Assert.Equal(status, Check(left, "0"));
+
+    // x is just above pi, so arctan(tan x) is x - pi, just above 0. The sine of the difference from x is 0, and that difference is -pi.
+    // x is a power of e, and a sum that has one is not looked at.
+    [Fact] public void WithARootBesideIt()
+    {
+        var x = "sqrt(pi + 67280117474995653803718476166/10^28)";
+        Assert.Equal("refuted", Check($"1 + 10^(-99)*arctan(tan({x}))", $"1 + 10^(-99)*{x}"));
+        Assert.Equal("unknown", Check($"arctan(tan({x}))", $"{x} - pi"));
+        // The root of a fraction is a coefficient, and those can be anything where they do not stand before an arctangent.
+        Assert.Equal("proved", Check("arctan(tan(sqrt(2)))", "sqrt(2)"));
+    }
+
+    [Theory]
+    // True, but an arctangent that is multiplied by itself is not looked at.
+    [InlineData("arctan(1)^2", "pi^2/16")]
+    // Nor is one with a root before it.
+    [InlineData("sqrt(2)*arctan(1)", "sqrt(2)*pi/4")]
+    // The square of cos 1 is written as (1 + cos 2)/2, and nothing finds the root of that.
+    [InlineData("arcsin(sin(1))", "1")]
+    [InlineData("ln(arctan(1))", "ln(pi) - ln(4)")]
+    // With the rules for sines, sums of arctangents are not looked at. This needs both.
+    [InlineData("sin(4arctan(1)/7)*cos(1) + cos(pi/7)*sin(1)", "sin(pi/7 + 1)")]
+    // No value.
+    [InlineData("arctan(ln(0)) + arctan(-ln(0))", "0")]
+    [InlineData("arcsin(2) + arccos(2)", "pi/2")]
+    [InlineData("0*arctan(1/(4arctan(1) - pi))", "0")]
+    [InlineData("arctan(sqrt(2)/0^pi) + arctan(0^pi/sqrt(2))", "pi/2")]
+    public void WhereTheRulesForSumsOfArctanEnd(string left, string right) => Assert.Equal("unknown", Check(left, right));
+
+    // Each step of 2 pi/n in this sum of n arctangents gives the same sine. Only one of them is right.
+    [Fact] public void OnlyOneMultipleOfPi()
+    {
+        for (var n = 1; n <= 9; n++)
+            for (var k = -5; k <= 5; k++)
+                Assert.Equal(k == 0 ? "proved" : "refuted", Check($"1 + 10^(-99)*({n}*arctan(5) + {n}*arctan(1/5))", $"1 + 10^(-99)*({n}*pi/2 + {k}*pi)"));
+    }
+
+    // Fifteen arctangents of fractions, each with the one of its inverse.
+    [Fact] public void ManyArctangents()
+    {
+        var text = string.Join(" + ", Enumerable.Range(2, 15).Select(k => $"arctan({k}) + arctan(1/{k})"));
+        Assert.Equal("proved", Check(text, "15pi/2"));
+        Assert.Equal("refuted", Check($"1 + 10^(-99)*({text})", "1 + 10^(-99)*(13pi/2)"));
+    }
+
+    // The numbers are about 10^(-58), so every two of these sines are compared by algebra. Asking for the sine of each difference is too much work, and here it is not needed.
+    [Fact] public void ProvedWithoutSums()
+    {
+        string Text(string x) => string.Concat(Enumerable.Repeat("sin(3*arctan(", 8)) + x + string.Concat(Enumerable.Repeat("))", 8));
+        Assert.Equal("proved", Check(Text("7/(10^60/3)"), Text("7/(10^60/3) + 0*pi")));
+    }
+
+    // While the sine of one sum is worked out, other sums have to be compared, and each of these has a sine too.
+    [Fact] public void SumsInsideEachOther() => AlgebraTest.OnAStackOf(1024, () =>
+    {
+        var (x, y) = ("1/pi", "1/pi");
+        for (var k = 0; k < 12; k++) (x, y) = ($"(arctan({x}) + arctan({k + 2}))", $"(pi/2 - arctan(1/{k + 2}) + arctan({y}))");
+        Assert.NotEqual("refuted", Check(x, y));
+        Assert.Equal("refuted", Check($"1 + 10^(-99)*{x}", $"1 + 10^(-99)*({y} + pi)"));
+    });
 }

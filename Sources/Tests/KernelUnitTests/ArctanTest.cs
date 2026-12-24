@@ -58,12 +58,11 @@ public class ArctanTest
                 Assert.True(Enclosure.Of(Arctan(x), digits) is { Low: var low, High: var high } && (high - low - new Rational(40, BigInteger.One << digits)).Sign < 0, $"arctan({x}) at {digits} digits");
     }
 
-    // Nothing here knows a value of arctan.
-    [Fact] public void Arctan1IsAQuarterOfPi() => Is(Sign.Unknown, 4 * Arctan(1) - Pi);
+    [Fact] public void Arctan1IsAQuarterOfPi() => Is(Sign.Zero, 4 * Arctan(1) - Pi);
     [Fact] public void TanOfArctan2Is2() => Is(Sign.Zero, Sin(Arctan(2)) / Cos(Arctan(2)) - 2);
     [Fact] public void OfSomethingWithoutAValue() { Is(Sign.Unknown, Arctan(Ln(0))); Is(Sign.Unknown, Arctan(Sqrt(-1)) + 5); Is(Sign.Unknown, Arctan(Ln(0)) - Arctan(Ln(0))); }
     // The bound that proves a number with roots to be 0 says nothing about arctan.
-    [Fact] public void OfEqualNumbers() { Is(Sign.Zero, Arctan(Sqrt(8)) - Arctan(2 * Sqrt(2))); Is(Sign.Positive, Arctan(2 + Tiny) - Arctan(2)); Is(Sign.Unknown, Arctan(2) + Arctan(-2)); }
+    [Fact] public void OfEqualNumbers() { Is(Sign.Zero, Arctan(Sqrt(8)) - Arctan(2 * Sqrt(2))); Is(Sign.Positive, Arctan(2 + Tiny) - Arctan(2)); Is(Sign.Zero, Arctan(2) + Arctan(-2)); }
 
     // ---- each rounding goes the right way. With few digits a step that is rounded the wrong way shows.
 
