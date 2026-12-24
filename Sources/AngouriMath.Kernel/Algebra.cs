@@ -25,7 +25,10 @@ internal sealed class Algebra
     private readonly List<(Term Function, Fraction? Argument)> letters = [];
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, bool> knownToHaveLetters = new(ReferenceEqualityComparer.Instance);
+    // Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
+    private const int MostWork = 20_000;
     private int work;
+    private bool TooMuch => work > MostWork;
 
     private Algebra(bool rootsAreLetters) => this.rootsAreLetters = rootsAreLetters;
 
@@ -34,13 +37,23 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
-        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && IsZero(fraction.Above);
+        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above);
     }
 
-    private static bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(c => c is Term.Constant(var value) ? value.IsZero : Decide.SignOf(c) == Sign.Zero);
+    private bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(IsZero);
+
+    private bool IsZero(Term c)
+    {
+        if (c is Term.Constant(var value)) return value.IsZero;
+        // This can take up to some ten milliseconds.
+        work += 100;
+        return !TooMuch && Decide.SignOf(c) == Sign.Zero;
+    }
 
     private bool HasLetters(Term term)
     {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) work = MostWork + 1;
+        if (TooMuch) return true;
         if (!knownToHaveLetters.TryGetValue(term, out var result))
             knownToHaveLetters[term] = result = term switch
             {
@@ -57,7 +70,7 @@ internal sealed class Algebra
     // Null if this takes too much work.
     private Fraction? Read(Term term)
     {
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term);
         return result;
     }
@@ -71,15 +84,17 @@ internal sealed class Algebra
             case Term.Sum(var a, var b): return Read(a) is { } x && Read(b) is { } y ? Sum(x, y) : null;
             case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
             case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
-            default: return new(new() { [Letter(term).ToString()] = 1 }, One);
+            default: return Letter(term) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
         }
     }
 
     // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
-    private char Letter(Term function)
+    private char? Letter(Term function)
     {
         var argument = Argument(function) is { } a ? Read(a) : null;
         var index = letters.FindIndex(letter => letter.Function.GetType() == function.GetType() && HaveEqualArguments(letter, (function, argument)));
+        work += letters.Count;
+        if (TooMuch) return null;
         if (index < 0)
         {
             index = letters.Count;
@@ -136,7 +151,7 @@ internal sealed class Algebra
                 // A product of fractions is done at once. One with roots is worked out later, and more than once.
                 var both = c is Term.Constant(var x) && d is Term.Constant(var y) ? x * y : (Rational?)null;
                 work += both is null ? 10 : 1;
-                if (work > 20_000 || a.Length + b.Length > 100) return null;
+                if (TooMuch || a.Length + b.Length > 100) return null;
                 Add(result, string.Concat((a + b).Order()), both ?? c * d);
             }
         return result;
