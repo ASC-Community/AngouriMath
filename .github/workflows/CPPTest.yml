@@ -24,6 +24,7 @@ on:
 env:
   tests_path: Sources/Tests/CPPWrapperUnitTests/tests
 
+# macOS runs in MacOS.yml, on one machine with the other short macOS jobs.
 jobs:
   Testing:
     strategy:
@@ -33,8 +34,6 @@ jobs:
             flag: win-x64
           - os: ubuntu-latest
             flag: linux-x64
-          - os: macos-latest
-            flag: osx-arm64
 
     runs-on: ${{ matrix.os }}
 
@@ -67,7 +66,7 @@ jobs:
         call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
         dotnet publish -p:NativeLib=Shared -p:SelfContained=true -r ${{ matrix.flag }} -c release
          
-    - name: 'Building the library into native for Linux & MacOS'
+    - name: 'Building the library into native for Linux'
       if: ${{ matrix.os != 'windows-latest' }}
       run: |
         cd Sources/Wrappers/AngouriMath.CPP.Exporting
@@ -102,12 +101,6 @@ jobs:
       run: |
         cd ${{ env.tests_path }}
         cp -a "../../../Wrappers/AngouriMath.CPP.Importing/out-x64/AngouriMath.CPP.Exporting.so" "build/Debug/libAngouriMath.CPP.Exporting.so"
-
-    - name: 'Copying the library for OS X'
-      if: ${{ matrix.os == 'macos-latest' }}
-      run: |
-        cd ${{ env.tests_path }}
-        cp -r "../../../Wrappers/AngouriMath.CPP.Importing/out-x64/AngouriMath.CPP.Exporting.dylib" "build/Debug/libAngouriMath.CPP.Exporting.dylib"
 
     - name: 'Building and running tests'
       run: |

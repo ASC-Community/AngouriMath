@@ -8,12 +8,13 @@ on:
     branches:
       - '*'
 
+# macOS runs in MacOS.yml, on one machine with the other short macOS jobs.
 jobs:
   AngouriMath:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     steps:
     - uses: actions/checkout@v6
       with:

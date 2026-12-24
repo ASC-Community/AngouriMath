@@ -27,6 +27,7 @@ on:
       - ".github/workflows/CPPBuild.yml"
   workflow_dispatch:
 
+# macOS runs in MacOS.yml, on one machine with the other short macOS jobs.
 jobs:
   AngouriMathCpp:
 
@@ -37,8 +38,6 @@ jobs:
             flag: win-x64
           - os: ubuntu-latest
             flag: linux-x64
-          - os: macos-latest
-            flag: osx-arm64
   
     runs-on: ${{ matrix.os }}
 
@@ -70,7 +69,7 @@ jobs:
         call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
         dotnet publish -p:NativeLib=Shared -p:SelfContained=true -r ${{ matrix.flag }} -c release
         
-    - name: 'Building the library into native for Linux & MacOS'
+    - name: 'Building the library into native for Linux'
       if: ${{ matrix.os != 'windows-latest' }}
       run: |
         cd Sources/Wrappers/AngouriMath.CPP.Exporting
@@ -83,13 +82,6 @@ jobs:
         cd Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
         mv AngouriMath.CPP.Exporting.so libAngouriMath.CPP.Exporting.so
         
-    - name: 'Renaming the library for OS X'
-      if: ${{ matrix.os == 'macos-latest' }}
-      run: |
-        cd Sources/Wrappers/AngouriMath.CPP.Importing/out-x64
-        mv AngouriMath.CPP.Exporting.dylib libAngouriMath.CPP.Exporting.dylib
-        install_name_tool -id "@rpath/libAngouriMath.CPP.Exporting.dylib" libAngouriMath.CPP.Exporting.dylib
-
     - name: 'Uploading artifacts'
       uses: actions/upload-artifact@v6
       with:
