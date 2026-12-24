@@ -204,6 +204,10 @@ public class AlgebraTest
 
     private static void Is(Sign expected, Term term) => Assert.Equal(expected, Decide.SignOf(term));
 
+    // The same limit for powers of e, as each new one is compared with all others too.
+    [Fact] public void TooManyPowersOfE() => Is(Sign.Unknown, Enumerable.Range(1, 300).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Exp(new Rational(k, 7))));
+    [Fact] public void NotTooManyPowersOfE() => Is(Sign.Zero, Enumerable.Range(1, 100).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Exp(new Rational(k, 7))));
+
     // c is ln(ln(10007)) to 38 decimal places, so e^c - ln(10007) is close to 0 but not 0.
     // With 3999 letters before it, ln(10007) once had the same letter as e^c, and then this was shown to be 0.
     [Fact] public void ManyLettersAndAPowerOfE()

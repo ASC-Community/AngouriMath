@@ -107,12 +107,11 @@ internal sealed class Algebra
     private Fraction? Exp(Fraction exponent) => Power(exponent) is { } power ? new(new() { [power] = 1 }, One) : null;
 
     // The letter for e^exponent, and no letter for e^0. Equal exponents have the same letter.
-    // Each new one is compared with all others here too, so there are at most 200. The other letters never come near FirstPower.
+    // Each new one is compared with all others, and each comparison is work, so there are at most 200 here too. The other letters never come near FirstPower.
     private string? Power(Fraction exponent)
     {
         if (IsZero(exponent.Above)) return "";
         var index = exponents.FindIndex(other => Difference(other, exponent) is { } difference && IsZero(difference.Above));
-        work += exponents.Count;
         if (TooMuch) return null;
         if (index < 0)
         {
