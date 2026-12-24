@@ -45,7 +45,7 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true);
-        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above);
+        return algebra.HasLetters(term) && algebra.Read(term) is { } fraction && algebra.IsZero(fraction.Above) && !algebra.TooMuch;
     }
 
     private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && settled.Values.All(IsZero);
@@ -53,7 +53,7 @@ internal sealed class Algebra
     private bool IsZero(Term c)
     {
         if (c is Term.Constant(var value)) return value.IsZero;
-        // This can take up to some ten milliseconds.
+        // This can take up to some twenty milliseconds.
         work += 100;
         return !TooMuch && Decide.SignOf(c) == Sign.Zero;
     }
