@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Globalization;
 using System.Numerics;
 
 namespace AngouriMath.Kernel;
@@ -79,5 +80,5 @@ public readonly record struct Rational
     }
 
     /// <summary>Such as "-3/4" or "5".</summary>
-    public override string ToString() => Denominator.IsOne ? Numerator.ToString() : $"{Numerator}/{Denominator}";
+    public override string ToString() => Numerator.ToString(CultureInfo.InvariantCulture) + (Denominator.IsOne ? "" : "/" + Denominator.ToString(CultureInfo.InvariantCulture));
 }

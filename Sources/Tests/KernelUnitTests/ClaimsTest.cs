@@ -87,6 +87,12 @@ public class ClaimsTest
     [InlineData("x^2 -", null)]
     [InlineData("", null)]
     [InlineData("x^2 - 4.", null)]
+    [InlineData("x^2 - 4. 0", null)]
+    [InlineData("x^2 - 4 .0", null)]
+    [InlineData("x^2 - 4\0 + 1", null)]
+    [InlineData("\0", null)]
+    [InlineData("x^2 - (7^100)^8", null)]
+    [InlineData("x^2 - 7^99*7^99*7^99*7^99*7^99*7^99*7^99*7^99", null)]
     [InlineData("x^2 - sqrt(16)", null)]
     [InlineData("x^101", null)]
     [InlineData("(x^50)*(x^51)", null)]
@@ -133,6 +139,8 @@ public class ClaimsTest
     [InlineData("sqrt 2", null)]
     [InlineData("i(2)", null)]
     [InlineData("1.41", "141/100")]
+    [InlineData("1. 41", null)]
+    [InlineData("1\0 + 5", null)]
     public void ReadingARoot(string text, string? number)
     {
         var answer = JsonNode.Parse(Claims.Check(new JsonObject { ["polynomial"] = "x", ["over"] = "complex", ["roots"] = new JsonArray(text) }.ToJsonString()))!;
@@ -148,6 +156,10 @@ public class ClaimsTest
     [InlineData("null")]
     [InlineData("{}")]
     [InlineData("""{"polynomial": "x", "over": "real"}""")]
+    [InlineData("""{"polynomial": "\ud800", "over": "real", "roots": []}""")]
+    [InlineData("""{"polynomial": "x", "over": "\ud800", "roots": []}""")]
+    [InlineData("""{"polynomial": "x", "over": "real", "roots": ["\udc00"]}""")]
+    [InlineData("""{"\ud800": "x", "over": "real", "roots": []}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": "0"}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": [0]}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": [null]}""")]
@@ -161,6 +173,34 @@ public class ClaimsTest
     [InlineData("""{"polynomial": "x", "over": "complex", "roots": ["(-1, 1)"]}""")]
     [InlineData("""{"polynomial": "x^2 - 2", "over": "real", "roots": ["sqrt(2)", "(-2, -1)"]}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
+
+    [Fact] public void HalfOfASurrogatePair() => NotRead("{\"polynomial\": \"\ud800\", \"over\": \"real\", \"roots\": []}");
+
+    // ---- a short text can ask for hours of work
+
+    private const string TooLong = "checking this would take too long: the degree is too high for numbers of this length";
+    [Fact] public void AHighDegreeWithLongNumbers() => Declined(TooLong, "x^100 + (7^100)^5*x^99 + x^50 + 1", "real");
+    [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
+    [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
+
+    // ---- a root that is written twice is one root, and the claim must not read as if there were two
+
+    [Fact] public void ARootTwice() => Proved("the real roots of x^3 - 4*x^2 + 5*x - 2 = 0 are exactly: 1; 2", "(x - 1)^2*(x - 2)", "real", "1", "2", "2");
+    [Fact] public void AnIntervalTwice() => Proved("the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)", "x^3 - 2", "real", "(1, 2)", "(1, 4/2)");
+
+    // ---- the text is the same in every country, and nobody can change a polynomial from outside
+
+    [Fact] public void TheMinusSignIsTheSameEverywhere()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new("sv-SE");
+            Proved("the real roots of 2*x + 1 = 0 are exactly: -1/2", "2x + 1", "real", "-1/2");
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+    [Fact] public void TheCoefficientsCannotBeChanged() => Assert.True(((IList<Rational>)new Polynomial(0, 3).Coefficients).IsReadOnly);
 
     [Fact] public void TheReasonNamesThePlace() => Declined("'y' is not known here: a polynomial has the unknown x and fractions", "x - y", "real");
 }

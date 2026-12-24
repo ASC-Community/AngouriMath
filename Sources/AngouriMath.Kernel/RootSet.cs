@@ -52,7 +52,7 @@ public static class RootSet
             if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
         foreach (var one in different)
             foreach (var other in different)
-                if (one != other && (other.From - one.From).Sign >= 0 && (one.To - other.From).Sign > 0) return new Finding.Refuted($"{one} and {other} overlap");
+                if (one != other && one.Overlaps(other)) return new Finding.Refuted($"{one} and {other} overlap");
 
         var count = p.CountDifferentRealRoots();
         return different.Count == count ? new Finding.Proved() : new Finding.Refuted($"there are {count} different real roots, and {different.Count} are given");
@@ -62,10 +62,8 @@ public static class RootSet
     {
         if ((one.To - one.From).Sign < 0) return $"{one.From} is above {one.To}";
         if (one.From == one.To) return p.At(one.From).IsZero ? null : $"{one} is not a root";
-        // Sturm's theorem needs ends that are not roots.
-        foreach (var end in new[] { one.From, one.To })
-            if (p.At(end).IsZero) return $"{end} is a root, and an end of {one}";
-        var count = p.CountDifferentRealRoots(one.From, one.To);
+        // Sturm's theorem needs ends that are not roots. The ends are not in the interval, so roots there may be divided out.
+        var count = p.WithoutRoot(one.From).WithoutRoot(one.To).CountDifferentRealRoots(one.From, one.To);
         return count == 1 ? null : $"{one} holds {count} different roots";
     }
 

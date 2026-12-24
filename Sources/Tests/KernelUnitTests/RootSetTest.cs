@@ -88,16 +88,23 @@ public sealed class RootSetTest
     [Fact] public void AnIntervalWithoutARoot() => RefutedIn("(2, 3) holds 0 different roots", new(-2, 0, 0, 1), In(2, 3));
     [Fact] public void AnIntervalWithTwoRoots() => RefutedIn("(-2, 2) holds 2 different roots", new(-2, 0, 1), In(-2, 2));
     [Fact] public void ADoubleRootInAnIntervalIsOneRoot() => ProvedIn(new Polynomial(-2, 0, 0, 1) * new Polynomial(-2, 0, 0, 1), In(1, 2));
-    [Fact] public void AnEndMayNotBeARoot() => RefutedIn("1 is a root, and an end of (1, 2)", new(-1, 1), In(1, 2));
-    [Fact] public void TheOtherEndMayNotBeARoot() => RefutedIn("1 is a root, and an end of (0, 1)", new(-1, 1), In(0, 1));
+    [Fact] public void ARootAtTheStartIsNotInTheInterval() => RefutedIn("(1, 2) holds 0 different roots", new(-1, 1), In(1, 2));
+    [Fact] public void ARootAtTheEndIsNotInTheInterval() => RefutedIn("(0, 1) holds 0 different roots", new(-1, 1), In(0, 1));
     [Fact] public void AnIntervalTheWrongWayRound() => RefutedIn("2 is above 1", new(-2, 0, 0, 1), In(2, 1));
     [Fact] public void AFractionThatIsNotARoot() => RefutedIn("5/4 is not a root", new(-2, 0, 0, 1), In(new(5, 4), new(5, 4)));
     // The same root of x^2 - 2 twice, in two ways: this must not count as both roots.
     [Fact] public void OneRootInTwoIntervals() => RefutedIn("(1, 2) and (5/4, 3) overlap", new(-2, 0, 1), In(1, 2), In(new(5, 4), 3));
-    [Fact] public void OneRootInAnIntervalInsideAnother() => RefutedIn("(1, 3) and (5/4, 2) overlap", new(-2, 0, 1), In(new(5, 4), 2), In(1, 3));
-    [Fact] public void OneRootAsANumberAndInAnInterval() => RefutedIn("(0, 2) and 1 overlap", new(-1, 0, 1), In(1, 1), In(0, 2));
+    [Fact] public void OneRootInAnIntervalInsideAnother() => RefutedIn("(5/4, 2) and (1, 3) overlap", new(-2, 0, 1), In(new(5, 4), 2), In(1, 3));
+    [Fact] public void OneRootAsANumberAndInAnInterval() => RefutedIn("1 and (0, 2) overlap", new(-1, 0, 1), In(1, 1), In(0, 2));
     [Fact] public void TwoIntervalsWithTheSameStart() => Assert.IsType<Finding.Refuted>(RootSet.CheckRealIntervals(new(-2, 0, 1), [In(1, 2), In(1, 3)]));
     [Fact] public void AnIntervalGivenTwiceIsOneRoot() => RefutedIn("there are 2 different real roots, and 1 are given", new(-2, 0, 1), In(1, 2), In(1, 2));
+    // x (x - 1) (2x - 1): 1/2 is between two roots, and these are the ends of its interval.
+    [Fact] public void AnIntervalBetweenTwoOtherRoots() => ProvedIn(new Polynomial(0, -1, 1) * new Polynomial(-1, 2), In(0, 0), In(0, 1), In(1, 1));
+    // x^2 (x - 1)^3 (2x - 1)
+    [Fact] public void AnIntervalBetweenTwoRootsThatAreMultiple() => ProvedIn(new Polynomial(0, 0, 1) * new Polynomial(-1, 1) * new Polynomial(-1, 1) * new Polynomial(-1, 1) * new Polynomial(-1, 2), In(0, 1), In(1, 1), In(0, 0));
+    [Fact] public void ARootAtAnEndStillHasToBeGiven() => RefutedIn("there are 2 different real roots, and 1 are given", new(0, -1, 2), In(0, 1));
+    // 3 x (x - 1): dividing both roots out leaves the constant 3.
+    [Fact] public void NothingIsLeftBetweenTheOnlyRoots() => RefutedIn("(0, 1) holds 0 different roots", new(0, -3, 3), In(0, 1));
     // x (x - 2): the two intervals share the end 1, which is not a root.
     [Fact] public void IntervalsMayShareAnEnd() => ProvedIn(new(0, -2, 1), In(-1, 1), In(1, 3));
     [Fact] public void EveryRealNumberIsARootOfZeroInIntervalsToo() => RefutedIn("every real number is a root of the zero polynomial", new(), In(0, 1));
