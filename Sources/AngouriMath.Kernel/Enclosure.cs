@@ -6,6 +6,7 @@
 //
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace AngouriMath.Kernel;
 
@@ -24,12 +25,16 @@ public readonly partial record struct Enclosure
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits) => Of(term, digits, 0);
+    public static Enclosure? Of(Term term, int digits)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
+        return Of(term, digits, 0);
+    }
 
     private static Enclosure? Of(Term term, int digits, int depth)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
-        if (depth > 1000) return null;
+        if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
