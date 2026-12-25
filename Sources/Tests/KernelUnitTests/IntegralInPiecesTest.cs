@@ -22,7 +22,7 @@ public class IntegralInPiecesTest
     [InlineData("""{"integral_of": "1/(2 + cos(x))", "from": "0", "to": "2pi", "is": "2pi/sqrt(3)", "antiderivative": "2arctan(tan(x/2)/sqrt(3))/sqrt(3)"}""",
         """{"status":"proved","claim":"the integral of 1/(2 + cos(x)) from 0 to 2*pi is 2*pi/sqrt(3)"}""")]
     [InlineData("""{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "pi/2", "antiderivative": "arctan(1/x)"}""",
-        """{"status":"refuted","reason":"the integral is F(b) - F(a) for each piece of the line, cut at x = 0, and that is smaller","claim":"the integral of -1/(1 + x*x) from -1 to 1 is pi/2"}""")]
+        """{"status":"refuted","reason":"the integral is F(b) - F(a) for each piece of the line, cut at x = 0, with a limit where F has no value, and that is smaller","claim":"the integral of -1/(1 + x*x) from -1 to 1 is pi/2"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""",
         """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from -1 to 1 is 0"}""")]
     // The place that is found is 0, where the line begins. That is no cut.

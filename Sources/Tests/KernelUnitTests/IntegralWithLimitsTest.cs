@@ -25,7 +25,9 @@ public class IntegralWithLimitsTest
     [InlineData("""{"integral_of": "sqrt(1 + cos(x))", "from": "0", "to": "pi", "is": "2sqrt(2)", "antiderivative": "2sin(x)/sqrt(1 + cos(x))"}""",
         """{"status":"proved","claim":"the integral of sqrt(1 + cos(x)) from 0 to pi is 2*sqrt(2)"}""")]
     [InlineData("""{"integral_of": "x^(-1/3)", "from": "0", "to": "1", "is": "1", "antiderivative": "3/2*x^(2/3)"}""",
-        """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is larger","claim":"the integral of exp((-1/3)*ln(x)) from 0 to 1 is 1. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), with a limit where F has no value, and that is larger","claim":"the integral of exp((-1/3)*ln(x)) from 0 to 1 is 1. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
+    [InlineData("""{"integral_of": "ln(x)", "from": "1", "to": "0", "is": "2", "antiderivative": "x*ln(x) - x"}""",
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), with a limit where F has no value, and that is smaller","claim":"the integral of ln(x) from 1 to 0 is 2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "0", "to": "1", "is": "0", "antiderivative": "ln(x)"}""",
         """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from 0 to 1 is 0"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));

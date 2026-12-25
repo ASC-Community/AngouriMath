@@ -28,21 +28,21 @@ public static class DefiniteIntegral
     {
         if (Enclosure.Of(a + b, 64) is not { } ends) return new Finding.Unknown("it is not shown that both ends have a value");
         Term? difference = null;
-        var inPieces = "";
+        var how = "";
         var why = F is null ? "without an antiderivative this can only be refuted" : ForEveryX.IsAntiderivative(F, f, ends.Low / 2) switch
         {
             Finding.Refuted(var reason) => $"F' = f is false for the antiderivative F that was given: {reason}",
             Finding.Unknown(var reason) => $"F' = f is not proved for the antiderivative F that was given: {reason}",
-            _ => (difference = Difference(F, f, a, b, out var near, out inPieces)) is not null ? null : $"near x = {near} it is not shown that F has a value, and F' and f for all x but finitely many"
+            _ => (difference = Difference(F, f, a, b, out var near, out how)) is not null ? null : $"near x = {near} it is not shown that F has a value, and F' and f for all x but finitely many"
         };
         if (difference is not null)
             // V has no x in it. It is written with the same fractions as the other two.
             return Decide.SignOf(difference - value.At(Term.X)) switch
             {
                 Sign.Zero => new Finding.Proved(),
-                Sign.Positive => new Finding.Refuted($"the integral is F(b) - F(a){inPieces}, and that is larger"),
-                Sign.Negative => new Finding.Refuted($"the integral is F(b) - F(a){inPieces}, and that is smaller"),
-                _ => new Finding.Unknown($"the integral is F(b) - F(a){inPieces}, and that is equal to the number given or very close to it and neither is proved, or that number may have no value")
+                Sign.Positive => new Finding.Refuted($"the integral is F(b) - F(a){how}, and that is larger"),
+                Sign.Negative => new Finding.Refuted($"the integral is F(b) - F(a){how}, and that is smaller"),
+                _ => new Finding.Unknown($"the integral is F(b) - F(a){how}, and that is equal to the number given or very close to it and neither is proved, or that number may have no value")
             };
         if (Enclosure.Of(value, 64) is { } claimed)
             foreach (var cuts in new[] { 4, 9 })
@@ -55,17 +55,18 @@ public static class DefiniteIntegral
     /// <summary>F(b) - F(a), with a limit in the place of a value if there is none. Null if it is not shown that the theorem holds.</summary>
     /// <remarks>If it is not shown for the line as a whole, the line is cut where it is not, and the differences of the pieces are added. The integral from a to c and the one from c to b
     /// add up to the one from a to b for each number c, so <see cref="PlaceToCut"/> need not be trusted.</remarks>
-    private static Term? Difference(Term F, Term f, Term a, Term b, out Rational? near, out string inPieces)
+    private static Term? Difference(Term F, Term f, Term a, Term b, out Rational? near, out string how)
     {
-        var (lacksASign, places) = (false, new List<Term>());
+        var (lacksASign, hasLimits, places) = (false, false, new List<Term>());
         var difference = Sum(false, out near) ?? (lacksASign ? Sum(true, out near) : null);
-        inPieces = places.Count == 0 ? "" : $" for each piece of the line, cut at x = {string.Join(", ", places)}";
+        how = (places.Count == 0 ? "" : $" for each piece of the line, cut at x = {string.Join(", ", places)}") + (hasLimits ? ", with a limit where F has no value" : "");
         return difference;
 
         Term? Sum(bool asksForSigns, out Rational? near)
         {
             var (work, sum, from) = (0, (Term?)null, a);
             places.Clear();
+            hasLimits = false;
             if (Piece(a, b, out near, out _) is { } whole) return whole;
             for (work = 0; work < 100_000;)
             {
@@ -83,7 +84,9 @@ public static class DefiniteIntegral
             {
                 var way = Decide.SignOf(d - c) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
                 var ((atC, limitC), (atD, limitD)) = (AtEnd(c, way), AtEnd(d, -way));
-                return Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts, mostWork) ? atD - atC : null;
+                if (!Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts, mostWork)) return null;
+                hasLimits |= (limitC ?? limitD) is not null;
+                return atD - atC;
 
                 bool IsShown(Part part, Rational start, Rational width)
                 {
