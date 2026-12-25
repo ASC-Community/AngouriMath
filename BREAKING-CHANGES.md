@@ -378,6 +378,19 @@ takes the power of each member, and `Simplify` read `a - a` as 0. Where the oper
 
 With n = 0 the first is `False` and the others are `True`. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
 
+### `forall x in CC : x + 1 > x` is left as it is
+
+**Silent.** Two sides that differ by a number were compared once for every member. That holds for real numbers, and `i + 1 > i`
+has no value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in CC : x + 1 > x` | `True` | unevaluated |
+| `exists x in CC : x > x + 1` | `False` | unevaluated |
+| `forall x in {1, i} : x + 1 > x` | `True` | unevaluated |
+
+Over `RR` and the sets in it nothing changes. [#3209](https://github.com/asc-community/AngouriMath/issues/3209)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

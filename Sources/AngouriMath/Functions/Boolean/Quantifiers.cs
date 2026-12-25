@@ -292,9 +292,11 @@ namespace AngouriMath.Functions.Boolean
             // A comparison of two polynomials that differ by a number says the same of every
             // member: x^2 + 1 > x^2 is 1 > 0 at each, which is what the witness term x^2 + 1 asks.
             // Polynomials only, which are defined at every member: 1/x + 1 > 1/x is not 1 > 0 at 0.
+            // And only where they are real there: i + 1 > i compares nothing and has no value.
+            // https://github.com/asc-community/AngouriMath/issues/3209
             if (body is Greaterf or Lessf or GreaterOrEqualf or LessOrEqualf
                 && body is IBinaryNode { NodeFirstChild: var greater, NodeSecondChild: var lesser }
-                && DefinedEverywhere(greater) && DefinedEverywhere(lesser)
+                && WithinReals(set) && IsRealEverywhere(greater) && IsRealEverywhere(lesser)
                 && (greater - lesser).Expand().InnerSimplified(isExact) is Real { IsFinite: true } gap)
             {
                 var holds = body switch
@@ -435,15 +437,18 @@ namespace AngouriMath.Functions.Boolean
             return null;
         }
 
-        /// <summary>Whether the expression is a polynomial in its names, and so has a value wherever they do.</summary>
-        private static bool DefinedEverywhere(Entity expression)
+        /// <summary>
+        /// Whether the expression is a polynomial with real coefficients in its names, and so has a real value
+        /// wherever they do.
+        /// </summary>
+        private static bool IsRealEverywhere(Entity expression)
             => expression switch
             {
-                Number or Variable => true,
-                Sumf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Minusf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Mulf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Powf(var @base, Integer { IsNegative: false }) => DefinedEverywhere(@base),
+                Real { IsFinite: true } or Variable => true,
+                Sumf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Minusf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Mulf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Powf(var @base, Integer { IsNegative: false }) => IsRealEverywhere(@base),
                 _ => false,
             };
 
