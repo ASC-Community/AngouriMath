@@ -25,7 +25,9 @@ public class IntegralWithLimitsTest
     [InlineData("""{"integral_of": "sqrt(1 + cos(x))", "from": "0", "to": "pi", "is": "2sqrt(2)", "antiderivative": "2sin(x)/sqrt(1 + cos(x))"}""",
         """{"status":"proved","claim":"the integral of sqrt(1 + cos(x)) from 0 to pi is 2*sqrt(2)"}""")]
     [InlineData("""{"integral_of": "x^(-1/3)", "from": "0", "to": "1", "is": "1", "antiderivative": "3/2*x^(2/3)"}""",
-        """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is larger","claim":"the integral of exp((-1/3)*ln(x)) from 0 to 1 is 1. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), with a limit where F has no value, and that is larger","claim":"the integral of exp((-1/3)*ln(x)) from 0 to 1 is 1. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
+    [InlineData("""{"integral_of": "ln(x)", "from": "1", "to": "0", "is": "2", "antiderivative": "x*ln(x) - x"}""",
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), with a limit where F has no value, and that is smaller","claim":"the integral of ln(x) from 1 to 0 is 2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "0", "to": "1", "is": "0", "antiderivative": "ln(x)"}""",
         """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from 0 to 1 is 0"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
@@ -172,7 +174,7 @@ public class IntegralWithLimitsTest
             (Sqrt(X), 0, 1, "1; 1/2; 0"), (Sqrt(X), 0, -1, null), (Sqrt(1 - X * X), 1, -1, "sqrt(2); 1/2; 0"), (Sqrt(X - X), 0, 1, null), (Ln(X - X), 0, 1, null), (1 / (X - X), 0, 1, null), (1 / (X + hidden0), 0, 1, null), (Sqrt(X + hidden0), 0, 1, null), (Ln(X + hidden0), 0, 1, null), (Exp((X + hidden0) / (X * X)), 0, 1, null), (Arctan((X + hidden0) / (X * X)), 0, 1, null), (1 / X, 0, -1, "-1; -1; 0"),
             (Exp(X), 0, 1, "1; 0; 0"), (Exp(1 / X), 0, 1, null), (Exp(1 / X), 0, -1, "0; 0; 0"), (Exp(-1 / X), 0, 1, "0; 0; 0"), (Exp(half * Ln(X)), 0, 1, "1; 1/2; 0"), (Exp(-half * Ln(4 * X)), 0, 1, "1/2; -1/2; 0"), (Exp(half * Ln(X)), 0, -1, null), (Exp(2 * Ln(-1 * Ln(X))), 0, 1, "1; 0; 2"),
             (Exp(Ln(X) - Ln(2 * X)), 0, 1, null), (Exp(1 / X + 1 / X), 0, -1, "0; 0; 0"), (Arctan(1 / X), 0, 1, "pi/2; 0; 0"), (Arctan(1 / X), 0, -1, "(-pi)/2; 0; 0"), (Arctan(X), 1, 1, "arctan(1); 0; 0"), (Arctan(X), 0, 1, "1; 1; 0"), (Arctan(Ln(X)), 0, 1, "(-pi)/2; 0; 0"), (Arctan(Ln(X) - Ln(2 * X)), 0, 1, null),
-            (Sin(1 / X), 0, 1, null), (Cos(1 / X), 0, 1, null), (Cos(X), 0, 1, "1; 0; 0"), (X * Sin(1 / X), 0, 1, null), (Letter('a'), 0, 1, null), (Pi, 0, 1, "pi; 0; 0"), (Ln(-1), 0, 1, null), (0 * Ln(-1), 0, 1, null)
+            (Sin(1 / X), 0, 1, "0; 0; 1"), (Cos(1 / X), 0, 1, "0; 0; 1"), (Sin(Ln(-1 * X)), 0, 1, null), (Cos(Ln(-1 * X)), 0, 1, null), (Sin(1 / X) * Ln(X), 0, 1, "0; 0; 2"), (Sin(1 / X) / Ln(X), 0, 1, "0; 0; 0"), (Sin(1 / X) + X - X, 0, 1, "0; 0; 1"), (Cos(X), 0, 1, "1; 0; 0"), (X * Sin(1 / X), 0, 1, "0; 1; 1"), (Letter('a'), 0, 1, null), (Pi, 0, 1, "pi; 0; 0"), (Ln(-1), 0, 1, null), (0 * Ln(-1), 0, 1, null)
         })
             Assert.True(SizeOf(t, c, side) == size, $"{t} at {c}, side {side}: {SizeOf(t, c, side)}, and not {size}");
     }

@@ -139,6 +139,24 @@ public sealed class Polynomial
         return p;
     }
 
+    /// <summary>A polynomial with the same roots, each of them once. This polynomial is not 0.</summary>
+    /// <remarks>
+    /// With p = a (x - z1)^m1 ... (x - zk)^mk, the greatest common divisor of p and p' has the factor (x - zi) exactly mi - 1 times, as at
+    /// <see cref="CountDifferentRoots"/>, and no others. So p divided by it is a constant times (x - z1) ... (x - zk).
+    /// </remarks>
+    internal Polynomial WithSimpleRoots()
+    {
+        var divisor = GreatestCommonDivisor(this, Derivative());
+        var (rest, quotient) = (coefficients.ToArray(), new Rational[Degree - divisor.Degree + 1]);
+        for (var k = quotient.Length - 1; k >= 0; k--)
+        {
+            // Subtract the multiple of the divisor that takes away the highest term.
+            quotient[k] = rest[k + divisor.Degree] / divisor.coefficients[^1];
+            for (var j = 0; j <= divisor.Degree; j++) rest[k + j] -= quotient[k] * divisor.coefficients[j];
+        }
+        return new(quotient);
+    }
+
     private List<Polynomial>? sturmSequence;
 
     /// <summary>p, p', and then each time minus the remainder of the two before, until that is 0.</summary>
