@@ -16,6 +16,7 @@ namespace AngouriMath.Kernel.Json;
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first is the second.
+/// {"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -28,6 +29,7 @@ public static class Claims
         try
         {
             var json = Object(request);
+            if (json.ContainsKey("integral of")) return Integral(json);
             if (json.ContainsKey("for all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
@@ -110,6 +112,22 @@ public static class Claims
             : Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
+    }
+
+    private static string Integral(JsonObject json)
+    {
+        foreach (var (key, _) in json)
+            if (key is not ("integral of" or "from" or "to" or "is" or "antiderivative")) throw new NotReadException($"'{key}' is not known: an integral has \"integral of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
+        var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
+        var f = Read("integral of", withX);
+        // The claim is not about F, so a power in F is not part of it.
+        var note = withX.HasPowerForAbove0Only ? PowerNote : "";
+        var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
+        var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
+        if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        return Answer(DefiniteIntegral.Is(f, a, b, value, F), $"the integral of {f} from {a} to {b} is {value}{note}");
+
+        Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
     }
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)

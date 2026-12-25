@@ -25,14 +25,16 @@ public static class ForEveryX
     public static Finding AreEqual(Term left, Term right) => AreEqual(left, right, 0, "the left side is", "the right side is");
 
     /// <summary>Whether F' = f for every real x for which F, F' and f have a value. F' is the derivative of F by the rules of <see cref="Derivative"/>.</summary>
-    public static Finding IsAntiderivative(Term F, Term f) => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is") : new Finding.Unknown("it is nested too deeply");
+    /// <remarks>The example is one more x to try.</remarks>
+    public static Finding IsAntiderivative(Term F, Term f, Rational? example = null)
+        => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", example) : new Finding.Unknown("it is nested too deeply");
 
     // The claim is about those x only for which this other term has a value too.
-    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs)
+    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, Rational? example = null)
     {
         var difference = left - right;
         var hasValue = new List<Rational>();
-        foreach (var x in Examples)
+        foreach (var x in example is { } given ? [.. Examples, given] : Examples)
             if (Enclosure.Of(other, 64, x) is not null && Enclosure.Of(difference, 64, x) is { } number)
                 if (Refuted(number, x) is { } refuted) return refuted;
                 else hasValue.Add(x);

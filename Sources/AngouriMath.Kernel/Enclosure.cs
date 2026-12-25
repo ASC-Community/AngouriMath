@@ -25,18 +25,22 @@ public readonly partial record struct Enclosure
     /// <summary>Beyond 2^32768 and below 2^-32768 nothing is shown: the numbers would be too long.</summary>
     private const int LargestSize = 1 << 15;
 
-    private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
+    internal Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
     /// <remarks>If the term has <see cref="Term.X"/> in it, it is its value for the given x. Without a given x, nothing is shown.</remarks>
     public static Enclosure? Of(Term term, int digits, Rational? x = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
-        return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance) { [Term.X] = x is { } value ? new(value, value) : null });
+        return Of(term, digits, x is { } value ? new Enclosure(value, value) : null);
     }
 
+    /// <summary>The same for all x in the enclosure at once. If this is not null, the term has a value for each of them, and all these values are in it.</summary>
+    /// <remarks>Proof, from the smallest parts of the term outwards: take one x. Its parts have values that are in their enclosures, and each case of Worked is right for any numbers in those.</remarks>
+    internal static Enclosure? Of(Term term, int digits, Enclosure? x) => Of(term, digits, 0, new(ReferenceEqualityComparer.Instance) { [Term.X] = x });
+
     // A part that occurs more than once, such as a in a a, is worked out once.
-    private static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
+    internal static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
@@ -123,7 +127,7 @@ public readonly partial record struct Enclosure
 
     private static Rational PowerOf2(int power) => power >= 0 ? BigInteger.One << power : new Rational(1, BigInteger.One << -power);
 
-    private static BigInteger Floor(Rational x)
+    internal static BigInteger Floor(Rational x)
     {
         var towards0 = BigInteger.DivRem(x.Numerator, x.Denominator, out var rest);
         return rest.Sign < 0 ? towards0 - 1 : towards0;
