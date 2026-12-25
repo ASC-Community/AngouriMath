@@ -23,6 +23,7 @@ public readonly partial record struct Enclosure
     /// Let t = arctan x. Then t is in [0, pi/2), and sin t = x cos t with cos t above 0. So for each b
     ///   sin(b - t) = sin b cos t - cos b sin t = cos t (sin b - x cos b).
     /// For b from -1 to 3, b - t is above -1 - pi/2 and at most 3, so it is between -pi and pi. There, sin(b - t) has the sign of b - t.
+    /// A guess is near a number from 0 to pi/2, and -1 and 3 leave room for its error.
     /// So if sin a - x cos a &lt;= 0, then a &lt;= arctan x, and if sin b - x cos b &gt;= 0, then arctan x &lt;= b.
     /// </remarks>
     internal static Enclosure? Arctan(Rational x, Rational guess, int bits)
