@@ -100,28 +100,28 @@ public class SignTest
 
     // The ends squared are at most and at least the number: this checks an enclosure without any other arithmetic than fractions.
     [Theory, InlineData(2, 1, 8), InlineData(2, 1, 64), InlineData(1, 3, 20), InlineData(999999, 1000000, 10), InlineData(1, 1000003, 10), InlineData(123456789, 1, 5)]
-    public void TheRootLiesBetweenItsEnds(int above, int below, int digits)
+    public void TheRootLiesBetweenItsEnds(int above, int below, int bits)
     {
         var x = new Rational(above, below);
-        var root = Enclosure.Of(Sqrt(x), digits)!.Value;
-        Assert.True((root.Low * root.Low - x).Sign < 0 && (root.High * root.High - x).Sign > 0);
-        Assert.True(((root.High - root.Low) * new Rational(BigInteger.One << (digits - 3), 1) - root.High).Sign < 0, "The enclosure is too wide for its digits.");
+        var root = Enclosure.Of(Sqrt(x), bits)!.Value;
+        Assert.True(root.Low * root.Low < x && x < root.High * root.High);
+        Assert.True((root.High - root.Low) * (BigInteger.One << (bits - 3)) < root.High, "The enclosure is too wide for its bits.");
     }
 
-    // sqrt(a) sqrt(b) is sqrt(a b), and with few digits the enclosures are wide. So each corner of the product counts.
+    // sqrt(a) sqrt(b) is sqrt(a b), and with few bits the enclosures are wide. So each corner of the product counts.
     // The square of a number is known exactly here, so an end can be compared with it without any rounding.
     [Theory, InlineData(1, 1), InlineData(1, -1), InlineData(-1, 1), InlineData(-1, -1)]
     public void ProductsAndQuotientsLieBetweenTheirEnds(int signOfX, int signOfY)
     {
         foreach (var a in new[] { 2, 3, 5, 7, 11, 1000003 })
             foreach (var b in new[] { 2, 3, 6, 7, 13, 999983 })
-                foreach (var digits in new[] { 2, 3, 5, 20 })
+                foreach (var bits in new[] { 2, 3, 5, 20 })
                 {
                     Term x = signOfX * Sqrt(a), y = signOfY * Sqrt(b);
-                    Holds(Enclosure.Of(x * y, digits), signOfX * signOfY, a * (Rational)b);
-                    Holds(Enclosure.Of(x / y, digits), signOfX * signOfY, new(a, b));
-                    // x (y - 3) + 3 x is x y again, and with few digits y - 3 can have ends on both sides of 0.
-                    Holds(Enclosure.Of(x * (y - 3) + 3 * x, digits), signOfX * signOfY, a * (Rational)b);
+                    Holds(Enclosure.Of(x * y, bits), signOfX * signOfY, a * (Rational)b);
+                    Holds(Enclosure.Of(x / y, bits), signOfX * signOfY, new(a, b));
+                    // x (y - 3) + 3 x is x y again, and with few bits y - 3 can have ends on both sides of 0.
+                    Holds(Enclosure.Of(x * (y - 3) + 3 * x, bits), signOfX * signOfY, a * (Rational)b);
                 }
     }
 
@@ -131,17 +131,17 @@ public class SignTest
     {
         var around = (int value) => Sqrt(1000003) * Sqrt(1000003) - 1000003 + value;
         var (x, y) = (Enclosure.Of(around(c), 6)!.Value, Enclosure.Of(around(d), 6)!.Value);
-        Assert.True(x.Low.Sign < 0 && x.High.Sign > 0 && y.Low.Sign < 0 && y.High.Sign > 0, "The example has to be rough.");
+        Assert.True(x.Low < 0 && x.High > 0 && y.Low < 0 && y.High > 0, "The example has to be rough.");
         var product = Enclosure.Of(around(c) * around(d), 6)!.Value;
         foreach (var corner in new[] { x.Low * y.Low, x.Low * y.High, x.High * y.Low, x.High * y.High })
-            Assert.True((product.Low - corner).Sign <= 0 && (corner - product.High).Sign <= 0);
+            Assert.True(product.Low <= corner && corner <= product.High);
     }
 
     // Low <= sign sqrt(square) <= High
     private static void Holds(Enclosure? found, int sign, Rational square)
     {
         if (found is not { } number) return;
-        Assert.True(Signed(number.Low).CompareWith(sign * square) <= 0 && Signed(number.High).CompareWith(sign * square) >= 0, $"{sign} sqrt({square}) is not in {number}.");
+        Assert.True(Signed(number.Low) <= sign * square && Signed(number.High) >= sign * square, $"{sign} sqrt({square}) is not in {number}.");
         // t -> t |t| rises, so it keeps the order.
         static Rational Signed(Rational t) => t.Sign * t * t;
     }
@@ -159,6 +159,8 @@ public class SignTest
     }
     [Fact] public void AtLeastOneDigit() => Assert.Throws<ArgumentOutOfRangeException>(() => Enclosure.Of(Sqrt(2), 0));
     [Fact] public void ATermNestedTooDeeplyIsUnknown() => Is(Sign.Unknown, Enumerable.Range(0, 100_000).Aggregate((Term)1, (sum, _) => sum + 1));
+    // x + x, that plus itself, and so on 200 times: 2^200 parts, but only 200 different ones.
+    [Fact] public void APartThatOccursOftenIsWorkedOutOnce() => Assert.NotNull(Enclosure.Of(Enumerable.Range(0, 200).Aggregate(Sqrt(2), (x, _) => x + x), 64));
     // On a small stack the answer may be unknown, but the program goes on.
     [Fact] public void OnASmallStack()
     {
@@ -169,11 +171,6 @@ public class SignTest
         Assert.True(sign is Sign.Positive or Sign.Unknown);
     }
     [Fact] public void ALongSumIsDecided() => Is(Sign.Positive, Enumerable.Range(0, 900).Aggregate((Term)1, (sum, _) => sum + 1));
-    // Far smaller than the last binary digit of the finest enclosure would be, if digits were counted from the point.
+    // Far smaller than the last bit of the finest enclosure would be, if bits were counted from the point.
     [Fact] public void ANumberSmallerThanAnyFixedStep() => Is(Sign.Positive, Tiny * Tiny * Tiny * Tiny * Tiny * Tiny * Sqrt(2));
-}
-
-file static class Comparing
-{
-    public static int CompareWith(this Rational a, Rational b) => (a - b).Sign;
 }

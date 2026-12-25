@@ -15,10 +15,10 @@ public readonly record struct Rational
 {
     private readonly BigInteger denominator;
 
-    /// <summary>The number above the line; it carries the sign.</summary>
+    /// <summary>The numerator, which carries the sign.</summary>
     public BigInteger Numerator { get; }
 
-    /// <summary>The number below the line, at least 1. (A default value has 0 stored and is the number 0/1.)</summary>
+    /// <summary>The denominator, at least 1. (A default value has 0 stored and is the number 0/1.)</summary>
     public BigInteger Denominator => denominator.IsZero ? BigInteger.One : denominator;
 
     /// <summary>The fraction numerator/denominator.</summary>
@@ -53,6 +53,15 @@ public readonly record struct Rational
     /// <exception cref="DivideByZeroException">The divisor is 0.</exception>
     public static Rational operator /(Rational a, Rational b) => new(a.Numerator * b.Denominator, a.Denominator * b.Numerator);
 
+    /// <summary>Whether a is less than b. Both denominators are above 0, so multiplying by them keeps the order.</summary>
+    public static bool operator <(Rational a, Rational b) => a.Numerator * b.Denominator < b.Numerator * a.Denominator;
+    /// <summary>Whether a is greater than b.</summary>
+    public static bool operator >(Rational a, Rational b) => b < a;
+    /// <summary>Whether a is at most b.</summary>
+    public static bool operator <=(Rational a, Rational b) => !(b < a);
+    /// <summary>Whether a is at least b.</summary>
+    public static bool operator >=(Rational a, Rational b) => !(a < b);
+
     /// <summary>Equal fractions have equal parts, because both are in lowest terms.</summary>
     public bool Equals(Rational other) => Numerator == other.Numerator && Denominator == other.Denominator;
     /// <inheritdoc/>
@@ -63,7 +72,7 @@ public readonly record struct Rational
     /// fraction exactly if its numerator and its denominator are squares of whole numbers.
     /// </summary>
     public Rational? ExactSquareRoot()
-        => WholeSquareRoot(Numerator) is { } above && WholeSquareRoot(Denominator) is { } below ? new Rational(above, below) : null;
+        => WholeSquareRoot(Numerator) is { } n && WholeSquareRoot(Denominator) is { } d ? new Rational(n, d) : null;
 
     private static BigInteger? WholeSquareRoot(BigInteger n) => n.Sign >= 0 && FloorSquareRoot(n) is var r && r * r == n ? r : null;
 
