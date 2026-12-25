@@ -64,15 +64,14 @@ public static class DefiniteIntegral
 
         Term? Sum(bool asksForSigns, out Rational? near)
         {
-            var work = 0;
-            if (Piece(a, b, out near, out _) is { } whole) return whole;
-            var (sum, from) = ((Term?)null, a);
+            var (work, sum, from) = (0, (Term?)null, a);
             places.Clear();
+            if (Piece(a, b, out near, out _) is { } whole) return whole;
             for (work = 0; work < 100_000;)
             {
                 // With these limits the place is known well enough, and the rest of the work is left for the pieces.
                 if (Piece(from, b, out _, out var stuck, 50, work + 20_000) is { } last) return Plus(last);
-                if (stuck is not { } place || PlaceToCut.In(place) is not { } c || Piece(from, c, out _, out _, 128, work + 50_000) is not { } piece) return null;
+                if (stuck is not { } place || PlaceToCut.In(place) is not { } c || Decide.SignOf(c - from) == Sign.Zero || Piece(from, c, out _, out _, 128, work + 50_000) is not { } piece) return null;
                 (sum, from) = (Plus(piece), c);
                 places.Add(c);
             }
