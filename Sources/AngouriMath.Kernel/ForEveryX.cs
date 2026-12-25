@@ -22,12 +22,18 @@ public static class ForEveryX
     /// Refuted with one x: the enclosures show that both sides have a value there, and different ones. Proved if <see cref="Algebra"/> shows that left - right is 0.
     /// A claim about no x at all says nothing. So it is only proved if there is an example for which both sides have a value.
     /// </remarks>
-    public static Finding AreEqual(Term left, Term right)
+    public static Finding AreEqual(Term left, Term right) => AreEqual(left, right, 0);
+
+    /// <summary>Whether F' = f for every real x for which F, F' and f have a value. F' is the derivative of F by the rules of <see cref="Derivative"/>.</summary>
+    public static Finding IsAntiderivative(Term F, Term f) => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F) : new Finding.Unknown("it is nested too deeply");
+
+    // The claim is about those x only for which this other term has a value too.
+    private static Finding AreEqual(Term left, Term right, Term other)
     {
         var difference = left - right;
         var hasValue = new List<Rational>();
         foreach (var x in Examples)
-            if (Enclosure.Of(difference, 64, x) is { } number)
+            if (Enclosure.Of(other, 64, x) is not null && Enclosure.Of(difference, 64, x) is { } number)
                 if (Refuted(number, x) is { } refuted) return refuted;
                 else hasValue.Add(x);
         if (hasValue.Count == 0) return new Finding.Unknown("no x was found for which all of it has a value");

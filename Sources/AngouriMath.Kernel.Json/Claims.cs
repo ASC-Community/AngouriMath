@@ -15,6 +15,7 @@ namespace AngouriMath.Kernel.Json;
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first is the second.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -91,15 +92,19 @@ public static class Claims
 
     private static string EqualForEveryX(JsonObject json)
     {
+        var isAntiderivative = json.ContainsKey("antiderivative");
         foreach (var (key, _) in json)
-            if (key is not ("left" or "relation" or "right" or "for all")) throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"");
+            if (!(key is "for all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
+                throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
         if (Text(json["for all"], "for all") != "x") throw new NotReadException("\"for all\" has to be \"x\"");
-        if (Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
+        if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true);
-        var (left, right) = (Side("left"), Side("right"));
+        var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        return Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}");
+        return isAntiderivative
+            ? Answer(ForEveryX.IsAntiderivative(left, right), $"for every real x for which F = {left}, its derivative F' by the rules and f = {right} have a value: F' = f")
+            : Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }

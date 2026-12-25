@@ -40,10 +40,10 @@ public class ForEveryXTest
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": 1}""", "for all has to be a text")]
     [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for all": "x"}""", "for all x, \"relation\" has to be =")]
     [InlineData("""{"left": "x", "right": "x", "for all": "x"}""", "relation has to be a text")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
     [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for all": "x"}""", "'y' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "x/0", "relation": "=", "right": "1", "for all": "x"}""", "a division by 0")]
-    [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"")]
+    [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
     public void NotRead(string request, string reason) => Assert.Equal(("declined", reason), ((string?)JsonNode.Parse(Claims.Check(request))!["status"], (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
     // This number is above 0 and below 2^(-64), so the first enclosure does not show its sign. The answer without x stays what it was.
