@@ -6,8 +6,6 @@
 //
 
 using System.Numerics;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -37,7 +35,7 @@ internal static class RoundedRoots
         var instead = roots.Select((root, at) => at >= first && Interval(root) is var (_, interval) ? interval : root).ToList();
         json["roots"] = new JsonArray([.. instead.Select(root => JsonValue.Create(root))]);
         var (status, why) = JsonNode.Parse(check(json.ToJsonString()))! is var next ? ((string)next["status"]!, (string?)next["reason"]) : default;
-        var proposed = $"\"roots\": {json["roots"]!.ToJsonString(Plain)}";
+        var proposed = $"\"roots\": {json["roots"]!.ToJsonString(Requests.Plain)}";
         answer["reason"] = $"{reason}. If it is rounded, write an interval for it" + status switch
         {
             "proved" => $". This is proved: {proposed}",
@@ -45,7 +43,7 @@ internal static class RoundedRoots
             // The kernel does not read a root with a square root next to an interval.
             _ => $", such as {instead[first]}, and also for each root with a square root"
         };
-        return answer.ToJsonString(Plain);
+        return answer.ToJsonString(Requests.Plain);
     }
 
     /// <summary>The value of a decimal such as 0.1086311631 and an interval around it, here (0.1086, 0.1087). Null for all others.</summary>
@@ -70,6 +68,4 @@ internal static class RoundedRoots
             return $"{(isNegative && !n.IsZero ? "-" : "")}{before}.{after.ToString().PadLeft(places, '0')}";
         }
     }
-
-    private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 }

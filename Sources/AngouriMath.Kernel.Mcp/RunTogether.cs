@@ -5,7 +5,6 @@
 // Website: https://am.angouri.org.
 //
 
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -32,22 +31,13 @@ internal static class RunTogether
     public static string Check(string request, Func<string, string> check)
     {
         if (!request.Contains("</") || Apart(request) is not var (apart, note)) return check(request);
-        var answer = JsonNode.Parse(check(apart))!.AsObject();
-        answer["note"] = note;
-        return answer.ToJsonString(Plain);
+        return Requests.WithNote(check(apart), note);
     }
 
     private static (string Request, string Note)? Apart(string request)
     {
-        JsonObject json;
-        List<(string Name, string Text)> joined;
-        try
-        {
-            if (JsonNode.Parse(request, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject given) return null;
-            json = given;
-            joined = [.. json.Where(member => member.Value is JsonValue value && value.TryGetValue<string>(out var text) && text.Contains("</")).Select(member => (member.Key, (string)member.Value!))];
-        }
-        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { return null; }
+        if (Requests.Read(request) is not { } json) return null;
+        var joined = json.Select(member => (member.Key, Text: Requests.Text(member.Value) ?? "")).Where(member => member.Text.Contains("</")).ToList();
         if (joined is not [var (first, all)] || Form.Match(all) is not { Success: true } match) return null;
 
         var (names, texts) = (match.Groups["name"].Captures, match.Groups["text"].Captures);
@@ -58,8 +48,8 @@ internal static class RunTogether
 
         json[first] = texts[0].Value;
         foreach (var (name, value) in others) json[name] = value;
-        var note = $"\"{first}\" held more than one argument. This was split off: {string.Join(", ", others.Select(other => $"\"{other.Name}\": {other.Value.ToJsonString(Plain)}"))}. Send each argument by itself";
-        return (json.ToJsonString(Plain), note);
+        var note = $"\"{first}\" held more than one argument. This was split off: {string.Join(", ", others.Select(other => $"\"{other.Name}\": {other.Value.ToJsonString(Requests.Plain)}"))}. Send each argument by itself";
+        return (json.ToJsonString(Requests.Plain), note);
     }
 
     /// <summary>The text, or the list that it is, where a list is asked for: ["x", "a"].</summary>
@@ -70,6 +60,4 @@ internal static class RunTogether
             catch (JsonException) { }
         return JsonValue.Create(text);
     }
-
-    private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 }

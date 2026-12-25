@@ -256,6 +256,19 @@ public class ProgramTest
         Assert.Equal((false, answer), ((bool)served["result"]!["isError"]!, Text(served)));
     }
 
+    /// <summary>All helps for language models are there, one after the other.</summary>
+    [Fact] public void TheHelpsWorkTogether()
+    {
+        var (code, output, _) = Ran("""
+            {"antiderivative": "t^2</antiderivative>\n<parameter name=\"of\">2t</parameter>\n<parameter name=\"for_all\">[\"t\"]"}
+            """);
+        Assert.Equal(0, code);
+        Assert.Equal("""
+            {"status":"proved","claim":"for every real x for which F = x*x, its derivative F' by the rules and f = 2*x have a value: F' = f","note":"\"antiderivative\" held more than one argument. This was split off: \"of\": \"2t\", \"for_all\": [\"t\"]. Send each argument by itself. In this answer x stands for t"}
+
+            """.ReplaceLineEndings("\n"), output);
+    }
+
     /// <summary>What <see cref="RoundedRoots"/> adds is there too, also where the arguments were run together.</summary>
     [Fact] public void ARoundedRoot()
     {
