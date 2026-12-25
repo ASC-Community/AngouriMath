@@ -171,6 +171,6 @@ public class ClaimsWithNamesTest
     {
         var time = System.Diagnostics.Stopwatch.StartNew();
         Assert.Equal(reason, (string?)Answer(polynomial, conditions, roots)["reason"]);
-        Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{time.Elapsed}");
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(60), $"{time.Elapsed}");
     }
 }

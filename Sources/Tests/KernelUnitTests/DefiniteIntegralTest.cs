@@ -155,8 +155,11 @@ public class DefiniteIntegralTest
     [InlineData("1/x", "0", "0", "0", "ln(abs(x))")]
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
 
-    // It is true that the integral is larger. But that would take 100,000 parts.
-    [Fact] public void TooLong() => Assert.Equal("unknown", Check("1/(3/2 + cos(x))", "0", "100000", "1", null));
+    // The cosine is from -1 to 1 for any x, so f is at least 2/5. No part has to be cut for that.
+    [Fact] public void LongButBounded() => Assert.Equal("refuted", Check("1/(3/2 + cos(x))", "0", "100000", "1", null));
+
+    // It is true that the integral is larger. But cos(x) cos(x) is only known to be above 0 where cos(x) is known, and that would take 100,000 parts.
+    [Fact] public void TooLong() => Assert.Equal("unknown", Check("1/(1/2 + cos(x)^2)", "0", "100000", "1", null));
 
     // As f has bounds, a jump of F makes the value of the integral wrong.
     [Theory]
@@ -299,6 +302,25 @@ public class DefiniteIntegralTest
         var watch = Stopwatch.StartNew();
         _ = F.At(1);
         Assert.True(watch.Elapsed.TotalSeconds < 30);
+    }
+
+    [Fact] public void LargeAnglesTakeNoTimeWhereTheyAreNotKnown()
+    {
+        // Took 16 s: each sine was worked out exactly for the start of a part, and then only its size of at most 1 could be used.
+        Term large = new Rational(System.Numerics.BigInteger.Pow(10, 70), 1), f = 0 - Sin(X) / (2 + Cos(X)), F = Ln(2 + Cos(X));
+        for (var k = 2; k < 22; k++) (f, F) = (f + Cos(large * X + k), F + Sin(large * X + k) / large);
+        var watch = Stopwatch.StartNew();
+        // It is ln(2 + cos 100000) - ln(2 + cos(1/3)) and very little more, about -1.
+        Assert.IsType<Finding.Refuted>(DefiniteIntegral.Is(f, new Rational(1, 3), 100_000, 1, F));
+        Assert.True(watch.Elapsed.TotalSeconds < 10);
+    }
+    [Fact] public void AnAngleOfWhichNothingIsKnown()
+    {
+        var wide = new Enclosure(0, 2);
+        Assert.Equal(new Enclosure(-1, 1), Enclosure.Of(Sin(X), 64, wide));
+        Assert.Equal(new Enclosure(-1, 1), Enclosure.Of(Cos(X), 64, wide));
+        // Over a little less than 2 the value at the start still counts: sin 0 = 0, and a slope of at most 1.
+        Assert.Equal(new Enclosure(new Rational(-15, 8), new Rational(15, 8)), Enclosure.Of(Sin(X), 64, new Enclosure(0, new Rational(15, 8))));
     }
 
     [Fact] public void OnASmallStack()
