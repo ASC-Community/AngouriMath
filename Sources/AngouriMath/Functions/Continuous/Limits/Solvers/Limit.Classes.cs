@@ -1165,6 +1165,13 @@ namespace AngouriMath
                     return lim;
                 var baseLimit = Base.ComputeLimitDivideEtImpera(x, dist, side);
                 var exponentLimit = Exponent.ComputeLimitDivideEtImpera(x, dist, side);
+                // An exponent with a symbol in it whose parts' limits make an indeterminate form is asked whole, as a quotient is:
+                // x^a / sin(x) at 0 from the right is 0 where Re(a) > 1, and e to it was read as e^(0/0).
+                // https://github.com/asc-community/AngouriMath/issues/3211
+                if (!Base.ContainsNode(x) && exponentLimit?.Evaled == MathS.NaN && Exponent.Vars.Any(symbol => symbol != x)
+                    && AsTheWholeLimit(Exponent, x, dist, side) is { IsFinite: true } whole && whole.Evaled != MathS.NaN
+                    && !whole.Nodes.Any(static node => node is Limitf))
+                    exponentLimit = whole;
                 // A power to an exponent that is not whole has the logarithm's cut, for the reason
                 // the logarithm above declines it. https://github.com/asc-community/AngouriMath/issues/2266
                 if (exponentLimit?.Evaled is not Integer && ArrivesOnTheCutOffTheRealLine(Base, baseLimit, x, dist, orAtItsEnd: true))

@@ -632,27 +632,30 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// Whether <paramref name="expr"/> has a finite value, real or not, at two points on <paramref name="side"/>
         /// of a finite <paramref name="dest"/>, 10^-6 and 10^-9 away, with every other symbol read as one generic
-        /// number. A witness only: a side it finds a value on is left undecided, never answered.
+        /// number, of which a small and a larger are tried: e^(x^a / sin(x)) at 0 is past the reach of the evaluation
+        /// for a = 0.37 and tends to 1 for a = 4.7. A witness only: a side it finds a value on is left undecided, never
+        /// answered.
         /// https://github.com/asc-community/AngouriMath/issues/2667
+        /// https://github.com/asc-community/AngouriMath/issues/3211
         /// </summary>
         private static bool HasAValueBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (side is ApproachFrom.BothSides || dest.Evaled is Number { IsFinite: false })
                 return false;
-            var generic = Rational.Create(3719, 10000);
-            var reading = expr;
-            var at = dest;
-            foreach (var other in expr.Vars.Concat(dest.Vars).Where(v => v != x).Distinct().ToList())
-            {
-                reading = reading.Substitute(other, generic);
-                at = at.Substitute(other, generic);
-            }
-            if (at.Evaled is not Complex { IsFinite: true } point)
-                return false;
             var sign = side is ApproachFrom.Left ? -1 : 1;
-            return ValueAt(Rational.Create(sign, 1_000_000)) && ValueAt(Rational.Create(sign, 1_000_000_000));
-            bool ValueAt(Rational offset)
-                => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false };
+            var symbols = expr.Vars.Concat(dest.Vars).Where(v => v != x).Distinct().ToList();
+            return HasOneWith(Rational.Create(3719, 10000)) || symbols.Count > 0 && HasOneWith(Rational.Create(47119, 10000));
+
+            bool HasOneWith(Rational generic)
+            {
+                var (reading, at) = (expr, dest);
+                foreach (var other in symbols)
+                    (reading, at) = (reading.Substitute(other, generic), at.Substitute(other, generic));
+                return at.Evaled is Complex { IsFinite: true } point
+                       && ValueAt(Rational.Create(sign, 1_000_000)) && ValueAt(Rational.Create(sign, 1_000_000_000));
+                bool ValueAt(Rational offset)
+                    => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false };
+            }
         }
 
         /// <summary>

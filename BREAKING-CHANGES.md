@@ -494,6 +494,16 @@ moves in steps does not.
 | `limitright(e^(x^a*ln(x)), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
 | `limitright((1 + x^a)^(1/x^b), x, 0)` | `1` | `1 provided Re(a) > 0 and -Re(b) > 0` | [#3203](https://github.com/asc-community/AngouriMath/issues/3203)
 
+### `limit(e^(x^a/sin(x)), x, 0)` is not `NaN`
+
+**Silent.** The exponent was read from the right as 0/0, and the two sides were taken to differ.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(e^(x^a/sin(x)), x, 0)` | `NaN` | unevaluated; simplified `1 provided Re(a) - 1 > 0` |
+| `limit(2^(x^a/sin(x)), x, 0)` | `NaN` | the same |
+| `limit(e^(x^a/arctan(x)), x, 0)` | `NaN` | the same | [#3211](https://github.com/asc-community/AngouriMath/issues/3211)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
