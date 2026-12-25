@@ -7,7 +7,7 @@
 
 namespace AngouriMath.Kernel;
 
-/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x, cos x and arctan x. With <see cref="X"/> in it, it is a number for each x.</summary>
+/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x, cos x and arctan x. With letters in it, such as <see cref="X"/>, it is a number for each choice of numbers for them.</summary>
 /// <remarks>It may have no value: a division by 0, the square root of a number below 0, and ln x for x at most 0 have none.</remarks>
 public abstract record Term
 {
@@ -32,7 +32,7 @@ public abstract record Term
             Exponential(var a) => (2, $"exp({a})"),
             Logarithm(var a) => (2, $"ln({a})"),
             CircleNumber => (2, "pi"),
-            Variable => (2, "x"),
+            Variable(var name) => (2, name.ToString()),
             Sine(var a) => (2, $"sin({a})"),
             Cosine(var a) => (2, $"cos({a})"),
             Arctangent(var a) => (2, $"arctan({a})"),
@@ -64,8 +64,8 @@ public abstract record Term
     public sealed record Cosine(Term A) : Term;
     /// <summary>arctan a: the angle between -pi/2 and pi/2 whose tangent is a.</summary>
     public sealed record Arctangent(Term A) : Term;
-    /// <summary>x, which stands for any real number.</summary>
-    public sealed record Variable : Term;
+    /// <summary>A letter such as x, which stands for any real number.</summary>
+    public sealed record Variable(char Name) : Term;
 
     /// <summary>A fraction.</summary>
     public static implicit operator Term(Rational value) => new Constant(value);
@@ -87,8 +87,12 @@ public abstract record Term
     public static Term Ln(Term a) => new Logarithm(a);
     /// <summary>pi.</summary>
     public static Term Pi { get; } = new CircleNumber();
+    // One object for each name, as parts are known by their identity.
+    private static readonly Term[] variables = [.. Enumerable.Range(0, 128).Select(name => new Variable((char)name))];
+    /// <summary>A letter, which stands for any real number. The name is one of the 128 of ASCII.</summary>
+    public static Term Letter(char name) => variables[name];
     /// <summary>x, which stands for any real number.</summary>
-    public static Term X { get; } = new Variable();
+    public static Term X => Letter('x');
     /// <summary>sin a, with a in radians.</summary>
     public static Term Sin(Term a) => new Sine(a);
     /// <summary>cos a, with a in radians.</summary>
