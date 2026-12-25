@@ -176,6 +176,7 @@ public class SignTest
     [Fact] public void ATermNestedTooDeeplyIsUnknown() => Is(Sign.Unknown, Enumerable.Range(0, 100_000).Aggregate((Term)1, (sum, _) => sum + 1));
     // x + x, that plus itself, and so on 200 times: 2^200 parts, but only 200 different ones.
     [Fact] public void APartThatOccursOftenIsWorkedOutOnce() => Assert.NotNull(Enclosure.Of(Enumerable.Range(0, 200).Aggregate(Sqrt(2), (x, _) => x + x), 64));
+    [Fact] public void ItsBoundToo() => Is(Sign.Zero, Enumerable.Range(0, 200).Aggregate(Sqrt(2) * Sqrt(2) - 2, (x, _) => x + x));
     // On a small stack the answer may be unknown, but the program goes on.
     [Fact] public void OnASmallStack()
     {

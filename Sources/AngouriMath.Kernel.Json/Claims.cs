@@ -61,11 +61,11 @@ public static class Claims
             ">=" => [Sign.Positive, Sign.Zero],
             _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
         };
-        // Each function takes up to some ten milliseconds, so this is about three seconds at most.
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
-        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+        return sign == Sign.Unknown ? Answer("unknown", "neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", claim)
              : holds.Contains(sign) ? Answer("proved", null, claim)
              : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
 

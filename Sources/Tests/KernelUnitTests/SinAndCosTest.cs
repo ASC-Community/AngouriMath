@@ -49,6 +49,14 @@ public class SinAndCosTest
     [Fact] public void TanOfHalfPiHasNoValue() => Is(Sign.Unknown, Sin(Pi / 2) / Cos(Pi / 2));
     [Fact] public void ALargeAngle() => Assert.NotEqual(Sign.Unknown, Decide.SignOf(Sin((Rational)BigInteger.Pow(10, 70))));
     [Fact] public void ATooLargeAngle() => Is(Sign.Unknown, Sin((Rational)(BigInteger.One << 300)));
+    // The angle is about 2.3 * 10^29. With 64 bits its enclosure is wider than 2, so sin is only known to be from -1 to 1.
+    [Fact] public void AnAngleThatIsKnownVeryRoughly()
+    {
+        var angle = Exp(60) * 2000;
+        Assert.Equal("[-1, 1]", $"{Enclosure.Of(Sin(angle), 64)}");
+        Assert.Equal("[-1, 1]", $"{Enclosure.Of(Cos(angle), 64)}");
+        Is(Sign.Positive, 2 - Sin(angle));
+    }
 
     // ---- each rounding goes the right way. With few bits a step that is rounded the wrong way shows.
 

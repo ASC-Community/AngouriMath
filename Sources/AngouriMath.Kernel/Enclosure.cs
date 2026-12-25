@@ -30,19 +30,19 @@ public readonly partial record struct Enclosure
     /// <summary>An enclosure of the term's value, with ends of about this many bits. Null if this does not show that it has a value.</summary>
     public static Enclosure? Of(Term term, int bits)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
-        return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
+        ArgumentOutOfRangeException.ThrowIfLessThan(bits, 1);
+        return Of(term, bits, 0, new(ReferenceEqualityComparer.Instance));
     }
 
     // A part that occurs more than once, such as a in a a, is worked out once.
-    private static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
+    private static Enclosure? Of(Term term, int bits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!known.TryGetValue(term, out var result))
         {
-            result = Worked(term, digits, depth, known);
-            if (result is { } found && term is not Term.Constant && !(IsOfUsualSize(found.Low) && IsOfUsualSize(found.High))) result = null;
+            result = Compute(term, bits, depth, known);
+            if (result is { } found && term is not Term.Constant && !(IsWithinLimits(found.Low) && IsWithinLimits(found.High))) result = null;
             known[term] = result;
         }
         return result;
@@ -51,32 +51,30 @@ public readonly partial record struct Enclosure
         static bool IsWithinLimits(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
     }
 
-    private static Enclosure? Worked(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
+    private static Enclosure? Compute(Term term, int bits, int depth, Dictionary<Term, Enclosure?> known)
     {
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
-            case Term.Sum(var a, var b): return Of(a, digits, depth + 1, known) is { } x && Of(b, digits, depth + 1, known) is { } y ? Sum(x, y, digits) : null;
-            case Term.Product(var a, var b): return Of(a, digits, depth + 1, known) is { } p && Of(b, digits, depth + 1, known) is { } q ? Product(p, q, digits) : null;
+            case Term.Sum(var a, var b): return Of(a, bits, depth + 1, known) is { } x && Of(b, bits, depth + 1, known) is { } y ? Sum(x, y, bits) : null;
+            case Term.Product(var a, var b): return Of(a, bits, depth + 1, known) is { } p && Of(b, bits, depth + 1, known) is { } q ? Product(p, q, bits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
             case Term.Quotient(var a, var b):
-                return Of(a, digits, depth + 1, known) is { } above && Of(b, digits, depth + 1, known) is { } below && below.Low.Sign * below.High.Sign > 0
-                    ? Product(above, new(1 / below.High, 1 / below.Low), digits)
+                return Of(a, bits, depth + 1, known) is { } n && Of(b, bits, depth + 1, known) is { } d && d.Low.Sign * d.High.Sign > 0
+                    ? Product(n, new(1 / d.High, 1 / d.Low), bits)
                     : null;
             // The square root rises.
             case Term.SquareRoot(var a):
-                return Of(a, digits, depth + 1, known) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+                return Of(a, bits, depth + 1, known) is { } r && r.Low >= 0 ? new(RootBelow(r.Low, bits), RootAbove(r.High, bits)) : null;
             // So does e^x.
             case Term.Exponential(var a):
-                return Of(a, digits, depth + 1, known) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;
+                return Of(a, bits, depth + 1, known) is { } t && Exp(t.Low, bits) is { } least && Exp(t.High, bits) is { } most ? new(least.Low, most.High) : null;
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
-                return Of(a, digits, depth + 1, known) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
-            case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
-            case Term.Sine(var a):
-                return Of(a, digits, depth + 1, known) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
-            case Term.Cosine(var a):
-                return Of(a, digits, depth + 1, known) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
+                return Of(a, bits, depth + 1, known) is { } u && u.Low > 0 && Ln(u.Low, bits) is { } lower && Ln(u.High, bits) is { } upper ? new(lower.Low, upper.High) : null;
+            case Term.CircleNumber: return PiNear(GuessedPi(bits), bits);
+            case Term.Sine(var a): return Of(a, bits, depth + 1, known) is { } v ? OfAngle(v, bits, cosine: false) : null;
+            case Term.Cosine(var a): return Of(a, bits, depth + 1, known) is { } w ? OfAngle(w, bits, cosine: true) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }
