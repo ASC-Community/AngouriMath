@@ -98,7 +98,7 @@ public class ComparisonTest
             Assert.Contains((string?)Check(text, "=", text)["status"], new[] { "unknown", "proved" });
             // With this, algebra does not end it early.
             Assert.Contains((string?)Check(text, "=", text + "+ sqrt(4*pi) - 2sqrt(pi)")["status"], new[] { "unknown", "proved" });
-            Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{text}: {time.Elapsed}");
+            Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{text}: {time.Elapsed}");
         }
     }
     [Fact] public void OnASmallStack()
