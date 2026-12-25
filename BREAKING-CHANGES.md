@@ -436,6 +436,20 @@ the same way.
 | `exists x in RR : integral(sqrt(1 + t^4), t, 0, x) = 1` | `False` | unevaluated |
 | `(x - 1) * integral(sqrt(1 + t^4), t, 0, x) = 0` | `{ 1 }` | that and the `x` with the integral 0 | [#3200](https://github.com/asc-community/AngouriMath/issues/3200)
 
+### An equation with an infinity beside the unknown is left unsolved
+
+**Silent.** `x + (+oo)` is `+oo` for every real x, and `(1/2)^(+oo)` is 0. Such an equation was solved by subtracting, dividing or
+taking a root, and the result read as "no roots" or as one root.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `x * (+oo) = +oo` | `{ }` | `{ x : x * (+oo) = +oo }` |
+| `x^(+oo) = 0` | `{ 0 }` | `{ x : x^(+oo) = 0 }` |
+| `limit(e^(x t), t, +oo) = 0` | `{ }` | `{ x : limit(e^(x t), t, +oo) = 0 }` |
+| `limit(x t, t, +oo) = +oo` | `{ }` | `{ x : limit(x t, t, +oo) = +oo }` |
+
+`x + (+oo) = 3`, `x^2 = +oo` and `ln(x) * ln(0) = 2` are still `{ }`. [#3199](https://github.com/asc-community/AngouriMath/issues/3199)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

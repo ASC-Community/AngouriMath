@@ -100,6 +100,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // https://github.com/asc-community/AngouriMath/issues/2956
             if (outermost && !compensateSolving && InfiniteTerms.HasOneOnlyRoundingMade(expr))
                 return new ConditionalSet(x, expr.Equalizes(0));
+            // Subtracting a side takes oo from oo, and dividing by oo or taking the root of that degree is no inverse:
+            // x * (+oo) = +oo was { } and x^(+oo) = 0 was { 0 }.
+            // https://github.com/asc-community/AngouriMath/issues/3199
+            if (outermost && !compensateSolving
+                && (expr is Minusf(var left, var right) ? InfiniteTerms.SolveBesideAnInfinity(left, right, x) : InfiniteTerms.SolveBesideAnInfinity(expr, 0, x)) is { } besideAnInfinity)
+                return besideAnInfinity;
             if (SolveInverting(expr, x, compensateSolving) is { } solved)
                 return solved;
             // One left unsolved for a term rounded away is stated as asked: simplifying it would round the same
