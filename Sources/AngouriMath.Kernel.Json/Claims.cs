@@ -18,6 +18,7 @@ namespace AngouriMath.Kernel.Json;
 /// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first is the second.
 /// {"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
+/// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -127,7 +128,9 @@ public static class Claims
         var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        return Answer(DefiniteIntegral.Is(f, a, b, value, F), $"the integral of {f} from {a} to {b} is {value}{note}");
+        var finding = DefiniteIntegral.Is(f, a, b, value, F);
+        if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, a, b, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
+        return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
     }

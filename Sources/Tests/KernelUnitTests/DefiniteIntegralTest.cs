@@ -42,7 +42,7 @@ public class DefiniteIntegralTest
     [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2"}""",
         """{"status":"unknown","reason":"without an antiderivative this can only be refuted","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/2"}""")]
     [InlineData("""{"integral of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""",
-        """{"status":"unknown","reason":"near x = 0 it is not shown that F, F' and f have a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2"}""")]
+        """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/(x*x) from -1 to 1 is -2"}""")]
     [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
         """{"status":"unknown","reason":"F' = f is false for the antiderivative F that was given: for x = 2 F' is larger","claim":"the integral of x from 0 to 1 is 1/2"}""")]
     [InlineData("""{"integral of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
@@ -143,13 +143,9 @@ public class DefiniteIntegralTest
     [InlineData("1/(e^x - 1)^2*e^x", "-1", "1", "1/(1 - e) - 1/(1 - 1/e)", "-1/(e^x - 1)")]
     [InlineData("1/x", "1", "0", "0", "ln(x)")]    // no value at an end
     [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x")]    // true, but F has no value at 0
-    [InlineData("1/sqrt(1 - x^2)", "0", "1", "pi/2", "arcsin(x)")]    // true, but F' has no value at 1
-    [InlineData("sqrt(x)", "0", "1", "2/3", "2/3*x*sqrt(x)")]    // true, but F' has no value at 0
     [InlineData("1/(2 + cos(x))", "0", "2pi", "2pi/sqrt(3)", "2arctan(tan(x/2)/sqrt(3))/sqrt(3)")]    // true, but F jumps
-    [InlineData("1 + 0/x", "-1", "1", "2", "x")]    // f alone has no value at 0
     [InlineData("1", "-1", "1", "2", "x + 0/x")]    // F alone has none
     [InlineData("1", "-1", "1", "2", "x + 1/x^2 - (1 + x^2*x)/x^2 + (x^3 - x)/x^2 + 1/x")]
-    [InlineData("1", "1", "2", "1", "x + 0*sqrt((x - 4/3)^2)")]    // F' alone has none
     [InlineData("1", "-2", "-1", "1", "x + 0*ln(x)")]
     [InlineData("1/x", "-1", "1", "0", "ln(sqrt(x^2))")]
     [InlineData("1/x", "0", "0", "0", "ln(abs(x))")]
@@ -180,7 +176,7 @@ public class DefiniteIntegralTest
     [InlineData("1/(x^2 - 2)", "0", "3", "near x = 181/128 ")]
     [InlineData("1/(x - 1000)", "0", "2000", "near x = 1000 ")]
     [InlineData("1/(x - 1/1024)", "0", "1/1024", "near x = 1/1024 ")]
-    public void Where(string f, string from, string to, string where) => Assert.StartsWith(where, Reason($"0*({f})", from, to, "0", "1"));
+    public void Where(string f, string from, string to, string where) => Assert.StartsWith(where, Reason("0", from, to, "0", $"0*({f})"));
 
     [Theory]
     [InlineData("x", "0", "1", "ln(-1)")]

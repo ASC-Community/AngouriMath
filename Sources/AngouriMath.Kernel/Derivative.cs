@@ -24,7 +24,7 @@ internal static class Derivative
     public static Term? Of(Term term) => Of(term, new(ReferenceEqualityComparer.Instance));
 
     // A part that occurs more than once is worked out once, so D has at most some eight parts for each part of F.
-    private static Term? Of(Term term, Dictionary<Term, Term?> known)
+    internal static Term? Of(Term term, Dictionary<Term, Term?> known)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, known);

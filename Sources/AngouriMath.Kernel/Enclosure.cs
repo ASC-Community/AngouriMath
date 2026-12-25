@@ -39,7 +39,7 @@ public readonly partial record struct Enclosure
     /// <remarks>Proof, from the smallest parts of the term outwards: take one x. Its parts have values that are in their enclosures, and each case of Worked is right for any numbers in those.</remarks>
     internal static Enclosure? Of(Term term, int digits, Enclosure? x) => Of(term, digits, 0, new(ReferenceEqualityComparer.Instance) { [Term.X] = x });
 
-    // A part that occurs more than once, such as a in a a, is worked out once.
+    // A part that occurs more than once, such as a in a a, is worked out once. If known is a Part of the line, this is about the x of that part.
     internal static Enclosure? Of(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
@@ -68,9 +68,9 @@ public readonly partial record struct Enclosure
                 return Of(a, digits, depth + 1, known) is { } above && Of(b, digits, depth + 1, known) is { } below && below.Low.Sign * below.High.Sign > 0
                     ? Product(above, new(1 / below.High, 1 / below.Low), digits)
                     : null;
-            // The square root rises.
+            // The square root rises. For many x at once a can be at least 0 though its enclosure is not, as x - x^2 is from 0 to 1.
             case Term.SquareRoot(var a):
-                return Of(a, digits, depth + 1, known) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+                return Of(a, digits, depth + 1, known) is { } r && (r.Low.Sign >= 0 || known is Part part && part.IsAtLeast0(a)) ? new(r.Low.Sign < 0 ? 0 : RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
             // So does e^x.
             case Term.Exponential(var a):
                 return Of(a, digits, depth + 1, known) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;

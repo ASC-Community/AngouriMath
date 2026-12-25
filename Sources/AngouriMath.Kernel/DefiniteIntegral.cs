@@ -12,10 +12,12 @@ public static class DefiniteIntegral
 {
     /// <summary>Whether the integral of f from a to b is the value.</summary>
     /// <remarks>
-    /// Theorem. Let F, its derivative D by the rules, and f have a value for every x from a to b, both ends included, and let D = f wherever all three have one.
-    /// Then the integral is F(b) - F(a). Proof: a term is made of functions that are continuous wherever they have a value, so f is continuous from a to b.
-    /// F has the derivative D = f at each x there, see <see cref="Derivative"/>. The rest is the fundamental theorem of calculus. For a above b both sides change their
-    /// sign, and for a = b both are 0.
+    /// Theorem. Let F have a value for every x from a to b, both ends included. Let its derivative D by the rules and f have a value for all of these x but finitely many,
+    /// and let D = f wherever all three have one. Then the integral is F(b) - F(a).
+    /// Proof: these few x and the ends cut the line into pieces. A term is made of functions that are continuous wherever they have a value. So F is continuous from a to b,
+    /// and f is between the ends c and d of a piece. There F has the derivative D = f, see <see cref="Derivative"/>. So for c &lt; u &lt; v &lt; d the integral of f from u to v is F(v) - F(u).
+    /// If u goes to c and v to d, this goes to F(d) - F(c). That is the integral over the piece, or what is called an improper one if f has no value at c or d. All pieces together give F(b) - F(a).
+    /// For a above b both sides change their sign, and for a = b both are 0.
     /// F is only a help for the proof. If it is not given or does not help, the bounds of f can still show that the value is wrong.
     /// </remarks>
     public static Finding Is(Term f, Term a, Term b, Term value, Term? F = null)
@@ -25,7 +27,7 @@ public static class DefiniteIntegral
         {
             Finding.Refuted(var reason) => $"F' = f is false for the antiderivative F that was given: {reason}",
             Finding.Unknown(var reason) => $"F' = f is not proved for the antiderivative F that was given: {reason}",
-            _ => Enclosure.OfIntegral(F + Derivative.Of(F)! + f, a, b, 0, out var near) is null ? $"near x = {near} it is not shown that F, F' and f have a value" : null
+            _ => Enclosure.ForAllParts(a, b, 0, IsShown, out var near) ? null : $"near x = {near} it is not shown that F has a value, and F' and f for all x but finitely many"
         };
         if (why is null)
             // V has no x in it. It is written with the same fractions as the other two.
@@ -42,5 +44,12 @@ public static class DefiniteIntegral
                 else if ((integral.Low - claimed.High).Sign > 0) return new Finding.Refuted("the integral is larger, by the bounds of f");
                 else if ((integral.High - claimed.Low).Sign < 0) return new Finding.Refuted("the integral is smaller, by the bounds of f");
         return new Finding.Unknown(why);
+
+        bool IsShown(Part part, Rational width) => part.Of(F!) is not null && part.HasValueExceptForFew(Derivative.Of(F!)!) && part.HasValueExceptForFew(f);
     }
+
+    /// <summary>Whether it is shown that f has a value for every x from a to b, both ends included. If not, the integral may be an improper one.</summary>
+    /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param>
+    /// <param name="near">Where no value is shown, roughly.</param>
+    public static bool HasValues(Term f, Term a, Term b, out Rational? near) => Enclosure.OfIntegral(f, a, b, 0, out near) is not null;
 }
