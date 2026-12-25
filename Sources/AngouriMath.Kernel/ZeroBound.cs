@@ -27,61 +27,62 @@ internal sealed class ZeroBound
     /// <summary>The same, and how many different parts the term has.</summary>
     public static int? Digits(Term term, int limit, out int parts)
     {
-        var (roots, known) = (new HashSet<int>(), new Dictionary<Term, (BigInteger U, BigInteger L, int Number)?>(ReferenceEqualityComparer.Instance));
-        var bounds = Parts(term, roots, limit, 0, known, []);
-        parts = known.Count;
-        if (bounds is not var (u, l, _) || roots.Count > 20) return null;
-        var digits = ((1L << roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
-        return digits <= limit ? (int)digits : null;
+        var all = new ZeroBound(limit);
+        var bounds = all.Of(term, 0);
+        parts = all.known.Count;
+        if (bounds is not var (u, l, _) || all.roots.Count > 20) return null;
+        var bits = ((1L << all.roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
+        return bits <= limit ? (int)bits : null;
     }
 
-    // A part that occurs more than once is worked out once. Equal parts get the same number, and so equal roots are counted once.
-    private static (BigInteger U, BigInteger L, int Number)? Parts(Term term, HashSet<int> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L, int Number)?> known, Dictionary<(Type, Rational, int, int), int> numbers)
+    /// <summary>u and l of a part, and its number: equal parts have the same number.</summary>
+    private readonly record struct Bounds(BigInteger U, BigInteger L, int Number);
+
+    private readonly int limit;
+    private readonly Dictionary<Term, Bounds?> known = new(ReferenceEqualityComparer.Instance);
+    // How a part is written: what it is, its value if it is a fraction, and the numbers of its own parts.
+    private readonly Dictionary<(Type, Rational, int, int), int> numbers = [];
+    // The numbers of the parts under a root. So equal roots are counted once.
+    private readonly HashSet<int> roots = [];
+
+    private ZeroBound(int limit) => this.limit = limit;
+
+    // A part that occurs more than once is worked out once.
+    private Bounds? Of(Term term, int depth)
     {
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term, roots, limit, depth, known, numbers);
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Compute(term, depth);
         return result;
     }
 
-    /// <summary>u and l, for each way to build a term. Null if they have more binary digits than the limit.</summary>
-    private static (BigInteger U, BigInteger L, int Number)? Worked(Term term, HashSet<int> roots, int limit, int depth, Dictionary<Term, (BigInteger U, BigInteger L, int Number)?> known, Dictionary<(Type, Rational, int, int), int> numbers)
+    private Bounds? Compute(Term term, int depth)
     {
-        (BigInteger U, BigInteger L) result;
-        (Type, Rational, int, int) written;
         switch (term)
         {
-            case Term.Constant(var value): (result, written) = ((BigInteger.Abs(value.Numerator), value.Denominator), (typeof(Term.Constant), value, 0, 0)); break;
+            case Term.Constant(var value): return Result(BigInteger.Abs(value.Numerator), value.Denominator, value);
             // U1/L1 + U2/L2 = (U1 L2 + U2 L1)/(L1 L2)
-            case Term.Sum(var a, var b):
-                if (Both(a, b) is not var (p, q)) return null;
-                (result, written) = ((p.U * q.L + q.U * p.L, p.L * q.L), (typeof(Term.Sum), 0, p.Number, q.Number));
-                break;
-            case Term.Product(var a, var b):
-                if (Both(a, b) is not var (r, s)) return null;
-                (result, written) = ((r.U * s.U, r.L * s.L), (typeof(Term.Product), 0, r.Number, s.Number));
-                break;
+            case Term.Sum(var a, var b): return Of(a, depth + 1) is { } p && Of(b, depth + 1) is { } q ? Result(p.U * q.L + q.U * p.L, p.L * q.L, 0, p.Number, q.Number) : null;
+            case Term.Product(var a, var b): return Of(a, depth + 1) is { } r && Of(b, depth + 1) is { } s ? Result(r.U * s.U, r.L * s.L, 0, r.Number, s.Number) : null;
             // (U1/L1)/(U2/L2) = (U1 L2)/(L1 U2)
-            case Term.Quotient(var a, var b):
-                if (Both(a, b) is not var (v, w)) return null;
-                (result, written) = ((v.U * w.L, v.L * w.U), (typeof(Term.Quotient), 0, v.Number, w.Number));
-                break;
+            case Term.Quotient(var a, var b): return Of(a, depth + 1) is { } v && Of(b, depth + 1) is { } w ? Result(v.U * w.L, v.L * w.U, 0, v.Number, w.Number) : null;
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
             // If the root is 0, the second is 0/0. Then U = 0 and L = 1 describe it, and u and l are at least that. So the bound still holds.
             case Term.SquareRoot(var a):
-                if (Parts(a, roots, limit, depth + 1, known, numbers) is not var (x, y, under)) return null;
+                if (Of(a, depth + 1) is not var (x, y, under)) return null;
                 roots.Add(under);
-                (result, written) = (x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y)), (typeof(Term.SquareRoot), 0, under, 0));
-                break;
+                return x >= y ? Result(RootAbove(x * y), y, 0, under) : Result(x, RootAbove(x * y), 0, under);
             // There is no such bound for these.
             case Term.Exponential or Term.Logarithm or Term.CircleNumber or Term.Sine or Term.Cosine: return null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
-        result = (BigInteger.Max(result.U, 1), BigInteger.Max(result.L, 1));
-        if (!numbers.TryGetValue(written, out var number)) numbers[written] = number = numbers.Count;
-        return result.U.GetBitLength() <= limit && result.L.GetBitLength() <= limit ? (result.U, result.L, number) : null;
 
-        ((BigInteger U, BigInteger L, int Number), (BigInteger U, BigInteger L, int Number))? Both(Term a, Term b)
-            => Parts(a, roots, limit, depth + 1, known, numbers) is { } first && Parts(b, roots, limit, depth + 1, known, numbers) is { } second ? (first, second) : null;
+        // Null if u or l has more bits than the limit.
+        Bounds? Result(BigInteger u, BigInteger l, Rational value, int first = 0, int second = 0)
+        {
+            var written = (term.GetType(), value, first, second);
+            if (!numbers.TryGetValue(written, out var number)) numbers[written] = number = numbers.Count;
+            return u.GetBitLength() <= limit && l.GetBitLength() <= limit ? new(BigInteger.Max(u, 1), BigInteger.Max(l, 1), number) : null;
+        }
     }
 
     private static BigInteger RootAbove(BigInteger n) => Rational.FloorSquareRoot(n) + 1;

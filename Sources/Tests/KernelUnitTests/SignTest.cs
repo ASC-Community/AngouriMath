@@ -50,6 +50,7 @@ public class SignTest
     // The sum of the roots of 2 to 9 minus itself in another order: 8 roots, so 256 conjugates.
     [Fact] public void ManyRoots() => Is(Sign.Zero, Enumerable.Range(2, 8).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 8).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
     // With 30 roots the bound is out of reach. Algebra shows that it is 0, with a letter for each root.
+    [Fact] public void ZeroTimesTooManyRootsIsStill0() => Is(Sign.Zero, 0 * Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
     [Fact] public void TooManyRootsForTheBound() => Is(Sign.Zero, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 30).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
 
     // The root of 4 n is twice the root of n, but not by algebra alone.

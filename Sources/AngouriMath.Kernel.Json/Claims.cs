@@ -61,7 +61,7 @@ public static class Claims
             ">=" => [Sign.Positive, Sign.Zero],
             _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
         };
-        // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is a few seconds at most.
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried. The algebra has a limit of its own.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
