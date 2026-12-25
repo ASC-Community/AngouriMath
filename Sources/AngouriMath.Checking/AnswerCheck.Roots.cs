@@ -73,9 +73,9 @@ public static partial class AnswerCheck
                 // p(term) = 0, by Horner's rule.
                 var sign = Decide.SignOf(p.Coefficients.Reverse().Aggregate((Term)0, (value, c) => value * term + c));
                 if (sign is Sign.Positive or Sign.Negative) wrong ??= new($"{term} is not a root");
-                var isRoot = sign == Sign.Zero;
-                if (!isRoot) leftOut.Add($"whether {term} is a solution, or only close to one");
-                numbers.Add((isRoot ? $"{term}" : "", null, near.Low, near.High));
+                if (sign != Sign.Zero) leftOut.Add($"whether {term} is a solution, or only close to one");
+                // A number that is shown to be no root is named, as there may be a root near it.
+                numbers.Add((sign is Sign.Unknown ? "" : $"{term}", null, near.Low, near.High));
             }
         }
         Checked Result(Finding finding, string roots)

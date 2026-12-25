@@ -294,6 +294,16 @@ public class RootsTest(ITestOutputHelper output)
         Assert.StartsWith("whether exp(1/3*ln(2)) + ", Assert.Single(result.LeftOut));
     }
 
+    /// <summary>The claim is false then, and so it has to name the number: there is a root of x^3 - 2 in an interval of 10^(-10) around it.</summary>
+    [Fact]
+    public void ANumberThatIsShownToBeNoRootIsNamed()
+    {
+        var result = AnswerCheck.AreAllRealRoots("x^3 = 2", "x", "{ 2^(1/3) + 10^(-12) }");
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.DoesNotContain("one between", result.Claim);
+        Assert.Contains("1/1000000000000", result.Claim);
+    }
+
     /// <summary>True, as a^4 + b^4 + 2 is never below 4 a b, but not proved. The claim is said then too.</summary>
     [Fact]
     public void NotProved()
