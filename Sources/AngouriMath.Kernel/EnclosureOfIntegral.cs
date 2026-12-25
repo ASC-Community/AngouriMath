@@ -24,7 +24,7 @@ public readonly partial record struct Enclosure
         var integrand = (b - a) * f;
         return ForAllParts(a, b, leastDepth, false, IsShown, out near) ? new(low, high) : null;
 
-        bool IsShown(Part part, Rational width)
+        bool IsShown(Part part, Rational from, Rational width)
         {
             if (part.Of(integrand) is not { } y) return false;
             (low, high) = (low + width * y.Low, high + width * y.High);
@@ -39,9 +39,9 @@ public readonly partial record struct Enclosure
     /// </remarks>
     /// <param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="leastDepth">How often each part is halved at least.</param>
     /// <param name="asksForSigns">See <see cref="Part"/>.</param>
-    /// <param name="isShown">Whether it is shown for a part. It also gets the width of the part, where 1 is that of all of it.</param>
+    /// <param name="isShown">Whether it is shown for a part. It also gets the t at which the part begins, and its width in t.</param>
     /// <param name="near">Where it is not shown, roughly.</param>
-    internal static bool ForAllParts(Term a, Term b, int leastDepth, bool asksForSigns, Func<Part, Rational, bool> isShown, out Rational? near)
+    internal static bool ForAllParts(Term a, Term b, int leastDepth, bool asksForSigns, Func<Part, Rational, Rational, bool> isShown, out Rational? near)
     {
         // A step of work takes up to some 0.03 milliseconds, and a function is some ten steps.
         const int DeepestCut = 128, MostWork = 100_000;
@@ -56,7 +56,7 @@ public readonly partial record struct Enclosure
             var x = t.Of(At(Term.X));
             work += t.Work;
             var part = new Part(At(from), At(from + width), x, bits, asksForSigns);
-            var shown = depth >= leastDepth && x is not null && isShown(part, width);
+            var shown = depth >= leastDepth && x is not null && isShown(part, from, width);
             work += part.Work;
             if (shown) continue;
             if (depth == DeepestCut || work >= MostWork)
