@@ -33,6 +33,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using KnownRoots;
 using System.Text;
 using System.Threading.Tasks;
 using AngouriMath;
@@ -54,37 +55,10 @@ static class RootCheck
     /// <summary>No single equation may hold the run up for longer than this.</summary>
     static readonly TimeSpan PerCase = TimeSpan.FromSeconds(20);
 
-    record Factor(string Text, Complex[] Roots);
-
     record Case(string Form, string Product, int Degree, string Verdict,
                 int Returned, int Missing, int Unsound, string Detail);
 
     static readonly List<Case> Cases = new();
-
-    static Factor Linear(double root, string text) => new(text, new[] { new Complex(root, 0) });
-
-    // Every factor's roots are written down rather than solved for. Linear factors with
-    // whole and with fractional roots; quadratics that are irreducible over the rationals
-    // in the two ways that matters here -- real irrational roots, and complex ones --
-    // because those reach the solver by different routes.
-    static readonly Factor[] Pool =
-    {
-        Linear(1, "(x - 1)"),
-        Linear(-1, "(x + 1)"),
-        Linear(2, "(x - 2)"),
-        Linear(-2, "(x + 2)"),
-        Linear(3, "(x - 3)"),
-        Linear(0.5, "(2 * x - 1)"),
-        new("(x ^ 2 - 2)", new[] { new Complex(Math.Sqrt(2), 0), new Complex(-Math.Sqrt(2), 0) }),
-        new("(x ^ 2 - 3)", new[] { new Complex(Math.Sqrt(3), 0), new Complex(-Math.Sqrt(3), 0) }),
-        new("(x ^ 2 - 5)", new[] { new Complex(Math.Sqrt(5), 0), new Complex(-Math.Sqrt(5), 0) }),
-        new("(x ^ 2 + 1)", new[] { new Complex(0, 1), new Complex(0, -1) }),
-        new("(x ^ 2 + 2)", new[] { new Complex(0, Math.Sqrt(2)), new Complex(0, -Math.Sqrt(2)) }),
-        new("(x ^ 2 + x + 1)", new[]
-        {
-            new Complex(-0.5, Math.Sqrt(3) / 2), new Complex(-0.5, -Math.Sqrt(3) / 2)
-        }),
-    };
 
     static Complex? Numeric(Entity entity)
     {
@@ -188,22 +162,9 @@ static class RootCheck
 
     static int Main()
     {
-        var combinations = new List<int[]>();
-        for (var i = 0; i < Pool.Length; i++)
-            for (var j = i + 1; j < Pool.Length; j++)
-            {
-                combinations.Add(new[] { i, j });
-                for (var k = j + 1; k < Pool.Length; k++)
-                    combinations.Add(new[] { i, j, k });
-            }
-        // A repeated factor is one root, not two, and is worth asking about separately:
-        // it is the case where the count of roots and the degree legitimately disagree.
-        for (var i = 0; i < Pool.Length; i++)
-            combinations.Add(new[] { i, i });
-
-        foreach (var combination in combinations)
+        foreach (var combination in Factors.Combinations())
         {
-            var factors = combination.Select(index => Pool[index]).ToArray();
+            var factors = combination.Select(index => Factors.Pool[index]).ToArray();
             var product = string.Join(" * ", factors.Select(factor => factor.Text));
             // Distinct, because a repeated factor contributes its root once.
             var known = factors.SelectMany(factor => factor.Roots)
@@ -235,7 +196,7 @@ static class RootCheck
         report.AppendLine("Substituting roots back, which is what `casbench` does, can only see the first.");
         report.AppendLine("A root set that is short of two roots looks exactly like one that is not.");
         report.AppendLine();
-        report.AppendLine($"- Cases: **{Cases.Count}** ({combinations.Count} polynomials, product and expanded)");
+        report.AppendLine($"- Cases: **{Cases.Count}** ({Cases.Count / 2} polynomials, product and expanded)");
         report.AppendLine($"- Incomplete: **{Cases.Count(c => c.Missing > 0)}**, missing **{Cases.Sum(c => c.Missing)}** roots in total");
         report.AppendLine($"- Unsound: **{Cases.Count(c => c.Unsound > 0)}**, **{Cases.Sum(c => c.Unsound)}** roots that are not roots");
         report.AppendLine($"- Timed out or not answered with a finite set: **{Cases.Count(c => c.Verdict is "timeout" or "not-finite" or "error")}**");

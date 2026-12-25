@@ -40,7 +40,7 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 /// Proof. Nothing is left out by <see cref="RealValues"/>. So where the engine has a real value, the term has one, and by rule 1 of <see cref="Translation"/>
 /// it is the same. And the claim is proved about the terms. What the engine only rounds counts as the number that is meant, such as 0 for e^(-10^6), or for a difference of two long numbers.
 /// </remarks>
-public static class AnswerCheck
+public static partial class AnswerCheck
 {
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
     public static Checked IsAntiderivative(Entity F, Entity f, Variable x)
@@ -75,7 +75,7 @@ public static class AnswerCheck
     private static Checked NestedTooDeeply => new(CheckStatus.NotChecked, "", [], Translation.TooDeep);
 
     // Without its condition an answer says more. So if that is proved, the answer is right where the condition holds.
-    private static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);
+    internal static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);
 
     private static Checked Result(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
     {

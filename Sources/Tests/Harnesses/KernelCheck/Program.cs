@@ -14,21 +14,39 @@ using AngouriMath.Core;
 using AngouriMath.Extensions;
 using CasBench;
 using Harness;
+using KnownRoots;
 
 namespace KernelCheck
 {
     /// <summary>
-    /// Asks the engine for the integrals and the simplifications of CasBench, over the real numbers, and lets the
-    /// proof kernel check the answers. A refuted answer fails the run. What is proved is a list, and a change of it
+    /// Asks the engine for the integrals, the simplifications and the solutions of CasBench, for the roots of RootCheck's products, and for
+    /// some with letters, over the real numbers, and lets the proof kernel check the answers. A refuted answer fails the run. What is proved is a list, and a change of it
     /// fails the run too: https://github.com/asc-community/AngouriMath/issues/2766
     /// </summary>
     static class Program
     {
         private static readonly TimeSpan Budget = TimeSpan.FromSeconds(60);
+        private const string Product = "product of known factors";
+
+        private static IEnumerable<Problem> Problems() =>
+        [
+            .. Corpus.All.Where(problem => problem.Op is Op.Integrate or Op.Simplify or Op.Solve),
+            .. WithLetters.Select(equation => new Problem("letters", Op.Solve, equation)),
+            // As a product, and written out: the solver has to find the factors then.
+            .. Factors.Combinations().Select(one => string.Join(" * ", one.Select(index => Factors.Pool[index].Text)))
+                .SelectMany(product => new[] { product, product.ToEntity().Expand().Stringize() }).Select(p => new Problem(Product, Op.Solve, p + " = 0"))
+        ];
+
+        private static readonly string[] WithLetters =
+        [
+            "a * x = b", "a * x + b = c * x + d", "x / a = b", "a * (x ^ 2 - 3) = 0", "x ^ 2 = a", "x ^ 2 = a ^ 2", "x ^ 2 = a * b", "a * x ^ 2 = b", "x ^ 2 = a ^ 2 + b ^ 2", "x ^ 2 + b * x + c = 0",
+            "a * x ^ 2 + b * x + c = 0", "x ^ 2 - 2 * a * x + a ^ 2 - b ^ 2 = 0", "x ^ 2 + a ^ 2 = 0", "x ^ 2 + a ^ 2 + 1 = 0", "(x - a) * (x - b) * (x - c) = 0", "(x ^ 2 - a) * (x ^ 2 - b) = 0",
+            "x ^ 3 = a", "x ^ 4 = a", "x ^ 4 + b * x ^ 2 + c = 0", "x ^ 5 - x - a = 0"
+        ];
 
         private sealed record Row(Problem Problem, string Answer, Checked Result, long EngineMs, long KernelMs)
         {
-            public string Question => $"{(Problem.Op == Op.Integrate ? "integral" : "simplify")}\t{Baseline.Field(Problem.Input)}";
+            public string Question => $"{Problem.Op switch { Op.Integrate => "integral", Op.Simplify => "simplify", _ => "solve" }}\t{Baseline.Field(Problem.Input)}";
             // What is left out names parts of the answer, and is in the report only: the list is not about how an answer is written.
             public string Finding => $"{Question}\t{Result.Status}\t{Baseline.Field(Result.Reason)}";
         }
@@ -36,7 +54,7 @@ namespace KernelCheck
         static int Main()
         {
             var (rows, unmeasured) = (new List<Row>(), new List<string>());
-            foreach (var problem in Corpus.All.Where(problem => problem.Op is Op.Integrate or Op.Simplify))
+            foreach (var problem in Problems())
             {
                 var row = new Row(problem, "", null, 0, 0);
                 if (Run(problem) is { } measured) rows.Add(row = measured);
@@ -48,7 +66,9 @@ namespace KernelCheck
             var refuted = rows.Where(row => row.Result.Status == CheckStatus.Refuted).ToList();
             foreach (var row in refuted) Console.WriteLine($"REFUTED  {row.Problem.Input}  =>  {row.Answer}: {row.Result.Reason}");
             var list = Baseline.Check("kernelcheck-baseline.tsv", "What the kernel says about the engine's answers: the problem, the status, and why it is not proved.",
-                rows.Select(row => row.Finding), line => unmeasured.Any(question => line.StartsWith(question + "\t", StringComparison.Ordinal)));
+                // Of the many products only those that are not proved, and how many are.
+                rows.Where(row => row.Problem.Category != Product || row.Result.Status != CheckStatus.Proved).Select(row => row.Finding)
+                    .Append($"solve\t{Product}\t{CheckStatus.Proved}\t{rows.Count(row => row.Problem.Category == Product && row.Result.Status == CheckStatus.Proved)}"), line => unmeasured.Any(question => line.StartsWith(question + "\t", StringComparison.Ordinal)));
             return refuted.Count > 0 ? 1 : list;
         }
 
@@ -67,10 +87,15 @@ namespace KernelCheck
             using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
             var question = problem.Input.ToEntity();
             var clock = Stopwatch.StartNew();
-            var answer = problem.Op == Op.Integrate ? question.Integrate(problem.Variable) : question.Simplify();
+            var answer = problem.Op switch { Op.Integrate => question.Integrate(problem.Variable), Op.Simplify => question.Simplify(), _ => question.Solve(problem.Variable) };
             var engine = clock.ElapsedMilliseconds;
             clock.Restart();
-            var result = problem.Op == Op.Integrate ? AnswerCheck.IsAntiderivative(answer, question, problem.Variable) : AnswerCheck.AreEqual(question, answer);
+            var result = problem.Op switch
+            {
+                Op.Integrate => AnswerCheck.IsAntiderivative(answer, question, problem.Variable),
+                Op.Simplify => AnswerCheck.AreEqual(question, answer),
+                _ => AnswerCheck.AreAllRealRoots(question, problem.Variable, answer)
+            };
             return new Row(problem, answer.Stringize(), result, engine, clock.ElapsedMilliseconds);
         }
 

@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="../Shared/*.cs" />
     <Compile Include="../CasBench/Corpus.cs" />
+    <Compile Include="../RootCheck/Factors.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -27,7 +27,8 @@ internal sealed class Translation
 {
     // Not e and i, which are numbers in the kernel's texts, nor x, which is the variable of the claim.
     private const string Free = "abcdfghjklmnopqrstuvwyzABCDFGHJKLMNOPQRSTUVWYZ";
-    private const int Deepest = 200, MostParts = 2000, MostFunctions = 50, HighestPower = 100, LongestNumber = 10_000;
+    private const int Deepest = 200, MostParts = 2000, MostFunctions = 50;
+    internal const int HighestPower = 100, LongestNumber = 10_000;
     internal const string TooDeep = "it is nested too deeply";
 
     private readonly Dictionary<string, char> letters = [];
@@ -73,6 +74,9 @@ internal sealed class Translation
     /// <summary>Which letter stands for which variable, where they are not the same, such as "a stands for a_1".</summary>
     public string Meaning => string.Join(", ", letters.Where(pair => pair.Key != pair.Value.ToString()).Select(pair => $"{pair.Value} stands for {pair.Key}"));
 
+    /// <summary>The letter of this variable.</summary>
+    public char LetterOf(Variable v) => letters[v.Name];
+
     /// <summary>The variable that has this letter.</summary>
     public string NameOf(char letter) => letters.First(pair => pair.Value == letter).Key;
 
@@ -94,7 +98,7 @@ internal sealed class Translation
     private Term? New(Entity e) => e switch
     {
         Integer { Codomain: >= Domain.Integer } or Rational { Codomain: >= Domain.Rational } => ((Rational)e).ERational is { IsFinite: true } r
-            ? new Fraction(new(r.Numerator.ToBytes(littleEndian: true)), new(r.Denominator.ToBytes(littleEndian: true))) : No($"{e} is not a finite real number"),
+            ? FractionOf(r) : No($"{e} is not a finite real number"),
         Real { IsFinite: true } and not Rational => No($"{e} is a rounded number"),
         Number => No($"{e} is not a real number that can be written exactly"),
         { Codomain: < Domain.Real } => No($"{e} has a value in {e.Codomain} only"),
@@ -126,6 +130,9 @@ internal sealed class Translation
         Signumf(var a) => Map(a, t => Over(t, Abs(t))),
         _ => No($"{e.GetType().Name} has no counterpart in the kernel")
     };
+
+    // Not by way of a text, as some languages write a number below 0 with other signs.
+    internal static Fraction FractionOf(PeterO.Numbers.ERational q) => new(new(q.Numerator.ToBytes(littleEndian: true)), new(q.Denominator.ToBytes(littleEndian: true)));
 
     private Term? Map(Entity a, Func<Term, Term?> f) => Of(a) is { } s ? f(s) : null;
     private Term? Map(Entity a, Entity b, Func<Term, Term, Term?> f) => Of(a) is { } s && Of(b) is { } t ? f(s, t) : null;
@@ -191,7 +198,7 @@ internal sealed class Translation
         return functions > MostFunctions ? No($"it has more than {MostFunctions} different functions and roots") : term;
     }
 
-    private static long LengthOf(Fraction value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
+    internal static long LengthOf(Fraction value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
 }
 
 /// <summary>The three ways in which a^q becomes a term.</summary>
