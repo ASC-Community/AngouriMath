@@ -42,7 +42,7 @@ public static class Claims
             return Text(json["over"], "over") switch
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
-                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.Check),
+                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.CheckComplex),
                 "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
                 "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
@@ -69,11 +69,11 @@ public static class Claims
             ">=" => [Sign.Positive, Sign.Zero],
             _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
         };
-        // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is some ten seconds at most, and most often far less.
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried. With the algebra, which has a limit of its own, it is some ten seconds at most.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
-        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+        return sign == Sign.Unknown ? Answer("unknown", "neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", claim)
              : holds.Contains(sign) ? Answer("proved", null, claim)
              : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
 
