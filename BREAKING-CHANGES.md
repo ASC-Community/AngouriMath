@@ -401,7 +401,9 @@ quantifier.
 | `forall x in ZZ* : 3^(i pi x / ln(3)) > 0` | `True` | `False`, being -1 at 1 |
 | `forall x in ZZ* : 2^x + (i x)^2 >= 0` | `True` | `False` |
 | `forall n in ZZ* : 2^(i n) > 0` | `True` | unevaluated |
-| `forall n in ZZ* : 2^(sqrt(1 - n)) > 0` | `True` | unevaluated | [#3201](https://github.com/asc-community/AngouriMath/issues/3201)
+| `forall n in ZZ* : 2^(sqrt(1 - n)) > 0` | `True` | unevaluated |
+
+[#3201](https://github.com/asc-community/AngouriMath/issues/3201)
 
 ### A power with an exponent that can be negative is not decided by its residues
 
@@ -412,7 +414,9 @@ the same way.
 |---|---|---|
 | `forall x in ZZ* : 4^(20 - x) mod 3 = 1` | `True` | `False` |
 | `exists x in ZZ* : 2^(x - 20) mod 3 = 2` | `False` | unevaluated; it is true at 21 |
-| `forall x in ZZ* : 3 divides 4^(20 - x) - 1` | `True` | unevaluated | [#3208](https://github.com/asc-community/AngouriMath/issues/3208)
+| `forall x in ZZ* : 3 divides 4^(20 - x) - 1` | `True` | unevaluated |
+
+[#3208](https://github.com/asc-community/AngouriMath/issues/3208)
 
 ### `f(x) in (-oo; +oo)` is solved as where `f(x)` is a real number
 
@@ -424,7 +428,9 @@ the same way.
 | `ln(x) in (-oo; +oo)` | `RR` | `(0; +oo)` |
 | `1/x in (-oo; +oo)` | `RR` | `RR \ { 0 }` |
 | `x + i in (-oo; +oo)` | `RR` | `{ }` |
-| `tan(x) in (-oo; +oo)` | `RR` | `{ x : tan(x) in (-oo; +oo) }` | [#3205](https://github.com/asc-community/AngouriMath/issues/3205)
+| `tan(x) in (-oo; +oo)` | `RR` | `{ x : tan(x) in (-oo; +oo) }` |
+
+[#3205](https://github.com/asc-community/AngouriMath/issues/3205)
 
 ### An equation in an integral that does not close is left unsolved
 
@@ -434,7 +440,9 @@ the same way.
 |---|---|---|
 | `integral(sqrt(1 + t^4), t, 0, x) = 1` | `{ }` | `{ x : integral(sqrt(1 + t^4), t, 0, x) = 1 }` |
 | `exists x in RR : integral(sqrt(1 + t^4), t, 0, x) = 1` | `False` | unevaluated |
-| `(x - 1) * integral(sqrt(1 + t^4), t, 0, x) = 0` | `{ 1 }` | that and the `x` with the integral 0 | [#3200](https://github.com/asc-community/AngouriMath/issues/3200)
+| `(x - 1) * integral(sqrt(1 + t^4), t, 0, x) = 0` | `{ 1 }` | that and the `x` with the integral 0 |
+
+[#3200](https://github.com/asc-community/AngouriMath/issues/3200)
 
 ### An equation with an infinity beside the unknown is left unsolved
 
@@ -471,7 +479,9 @@ moves in steps does not.
 |---|---|---|
 | `limit(sgn(1 + i/x)^x, x, +oo)` | `1` | unevaluated; it is `e^i` |
 | `limit((sgn(1 + i/x) - 1) * x, x, +oo)` | `0` | unevaluated; it is `i` |
-| `limit((sgn(x + a) - 1) * x, x, +oo)` | `0` | unevaluated; it is 0 for a real a | [#3204](https://github.com/asc-community/AngouriMath/issues/3204)
+| `limit((sgn(x + a) - 1) * x, x, +oo)` | `0` | unevaluated; it is 0 for a real a |
+
+[#3204](https://github.com/asc-community/AngouriMath/issues/3204)
 
 ### Two sides of a limit are not equal because neither could be read
 
@@ -482,7 +492,9 @@ moves in steps does not.
 |---|---|---|
 | `limit(sqrt(a/x - 1), x, 0)` | `sqrt((-oo) * a)` | unevaluated |
 | `limit(sqrt(a x - a/x), x, 0)` | `sqrt(+oo * a)` | unevaluated |
-| `limit(abs(x) * integral(cos(t)^cos(t), t, 0, 1)/x, x, 0)` | an exception | unevaluated | [#3210](https://github.com/asc-community/AngouriMath/issues/3210)
+| `limit(abs(x) * integral(cos(t)^cos(t), t, 0, 1)/x, x, 0)` | an exception | unevaluated |
+
+[#3210](https://github.com/asc-community/AngouriMath/issues/3210)
 
 ### `limitright(x^(x^a), x, 0)` is 1 where x^a tends to 0
 
@@ -492,7 +504,9 @@ moves in steps does not.
 |---|---|---|
 | `limitright(x^(x^a), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
 | `limitright(e^(x^a*ln(x)), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
-| `limitright((1 + x^a)^(1/x^b), x, 0)` | `1` | `1 provided Re(a) > 0 and -Re(b) > 0` | [#3203](https://github.com/asc-community/AngouriMath/issues/3203)
+| `limitright((1 + x^a)^(1/x^b), x, 0)` | `1` | `1 provided Re(a) > 0 and -Re(b) > 0` |
+
+[#3203](https://github.com/asc-community/AngouriMath/issues/3203)
 
 ### `limit(e^(x^a/sin(x)), x, 0)` is not `NaN`
 
@@ -502,7 +516,9 @@ moves in steps does not.
 |---|---|---|
 | `limit(e^(x^a/sin(x)), x, 0)` | `NaN` | unevaluated; simplified `1 provided Re(a) - 1 > 0` |
 | `limit(2^(x^a/sin(x)), x, 0)` | `NaN` | the same |
-| `limit(e^(x^a/arctan(x)), x, 0)` | `NaN` | the same | [#3211](https://github.com/asc-community/AngouriMath/issues/3211)
+| `limit(e^(x^a/arctan(x)), x, 0)` | `NaN` | the same |
+
+[#3211](https://github.com/asc-community/AngouriMath/issues/3211)
 
 ### The limit of an integral whose bounds meet is not the integral over a point
 
@@ -513,7 +529,9 @@ there, and otherwise is left as a limit.
 |---|---|---|
 | `limitright(integral(t^t/t, t, x, 2 x), x, 0)` | `integral(t^t/t, t, 0, 0)` | unevaluated; it is `ln(2)` |
 | `limitright(integral(t^t, t, 0, x)/x, x, 0)` | `+oo * integral(t^t, t, 0, 0)` | unevaluated; it is 1 |
-| `limit(integral(cos(t)^cos(t), t, 0, x), x, 0)` | `integral(cos(t)^cos(t), t, 0, 0)` | `0` | [#3202](https://github.com/asc-community/AngouriMath/issues/3202)
+| `limit(integral(cos(t)^cos(t), t, 0, x), x, 0)` | `integral(cos(t)^cos(t), t, 0, 0)` | `0` |
+
+[#3202](https://github.com/asc-community/AngouriMath/issues/3202)
 
 ## 2.11.2 — since 2.11.1
 
