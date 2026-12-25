@@ -45,8 +45,8 @@ public class DefiniteIntegralTest
         """{"status":"unknown","reason":"near x = 0 it is not shown that F, F' and f have a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2"}""")]
     [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
         """{"status":"unknown","reason":"F' = f is false for the antiderivative F that was given: for x = 2 F' is larger","claim":"the integral of x from 0 to 1 is 1/2"}""")]
-    [InlineData("""{"integral of": "1", "from": "1", "to": "2", "is": "1", "antiderivative": "e^(ln(x))"}""",
-        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given: no x was found for which they differ, and it is not proved that there is none","claim":"the integral of 1 from 1 to 2 is 1"}""")]
+    [InlineData("""{"integral of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
+        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given: no x was found for which they differ, and it is not proved that there is none","claim":"the integral of sqrt(exp(2*x)) from 0 to 1 is exp(1) - 1"}""")]
     [InlineData("""{"integral of": "x^(1/3)", "from": "1", "to": "8", "is": "0"}""",
         """{"status":"refuted","reason":"the integral is larger, by the bounds of f","claim":"the integral of exp(1/3*ln(x)) from 1 to 8 is 0. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral of": "0", "from": "ln(-1)", "to": "1", "is": "0", "antiderivative": "7"}""",

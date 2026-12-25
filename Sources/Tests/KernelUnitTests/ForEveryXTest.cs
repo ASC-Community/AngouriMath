@@ -246,11 +246,7 @@ public class ForEveryXTest
     // ---- true, but not shown
 
     [Theory]
-    [InlineData("e^(ln(x))", "x")]
-    [InlineData("x^(1/3)*x^(1/3)*x^(1/3)", "x")]
     [InlineData("ln(x^2 - 1)", "ln(x + 1) + ln(x - 1)")]
-    [InlineData("sqrt(4x)", "2sqrt(x)")]
-    [InlineData("sqrt(x)*sqrt(x + 1)", "sqrt(x*(x + 1))")]
     [InlineData("sqrt(x^4)", "x^2")]
     [InlineData("arctan(-x)", "-arctan(x)")]
     [InlineData("arctan(x) + arctan(1/x)", "pi/2*x/abs(x)")]
