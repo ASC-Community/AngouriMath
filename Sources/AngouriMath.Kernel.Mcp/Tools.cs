@@ -51,7 +51,7 @@ internal static class Tools
         """
         Check that a list holds all the different roots of a polynomial in x, and nothing else. This is proved: {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}
 
-        A root is a number with at most one square root, such as "(1 - sqrt(5))/2", and over complex also with i. Or, over real, an interval "(a, b)" between fractions that holds exactly one root; next to an interval the other roots are fractions or intervals. [] claims there are none.
+        A root is a number with at most one square root, such as "(1 - sqrt(5))/2", and over complex also with i. Or, over real, an interval "(a, b)" between fractions that holds exactly one root, and that one is in no other interval and not given as a number too. [] claims there are none.
         Coefficients are rational. They and the roots may also have letters, such as a*x - b with the root b/a, but then no root is an interval. "if" lists what the letters have to be: ["a != 0"], and over real also ["a > 0", "b <= c"].
         """;
 

@@ -36,13 +36,7 @@ internal static class RoundedRoots
         json["roots"] = new JsonArray([.. instead.Select(root => JsonValue.Create(root))]);
         var (status, why) = JsonNode.Parse(check(json.ToJsonString()))! is var next ? ((string)next["status"]!, (string?)next["reason"]) : default;
         var proposed = $"\"roots\": {json["roots"]!.ToJsonString(Requests.Plain)}";
-        answer["reason"] = $"{reason}. If it is rounded, write an interval for it" + status switch
-        {
-            "proved" => $". This is proved: {proposed}",
-            "refuted" => $". But {proposed} is refuted too: {why}",
-            // The kernel does not read a root with a square root next to an interval.
-            _ => $", such as {instead[first]}, and also for each root with a square root"
-        };
+        answer["reason"] = $"{reason}. If it is rounded, write an interval for it. " + (status == "proved" ? $"This is proved: {proposed}" : $"But {proposed} is {status}{(status == "refuted" ? " too" : "")}: {why}");
         return answer.ToJsonString(Requests.Plain);
     }
 

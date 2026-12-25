@@ -30,7 +30,7 @@ const string Help = """
       unknown     neither was proved; this does not mean that the claim is false
       declined    the request cannot be read or is too large, and "reason" says what is wrong
     "claim" is what was checked. Compare it with what you meant.
-    "note" says how a request was read that had two arguments in one.
+    "note" says how a request was read that had two arguments in one, or t in place of x.
 
     Exit code, and with several requests the highest of them:
       0  proved

@@ -3,7 +3,7 @@
   <!--
   The program amcheck: AI agents (over the Model Context Protocol) and scripts ask the kernel to check a claim.
   It hands the text of a request to AngouriMath.Kernel.Json and passes the answer on. The verdict is about the "claim" in the answer, and that
-  needs no trust in this program. Where it changes a request, as models run arguments together, the answer says so in a "note".
+  needs no trust in this program. Where it changes a request, as models run arguments together or write t for x, the answer says so in a "note".
   And where a root is refuted that may be rounded, the "reason" has an interval for it too.
   https://github.com/asc-community/AngouriMath/issues/2766
   -->
