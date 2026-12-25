@@ -42,23 +42,31 @@ public static class RootSet
         return Check(p, numbers, p => p.CountDifferentRealRoots(), "real ");
     }
 
-    /// <summary>Whether each interval holds exactly one real root of p, no two overlap, and p has no other real roots.</summary>
+    /// <summary>
+    /// Whether each interval holds exactly one real root of p, no two overlap, each number is a real root of p and in none of the intervals,
+    /// and p has no other real roots.
+    /// </summary>
     /// <remarks>
     /// This can state the real roots of every polynomial, also those that have no formula. Intervals that do not overlap hold different
-    /// roots, so if there are as many intervals as different real roots, there is no other.
+    /// roots, and none of these is one of the numbers. So if there are as many intervals and numbers as different real roots, there is no other.
     /// </remarks>
-    public static Finding CheckRealIntervals(Polynomial p, IEnumerable<Interval> claimed)
+    public static Finding CheckRealIntervals(Polynomial p, IEnumerable<Interval> claimed, params IEnumerable<QuadraticNumber> numbers)
     {
         if (p.IsZero) return new Finding.Refuted("every real number is a root of the zero polynomial");
-        var different = claimed.ToHashSet();
+        var (different, exact) = (claimed.ToHashSet(), numbers.ToHashSet());
+        foreach (var x in exact)
+            if (!x.IsReal || !p.IsZeroAt(x)) return new Finding.Refuted($"{x} is not {(x.IsReal ? "a root" : "real")}");
         foreach (var one in different)
             if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
         foreach (var one in different)
             foreach (var other in different)
                 if (one != other && one.Overlaps(other)) return new Finding.Refuted($"{one} and {other} overlap");
+        foreach (var x in exact)
+            foreach (var one in different)
+                if (one.Contains(x)) return new Finding.Refuted($"{x} is in {one}, so a root is given twice");
 
-        var count = p.CountDifferentRealRoots();
-        return different.Count == count ? new Finding.Proved() : new Finding.Refuted($"there are {count} different real roots, and {different.Count} are given");
+        var (count, given) = (p.CountDifferentRealRoots(), different.Count + exact.Count);
+        return given == count ? new Finding.Proved() : new Finding.Refuted($"there are {count} different real roots, and {given} are given");
     }
 
     private static string? WhyNotOneRoot(Polynomial p, Interval one)

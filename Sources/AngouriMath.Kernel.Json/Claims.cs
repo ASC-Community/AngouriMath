@@ -50,7 +50,7 @@ public static class Claims
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
                 "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.CheckComplex),
-                "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
+                "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrNumber), Size, (p, all) => RootSet.CheckRealIntervals(p, all.OfType<Interval>(), all.OfType<QuadraticNumber>())),
                 "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
             };
@@ -178,7 +178,7 @@ public static class Claims
         // The time grows with the square of the degree and with the length of the numbers. Within these limits it is a few seconds at most.
         if (!p.IsZero && ((long)p.Degree * p.Degree * Length.Of(p.Coefficients) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
             throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
-        var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
+        var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval ? $"one in {root}" : $"{root}"))}";
         return Answer(check(p, all), claim);
     }
 
@@ -230,21 +230,22 @@ public static class Claims
     private static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
 
     private static long Size(QuadraticNumber x) => Math.Max(Length.Of(x.Center), Length.Of(x.Radicand));
-    private static long Size(Interval x) => Math.Max(Length.Of(x.From), Length.Of(x.To));
+    private static long Size(object x) => x is Interval(var from, var to) ? Math.Max(Length.Of(from), Length.Of(to)) : Size((QuadraticNumber)x);
 
     internal static bool IsInterval(string root) => root.Contains(',');
 
-    private static Interval IntervalOrFraction(string root)
+    /// <summary>An <see cref="Interval"/> or a <see cref="QuadraticNumber"/>. An interval with two equal ends stands for that number.</summary>
+    private static object IntervalOrNumber(string root)
     {
-        if (!IsInterval(root)) return new(Fraction(root), Fraction(root));
+        if (!IsInterval(root)) return Number(root);
         var inside = root.Trim();
         return inside.StartsWith('(') && inside.EndsWith(')') && inside[1..^1].Split(',') is [var from, var to]
-            ? new(Fraction(from), Fraction(to))
+            ? (Fraction(from), Fraction(to)) is var (a, b) && a != b ? new Interval(a, b) : (QuadraticNumber)a
             : throw new NotReadException($"'{root}' is not an interval: write (a, b)");
     }
 
     private static Rational Fraction(string text)
-        => Number(text) is { Radicand.IsZero: true, Center: var value } ? value : throw new NotReadException($"'{text}' is not a fraction: next to an interval, give each root as a fraction or an interval");
+        => Number(text) is { Radicand.IsZero: true, Center: var value } ? value : throw new NotReadException($"'{text}' is not a fraction: write an interval between two fractions");
 
     private static string Answer(string status, string? reason, string? claim)
     {
