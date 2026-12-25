@@ -251,9 +251,9 @@ public class RulesForArctanTest
     }
 
     [Theory]
-    // True, but an arctangent that is multiplied by itself is not looked at.
+    // True, but it is (arctan 1 - pi/4)(arctan 1 + pi/4), and no factors are looked for.
     [InlineData("arctan(1)^2", "pi^2/16")]
-    // Nor is one with a root before it.
+    // True, but the root of a fraction before an arctangent is a coefficient, and only fractions are taken out.
     [InlineData("sqrt(2)*arctan(1)", "sqrt(2)*pi/4")]
     // The square of cos 1 is written as (1 + cos 2)/2, and nothing finds the root of that.
     [InlineData("arcsin(sin(1))", "1")]
@@ -298,4 +298,20 @@ public class RulesForArctanTest
         Assert.NotEqual("refuted", Check(x, y));
         Assert.Equal("refuted", Check($"1 + 10^(-99)*{x}", $"1 + 10^(-99)*({y} + pi)"));
     });
+
+    [Theory]
+    // The arctangent holds 38 functions, one in the other, and its enclosure is asked for again and again. This took 13 seconds when that counted as one step.
+    [InlineData("ln(3+arctan(", "))")]
+    // And this 47 seconds, as the sums of arctangents also had all their steps again after the rules for sines had used theirs.
+    [InlineData("sin(9^70*arctan(9^70*", "))")]
+    public void ManyFunctionsInOneAnother(string before, string after)
+    {
+        var angle = "2";
+        for (var i = 0; i < 19; i++) angle = before + angle + after;
+        // The product of the first 30 primes.
+        var sum = $"10^(-9)*arctan({angle})*ln(31610054640417607788145206291543662493274686990)^2";
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal("refuted", Check($"1+10^(-99)*(exp(0+{sum})+exp(1+{sum})+exp(2+{sum}))", $"1+10^(-99)*(exp(3+{sum})+exp(4+{sum})+exp(5+{sum}))"));
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(6), $"{time.Elapsed}");
+    }
 }

@@ -58,9 +58,16 @@ internal sealed class Algebra
     {
         var algebra = new Algebra(rootsAreLetters: false, rulesForAngles: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true, rulesForAngles: false);
-        return algebra.Shows(term)
-            || algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine) && new Algebra(rootsAreLetters: false, rulesForAngles: true).Shows(term)
-            || algebra.letters.Any(letter => letter.Function is Term.Arctangent) && new Algebra(rootsAreLetters: false, rulesForAngles: false) { sumsOfArctan = true }.Shows(term);
+        if (algebra.Shows(term)) return true;
+        var work = 0;
+        if (algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine))
+        {
+            var angles = new Algebra(rootsAreLetters: false, rulesForAngles: true);
+            if (angles.Shows(term)) return true;
+            // What takes long there takes long here too, so half of that work counts.
+            work = angles.work / 2;
+        }
+        return algebra.letters.Any(letter => letter.Function is Term.Arctangent) && new Algebra(rootsAreLetters: false, rulesForAngles: false) { sumsOfArctan = true, work = work }.Shows(term);
     }
 
     private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction.Above) && !TooMuch;
@@ -514,8 +521,9 @@ internal sealed class Algebra
             if (isPi) number = 12 * number;
             (above, below) = (BigInteger.GreatestCommonDivisor(above, number.Numerator), below / BigInteger.GreatestCommonDivisor(below, number.Denominator) * number.Denominator);
         }
-        // The enclosure of one arctangent takes about one step.
-        work += sum.Count;
+        // An enclosure works out each function in the sum, also those in the arguments of others, and each of these has a letter. That is up to some 5 steps for each.
+        work += sum.Count + 5 * letters.Count;
+        if (TooMuch) return false;
         var whole = new Rational(2 * below, above);
         if (Enclosure.Of(whole * value, 64) is not { } t || (t.Low + 3).Sign <= 0 || (3 - t.High).Sign <= 0 || t.Low.Sign * t.High.Sign > 0) return false;
         // This one does not look at sums of arctangents, so it ends.
