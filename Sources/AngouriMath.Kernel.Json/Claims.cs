@@ -16,7 +16,8 @@ namespace AngouriMath.Kernel.Json;
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
-/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first is the second.
+/// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
@@ -104,7 +105,8 @@ public static class Claims
         foreach (var (key, _) in json)
             if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
-        if (Text(json["for_all"], "for_all") != "x") throw new NotReadException("\"for_all\" has to be \"x\"");
+        var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))])
+            : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\"");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true, letters);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));

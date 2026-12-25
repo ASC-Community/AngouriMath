@@ -41,9 +41,9 @@ internal static class Tools
 
     private const string EqualForEveryX =
         """
-        Check whether two expressions are equal for all x. This is proved: {"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}
+        Check whether two expressions are equal for all x, or all x, a, b, ... This is proved: {"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": ["x"]}
 
-        "for_all" means all real x for which both sides have a value, so x/x = 1 is proved. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
+        "for_all" lists the variables, x first, then other letters, but not e or i. It means all real numbers for them for which both sides have a value, so x/x = 1 is proved. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan.
         """;
 
     private const string Roots =
@@ -56,9 +56,9 @@ internal static class Tools
 
     private const string Antiderivative =
         """
-        Check an antiderivative: whether its derivative is the function "of" for all x. This is proved: {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}
+        Check an antiderivative: whether its derivative by x is the function "of". This is proved: {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": ["x"]}
 
-        "for_all" means all real x for which both sides have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. No + C. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
+        "for_all" lists the variables, x first, then other letters such as a, but not e or i. It means all real numbers for them for which both have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. No + C. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan.
         """;
 
     private const string Integral =
@@ -68,28 +68,28 @@ internal static class Tools
         "antiderivative" is a help, not part of the claim; without it nothing can be proved. It needs a value everywhere from one end to the other: no poles, no jumps. Finite ends only. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
         """;
 
-    private static readonly (string Name, string Description, JsonObject Properties, string[] Optional, bool IsComplete)[] All =
+    private static readonly (string Name, string Description, JsonObject Properties, string[] Optional)[] All =
     [
-        ("check_comparison", Comparison, new() { ["left"] = Text(), ["relation"] = Text("=", "!=", "<", ">", "<=", ">="), ["right"] = Text() }, [], true),
-        ("check_equal_for_every_x", EqualForEveryX, new() { ["left"] = Text(), ["relation"] = Text("="), ["right"] = Text(), ["for_all"] = Text("x") }, [], true),
-        ("check_roots", Roots, new() { ["polynomial"] = Text(), ["over"] = Text("real", "complex"), ["if"] = Texts(), ["roots"] = Texts() }, ["if"], true),
-        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text(), ["for_all"] = Text("x") }, [], true),
-        ("check_integral", Integral, new() { ["integral_of"] = Text(), ["from"] = Text(), ["to"] = Text(), ["is"] = Text(), ["antiderivative"] = Text() }, ["antiderivative"], true)
+        ("check_comparison", Comparison, new() { ["left"] = Text(), ["relation"] = Text("=", "!=", "<", ">", "<=", ">="), ["right"] = Text() }, []),
+        ("check_equal_for_every_x", EqualForEveryX, new() { ["left"] = Text(), ["relation"] = Text("="), ["right"] = Text(), ["for_all"] = Texts() }, []),
+        ("check_roots", Roots, new() { ["polynomial"] = Text(), ["over"] = Text("real", "complex"), ["if"] = Texts(), ["roots"] = Texts() }, ["if"]),
+        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text(), ["for_all"] = Texts() }, []),
+        ("check_integral", Integral, new() { ["integral_of"] = Text(), ["from"] = Text(), ["to"] = Text(), ["is"] = Text(), ["antiderivative"] = Text() }, ["antiderivative"])
     ];
 
     public static readonly string[] Names = [.. All.Select(tool => tool.Name)];
 
-    public static JsonArray List() => [.. All.Select(tool => Tool(tool.Name, tool.Description, tool.Properties, tool.Optional, tool.IsComplete))];
+    public static JsonArray List() => [.. All.Select(tool => Tool(tool.Name, tool.Description, tool.Properties, tool.Optional))];
 
-    private static JsonObject Tool(string name, string description, JsonObject properties, string[] optional, bool isComplete)
+    private static JsonObject Tool(string name, string description, JsonObject properties, string[] optional)
     {
         var schema = new JsonObject
         {
             ["type"] = "object",
             ["properties"] = properties.DeepClone(),
-            ["required"] = Strings(properties.Select(property => property.Key).Except(optional))
+            ["required"] = Strings(properties.Select(property => property.Key).Except(optional)),
+            ["additionalProperties"] = false
         };
-        if (isComplete) schema["additionalProperties"] = false;
         return new()
         {
             ["name"] = name,

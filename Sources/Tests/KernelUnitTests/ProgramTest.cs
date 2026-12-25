@@ -286,7 +286,7 @@ public class ProgramTest
     [InlineData("check_roots", "the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)")]
     [InlineData("check_antiderivative", "for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f")]
     [InlineData("check_integral", "the integral of ln(x) from 1 to exp(1) is 1")]
-    public void TheExampleOfATool(string name, string claim, params string[] notInTheSchema)
+    public void TheExampleOfATool(string name, string claim)
     {
         var (description, schema) = ((string)Tool(name)["description"]!, Tool(name)["inputSchema"]!);
         const string start = "This is proved: ";
@@ -294,9 +294,8 @@ public class ProgramTest
         Assert.Equal($$"""{"status":"proved","claim":"{{claim}}"}""", Claims.Check(example));
         // The example has all the names of the schema that have to be given, and the others are in the text once more.
         Assert.Empty(Texts(schema["required"]).Except(Members(JsonNode.Parse(example))));
-        Assert.Equal(notInTheSchema, Members(JsonNode.Parse(example)).Except(Members(schema["properties"])));
-        Assert.All(notInTheSchema, given => Assert.Contains($"\n\"{given}\"", description));
-        Assert.Equal(notInTheSchema.Length == 0, (bool?)schema["additionalProperties"] == false);
+        Assert.Empty(Members(JsonNode.Parse(example)).Except(Members(schema["properties"])));
+        Assert.False((bool)schema["additionalProperties"]!);
     }
 
     [Fact] public void EachToolSaysWhatTheAnswerMeans()
@@ -307,8 +306,8 @@ public class ProgramTest
                 Assert.Contains(part, (string)tool!["description"]!);
     }
 
-    /// <summary>A model reads it in every conversation. This is some 1,100 tokens.</summary>
-    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 4_400);
+    /// <summary>A model reads it in every conversation. This is some 1,200 tokens.</summary>
+    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 4_750);
 
     /// <summary>The API of Claude refuses other names, and a client leaves out a tool that has one.</summary>
     [Fact] public void TheNamesInTheSchemasAreTakenByClients()
@@ -330,6 +329,8 @@ public class ProgramTest
     [InlineData("""{"antiderivative": "ln(x)", "of": "1/x", "for_all": "x"}""")]
     [InlineData("""{"antiderivative": "ln(abs(x))", "of": "1/x", "for_all": "x"}""")]
     [InlineData("""{"antiderivative": "e^x - exp(-x)", "of": "exp(x) + e^(-x)", "for_all": "x"}""")]
+    [InlineData("""{"left": "(x + a)^2", "relation": "=", "right": "x^2 + 2a*x + a^2", "for_all": ["x", "a"]}""")]
+    [InlineData("""{"antiderivative": "x^(n + 1)/(n + 1)", "of": "x^n", "for_all": ["x", "n"]}""")]
     [InlineData("""{"integral_of": "1/(1 + x^2)", "from": "0", "to": "sqrt(3)", "is": "pi/3", "antiderivative": "arctan(x)"}""")]
     public void WhatTheToolsSayCanBeWritten(string request) => Assert.StartsWith(Proved, Claims.Check(request));
 
