@@ -426,6 +426,16 @@ the same way.
 | `x + i in (-oo; +oo)` | `RR` | `{ }` |
 | `tan(x) in (-oo; +oo)` | `RR` | `{ x : tan(x) in (-oo; +oo) }` | [#3205](https://github.com/asc-community/AngouriMath/issues/3205)
 
+### An equation in an integral that does not close is left unsolved
+
+**Silent.** The answer was the empty set, which says that there is no root. `integral(sqrt(1 + t^4), t, 0, x) = 1` has one near 0.93.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `integral(sqrt(1 + t^4), t, 0, x) = 1` | `{ }` | `{ x : integral(sqrt(1 + t^4), t, 0, x) = 1 }` |
+| `exists x in RR : integral(sqrt(1 + t^4), t, 0, x) = 1` | `False` | unevaluated |
+| `(x - 1) * integral(sqrt(1 + t^4), t, 0, x) = 0` | `{ 1 }` | that and the `x` with the integral 0 | [#3200](https://github.com/asc-community/AngouriMath/issues/3200)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

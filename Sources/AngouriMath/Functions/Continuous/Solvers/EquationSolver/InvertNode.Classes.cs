@@ -1923,14 +1923,13 @@ namespace AngouriMath
 
         partial record Integralf
         {
+            // An integral without a closed form is not inverted, which leaves the equation unsolved; no roots would claim it
+            // has none, and integral(sqrt(1 + t^4), t, 0, x) = 1 has one near 0.93.
+            // https://github.com/asc-community/AngouriMath/issues/3200
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Expression.ContainsNode(x)
-                ? Range is { }
-                  ? InnerSimplified is var integrated && integrated != this
-                    ? integrated.Invert(value, x)
-                    : Enumerable.Empty<Entity>()
-                  : Expression.Invert(MathS.Derivative(value, Var), x)
-                : Enumerable.Empty<Entity>();
+                Range is { }
+                ? InnerSimplified is var integrated && integrated != this ? integrated.Invert(value, x) : null
+                : Expression.ContainsNode(x) ? Expression.Invert(MathS.Derivative(value, Var), x) : null;
         }
 
         partial record SumOverSetf
