@@ -17,6 +17,9 @@ namespace AngouriMath.Kernel.Json;
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them. If x is not in the list, it is added.
+/// Such a claim can also be {"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": "x"}, with quotients of polynomials in x.
+/// {"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]} claims that these are all the real solutions.
+/// Next to intervals there can be single numbers, and an end without a formula is written as the interval that it is in: "((1, 2), infinity)" for x^3 > 2.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
@@ -36,6 +39,7 @@ public static class Claims
             if (json.FirstOrDefault(part => HasNextArgument(part.Value)).Key is { } both)
                 throw new NotReadException($"\"{both}\" has '</' in it, so it seems to hold the next argument too: send each argument by itself");
             if (json.ContainsKey("integral_of")) return Integral(json);
+            if (json.ContainsKey("solution")) return ClaimsAboutInequalities.Check(json);
             if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             if (json.ContainsKey("antiderivative")) throw new NotReadException("a claim with \"antiderivative\" also has \"of\" and \"for_all\": \"x\", or it is about an integral and has \"integral_of\"");
@@ -57,6 +61,17 @@ public static class Claims
     }
 
     /// <summary>Every relation is one about the sign of left - right.</summary>
+    internal static Sign[] SignsFor(string relation) => relation switch
+    {
+        "=" => [Sign.Zero],
+        "!=" => [Sign.Negative, Sign.Positive],
+        "<" => [Sign.Negative],
+        ">" => [Sign.Positive],
+        "<=" => [Sign.Negative, Sign.Zero],
+        ">=" => [Sign.Positive, Sign.Zero],
+        _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
+    };
+
     private static string Comparison(JsonObject json)
     {
         foreach (var (key, _) in json)
@@ -64,16 +79,7 @@ public static class Claims
         var arithmetic = new TermArithmetic();
         var (left, right) = (Side("left"), Side("right"));
         var relation = Text(json["relation"], "relation");
-        Sign[] holds = relation switch
-        {
-            "=" => [Sign.Zero],
-            "!=" => [Sign.Negative, Sign.Positive],
-            "<" => [Sign.Negative],
-            ">" => [Sign.Positive],
-            "<=" => [Sign.Negative, Sign.Zero],
-            ">=" => [Sign.Positive, Sign.Zero],
-            _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
-        };
+        var holds = SignsFor(relation);
         // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is some ten seconds at most, and most often far less.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
@@ -111,7 +117,7 @@ public static class Claims
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
         var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))], isAntiderivative)
             : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]");
-        if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
+        if (!isAntiderivative && Text(json["relation"], "relation") != "=") return letters == "" ? ClaimsAboutInequalities.Check(json) : throw new NotReadException("with other letters than x, \"relation\" has to be = for now");
         var arithmetic = new TermArithmetic(withX: true, letters);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
@@ -224,14 +230,14 @@ public static class Claims
         catch (InvalidOperationException) { throw new NotReadException($"{what} is not a valid text"); }
     }
 
-    private static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
+    internal static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
 
     private static long Size(QuadraticNumber x) => Math.Max(Length.Of(x.Center), Length.Of(x.Radicand));
     private static long Size(Interval x) => Math.Max(Length.Of(x.From), Length.Of(x.To));
 
     internal static bool IsInterval(string root) => root.Contains(',');
 
-    private static Interval IntervalOrFraction(string root)
+    internal static Interval IntervalOrFraction(string root)
     {
         if (!IsInterval(root)) return new(Fraction(root), Fraction(root));
         var inside = root.Trim();

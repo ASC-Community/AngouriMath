@@ -28,7 +28,7 @@ public sealed class Work(double limit)
     internal Polynomial Plus(Polynomial a, Polynomial b) => Allows(b.Coefficients.Count, Length(a) + Length(b)) ? a + b : new();
 
     /// <summary>Counts so many products of numbers, with so many binary digits together. False if there was too much work.</summary>
-    internal bool Allows(double products, double digits)
+    public bool Allows(double products, double digits)
     {
         // Each fraction is brought to lowest terms, and for long numbers that takes the square of their length. Measured on one computer.
         done += products * (1 + digits / 100 + digits * digits / 1_600_000);
