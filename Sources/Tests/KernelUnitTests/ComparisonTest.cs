@@ -101,6 +101,10 @@ public class ComparisonTest
             Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{text}: {time.Elapsed}");
         }
     }
+    // tan(x) is sin(x)/cos(x), so forty of them in each other hold x 2^40 times.
+    [Fact] public void TanManyTimesInItself() => Declined("a number gets too long", string.Concat(Enumerable.Repeat("tan(", 40)) + "1/9" + new string(')', 40));
+    [Fact] public void TheReasonOfUnknownNamesTheLimitsToo()
+        => Assert.Equal("neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", (string?)Check("sin(10^100)", "<", "2")["reason"]);
     [Fact] public void OnASmallStack()
     {
         var text = string.Join("+", Enumerable.Repeat("pi", 199));
