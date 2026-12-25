@@ -19,7 +19,15 @@ namespace AngouriMath.Functions
         /// expected response
         /// </summary>
         internal static bool AreEqual(Entity expr1, Entity expr2, Entity[] checkPoints)
+            => AreEqual(expr1, expr2, checkPoints, mustBeRead: true, out _);
+
+        /// <summary>
+        /// As the other, and whether at any of the points both have a value: where they have not, nothing was compared. Where
+        /// <paramref name="mustBeRead"/> is false, a value that is no number, as an integral left as it is, is passed over too.
+        /// </summary>
+        internal static bool AreEqual(Entity expr1, Entity expr2, Entity[] checkPoints, bool mustBeRead, out bool compared)
         {
+            compared = false;
             var vars1 = expr1.Vars.OrderBy(v => v.Name).ToArray();
             var vars2 = expr2.Vars.OrderBy(v => v.Name).ToArray();
             var vars = expr1.Vars.Concat(expr2.Vars).ToSet();
@@ -44,9 +52,12 @@ namespace AngouriMath.Functions
                     expr1Subs = expr1Subs.Substitute(var, evaled);
                     expr2Subs = expr2Subs.Substitute(var, evaled);
                 }
+                if (!mustBeRead && !(expr1Subs.EvaluableNumerical && expr2Subs.EvaluableNumerical))
+                    continue;
                 var evaled1 = expr1Subs.EvalNumerical();
                 var evaled2 = expr2Subs.EvalNumerical();
 
+                compared |= evaled1 != MathS.NaN && evaled2 != MathS.NaN;
                 // TODO: should we consider NaN = {} to be true?
                 if (evaled1 != evaled2 && evaled1 != MathS.NaN && evaled2 != MathS.NaN && !AgreeToHalfThePrecision(evaled1, evaled2))
                     return false;

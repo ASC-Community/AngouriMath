@@ -536,7 +536,11 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                var agree = fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight);
+                if (SidesAgree(fromLeft, fromRight) is not { } agree)
+                {
+                    aSideIsUndecided = true;
+                    return null;
+                }
                 // Off the real functions, sides that agree on a finite value are not a two-sided limit: over the
                 // complex numbers that is the limit from every direction, which two real sides do not establish
                 // (https://github.com/asc-community/AngouriMath/issues/720, recorded in
@@ -1611,9 +1615,13 @@ namespace AngouriMath.Functions.Algebra
                     // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
                     // right, where the base is negative and the power not real, and the two "agreed" on +oo.
                     // https://github.com/asc-community/AngouriMath/issues/2693
-                    if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
-                        && ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN)
+                    {
+                        if (SidesAgree(fromLeft, fromRight) is not { } agree)
+                            return null;
+                        if (agree)
+                            return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    }
                     // Nor do two sides differ where one of them is an infinity its values do not point along: that side
                     // is not settled. sin(arctan(i + (1 + i) x)) at 0 tends along e^(5 pi i/8) from the left and
                     // e^(pi i/8) from the right, and each was read as +ooi.

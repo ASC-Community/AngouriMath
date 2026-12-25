@@ -473,6 +473,17 @@ moves in steps does not.
 | `limit((sgn(1 + i/x) - 1) * x, x, +oo)` | `0` | unevaluated; it is `i` |
 | `limit((sgn(x + a) - 1) * x, x, +oo)` | `0` | unevaluated; it is 0 for a real a | [#3204](https://github.com/asc-community/AngouriMath/issues/3204)
 
+### Two sides of a limit are not equal because neither could be read
+
+**Silent.** The sides were compared by their values at nine values of the symbols, passing over one where a side has no value. For
+`sqrt((-oo) a)` and `sqrt((+oo) a)` that is each of the nine.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sqrt(a/x - 1), x, 0)` | `sqrt((-oo) * a)` | unevaluated |
+| `limit(sqrt(a x - a/x), x, 0)` | `sqrt(+oo * a)` | unevaluated |
+| `limit(abs(x) * integral(cos(t)^cos(t), t, 0, 1)/x, x, 0)` | an exception | unevaluated | [#3210](https://github.com/asc-community/AngouriMath/issues/3210)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

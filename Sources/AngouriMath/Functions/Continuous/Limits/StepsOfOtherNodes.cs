@@ -132,7 +132,9 @@ namespace AngouriMath.Functions.Algebra
                 return MathS.NaN;
             if (fromTheLeft is null || fromTheRight is null || fromTheLeft.Evaled.IsNaN || fromTheRight.Evaled.IsNaN)
                 return null;
-            if (fromTheLeft == fromTheRight || ExpressionNumerical.AreEqual(fromTheLeft, fromTheRight))
+            if (SidesAgree(fromTheLeft, fromTheRight) is not { } agree)
+                return null;
+            if (agree)
                 return fromTheLeft;
             return AgreeForSomeParameters(fromTheLeft, fromTheRight) ? null : MathS.NaN;
 

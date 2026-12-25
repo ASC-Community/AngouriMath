@@ -165,6 +165,23 @@ namespace AngouriMath.Functions.Algebra
             };
 
         /// <summary>
+        /// Whether two one-sided limits are equal, written alike or by their values, or <see langword="null"/> where that is
+        /// not known: one of them holds a limit left as it is, or at none of the values of their symbols both have a value,
+        /// as at none <c>sqrt((-oo) a)</c> and <c>sqrt((+oo) a)</c> do, the sides of sqrt(a/x - 1) at 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3210
+        /// </summary>
+        private static bool? SidesAgree(Entity fromLeft, Entity fromRight)
+        {
+            if (fromLeft == fromRight)
+                return true;
+            // https://github.com/asc-community/AngouriMath/issues/3211
+            if (HoldsAnUndecidedLimit(fromLeft) || HoldsAnUndecidedLimit(fromRight))
+                return null;
+            return ExpressionNumerical.AreEqual(fromLeft, fromRight, MathS.UnsafeAndInternal.CheckPoints, mustBeRead: false, out var compared)
+                ? compared ? true : null : false;
+        }
+
+        /// <summary>
         /// Whether two one-sided limits are equal for some values of their symbols, so that a two-sided limit that is not
         /// there for others is not there for no value at all: <c>1/2 * 1/(a * (2 a)^(-1/2))</c> and
         /// <c>-1/2 i * 1/(a * (-2 a)^(-1/2))</c>, the sides of sqrt(x - a) / sqrt(x^2 - a^2) at a, are both 1/sqrt(2 a) for
