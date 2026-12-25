@@ -646,9 +646,10 @@ is left unsolved, as is one that such a limit is in an interval. A quantifier ov
 
 **Silent.** The remainder of a multiple of an irrational divisor was the divisor where the decimal of the multiple is one unit
 in its last digit too small. A remainder that differs from the divisor in the last digits only is now 0. One that differs in
-more is not: `pi*(2 - 10^(-60)) mod pi` is as it was. A quotient of more than about 40 digits left no remainder, where its digits do give one. `floor`, `ceil` and `round` were one off beside a whole
-number above `10^50`, and `round` beside a half above `10^8`. These four, of numbers alone, are compiled as their value.
-Two rational numbers, and a dividend smaller than the divisor, are as they were: `(1 - 10^(-60)) mod 1`.
+more is not: `pi*(2 - 10^(-60)) mod pi` is as it was. A quotient of more than about 40 digits left no remainder, where its
+digits do give one. `floor`, `ceil` and `round` were one off beside a whole number above `10^50`, and `round` beside a half
+above `10^8`. These four, of numbers alone, are compiled as their value. Two rational numbers, and a dividend smaller than
+the divisor, are as they were: `(1 - 10^(-60)) mod 1`.
 
 | Evaluated | Was (2.11.2) | Now |
 |---|---|---|
