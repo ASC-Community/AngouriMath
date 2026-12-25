@@ -85,6 +85,14 @@ public class SignTest
     [Fact] public void ARootThatOccursTwiceCountsOnce() => Bound(4 + 1, Sqrt(2) * Sqrt(2) + Sqrt(2) * Sqrt(2));   // u = 4 + 4 = 8, l = 1
     [Fact] public void NoBoundAboveTheLimit() { Assert.Equal(10, ZeroBound.Digits(Sqrt(2) + Sqrt(3), 10)); Assert.Null(ZeroBound.Digits(Sqrt(2) + Sqrt(3), 9)); }
 
+    // With 64 bits the enclosures are [0, 2^-32] and [-2^-32, 0], and the bound is 2^-35. So one end is always within the bound.
+    [Fact] public void BothEndsHaveToBeWithinTheBound()
+    {
+        BigInteger n = (BigInteger.One << 32) + 1;
+        Is(Sign.Positive, Sqrt((Rational)(n * n + 1)) - (Rational)n);
+        Is(Sign.Negative, Sqrt((Rational)(n * n - 1)) - (Rational)n);
+    }
+
     // ---- numbers that are close to their bound, and not 0
 
     // 99^2 = 9801 and 2 * 70^2 = 9800, so this is about 0.0000722. Its bound is 1/(239 * 70), about 0.0000598.
