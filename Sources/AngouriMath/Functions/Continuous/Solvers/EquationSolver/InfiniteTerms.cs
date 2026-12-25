@@ -84,6 +84,38 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return hasNoRoot ? Set.Empty : unsolved;
         }
 
+        /// <summary>
+        /// Whether <paramref name="statement"/> has a limit or an integral with <paramref name="x"/> in it whose general form
+        /// has an infinite number beside <paramref name="x"/>: at some <paramref name="x"/> it can be another number, as the
+        /// limit of <c>x t</c> at +oo is <c>x oo</c>, and 0 at 0. Solved as that form, <c>limit(x t, t, +oo) &lt; 5</c>
+        /// left out the 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3220
+        /// </summary>
+        internal static bool HoldsALimitThatIsInfiniteInGeneral(Entity statement, Variable x)
+            => LimitsInfiniteInGeneral(statement, x).Any();
+
+        /// <summary>
+        /// Whether each such limit is its general form at every member of <paramref name="set"/>: the form is an infinite
+        /// number times a factor shown not to be 0 there.
+        /// </summary>
+        internal static bool AreTheirGeneralFormOver(Entity statement, Variable x, Entity set, bool isExact)
+            => LimitsInfiniteInGeneral(statement, x).All(general =>
+                Mulf.LinearChildren(general).ToList() is var factors && factors.Any(static factor => factor is Complex number && !PartsAreFinite(number))
+                && factors.Where(factor => factor.ContainsNode(x)).All(factor => !HasAnInfinitePart(factor)
+                    && Functions.Boolean.Quantifiers.Decide(Functions.Boolean.Quantifiers.Kind.All, x, set, !factor.EqualTo(Integer.Zero), isExact) == Entity.Boolean.True));
+
+        private static IEnumerable<Entity> LimitsInfiniteInGeneral(Entity statement, Variable x)
+            => statement.Nodes.Where(node => node is Limitf or Integralf && node.FreeVariables.Contains(x)).Select(static node => node.InnerSimplified)
+                .Where(general => general.ContainsNode(x) && HasAnInfinitePart(general) && !HasOneInfiniteTerm(general, x));
+
+        /// <summary>
+        /// Whether <paramref name="member"/>, simplified, has an infinite number beside <paramref name="x"/>. It can be infinite,
+        /// and a member of no interval, though it is more than the only finite end of one.
+        /// https://github.com/asc-community/AngouriMath/issues/3220
+        /// </summary>
+        internal static bool CanBeInfinite(Entity member, Variable x)
+            => member.InnerSimplified is var simplified && simplified.ContainsNode(x) && HasAnInfinitePart(simplified);
+
         /// <summary>Whether one term of <paramref name="sum"/> is infinite whatever <paramref name="x"/> is, and no other has an infinite number in it.</summary>
         private static bool HasOneInfiniteTerm(Entity sum, Variable x)
         {

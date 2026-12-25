@@ -4360,6 +4360,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 Impliesf(var left, var right) => Implication(left, right, x),
                 Notf(var operand) => Negation(expr, operand, x),
 
+                // Left as the statement where a limit or an integral in it is another number at some x than its general form.
+                // https://github.com/asc-community/AngouriMath/issues/3220
+                ComparisonSign comparison when comparison is not Equalsf && InfiniteTerms.HoldsALimitThatIsInfiniteInGeneral(comparison, x) => new ConditionalSet(x, expr),
+
                 // abs(u) of a real u is u where u >= 0 and -u where u < 0, so an inequality in
                 // abs(u) is two inequalities without it, each on its own half of the line, and
                 // the arms for and and or intersect and unite them. abs(2x - 3) <= 5 was refused.
@@ -4508,6 +4512,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         union = union is null ? solutions : MathS.Union(union, solutions);
                     }
                     return (union ?? Set.Empty, true);
+                case Interval when InfiniteTerms.CanBeInfinite(member, x):
+                    return (new ConditionalSet(x, member.In(set)), true);
                 case Interval interval:
                     Entity? condition = null;
                     if (interval.Left.Evaled != Real.NegativeInfinity)
