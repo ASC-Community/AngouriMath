@@ -71,6 +71,7 @@ public class IntegralWithExceptionsTest
     [InlineData("1", "1", "2", "1", "x + 0*sqrt((x - 4/3)^2)", false)]    // F' alone has none at 4/3
     [InlineData("1/sqrt(x + 10^(-30))", "-10^(-30)", "0", "2/10^15", "2sqrt(x + 10^(-30))", true)]
     [InlineData("1/sqrt(x)", "0", "10^30", "2*10^15", "2sqrt(x)", true)]
+    [InlineData("25cos(50x)/sqrt(11/10 + sin(50x))", "0", "1", "sqrt(11/10 + sin(50)) - sqrt(11/10)", "sqrt(11/10 + sin(50x))", false)]    // here to ask for signs reaches the limit
     [InlineData("e^(-sqrt(x))/sqrt(x)", "0", "4", "2 - 2/e^2", "-2e^(-sqrt(x))", true)]
     public void Proved(string f, string from, string to, string value, string F, bool improper)
     {
@@ -218,6 +219,10 @@ public class IntegralWithExceptionsTest
     {
         Assert.Null(Enclosure.OfIntegral(Sqrt(X - X * X), 0, 1, 0, out _));
         Assert.True(DefiniteIntegral.HasValues(Sqrt(X - X * X), 0, 1, out _));
+        // The other way around: here the signs reach the limit. The integral is not an improper one.
+        var f = Sqrt(new Rational(11, 10) + Sin(50 * X));
+        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _) => part.Of(f) is not null, out _));
+        Assert.True(DefiniteIntegral.HasValues(f, 0, 1, out _));
     }
 
     [Theory, InlineData(1 << 18), InlineData(1 << 20)]
