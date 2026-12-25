@@ -108,7 +108,7 @@ public sealed class RootSetWithNamesTest
     // 6 a^2 (a - b) is 6 times a, a and a - b.
     [Fact] public void AProductOfConditions() => Proved(6 * a * a * (a - b) * x - c, [a, 2 * a - 2 * b], Is(c, 6 * a * a * (a - b)));
     [Fact] public void AConditionThatIsNotEnough() => Refuted("for a = 1, b = 1, c = 0: c/(a^2 - a*b) has no value", a * (a - b) * x - c, [a], Is(c, a * (a - b)));
-    [Fact] public void AConditionThatIsNever0() => Proved(x - a, [5, 0], Is(a));
+    [Fact] public void AConditionThatIsNever0() => Proved(x - a, [5], Is(a));
     [Fact] public void ASum() => Refuted("for a = 1, b = -1: every number is a root of the zero polynomial", (a + b) * (x - 1), [a, b], Is(1));
     // True, as a b is not 0 only where a is not. But a is not a product of the conditions.
     [Fact] public void AFactorOfAConditionIsUnknown() => Assert.Equal(new Finding.Unknown(NotFound), RootSetWithNames.Check(a * x - 1, [a * b], [Is(1, a)]));
