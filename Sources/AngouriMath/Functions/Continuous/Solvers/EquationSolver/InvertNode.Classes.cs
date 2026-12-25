@@ -351,10 +351,18 @@ namespace AngouriMath
             private IEnumerable<Entity>? RealExponents(Entity value, Entity x)
             {
                 var principal = MathS.Log(Base, value);
+
+                // A base e^(i t) of modulus 1 to a real power f is e^(i t f), which runs round the unit
+                // circle once for each 2 pi / t, so a value on the circle has a family of real roots and
+                // any other value none: (-1)^x = 1 is 2 n for every whole n, where {0} was answered.
+                IEnumerable<Entity>? OnTheUnitCircle()
+                    => Roots(principal + (2 * MathS.pi / MathS.Arg(Base)).InnerSimplified * SolutionParameters.Mint(this + value, "n", MathS.Sets.Z),
+                        MathS.Abs(value).EqualTo(Integer.One), x);
                 if (Base.Evaled is Real { IsPositive: true } || TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)))
                     return Exponent.Invert(principal, x);
                 var numbers = !Base.Vars.Any() && !value.Vars.Any();
-                // A base of modulus 1 is left as it was: |a| ^ f is 1 for every f.
+                if (!Base.Vars.Any() && Base != Integer.One && Logf.IsRealOverTheReals(Exponent) && IsDecided(MathS.Abs(Base).EqualTo(Integer.One)) == Boolean.True)
+                    return OnTheUnitCircle();
                 if (numbers && (Base.Evaled is not Complex { IsFinite: true, IsZero: false } @base
                                 || Number.Abs(@base) == Integer.One))
                     return Exponent.Invert(principal, x);
@@ -2091,6 +2099,12 @@ namespace AngouriMath
                 var s = SolutionParameters.Mint(value + argument + t, "s", imaginaryOffsets);
                 return argument.Invert(move(value, t + MathS.i * s), x)?.Select(c => c.Provided(Within(t, realOffsets) & Within(s, imaginaryOffsets)));
             }
+
+            /// <summary>That <paramref name="offset"/> is a real number in <paramref name="offsets"/>, written as comparisons.</summary>
+            internal static Entity Within(Entity offset, Set.Interval offsets)
+                => offset.In(MathS.Sets.R)
+                    & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
+                    & (offsets.RightClosed ? new LessOrEqualf(offset, offsets.Right) : new Lessf(offset, offsets.Right));
         }
 
         partial record Ceilf
@@ -2099,12 +2113,6 @@ namespace AngouriMath
             // likewise integer-valued, with f(x) in (value - 1, value] -- so the parameter
             // is subtracted rather than added.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
-
-            /// <summary>That <paramref name="offset"/> is a real number in <paramref name="offsets"/>, written as comparisons.</summary>
-            internal static Entity Within(Entity offset, Set.Interval offsets)
-                => offset.In(MathS.Sets.R)
-                    & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
-                    & (offsets.RightClosed ? new LessOrEqualf(offset, offsets.Right) : new Lessf(offset, offsets.Right));
             {
                 if (Floorf.IsAWholeNumberOffTheRealLine(value))
                     return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part - offset, MathS.Sets.Interval(0, true, 1, false), MathS.Sets.Interval(0, true, 1, false));

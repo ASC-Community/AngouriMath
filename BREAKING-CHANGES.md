@@ -83,6 +83,21 @@ solution set of `round(x) = 2`.
 
 `round(x) = 3` is `(5/2; 7/2)` as before.
 
+### Over the reals, `(-1)^x = 1` has every even number as a root
+
+**Silent.** With `Settings.Codomain` real, a power of a base of modulus 1 was solved as if it were monotonic, with one root,
+and an equation that Lambert's function solves had none where the argument of that function is not real. Over the complex
+numbers, the default, nothing changes.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(-1)^x = 1` | `{ 0 }` | `2 n` for `n in ZZ` |
+| `(-1)^x = -1` | `{ 1 }` | `1 + 2 n` |
+| `(-1)^x = 1 and x > 0 and x < 7` | `{ }` | `{ 2, 4, 6 }` |
+| `i^x = 1` | `{ 0 }` | `4 n` |
+| `(-1)^x + x = 0` | `{ }` | `{ 1 }` |
+| `(-1)^x x = 3` | `{ }` | `{ -3 }` |
+
 ---
 
 ## 2.11.2 — since 2.11.1
