@@ -41,7 +41,7 @@ internal sealed class PartWithoutEnd(Part part, OneSidedLimit end, Term far)
         return result;
     }
 
-    /// <summary>1, 0 or -1 if t is above 0, is 0, or is below 0 for each of these x. Null if none of that is shown. Before this is asked it has to be shown that t has a value for each x.</summary>
+    /// <summary>1, 0 or -1 if t is above 0, is 0, or is below 0 for each of these x. Null if none of that is shown. Before this is asked for t, HasSlope(t) has to be shown. It can also be asked for the derivative of t then.</summary>
     /// <remarks>
     /// Without a sign from its parts: if the derivative is above 0 for each x, or below 0 for each, then t only rises or only falls from c to the far end.
     /// If it rises, it is above its limit at c, and nowhere above its value at the far end. If it falls, it is below its limit, and nowhere below that value.
@@ -54,9 +54,9 @@ internal sealed class PartWithoutEnd(Part part, OneSidedLimit end, Term far)
         {
             Term.Sum(var a, var b) => (SignOf(a, turns), SignOf(b, turns)) switch { (0, var s) => s, (var s, 0) => s, (var r, var s) => r == s ? r : null },
             Term.Product(var a, var b) => (SignOf(a, turns), SignOf(b, turns)) switch { (0, _) or (_, 0) => 0, var (r, s) => r * s },
-            Term.Quotient(var a, var b) => (SignOf(a, turns), SignOf(b, turns)) switch { (0, _) => 0, var (r, s) => r * s },
-            Term.SquareRoot(var a) => SignOf(a, turns),
-            Term.Exponential => 1,
+            Term.Quotient(var a, var b) => SignOf(a, turns) * SignOf(b, turns),
+            // What is under the root is above 0 here, see above.
+            Term.SquareRoot or Term.Exponential => 1,
             _ => null
         };
         if (sign is not null || turns == 0 || !HasSlope(t, turns) || end.SlopeOf(t) is not { } slope) return sign;
@@ -64,6 +64,6 @@ internal sealed class PartWithoutEnd(Part part, OneSidedLimit end, Term far)
         var way = end.Side * SignOf(slope, turns - 1);
         if (way is not (1 or -1)) return null;
         if (atFar.Of(t) is { } last && (way == 1 ? last.High.Sign < 0 : last.Low.Sign > 0)) return -way;
-        return end.SizeOf(t) is { Limit: not null } size && (size.Order < 0 || size.Sign == Sign.Zero || size.Sign == (way == 1 ? Sign.Positive : Sign.Negative)) ? way : null;
+        return end.SizeOf(t) is { Limit: not null, Sign: var atEnd } && (atEnd == Sign.Zero || atEnd == (way == 1 ? Sign.Positive : Sign.Negative)) ? way : null;
     }
 }

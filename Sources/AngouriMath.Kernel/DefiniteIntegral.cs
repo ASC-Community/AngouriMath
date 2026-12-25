@@ -17,7 +17,8 @@ public static class DefiniteIntegral
     /// Then that limit takes the place of F(a) or F(b).
     /// Proof: these few x and the ends cut the line into pieces. A term is made of functions that are continuous wherever they have a value. So F is continuous from a to b,
     /// and f is between the ends c and d of a piece. There F has the derivative D = f, see <see cref="Derivative"/>. So for c &lt; u &lt; v &lt; d the integral of f from u to v is F(v) - F(u).
-    /// If u goes to c and v to d, this goes to F(d) - F(c), or to that with the limit at an end where F has no value. That is the integral over the piece, or what is called an improper one if f has no value at c or d. All pieces together give F(b) - F(a).
+    /// If u goes to c and v to d, this goes to F(d) - F(c), with the limit where F has no value.
+    /// That is the integral over the piece, or what is called an improper one if f has no value at c or d. All pieces together give F(b) - F(a).
     /// For a above b both sides change their sign, and for a = b both are 0.
     /// F is only a help for the proof. If it is not given or does not help, the bounds of f can still show that the value is wrong.
     /// </remarks>

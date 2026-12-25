@@ -4,7 +4,6 @@
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
 // Website: https://am.angouri.org.
 //
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
@@ -109,7 +108,14 @@ public class IntegralWithLimitsTest
     [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/sin(1/x)")]    // but for infinitely many
     [InlineData("ln(x) + 0/sin(1/x)", "0", "1", "-1", "x*ln(x) - x")]    // f too
     [InlineData("ln(x) + 0*ln(x - 10^(-30))", "0", "1", "-1", "x*ln(x) - x")]
+    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/e^sqrt(-x)")]    // a power of e is above 0, if it has a value
     [InlineData("ln(x) + 0*sqrt(-x)", "0", "1", "-1", "x*ln(x) - x")]
+    // between the ends, where x (10/13 - x) falls from above 0 to below 0. It is 0 at the end too
+    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/(x*(10/13 - x))")]
+    [InlineData("ln(1 - x)", "0", "1", "-1", "-(1 - x)*ln(1 - x) + (1 - x) + 0/((1 - x)*(10/13 - (1 - x)))")]
+    // from 0 to 0 the integral is 0, and the limits from both sides are not equal. For the second 0 the kernel does not show that it is one
+    [InlineData("-1/(1 + x^2)", "0", "0", "-pi", "arctan(1/x)")]
+    [InlineData("-1/(1 + x^2)", "0", "sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "-pi", "arctan(1/x)")]
     // F has its limits at the ends, and jumps or has a pole between them
     [InlineData("ln(x) - 1/(1 + (x - 1/2)^2)", "0", "1", "-1 + 2arctan(2)", "x*ln(x) - x + arctan(1/(x - 1/2))")]
     [InlineData("ln(x) - 1/(x - 1/2)^2", "0", "1", "3", "x*ln(x) - x + 1/(x - 1/2)")]
@@ -119,11 +125,20 @@ public class IntegralWithLimitsTest
     [InlineData("0", "0", "1", "-ln(2)", "ln(x) - ln(2x)")]    // 0, and it is -ln 2
     [InlineData("0", "0", "1", "1/2", "e^(ln(x) - ln(2x))")]    // 0, and it is 1/2
     [InlineData("0", "0", "1", "1", "x*ln(e^(1/x))")]    // 0, and it is 1
+    [InlineData("1/x", "0", "1", "1", "(x*ln(x) + 1 - 1)/x")]    // -1, and it goes to -infinity
     [InlineData("0", "0", "1", "0", "0*ln(-x)")]    // 0, and it has no value
     public void NotProved(string f, string from, string to, string value, string F)
     {
         Assert.NotEqual("proved", Check(f, from, to, value, F));
         Assert.NotEqual("proved", Check(f, to, from, $"-({value})", F));
+    }
+
+    // A number that is 0, and the kernel does not show it. So x/(it + x) may go to 0 or to 1.
+    [Theory, InlineData("0"), InlineData("1")]
+    public void NotProvedWithAHidden0(string limit)
+    {
+        const string zero = "(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))";
+        Assert.Equal("unknown", Check($"{zero}/({zero} + x)^2", "0", "1", $"1/({zero} + 1) - {limit}", $"x/({zero} + x)"));
     }
 
     // The limit is another number than a careless proof would take.
@@ -145,14 +160,16 @@ public class IntegralWithLimitsTest
     [Fact] public void Size()
     {
         Rational half = new(1, 2);
+        // This is 0, and the kernel does not show it.
+        var hidden0 = Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3);
         foreach (var (t, c, side, size) in new (Term, Term, int, string?)[]
         {
             (X, 0, 1, "1; 1; 0"), (X, 0, -1, "-1; 1; 0"), (X, 2, 1, "2; 0; 0"), (7, 0, 1, "7; 0; 0"), (0, 0, 1, "0; 0; 0"), (2 - X, 2, 1, "-1; 1; 0"), (2 - X, 2, -1, "1; 1; 0"),
             (Ln(X), 0, 1, "-1; 0; 1"), (Ln(X), 0, -1, null), (Ln(-1 * X), 0, -1, "-1; 0; 1"), (Ln(X), 1, -1, "-1; 1; 0"), (Ln(X), 2, 1, "ln(2); 0; 0"), (Ln(X * X), 0, -1, "-2; 0; 1"), (Ln(1 / X), 0, 1, "1; 0; 1"), (Ln(Ln(1 / X)), 0, 1, "0; 0; 1"),
             (X * Ln(X), 0, 1, "-1; 1; 1"), (Ln(X) / X, 0, 1, "-1; -1; 1"), (1 / Ln(X), 0, 1, "-1; 0; -1"), (Sqrt(-1 * Ln(X)), 0, 1, "1; 0; 1/2"), (Sqrt(Ln(X)), 0, 1, null),
             (X + X * X, 0, 1, "1; 1; 0"), (X * X + X, 0, 1, "1; 1; 0"), (Ln(X) + X, 0, 1, "-1; 0; 1"), (X + Ln(X), 0, 1, "-1; 0; 1"), (X * Ln(X) + X, 0, 1, "-1; 1; 1"), (X + X * Ln(X), 0, 1, "-1; 1; 1"), (1 / X + Ln(X), 0, 1, "1; -1; 0"),
-            (X - X, 0, 1, "0; 2; 0"), (Sin(X), 0, 1, "1; 1; 0"), (1 - Cos(X), 0, -1, "1/2; 2; 0"), (Sin(X) / X, 0, -1, "1; 0; 0"), (X - Sin(X), 0, 1, "0; 2; 0"), (Sin(X), Pi, 1, "-1; 1; 0"), (Cos(X), Pi / 2, -1, "1; 1; 0"),
-            (Sqrt(X), 0, 1, "1; 1/2; 0"), (Sqrt(X), 0, -1, null), (Sqrt(1 - X * X), 1, -1, "sqrt(2); 1/2; 0"), (Sqrt(X - X), 0, 1, null), (Ln(X - X), 0, 1, null), (1 / (X - X), 0, 1, null), (1 / X, 0, -1, "-1; -1; 0"),
+            (X - X, 0, 1, "0; 2; 0"), (Sin(X), 0, 1, "1; 1; 0"), (1 - Cos(X), 0, -1, "1/2; 2; 0"), (Sin(X) / X, 0, -1, "1; 0; 0"), (X - Sin(X), 0, 1, "0; 2; 0"), (Sqrt(X) + 1 - 1, 0, 1, "1; 1/2; 0"), (X * Ln(X) + 1 - 1, 0, 1, "-1; 1; 1"), (Sin(X), Pi, 1, "-1; 1; 0"), (Cos(X), Pi / 2, -1, "1; 1; 0"),
+            (Sqrt(X), 0, 1, "1; 1/2; 0"), (Sqrt(X), 0, -1, null), (Sqrt(1 - X * X), 1, -1, "sqrt(2); 1/2; 0"), (Sqrt(X - X), 0, 1, null), (Ln(X - X), 0, 1, null), (1 / (X - X), 0, 1, null), (1 / (X + hidden0), 0, 1, null), (Sqrt(X + hidden0), 0, 1, null), (Ln(X + hidden0), 0, 1, null), (Exp((X + hidden0) / (X * X)), 0, 1, null), (Arctan((X + hidden0) / (X * X)), 0, 1, null), (1 / X, 0, -1, "-1; -1; 0"),
             (Exp(X), 0, 1, "1; 0; 0"), (Exp(1 / X), 0, 1, null), (Exp(1 / X), 0, -1, "0; 0; 0"), (Exp(-1 / X), 0, 1, "0; 0; 0"), (Exp(half * Ln(X)), 0, 1, "1; 1/2; 0"), (Exp(-half * Ln(4 * X)), 0, 1, "1/2; -1/2; 0"), (Exp(half * Ln(X)), 0, -1, null), (Exp(2 * Ln(-1 * Ln(X))), 0, 1, "1; 0; 2"),
             (Exp(Ln(X) - Ln(2 * X)), 0, 1, null), (Exp(1 / X + 1 / X), 0, -1, "0; 0; 0"), (Arctan(1 / X), 0, 1, "pi/2; 0; 0"), (Arctan(1 / X), 0, -1, "(-pi)/2; 0; 0"), (Arctan(X), 1, 1, "arctan(1); 0; 0"), (Arctan(X), 0, 1, "1; 1; 0"), (Arctan(Ln(X)), 0, 1, "(-pi)/2; 0; 0"), (Arctan(Ln(X) - Ln(2 * X)), 0, 1, null),
             (Sin(1 / X), 0, 1, null), (Cos(1 / X), 0, 1, null), (Cos(X), 0, 1, "1; 0; 0"), (X * Sin(1 / X), 0, 1, null), (Letter('a'), 0, 1, null), (Pi, 0, 1, "pi; 0; 0"), (Ln(-1), 0, 1, null), (0 * Ln(-1), 0, 1, null)
@@ -172,11 +189,15 @@ public class IntegralWithLimitsTest
     {
         Rational half = new(1, 2), tiny = new(1, System.Numerics.BigInteger.One << 200);
         foreach (var t in new[] { X, Pi, Ln(X), 1 / X, Sqrt(X), 1 / Ln(X), Ln(-1 * Ln(X)), Sqrt(X * X), Sqrt(X - half * X * X), 1 / Sin(X), 1 / (1 - Cos(X)), Ln(Sin(X)), Exp(1 / X), Sin(1 / X), Cos(1 / X), Arctan(1 / X), Ln(X + Exp(1 / X)), 1 / (X + Sqrt(X)), 1 / (0 * Ln(X) + X),
-            Ln(1 - Exp(half * Ln(X))), Ln(2 - Sqrt(X)), 1 / (Sqrt(X) - 2), Sqrt(X / (1 - X)), Ln(1 + 1 / X), 1 / Exp(-1 / X) })
+            Ln(1 - Exp(half * Ln(X))), Ln(2 - Sqrt(X)), 1 / (Sqrt(X) - 2), Sqrt(X / (1 - X)), Ln(1 + 1 / X), 1 / Exp(-1 / X), Ln(-1 / Ln(X)), Ln(1 + 10 * X - 7 * X * X), Ln(1 + Exp(-1 / X) - 1) })
             Assert.True(HasSlope(t, 0, half, 1), $"{t}");
         foreach (var t in new[] { Letter('a'), Ln(-1 * X), 1 / (0 * X), Sqrt(0 * X), Sqrt(-1 * X), Ln(X - tiny), Ln(X - half), Sqrt(half - X), 1 / (X - half), 1 / (X - tiny), 1 / Sin(1 / X), Ln(Ln(X)), Ln(X * X - X), Sqrt(Ln(X)), 1 / (X - X * X * 2), Ln(X + Ln(X)), Ln(1 - 1 / X),
-            Ln(Sin(1 / X)), 1 + Ln(-1 * X), Ln(-1 * X) + 1, 2 * Ln(-1 * X), Ln(-1 * X) * 2, Ln(-1 * X) / 2, 2 / Ln(Ln(X)), Exp(Ln(-1 * X)), Sin(Ln(-1 * X)), Cos(Ln(-1 * X)), Arctan(Ln(-1 * X)), Ln(Exp(half * Ln(X)) - half) })
+            Ln(Sin(1 / X)), 1 + Ln(-1 * X), Ln(-1 * X) + 1, 2 * Ln(-1 * X), Ln(-1 * X) * 2, Ln(-1 * X) / 2, 2 / Ln(Ln(X)), Exp(Ln(-1 * X)), Sin(Ln(-1 * X)), Cos(Ln(-1 * X)), Arctan(Ln(-1 * X)), Ln(Exp(half * Ln(X)) - half),
+            1 / Exp(Ln(-1 * X)), Sqrt(Exp(Ln(-1 * X))), Ln(Exp(Ln(-1 * X))), Ln(1 / Ln(X)), Ln(Ln(X) / X), Ln(-1 * (0 * Ln(X) + 3 - 1 + (X - 1))) })
             Assert.False(HasSlope(t, 0, half, 1), $"{t}");
+        // The value at the other end is 0, or below 0.
+        Assert.False(HasSlope(Ln(half - X * X), 0, Sqrt(half), 1));
+        Assert.False(HasSlope(Ln(0 / X + Ln(X)), 0, 2, 1));
         // On the left of an end, as for x from 1/2 to 1 without 1.
         foreach (var t in new[] { Ln(1 - X), 1 / (1 - X), 1 / (X - 1), Sqrt(1 - X * X), 1 / Ln(X), Ln(-1 * Ln(X)), Ln(Sqrt(1 - X) + 1) })
             Assert.True(HasSlope(t, 1, half, -1), $"{t}");
@@ -186,18 +207,27 @@ public class IntegralWithLimitsTest
 
     // ---- limits
 
-    // As a tree this has 2^200 parts.
+    // As a tree this has 2^200 parts. If each were asked more than once, this would not end.
     [Fact] public void AsksNotTooOften()
     {
-        var watch = Stopwatch.StartNew();
         var (t, u, v) = (Ln(X), 1 - Cos(X), Sin(X) - X);
         for (var k = 0; k < 200; k++) (t, u, v) = (t * t, Sin(u + u), v * v + Sin(v));
         foreach (var w in new[] { t, u, v, t + u * v })
         {
-            HasSlope(1 / w, 0, 1, 1);
-            new OneSidedLimit(0, 1).SizeOf(w);
+            Assert.False(HasSlope(1 / w, 0, 1, 1));
+            Assert.Null(new OneSidedLimit(0, 1).SizeOf(1 / (w - w)));
         }
-        Assert.True(watch.Elapsed.TotalSeconds < 20);
+    }
+
+    [Fact] public void SizeOfALongTerm()
+    {
+        var t = X;
+        for (var k = 0; k < 200; k++) t += t;
+        Assert.NotNull(new OneSidedLimit(0, 1).SizeOf(t));
+        Assert.NotNull(new OneSidedLimit(0, 1).SizeOf(Sum(2, 300)));
+        Assert.Null(new OneSidedLimit(0, 1).SizeOf(Sum(2, 3000)));
+
+        static Term Sum(int from, int to) => to - from == 1 ? Ln(X + from) : Sum(from, (from + to) / 2) + Sum((from + to) / 2, to);
     }
 
     [Theory, InlineData(1 << 18), InlineData(1 << 20)]
