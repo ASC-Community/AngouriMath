@@ -23,13 +23,16 @@ internal sealed class PolynomialArithmetic : IArithmetic<Polynomial>
         => b.IsZero ? throw new NotReadException("a division by 0")
          : b.Degree > 0 ? throw new NotReadException("a division by something with x is not a polynomial")
          : a * new Polynomial(1 / b.At(0));
+    // x^0 is the polynomial 1.
+    public Polynomial? SpecialPower(Polynomial value, int power) => power > 0 ? null : value.IsZero ? throw new NotReadException("0^0 has no value") : Number(1);
     public long Size(Polynomial value) => value.Coefficients.Select(Length.Of).DefaultIfEmpty().Max();
 }
 
 /// <summary>The number Fraction + Factor * sqrt(Radicand), where Radicand is 0 or not the square of a fraction.</summary>
+/// <remarks>A <see cref="QuadraticNumber"/> can only be compared. While a text is read, numbers have to be added and multiplied, and that is done here.</remarks>
 internal sealed record Surd(Rational Fraction, Rational Factor, Rational Radicand)
 {
-    public QuadraticNumber Number => Factor.Sign < 0 ? QuadraticNumber.Less(Fraction, Factor * Factor * Radicand) : QuadraticNumber.Plus(Fraction, Factor * Factor * Radicand);
+    public QuadraticNumber Number => Factor.Sign < 0 ? QuadraticNumber.Minus(Fraction, Factor * Factor * Radicand) : QuadraticNumber.Plus(Fraction, Factor * Factor * Radicand);
 }
 
 /// <summary>Numbers with one square root.</summary>
@@ -67,6 +70,8 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
         var bottom = b.Fraction * b.Fraction - b.Factor * b.Factor * b.Radicand;
         return bottom.IsZero ? throw new NotReadException("a division by 0") : Multiply(a, Of(b.Fraction / bottom, -b.Factor / bottom, b.Radicand));
     }
+
+    public Surd? SpecialPower(Surd value, int power) => power > 0 ? null : value.Number == 0 ? throw new NotReadException("0^0 has no value") : Number(1);
 
     public long Size(Surd value) => new[] { value.Fraction, value.Factor, value.Radicand }.Max(Length.Of);
 
@@ -151,5 +156,10 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
 
 internal static class Length
 {
+    /// <summary>The bits of the numerator, or of the denominator if that is longer.</summary>
     public static long Of(Rational value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
+
+    /// <summary>The bits of the longest one, or of the common denominator of all if that is longer.</summary>
+    public static long Of(IEnumerable<Rational> values)
+        => Math.Max(values.Max(Of), values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength());
 }

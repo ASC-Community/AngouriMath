@@ -18,16 +18,16 @@ public class ExpAndLnTest
 
     private static void Is(Sign expected, Term term) => Assert.Equal(expected, Decide.SignOf(term));
 
-    /// <summary>The enclosure holds a number that begins with these digits, and is at most 2^-(digits - 20) wide.</summary>
+    /// <summary>The enclosure holds a number that begins with these digits, and is at most 2^-(bits - 20) wide.</summary>
     private static void Begins(string number, Term term)
     {
         var scale = BigInteger.Pow(10, number.Length - number.IndexOf('.') - 1);
         var from = new Rational(BigInteger.Parse(number.Replace(".", "")), scale);
-        foreach (var digits in new[] { 64, 100, 256, 1000 })
+        foreach (var bits in new[] { 64, 100, 256, 1000 })
         {
-            var e = Enclosure.Of(term, digits)!.Value;
-            Assert.True((e.High - from).Sign >= 0 && (e.Low - from - new Rational(1, scale)).Sign <= 0, $"{digits}: {e}");
-            Assert.True(((e.High - e.Low) * (BigInteger.One << (digits - 20)) - 1).Sign < 0, $"{digits}: {e}");
+            var e = Enclosure.Of(term, bits)!.Value;
+            Assert.True(e.High >= from && e.Low <= from + new Rational(1, scale), $"{bits}: {e}");
+            Assert.True((e.High - e.Low) * (BigInteger.One << (bits - 20)) < 1, $"{bits}: {e}");
         }
     }
 
@@ -38,29 +38,29 @@ public class ExpAndLnTest
     [Fact] public void Ln10() => Begins("2.30258509299404568401799145468436420", Ln(10));
     [Fact] public void LnOfLargeAndSmall() { Is(Sign.Zero, Ln(1)); Begins("690.77552789821370520539743640530926228", Ln(1 / Tiny)); Is(Sign.Negative, Ln(Tiny)); }
 
-    // ---- each rounding goes the right way. With few digits a step that is rounded the wrong way shows.
+    // ---- each rounding goes the right way. With few bits a step that is rounded the wrong way shows.
 
     private static readonly Rational[] Exponents = [.. from q in Enumerable.Range(1, 12) from p in Enumerable.Range(0, 60) select new Rational(p, q)];
 
-    private static void AtMost(Rational a, Rational b, string about) => Assert.True((a - b).Sign <= 0, about);
+    private static void AtMost(Rational a, Rational b, string about) => Assert.True(a <= b, about);
 
-    [Fact] public void EToXWithFewDigits()
+    [Fact] public void EToXWithFewBits()
     {
         foreach (var x in Exponents)
         {
             var (below, above) = (Enclosure.ExpOfPositive(x, 200, up: false), Enclosure.ExpOfPositive(x, 200, up: true));
-            for (var digits = 1; digits <= 40; digits += 3)
+            for (var bits = 1; bits <= 40; bits += 3)
             {
-                AtMost(Enclosure.ExpOfPositive(x, digits, up: false), below, $"{x} with {digits}");
-                AtMost(above, Enclosure.ExpOfPositive(x, digits, up: true), $"{x} with {digits}");
-                var inverse = Enclosure.Exp(-x, digits)!.Value;
-                AtMost(inverse.Low, 1 / above, $"-{x} with {digits}");
-                AtMost(1 / below, inverse.High, $"-{x} with {digits}");
+                AtMost(Enclosure.ExpOfPositive(x, bits, up: false), below, $"{x} with {bits}");
+                AtMost(above, Enclosure.ExpOfPositive(x, bits, up: true), $"{x} with {bits}");
+                var inverse = Enclosure.Exp(-x, bits)!.Value;
+                AtMost(inverse.Low, 1 / above, $"-{x} with {bits}");
+                AtMost(1 / below, inverse.High, $"-{x} with {bits}");
             }
         }
     }
 
-    // For x = 2^-20 and 20 binary digits, the terms 1 and x are exact and x^2/2 is far below the last digit. But e^x is above 1 + x.
+    // For x = 2^-20 and about 20 bits (10 asked, and 10 spare), the terms 1 and x are exact and x^2/2 is far below the last bit. But e^x is above 1 + x.
     [Fact] public void WhatFollowsTheLastTermIsNotForgotten()
     {
         var x = new Rational(1, 1 << 20);
@@ -74,13 +74,13 @@ public class ExpAndLnTest
         {
             var ln = Enclosure.Of(Ln(x), 200)!.Value;
             var found = 0;
-            foreach (var digits in new[] { 6, 8, 12, 20 })
+            foreach (var bits in new[] { 6, 8, 12, 20 })
                 for (var off = -150; off <= 150; off++)
-                    if (Enclosure.Ln(x, ln.Low + new Rational(off, 401), digits) is { } e)
+                    if (Enclosure.Ln(x, ln.Low + new Rational(off, 401), bits) is { } e)
                     {
                         found++;
-                        AtMost(e.Low, ln.Low, $"ln {x} from {off} with {digits}");
-                        AtMost(ln.High, e.High, $"ln {x} from {off} with {digits}");
+                        AtMost(e.Low, ln.Low, $"ln {x} from {off} with {bits}");
+                        AtMost(ln.High, e.High, $"ln {x} from {off} with {bits}");
                     }
             Assert.True(found > 300, $"ln {x}: {found}");
         }
