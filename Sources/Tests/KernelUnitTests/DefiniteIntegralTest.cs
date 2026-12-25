@@ -289,9 +289,9 @@ public class DefiniteIntegralTest
     }
     [Fact] public void AnUnprovedHalfIsAskedForOnlyAFewTimes()
     {
-        // sqrt(3) arctan(sqrt(3)) = pi/sqrt(3) is true, and not shown.
+        // (arctan 1)^2 = pi^2/16 is true, and not shown.
         var F = X;
-        for (var k = 1; k < 60; k++) F += Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3) + k * X;
+        for (var k = 1; k < 60; k++) F += Arctan(1) * Arctan(1) - Pi * Pi / 16 + k * X;
         var watch = Stopwatch.StartNew();
         _ = F.At(1);
         Assert.True(watch.Elapsed.TotalSeconds < 30);

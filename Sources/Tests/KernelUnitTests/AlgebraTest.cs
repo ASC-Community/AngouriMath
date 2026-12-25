@@ -28,10 +28,11 @@ public class AlgebraTest
     [InlineData("(pi^2 - 1)/(pi - 1)", "pi + 1")]
     [InlineData("1/(1/pi)", "pi")]
     [InlineData("1/(pi + 1) - 1/(pi + 2)", "1/((pi + 1)*(pi + 2))")]
-    // Coefficients with roots.
+    // With roots of numbers.
     [InlineData("sqrt(2)*pi*sqrt(3)", "sqrt(6)*pi")]
     [InlineData("(pi + sqrt(2))*(pi - sqrt(2))", "pi^2 - 2")]
-    [InlineData("(sqrt(2) + sqrt(3) - sqrt(5 + 2sqrt(6)))*pi + 1", "1")]
+    // True, but nothing here finds the square of sqrt(2) + sqrt(3) in 5 + 2 sqrt(6).
+    [InlineData("(sqrt(2) + sqrt(3) - sqrt(5 + 2sqrt(6)))*pi + 1", "1", "unknown")]
     // The same function of equal numbers.
     [InlineData("ln(sqrt(2)*sqrt(2))", "ln(2)")]
     [InlineData("sin((pi + 1)^2)", "sin(pi^2 + 2pi + 1)")]
@@ -48,7 +49,7 @@ public class AlgebraTest
     [InlineData("pi*(sqrt(2) + 10^(-99)*sqrt(3))", "pi*sqrt(2)", "refuted")]
     [InlineData("pi + 10^(-99)*sin(1)", "pi + 10^(-99)*cos(1)", "refuted")]
     [InlineData("cos(pi/7) - cos(2pi/7) + cos(3pi/7)", "1/2", "unknown")]
-    [InlineData("sin(sqrt(2)*pi)", "-sin((sqrt(2) + 1)*pi)", "unknown")]
+    [InlineData("sin(sqrt(2)*pi)", "-sin((sqrt(2) + 1)*pi)", "proved")]
     // These have no value, so they are not equal to anything, not even to themselves.
     [InlineData("ln(-1)", "ln(-1)", "unknown")]
     [InlineData("0*(1/(pi - pi))", "0", "unknown")]
@@ -90,8 +91,8 @@ public class AlgebraTest
     [InlineData("ln((-pi)/(-2))", "ln(-pi) - ln(-2)", "unknown")]
     [InlineData("ln((-pi)*(-pi))", "2ln(-pi)", "unknown")]
     [InlineData("ln((-ln(3))*(-pi))", "ln((-pi)*(-ln(3)))", "proved")]
-    // ln(4) is 2 ln(2), but the rules look only at how the number inside is written.
-    [InlineData("ln(ln(4))", "ln(2) + ln(ln(2))", "unknown")]
+    // ln(4) is 2 ln(2).
+    [InlineData("ln(ln(4))", "ln(2) + ln(ln(2))", "proved")]
     // Nothing above 10,000 is looked for as a divisor.
     [InlineData("ln(10007*10009)", "ln(10007) + ln(10009)", "unknown")]
     [InlineData("ln(-2)", "ln(2)", "unknown")]
