@@ -118,9 +118,6 @@ public class ClaimsWithNamesTest
     [InlineData("""{"left": "1", "relation": "=", "right": "1", "if": ["a != 0"]}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
 
-    [Fact] public void OverTheRealNumbers() => Assert.Equal(
-        """{"status":"declined","reason":"with names or conditions \"over\" has to be \"complex\" for now: which roots are real can depend on the names"}""",
-        Claims.Check("""{"polynomial": "x - a", "over": "real", "roots": ["a"]}"""));
     [Fact] public void AnInterval() => Declined("an interval holds real roots only, and with names all complex roots are asked for", "x - a", null, "(1, 2)");
 
     // ---- a request without names is answered as before

@@ -19,7 +19,7 @@ public sealed record End(Polynomial? Of, Interval Place, string Name)
     {
         var (c, r) = (x.Center, x.Radicand);
         if (r.Sign < 0) throw new ArgumentException("The number has to be real.");
-        return r.IsZero ? new(new(-c, 1), new(c - 1, c + 1), $"{x}") : new(new(c * c - r, -2 * c, 1), x.Minus ? new(c - r - 1, c) : new(c, c + r + 1), $"{x}");
+        return r.IsZero ? new(new(-c, 1), new(c - 1, c + 1), $"{x}") : new(new(c * c - r, -2 * c, 1), x.HasMinus ? new(c - r - 1, c) : new(c, c + r + 1), $"{x}");
     }
 }
 

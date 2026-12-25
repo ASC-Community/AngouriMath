@@ -14,6 +14,8 @@ namespace AngouriMath.Kernel.Json;
 /// <remarks>
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
+/// With "over": "real" these letters are real numbers, and conditions can also have > >= &lt; and &lt;=: {"polynomial": "x^2 - a", "over": "real", "if": ["a > 0"], "roots": ["sqrt(a)", "-sqrt(a)"]}.
+/// Then "factors": ["x^2 + a^2 + 1"] can help the proof: these are factors of the polynomial that have no real root.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them. If x is not in the list, it is added.
@@ -44,14 +46,14 @@ public static class Claims
             if (json.ContainsKey("relation")) return Comparison(json);
             if (json.ContainsKey("antiderivative")) throw new NotReadException("a claim with \"antiderivative\" also has \"of\" and \"for_all\": \"x\", or it is about an integral and has \"integral_of\"");
             foreach (var (key, _) in json)
-                if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
-            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
+                if (key is not ("polynomial" or "over" or "roots" or "if" or "factors")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
+            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || json.ContainsKey("factors") || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
             var roots = (json["roots"] as JsonArray ?? throw new NotReadException("\"roots\" has to be a list")).Select(root => Text(root, "a root")).ToList();
             return Text(json["over"], "over") switch
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
-                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.Check),
+                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.CheckComplex),
                 "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
                 "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
@@ -80,11 +82,11 @@ public static class Claims
         var (left, right) = (Side("left"), Side("right"));
         var relation = Text(json["relation"], "relation");
         var holds = SignsFor(relation);
-        // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is some ten seconds at most, and most often far less.
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried. With the algebra, which has a limit of its own, it is some ten seconds at most.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
-        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+        return sign == Sign.Unknown ? Answer("unknown", "neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", claim)
              : holds.Contains(sign) ? Answer("proved", null, claim)
              : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
 
