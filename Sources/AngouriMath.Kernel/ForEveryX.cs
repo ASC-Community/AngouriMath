@@ -37,11 +37,12 @@ public static class ForEveryX
     public static Finding AreEqual(Term left, Term right, string letters = "") => AreEqual(left, right, 0, "the left side is", "the right side is", letters);
 
     /// <summary>Whether F' = f for every real x, and every real number for each of the letters, for which F, F' and f have a value. F' is the derivative of F by x, by the rules of <see cref="Derivative"/>.</summary>
-    /// <remarks>The example is one more x to try.</remarks>
+    /// <remarks>The example is one more x to try. It is of no use with other letters, as they have no numbers there.</remarks>
     public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "")
         => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, example) : new Finding.Unknown("it is nested too deeply");
 
-    // The claim is about those x only for which this other term has a value too. So its parts, and those of a derivative, tell signs as well as those of the two sides.
+    // The claim is about those x only for which this other term has a value too. For 0 that is each x.
+    // Its parts, and those of a derivative, tell signs as well as those of the two sides.
     private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, Rational? example = null)
     {
         var difference = left - right;
@@ -63,8 +64,8 @@ public static class ForEveryX
             if (At(point, difference, 1024) is { } number && Refuted(number, point) is { } refuted) return refuted;
         return new Finding.Unknown($"{none} for which they differ, and it is not proved that there is none");
 
-        Enclosure? At(Rational[] point, Term term, int digits)
-            => Enclosure.Of(term, digits, 0, new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance));
+        Enclosure? At(Rational[] point, Term term, int bits)
+            => Enclosure.Of(term, bits, 0, new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance));
 
         Finding? Refuted(Enclosure number, Rational[] point)
         {

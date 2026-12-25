@@ -44,7 +44,7 @@ public sealed record RootWithNames(PolynomialInNames Center, PolynomialInNames F
     {
         if (value(Under).IsZero || value(Below).IsZero) return null;
         var (c, d, r) = (value(Center) / value(Below), value(Factor) / value(Below), value(Radicand) / value(Under));
-        return d.Sign < 0 ? QuadraticNumber.Less(c, d * d * r) : QuadraticNumber.Plus(c, d * d * r);
+        return d.Sign < 0 ? QuadraticNumber.Minus(c, d * d * r) : QuadraticNumber.Plus(c, d * d * r);
     }
 
     /// <summary>Such as "(-b + sqrt(b^2 - 4*a*c))/(2*a)".</summary>
@@ -80,11 +80,12 @@ public static class RootSetWithNames
     ///
     /// A claim is refuted by numbers for the names for which <see cref="RootSet"/> refutes it, or one of the claimed numbers has no value.
     /// </remarks>
-    /// <exception cref="ArgumentException">x is in a claimed number or in a condition.</exception>
+    /// <exception cref="ArgumentException">x is in a claimed number or in a condition, or a condition is that 0 is not 0. All other conditions are true together for some values.</exception>
     public static Finding Check(PolynomialInNames p, IReadOnlyCollection<PolynomialInNames> notZero, IReadOnlyCollection<RootWithNames> claimed)
     {
         var names = claimed.SelectMany(root => root.Parts).Concat(notZero).SelectMany(part => part.Letters).ToHashSet();
         if (names.Contains(PolynomialInNames.X)) throw new ArgumentException("The roots and the conditions may not depend on x.");
+        if (notZero.Any(g => g.IsZero)) throw new ArgumentException("A condition is that 0 is not 0, so nothing is claimed.");
         var different = claimed.DistinctBy(root => root.WithoutFactors()).ToList();
         var (proof, search) = (new Work(MostWork), new Work(MostWork));
         // With too much work some products are 0 that are not. So this is asked last.
@@ -150,12 +151,12 @@ public static class RootSetWithNames
 
             var example = names.Count == 0 ? "" : $"for {string.Join(", ", names.Zip(numbers, (name, number) => $"{name} = {number}"))}: ";
             if (roots.Find(root => root.Number is null).Text is { } without) return $"{example}{without} has no value";
-            // The check without names has no limit of its own. It divides by the highest coefficient first, and then its numbers get up to twice the degree times as many digits.
+            // The check without names has no limit of its own. It divides by the highest coefficient first, and then its numbers get up to twice the degree times as many bits.
             double size = q.Coefficients.Count;
             if (!q.IsZero && !work.Allows(size * size, 2 * size * Work.Length(q.Coefficients.Select(c => c / q.Coefficients[^1])))) return null;
             foreach (var root in roots)
                 if (!work.Allows(8 * size, size * Work.Length([root.Number!.Value.Center, root.Number.Value.Radicand]) + Work.Length(q))) return null;
-            if (RootSet.Check(q, roots.Select(root => root.Number!.Value)) is Finding.Refuted(var reason)) return example + reason;
+            if (RootSet.CheckComplex(q, roots.Select(root => root.Number!.Value)) is Finding.Refuted(var reason)) return example + reason;
         }
         return null;
     }

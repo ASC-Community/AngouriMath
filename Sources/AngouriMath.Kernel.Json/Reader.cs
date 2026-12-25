@@ -23,7 +23,7 @@ internal interface IArithmetic<T>
     T? SpecialPower(T value, int power);
     /// <summary>The value to a power that is not written as a whole number.</summary>
     T Power(T value, T exponent) => throw new NotReadException("a power has to be a whole number");
-    /// <summary>The binary digits of its longest number, or another measure of how long it is.</summary>
+    /// <summary>The bits of its longest number, or another measure of how long it is.</summary>
     long Size(T value);
 }
 
@@ -94,7 +94,7 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         return Short(whole.Groups["minus"].Length > 0 ? arithmetic.Divide(arithmetic.Number(1), result) : result);
     }
 
-    /// <summary>A whole number, or one in brackets, which may be below 0: 3^2, 3^(2) and 10^(-2).</summary>
+    /// <summary>A whole number, or one in brackets, which may be below 0. It matches 2, (2) and ( -2 ), but not -2, 2.5, (1/2) or (1 + 1).</summary>
     private static readonly Regex WholePower = new(@"\G *(?:(?>(?<n>[0-9]+))(?![.])|\( *(?<minus>-?) *(?>(?<n>[0-9]+)) *\))");
 
     private static readonly Regex PowerOfTen = new(@"\G[eE][+-]?[0-9]");
@@ -108,8 +108,9 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         {
             var from = at;
             var number = arithmetic.Number(Decimal());
-            // 1e-3 is 1/1000 to many programs and e - 3 by the rules here, and 0.3(3) is 1/3 to some readers. Neither is guessed.
+            // 1e-3 is 1/1000 to many programs and e - 3 by the rules here.
             if (PowerOfTen.IsMatch(text, at)) throw new NotReadException($"'{text[from..at]}{text[at]}' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...");
+            // 0.3(3) is 1/3 to some readers, and 0.3 times 3 to others.
             if (at < text.Length && text[at] == '(' && text.AsSpan(from, at - from).Contains('.')) throw new NotReadException("a multiplication sign is missing after a decimal");
             return number;
         }
