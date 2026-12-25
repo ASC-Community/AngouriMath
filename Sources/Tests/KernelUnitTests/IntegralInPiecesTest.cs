@@ -25,6 +25,9 @@ public class IntegralInPiecesTest
         """{"status":"refuted","reason":"the integral is F(b) - F(a) for each piece of the line, cut at x = 0, and that is smaller","claim":"the integral of -1/(1 + x*x) from -1 to 1 is pi/2"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""",
         """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from -1 to 1 is 0"}""")]
+    // The place that is found is 0, where the line begins. That is no cut.
+    [InlineData("""{"integral_of": "(x + 3x^2)/sqrt(x^2 + 2x^3)", "from": "0", "to": "-1/3", "is": "1", "antiderivative": "sqrt(x^2 + 2x^3)"}""",
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is smaller","claim":"the integral of (x + 3*(x*x))/sqrt(x*x + 2*(x*x*x)) from 0 to -1/3 is 1. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     // Each also with the ends the other way around, with F + 1, and with something small added to V.
@@ -98,5 +101,9 @@ public class IntegralInPiecesTest
         }
         var e = Enclosure.Of(Exp(1), 100)!.Value;
         Assert.Null(PlaceToCut.In(e));
+        // Known to 1/100 or so only. With 1/32 less, the first one begins at 1.
+        foreach (var (low, high, number) in new (Rational, Rational, Term)[] { (new(33, 32), new(34, 32), 1), (new(157, 50), new(63, 20), Pi), (new(-101, 200), new(-1, 2), new Rational(-1, 2)), (new(1, 100), new(1, 50), 0) })
+            Assert.Equal(Sign.Zero, Decide.SignOf(number - PlaceToCut.In(new(low, high))!));
+        Assert.Null(PlaceToCut.In(new(new Rational(271, 100), new Rational(272, 100))));
     }
 }
