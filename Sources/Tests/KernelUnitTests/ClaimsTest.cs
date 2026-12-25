@@ -185,8 +185,8 @@ public class ClaimsTest
 
     private const string TooLong = "checking this would take too long: the degree is too high for numbers of this length";
     [Fact] public void AHighDegreeWithLongNumbers() => Declined(TooLong, "x^100 + (7^100)^5*x^99 + x^50 + 1", "real");
-    // Each denominator is short, but the common one has 40 times as many digits. This took 22 seconds.
-    [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{4611686018427387904 + k}")), "real");
+    // Each denominator is short enough, but the common one has about 40 times as many digits. A request like this took 22 seconds.
+    [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{1125899906842624 + k}")), "real");
     [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
     [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
 
