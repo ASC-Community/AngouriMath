@@ -44,7 +44,7 @@ public sealed record RootWithNames(PolynomialInNames Center, PolynomialInNames F
     {
         if (value(Under).IsZero || value(Below).IsZero) return null;
         var (c, d, r) = (value(Center) / value(Below), value(Factor) / value(Below), value(Radicand) / value(Under));
-        return d.Sign < 0 ? QuadraticNumber.Less(c, d * d * r) : QuadraticNumber.Plus(c, d * d * r);
+        return d.Sign < 0 ? QuadraticNumber.Minus(c, d * d * r) : QuadraticNumber.Plus(c, d * d * r);
     }
 
     /// <summary>Such as "(-b + sqrt(b^2 - 4*a*c))/(2*a)".</summary>
@@ -155,7 +155,7 @@ public static class RootSetWithNames
             if (!q.IsZero && !work.Allows(size * size, 2 * size * Work.Length(q.Coefficients.Select(c => c / q.Coefficients[^1])))) return null;
             foreach (var root in roots)
                 if (!work.Allows(8 * size, size * Work.Length([root.Number!.Value.Center, root.Number.Value.Radicand]) + Work.Length(q))) return null;
-            if (RootSet.Check(q, roots.Select(root => root.Number!.Value)) is Finding.Refuted(var reason)) return example + reason;
+            if (RootSet.CheckComplex(q, roots.Select(root => root.Number!.Value)) is Finding.Refuted(var reason)) return example + reason;
         }
         return null;
     }
