@@ -6,6 +6,7 @@
 //
 
 using System.Numerics;
+using System.Text.RegularExpressions;
 
 namespace AngouriMath.Kernel.Json;
 
@@ -18,7 +19,9 @@ internal interface IArithmetic<T>
     T Add(T a, T b);
     T Multiply(T a, T b);
     T Divide(T a, T b);
-    /// <summary>The binary digits of its longest number.</summary>
+    /// <summary>The value to a whole power of at least 0, where that is not the product of so many equal values. Null where it is.</summary>
+    T? SpecialPower(T value, int power);
+    /// <summary>The bits of its longest number.</summary>
     long Size(T value);
 }
 
@@ -71,24 +74,36 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         var value = Atom(depth, out isNumber);
         if (!Take('^')) return value;
         isNumber = false;
-        // A whole number, or one in brackets, which may be below 0: 3^2, 3^(2) and 10^(-2).
-        var bracket = Take('(');
-        var below0 = bracket && Take('-');
-        if (!char.IsAsciiDigit(Peek())) throw new NotReadException("a power has to be a whole number");
-        var power = Digits();
-        if (Peek() == '^') throw new NotReadException("a power of a power needs brackets");
-        if (Peek() == '.' || bracket && Peek() == '/') throw new NotReadException("a power has to be a whole number");
+        if (WholePower.Match(text, at) is not { Success: true } whole) throw new NotReadException("a power has to be a whole number");
+        at += whole.Length;
+        if (Peek() == '^') throw PowerOfPower();
+        var power = BigInteger.Parse(whole.Groups["n"].Value);
         if (power > HighestPower) throw new NotReadException($"a power is above {HighestPower}");
-        if (bracket && !Take(')')) throw Unexpected();
-        var result = arithmetic.Number(1);
-        for (var k = 0; k < power; k++) result = Short(arithmetic.Multiply(result, value));
-        return below0 ? arithmetic.Divide(arithmetic.Number(1), result) : result;
+        var result = arithmetic.SpecialPower(value, (int)power);
+        if (result is null)
+        {
+            result = value;
+            for (var k = 1; k < power; k++) result = Short(arithmetic.Multiply(result, value));
+        }
+        return Short(whole.Groups["minus"].Length > 0 ? arithmetic.Divide(arithmetic.Number(1), result) : result);
     }
+
+    /// <summary>A whole number, or one in brackets, which may be below 0. It matches 2, (2) and ( -2 ), but not -2, 2.5, (1/2) or (1 + 1).</summary>
+    private static readonly Regex WholePower = new(@"\G *(?:(?>(?<n>[0-9]+))(?![.])|\( *(?<minus>-?) *(?>(?<n>[0-9]+)) *\))");
+
+    private static NotReadException PowerOfPower() => new("a power of a power needs brackets");
 
     private T Atom(int depth, out bool isNumber)
     {
         isNumber = char.IsAsciiDigit(Peek());
-        if (isNumber) return arithmetic.Number(Decimal());
+        if (isNumber)
+        {
+            var from = at;
+            var number = arithmetic.Number(Decimal());
+            // 0.3(3) is 1/3 to some readers, and 0.3 times 3 to others.
+            if (at < text.Length && text[at] == '(' && text.AsSpan(from, at - from).Contains('.')) throw new NotReadException("a multiplication sign is missing after a decimal");
+            return number;
+        }
         if (Take('('))
         {
             var inside = Sum(depth + 1);
