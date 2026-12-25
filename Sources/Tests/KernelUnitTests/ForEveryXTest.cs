@@ -54,12 +54,12 @@ public class ForEveryXTest
     // ---- without "for_all" there is no x
 
     [Theory]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x"}""", "'x' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x"}""", "'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\"")]
     [InlineData("""{"left": "abs(2)", "relation": "=", "right": "2"}""", "'abs' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "x(x + 1)", "relation": "=", "right": "x", "for_all": "x"}""", "a multiplication sign is missing after x")]
     [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for_all": "x"}""", "a power is above 100")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\"")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for all has to be a text")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for_all has to be a text")]
     [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for_all": "x"}""", "for all x, \"relation\" has to be =")]
     [InlineData("""{"left": "x", "right": "x", "for_all": "x"}""", "relation has to be a text")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
