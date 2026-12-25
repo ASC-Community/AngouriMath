@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Globalization;
 using System.Numerics;
 using AngouriMath.Kernel;
 using Xunit;
@@ -37,6 +38,33 @@ public sealed class RationalTest
     }
 
     [Fact]
+    public void Order()
+    {
+        // From below: each is less than all that follow. A default value has the denominator 0 stored.
+        Rational[] all = [-2, new(-1, 2), new(-1, 3), default, new(1, 3), new(1, 2), 2];
+        for (var i = 0; i < all.Length; i++)
+            for (var j = 0; j < all.Length; j++)
+            {
+                Assert.Equal(i < j, all[i] < all[j]);
+                Assert.Equal(i > j, all[i] > all[j]);
+                Assert.Equal(i <= j, all[i] <= all[j]);
+                Assert.Equal(i >= j, all[i] >= all[j]);
+            }
+    }
+
+    [Fact]
+    public void TheMinusSignIsTheSameInEveryCountry()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new("sv-SE");
+            Assert.Equal("-1/2", new Rational(1, -2).ToString());
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
     public void SquareRootsOfAllSmallFractionsAndOfALargeOne()
     {
         for (var n = -4; n <= 400; n++)
@@ -50,5 +78,19 @@ public sealed class RationalTest
         var large = BigInteger.Pow(10, 60) + 7;
         Assert.Equal(new Rational(large, 3), new Rational(large * large, 9).ExactSquareRoot());
         Assert.Null(new Rational(large * large + 1, 9).ExactSquareRoot());
+    }
+
+    // Every n up to 5000, and numbers on both sides of large squares.
+    [Fact] public void TheSquareRootRoundedDown()
+    {
+        var numbers = Enumerable.Range(0, 5000).Select(n => (BigInteger)n).ToList();
+        for (var bits = 10; bits < 700; bits += 23)
+            foreach (var root in new[] { BigInteger.One << bits, (BigInteger.One << bits) - 1, (BigInteger.One << bits) / 3 })
+                numbers.AddRange([root * root - 1, root * root, root * root + 1, root * root + 2 * root]);
+        foreach (var n in numbers)
+        {
+            var r = Rational.FloorSquareRoot(n);
+            Assert.True(r * r <= n && n < (r + 1) * (r + 1), $"{n}");
+        }
     }
 }

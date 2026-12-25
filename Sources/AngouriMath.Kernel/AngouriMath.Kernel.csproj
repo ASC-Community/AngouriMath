@@ -2,8 +2,8 @@
 
   <!--
   The part of AngouriMath that has to be right: it checks a claim and says whether it is proved.
-  It references nothing, so nothing outside this folder can make a false claim pass, and it is
-  meant to be read whole.
+  It references only .NET itself, so what has to be right is this folder and .NET's BigInteger
+  and collections. It is meant to be read whole.
   https://github.com/asc-community/AngouriMath/issues/2766
   -->
 
@@ -14,5 +14,9 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="KernelUnitTests" />
+  </ItemGroup>
 
 </Project>
