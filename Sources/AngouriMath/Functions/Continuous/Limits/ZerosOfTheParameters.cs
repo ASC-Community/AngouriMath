@@ -184,15 +184,16 @@ namespace AngouriMath.Functions.Algebra
         /// A witness, asked only where neither side's own limit is found: abs(a x) / x at 0 is abs(a) and -abs(a) there, and
         /// has no limit. Sides that differ at some of the values and not at others, or whose values do not settle, are not
         /// known to. https://github.com/asc-community/AngouriMath/issues/3093
+        /// Of an expression without other symbols it says so only with <paramref name="orWithoutSymbols"/>.
         /// </remarks>
-        private static bool SidesDifferByValue(Entity expr, Variable x, Entity dest)
+        private static bool SidesDifferByValue(Entity expr, Variable x, Entity dest, bool orWithoutSymbols = false)
         {
             var symbols = expr.Vars.Concat(dest.Vars).Where(symbol => symbol != x).Distinct().ToList();
-            if (symbols.Count is 0)
+            if (symbols.Count is 0 && !orWithoutSymbols)
                 return false;
             var values = ParameterValues.OfType<Real>().ToList();
             var read = false;
-            for (var pass = 0; pass < (symbols.Count > 1 ? 2 : 1) * values.Count; pass++)
+            for (var pass = 0; pass < (symbols.Count > 1 ? 2 : 1) * (symbols.Count > 0 ? values.Count : 1); pass++)
             {
                 var (reading, at) = (expr, dest);
                 for (var i = 0; i < symbols.Count; i++)

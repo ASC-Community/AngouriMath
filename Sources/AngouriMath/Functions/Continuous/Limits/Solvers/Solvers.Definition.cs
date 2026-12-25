@@ -183,7 +183,7 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// <paramref name="expr"/> with each <c>floor</c>, <c>ceil</c>, <c>round</c> and <c>sgn</c> of
         /// <paramref name="x"/> whose limit from <paramref name="side"/> is a whole number put
-        /// in as that number. Each takes only whole values, so where it has a limit it takes
+        /// in as that number, the sign only where its argument is real. Each takes only whole values, so where it has a limit it takes
         /// that value on the whole of some interval on that side: the substitution is exact
         /// there, and not an approximation. Without it, <c>floor(x) ^ x</c> at 0+ was read as
         /// the form 0^0 and answered 1 through <c>e ^ (x ln(floor(x)))</c>, where on (0, 1) it
@@ -379,8 +379,13 @@ namespace AngouriMath.Functions.Algebra
             var aZeroPutIn = false;
             var stepped = expr.Replace(node =>
             {
+                // The sign of a real number is a step, and that of a complex one, z/abs(z), moves with it: sgn(1 + i/x) tends
+                // to 1 and is not 1, and its power to x tends to e^i. A sign that is the whole expression is its limit still.
+                // https://github.com/asc-community/AngouriMath/issues/3204
                 if (node is Floorf or Ceilf or Roundf or Signumf
                     && node.ContainsNode(x)
+                    && (node is not Signumf(var signed) || ReferenceEquals(node, expr) || MathS.Settings.Codomain.Value is Core.Domain.Real
+                        || HoldsNear(Functions.TreeAnalyzer.WhereReal(signed, x), x, dest, side) is true || Entity.IsRealNear(signed, x, dest, side))
                     && (node.ComputeLimitDivideEtImpera(x, dest, side) ?? WholeLimitOfAStep(node, x, dest, side)) is { } limit
                     && limit.Evaled is Integer whole)
                 {
@@ -589,14 +594,19 @@ namespace AngouriMath.Functions.Algebra
                            ? IsRealBeside(expr, x, dest, side)
                              || expr.Vars.Any(symbol => symbol != x) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
-                           : limit.Nodes.Any(static node => node is Divf(var above, var below)
-                                                            && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
-                                                            || node is Powf(var @base, var exponent)
-                                                            && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true })
+                             || limit.Nodes.Any(IsZeroOverZero) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest, orWithoutSymbols: true)
+                           : limit.Nodes.Any(IsZeroOverZero)
                              && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole)
                              || limit.Nodes.Any(IsAPoleOfASymbol) && !SidesDifferByValue(expr, x, dest)))
                     ? null : limit;
+
+            // Read as a real function because a constant off the real line counts as the same on each side, one can stop at 0 / 0
+            // with values beside the point that are not real: (sgn(1 + i x) - 1) / x at 0 is i from each side.
+            // https://github.com/asc-community/AngouriMath/issues/3204
+            static bool IsZeroOverZero(Entity node)
+                => node is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                   || node is Powf(var @base, var exponent) && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true };
 
             // a / 0, a pole wherever a is not 0: a / (1 - cos(x)) at 0 stops there from each side. Both sides of it are left
             // unevaluated asked alone, and the two-sided limit was NaN. That of (x + a) / sin(x) stops there too and has

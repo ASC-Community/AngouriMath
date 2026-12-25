@@ -1041,12 +1041,15 @@ namespace AngouriMath.Functions.Algebra
                 return expr.Evaled is Number { IsFinite: true };
             switch (expr)
             {
-                // A sine and a cosine never exceed 1 in magnitude and a sign never exceeds 1;
+                // A sine and a cosine never exceed 1 in magnitude;
                 // an arctangent and an arccotangent stay within an interval of angles. Each of
                 // those is a fact about a real argument, and none of them holds otherwise:
                 // sin(i * t) is i * sinh(t), which grows without bound.
-                case Sinf or Cosf or Signumf or Arctanf or Arccotanf:
+                case Sinf or Cosf or Arctanf or Arccotanf:
                     return IsRealValued(expr.DirectChildren[0], x);
+                // z/abs(z) is of modulus 1, or 0 at 0, whatever z is.
+                case Signumf:
+                    return true;
                 case Absf(var argument):
                     return IsBoundedAtInfinity(argument, x);
                 case Mulf(var multiplier, var multiplicand):

@@ -463,6 +463,16 @@ moves in steps does not.
 
 `limit(sin(floor(x)), x, +oo)` is still `NaN`. [#3206](https://github.com/asc-community/AngouriMath/issues/3206)
 
+### The sign of a complex number is not taken for a step in a limit
+
+**Silent.** The sign of a real number is constant near the point where it tends to 1 or -1. That of a complex number is `z/abs(z)`.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sgn(1 + i/x)^x, x, +oo)` | `1` | unevaluated; it is `e^i` |
+| `limit((sgn(1 + i/x) - 1) * x, x, +oo)` | `0` | unevaluated; it is `i` |
+| `limit((sgn(x + a) - 1) * x, x, +oo)` | `0` | unevaluated; it is 0 for a real a | [#3204](https://github.com/asc-community/AngouriMath/issues/3204)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
