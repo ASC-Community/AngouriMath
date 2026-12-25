@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AngouriMath.Core;
 using AngouriMath.Core.Exceptions;
+using AngouriMath.Core.Sets;
 using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -1722,9 +1723,10 @@ namespace AngouriMath.Functions.Boolean
                 return null;
             var empty = set switch
             {
-                FiniteSet finite => finite.Count == 0,
-                Interval interval => interval.IsNumeric && interval.Left.Evaled is Real from && interval.Right.Evaled is Real to
-                    && (Compare(from, to) > 0 || Compare(from, to) == 0 && !(interval.LeftClosed && interval.RightClosed)),
+                // Not known where every member is under a condition, or where the ends are not ordered: whether
+                // [a; b] has a member depends on a and b. https://github.com/asc-community/AngouriMath/issues/3177
+                FiniteSet finite => finite.Count == 0 ? true : finite.HasAMember ? false : (bool?)null,
+                Interval interval => SetOperators.IsEmpty(interval) ? true : SetOperators.IsNotEmpty(interval) ? false : (bool?)null,
                 SpecialSet => false,
                 // The whole numbers from some least one, cut by an interval: empty exactly
                 // when the interval ends before the least one.
@@ -1745,7 +1747,7 @@ namespace AngouriMath.Functions.Boolean
                 (Kind.Unique, false) => truth == Entity.Boolean.False ? Entity.Boolean.False
                     : set is FiniteSet { Count: 1 } ? Entity.Boolean.True
                     : set is FiniteSet counted && counted.All(static e => e is Number) ? Entity.Boolean.False
-                    : set is Interval interval ? (Compare(interval.Left.Evaled is Real a ? a : Real.NaN, interval.Right.Evaled is Real b ? b : Real.NaN) == 0 ? Entity.Boolean.True : Entity.Boolean.False)
+                    : set is Interval interval ? (SetOperators.Order(interval.Left, interval.Right) == 0 ? Entity.Boolean.True : Entity.Boolean.False)
                     : set is SpecialSet ? Entity.Boolean.False
                     : null,
                 _ => null,
@@ -2157,7 +2159,7 @@ namespace AngouriMath.Functions.Boolean
                 _ => false,
             };
 
-        private static bool WithinReals(Set set)
+        internal static bool WithinReals(Set set)
             => set switch
             {
                 SpecialSet special => special.ToDomain() <= Domain.Real && special.ToDomain() != Domain.Boolean,

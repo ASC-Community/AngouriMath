@@ -1225,15 +1225,40 @@ namespace AngouriMath.Functions.Algebra
                         : node);
         }
 
+        /// <summary>
+        /// Where a case with <paramref name="predicate"/> is not taken: where it is false, and where it has no value, as
+        /// <c>1/x &gt; 0</c> has none at 0. The cases after it are read there too, so 0 is a root of
+        /// <c>piecewise(1 provided 1/x &gt; 0, x)</c>. With <paramref name="real"/>, a name that is real there, its being
+        /// real is not asked.
+        /// https://github.com/asc-community/AngouriMath/issues/3176
+        /// </summary>
+        private static Entity IsPassedOver(Entity predicate, Variable? real)
+        {
+            var decided = predicate.DomainCondition;
+            if (real is not null && decided != Boolean.True)
+                // A quotient of polynomials in a real name is real where it has a value, which is a condition of its own.
+                decided = decided.Replace(node => node is Inf(var member, SpecialSet.Reals)
+                    && member.Nodes.All(part => part is Number.Rational or Sumf or Minusf or Mulf or Divf or Powf(_, Number.Integer) || part == real)
+                        ? Boolean.True : node).InnerSimplified;
+            return decided == Boolean.True ? !predicate : !predicate | !decided;
+        }
+
+        /// <summary>
+        /// The solutions of the case at <paramref name="index"/> that are values of the piecewise: where its condition holds
+        /// and those before it are passed over.
+        /// </summary>
+        private static Set WhereTheCaseIsTaken(Set solutions, Piecewise piecewise, int index, Variable x)
+        {
+            var real = Functions.Boolean.Quantifiers.WithinReals(solutions) ? x : null;
+            var taken = piecewise.Cases.Take(index).Aggregate((Entity)Boolean.True, (all, earlier) => all & IsPassedOver(earlier.Predicate, real));
+            return FilterRoots(solutions, piecewise.Cases.ElementAt(index).Predicate & taken, x);
+        }
+
         internal static Set SolvePiecewise(Piecewise piecewise, Variable x, Func<Entity, Variable, Set> solve)
         {
-            Entity cond = true;
             var res = new List<Set>();
             foreach (var c in piecewise.Cases)
-            {
-                res.Add(FilterRoots(solve(c.Expression, x), c.Predicate & cond, x));
-                cond &= !c.Predicate;
-            }
+                res.Add(WhereTheCaseIsTaken(solve(c.Expression, x), piecewise, res.Count, x));
             return res.Unite();
         }
 
@@ -1243,14 +1268,12 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         internal static Set? SolvePiecewiseOrNull(Piecewise piecewise, Variable x, Func<Entity, Variable, Set?> solve)
         {
-            Entity cond = true;
             var res = new List<Set>();
             foreach (var c in piecewise.Cases)
             {
                 if (solve(c.Expression, x) is not { } solved)
                     return null;
-                res.Add(FilterRoots(solved, c.Predicate & cond, x));
-                cond &= !c.Predicate;
+                res.Add(WhereTheCaseIsTaken(solved, piecewise, res.Count, x));
             }
             return res.Unite();
         }

@@ -228,6 +228,7 @@ namespace AngouriMath.Tests.Convenience
         /// <c>round</c> takes the real and the imaginary part apart, <c>round(sqrt(-7/2))</c> being <c>2 i</c>. The one
         /// piecewise written for a real argument moves the real part only, and gave <c>i</c>. Run in SymPy 1.14 at
         /// <c>5/2 + 3/2 i</c>, this gives <c>2 + 2 i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3197
         /// </summary>
         [Theory]
         [InlineData("round(x)", true)]

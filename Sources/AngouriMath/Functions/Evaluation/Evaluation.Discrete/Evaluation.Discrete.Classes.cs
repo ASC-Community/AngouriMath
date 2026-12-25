@@ -1072,6 +1072,10 @@ namespace AngouriMath
                         // simplification. https://github.com/asc-community/AngouriMath/issues/2342
                         Integer integer => integer.EInteger.TryPhi() is { } totient ? Integer.Create(totient) : null,
                         Number n => MathS.NaN,
+                        // Under a quantifier that says that the exponent is whole and from 1 on, and only there: the
+                        // facts are in scope while the body is evaluated, and not where it is simplified before.
+                        // https://github.com/asc-community/AngouriMath/issues/3179
+                        Powf(Integer, not Number) when Functions.Patterns.PhiFunctionRules(new Phif(a)) is var totient and not Phif => totient.InnerSimplified(isExact),
                         _ => null
                     },
                     (@this, a) => ((Phif)@this).New(a), isExact);
