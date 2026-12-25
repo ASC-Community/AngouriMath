@@ -678,15 +678,26 @@ namespace AngouriMath
             for (var k = 0; k < count; k++)
             {
                 var at = k;
-                nodes[k] = Replace(node =>
-                {
-                    for (var m = 0; m < marked.Count; m++)
-                        if (ReferenceEquals(node, children[marked[m]]))
-                            return lists[m][at];
-                    return node;
-                });
+                nodes[k] = WithNodesReplaced(marked.ConvertAll(i => children[i]), m => lists[m][at]);
             }
             return (nodes, offset);
+        }
+
+        /// <summary>
+        /// This node with each of <paramref name="replaced"/>, nodes of it, replaced by the number <paramref name="by"/> gives
+        /// for its place among them; the largest first, and one after another. A node may be in another of them too, as the
+        /// <c>e</c> of <c>ln(0^ln(5))</c> is, the logarithm's base and a node of its antilogarithm: replaced together,
+        /// from the leaves up, the <c>e</c> below was replaced first, the antilogarithm that held it was made anew and was
+        /// not found any more, and it stayed 0 where it was to be moved from it. So the logarithm was infinite beside 0 too,
+        /// its pole was taken for a finite value past the range, and <c>0 * ln(0^ln(5))</c> was 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3213
+        /// </summary>
+        private Entity WithNodesReplaced(IReadOnlyList<Entity> replaced, System.Func<int, Entity> by)
+        {
+            var result = this;
+            foreach (var i in Enumerable.Range(0, replaced.Count).OrderByDescending(i => replaced[i].Complexity))
+                result = result.Replace(node => ReferenceEquals(node, replaced[i]) ? by(i) : node);
+            return result;
         }
         private const int moves = 3;
         [ConstantField] private static readonly Number.Real[] towardZero =
@@ -986,13 +997,7 @@ namespace AngouriMath
                     return false;
                 nudged[i] = argument.IsZero ? nudge : (Number.Complex)(argument * (Number.Integer.One + nudge));
             }
-            var moved = Replace(node =>
-            {
-                for (var i = 0; i < children.Count; i++)
-                    if (ReferenceEquals(node, children[i]))
-                        return nudged[i];
-                return node;
-            });
+            var moved = WithNodesReplaced(children, i => nudged[i]);
             askingForAPole = true;
             try
             {

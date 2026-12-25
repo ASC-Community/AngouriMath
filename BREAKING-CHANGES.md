@@ -366,6 +366,20 @@ takes the power of each member, and `Simplify` read `a - a` as 0. Where the oper
 
 `{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
 
+### 0 times a logarithm of 0 has no value however the 0 is written
+
+**Silent.** The infinity of `ln(0)` was taken for a finite number past the range of the decimals, which 0 times is 0, where
+`e` was in the antilogarithm as well as being the logarithm's base. `0 * e^e^27`, of such a finite number, is still 0.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `0 * ln(e^ln(0))` | 0 | `NaN` |
+| `0 * ln(1/ln(0))` | 0 | `NaN` |
+| `0 * ln(0^ln(5))` | 0 | `NaN` |
+| `x * ln(e^ln(x))` at `x = 0` | 0 | `NaN` |
+
+[#3213](https://github.com/asc-community/AngouriMath/issues/3213)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
