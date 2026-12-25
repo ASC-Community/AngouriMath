@@ -85,7 +85,7 @@ internal static class ClaimsAboutInequalities
     }
 
     private static string Text(Piece piece)
-        => piece.From is { } one && one == piece.To ? $"{{{one.Name}}}"
+        => piece is { From: { } one, HasFrom: true, HasTo: true } && one == piece.To ? $"{{{one.Name}}}"
          : $"{(piece.HasFrom ? '[' : '(')}{piece.From?.Name ?? "-infinity"}, {piece.To?.Name ?? "infinity"}{(piece.HasTo ? ']' : ')')}";
 }
 

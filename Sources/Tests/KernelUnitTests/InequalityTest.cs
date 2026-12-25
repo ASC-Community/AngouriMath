@@ -59,6 +59,8 @@ public class InequalityTest
         """{"status":"unknown","reason":"(2, 3) as an end has to hold exactly one x for which the two sides are equal or one has no value, and it holds 0","claim":"the real solutions of x^3 > 2 are exactly the numbers in: ((2, 3), infinity). Here an interval as an end is the one x in it for which the two sides are equal or one has no value"}""")]
     [InlineData("""{"left": "x", "relation": ">", "right": "2", "solution": ["(3, 2)"]}""",
         """{"status":"unknown","reason":"3 is not below 2","claim":"the real solutions of x > 2 are exactly the numbers in: (3, 2)"}""")]
+    [InlineData("""{"left": "x^3", "relation": "=", "right": "2", "solution": ["((1, 2), (1, 2))"]}""",
+        """{"status":"unknown","reason":"(1, 2) is not below (1, 2)","claim":"the real solutions of x^3 = 2 are exactly the numbers in: ((1, 2), (1, 2)). Here an interval as an end is the one x in it for which the two sides are equal or one has no value"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     // ---- for every x
