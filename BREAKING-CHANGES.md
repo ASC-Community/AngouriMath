@@ -414,6 +414,18 @@ the same way.
 | `exists x in ZZ* : 2^(x - 20) mod 3 = 2` | `False` | unevaluated; it is true at 21 |
 | `forall x in ZZ* : 3 divides 4^(20 - x) - 1` | `True` | unevaluated | [#3208](https://github.com/asc-community/AngouriMath/issues/3208)
 
+### `f(x) in (-oo; +oo)` is solved as where `f(x)` is a real number
+
+**Silent.** The whole line has no bound to solve, and every real number was the answer.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `sqrt(x) in (-oo; +oo)` | `RR` | `[0; +oo)` |
+| `ln(x) in (-oo; +oo)` | `RR` | `(0; +oo)` |
+| `1/x in (-oo; +oo)` | `RR` | `RR \ { 0 }` |
+| `x + i in (-oo; +oo)` | `RR` | `{ }` |
+| `tan(x) in (-oo; +oo)` | `RR` | `{ x : tan(x) in (-oo; +oo) }` | [#3205](https://github.com/asc-community/AngouriMath/issues/3205)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

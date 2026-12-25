@@ -4477,9 +4477,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// The <c>x</c> at which <paramref name="member"/> has a value and it is real, which is in <paramref name="line"/>;
+        /// the set of those <c>x</c> as written where its poles are not found as finitely many numbers, as those of tan(x).
+        /// </summary>
+        private static Set? WhereItIsARealNumber(Entity member, Set line, Variable x)
+        {
+            var conditions = new HashSet<Entity>();
+            AddConjuncts(member.DomainCondition, x, conditions);
+            return Meet(MathS.Sets.R, conditions, x) is null
+                ? new ConditionalSet(x, member.In(line))
+                : WhereBothSidesAreReal(WithoutPoles(MathS.Sets.R, member, x), member, Integer.Zero, member.In(line), x);
+        }
+
+        /// <summary>
         /// The <c>x</c> with <c>f(x)</c> in a set: for a listed set, the union of the equations
         /// <c>f(x) = s</c>; for an interval, the conjunction of its bounds, each strict or not as
-        /// the end is. <c>Read</c> is false for a set that is neither, and the solution set is
+        /// the end is, and for one without a bound where <c>f(x)</c> is real. <c>Read</c> is false for a set that is neither, and the solution set is
         /// <see langword="null"/> there and where the solver declines what it was read as.
         /// </summary>
         private static (Set? Solved, bool Read) Membership(Entity member, Set set, Variable x)
@@ -4504,7 +4517,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         var upper = interval.RightClosed ? member <= interval.Right : member < interval.Right;
                         condition = condition is null ? upper : condition & upper;
                     }
-                    return (condition is null ? MathS.Sets.R : Solve(condition, x), true);
+                    // The whole line, of which every real number is a member, and i and a member without a value are none:
+                    // sqrt(x) in (-oo; +oo) was RR. https://github.com/asc-community/AngouriMath/issues/3205
+                    return (condition is null ? WhereItIsARealNumber(member, set, x) : Solve(condition, x), true);
                 default:
                     return (null, false);
             }
