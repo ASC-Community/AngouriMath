@@ -255,10 +255,14 @@ internal sealed class Algebra
         var others = atLeast0.FindAll(other => !other.Root.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter == rootOfA || rootsWithSimplerForm.ContainsKey(letter)))));
         for (var i = 0; i < others.Count; i++)
             for (var j = i; j < others.Count && work < MostWork / 4; j++)
-                if (Times(others[i].A, others[j].A) is { } product && Over(a, product) is { } ratio && Polynomial(ratio, 1) is { } p && Polynomial(ratio, -1) is { } q && Ratio(p, q) is { } k && Times(others[i].Root, others[j].Root) is { } root)
+                // The degrees are compared first, as that takes little work.
+                if (Degree(a) == Degree(others[i].A) + Degree(others[j].A) && Times(others[i].A, others[j].A) is { } product && Over(a, product) is { } ratio && Polynomial(ratio, 1) is { } p && Polynomial(ratio, -1) is { } q && Ratio(p, q) is { } k && Times(others[i].Root, others[j].Root) is { } root)
                     return (k, root);
         return null;
     }
+
+    // For a polynomial it is the most letters that a product in it has, without powers of e, sines and cosines. The degree of x y is that of x and that of y together.
+    private static int Degree(Fraction x) => x.Factors.Sum(factor => factor.Power * factor.Polynomial.Keys.Max(product => product.Count(letter => letter < FirstPower)));
 
     // The number k for which p = k q. Null if this does not show that there is one.
     private Rational? Ratio(Dictionary<string, Rational> p, Dictionary<string, Rational> q)
