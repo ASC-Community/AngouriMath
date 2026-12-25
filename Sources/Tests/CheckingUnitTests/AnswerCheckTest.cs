@@ -23,6 +23,7 @@ public class AnswerCheckTest
     [InlineData("ln(abs(x)) + C", "1/x")]
     [InlineData("x * ln(x) - x", "ln(x)")]
     [InlineData("arctan(x) + C_1", "1/(1 + x^2)")]
+    [InlineData("x^2 + x", "2x + 1")]
     [InlineData("a_1 * x^2/2 + a * x", "a_1 * x + a")]
     public void Proved(string F, string f)
     {
@@ -49,6 +50,8 @@ public class AnswerCheckTest
     [InlineData("ln(x) + ln(y)", "ln(x * y)", "x < 0, y < 0: ln(x) + ln(y) can be a real number though a part of it is not real")]
     // True, but the kernel says nothing about x = -2.
     [InlineData("e^ln(x)", "x", "x < 0: e ^ ln(x) can be a real number though a part of it is not real")]
+    // ln(1)/ln(-2) is 0 divided by a complex number.
+    [InlineData("log(x, 1)", "0", "x < 0; x = 0: log(x, 1) can have a value for a number or a base that is not above 0")]
     [InlineData("log(x, x)", "1", "x < 0; x = 0: log(x, x) can have a value for a number or a base that is not above 0")]
     [InlineData("x^x", "e^(x * ln(x))", "x < 0; x = 0: x ^ x can have a value for a base that is not above 0")]
     public void ProvedInPartOnly(string left, string right, string leftOut)
@@ -70,6 +73,9 @@ public class AnswerCheckTest
     // The derivative of the root is divided by 0 at 0, and at 1/2.
     [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    // The zeros of a quadratic part, 30 and -7, are not among the numbers that are always tried. At the other one f has no value.
+    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x + 7)", "x = 30, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x - 30)", "x = -7, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     [InlineData("ln(abs(x)) provided x > 5", "1/x", "whether the condition x > 5 is right")]
     public void AnAntiderivativeProvedInPart(string F, string f, string leftOut)
     {
@@ -83,6 +89,8 @@ public class AnswerCheckTest
     [InlineData("ln(x) + x * C", "1/x")]
     [InlineData("a_1 * x", "a")]
     [InlineData("arctan(x)", "-1/(1 + x^2)")]
+    // The last x is not a constant of integration.
+    [InlineData("x^2 + x", "2x")]
     public void Refuted(string F, string f) => Assert.Equal(CheckStatus.Refuted, Antiderivative(F, f).Status);
 
     /// <summary>Without its condition the answer is false, but the engine did not say it without.</summary>
@@ -106,8 +114,8 @@ public class AnswerCheckTest
     [Fact]
     public void TheClaim()
     {
-        Assert.Equal("for every real x, a, b for which F = x*a + x*b, its derivative F' by the rules and f = a + b have a value: F' = f. Here a stands for x, b stands for y_1",
-            AnswerCheck.IsAntiderivative("t * x + t * y_1 + C", "x + y_1", "t").Claim.Replace(", x stands for t", "").Replace("x stands for t, ", ""));
+        Assert.Equal("for every real x, a, b for which F = x*a + x*b, its derivative F' by the rules and f = a + b have a value: F' = f. Here x stands for t, a stands for x, b stands for y_1",
+            AnswerCheck.IsAntiderivative("t * x + t * y_1 + C", "x + y_1", "t").Claim);
         Assert.Equal("sqrt(2)*sqrt(3) = sqrt(6)", Equal("sqrt(2) * sqrt(3)", "sqrt(6)").Claim);
     }
 

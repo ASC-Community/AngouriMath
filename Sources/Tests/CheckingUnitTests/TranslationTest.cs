@@ -84,11 +84,16 @@ public class TranslationTest
     [Fact]
     public void WhatIsTooLongIsRefused()
     {
-        var (sum, tower, functions) = ((Entity)"x", (Entity)"x", (Entity)"x");
+        var (deep, sum, tower, functions) = ((Entity)"x", (Entity)"x", (Entity)"x", (Entity)"x");
+        for (var k = 1; k < 250; k++) deep += "x";
         for (var k = 1; k < 5000; k++) sum += "x";
-        for (var k = 1; k < 60; k++) tower = tower * tower + 1;
+        for (var k = 1; k < 12; k++) tower = tower * tower + 1;
         for (var k = 1; k < 60; k++) functions += MathS.Sin(k * MathS.Var("x"));
-        Assert.All([sum, tower, functions], e => Assert.Null(Of(e).Term));
+        Assert.All([deep, sum, tower, functions], e => Assert.Null(Of(e).Term));
+        Assert.Equal("it is nested too deeply", Of(deep).By.WhyNot);
+        Assert.Equal("it is nested too deeply", Of(sum).By.WhyNot);
+        Assert.Equal("it has more than 2000 parts", Of(tower).By.WhyNot);
+        Assert.Equal("it has more than 50 different functions and roots", Of(functions).By.WhyNot);
     }
 
     [Theory]

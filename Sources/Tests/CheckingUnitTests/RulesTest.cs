@@ -33,9 +33,9 @@ public class RulesTest(ITestOutputHelper output)
         if (depth == 0 || random.Next(8) == 0) return Read(Leaves[random.Next(Leaves.Length)]);
         var u = Random(random, depth - 1);
         return random.Next(5) < 3 ? In(OfOne[random.Next(OfOne.Length)], u, 0) : In(OfTwo[random.Next(OfTwo.Length)], u, Random(random, depth - 1));
-
-        static Entity In(string text, Entity u, Entity v) => Read(text).Replace(node => node is Variable { Name: "u" } ? u : node is Variable { Name: "v" } ? v : node);
     }
+
+    private static Entity In(string text, Entity u, Entity v) => Read(text).Replace(node => node is Variable { Name: "u" } ? u : node is Variable { Name: "v" } ? v : node);
 
     // The nodes are taken as they are, as the engine does not simplify them here.
     private List<string> Broken(int compositions, int seed, Func<Entity, Entity>? change = null)
@@ -58,7 +58,21 @@ public class RulesTest(ITestOutputHelper output)
     [Fact]
     public void TheRulesHoldForCompositions() => Assert.Empty(Broken(Setting("CHECKING_COMPOSITIONS", 3000), Setting("CHECKING_SEED", 1)));
 
-    /// <summary>Whether the test above sees an error. Each of these is made in what the translation gets, while the engine gets the entity as it is.</summary>
+    /// <summary>Each function of what can be 0, not real, infinite, or infinite times i. These are the values that go wrong most easily, so they are not left to chance.</summary>
+    [Theory]
+    [InlineData("x")]
+    [InlineData("ln(x)")]
+    [InlineData("sqrt(x)")]
+    [InlineData("log(-1, x)")]
+    public void TheRulesHoldForSpecialValues(string inside)
+    {
+        Fraction[] numbers = [0, 1, -1, new(1, 2), 8, -8];
+        var counts = new Rules.Counts();
+        Assert.Empty(OfOne.SelectMany(f => numbers.Select(x => Rules.Broken(In(f, Read(inside), 0), new Dictionary<string, Fraction> { ["x"] = x }, counts))).OfType<string>());
+        Assert.Equal(0, counts.Refused);
+    }
+
+    /// <summary>Whether the first test sees an error. Each of these is made in what the translation gets, while the engine gets the entity as it is.</summary>
     [Theory]
     [InlineData("arccot(u) from 0 to pi, as many books have it", "arccotan(u)", "pi/2 - arctan(u)")]
     [InlineData("the two functions with similar names", "sec(u)", "cosec(u)")]
