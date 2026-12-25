@@ -5,6 +5,8 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Numerics;
+
 namespace AngouriMath.Kernel;
 
 /// <summary>Checks claims about every real x, and about every real x, a, b, ... at once.</summary>
@@ -41,17 +43,39 @@ public static class ForEveryX
     public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "")
         => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, example) : new Finding.Unknown("it is nested too deeply");
 
+    /// <summary>One of the examples for which f is shown to have a value and F is not, such as "x = -2" for F = ln(x) and f = 1/x. Null if there is none.</summary>
+    /// <remarks>
+    /// This proves nothing about F, and is no part of what <see cref="IsAntiderivative"/> says. F may have a value that is not shown: 1/tanh(e^x) has one for each x, and for x = -1000 it is too large.
+    /// So only numbers from -10 to 10 are looked at, and F with more digits too.
+    /// </remarks>
+    public static string? ExampleWithoutF(Term F, Term f, string letters = "")
+    {
+        var names = Names(letters);
+        return Points(names).Where(point => point.All(number => BigInteger.Abs(number.Numerator) <= 10 * number.Denominator))
+            .FirstOrDefault(point => At(names, point, F, 64) is null && At(names, point, f, 64) is not null && At(names, point, F, 1024) is null) is { } found ? Text(names, found) : null;
+    }
+
+    private static char[] Names(string letters) => [.. letters.Prepend('x').Distinct()];
+
+    private static IEnumerable<Rational[]> Points(char[] names)
+        => names.Length == 1 ? Examples.Select(x => new[] { x })
+         : ExamplesWithLetters.SelectMany(x => Rows.Select(row => names.Select((_, k) => k == 0 ? x : row[(k - 1) % row.Length]).ToArray()));
+
+    private static Enclosure? At(char[] names, Rational[] point, Term term, int digits)
+        => Enclosure.Of(term, digits, 0, new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance));
+
+    private static string Text(char[] names, Rational[] point) => string.Join(", ", point.Select((value, k) => $"{names[k]} = {value}"));
+
     // The claim is about those x only for which this other term has a value too. So its parts, and those of a derivative, tell signs as well as those of the two sides.
     private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, Rational? example = null)
     {
         var difference = left - right;
-        var names = letters.Prepend('x').Distinct().ToArray();
-        var points = names.Length == 1 ? Examples.Select(x => new[] { x })
-            : ExamplesWithLetters.SelectMany(x => Rows.Select(row => names.Select((_, k) => k == 0 ? x : row[(k - 1) % row.Length]).ToArray()));
+        var names = Names(letters);
+        var points = Points(names);
         if (example is { } given) points = points.Append([given]);
         var hasValue = new List<Rational[]>();
         foreach (var point in points)
-            if (At(point, other, 64) is not null && At(point, difference, 64) is { } number)
+            if (At(names, point, other, 64) is not null && At(names, point, difference, 64) is { } number)
                 if (Refuted(number, point) is { } refuted) return refuted;
                 else hasValue.Add(point);
         var none = names.Length == 1 ? "no x was found" : "no numbers for the letters were found";
@@ -60,15 +84,12 @@ public static class ForEveryX
         if (Decide.SignOf(difference) == Sign.Zero || Algebra.ShowsZero(difference, other)) return new Finding.Proved();
         // For a difference as small as 10^-300, which takes longer.
         foreach (var point in hasValue.Take(10))
-            if (At(point, difference, 1024) is { } number && Refuted(number, point) is { } refuted) return refuted;
+            if (At(names, point, difference, 1024) is { } number && Refuted(number, point) is { } refuted) return refuted;
         return new Finding.Unknown($"{none} for which they differ, and it is not proved that there is none");
-
-        Enclosure? At(Rational[] point, Term term, int digits)
-            => Enclosure.Of(term, digits, 0, new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance));
 
         Finding? Refuted(Enclosure number, Rational[] point)
         {
-            var at = string.Join(", ", point.Select((value, k) => $"{names[k]} = {value}"));
+            var at = Text(names, point);
             return number.Low.Sign > 0 ? new Finding.Refuted($"for {at} {leftIs} larger")
                  : number.High.Sign < 0 ? new Finding.Refuted($"for {at} {rightIs} larger")
                  : null;

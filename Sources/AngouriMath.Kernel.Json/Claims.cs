@@ -16,8 +16,8 @@ namespace AngouriMath.Kernel.Json;
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
-/// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them.
-/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second.
+/// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them. If x is not in the list, it is added.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
@@ -32,6 +32,8 @@ public static class Claims
         try
         {
             var json = Object(request);
+            if (json.FirstOrDefault(part => HasNextArgument(part.Value)).Key is { } both)
+                throw new NotReadException($"\"{both}\" has '</' in it, so it seems to hold the next argument too: send each argument by itself");
             if (json.ContainsKey("integral_of")) return Integral(json);
             if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
@@ -106,7 +108,7 @@ public static class Claims
         foreach (var (key, _) in json)
             if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
-        var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))])
+        var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))], isAntiderivative)
             : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true, letters);
@@ -115,19 +117,22 @@ public static class Claims
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var note = arithmetic.HasPowerForAbove0Only ? letters == "" ? PowerNote("a", "b") : PowerNote("base", "exponent") : "";
         var (all, byX) = (string.Join(", ", letters.Prepend('x')), letters == "" ? "" : " with respect to x");
-        return isAntiderivative
-            ? Answer(ForEveryX.IsAntiderivative(left, right, null, letters), $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}")
-            : Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
+        if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
+        var finding = ForEveryX.IsAntiderivative(left, right, null, letters);
+        // ln(x) fits 1/x, but it is no answer to 1/x for all x. The claim does not say that it is, and so that this is seen, it names an example.
+        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters) is { } example) note += $". For {example}, f has a value and no value of F is shown";
+        return Answer(finding, $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
-    // "ab" for ["x", "a", "b"].
-    private static string Letters(string[] names)
-        => names is not ["x", ..] ? throw new NotReadException("a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")
-         : names.Skip(1).FirstOrDefault(name => !ClaimsWithNames.IsName(name)) is { } other ? throw new NotReadException($"'{other}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first")
+    // "ab" for ["x", "a", "b"]. An equality for all of these numbers is the same for ["a", "b", "x"], and to add an x that the list lacks only makes it say more.
+    // But ["a"] can mean the derivative by a.
+    private static string Letters(string[] names, bool isAntiderivative)
+        => isAntiderivative && names is not ["x", ..] ? throw new NotReadException("a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"], as the derivative is by x: if your variable has another name, write x for it")
+         : names.Where(name => name != "x").FirstOrDefault(name => !ClaimsWithNames.IsName(name)) is { } other ? throw new NotReadException($"'{other}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first")
          : names.Distinct().Count() < names.Length ? throw new NotReadException("a letter is twice in \"for_all\"")
-         : string.Concat(names.Skip(1));
+         : string.Concat(names.Where(name => name != "x"));
 
     private static string Integral(JsonObject json)
     {
@@ -176,6 +181,13 @@ public static class Claims
             catch (NotReadException) { continue; }
             yield return text;
         }
+    }
+
+    // A program that writes </antiderivative><parameter name="of"> between two arguments has not taken them apart. No formula has '</' in it.
+    private static bool HasNextArgument(JsonNode? node)
+    {
+        try { return node is JsonValue && Text(node, "").Contains("</"); }
+        catch (NotReadException) { return false; }
     }
 
     private static JsonObject Object(string request)

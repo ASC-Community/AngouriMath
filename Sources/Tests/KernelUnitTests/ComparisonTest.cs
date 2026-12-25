@@ -78,7 +78,7 @@ public class ComparisonTest
     [InlineData("2^3^2", "a power of a power needs brackets")]
     [InlineData("2^pi^2", "a power of a power needs brackets")]
     [InlineData("2^(3)^2", "a power of a power needs brackets")]
-    [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("1e-3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
     [InlineData("sqrt(6.02E+23)", "'6.02E' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
     [InlineData("1e3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
