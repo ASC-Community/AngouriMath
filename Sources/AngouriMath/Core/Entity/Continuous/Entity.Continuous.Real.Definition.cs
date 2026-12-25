@@ -444,19 +444,75 @@ namespace AngouriMath
                         return ratioA % ratioB;
                     var context = MathS.Settings.DecimalPrecisionContext.Value;
                     var (dividend, divisor) = (a.EDecimal, b.EDecimal);
-                    var truncated = dividend.Remainder(divisor, context);
-                    var remainder = truncated.IsZero || truncated.IsNegative == divisor.IsNegative ? truncated : truncated.Add(divisor, context);
-                    if (!dividend.IsFinite || !divisor.IsFinite || !remainder.IsFinite)
-                        return Create(remainder);
-                    // A dividend below the divisor is its own remainder, and nothing cancels: 10^(-60) pi mod 1 was 0.
-                    if (remainder.CompareTo(dividend) == 0)
-                        return CreateAtScale(remainder, EDecimal.Zero);
-                    // Otherwise a multiple of the divisor was taken from the dividend, which leaves a residual of the size of
-                    // the divisor's last digits, or of the dividend's where that is far larger.
+                    if (Log10OfTheSizeOf(dividend) is not { } ofTheDividend || Log10OfTheSizeOf(divisor) is not { } ofTheDivisor)
+                        return FlooredRemainder(dividend.Remainder(divisor, context), divisor, context);
+                    var sameSign = dividend.IsNegative == divisor.IsNegative;
+                    // Of a dividend far below the divisor, the dividend, or the divisor less it.
+                    if (ofTheDividend < ofTheDivisor - 1)
+                        return sameSign ? CreateAtScale(dividend.RoundToPrecision(context), EDecimal.Zero)
+                            : CreateAtScale(dividend.Add(divisor, context), EDecimal.Zero);
+                    // A quotient of more digits than were worked with leaves no digit of the remainder.
+                    var precision = context.Precision.IsZero ? double.PositiveInfinity : context.Precision.ToInt64Checked();
+                    if (ofTheDividend - ofTheDivisor > precision)
+                        return NaN;
+
+                    // From the mantissas, brought to one exponent, exactly: EDecimal.Remainder has none for 1 and 10^(-60) pi,
+                    // whose quotient has 60 digits, and allocates twice as much.
+                    var exponent = dividend.Exponent.CompareTo(divisor.Exponent) < 0 ? dividend.Exponent : divisor.Exponent;
+                    var (of, by) = (MantissaAt(dividend, exponent), MantissaAt(divisor, exponent));
+                    var past = of.Remainder(by);
+                    var isBelowTheDivisor = past.Equals(of);
+                    if (past.IsZero)
+                        return Integer.Zero;
+                    // Above the multiple of the divisor below the dividend, and below the one above it.
+                    var toTheNext = by.Subtract(past);
+                    var (above, below) = sameSign ? (past, toTheNext) : (toTheNext, past);
+
+                    // Next to a multiple of the divisor, on either side of it, the dividend is that multiple: the decimal of
+                    // sqrt(8) is one unit in its last digit below twice that of sqrt(2), and the remainder was sqrt(2).
+                    // Next to it is within the last digits of the dividend, or, where a multiple was taken away, a residual of
+                    // the size of the divisor's. A dividend below the divisor is its own remainder, and so pi (1 - 10^(-60)) is
+                    // not next to pi; and one just below 0 leaves the divisor less it.
                     // https://github.com/asc-community/AngouriMath/issues/3196
-                    var ofTheDividend = dividend.Abs().Multiply(MathS.Settings.DowncastingTolerance, context).ScaleByPowerOfTen(3);
-                    return CreateAtScale(remainder, EDecimal.Max(EDecimal.Min(divisor.Abs(), EDecimal.One), ofTheDividend));
+                    // https://github.com/asc-community/AngouriMath/issues/3215
+                    if (MathS.Settings.DowncastingEnabled)
+                    {
+                        var scale = ofTheDivisor < 0 ? divisor : EDecimal.One;
+                        if (IsNextToAMultiple(above, asAResidual: !isBelowTheDivisor || !sameSign)
+                            || (!isBelowTheDivisor || sameSign) && IsNextToAMultiple(below, asAResidual: !isBelowTheDivisor))
+                            return Integer.Zero;
+
+                        bool IsNextToAMultiple(EInteger distance, bool asAResidual)
+                        {
+                            var size = (double)exponent.ToInt32Unchecked() + distance.GetUnsignedBitLengthAsInt64() * log10OfTwo;
+                            // Not where the last digits of the dividend are of the size of the divisor.
+                            return ofTheDividend - ofTheDivisor < precision - 10
+                                    && IsBelow(size, distance, ofTheDividend + 3 - precision, dividend, ofTheLastDigits: true)
+                                || asAResidual
+                                    && IsBelow(size, distance, System.Math.Min(ofTheDivisor, 0) + System.Math.Log10(MathS.Settings.DowncastingToleranceAsDouble), scale, ofTheLastDigits: false);
+                        }
+
+                        // Decided from the sizes, which are within a third of a digit, unless they are within one of each other.
+                        bool IsBelow(double size, EInteger distance, double bound, EDecimal scale, bool ofTheLastDigits)
+                            => size < bound - 1
+                               || size < bound + 1
+                                  && EDecimal.Create(distance, exponent).LessThan(scale.Abs().Multiply(ofTheLastDigits
+                                      ? EDecimal.Create(EInteger.One, EInteger.FromInt32(3).Subtract(context.Precision)) : MathS.Settings.DowncastingTolerance));
+                    }
+                    var remainder = EDecimal.Create(above, exponent).RoundToPrecision(context);
+                    return CreateAtScale(divisor.IsNegative ? remainder.Negate() : remainder, EDecimal.Zero);
                 }
+
+                /// <summary>The size of <paramref name="value"/> in units of ten to <paramref name="exponent"/>, which is not above its own.</summary>
+                private static EInteger MantissaAt(EDecimal value, EInteger exponent)
+                {
+                    var places = value.Exponent.Subtract(exponent);
+                    return places.IsZero ? value.UnsignedMantissa : value.UnsignedMantissa.Multiply(EInteger.FromInt32(10).Pow(places));
+                }
+
+                private static Real FlooredRemainder(EDecimal truncated, EDecimal divisor, EContext context)
+                    => Create(truncated.IsZero || truncated.IsNegative == divisor.IsNegative ? truncated : truncated.Add(divisor, context));
+
                 // With MathS.Settings.DowncastingEnabled, which is the default, a value that is
                 // exactly whole arrives as an Integer and one that is exactly a ratio as a
                 // Rational. The declared type is Real either way, so the difference is in the
