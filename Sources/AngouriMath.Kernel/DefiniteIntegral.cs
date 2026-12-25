@@ -64,29 +64,27 @@ public static class DefiniteIntegral
 
         Term? Sum(bool asksForSigns, out Rational? near)
         {
-            // The steps for the parts, and those for the values and limits at the ends of the pieces.
-            const int MostWorkForEnds = 40_000;
-            var (work, workForEnds) = (0, 0);
+            var work = 0;
             if (Piece(a, b, out near, out _) is { } whole) return whole;
             var (sum, from) = ((Term?)null, a);
-            (work, workForEnds) = (0, 0);
             places.Clear();
-            while (true)
+            for (work = 0; work < 100_000;)
             {
-                // So the place is known well enough, and that takes less time than to show something for very small parts too.
-                if (Piece(from, b, out _, out var stuck, 50) is { } last) return Plus(last);
-                if (workForEnds > MostWorkForEnds || stuck is not { } place || PlaceToCut.In(place) is not { } c || Piece(from, c, out _, out _) is not { } piece) return null;
+                // With these limits the place is known well enough, and the rest of the work is left for the pieces.
+                if (Piece(from, b, out _, out var stuck, 50, work + 20_000) is { } last) return Plus(last);
+                if (stuck is not { } place || PlaceToCut.In(place) is not { } c || Piece(from, c, out _, out _, 128, work + 50_000) is not { } piece) return null;
                 (sum, from) = (Plus(piece), c);
                 places.Add(c);
             }
+            return null;
 
             Term Plus(Term piece) => sum is null ? piece : sum + piece;
 
-            Term? Piece(Term c, Term d, out Rational? near, out Enclosure? stuck, int mostCuts = 128)
+            Term? Piece(Term c, Term d, out Rational? near, out Enclosure? stuck, int mostCuts = 128, int mostWork = 100_000)
             {
                 var way = Decide.SignOf(d - c) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
                 var ((atC, limitC), (atD, limitD)) = (AtEnd(c, way), AtEnd(d, -way));
-                return Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts) ? atD - atC : null;
+                return Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts, mostWork) ? atD - atC : null;
 
                 bool IsShown(Part part, Rational start, Rational width)
                 {
@@ -101,12 +99,12 @@ public static class DefiniteIntegral
             (Term, OneSidedLimit?) AtEnd(Term c, int side)
             {
                 var value = F.At(c, out var steps);
-                workForEnds += 100 + steps;
+                work += 100 + steps;
                 // No enclosure of a part has more digits than this.
                 if (side == 0 || Enclosure.Of(value, 320) is not null) return (value, null);
                 var limit = new OneSidedLimit(c, side);
                 var number = limit.SizeOf(F)?.Limit;
-                workForEnds += limit.Work;
+                work += limit.Work;
                 return number is null ? (value, null) : (number.At(c), limit);
             }
         }

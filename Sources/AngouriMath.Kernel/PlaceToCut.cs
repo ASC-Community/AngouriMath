@@ -13,19 +13,22 @@ namespace AngouriMath.Kernel;
 internal static class PlaceToCut
 {
     /// <summary>A fraction, or one times pi, or the root of one, that is short and in the enclosure or close to it. Null if there is none.</summary>
-    /// <remarks>Next to the number that is looked for, a part has to be cut once or twice more until something is shown. So the last part need not have that number in it.</remarks>
+    /// <remarks>Next to the number that is looked for, a part has to be cut once or twice more until something is shown, and where 1 - cos x is 0 far more often.
+    /// So the last part need not have that number in it. The further away the number is, the shorter it has to be.</remarks>
     public static Term? In(Enclosure place)
     {
-        const int MostBits = 24;
         var width = place.High - place.Low;
-        var (low, high) = (place.Low - 4 * width, place.High + 4 * width);
-        if ((low * high).Sign <= 0) return 0;
-        var pi = Enclosure.Of(Term.Pi, 320)!.Value.Low;
-        var side = low.Sign;
-        var (inPi, below, above) = (Simplest(low / pi, high / pi), side > 0 ? low : high, side > 0 ? high : low);
-        var (fraction, square) = (Simplest(low, high), Simplest(below * below, above * above));
-        return new[] { (fraction, (Term)fraction), (inPi, inPi == 1 ? Term.Pi : inPi * Term.Pi), (square, side * Term.Sqrt(square)) }
-            .Where(found => Bits(found.Item1) <= MostBits).OrderBy(found => Bits(found.Item1)).Select(found => found.Item2).FirstOrDefault();
+        foreach (var margin in (width - new Rational(1, 1 << 30)).Sign < 0 ? new[] { 4 * width } : [new(1, 32), new(1, 256)])
+        {
+            var (low, high) = (place.Low - margin, place.High + margin);
+            if ((low * high).Sign <= 0) return 0;
+            var pi = Enclosure.Of(Term.Pi, 320)!.Value.Low;
+            var (side, below, above) = low.Sign > 0 ? (1, low, high) : (-1, high, low);
+            var (fraction, inPi, square) = (Simplest(low, high), Simplest(low / pi, high / pi), Simplest(below * below, above * above));
+            var (bits, number) = new[] { (Bits(fraction), (Term)fraction), (Bits(inPi), inPi == 1 ? Term.Pi : inPi * Term.Pi), (Bits(square), side * Term.Sqrt(square)) }.MinBy(found => found.Item1);
+            if (3 * bits <= 2 * ((high - low).Denominator.GetBitLength() - (high - low).Numerator.GetBitLength()) + 3) return number;
+        }
+        return null;
 
         static long Bits(Rational x) => x.Numerator.GetBitLength() + x.Denominator.GetBitLength();
     }

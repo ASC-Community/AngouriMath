@@ -40,13 +40,13 @@ public readonly partial record struct Enclosure
     /// </remarks>
     /// <param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="leastCuts">So many times each part is cut at least.</param>
     /// <param name="asksForSigns">See <see cref="Part"/>.</param>
-    /// <param name="work">The steps of work until now. There is a limit on them.</param>
+    /// <param name="work">The steps of work until now.</param>
     /// <param name="isShown">Whether it is shown for a part. It also gets the t at which the part begins, and its width in t.</param>
-    /// <param name="near">Where it is not shown, roughly.</param><param name="stuck">The same, as an enclosure of all x of the last part.</param><param name="mostCuts">So many times each part is cut at most.</param>
-    internal static bool ForAllParts(Term a, Term b, int leastCuts, bool asksForSigns, ref int work, Func<Part, Rational, Rational, bool> isShown, out Rational? near, out Enclosure? stuck, int mostCuts = 128)
+    /// <param name="near">Where it is not shown, roughly.</param><param name="stuck">The same, as an enclosure of all x of the last part.</param>
+    /// <param name="mostCuts">So many times each part is cut at most.</param>
+    /// <param name="mostWork">The limit on the work. A step takes up to some 0.03 milliseconds, and a function is some ten steps.</param>
+    internal static bool ForAllParts(Term a, Term b, int leastCuts, bool asksForSigns, ref int work, Func<Part, Rational, Rational, bool> isShown, out Rational? near, out Enclosure? stuck, int mostCuts = 128, int mostWork = 100_000)
     {
-        // A step of work takes up to some 0.03 milliseconds, and a function is some ten steps.
-        const int MostWork = 100_000;
         (near, stuck) = (null, null);
         var parts = new Stack<(Rational From, int Cuts)>([(0, 0)]);
         while (parts.TryPop(out var next))
@@ -60,7 +60,7 @@ public readonly partial record struct Enclosure
             var shown = cuts >= leastCuts && x is not null && isShown(part, from, width);
             work += part.Work;
             if (shown) continue;
-            if (cuts == mostCuts || work >= MostWork)
+            if (cuts == mostCuts || work >= mostWork)
             {
                 near = Of(At(new Rational(Floor(1024 * from + new Rational(1, 2)), 1024)), 64) is { } place ? RoundedDown(place.Low, 10) : null;
                 stuck = x;
