@@ -60,7 +60,7 @@ namespace AngouriMath.Tests.Algebra
         [Theory]
         [InlineData("x * (+oo) < 5", "(-oo; 0)")]
         [InlineData("x + (+oo) > 5", "(-oo; +oo)")]
-        [InlineData("limit(x + t, t, +oo) > 5", "(-oo; +oo)")]
+        [InlineData("limit(x + t, t, +oo) > 5", "RR")]
         [InlineData("limit(x + 1/t, t, +oo) < 5", "(-oo; 5)")]
         [InlineData("limit((x t + 1)/(t + 2), t, +oo) <= 3", "(-oo; 3]")]
         public void IsStillSolved(string statement, string expected)
