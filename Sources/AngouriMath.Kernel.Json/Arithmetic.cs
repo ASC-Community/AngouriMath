@@ -164,4 +164,8 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
 internal static class Length
 {
     public static long Of(Rational value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
+
+    /// <summary>The digits of all together: of their common denominator, and of the longest number above a line.</summary>
+    public static long Of(IEnumerable<Rational> values)
+        => values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength() + values.Select(c => c.Numerator.GetBitLength()).DefaultIfEmpty().Max();
 }

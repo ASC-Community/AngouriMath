@@ -202,5 +202,5 @@ public class ClaimsTest
     }
     [Fact] public void TheCoefficientsCannotBeChanged() => Assert.True(((IList<Rational>)new Polynomial(0, 3).Coefficients).IsReadOnly);
 
-    [Fact] public void TheReasonNamesThePlace() => Declined("'y' is not known here: a polynomial has the unknown x and fractions", "x - y", "real");
+    [Fact] public void TheReasonNamesThePlace() => Declined("'pi' is not known here: a polynomial has the unknown x and fractions", "x - pi", "real");
 }
