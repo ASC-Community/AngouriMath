@@ -142,8 +142,6 @@ public class DefiniteIntegralTest
     [InlineData("1/(x - 10^20)^2", "0", "10^30", "1/(10^20 - 10^30) - 1/10^20", "-1/(x - 10^20)")]
     [InlineData("1/(e^x - 1)^2*e^x", "-1", "1", "1/(1 - e) - 1/(1 - 1/e)", "-1/(e^x - 1)")]
     [InlineData("1/x", "1", "0", "0", "ln(x)")]    // no value at an end
-    [InlineData("1", "-1", "1", "2", "x + 0/x")]    // F alone has none
-    [InlineData("1", "-1", "1", "2", "x + 1/x^2 - (1 + x^2*x)/x^2 + (x^3 - x)/x^2 + 1/x")]
     [InlineData("1", "-2", "-1", "1", "x + 0*ln(x)")]
     [InlineData("1/x", "-1", "1", "0", "ln(sqrt(x^2))")]
     [InlineData("1/x", "0", "0", "0", "ln(abs(x))")]

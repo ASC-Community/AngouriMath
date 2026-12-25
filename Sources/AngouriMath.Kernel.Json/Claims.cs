@@ -18,7 +18,7 @@ namespace AngouriMath.Kernel.Json;
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second.
-/// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
+/// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof. "from" and "to" can also be "infinity" and "-infinity".
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
@@ -137,14 +137,22 @@ public static class Claims
         var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
         var note = withX.HasPowerForAbove0Only ? PowerNote("a", "b") : "";
-        var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
+        var (a, b, value) = (End("from"), End("to"), Read("is", numbers));
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var finding = DefiniteIntegral.Is(f, a, b, value, F);
-        if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, a, b, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
+        if (a.Number is not { } from || b.Number is not { } to) note += ". It is meant as an improper integral: a limit at infinity, and at each x where f has no value";
+        else if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, from, to, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
+
+        End End(string part) => Text(json[part], part).Trim().ToLowerInvariant() switch
+        {
+            "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => Kernel.End.Infinity,
+            "-infinity" or "-inf" or "-oo" or "-\u221e" => Kernel.End.MinusInfinity,
+            _ => Read(part, numbers)
+        };
     }
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)

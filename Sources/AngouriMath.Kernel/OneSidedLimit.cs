@@ -16,12 +16,14 @@ namespace AngouriMath.Kernel;
 /// <param name="c">The number, without x.</param><param name="side">1 for the x above c, and -1 for those below.</param>
 internal sealed class OneSidedLimit(Term c, int side)
 {
-    /// <summary>What is shown for a term t: it has a value for all x close enough to c on this side, and t / (h^Power L^LogPower) goes to the Factor.</summary>
+    /// <summary>What is shown for a term t: it has a value for all x close enough to c on this side, and t / (h^Power L^LogPower e^Exponent) goes to the Factor.</summary>
     /// <param name="Factor">A number without x. It may be 0.</param><param name="Power">The power of h.</param><param name="LogPower">The power of L.</param><param name="Sign">What is shown for the sign of the Factor.</param>
-    internal sealed record Size(Term Factor, Rational Power, Rational LogPower, Sign Sign)
+    /// <param name="Exponent">Null for 0. Else a term such as 1/x that goes to infinity or to -infinity at least as fast as some power of 1/h. So e^Exponent grows or vanishes faster than each power of h.</param>
+    /// <param name="Grows">1 if the Exponent goes to infinity, -1 if it goes to -infinity, and 0 if it is null.</param>
+    internal sealed record Size(Term Factor, Rational Power, Rational LogPower, Sign Sign, Term? Exponent = null, int Grows = 0)
     {
-        /// <summary>-1 if h^Power L^LogPower goes to 0, 1 if it goes to infinity, and 0 if it is 1.</summary>
-        public int Order => Power.IsZero ? LogPower.Sign : -Power.Sign;
+        /// <summary>-1 if h^Power L^LogPower e^Exponent goes to 0, 1 if it goes to infinity, and 0 if it is 1.</summary>
+        public int Order => Grows != 0 ? Grows : Power.IsZero ? LogPower.Sign : -Power.Sign;
         /// <summary>The limit of t, or null if none is shown.</summary>
         public Term? Limit => Order < 0 ? 0 : Order == 0 ? Factor : null;
     }
@@ -36,6 +38,9 @@ internal sealed class OneSidedLimit(Term c, int side)
 
     /// <summary>1 for the x above c, and -1 for those below.</summary>
     public int Side => side;
+
+    /// <summary>Whether x is h.</summary>
+    public bool XIsH => side == 1 && c is Term.Constant { Value.IsZero: true };
 
     /// <summary>The steps of work until now.</summary>
     public int Work => sizes + work;
@@ -56,7 +61,7 @@ internal sealed class OneSidedLimit(Term c, int side)
         if (known[turns].TryGetValue(t, out var size)) return size;
         if (++sizes > MostSizes) return null;
         size = Worked(t, turns);
-        if (turns > 0 && t is not Term.Constant && size is { Sign: Sign.Zero, Limit: not null } && SlopeOf(t) is { } slope && SizeOf(slope, turns - 1) is { } s && (s.Power + 1).Sign > 0)
+        if (turns > 0 && t is not Term.Constant && size is { Sign: Sign.Zero, Grows: 0, Limit: not null } && SlopeOf(t) is { } slope && SizeOf(slope, turns - 1) is { Grows: 0 } s && (s.Power + 1).Sign > 0)
             size = New(new Rational(side, 1) / (s.Power + 1) * s.Factor, s.Power + 1, s.LogPower);
         return known[turns][t] = size;
     }
@@ -67,18 +72,17 @@ internal sealed class OneSidedLimit(Term c, int side)
         {
             Term.Variable when t == Term.X => New(c, 0, 0),
             Term.Constant or Term.CircleNumber => New(t, 0, 0),
-            Term.Sum(var a, var b) => Of(a) is { } p && Of(b) is { } q ? Sum(p, q) : null,
-            Term.Product(var a, var b) => Of(a) is { } p && Of(b) is { } q ? New(p.Factor * q.Factor, p.Power + q.Power, p.LogPower + q.LogPower) : null,
+            Term.Sum(var a, var b) => Of(a) is { } p && Of(b) is { } q ? Sum(p, q, turns) is { Sign: Sign.Zero, Order: > 0 } s ? WithoutWhatCancels(a, b, turns) ?? s : Sum(p, q, turns) : null,
+            Term.Product(var a, var b) => Of(a) is { } p && Of(b) is { } q ? New(p.Factor * q.Factor, p.Power + q.Power, p.LogPower + q.LogPower, Plus(p.Exponent, q.Exponent), turns) : null,
             // The Factor of b is not 0. So b is not 0 for x close to c.
-            Term.Quotient(var a, var b) => Of(a) is { } p && Of(b) is { Sign: Sign.Positive or Sign.Negative } q ? New(p.Factor / q.Factor, p.Power - q.Power, p.LogPower - q.LogPower) : null,
+            Term.Quotient(var a, var b) => Of(a) is { } p && Of(b) is { Sign: Sign.Positive or Sign.Negative } q ? New(p.Factor / q.Factor, p.Power - q.Power, p.LogPower - q.LogPower, Plus(p.Exponent, Times(-1, q.Exponent)), turns) : null,
             // The Factor of a is above 0. So a is above 0 for x close to c. The same for the next one and for ln a.
-            Term.SquareRoot(var a) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Sqrt(p.Factor), p.Power / 2, p.LogPower / 2) : null,
+            Term.SquareRoot(var a) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Sqrt(p.Factor), p.Power / 2, p.LogPower / 2, Times(new(1, 2), p.Exponent), turns) : null,
             // This is a^k.
-            Term.Exponential(Term.Product(Term.Constant(var k), Term.Logarithm(var a))) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Exp(k * Term.Ln(p.Factor)), k * p.Power, k * p.LogPower) : null,
-            // If a goes to -infinity, e^a goes to 0.
-            Term.Exponential(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Exp(limit), 0, 0) : p.Sign == Sign.Negative ? New(0, 0, 0) : null,
-            // For a close to K h^p L^q, ln a is close to ln K - p L + q ln L. And (ln L)/L goes to 0.
-            Term.Logarithm(var a) => Of(a) is not { Sign: Sign.Positive } p ? null : p.Order == 0 ? New(Term.Ln(p.Factor), 0, 0) : New(-p.Power, 0, 1),
+            Term.Exponential(Term.Product(Term.Constant(var k), Term.Logarithm(var a))) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Exp(k * Term.Ln(p.Factor)), k * p.Power, k * p.LogPower, Times(k, p.Exponent), turns) : null,
+            Term.Exponential(var a) => New(1, 0, 0, a, turns),
+            // For a close to K h^p L^q e^E, ln a is close to ln K - p L + q ln L + E. And L/E and (ln L)/L go to 0.
+            Term.Logarithm(var a) => Of(a) is not { Sign: Sign.Positive } p ? null : p.Exponent is { } exponent ? Of(exponent) : p.Order == 0 ? New(Term.Ln(p.Factor), 0, 0) : New(-p.Power, 0, 1),
             // They are from -1 to 1, so divided by L they go to 0, also where a has no limit.
             Term.Sine(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Sin(limit), 0, 0) : New(0, 0, 1),
             Term.Cosine(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Cos(limit), 0, 0) : New(0, 0, 1),
@@ -89,9 +93,60 @@ internal sealed class OneSidedLimit(Term c, int side)
         };
 
         Size? Of(Term part) => SizeOf(part, turns);
+        static Term? Plus(Term? a, Term? b) => a is null ? b : b is null ? a : a + b;
+        static Term? Times(Rational k, Term? a) => a is null ? null : k * a;
     }
 
-    // Divided by the larger h^p L^q of the two, the other term goes to 0.
+    // The size with one more factor e^exponent.
+    private Size? New(Term factor, Rational power, Rational logPower, Term? exponent, int turns)
+    {
+        if (exponent is null) return New(factor, power, logPower);
+        if (SizeOf(exponent, turns) is not { } e) return null;
+        if (e.Limit is { } limit) return New(factor * Term.Exp(limit), power, logPower);
+        if (e.Sign is not (Sign.Positive or Sign.Negative)) return ShowsZero(exponent) ? New(factor, power, logPower) : null;
+        if (e.Grows == 0 && e.Power.IsZero)
+            // The exponent goes to infinity as slowly as L does, so nothing is known next to a power of h.
+            return e.Sign == Sign.Negative && power.IsZero && logPower.IsZero ? New(0, 0, 0) : null;
+        return New(factor, power, logPower) with { Exponent = exponent, Grows = e.Sign == Sign.Positive ? 1 : -1 };
+    }
+
+    // a + b, where what grows cancels. Write it as M + N + something that goes to 0, for a number N. If M is 0, then N is the limit.
+    private Size? WithoutWhatCancels(Term a, Term b, int turns)
+    {
+        var known = new Dictionary<Term, (Term, Term)?>(ReferenceEqualityComparer.Instance);
+        return Split(a) is var (m, n) && Split(b) is var (r, s) && ShowsZero(m + r) ? New(n + s, 0, 0) : null;
+
+        (Term, Term)? Split(Term u)
+        {
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+            if (!known.TryGetValue(u, out var result)) known[u] = result = Worked(u);
+            return result;
+        }
+
+        (Term, Term)? Worked(Term u) => SizeOf(u, turns) is not { } size ? null : size.Limit is { } limit ? (0, limit) : u switch
+        {
+            Term.Sum(var a, var b) => Split(a) is var (m, n) && Split(b) is var (r, s) ? (m + r, n + s) : null,
+            Term.Product(var a, var b) when IsNumber(a) => Split(b) is var (m, n) ? (a * m, a * n) : null,
+            Term.Product(var a, var b) when IsNumber(b) => Split(a) is var (m, n) ? (m * b, n * b) : null,
+            Term.Quotient(var a, var b) when IsNumber(b) => Split(a) is var (m, n) ? (m / b, n / b) : null,
+            // For a close to K h^p e^E, ln a is ln K + p ln h + E and something that goes to 0.
+            Term.Logarithm(var a) when SizeOf(a, turns) is { Sign: Sign.Positive, LogPower.IsZero: true } p => (p.Power * Term.Ln(side * (Term.X - c)) + (p.Exponent ?? 0), Term.Ln(p.Factor)),
+            _ => (u, 0)
+        };
+    }
+
+    // A term with x in it has no enclosure here.
+    private bool IsNumber(Term t) => Enclosure.Of(t, 64, 0, enclosures) is not null;
+
+    // Divided by the larger h^p L^q e^E of the two, the other term goes to 0.
+    private Size? Sum(Size a, Size b, int turns)
+    {
+        if (a.Exponent is null && b.Exponent is null) return Sum(a, b);
+        // e^E of a, divided by that of b.
+        if (New(1, 0, 0, (a.Exponent ?? 0) - (b.Exponent ?? 0), turns) is not { } ratio) return null;
+        return ratio.Grows > 0 ? a : ratio.Grows < 0 ? b : Sum(New(a.Factor * ratio.Factor, a.Power, a.LogPower), b) with { Exponent = b.Exponent, Grows = b.Grows };
+    }
+
     private Size Sum(Size a, Size b) => (a.Power == b.Power ? (a.LogPower - b.LogPower).Sign : (b.Power - a.Power).Sign) switch { > 0 => a, < 0 => b, _ => New(a.Factor + b.Factor, a.Power, a.LogPower) };
 
     private Size New(Term factor, Rational power, Rational logPower) => new(factor, power, logPower, SignOf(factor));
@@ -103,9 +158,14 @@ internal sealed class OneSidedLimit(Term c, int side)
         if (y.Low.Sign > 0) return Sign.Positive;
         if (y.High.Sign < 0) return Sign.Negative;
         if (y.Low.IsZero && y.High.IsZero) return Sign.Zero;
-        if (work > MostWork) return Sign.Unknown;
-        var isZero = Algebra.ShowsZero(number, null, out var steps);
+        return ShowsZero(number) ? Sign.Zero : Sign.Unknown;
+    }
+
+    private bool ShowsZero(Term term)
+    {
+        if (work > MostWork) return false;
+        var isZero = Algebra.ShowsZero(term, null, out var steps);
         work += steps;
-        return isZero ? Sign.Zero : Sign.Unknown;
+        return isZero;
     }
 }
