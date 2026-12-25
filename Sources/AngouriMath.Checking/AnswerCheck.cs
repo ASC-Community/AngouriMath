@@ -17,7 +17,7 @@ public enum CheckStatus
     Refuted,
     /// <summary>No claim could be made, or nothing is known about it.</summary>
     NotChecked,
-    /// <summary>Not proved. The kernel compared both sides at some points, and they agree there.</summary>
+    /// <summary>Not proved. It was compared by numbers only: two sides at some points, or rounded solutions with the equation. No difference was found.</summary>
     CheckedByNumbers,
     /// <summary>The claim is proved, but <see cref="Checked.LeftOut"/> says what it does not cover.</summary>
     ProvedInPart,
@@ -32,7 +32,7 @@ public enum CheckStatus
 /// <param name="Reason">Why it is not proved. Empty if it is.</param>
 public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<string> LeftOut, string Reason);
 
-/// <summary>Turns an answer of the engine into a claim, and lets the kernel check it. The claim is about real numbers.</summary>
+/// <summary>Turns an answer of the engine into a claim, and lets the kernel check it. The claim is about real numbers, but for <see cref="AreAllComplexRoots"/>.</summary>
 /// <remarks>
 /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the variables for which the engine has a real value for both sides.
 /// Then these values are equal. For an antiderivative, take any real numbers for which it has one for F and f. Then F has a value in the kernel too, and

@@ -20,7 +20,7 @@ namespace AngouriMath.Checking.Tests;
 /// <summary>Rule 3 of <see cref="RootTranslation"/>, against the engine's own values, and claims about roots against roots that are known.</summary>
 public class RootsTest(ITestOutputHelper output)
 {
-    private static readonly string[] Leaves = ["a", "b", "0", "1", "-1", "2", "-3", "1/2", "sqrt(2)", "sqrt(8)", "sqrt(-2)", "sqrt(-3)", "sqrt(1/2)"];
+    private static readonly string[] Leaves = ["a", "b", "0", "1", "-1", "2", "-3", "1/2", "sqrt(2)", "sqrt(8)", "sqrt(-2)", "sqrt(-3)", "sqrt(1/2)", "i", "2 - i"];
     // Two different roots are refused, so the roots in one number are of the same s.
     private static readonly string[] OfRoot = ["sqrt(s)", "sqrt(4 * s)", "sqrt(s / 9)", "1 / sqrt(s)", "sqrt(1 / s)", "s^(-1/2)", "s^(3/2)", "sqrt(s * b / b)", "sqrt(s * (a - 1) / (4 * a - 4))"];
     private static readonly string[] OfTwo = ["u + v", "u - v", "u * v", "u * v", "u / v", "u + v", "-u", "sqrt(u)", "u^2", "u^(-1)", "u^(-2)", "u^3", "u / u", "u - u"];
@@ -177,6 +177,7 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("domain(x, RR) = domain(a + 1, CC)", "{ domain(domain(a, RR) + 1, Any) }", "for all real a, the real roots of x - a - 1 = 0 are exactly: a + 1")]
     [InlineData("x + b = 0", "{ -1 provided b = 1, -b provided not b = 1 }", "for all real b with b - 1 = 0, the real roots of x + b = 0 are exactly: -1; and for all real b with b - 1 != 0, the real roots of x + b = 0 are exactly: -b")]
     [InlineData("x^2 + 1 = 0", "{ 0 provided 1 > 2 }", "x^2 + 1 = 0 has no real roots")]
+    [InlineData("x + a = 0", "{ i * i * a }", "for all real a, the real roots of x + a = 0 are exactly: -a")]
     [InlineData("x_1 = x", "{ x_1 }", "for all real a, the real roots of -x + a = 0 are exactly: a. Here a stands for x_1")]
     public void Proved(string equation, string answer, string claim)
     {
@@ -238,7 +239,7 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x > 2", "{ }", "x > 2 is not an equation")]
     [InlineData("0 * x = 0", "RR", "the answer is not a list of numbers")]
     [InlineData("x = 1", "{ x }", "the answer has x in it")]
-    [InlineData("x^2 = -1", "{ i, -i }", "i is not a real number that can be written exactly")]
+    [InlineData("x^2 = -1", "{ i, -i }", "i is not a real number, and the claim is about real ones")]
     [InlineData("x^2 = -2", "{ sqrt(-2), -sqrt(-2) }", "sqrt(-2) is not a real number, and the claim is about real ones")]
     [InlineData("sin(x) = 0", "{ 0 }", "sin(x) is not made of letters, fractions and one square root")]
     [InlineData("x^2 = pi", "{ sqrt(pi), -sqrt(pi) }", "pi is not a fraction")]
@@ -268,8 +269,12 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x = 5", "{ 5 provided sqrt(-2) > sqrt(-2) - 1 }", "the condition sqrt(-2) > sqrt(-2) - 1 does not compare two polynomials")]
     [InlineData("x = 5", "{ 5 provided not sqrt(a) < sqrt(a) }", "the condition not sqrt(a) < sqrt(a) does not compare two polynomials")]
     [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, 7 provided sqrt(a) < sqrt(a) + 1 and a < 0 }", "the condition sqrt(a) < sqrt(a) + 1 and a < 0 does not compare two polynomials")]
-    // The engine's number is right, but the root of a number below 0 has no term.
-    [InlineData("x^3 = -2", "{ (-2)^(1/3) }", "no real number was found for (-2) ^ (1/3)")]
+    // The root of a number below 0 has no term, and the engine's number is not close to a solution.
+    [InlineData("x^3 = -2", "{ (-2)^(1/3) + 10^(-9) }", "")]
+    [InlineData("x^3 = -2", "{ (-2)^(1/3), 1 }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers 1 is not close to a root")]
+    [InlineData("x^3 = -2", "{ (-2)^(1/3), (-2)^(1/3) * i }", "the kernel finds no real number for (-2) ^ (1/3)")]
+    [InlineData("(x^3 + 2) * (x - 1) = 0", "{ (-2)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers these are not the 2 different real roots")]
+    [InlineData("x^2 + a^2 = 0", "{ i * a, -i * a }", "i * a is not a real number, and the claim is about real ones")]
     [InlineData("x = a", "{ sqrt(1 + sqrt(a)) }", "it has a square root in a square root")]
     [InlineData("(x^2 + x + 1) * (x - a) = 0", "{ a, (-1 - sqrt(-3))/2, (-1 + sqrt(-3))/2 }", "(-1 - sqrt(-3)) / 2 is not a real number, and the claim is about real ones")]
     [InlineData("(x^2 - 2)^40 = 0", "{ sqrt(2), -sqrt(2) }", "the degree is too high for numbers of this length")]
@@ -282,6 +287,15 @@ public class RootsTest(ITestOutputHelper output)
         var result = Roots(equation, answer);
         Assert.Equal(CheckStatus.NotChecked, result.Status);
         if (reason != "") Assert.Equal(reason, result.Reason);
+    }
+
+    /// <summary>The root of a number below 0 has no term. So the kernel knows where the solutions are, but not that the numbers of the answer are there.</summary>
+    [Fact]
+    public void OnlyTheEngineKnowsTheNumber()
+    {
+        var result = Roots("x^3 = -2", "{ (-2)^(1/3) }");
+        Assert.Equal((CheckStatus.CheckedByNumbers, "the real roots of x^3 + 2 = 0 are exactly: one between -1.259921050021 and -1.259921049768", "the kernel finds no real number for (-2) ^ (1/3)"), (result.Status, result.Claim, result.Reason));
+        Assert.Equal("whether these are (-2) ^ (1/3): only the engine says so", Assert.Single(result.LeftOut));
     }
 
     /// <summary>A number that is not a solution, but too close to one for the kernel to see it.</summary>

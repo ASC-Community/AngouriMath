@@ -71,6 +71,11 @@ internal sealed class Translation
         return null;
     }
 
+    /// <summary>The same for claims about complex numbers. There domain(a, RR) has no value for a = i, so a variable with such a codomain is refused too.</summary>
+    internal static string? WhyNotReadOverComplex(params Entity[] all)
+        => WhyNotRead(all) ?? (Levels(all).SelectMany(level => level).FirstOrDefault(e => e is Variable and not Constant && e.Codomain < Domain.Complex) is { } v
+            ? $"a variable has the codomain {v.Codomain}, and the claim is about complex numbers" : null);
+
     /// <summary>Whether the entity has the same value as with any other codomain, for real variables.</summary>
     private static bool CodomainChangesNothing(Entity e) => e.Codomain == Domain.Any || e switch
     {

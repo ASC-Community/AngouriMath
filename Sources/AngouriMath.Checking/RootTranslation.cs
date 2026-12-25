@@ -10,6 +10,7 @@ using AngouriMath.Core;
 using AngouriMath.Kernel;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
+using Complex = AngouriMath.Entity.Number.Complex;
 using Fraction = AngouriMath.Kernel.Rational;
 using Rational = AngouriMath.Entity.Number.Rational;
 
@@ -24,6 +25,10 @@ namespace AngouriMath.Checking;
 /// - A side of a comparison is not real. <see cref="RootsWithLetters"/> takes only sides without a root, each by itself.
 /// A part of a number may be not real. Then the engine goes through complex numbers, and each step is right there too: sqrt(s) sqrt(s) = s also for s below 0,
 /// and sqrt(k^2 s) = k sqrt(s) for a number k above 0. So sqrt(a) - sqrt(a) is 0 for a = -1, but sqrt(a) >= sqrt(a) has no value.
+///
+/// Over the complex numbers rule 3 is: give each variable a complex number. If q and t are not 0 then, the entity has this value, with the principal square root.
+/// The steps are the same. Each is an identity of fractions, or one of the two about roots above, or sqrt(r) sqrt(s) = sqrt(r s) for numbers r and s that are not both below 0,
+/// and -sqrt(r s) if both are.
 /// </remarks>
 internal sealed class RootTranslation(Translation translation)
 {
@@ -43,7 +48,7 @@ internal sealed class RootTranslation(Translation translation)
     {
         if (Of(e) is not { } number) return null;
         if (number.Factor.IsZero && !number.Below.Letters.Contains(PolynomialInNames.X)) return number.Below.Over(1) is { } q ? (1 / q * number.Center, 1) : (number.Center, number.Below);
-        WhyNot = number.Factor.IsZero ? $"{e} has x below a line" : $"{e} has a square root";
+        WhyNot = number.Factor.IsZero ? $"{e} has x below a line" : $"{e} has {(number.Radicand.Over(number.Under) == -1 ? "i in it" : "a square root")}";
         return null;
     }
 
@@ -58,6 +63,9 @@ internal sealed class RootTranslation(Translation translation)
     {
         Rational { ERational: var q } => q is { IsFinite: true } r ? new(Limited(Translation.FractionOf(r)), 1) : No($"{e} is not a finite real number"),
         Real { IsFinite: true } => No($"{e} is a rounded number"),
+        // u + v i is u + v sqrt(-1).
+        Complex { RealPart: Rational { IsFinite: true } u, ImaginaryPart: Rational { IsFinite: true } v } => new(Limited(Translation.FractionOf(u.ERational)), Limited(Translation.FractionOf(v.ERational)), -1, 1, 1),
+        Complex { IsFinite: true } => No($"{e} is a rounded number"),
         Number => No($"{e} is not a real number"),
         Constant => No($"{e} is not a fraction"),
         Variable v => new(PolynomialInNames.Letter(translation.LetterOf(v)), 1),
@@ -95,8 +103,9 @@ internal sealed class RootTranslation(Translation translation)
             var (c, d, m, n, t) = (a.Center, b.Center, a.Factor, k * b.Factor, a.Under);
             return Keep(Simple(Plus(Times(Times(c, d), t), Times(Times(m, n), a.Radicand)), Times(Plus(Times(c, n), Times(d, m)), t), a.Radicand, t, Times(q, t)), b.Under);
         }
-        // sqrt(2) sqrt(3) = sqrt(6). For numbers below 0 it would have the other sign.
-        return a.Center.IsZero && b.Center.IsZero && Ratio(a) is { Sign: > 0 } r && Ratio(b) is { Sign: > 0 } s ? Simple(0, Times(a.Factor, b.Factor), r * s, 1, q) : No("it has two different square roots");
+        // sqrt(2) sqrt(3) = sqrt(6), and i sqrt(3) = sqrt(-3). With both numbers below 0 it has the other sign: sqrt(-2) sqrt(-3) = -sqrt(6).
+        return a.Center.IsZero && b.Center.IsZero && Ratio(a) is { } r && Ratio(b) is { } s
+            ? Simple(0, Times(r.Sign < 0 && s.Sign < 0 ? -1 : 1, Times(a.Factor, b.Factor)), r * s, 1, q) : No("it has two different square roots");
 
         static Fraction? Ratio(RootWithNames number) => number.Under.Over(1) is { } t ? number.Radicand.Over(t) : null;
     }

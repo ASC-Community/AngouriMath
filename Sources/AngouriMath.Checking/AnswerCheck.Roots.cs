@@ -27,8 +27,10 @@ public static partial class AnswerCheck
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
+        => Translation.WhyNotRead(equation, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false);
+
+    private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
-        if (Translation.WhyNotRead(equation, answer) is { } why) return NotChecked(why);
         if (equation is not Equalsf(var left, var right)) return NotChecked($"{equation} is not an equation");
         if (answer is not Set.FiniteSet { Elements: var elements }) return NotChecked("the answer is not a list of numbers");
         if (Translation.NamesIn(answer).Contains(x.Name)) return NotChecked($"the answer has {x} in it");
@@ -37,14 +39,14 @@ public static partial class AnswerCheck
         var polynomial = new RootTranslation(translation);
         if (polynomial.Polynomial(left - right) is not var (p, q)) return NotChecked(polynomial.WhyNot!);
         var all = elements.ToList();
-        return translation.Letters == "" && !all.Any(e => e is Providedf)
-            ? RootsWithoutLetters(p.At(_ => new(0, 1)), all, translation)
-            : new RootsWithLetters(p, q, translation).Check(all);
+        if (translation.Letters != "" || all.Any(e => e is Providedf)) return new RootsWithLetters(p, q, translation, isComplex).Check(all);
+        var withoutLetters = p.At(_ => new(0, 1));
+        if (!withoutLetters.IsZero && (long)withoutLetters.Degree * withoutLetters.Degree * withoutLetters.Coefficients.Max(Translation.LengthOf) > 100_000) return NotChecked("the degree is too high for numbers of this length");
+        return isComplex ? ComplexRootsWithoutLetters(withoutLetters, all, translation) : RealRootsWithoutLetters(withoutLetters, all, translation);
     }
 
-    private static Checked RootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
+    private static Checked RealRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {
-        if (!p.IsZero && (long)p.Degree * p.Degree * p.Coefficients.Max(Translation.LengthOf) > 100_000) return NotChecked("the degree is too high for numbers of this length");
         var numbers = new List<(string Text, QuadraticNumber? Exact, Fraction Low, Fraction High)>();
         var leftOut = new List<string>();
         Finding.Refuted? wrong = null;
@@ -52,15 +54,12 @@ public static partial class AnswerCheck
         {
             if (e is Real { IsFinite: true } rounded and not Rational)
             {
-                if (rounded.EDecimal.Exponent.Abs().CompareTo(Translation.LongestNumber / 4) > 0) return NotChecked($"{e} is too large or too small");
-                var value = Translation.FractionOf(PeterO.Numbers.ERational.FromEDecimal(rounded.EDecimal));
+                if (FractionOf(rounded) is not { } value) return NotChecked($"{e} is too large or too small");
                 numbers.Add(("", null, value, value));
             }
             else if (new RootTranslation(translation).Of(e) is { } root)
             {
-                Fraction Over(PolynomialInNames above, PolynomialInNames below) => above.Over(1)!.Value / below.Over(1)!.Value;
-                var (c, m, s) = (Over(root.Center, root.Below), Over(root.Factor, root.Below), Over(root.Radicand, root.Under));
-                var exact = m.Sign < 0 ? QuadraticNumber.Minus(c, m * m * s) : QuadraticNumber.Plus(c, m * m * s);
+                var exact = WithoutLetters(root);
                 if (!exact.IsReal) return NotChecked($"{e} is not a real number, and the claim is about real ones");
                 if (!p.IsZeroAt(exact)) wrong ??= new($"{exact} is not a root");
                 if (Enclosure.Of(exact.Center + (exact.HasMinus ? -1 : 1) * Term.Sqrt(exact.Radicand), 256) is not { } near) return NotChecked($"{e} is too large");
@@ -68,8 +67,8 @@ public static partial class AnswerCheck
             }
             else
             {
-                if (translation.Of(e) is not { } term) return NotChecked(translation.WhyNot!);
-                if (Enclosure.Of(term, 256) is not { } near) return NotChecked($"no real number was found for {e}");
+                if (translation.Of(e) is not { } term) return RealRootsByNumbers(p, answer, translation.WhyNot!);
+                if (Enclosure.Of(term, 256) is not { } near) return RealRootsByNumbers(p, answer, $"the kernel finds no real number for {e}");
                 // p(term) = 0, by Horner's rule.
                 var sign = Decide.SignOf(p.Coefficients.Reverse().Aggregate((Term)0, (value, c) => value * term + c));
                 if (sign is Sign.Positive or Sign.Negative) wrong ??= new($"{term} is not a root");
@@ -110,6 +109,28 @@ public static partial class AnswerCheck
             || one.From < one.To && (p.At(one.From).IsZero || p.At(one.To).IsZero || p.CountDifferentRealRoots(one.From, one.To) > 1)).Any();
     }
 
+    /// <summary>For an answer with a number that the kernel does not know, such as (-2)^(1/3). Only the engine says where that is.</summary>
+    private static Checked RealRootsByNumbers(Polynomial p, List<Entity> answer, string why)
+    {
+        if (p.IsZero || answer.Select(Near.Of).ToList() is var numbers && numbers.Any(number => number is null || number.IsNotReal)) return NotChecked(why);
+        var intervals = numbers.Select(number => Around(number!.U, number.U, 10)).ToList();
+        if (RootSet.CheckRealIntervals(p, intervals) is Finding.Refuted)
+            return NotChecked($"{why}, and by numbers {(numbers.Find(number => !number!.IsCloseToARootOf(p)) is { } far ? $"{far.Text} is not close to a root" : $"these are not the {p.CountDifferentRealRoots()} different real roots")}");
+        return new(CheckStatus.CheckedByNumbers, $"the real roots of {p} = 0 are exactly: {string.Join("; ", intervals.Select(one => $"one between {Decimal(one.From)} and {Decimal(one.To)}"))}",
+                [$"whether these are {string.Join("; ", numbers.Select(number => number!.Text))}: only the engine says so"], why);
+    }
+
+    private static QuadraticNumber WithoutLetters(RootWithNames root)
+    {
+        static Fraction Over(PolynomialInNames above, PolynomialInNames below) => above.Over(1)!.Value / below.Over(1)!.Value;
+        var (c, m, s) = (Over(root.Center, root.Below), Over(root.Factor, root.Below), Over(root.Radicand, root.Under));
+        return m.Sign < 0 ? QuadraticNumber.Minus(c, m * m * s) : QuadraticNumber.Plus(c, m * m * s);
+    }
+
+    /// <summary>The digits of a number as a fraction. Null if there are too many.</summary>
+    private static Fraction? FractionOf(Real rounded)
+        => rounded.EDecimal.Exponent.Abs().CompareTo(Translation.LongestNumber / 4) > 0 ? null : Translation.FractionOf(PeterO.Numbers.ERational.FromEDecimal(rounded.EDecimal));
+
     // From low - d to high + d, where d is 10^(-digits) times the larger of the two. Both ends are rounded to the outside, by at most d/100.
     private static Interval Around(Fraction low, Fraction high, int digits)
     {
@@ -121,10 +142,12 @@ public static partial class AnswerCheck
         while (d * Ten(places) < 100) places++;
         return new(Down((low - d) * Ten(places)) / Ten(places), -Down(-(high + d) * Ten(places)) / Ten(places));
 
-        static Fraction Size(Fraction q) => q.Sign < 0 ? -q : q;
-        static Fraction Ten(int power) => new(BigInteger.Pow(10, power), 1);
         static Fraction Down(Fraction q) => new(BigInteger.Divide(q.Numerator - (q.Sign < 0 ? q.Denominator - 1 : 0), q.Denominator), 1);
     }
+
+    private static Fraction Size(Fraction q) => q.Sign < 0 ? -q : q;
+
+    private static Fraction Ten(int power) => new(BigInteger.Pow(10, power), 1);
 
     // The fraction is a whole number divided by a power of 10.
     private static string Decimal(Fraction q)
