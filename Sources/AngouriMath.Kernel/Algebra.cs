@@ -20,6 +20,8 @@ namespace AngouriMath.Kernel;
 /// Before ln x becomes a letter, it is written with simpler ones, by the rules at <see cref="Ln"/>.
 /// A power of e becomes a letter too, but a product has at most one: e^a e^b = e^(a + b). See <see cref="Settled"/> for the rest.
 /// A product also has at most one sine or cosine, as two of them are a sum: sin a sin b = (cos(a - b) - cos(a + b))/2. See <see cref="SineOrCosine"/>.
+/// A sine or cosine of n arctan a + b, for a whole number n, is written with those of b. See <see cref="WithLessArctan"/>.
+/// So a sum such as 4 arctan 1 - pi is shown to be 0 by its sine. See <see cref="IsZeroAngle"/>.
 /// </remarks>
 internal sealed class Algebra
 {
@@ -37,25 +39,40 @@ internal sealed class Algebra
     private readonly List<Fraction> angles = [];
     private readonly Dictionary<string, (int Index, int Sign)> knownAngles = [];
     private readonly Dictionary<string, Dictionary<string, Term>?> knownPairsOfAngles = [];
+    private readonly Dictionary<char, Fraction?> knownWithLessArctan = [];
+    private readonly Dictionary<(int, int), (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)?> knownOfArctan = [];
     // One step of work takes up to some 0.1 milliseconds. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
     private const int MostWork = 20_000;
     private int work;
+    private bool sumsOfArctan;
     private bool TooMuch => work > MostWork;
 
     private Algebra(bool rootsAreLetters, bool rulesForAngles) => (this.rootsAreLetters, this.rulesForAngles) = (rootsAreLetters, rulesForAngles);
 
     /// <summary>True if this shows that the term is 0. The term has to have a value, so nothing in it is divided by 0.</summary>
-    /// <remarks>First without the rules for sines and cosines, as they turn a product of n of them into a sum of 2^(n - 1).</remarks>
+    /// <remarks>
+    /// First without the rules for sines and cosines, as they turn a product of n of them into a sum of 2^(n - 1).
+    /// Sums of arctangents come last, as each of them is a question of its own. So nothing that is shown without them is lost.
+    /// </remarks>
     public static bool ShowsZero(Term term)
     {
         var algebra = new Algebra(rootsAreLetters: false, rulesForAngles: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true, rulesForAngles: false);
-        return algebra.Shows(term) || algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine) && new Algebra(rootsAreLetters: false, rulesForAngles: true).Shows(term);
+        if (algebra.Shows(term)) return true;
+        var work = 0;
+        if (algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine))
+        {
+            var angles = new Algebra(rootsAreLetters: false, rulesForAngles: true);
+            if (angles.Shows(term)) return true;
+            // What takes long there takes long here too, so half of that work counts.
+            work = angles.work / 2;
+        }
+        return algebra.letters.Any(letter => letter.Function is Term.Arctangent) && new Algebra(rootsAreLetters: false, rulesForAngles: false) { sumsOfArctan = true, work = work }.Shows(term);
     }
 
     private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction.Above) && !TooMuch;
 
-    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && settled.Values.All(IsZero);
+    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && (settled.Values.All(IsZero) || HasOnlyZeroAngles(settled));
 
     private bool IsZero(Term c)
     {
@@ -105,7 +122,8 @@ internal sealed class Algebra
 
     private Fraction? Worked(Term term)
     {
-        if (!HasLetters(term)) return new(new() { [""] = term }, One);
+        // The kernel is asked about left + (-1) right, so for right = 1/4 this is (-1) 1/4. It has to be one fraction.
+        if (!HasLetters(term)) return new(new() { [""] = term is Term.Product(var c, var d) ? Times(c, d) : term }, One);
         switch (term)
         {
             // a/b + c/d = (a d + c b)/(b d)
@@ -225,17 +243,22 @@ internal sealed class Algebra
         return sum;
     }
 
-    // The k for which the angle is x + k pi/12 with as simple an x as possible. The rules hold for each k, so this only decides what is recognised.
+    // How often a letter is in the angle: a c for which angle - c letter is as simple as possible. The rules hold for each c, so this only decides what is recognised.
+    private static Rational NumberOf(int letter, Fraction angle)
+    {
+        // For pi in (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
+        var last = angle.Below.Keys.Max(StringComparer.Ordinal)!;
+        return angle.Above.TryGetValue(string.Concat(((char)('a' + letter) + last).Order()), out var c) && c is Term.Constant(var above) && angle.Below[last] is Term.Constant(var below) && !below.IsZero ? above / below : 0;
+    }
+
+    // The k for which the angle is x + k pi/12 with as simple an x as possible.
     private BigInteger Twelfths(Fraction angle)
     {
         var pi = letters.FindIndex(letter => letter.Function is Term.CircleNumber);
-        // In (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
-        var last = angle.Below.Keys.Max(StringComparer.Ordinal)!;
-        if (pi < 0 || !angle.Above.TryGetValue(string.Concat(((char)('a' + pi) + last).Order()), out var c)) return 0;
-        if (c is not Term.Constant(var above) || angle.Below[last] is not Term.Constant(var below) || below.IsZero) return 0;
+        if (pi < 0) return 0;
         // The one that leaves the smallest denominator, and then the smallest size: 5/7 stays, and 2/9 = 4/12 - 1/9.
         // For x and -x it leaves opposite numbers. 1/8 is as far from 0 as from 3/12, and then the even k is taken.
-        var value = above / below;
+        var value = NumberOf(pi, angle);
         return Enumerable.Range(-6, 14).Select(j => Floor(12 * value) + j).MinBy(k =>
         {
             var left = value - new Rational(k, 12);
@@ -283,11 +306,63 @@ internal sealed class Algebra
         return knownPairsOfAngles[a + b] = result;
     }
 
-    /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a.</summary>
+    /// <summary>cos(n t) and sin(n t) for t = arctan a and n = 1, 2, 4, 8, ..., both over the same polynomial.</summary>
+    /// <remarks>
+    /// sin t = a cos t, and sin^2 t + cos^2 t = 1, so cos^2 t = 1/(1 + a^2). As t is between -pi/2 and pi/2, cos t is above 0. Hence
+    /// cos t = 1/sqrt(1 + a^2). There is no root in cos 2t = (cos^2 t - sin^2 t)/(cos^2 t + sin^2 t) and sin 2t = 2 sin t cos t/(cos^2 t + sin^2 t).
+    /// Both stay the same with x cos t and x sin t in place of cos t and sin t, for any x except 0. For a = p/q these can be q and p. Then 4t follows from 2t, and so on.
+    /// </remarks>
+    private (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)? OfArctan(int letter, int n)
+    {
+        if (letters[letter] is not (Term.Arctangent(var a), var (p, q))) return null;
+        // Known ones are the same objects, so that Settled sees that they have the same polynomial below.
+        if (knownOfArctan.TryGetValue((letter, n), out var known)) return known;
+        (Dictionary<string, Term>, Dictionary<string, Term>, Dictionary<string, Term>)? result = null;
+        if (n == 1)
+        {
+            if (Read(1 / Term.Sqrt(1 + a * a)) is var (above, below) && Product(q, above) is { } cos && Product(p, above) is { } sin && Product(q, below) is { } all) result = (cos, sin, all);
+        }
+        else if ((n == 2 ? (q, p, q) : OfArctan(letter, n / 2)) is var (c, s, _) && Product(c, c) is { } cc && Product(s, s) is { } ss && Product(c, s) is { } cs)
+            result = (Sum(cc, Negative(ss)), Sum(cs, cs), Sum(cc, ss));
+        return knownOfArctan[(letter, n)] = result;
+    }
+
+    /// <summary>The sine or cosine for this letter, if its angle is c arctan a + b with c above 1/2 or below -1/2, written with a c that is closer to 0. Otherwise null.</summary>
+    /// <remarks>
+    /// For t = n arctan a: sin(b + t) = sin b cos t + cos b sin t and cos(b + t) = cos b cos t - sin b sin t.
+    /// <see cref="Settled"/> asks again until c is from -1/2 to 1/2. So a whole c becomes 0.
+    /// </remarks>
+    private Fraction? WithLessArctan(char letter)
+    {
+        if (knownWithLessArctan.TryGetValue(letter, out var known)) return known;
+        // Null while this is worked out: then it never waits for itself.
+        knownWithLessArctan[letter] = null;
+        var (angle, cosine) = (angles[(letter - FirstAngle) / 2], (letter - FirstAngle) % 2 == 1);
+        for (var arctan = 0; arctan < letters.Count; arctan++)
+        {
+            var (c, n) = (NumberOf(arctan, angle), 1);
+            var twice = 2 * c.Sign * c;
+            if ((twice - 1).Sign <= 0) continue;
+            // The largest n below |c| + 1/2, so that what is left is above -1/2.
+            while (n < 1 << 20 && (twice + 1 - 4 * n).Sign > 0) n *= 2;
+            // Null for a letter that is not an arctangent.
+            if (OfArctan(arctan, n) is not var (cos, sin, below)) continue;
+            if (c.Sign < 0) sin = Negative(sin);
+            return knownWithLessArctan[letter] = Sum(angle, new(new() { [((char)('a' + arctan)).ToString()] = -n * c.Sign }, One)) is { } b
+                && SineOrCosine(cosine, b) is { } same && SineOrCosine(!cosine, b) is { } other && Product(same, cos) is { } x && Product(other, sin) is { } y
+                ? new(Sum(x, cosine ? Negative(y) : y), below)
+                : null;
+        }
+        return null;
+    }
+
+    /// <summary>A polynomial that is 0 exactly if this one is, without powers such as e^(3 ln x + a), as that is x^3 e^a, and without sines such as sin(arctan x + a).</summary>
     private Dictionary<string, Term>? Settled(Dictionary<string, Term> polynomial)
     {
         if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        if (!polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
+        // The sines come first. What is below them can have powers of e, so if both were done together, each round would bring in new powers.
+        var hasArctan = polynomial.Keys.Any(product => Split(product).Angle is var angle && angle != "" && WithLessArctan(angle[0]) is not null);
+        if (!hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
         // For each polynomial below, the sum of all that is above it.
         var above = new Dictionary<Dictionary<string, Term>, Dictionary<string, Term>>(ReferenceEqualityComparer.Instance);
         var one = One;
@@ -295,15 +370,19 @@ internal sealed class Algebra
         {
             Fraction? part = new(new() { [product] = c }, one);
             var (others, power, angle) = Split(product);
-            if (power != "" && Parts(power[0]) is var (factor, rest))
+            if (hasArctan)
+            {
+                if (angle != "" && WithLessArctan(angle[0]) is var (over, under)) part = Product(new() { [others + power] = c }, over) is { } r ? new(r, under) : null;
+            }
+            else if (power != "" && Parts(power[0]) is var (factor, rest))
                 part = Product(new() { [others + angle] = c }, factor.Above) is { } p && Exp(rest) is { } e && Product(p, e.Above) is { } q ? new(q, factor.Below) : null;
             if (part is not { } found) return null;
             above[found.Below] = above.TryGetValue(found.Below, out var before) ? Sum(before, found.Above) : found.Above;
         }
         Fraction? sum = new(new(), One);
-        foreach (var (below, over) in above) sum = sum is { } x ? Sum(x, new(over, below)) : null;
+        foreach (var (below, all) in above) sum = sum is { } x ? Sum(x, new(all, below)) : null;
         work++;
-        return sum is { } all && !TooMuch ? Settled(all.Above) : null;
+        return sum is { } total && !TooMuch ? Settled(total.Above) : null;
     }
 
     // e^(c ln x + a) = x^n e^((c - n) ln x + a), with n the whole part of c, and with square roots of x in the same way. Null if there is nothing to take out.
@@ -380,6 +459,79 @@ internal sealed class Algebra
 
     // 1, -1, or 0 if this does not show the sign.
     private static int SignOf(Term x) => Enclosure.Of(x, 64) is { } number ? number.Low.Sign > 0 ? 1 : number.High.Sign < 0 ? -1 : 0 : 0;
+
+    // ---- sums of arctangents
+
+    private bool IsArctan(char letter) => letter < FirstPower && letters[letter - 'a'].Function is Term.Arctangent;
+
+    // What is left of a product without some of its letters. Null if it does not have them.
+    private static string? Without(string product, string others)
+    {
+        foreach (var letter in others)
+        {
+            if (product.IndexOf(letter) is var at && at < 0) return null;
+            product = product.Remove(at, 1);
+        }
+        return product;
+    }
+
+    // For ln 2 and 5 ln 2 arctan 1 + 3 ln 2 pi + pi it is 5 arctan 1 + 3 pi.
+    private static Dictionary<string, Term> Beside(string others, Dictionary<string, Term> polynomial)
+    {
+        var result = new Dictionary<string, Term>();
+        foreach (var (product, c) in polynomial)
+            if (Without(product, others) is { } left) result[left] = c;
+        return result;
+    }
+
+    // ln 2 arctan 1 - ln 2 pi/4 + arctan 3 + arctan(1/3) - pi/2 is ln 2 times one angle, and another angle. It is 0 if both of them are.
+    private bool HasOnlyZeroAngles(Dictionary<string, Term> polynomial)
+    {
+        if (!sumsOfArctan || !polynomial.Keys.Any(product => product.Any(IsArctan))) return false;
+        var left = polynomial.Where(part => !IsZero(part.Value)).ToDictionary();
+        while (left.Count > 0)
+        {
+            // What is beside an arctangent in some product, such as this ln 2. All that has it too is taken out, if that is 0 together.
+            var others = left.Keys.SelectMany(product => product.Where(IsArctan).Select(arctan => Without(product, arctan.ToString())!)).Distinct()
+                .FirstOrDefault(others => (work += left.Count / 100) <= MostWork && IsZeroAngle(Beside(others, left)));
+            if (others is null) return false;
+            left = left.Where(part => Without(part.Key, others) is null).ToDictionary();
+        }
+        return true;
+    }
+
+    /// <summary>Shows that a sum of arctangents, pi and other numbers is 0.</summary>
+    /// <remarks>
+    /// Between -pi and pi, sin t is 0 for t = 0 only. So t = 0 if an enclosure shows that t is between -3 and 3, and the rules for sines show that sin t = 0.
+    /// There is an enclosure only if t has a value.
+    /// The rules need whole multiples of the arctangents and of pi/12, and for even ones they need no roots.
+    /// So t is the sum times a number: for arctan(1)/2 - pi/8 it is 2 arctan 1 - pi/2.
+    /// </remarks>
+    private bool IsZeroAngle(Dictionary<string, Term> sum)
+    {
+        var (above, below, value) = (BigInteger.Zero, BigInteger.One, (Term)0);
+        foreach (var (product, c) in sum)
+        {
+            if (product.Any(letter => letter >= FirstPower)) return false;
+            value += product.Aggregate(c, (x, letter) => x * letters[letter - 'a'].Function);
+            var isPi = product.Length == 1 && letters[product[0] - 'a'].Function is Term.CircleNumber;
+            if (!isPi && !product.Any(IsArctan)) continue;
+            if (c is not Term.Constant(var number)) return false;
+            // The sines of k pi/12 are known.
+            if (isPi) number = 12 * number;
+            (above, below) = (BigInteger.GreatestCommonDivisor(above, number.Numerator), below / BigInteger.GreatestCommonDivisor(below, number.Denominator) * number.Denominator);
+        }
+        // An enclosure works out each function in the sum, also those in the arguments of others, and each of these has a letter. That is up to some 5 steps for each.
+        work += sum.Count + 5 * letters.Count;
+        if (TooMuch) return false;
+        var whole = new Rational(2 * below, above);
+        if (Enclosure.Of(whole * value, 64) is not { } t || (t.Low + 3).Sign <= 0 || (3 - t.High).Sign <= 0 || t.Low.Sign * t.High.Sign > 0) return false;
+        // This one does not look at sums of arctangents, so it ends.
+        var other = new Algebra(rootsAreLetters: false, rulesForAngles: true) { work = work };
+        var isZero = other.Shows(Term.Sin(whole * value));
+        work = other.work;
+        return isZero;
+    }
 
     // ---- the letters
 
@@ -485,6 +637,8 @@ internal sealed class Algebra
         foreach (var (product, c) in q) Add(sum, product, c);
         return sum;
     }
+
+    private static Dictionary<string, Term> Negative(Dictionary<string, Term> p) => p.ToDictionary(part => part.Key, part => Times(-1, part.Value));
 
     private Dictionary<string, Term>? Product(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
