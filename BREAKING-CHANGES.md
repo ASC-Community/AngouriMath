@@ -201,6 +201,28 @@ function that jumps. The row echelon forms change with the rank.
 
 [#3183](https://github.com/asc-community/AngouriMath/issues/3183)
 
+### Arithmetic of a set with itself takes every pair
+
+**Silent.** Arithmetic of two sets takes every pair of members, and that of two equal ones did not: `a * a` was `a^2`, a power
+takes the power of each member, and `Simplify` read `a - a` as 0. Where the operation is not carried out it is left as it is.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{1, -1} * {1, -1}` | `{ 1 }` | `{ 1, -1 }` |
+| `{1, 2} * {1, 2}` | `{ 1, 4 }` | `{ 1, 2, 4 }` |
+| `2 in {1, 2} * {1, 2}` | `False` | `True` |
+| `[-1; 1] * [-1; 1]` | `[0; 1]` | `[-1; 1]` |
+| `-1 in [-1; 1] * [-1; 1]` | `False` | `True` |
+| `[1; 2] - [1; 2]`, simplified | `0` | `[1; 2] - [1; 2]` |
+| `[a; b] / [a; b]`, simplified | `1 provided not [a; b] = 0` | `[a; b] / [a; b]` |
+| `[a; b] * [a; b]` | `[a; b] ^ 2` | `[a; b] * [a; b]` |
+| `x * [1; 2] * [1; 2]`, simplified | `x * [1; 4]` | `x * [1; 2] * [1; 2]` |
+| `{4, 6} mod {4, 6}` | `0 provided not { 4, 6 } = 0` | `{ 0, 4, 2 }` |
+| `gcd({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 2, 6 }` |
+| `lcm({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 12, 6 }` |
+
+`{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
