@@ -19,15 +19,15 @@ public abstract record Finding
     public sealed record Refuted(string Reason) : Finding;
 }
 
-/// <summary>Checks a claimed solution set of the equation p(x) = 0 over the complex numbers.</summary>
+/// <summary>Checks a claimed solution set of the equation p(x) = 0.</summary>
 public static class RootSet
 {
-    /// <summary>Whether the claimed numbers are roots of p, and all of them.</summary>
+    /// <summary>Whether the claimed numbers are complex roots of p, and all of them.</summary>
     /// <remarks>
     /// Theorem. Let p be a polynomial that is not 0, with k different complex roots. If k different numbers are roots of p, there is no
     /// other root. Each hypothesis is decided exactly, so this check always gives an answer.
     /// </remarks>
-    public static Finding Check(Polynomial p, IEnumerable<QuadraticNumber> claimed)
+    public static Finding CheckComplex(Polynomial p, IEnumerable<QuadraticNumber> claimed)
     {
         if (p.IsZero) return new Finding.Refuted("every number is a root of the zero polynomial");
 
