@@ -21,11 +21,14 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
     private const int MostQuestions = 1000;
     private readonly Term from, to;
     private readonly int digits;
+    private readonly bool asksForSigns;
     private readonly Dictionary<Term, Term?> derivatives = new(ReferenceEqualityComparer.Instance);
     private int questions, ends;
 
-    public Part(Term from, Term to, Enclosure? x, int digits) : base(ReferenceEqualityComparer.Instance)
-        => (this.from, this.to, this.digits, this[Term.X]) = (from, to, digits, x);
+    /// <param name="from">One end.</param><param name="to">The other end.</param><param name="x">An enclosure of all x.</param><param name="digits">The digits of the enclosures.</param>
+    /// <param name="asksForSigns">Whether <see cref="IsAtLeast0"/> is asked about what is under a root. That finds more, and takes longer.</param>
+    public Part(Term from, Term to, Enclosure? x, int digits, bool asksForSigns) : base(ReferenceEqualityComparer.Instance)
+        => (this.from, this.to, this.digits, this.asksForSigns, this[Term.X]) = (from, to, digits, asksForSigns, x);
 
     /// <summary>The steps of work until now. A function is some ten steps. A term with a number in the place of x is a thousand, as the algebra may be asked.</summary>
     public int Work => Keys.Sum(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot ? 1 : 10) + questions + 1000 * ends;
@@ -56,7 +59,7 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
     /// So it is at least as large as at one of the two ends.</remarks>
     public bool IsAtLeast0(Term t, int turns = 2)
     {
-        return Of(t) is { } y && (y.Low.Sign >= 0 || MayAsk() && (t is Term.Product(var a, var b) && (ReferenceEquals(a, b) || IsAtLeast0(a, turns) && IsAtLeast0(b, turns))
+        return Of(t) is { } y && (y.Low.Sign >= 0 || asksForSigns && MayAsk() && (t is Term.Product(var a, var b) && (ReferenceEquals(a, b) || IsAtLeast0(a, turns) && IsAtLeast0(b, turns))
             || turns > 0 && HasOneSign() && IsAtLeast0For(from) && IsAtLeast0For(to)));
 
         bool HasOneSign() => Derivative.Of(t, derivatives) is { } slope && (IsAtLeast0(slope, turns - 1) || IsAtLeast0(-1 * slope, turns - 1));

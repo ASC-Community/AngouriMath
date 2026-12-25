@@ -22,7 +22,7 @@ public readonly partial record struct Enclosure
     {
         Rational low = 0, high = 0;
         var integrand = (b - a) * f;
-        return ForAllParts(a, b, leastCuts, IsShown, out near) ? new(low, high) : null;
+        return ForAllParts(a, b, leastCuts, false, IsShown, out near) ? new(low, high) : null;
 
         bool IsShown(Part part, Rational width)
         {
@@ -38,9 +38,10 @@ public readonly partial record struct Enclosure
     /// The parts have their ends in common, so together they are all of [0, 1].
     /// </remarks>
     /// <param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="leastCuts">So many times each part is cut at least.</param>
+    /// <param name="asksForSigns">See <see cref="Part"/>.</param>
     /// <param name="isShown">Whether it is shown for a part. It also gets the width of the part, where 1 is that of all of it.</param>
     /// <param name="near">Where it is not shown, roughly.</param>
-    internal static bool ForAllParts(Term a, Term b, int leastCuts, Func<Part, Rational, bool> isShown, out Rational? near)
+    internal static bool ForAllParts(Term a, Term b, int leastCuts, bool asksForSigns, Func<Part, Rational, bool> isShown, out Rational? near)
     {
         // A step of work takes up to some 0.03 milliseconds, and a function is some ten steps.
         const int MostCuts = 128, MostWork = 100_000;
@@ -51,10 +52,10 @@ public readonly partial record struct Enclosure
         {
             var (from, cuts) = next;
             var (width, digits) = (PowerOf2(-cuts), 64 + 2 * cuts);
-            var t = new Part(from, from + width, new Enclosure(from, from + width), digits);
+            var t = new Part(from, from + width, new Enclosure(from, from + width), digits, false);
             var x = t.Of(At(Term.X));
             work += t.Work;
-            var part = new Part(At(from), At(from + width), x, digits);
+            var part = new Part(At(from), At(from + width), x, digits, asksForSigns);
             var shown = cuts >= leastCuts && x is not null && isShown(part, width);
             work += part.Work;
             if (shown) continue;

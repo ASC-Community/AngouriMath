@@ -105,7 +105,9 @@ public class IntegralWithExceptionsTest
     // F' or f has no value for infinitely many x
     [InlineData("1", "0", "1", "1", "x + 0*sqrt(abs(x) - x)")]
     [InlineData("1", "-1", "2", "3", "x + 0*sqrt(abs(x) - x)")]
+    [InlineData("1", "-1", "2", "3", "x + 0*abs(abs(x) - x)")]    // F has a value for each x. F' has none above 0
     [InlineData("1", "-1", "1", "2", "x + sqrt(0*x)")]
+    [InlineData("1 + 0/sqrt(x)", "-1", "1", "2", "x")]
     [InlineData("1 + 0/(abs(x) - x)", "-1", "1", "2", "x")]
     [InlineData("1 + 0*sqrt(x)", "-1", "1", "2", "x")]
     [InlineData("1 + 0*ln(x)", "-1", "1", "2", "x")]
@@ -128,7 +130,7 @@ public class IntegralWithExceptionsTest
     // ---- what is shown about all x of a part at once
 
     private static Part From(Term from, Term to, int digits = 64)
-        => new(from, to, new(Enclosure.Of(from, digits)!.Value.Low, Enclosure.Of(to, digits)!.Value.High), digits);
+        => new(from, to, new(Enclosure.Of(from, digits)!.Value.Low, Enclosure.Of(to, digits)!.Value.High), digits, true);
 
     [Fact] public void IsAtLeast0()
     {
@@ -153,7 +155,7 @@ public class IntegralWithExceptionsTest
         foreach (var t in new[] { 1 / X, 1 + 1 / X, 2 * (1 / X), 1 / X / X, 1 / (X * X), 1 / Sqrt(X), 1 / Sin(X), 1 / (1 - Cos(X)), 1 / (X * X + X * X * X), 1 / (Exp(X) - 1), 1 / X + 1 / Sin(X), 1 / X * (1 / Sin(X)), 1 / (2 * Sqrt(X * Sin(X))) })
             Assert.True(From(0, new Rational(1, 8)).HasValueExceptForFew(t), $"{t}");
         // For the first ones it is false. The others are too hard: (sin x)^3 as a sum, and a sum of roots.
-        foreach (var t in new[] { 1 / (0 * X), 1 / (X - X), 1 + 1 / (0 * X), 1 / (0 * X) + 1, 2 * (1 / (0 * X)), 1 / (0 * X) * 2, 1 / X / (0 * X), 1 / (0 * X) / X, 1 / (X * (0 * X)), 1 / (0 * X * X), Sqrt(-1 - X), 1 / Sqrt(0 * X), 1 / (Sqrt(X * X) - X), Ln(0 * X),
+        foreach (var t in new[] { 1 / (0 * X), 1 / (X - X), 1 + 1 / (0 * X), 1 / (0 * X) + 1, 2 * (1 / (0 * X)), 1 / (0 * X) * 2, 1 / X / (0 * X), 1 / (0 * X) / X, 1 / (X * (0 * X)), 1 / (0 * X * X), Sqrt(-1 - X), 1 / Sqrt(-1 - X), 1 / Sqrt(0 * X), 1 / (Sqrt(X * X) - X), Ln(0 * X),
             1 / (3 * Sin(X) - Sin(3 * X)), 1 / (Sqrt(X) + X) })
             Assert.False(From(0, new Rational(1, 8)).HasValueExceptForFew(t), $"{t}");
     }
@@ -181,6 +183,41 @@ public class IntegralWithExceptionsTest
         part = From(0, 1);
         Assert.False(part.HasValueExceptForFew(t));
         Assert.InRange(part.Work, 1000, 2000);
+    }
+
+    [Fact] public void CutsNotTooOften()
+    {
+        // Without a limit each of these takes 2^17 questions or more.
+        Term many = 0;
+        for (var k = 1; k <= 40; k++) many += Sin(k);
+        Assert.InRange(Asked(0, many, _ => false), 100, 1000);    // the enclosures of x
+        Assert.InRange(Asked(0, 1, part => part.IsAtLeast0(X - 2)), 50, 200);    // what is asked about a part
+
+        static int Asked(Term a, Term b, Func<Part, bool> ask)
+        {
+            var asked = 0;
+            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, width) =>
+            {
+                asked++;
+                ask(part);
+                return (width - new Rational(1, 1 << 16)).Sign <= 0;
+            }, out _));
+            return asked;
+        }
+    }
+
+    [Fact] public void EndsHaveAValue()
+    {
+        Assert.False(DefiniteIntegral.HasValues(1, Ln(-1), 1, out _));
+        Assert.False(DefiniteIntegral.HasValues(1, 1, Ln(-1), out _));
+        Assert.True(DefiniteIntegral.HasValues(1, 1, Ln(2), out _));
+    }
+
+    // The bounds of f do not ask for signs: they would take longer, and with the same limit fewer claims were refuted.
+    [Fact] public void BoundsDoNotAskForSigns()
+    {
+        Assert.Null(Enclosure.OfIntegral(Sqrt(X - X * X), 0, 1, 0, out _));
+        Assert.True(DefiniteIntegral.HasValues(Sqrt(X - X * X), 0, 1, out _));
     }
 
     [Theory, InlineData(1 << 18), InlineData(1 << 20)]

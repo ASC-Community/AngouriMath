@@ -27,7 +27,7 @@ public static class DefiniteIntegral
         {
             Finding.Refuted(var reason) => $"F' = f is false for the antiderivative F that was given: {reason}",
             Finding.Unknown(var reason) => $"F' = f is not proved for the antiderivative F that was given: {reason}",
-            _ => Enclosure.ForAllParts(a, b, 0, IsShown, out var near) ? null : $"near x = {near} it is not shown that F has a value, and F' and f for all x but finitely many"
+            _ => Enclosure.ForAllParts(a, b, 0, true, IsShown, out var near) ? null : $"near x = {near} it is not shown that F has a value, and F' and f for all x but finitely many"
         };
         if (why is null)
             // V has no x in it. It is written with the same fractions as the other two.
@@ -51,5 +51,5 @@ public static class DefiniteIntegral
     /// <summary>Whether it is shown that f has a value for every x from a to b, both ends included. If not, the integral may be an improper one.</summary>
     /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param>
     /// <param name="near">Where no value is shown, roughly.</param>
-    public static bool HasValues(Term f, Term a, Term b, out Rational? near) => Enclosure.OfIntegral(f, a, b, 0, out near) is not null;
+    public static bool HasValues(Term f, Term a, Term b, out Rational? near) => Enclosure.ForAllParts(a, b, 0, true, (part, _) => part.Of(f) is not null, out near);
 }
