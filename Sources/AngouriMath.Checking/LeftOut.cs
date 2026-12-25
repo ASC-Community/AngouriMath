@@ -1,0 +1,146 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using AngouriMath.Kernel;
+using static AngouriMath.Entity;
+using Fraction = AngouriMath.Kernel.Rational;
+
+namespace AngouriMath.Checking;
+
+/// <summary>Finds real numbers that a claim does not cover, though the engine has a value there.</summary>
+/// <remarks>
+/// There are two parts. The first, by <see cref="RealValues"/>, is about all real numbers at once: a real value that only the engine has is never missed.
+/// The second is about the terms: where f has a value, and F or its derivative has none. There it only tries some points, so it can miss one.
+/// The claim is right all the same, as it says "for which ... have a value".
+/// </remarks>
+internal static class LeftOut
+{
+    private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
+
+    public static List<string> Of(Translation translation, Variable x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
+    {
+        var names = left.Entity.Vars.Concat(right.Entity.Vars).Select(v => v.Name).Where(name => name != x.Name).Distinct().Order(StringComparer.Ordinal).Prepend(x.Name).ToList();
+        var parts = new Dictionary<string, List<string>>();
+        foreach (var region in Regions(names))
+        {
+            var values = new RealValues(translation, region);
+            var (a, b) = (values.Of(left.Entity), values.Of(right.Entity));
+            // An antiderivative does not have to say anything where f has no value.
+            if (((isAntiderivative ? b : a | b) & AnyReal) == 0) continue;
+            var reasons = ((a | b) & Sort.OnlyEngine) != 0 ? values.Reasons
+                : (a & Sort.InBoth) == 0 ? [$"{left.Name} has no real value"]
+                : (b & Sort.InBoth) == 0 ? [$"{right.Name} has no real value"]
+                : new List<string>();
+            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{pair.Key} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
+            foreach (var reason in reasons) (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
+        }
+        var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
+        if (Points(translation, left, right, isAntiderivative) is { } point) all.Add(point);
+        return all;
+    }
+
+    // Each variable is below 0, 0, or above 0. For more than four of them this would be too many parts, so the others can be anything.
+    private static IEnumerable<Dictionary<string, Sort>> Regions(IReadOnlyList<string> names)
+    {
+        IEnumerable<Dictionary<string, Sort>> all = [[]];
+        for (var k = 0; k < names.Count; k++)
+        {
+            var name = names[k];
+            Sort[] sorts = k < 4 ? [Sort.Negative, Sort.Zero, Sort.Positive] : [Sort.InBoth];
+            all = all.SelectMany(region => sorts.Select(sort => new Dictionary<string, Sort>(region) { [name] = sort })).ToList();
+        }
+        return all;
+    }
+
+    private static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
+
+    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
+    {
+        var letters = translation.Letters;
+        var points = letters == "" ? Numbers.Concat(Zeros([left.Term, right.Term])).Distinct().Select(x => new[] { x })
+            : Numbers.Take(9).SelectMany(x => Numbers.Take(9).Select((_, row) => letters.Select((_, k) => Numbers[(row + k * (row + 1)) % 9]).Prepend(x).ToArray()));
+        foreach (var point in points)
+        {
+            var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
+            var (hasLeft, hasRight) = (HasValue(left.Term, at, isAntiderivative), HasValue(right.Term, at, false));
+            if (hasLeft == hasRight || isAntiderivative && !hasRight) continue;
+            return $"{string.Join(", ", at.Select(pair => $"{pair.Key} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
+        }
+        return null;
+    }
+
+    // The derivative by the rules has the parts of the term in it, and divides by each square root. So it has a value where the term has one and no root is 0.
+    private static bool HasValue(Term term, Dictionary<char, Fraction> at, bool withDerivative)
+    {
+        var there = With(term, at, []);
+        return Encloses(there) && (!withDerivative || Parts(there).OfType<Term.SquareRoot>().All(root => Enclosure.Of(root, 1024) is { } number && number.Low.Sign > 0));
+
+        static bool Encloses(Term t) => Enclosure.Of(t, 64) is not null || Enclosure.Of(t, 1024) is not null;
+    }
+
+    /// <summary>Fractions x where a denominator, a radicand, or what is in a logarithm is 0. These are found if it is a polynomial of degree 1 or 2.</summary>
+    private static IEnumerable<Fraction> Zeros(Term[] terms)
+    {
+        foreach (var part in terms.SelectMany(Parts))
+        {
+            if (part switch { Term.Quotient(_, var under) => under, Term.SquareRoot(var under) => under, Term.Logarithm(var under) => under, _ => null } is not { } t) continue;
+            if (At(0) is not { } p || At(1) is not { } q || At(2) is not { } r || At(3) is not { } s) continue;
+            // p + b x + a x^2, if s fits too.
+            var a = (r - 2 * q + p) / 2;
+            var b = q - p - a;
+            if (!(p + 3 * b + 9 * a - s).IsZero) continue;
+            if (a.IsZero) { if (!b.IsZero) yield return -p / b; }
+            else if ((b * b - 4 * a * p).ExactSquareRoot() is { } root) { yield return (-b + root) / (2 * a); yield return (-b - root) / (2 * a); }
+
+            Fraction? At(int x) => Enclosure.Of(t, 64, x) is { } number && number.Low == number.High ? number.Low : null;
+        }
+    }
+
+    internal static IEnumerable<Term> Parts(Term term)
+    {
+        var (seen, next) = (new HashSet<Term>(ReferenceEqualityComparer.Instance), new Stack<Term>([term]));
+        while (next.TryPop(out var part))
+            if (seen.Add(part))
+                foreach (var inside in Inside(part)) next.Push(inside);
+        return seen;
+    }
+
+    private static Term[] Inside(Term term) => term switch
+    {
+        Term.Sum(var a, var b) => [a, b],
+        Term.Product(var a, var b) => [a, b],
+        Term.Quotient(var a, var b) => [a, b],
+        Term.SquareRoot(var a) => [a],
+        Term.Exponential(var a) => [a],
+        Term.Logarithm(var a) => [a],
+        Term.Sine(var a) => [a],
+        Term.Cosine(var a) => [a],
+        Term.Arctangent(var a) => [a],
+        _ => []
+    };
+
+    /// <summary>The term with numbers in the place of the letters.</summary>
+    internal static Term With(Term term, IReadOnlyDictionary<char, Fraction> at, Dictionary<Term, Term> known)
+    {
+        if (known.TryGetValue(term, out var before)) return before;
+        var inside = Inside(term).Select(part => With(part, at, known)).ToArray();
+        return known[term] = term switch
+        {
+            Term.Variable(var name) => at[name],
+            Term.Sum => inside[0] + inside[1],
+            Term.Product => inside[0] * inside[1],
+            Term.Quotient => inside[0] / inside[1],
+            Term.SquareRoot => Term.Sqrt(inside[0]),
+            Term.Exponential => Term.Exp(inside[0]),
+            Term.Logarithm => Term.Ln(inside[0]),
+            Term.Sine => Term.Sin(inside[0]),
+            Term.Cosine => Term.Cos(inside[0]),
+            Term.Arctangent => Term.Arctan(inside[0]),
+            _ => term
+        };
+    }
+}

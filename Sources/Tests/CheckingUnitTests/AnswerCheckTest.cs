@@ -1,0 +1,124 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+
+using AngouriMath.Core;
+using AngouriMath.Extensions;
+using Xunit;
+
+namespace AngouriMath.Checking.Tests;
+
+/// <summary>Claims, from the entity to the status.</summary>
+public class AnswerCheckTest
+{
+    private static Checked Antiderivative(string F, string f) => AnswerCheck.IsAntiderivative(F, f, "x");
+    private static Checked Equal(string left, string right) => AnswerCheck.AreEqual(left, right);
+
+    [Theory]
+    [InlineData("x^3/3 + C", "x^2")]
+    [InlineData("ln(abs(x)) + C", "1/x")]
+    [InlineData("x * ln(x) - x", "ln(x)")]
+    [InlineData("arctan(x) + C_1", "1/(1 + x^2)")]
+    [InlineData("a_1 * x^2/2 + a * x", "a_1 * x + a")]
+    public void Proved(string F, string f)
+    {
+        var result = Antiderivative(F, f);
+        Assert.Equal((CheckStatus.Proved, ""), (result.Status, result.Reason));
+        Assert.Empty(result.LeftOut);
+    }
+
+    /// <summary>The engine has other values than the kernel here, so these must never be called proved.</summary>
+    [Theory]
+    // False for x below 0: ln(1) = 0, and 2 ln(-1) = 2 pi i.
+    [InlineData("ln(x^2)", "2 * ln(x)", "x < 0: the right side has no real value")]
+    // False for x = -8: 2 and -2.
+    [InlineData("(x^2)^(1/6)", "x^(1/3)", "x < 0: x ^ (1/3) is 0 or a real root")]
+    // False for x = 0: 0 and 1.
+    [InlineData("sgn(x)^2", "1", "x = 0: sgn(x) is 0 for 0")]
+    // For x = 0 one side is pi/2, and the other has no value.
+    [InlineData("arccotan(x)", "arctan(1/x)", "x = 0: arccotan(x) is pi/2 for 0")]
+    // For x = 0 it is 0 + 1.
+    [InlineData("1/ln(x) + 1", "(1 + ln(x))/ln(x)", "x = 0: 1 / ln(x) can be a real number though a part of it is infinite")]
+    // False for x = -1: -pi^2 and pi^2.
+    [InlineData("ln(x)^2", "abs(ln(x))^2", "x < 0: ln(x) ^ 2 can be a real number though a part of it is not real")]
+    // False for x = -1 and y = -1: 2 pi i and 0.
+    [InlineData("ln(x) + ln(y)", "ln(x * y)", "x < 0, y < 0: ln(x) + ln(y) can be a real number though a part of it is not real")]
+    // True, but the kernel says nothing about x = -2.
+    [InlineData("e^ln(x)", "x", "x < 0: e ^ ln(x) can be a real number though a part of it is not real")]
+    [InlineData("log(x, x)", "1", "x < 0: log(x, x) can have a value for a number or a base that is not above 0")]
+    [InlineData("x^x", "e^(x * ln(x))", "x < 0: x ^ x can have a value for a base that is not above 0")]
+    public void ProvedInPartOnly(string left, string right, string leftOut)
+    {
+        foreach (var result in new[] { Equal(left, right), Equal(right, left) })
+        {
+            Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+            Assert.Contains(result.LeftOut, part => part.Contains(leftOut[(leftOut.IndexOf(": ") + 2)..].Replace("the right side", "").Replace("the left side", "")) && part.Contains(leftOut[..leftOut.IndexOf(": ")]));
+        }
+    }
+
+    [Theory]
+    // Over the complex numbers the engine gives this for 1/x. For x below 0 it is not real.
+    [InlineData("ln(x)", "1/x", "x < 0: F has no real value")]
+    [InlineData("x^(4/3)/(4/3)", "x^(1/3)", "x < 0; x = 0: x ^ (4/3) is 0 or a real root")]
+    // The engine does not write that a is not 0.
+    [InlineData("-cos(a * x)/a", "sin(a * x)", "x < 0, a = 0; x = 0, a = 0; x > 0, a = 0: F has no real value")]
+    // The derivative of the root is divided by 0 at 0, and at 1/2.
+    [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("ln(abs(x)) provided x > 5", "1/x", "whether the condition x > 5 is right")]
+    public void AnAntiderivativeProvedInPart(string F, string f, string leftOut)
+    {
+        var result = Antiderivative(F, f);
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.Contains(leftOut, result.LeftOut);
+    }
+
+    [Theory]
+    [InlineData("x^3/3", "x^2 + 10^(-40)")]
+    [InlineData("ln(x) + x * C", "1/x")]
+    [InlineData("a_1 * x", "a")]
+    [InlineData("arctan(x)", "-1/(1 + x^2)")]
+    public void Refuted(string F, string f) => Assert.Equal(CheckStatus.Refuted, Antiderivative(F, f).Status);
+
+    /// <summary>Without its condition the answer is false, but the engine did not say it without.</summary>
+    [Fact]
+    public void AnAnswerWithAConditionIsNotRefuted()
+    {
+        var result = Antiderivative("x provided a = 0", "e^(a * x)");
+        Assert.Equal(CheckStatus.NotChecked, result.Status);
+        Assert.StartsWith("without the condition a = 0 it is false", result.Reason);
+    }
+
+    /// <summary>The kernel says only in words that it has compared the two sides. If these words change, this fails.</summary>
+    [Fact]
+    public void WhatIsTooHardIsComparedAtPoints()
+        => Assert.Equal(CheckStatus.CheckedByNumbers, Equal("arctan(x) + arctan(1/2)", "arctan((x + 1/2)/(1 - x/2)) + pi/2 * (sgn(x - 2) + 1)").Status);
+
+    [Fact]
+    public void NothingIsSaidWhereNothingHasAValue() => Assert.Equal(CheckStatus.NotChecked, Equal("sqrt(-1 - x^2)", "sqrt(-1 - x^2) + 1").Status);
+
+    /// <summary>The claim is written from what the kernel got.</summary>
+    [Fact]
+    public void TheClaim()
+    {
+        Assert.Equal("for every real x, a, b for which F = x*a + x*b, its derivative F' by the rules and f = a + b have a value: F' = f. Here a stands for x, b stands for y_1",
+            AnswerCheck.IsAntiderivative("t * x + t * y_1 + C", "x + y_1", "t").Claim.Replace(", x stands for t", "").Replace("x stands for t, ", ""));
+        Assert.Equal("sqrt(2)*sqrt(3) = sqrt(6)", Equal("sqrt(2) * sqrt(3)", "sqrt(6)").Claim);
+    }
+
+    /// <summary>The engine's own answers, over the real numbers.</summary>
+    [Theory]
+    [InlineData("1 / x")]
+    [InlineData("1 / (x^2 - 1)")]
+    [InlineData("e^x * sin(x)")]
+    [InlineData("tan(x)")]
+    public void AnAnswerOfTheEngine(string f)
+    {
+        using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
+        Assert.Equal(CheckStatus.Proved, AnswerCheck.IsAntiderivative(f.ToEntity().Integrate("x"), f, "x").Status);
+    }
+}

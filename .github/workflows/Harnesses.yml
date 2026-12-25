@@ -13,13 +13,19 @@ on:
       - master
     paths:
       - 'Sources/AngouriMath/**'
+      - 'Sources/AngouriMath.Checking/**'
+      - 'Sources/AngouriMath.Kernel/**'
       - 'Sources/Wrappers/AngouriMath.FSharp/**'
+      - 'Sources/Tests/CheckingUnitTests/**'
       - 'Sources/Tests/Harnesses/**'
       - '.github/workflows/Harnesses.yml'
   pull_request:
     paths:
       - 'Sources/AngouriMath/**'
+      - 'Sources/AngouriMath.Checking/**'
+      - 'Sources/AngouriMath.Kernel/**'
       - 'Sources/Wrappers/AngouriMath.FSharp/**'
+      - 'Sources/Tests/CheckingUnitTests/**'
       - 'Sources/Tests/Harnesses/**'
       - '.github/workflows/Harnesses.yml'
   workflow_dispatch:
@@ -49,6 +55,7 @@ jobs:
         dotnet build -c Release Sources/Tests/Harnesses/CanonCheck
         dotnet build -c Release Sources/Tests/Harnesses/Confluence
         dotnet build -c Release Sources/Tests/Harnesses/ModenovCorpus
+        dotnet build -c Release Sources/Tests/Harnesses/KernelCheck
 
     # One step each, every one run whatever the one before did, so a red run names the harness.
     - name: BoundCheck
@@ -88,6 +95,17 @@ jobs:
     - name: ModenovCorpus
       if: success() || failure()
       run: dotnet Sources/Tests/Harnesses/ModenovCorpus/bin/Release/net10.0/modenovcorpus.dll
+
+    # The proof kernel on the engine's own integrals and simplifications: fails on an answer that is
+    # refuted, or a change of kernelcheck-baseline.tsv. Its verdict is about the kernel's terms, so
+    # the tests of the translation into them run first.
+    - name: The translation for KernelCheck
+      if: success() || failure()
+      run: dotnet test -c Release Sources/Tests/CheckingUnitTests
+
+    - name: KernelCheck
+      if: success() || failure()
+      run: dotnet Sources/Tests/Harnesses/KernelCheck/bin/Release/net10.0/kernelcheck.dll
 
     - name: Reports
       if: always()

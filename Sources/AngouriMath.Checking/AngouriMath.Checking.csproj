@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  Turns an answer of AngouriMath into a claim, and lets AngouriMath.Kernel check it.
+  The library and the kernel do not know each other: only this project refers to both.
+  https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheckingUnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AngouriMath/AngouriMath.csproj" />
+    <ProjectReference Include="../AngouriMath.Kernel/AngouriMath.Kernel.csproj" />
+  </ItemGroup>
+
+</Project>
