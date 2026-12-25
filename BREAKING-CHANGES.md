@@ -184,6 +184,23 @@ every member of the other interval, an open one too.
 
 [#3182](https://github.com/asc-community/AngouriMath/issues/3182)
 
+### The rank of a matrix counts an entry that is 0 only near the origin
+
+**Silent.** Elimination takes an entry for 0 where it is 0 at sampled values of its symbols, and all of these were between
+-3 and 3. An entry that is 0 at all of them is asked at points far from the origin now, and near its constants where it has a
+function that jumps. The row echelon forms change with the rank.
+
+| Matrix | Rank, was (2.11.2) | Rank, now |
+|---|---|---|
+| `[[1, sgn(x - 5)], [1, -1]]` | 1 | 2 |
+| `[[1, iverson(x > 3)], [1, 0]]` | 1 | 2 |
+| `[[1, piecewise(1 provided x > 3, 0)], [1, 0]]` | 1 | 2 |
+| `[[1, abs(re(x) - 5)], [1, 5 - re(x)]]` | 1 | 2 |
+| `[[sqrt((x + 5)^2), x + 5], [1, 1]]` | 1 | 2 |
+| `[[ln((x + 5)^2), 2 * ln(x + 5)], [1, 1]]` | 1 | 2 |
+
+[#3183](https://github.com/asc-community/AngouriMath/issues/3183)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
