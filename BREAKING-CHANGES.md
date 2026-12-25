@@ -450,6 +450,19 @@ taking a root, and the result read as "no roots" or as one root.
 
 `x + (+oo) = 3`, `x^2 = +oo` and `ln(x) * ln(0) = 2` are still `{ }`. [#3199](https://github.com/asc-community/AngouriMath/issues/3199)
 
+### `limit(sin(pi*floor(x)), x, +oo)` is not `NaN`
+
+**Silent.** A sine or cosine has no limit where its argument grows without bound and takes every value on the way. An argument that
+moves in steps does not.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sin(pi*floor(x)), x, +oo)` | `NaN` | unevaluated; it is 0 |
+| `limit(cos(2 pi*floor(x)), x, +oo)` | `NaN` | unevaluated; it is 1 |
+| `limit(sin(x + floor(x)), x, +oo)` | `NaN` | unevaluated |
+
+`limit(sin(floor(x)), x, +oo)` is still `NaN`. [#3206](https://github.com/asc-community/AngouriMath/issues/3206)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

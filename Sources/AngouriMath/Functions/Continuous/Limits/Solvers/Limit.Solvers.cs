@@ -516,14 +516,39 @@ namespace AngouriMath.Functions.Algebra
         /// between a limit it has decided against and a limit it has not reached.
         /// <para/>
         /// Only for a real argument, as with boundedness above, and for the same reason:
-        /// sin(i * t) diverges rather than oscillating.
+        /// sin(i * t) diverges rather than oscillating. And for one that takes every value on the way, or every whole
+        /// number: pi * floor(x) jumps from one multiple of pi to the next, at each of which the sine is 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3206
         /// </remarks>
         internal static Entity? SolveAsOscillationWithoutLimit(Entity expr, Variable x)
             => expr is Sinf or Cosf
                && IsRealValued(expr.DirectChildren[0], x)
+               && (!LimitFunctional.HasAStep(expr.DirectChildren[0], x) || IsARationalMultipleOfAStep(expr.DirectChildren[0], x))
                && DivergesAtInfinity(expr.DirectChildren[0], x)
                 ? Real.NaN
                 : null;
+
+        /// <summary>
+        /// Whether <paramref name="argument"/> is a rational number times the floor, ceil or round of something without a
+        /// step in it, and terms free of <paramref name="x"/> or tending to a number. Where that grows without bound the step
+        /// takes every whole number from some one on, and the sines of n q + d have no limit for a rational q other than 0,
+        /// pi being irrational, nor where d tends to a number.
+        /// </summary>
+        private static bool IsARationalMultipleOfAStep(Entity argument, Variable x)
+        {
+            var terms = Sumf.LinearChildren(argument).Where(term => term.ContainsNode(x)).ToList();
+            return terms.Count(IsAMultiple) == 1
+                   && terms.All(term => IsAMultiple(term)
+                                        || LimitFunctional.ComputeLimit(term, x, Real.PositiveInfinity)?.Evaled is Complex { IsFinite: true });
+
+            bool IsAMultiple(Entity term)
+            {
+                var factors = Mulf.LinearChildren(term);
+                var steps = factors.Where(factor => factor.ContainsNode(x)).ToList();
+                return steps.Count == 1 && steps[0] is (Floorf or Ceilf or Roundf) && !LimitFunctional.HasAStep(steps[0].DirectChildren[0], x)
+                       && factors.All(factor => ReferenceEquals(factor, steps[0]) || factor.Evaled is Rational);
+            }
+        }
 
         /// <summary>
         /// A step function of an unbounded argument times a factor that vanishes: the limit of
