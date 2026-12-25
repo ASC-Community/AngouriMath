@@ -18,20 +18,20 @@ namespace AngouriMath.Kernel;
 internal sealed class Part : Dictionary<Term, Enclosure?>
 {
     // The questions below ask each other. Without a limit, a few of them could take hours.
-    private const int MostQuestions = 1000;
+    private const int MostQuestions = 1000, MostWorkForEnds = 20_000;
     private readonly Term from, to;
     private readonly int digits;
     private readonly bool asksForSigns;
     private readonly Dictionary<Term, Term?> derivatives = new(ReferenceEqualityComparer.Instance);
-    private int questions, ends;
+    private int questions, workForEnds;
 
     /// <param name="from">One end.</param><param name="to">The other end.</param><param name="x">An enclosure of all x.</param><param name="digits">The digits of the enclosures.</param>
     /// <param name="asksForSigns">Whether <see cref="IsAtLeast0"/> is asked about what is under a root. That finds more, and takes longer.</param>
     public Part(Term from, Term to, Enclosure? x, int digits, bool asksForSigns) : base(ReferenceEqualityComparer.Instance)
         => (this.from, this.to, this.digits, this.asksForSigns, this[Term.X]) = (from, to, digits, asksForSigns, x);
 
-    /// <summary>The steps of work until now. A function is some ten steps. A term with a number in the place of x is a thousand, as the algebra may be asked.</summary>
-    public int Work => Keys.Sum(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot ? 1 : 10) + questions + 1000 * ends;
+    /// <summary>The steps of work until now. A function is some ten steps. A term with a number in the place of x is a hundred, and what the algebra needs for it.</summary>
+    public int Work => Keys.Sum(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot ? 1 : 10) + questions + workForEnds;
 
     /// <summary>Whether <see cref="IsAtLeast0"/> was needed and not asked. If not, asking for signs changes nothing.</summary>
     public bool LacksASign { get; private set; }
@@ -71,8 +71,10 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
         // For all x next to 1 at once, the enclosure of x - x^2 has numbers below 0 in it. With 1 in the place of x the term is written as 0.
         bool IsAtLeast0For(Term x)
         {
-            ends++;
-            return Enclosure.Of(t.At(x), digits) is { Low.Sign: >= 0 };
+            if (workForEnds > MostWorkForEnds) return false;
+            var number = t.At(x, out var steps);
+            workForEnds += 100 + steps;
+            return Enclosure.Of(number, digits) is { Low.Sign: >= 0 };
         }
     }
 

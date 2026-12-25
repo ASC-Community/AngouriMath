@@ -20,13 +20,18 @@ public abstract record Term
     /// A part that is shown to be a fraction is written as that fraction: 1 + 1 1 is 2, and sin 0 is 0. The algebra needs this. Its enclosure shows it, or for
     /// a multiple of 1/2, such as sin pi or cos(pi/3), the algebra.
     /// </remarks>
-    internal Term At(Term b)
+    internal Term At(Term b) => At(b, out _);
+
+    /// <summary>The same, with the steps of work that the algebra took.</summary>
+    internal Term At(Term b, out int steps)
     {
         // A part that occurs more than once becomes one object again, and its enclosure is worked out once.
         var known = new Dictionary<Term, Term>(ReferenceEqualityComparer.Instance);
         var enclosures = new Dictionary<Term, Enclosure?>(ReferenceEqualityComparer.Instance);
-        var notShown = 0;
-        return Of(this);
+        var (notShown, work) = (0, 0);
+        var all = Of(this);
+        steps = work;
+        return all;
 
         Term Of(Term term)
         {
@@ -41,7 +46,9 @@ public abstract record Term
             var half = new Rational(Enclosure.Floor(2 * number.High), 2);
             // Asking the algebra can take a second, so not too often in vain.
             if ((half - number.Low).Sign < 0 || notShown == 3) return null;
-            if (Algebra.ShowsZero(term - half)) return half;
+            var shown = Algebra.ShowsZero(term - half, null, out var taken);
+            work += taken;
+            if (shown) return half;
             notShown++;
             return null;
         }

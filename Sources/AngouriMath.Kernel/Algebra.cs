@@ -62,21 +62,38 @@ internal sealed class Algebra
     /// First without the rules for sines and cosines, as they turn a product of n of them into a sum of 2^(n - 1).
     /// Sums of arctangents come after that, as each of them is a question of its own. So nothing that is shown without them is lost. For the same reason the rules with signs come last.
     /// </remarks>
-    public static bool ShowsZero(Term term, Term? other = null)
+    public static bool ShowsZero(Term term, Term? other = null) => ShowsZero(term, other, out _);
+
+    /// <summary>The same, with the steps of work that it took.</summary>
+    public static bool ShowsZero(Term term, Term? other, out int steps)
     {
         var algebra = new Algebra(rootsAreLetters: false, rulesForAngles: false);
         if (!algebra.HasLetters(term)) algebra = new(rootsAreLetters: true, rulesForAngles: false);
-        if (algebra.Shows(term)) return true;
+        var shown = algebra.Shows(term);
+        steps = algebra.work;
+        if (shown) return true;
         var work = 0;
         if (algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine))
         {
             var angles = new Algebra(rootsAreLetters: false, rulesForAngles: true);
-            if (angles.Shows(term)) return true;
+            shown = angles.Shows(term);
+            steps += angles.work;
+            if (shown) return true;
             // What takes long there takes long here too, so half of that work counts.
             work = angles.work / 2;
         }
-        if (algebra.letters.Any(letter => letter.Function is Term.Arctangent) && new Algebra(rootsAreLetters: false, rulesForAngles: false) { sumsOfArctan = true, work = work }.Shows(term)) return true;
-        return other is not null && new Algebra(rootsAreLetters: true, rulesForAngles: algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine)) { work = work }.ShowsWithSigns(term, other);
+        if (algebra.letters.Any(letter => letter.Function is Term.Arctangent))
+        {
+            var sums = new Algebra(rootsAreLetters: false, rulesForAngles: false) { sumsOfArctan = true, work = work };
+            shown = sums.Shows(term);
+            steps += sums.work - work;
+            if (shown) return true;
+        }
+        if (other is null) return false;
+        var signs = new Algebra(rootsAreLetters: true, rulesForAngles: algebra.letters.Any(letter => letter.Function is Term.Sine or Term.Cosine)) { work = work };
+        shown = signs.ShowsWithSigns(term, other);
+        steps += signs.work - work;
+        return shown;
     }
 
     private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction.Above) && !TooMuch;
