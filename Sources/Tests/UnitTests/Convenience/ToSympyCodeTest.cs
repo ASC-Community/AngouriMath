@@ -223,5 +223,23 @@ namespace AngouriMath.Tests.Convenience
         /// <summary>A gcd of numbers is the same one in SymPy.</summary>
         [Fact]
         public void AGcdOfNumbersIsExported() => Assert.Equal("sympy.gcd(12, 18)", Split(MathS.ToSympyCode("gcd(12, 18)")).Body);
+
+        /// <summary>
+        /// <c>round</c> takes the real and the imaginary part apart, <c>round(sqrt(-7/2))</c> being <c>2 i</c>. The one
+        /// piecewise written for a real argument moves the real part only, and gave <c>i</c>. Run in SymPy 1.14 at
+        /// <c>5/2 + 3/2 i</c>, this gives <c>2 + 2 i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3197
+        /// </summary>
+        [Theory]
+        [InlineData("round(x)", true)]
+        [InlineData("round(5/2 + i * 3/2)", true)]
+        [InlineData("round(5/2)", false)]
+        [InlineData("round(pi)", false)]
+        public void ARoundingIsOfBothPartsUnlessReal(string expression, bool inParts)
+        {
+            var body = Split(MathS.ToSympyCode(expression)).Body;
+            Assert.Equal(inParts, body.Contains("sympy.floor(sympy.re("));
+            Assert.Equal(inParts, body.Contains("sympy.I * sympy.Piecewise((sympy.floor(sympy.im("));
+        }
     }
 }

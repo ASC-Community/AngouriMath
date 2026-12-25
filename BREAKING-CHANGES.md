@@ -55,6 +55,149 @@ has a pole there. It is the library's own definite integral now, which sees both
 
 [#3173](https://github.com/asc-community/AngouriMath/issues/3173)
 
+### A quantified equation is decided where its leading coefficient is 0 as well
+
+**Silent.** The equation was solved for a general value of the other names, `a x = 0` as `{ 0 }`, and the statement was
+decided by that, though every `x` solves it at `a = 0`. A closed statement could come out with the opposite truth value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall a in RR : exists! x in RR : a x = 0` | `True` | `False` |
+| `exists! x in RR : a x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = 0 implies x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = b x implies x = 0` | `True` | `not a = b` |
+| `exists x in RR : a / x = 0` | `False` | `a = 0` |
+| `exists x in RR : a x = 0 and x > 0` | `False` | `a = 0` |
+| `forall x in RR : a x^2 + b x = 0 implies x = 0 or x = -b/a` | `True` | unevaluated |
+
+[#3186](https://github.com/asc-community/AngouriMath/issues/3186)
+
+### The derivative of `max(u, v)` and `min(u, v)` has a value where `u` and `v` are equal throughout
+
+**Silent.** It was taken under the condition that `u` and `v` differ, which holds nowhere where they are one function written
+in two ways. The derivative of a remainder whose dividend does not vary had the like condition, that the dividend is no
+multiple of the divisor.
+
+| Derivative of | Was (2.11.2) | Now |
+|---|---|---|
+| `max(2 x - x, x)` | `NaN` at every `x` | `1` |
+| `max(sin(x)^2 + cos(x)^2, 1)` | `NaN` | `0` |
+| `(x - x) mod 2` | `NaN` | `0` |
+| `floor(x) mod 2`, at 5/2 | `NaN` | `0` |
+
+[#3192](https://github.com/asc-community/AngouriMath/issues/3192)
+
+### The solutions of `round(x) = n` have both ends where `n` is even
+
+**Silent.** `round` takes a half to the even neighbour, so `round(3/2)` and `round(5/2)` are both 2, and neither was in the
+solution set of `round(x) = 2`.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `round(x) = 2` | `2 + t`, with `t` in `(-1/2; 1/2)` | `2 + t`, with `t` in `[-1/2; 1/2]` |
+| `round(2 x) = 4`, at 9/4 | not a solution | a solution |
+| `round(x) = a` | `a + t`, with `t` in `(-1/2; 1/2)` | the same, and with `t` in `[-1/2; 1/2]` where `a/2` is whole |
+
+`round(x) = 3` is `(5/2; 7/2)` as before.
+
+[#3188](https://github.com/asc-community/AngouriMath/issues/3188)
+
+### Over the reals, `(-1)^x = 1` has every even number as a root
+
+**Silent.** With `Settings.Codomain` real, a power of a base of modulus 1 was solved as if it were monotonic, with one root,
+and an equation that Lambert's function solves had none where the argument of that function is not real. Over the complex
+numbers, the default, nothing changes.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(-1)^x = 1` | `{ 0 }` | `2 n` for `n in ZZ` |
+| `(-1)^x = -1` | `{ 1 }` | `1 + 2 n` |
+| `(-1)^x = 1 and x > 0 and x < 7` | `{ }` | `{ 2, 4, 6 }` |
+| `i^x = 1` | `{ 0 }` | `4 n` |
+| `(-1)^x + x = 0` | `{ }` | `{ 1 }` |
+| `(-1)^x x = 3` | `{ }` | `{ -3 }` |
+
+[#3189](https://github.com/asc-community/AngouriMath/issues/3189)
+
+### A geometric sum over an empty range is 0 at a base of 0
+
+**Silent.** The closed form was used at the empty range too, where its two powers are the base to the power 0.
+
+| Sum | At | Was (2.11.2) | Now |
+|---|---|---|---|
+| `sum(q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+| `sum(q^k, k, 0, n)` | `q = 0`, `n = -1` | `NaN` | 0 |
+| `sum(k * q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+
+The condition printed with such a closed form is `n >= 1` for the first, and was `n >= 0`.
+
+[#3193](https://github.com/asc-community/AngouriMath/issues/3193)
+
+### Compiled over `Complex`, a power without a value is `NaN`
+
+**Silent.** A number that does not exist to the power 0 was 1, and 0 to such a power, or to one that is not real, was 0. The
+fast expression and `Compile<Complex, Complex>` give what evaluation gives now.
+
+| Compiled | At | Was (2.11.2) | Now, and evaluated |
+|---|---|---|---|
+| `(x/x)^0`, `(1/x)^0` | 0 | 1 | `NaN` |
+| `x^(1/x)` | 0 | 0 | `NaN` |
+| `0^x` | `i`, `-1 + i` | 0 | `NaN` |
+
+[#3194](https://github.com/asc-community/AngouriMath/issues/3194)
+
+### Over the reals, two scaled powers that meet far out have their root
+
+**Silent.** With `Settings.Codomain` real, `c a^x = d b^x` was searched for numerically, and answered with no root where the
+search had found none.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `e^(2x) = 8 * 4^x` | `{ }` | `ln(8) / (2 - ln(4))`, 3.388 |
+| `5^x = 2 * 4^(x + 1)` | `{ }` | `ln(8) / ln(5/4)`, 9.319 |
+| `pi^x = 2 * 3^x` | `{ }` | `ln(2) / ln(pi/3)`, 15.03 |
+| `5^x = 8 * 4^x + 1` | `{ }` | 9.3188525 |
+
+[#3190](https://github.com/asc-community/AngouriMath/issues/3190)
+
+### Over the reals, the roots beside a factor left unsolved are real
+
+**Silent.** With `Settings.Codomain` real, the roots of the other factors were given as over the complex numbers.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0` | `{ i, -i } \/ { x : sin(x) + sin(pi x) = 1/3 }` | `{ x : sin(x) + sin(pi x) = 1/3 }` |
+
+[#3191](https://github.com/asc-community/AngouriMath/issues/3191)
+
+### No root of an equation is a point where it has no value
+
+**Silent.** An equation that holds wherever it has a value was solved by every number, and one with a name in it could have a
+pole among its roots.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `x / x = 1` | `CC` | `{ x : not x = 0 and x in CC }`, as `0 / x = 0` is |
+| `x / x = 1 and x = 0` | `{ 0 }` | `{ }` |
+| `3 / (x + 3) * (x + 3) = 3` | `CC` | `{ x : not x + 3 = 0 and x in CC }` |
+| `x * ((x + a) / x) = a` | `{ 0 }` | `{ }` |
+| `x * (x + a) * ((x + a) / (a x)) = a` | `{ 0, -2a }` | `{ -2a }` |
+
+[#3187](https://github.com/asc-community/AngouriMath/issues/3187)
+
+### `ToSympyCode` rounds the imaginary part of an argument too
+
+**Silent.** `round` takes the two parts apart, and the SymPy form moved the real one only.
+
+| `ToSympyCode("round(x)")`, run at | Was (2.11.2) | Now, and evaluated |
+|---|---|---|
+| `x = sqrt(-7/2)`, 1.87 i | `i` | `2 i` |
+| `x = 5/2 + 3/2 i` | `3 + i` | `2 + 2 i` |
+
+An argument that is a real number is written as before.
+
+[#3197](https://github.com/asc-community/AngouriMath/issues/3197)
+
 ### Two set builders with different bound names keep their own names
 
 **Silent.** A union, an intersection and a difference of two set builders, and their equality, are read in one bound name.

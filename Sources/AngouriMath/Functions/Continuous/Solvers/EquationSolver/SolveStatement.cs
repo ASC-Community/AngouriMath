@@ -78,7 +78,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
                         member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
                             ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member), equation, x)
-                    : new[] { written };
+                    // A number that is a root of a factor is one of the equation where that has a value: 0 is a pole of
+                    // x ((x + a) / (a x)) = 1 for every a, and is read by a check on numbers in an equation without names.
+                    : equation.Vars.Any(name => name != x)
+                        ? AnalyticalEquationSolver.WhereItHasAValue(equation, x, written) is { } defined ? new[] { defined } : System.Array.Empty<Entity>()
+                        : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
                 // https://github.com/asc-community/AngouriMath/issues/2811
@@ -4291,6 +4295,32 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
         private const int RealnessDigits = 60;
 
+        /// <summary>
+        /// <paramref name="solved"/>, and where that is every number, the ones <paramref name="equation"/> has a value at:
+        /// <c>x / x = 1</c> was answered with <c>CC</c>, and 0 is no root of it. Written as the answer to <c>0 / x = 0</c> is.
+        /// </summary>
+        private static Set WhereAnIdentityHasAValue(Set solved, Entity equation, Variable x)
+        {
+            if (solved != MathS.Sets.C)
+                return solved;
+            Entity? where = null;
+            foreach (var part in AnalyticalEquationSolver.PartsOfTheDomainCondition(equation, x))
+                if (part.InnerSimplified is var condition && condition != Entity.Boolean.True
+                    && (where is null || !HasTheConjunct(where, condition)))
+                    where = where is null ? condition : where & condition;
+            return where is null ? solved : new ConditionalSet(x, where & x.In(solved));
+        }
+
+        /// <summary>
+        /// The real ones of <paramref name="roots"/> where the codomain is <see cref="Core.Domain.Real"/>, and
+        /// <paramref name="roots"/> otherwise. Beside a factor left unsolved the roots of the others are read as they are
+        /// alone: <c>(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0</c> had the roots <c>i</c> and <c>-i</c> over the reals.
+        /// </summary>
+        private static Set TheRealOnesOf(Set roots, Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value == Core.Domain.Real && roots is Unionf(Set left, Set right)
+                ? (Set)MathS.Union(TheRealOnesOf(left, equation, x), TheRealOnesOf(right, equation, x))
+                : InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(roots, equation, x), equation, x), equation, x), equation, x);
+
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
         internal static Set? Solve(Entity expr, Variable x)
             => expr switch
@@ -4312,8 +4342,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(
-                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x), left - right, x), left - right, x),
+                        TheRealOnesOf(WithoutSpuriousRoots(AsWritten(WhereAnIdentityHasAValue(AnalyticalEquationSolver.Solve(left - right, x), left - right, x), left - right, expr, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
