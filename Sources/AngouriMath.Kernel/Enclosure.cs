@@ -25,7 +25,7 @@ public readonly partial record struct Enclosure
     /// <summary>Beyond 2^32768 and below 2^-32768 nothing is shown: the numbers would be too long.</summary>
     private const int LargestSize = 1 << 15;
 
-    private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
+    internal Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many bits. Null if this does not show that it has a value.</summary>
     /// <remarks>If the term has <see cref="Term.X"/> in it, it is its value for the given x. Without a given x, nothing is shown.</remarks>
@@ -36,7 +36,7 @@ public readonly partial record struct Enclosure
     }
 
     // A part that occurs more than once, such as a in a a, is worked out once.
-    private static Enclosure? Of(Term term, int bits, int depth, Dictionary<Term, Enclosure?> known)
+    internal static Enclosure? Of(Term term, int bits, int depth, Dictionary<Term, Enclosure?> known)
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
