@@ -142,6 +142,22 @@ a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
 Under a quantifier that says what `k` is, the rule is still used: `forall n in ZZ+: phi(2^n) = 2^(n - 1)` is `True`.
 [#3179](https://github.com/asc-community/AngouriMath/issues/3179)
 
+### A product of intervals has the 0 that a closed end gives
+
+**Silent.** An end of a product was closed only where both ends it is made of are. An end that is 0 and closed gives 0 with
+every member of the other interval, an open one too.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `[0; 1] * (2; 3)` | `(0; 3)` | `[0; 3)` |
+| `0 in [0; 1] * (2; 3)` | `False` | `True` |
+| `[-1; 0] * (2; 3)` | `(-3; 0)` | `(-3; 0]` |
+| `[0; 1] / (2; 3)` | `(0; 1/2)` | `[0; 1/2)` |
+| `[-1; 0] / (2; 3)` | `(-1/2; 0)` | `(-1/2; 0]` |
+| `[0; 1] * (0; 1)` | `(0; 1)` | `[0; 1)` |
+
+[#3180](https://github.com/asc-community/AngouriMath/issues/3180)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
