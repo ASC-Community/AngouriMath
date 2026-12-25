@@ -61,7 +61,7 @@ namespace AngouriMath
                 return quotient;
             }
             private const double log2OfTen = 3.3219280948873623;
-            private static double? Log10OfTheSizeOf(EDecimal value)
+            internal static double? Log10OfTheSizeOf(EDecimal value)
                 => value.IsFinite && !value.IsZero && value.Exponent.CanFitInInt32()
                     ? value.Exponent.ToInt32Unchecked() + value.UnsignedMantissa.GetUnsignedBitLengthAsInt64() * 0.30102999566398120
                     : null;

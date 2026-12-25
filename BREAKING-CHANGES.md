@@ -40,7 +40,7 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.11.2
+## 2.11.3 — since 2.11.2
 
 ### The MCP server's `am_integrate` gives the integral between two limits, not a difference
 
@@ -641,6 +641,27 @@ is left unsolved, as is one that such a limit is in an interval. A quantifier ov
 | `forall x in RR : limit(x^2 t, t, +oo) > 5` | `True` | `False` |
 
 [#3220](https://github.com/asc-community/AngouriMath/issues/3220)
+
+### `sqrt(8) mod sqrt(2)` is 0
+
+**Silent.** The remainder of a multiple of an irrational divisor was the divisor where the decimal of the multiple is one unit
+in its last digit too small. A remainder that differs from the divisor in the last digits only is now 0. One that differs in
+more is not: `pi*(2 - 10^(-60)) mod pi` is as it was. A quotient of more than about 40 digits left no remainder, where its digits do give one. `floor`, `ceil` and `round` were one off beside a whole
+number above `10^50`, and `round` beside a half above `10^8`. These four, of numbers alone, are compiled as their value.
+Two rational numbers, and a dividend smaller than the divisor, are as they were: `(1 - 10^(-60)) mod 1`.
+
+| Evaluated | Was (2.11.2) | Now |
+|---|---|---|
+| `sqrt(8) mod sqrt(2)` | 1.4142… | 0 |
+| `ln(125) mod ln(5)` | 1.6094… | 0 |
+| `(-sqrt(8)) mod (-sqrt(2))` | -1.4142… | 0 |
+| `1 mod (10^(-60)*pi)` | `NaN` | 2.1617…E-60 |
+| `floor(10^60*sqrt(8)/sqrt(2))` | `2*10^60 - 1` | `2*10^60` |
+| `round(sqrt(2)*(10^10 + 1/2)/sqrt(2))` | 10000000001 | 10000000000 |
+| `sqrt(18) mod sqrt(2)`, compiled over `double` | 1.4142… | 0 |
+| `floor(sqrt(18)/sqrt(2))`, compiled over `double` | 2 | 3 |
+
+[#3215](https://github.com/asc-community/AngouriMath/issues/3215)
 
 ## 2.11.2 — since 2.11.1
 
