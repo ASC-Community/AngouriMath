@@ -30,7 +30,7 @@ public static class Claims
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
-            if (json.ContainsKey("if") || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
+            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
             var roots = (json["roots"] as JsonArray ?? throw new NotReadException("\"roots\" has to be a list")).Select(root => Text(root, "a root")).ToList();
             return Text(json["over"], "over") switch
@@ -94,16 +94,19 @@ public static class Claims
         // A root that is written twice is one root, and the claim says it once.
         var all = roots.Distinct().ToList();
         // The time grows with the square of the degree and with the length of the numbers. Within these limits it is a few seconds at most.
-        if (!p.IsZero && ((long)p.Degree * p.Degree * p.Coefficients.Max(Length.Of) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
+        if (!p.IsZero && ((long)p.Degree * p.Degree * Length.Of(p.Coefficients) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
             throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
         var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
-        return check(p, all) switch
-        {
-            Finding.Refuted(var reason) => Answer("refuted", reason, claim),
-            Finding.Proved => Answer("proved", null, claim),
-            var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
-        };
+        return Answer(check(p, all), claim);
     }
+
+    internal static string Answer(Finding finding, string claim) => finding switch
+    {
+        Finding.Refuted(var reason) => Answer("refuted", reason, claim),
+        Finding.Unknown(var reason) => Answer("unknown", reason, claim),
+        Finding.Proved => Answer("proved", null, claim),
+        var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
+    };
 
     /// <summary>The polynomial and the roots, as far as they are texts.</summary>
     private static IEnumerable<string> Texts(JsonObject json)
@@ -154,7 +157,7 @@ public static class Claims
     private static Rational Fraction(string text)
         => Number(text) is { Radicand.IsZero: true, Center: var value } ? value : throw new NotReadException($"'{text}' is not a fraction: next to an interval, give each root as a fraction or an interval");
 
-    internal static string Answer(string status, string? reason, string? claim)
+    private static string Answer(string status, string? reason, string? claim)
     {
         var answer = new JsonObject { ["status"] = status };
         if (reason is not null) answer["reason"] = reason;

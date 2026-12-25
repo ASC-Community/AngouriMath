@@ -20,7 +20,7 @@ internal interface IArithmetic<T>
     T Multiply(T a, T b);
     T Divide(T a, T b);
     /// <summary>The value to a whole power of at least 0, where that is not the product of so many equal values. Null where it is.</summary>
-    T? SpecialPower(T value, int power) => power == 0 ? Number(1) : default;
+    T? SpecialPower(T value, int power);
     /// <summary>The value to a power that is not written as a whole number.</summary>
     T Power(T value, T exponent) => throw new NotReadException("a power has to be a whole number");
     /// <summary>The binary digits of its longest number, or another measure of how long it is.</summary>

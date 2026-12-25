@@ -23,6 +23,8 @@ internal sealed class PolynomialArithmetic : IArithmetic<Polynomial>
         => b.IsZero ? throw new NotReadException("a division by 0")
          : b.Degree > 0 ? throw new NotReadException("a division by something with x is not a polynomial")
          : a * new Polynomial(1 / b.At(0));
+    // x^0 is the polynomial 1.
+    public Polynomial? SpecialPower(Polynomial value, int power) => power > 0 ? null : value.IsZero ? throw new NotReadException("0^0 has no value") : Number(1);
     public long Size(Polynomial value) => value.Coefficients.Select(Length.Of).DefaultIfEmpty().Max();
 }
 
@@ -67,6 +69,8 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
         var bottom = b.Fraction * b.Fraction - b.Factor * b.Factor * b.Radicand;
         return bottom.IsZero ? throw new NotReadException("a division by 0") : Multiply(a, Of(b.Fraction / bottom, -b.Factor / bottom, b.Radicand));
     }
+
+    public Surd? SpecialPower(Surd value, int power) => power > 0 ? null : value.Number == 0 ? throw new NotReadException("0^0 has no value") : Number(1);
 
     public long Size(Surd value) => new[] { value.Fraction, value.Factor, value.Radicand }.Max(Length.Of);
 
@@ -165,7 +169,7 @@ internal static class Length
 {
     public static long Of(Rational value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
 
-    /// <summary>The digits of all together: of their common denominator, and of the longest number above a line.</summary>
+    /// <summary>The digits of the longest one, or of the common denominator of all if that is longer.</summary>
     public static long Of(IEnumerable<Rational> values)
-        => values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength() + values.Select(c => c.Numerator.GetBitLength()).DefaultIfEmpty().Max();
+        => Math.Max(values.Max(Of), values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength());
 }

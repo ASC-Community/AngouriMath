@@ -13,7 +13,10 @@ namespace AngouriMath.Kernel.Json;
 /// <summary>Claims about polynomials with names in their coefficients, such as a*x - b.</summary>
 internal static class ClaimsWithNames
 {
-    private const int MostRoots = 40, MostConditions = 10, LongestTexts = 8000, MostDigits = 100_000;
+    private const int MostRoots = 40, MostConditions = 10;
+
+    // For reading all of a request, in microseconds.
+    private const double MostWork = 2_000_000;
 
     private static readonly Regex Word = new("[A-Za-z][A-Za-z0-9]*");
 
@@ -25,78 +28,77 @@ internal static class ClaimsWithNames
 
     /// <summary>The name, or a <see cref="NotReadException"/> that says why it is none.</summary>
     public static PolynomialInNames Name(string name, bool hasArgument)
-        => name.Length > 1 ? throw new NotReadException($"'{name}' is not known here: a name is one letter, and a product is written a*b")
+        => name == "sqrt" ? throw new NotReadException(hasArgument ? "a square root can only be in a root" : "'sqrt' needs brackets: write sqrt(a)")
+         : name.Length > 1 ? throw new NotReadException($"'{name}' is not known here: a name is one letter, and a product is written a*b")
          : hasArgument ? throw new NotReadException($"a multiplication sign is missing after '{name}'")
          : !IsName(name) ? throw new NotReadException($"'{name}' cannot be used here: x is the unknown, i and e are numbers, and neither these nor X, I and E can be names")
          : PolynomialInNames.Letter(name[0]);
 
     public static string Check(JsonObject json)
     {
-        var p = Polynomial(Claims.Text(json["polynomial"], "polynomial"));
+        var work = new Work(MostWork);
+        var p = Polynomial(Claims.Text(json["polynomial"], "polynomial"), work);
         var texts = List("roots", "a root");
         if (Claims.Text(json["over"], "over") != "complex") throw new NotReadException("with names or conditions \"over\" has to be \"complex\" for now: which roots are real can depend on the names");
         if (texts.Any(Claims.IsInterval)) throw new NotReadException("an interval holds real roots only, and with names all complex roots are asked for");
         var ifs = json.ContainsKey("if") ? List("if", "a condition") : [];
         if (texts.Count > MostRoots || ifs.Count > MostConditions) throw new NotReadException($"with names there may be up to {MostRoots} roots and {MostConditions} conditions");
-        if (texts.Concat(ifs).Sum(text => text.Length) > LongestTexts) throw new NotReadException($"the roots and conditions have more than {LongestTexts} characters together");
-        var conditions = ifs.Select(Condition).DistinctBy(g => $"{g}").ToList();
+        var conditions = ifs.Select(text => Condition(text, work)).Distinct().ToList();
         // A root that is written twice is one root, and the claim says it once.
-        var roots = texts.Select(root => new Reader<RootWithNames>(root, new RootWithNamesArithmetic()).Read()).DistinctBy(root => $"{root}").ToList();
+        var roots = texts.Select(root => new Reader<RootWithNames>(root, new RootWithNamesArithmetic(work)).Read()).Distinct().ToList();
 
-        var parts = roots.SelectMany(root => root.Parts).Concat(conditions).Append(p).ToList();
-        // The kernel stops long products and searches. With this it is a few seconds at most: numbers grow with each step of a division.
-        var degree = p.Terms.Keys.Select(letters => letters.Count(letter => letter == PolynomialInNames.X)).DefaultIfEmpty().Max();
-        if ((degree + 1) * parts.Sum(part => Length.Of(part.Terms.Values)) > MostDigits) throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
-
-        var names = parts.SelectMany(part => part.Letters).Where(letter => letter != PolynomialInNames.X).Distinct().Order().ToList();
+        var names = roots.SelectMany(root => root.Parts).Concat(conditions).Append(p).SelectMany(part => part.Letters).Where(letter => letter != PolynomialInNames.X).Distinct().Order().ToList();
         var claim = (names.Count == 0 ? "" : $"for all complex {string.Join(", ", names)}{(conditions.Count == 0 ? "" : $" with {string.Join(" and ", conditions.Select(g => $"{g} != 0"))}")}, ")
             + (roots.Count == 0 ? $"{p} = 0 has no complex roots" : $"the complex roots of {p} = 0 are exactly: {string.Join("; ", roots)}");
-        return RootSetWithNames.Check(p, conditions, roots) switch
-        {
-            Finding.Proved => Claims.Answer("proved", null, claim),
-            Finding.Refuted(var reason) => Claims.Answer("refuted", reason, claim),
-            _ => Claims.Answer("unknown", "no proof was found, and no numbers for the names that show it to be false", claim)
-        };
+        return Claims.Answer(RootSetWithNames.Check(p, conditions, roots), claim);
 
         List<string> List(string key, string what) => (json[key] as JsonArray ?? throw new NotReadException($"\"{key}\" has to be a list")).Select(one => Claims.Text(one, what)).ToList();
     }
 
     /// <summary>g for "g != 0", and g - h for "g != h".</summary>
-    private static PolynomialInNames Condition(string text)
+    private static PolynomialInNames Condition(string text, Work work)
     {
         if (text.Split("!=") is not [var left, var right]) throw new NotReadException($"'{text}' is not a condition: write a != 0");
-        var g = Polynomial(left) - Polynomial(right);
+        var g = Polynomial(left, work) - Polynomial(right, work);
         return g.Letters.Contains(PolynomialInNames.X) ? throw new NotReadException($"'{text}' has the unknown x: a condition is about the names")
              : g.Letters.Any() ? g : throw new NotReadException($"'{text}' is not about a name");
     }
 
-    private static PolynomialInNames Polynomial(string text) => new Reader<PolynomialInNames>(text, new PolynomialInNamesArithmetic()).Read();
+    private static PolynomialInNames Polynomial(string text, Work work) => new Reader<PolynomialInNames>(text, new PolynomialInNamesArithmetic(work)).Read();
 }
 
 /// <summary>Polynomials in x and in names.</summary>
-internal sealed class PolynomialInNamesArithmetic : IArithmetic<PolynomialInNames>
+internal sealed class PolynomialInNamesArithmetic(Work work) : IArithmetic<PolynomialInNames>
 {
     private const int MostTerms = 200, HighestDegree = 40;
 
     public PolynomialInNames Number(Rational value) => value;
     public PolynomialInNames Name(string name, PolynomialInNames? argument) => name == "x" && argument is null ? PolynomialInNames.Letter('x') : ClaimsWithNames.Name(name, argument is not null);
-    public PolynomialInNames Add(PolynomialInNames a, PolynomialInNames b) => a + b;
-    public PolynomialInNames Multiply(PolynomialInNames a, PolynomialInNames b) => Limited(a * b);
+    public PolynomialInNames Add(PolynomialInNames a, PolynomialInNames b) => Limited(work.Plus(a, b));
+    public PolynomialInNames Multiply(PolynomialInNames a, PolynomialInNames b) => Limited(work.Times(a, b));
     public PolynomialInNames Divide(PolynomialInNames a, PolynomialInNames b)
         => b.Over(1) is not { } number ? throw new NotReadException("a division by something with a letter is not a polynomial")
-         : number.IsZero ? throw new NotReadException("a division by 0") : a * (1 / number);
-    public long Size(PolynomialInNames value) => Limited(value).Terms.Values.Select(Length.Of).DefaultIfEmpty().Max();
+         : number.IsZero ? throw new NotReadException("a division by 0") : Multiply(a, 1 / number);
+
+    // x^0 is the polynomial 1. But a^0 has no value for a = 0.
+    public PolynomialInNames? SpecialPower(PolynomialInNames value, int power) => power > 0 ? null : value.Letters.Any(letter => letter != PolynomialInNames.X) ? throw PowerOfName() : value.IsZero ? throw new NotReadException("0^0 has no value") : 1;
+    public static NotReadException PowerOfName() => new("0^0 has no value, so a power with the exponent 0 is not read if there is a name below it");
+
+    public long Size(PolynomialInNames value) => value.Terms.Values.Select(Length.Of).DefaultIfEmpty().Max();
 
     /// <summary>The same polynomial, if it is not too large.</summary>
-    public static PolynomialInNames Limited(PolynomialInNames value)
-        => value.Terms.Count > MostTerms ? throw new NotReadException($"a polynomial has more than {MostTerms} terms")
+    private PolynomialInNames Limited(PolynomialInNames value)
+        => work.TooMuch ? throw new NotReadException("reading this takes too much work")
+         : value.Terms.Count > MostTerms ? throw new NotReadException($"a polynomial has more than {MostTerms} terms")
          : value.Terms.Keys.Any(letters => letters.Length > HighestDegree) ? throw new NotReadException($"with names the degree may be up to {HighestDegree}, and the powers of all letters count together")
          : value;
 }
 
 /// <summary>Numbers with names and one square root. The result has no value exactly where the text has none: so a/a is not 1.</summary>
-internal sealed class RootWithNamesArithmetic : IArithmetic<RootWithNames>
+internal sealed class RootWithNamesArithmetic(Work work) : IArithmetic<RootWithNames>
 {
+    private readonly PolynomialInNamesArithmetic polynomials = new(work);
+
     public RootWithNames Number(Rational value) => new(value, 1);
 
     public RootWithNames Name(string name, RootWithNames? argument) => (name, argument) switch
@@ -110,22 +112,22 @@ internal sealed class RootWithNamesArithmetic : IArithmetic<RootWithNames>
     public RootWithNames Add(RootWithNames a, RootWithNames b)
     {
         (a, b) = SameRadicand(a, b);
-        return (a.Below - b.Below).IsZero
-            ? Of(a.Center + b.Center, a.Factor + b.Factor, a.Radicand, a.Under, a.Below)
-            : Of(Times(a.Center, b.Below) + Times(b.Center, a.Below), Times(a.Factor, b.Below) + Times(b.Factor, a.Below), a.Radicand, a.Under, Times(a.Below, b.Below));
+        return a.Below.Equals(b.Below)
+            ? Of(Plus(a.Center, b.Center), Plus(a.Factor, b.Factor), a.Radicand, a.Under, a.Below)
+            : Of(Plus(Times(a.Center, b.Below), Times(b.Center, a.Below)), Plus(Times(a.Factor, b.Below), Times(b.Factor, a.Below)), a.Radicand, a.Under, Times(a.Below, b.Below));
     }
 
     public RootWithNames Multiply(RootWithNames a, RootWithNames b)
     {
         // sqrt(q) sqrt(r) = sqrt(q r) if one of them is above 0. If both are below 0 there is a minus sign. If neither is known, there may be one.
         if (a.Center.IsZero && b.Center.IsZero && !a.Factor.IsZero && !b.Factor.IsZero && (KnownSign(a), KnownSign(b)) is var (s, t) && (s > 0 || t > 0 || s * t > 0))
-            return Multiply(Of(Times(s < 0 && t < 0 ? -1 * a.Factor : a.Factor, b.Factor), 0, 0, 1, Times(a.Below, b.Below)), SquareRoot(Times(a.Radicand, b.Radicand), Times(a.Under, b.Under)));
+            return Multiply(Of(Times(s < 0 && t < 0 ? -1 : 1, Times(a.Factor, b.Factor)), 0, 0, 1, Times(a.Below, b.Below)), SquareRoot(Times(a.Radicand, b.Radicand), Times(a.Under, b.Under)));
         (a, b) = SameRadicand(a, b);
         var below = Times(a.Below, b.Below);
-        var (fractions, mixed, roots) = (Times(a.Center, b.Center), Times(a.Center, b.Factor) + Times(a.Factor, b.Center), Times(a.Factor, b.Factor));
+        var (fractions, mixed, roots) = (Times(a.Center, b.Center), Plus(Times(a.Center, b.Factor), Times(a.Factor, b.Center)), Times(a.Factor, b.Factor));
         // The square of sqrt(r/t) is r/t.
         return roots.IsZero ? Of(fractions, mixed, a.Radicand, a.Under, below)
-             : Of(Times(fractions, a.Under) + Times(roots, a.Radicand), Times(mixed, a.Under), a.Radicand, a.Under, Times(below, a.Under));
+             : Of(Plus(Times(fractions, a.Under), Times(roots, a.Radicand)), Times(mixed, a.Under), a.Radicand, a.Under, Times(below, a.Under));
     }
 
     // With s = sqrt(r/t): q/n, q/(m s) = q t s/(m r), and q/(n + m s) = q t (n - m s)/(n^2 t - m^2 r). The last may have 0 below where
@@ -137,15 +139,16 @@ internal sealed class RootWithNamesArithmetic : IArithmetic<RootWithNames>
         if (m.IsZero) return Multiply(a, Of(Times(q, q), 0, 0, 1, Times(n, q)));
         var above = Times(Times(q, q), t);
         if (n.IsZero) return Multiply(a, Of(0, above, r, t, Times(Times(m, r), q)));
-        var bottom = Times(Times(n, n), t) - Times(Times(m, m), r);
-        return bottom.Over(1) is { IsZero: false } ? Multiply(a, Of(Times(above, n), Times(-1 * above, m), r, t, Times(bottom, q)))
+        var bottom = Plus(Times(Times(n, n), t), Times(-1, Times(Times(m, m), r)));
+        return bottom.Over(1) is { IsZero: false } ? Multiply(a, Of(Times(above, n), Times(-1, Times(above, m)), r, t, Times(bottom, q)))
              : throw new NotReadException("a division by a sum with a square root of a name cannot be stated yet");
     }
 
-    // a^0 is 1 where a has a value.
-    public RootWithNames? SpecialPower(RootWithNames value, int power) => power == 0 ? Add(Multiply(Number(0), value), Number(1)) : null;
+    public RootWithNames? SpecialPower(RootWithNames value, int power)
+        => power > 0 ? null : value.Parts.Any(part => part.Letters.Any()) ? throw PolynomialInNamesArithmetic.PowerOfName()
+         : value.Center.IsZero && value.Factor.IsZero ? throw new NotReadException("0^0 has no value") : Number(1);
 
-    public long Size(RootWithNames value) => value.Parts.Max(new PolynomialInNamesArithmetic().Size);
+    public long Size(RootWithNames value) => value.Parts.Max(polynomials.Size);
 
     /// <summary>sqrt(radicand/under).</summary>
     private static RootWithNames SquareRoot(PolynomialInNames radicand, PolynomialInNames under)
@@ -153,20 +156,21 @@ internal sealed class RootWithNamesArithmetic : IArithmetic<RootWithNames>
          : (under.Over(1), radicand.Over(1)) is ({ }, { } number) && number.ExactSquareRoot() is { } root ? new(root, 1)
          : new(0, 1, radicand, under, 1);
 
-    private static RootWithNames Of(PolynomialInNames center, PolynomialInNames factor, PolynomialInNames radicand, PolynomialInNames under, PolynomialInNames below)
-        => below.Over(1) is { } number && number != 1 ? Of(center * (1 / number), factor * (1 / number), radicand, under, 1)
+    private RootWithNames Of(PolynomialInNames center, PolynomialInNames factor, PolynomialInNames radicand, PolynomialInNames under, PolynomialInNames below)
+        => below.Over(1) is { } number && number != 1 ? Of(Times(center, 1 / number), Times(factor, 1 / number), radicand, under, 1)
          : factor.IsZero ? new(Times(center, under), Times(below, under))
          : new(center, factor, radicand, under, below);
 
     /// <summary>The same two numbers with one radicand, which the first has then: sqrt(4a) is 2 sqrt(a).</summary>
-    private static (RootWithNames, RootWithNames) SameRadicand(RootWithNames a, RootWithNames b)
+    private (RootWithNames, RootWithNames) SameRadicand(RootWithNames a, RootWithNames b)
         => b.Factor.IsZero ? (a, b)
          : a.Factor.IsZero ? (a with { Radicand = b.Radicand, Under = b.Under }, b)
-         : (a.Under - b.Under).IsZero && b.Radicand.Over(a.Radicand)?.ExactSquareRoot() is { } scale ? (a, b with { Factor = b.Factor * scale })
+         : a.Under.Equals(b.Under) && b.Radicand.Over(a.Radicand)?.ExactSquareRoot() is { } scale ? (a, b with { Factor = Times(b.Factor, scale) })
          : throw new NotReadException("two different square roots in one number cannot be stated yet");
 
     /// <summary>The sign of the radicand if it is a number, and otherwise 0.</summary>
     private static int KnownSign(RootWithNames a) => (a.Under.Over(1), a.Radicand.Over(1)) is ({ } under, { } radicand) ? under.Sign * radicand.Sign : 0;
 
-    private static PolynomialInNames Times(PolynomialInNames a, PolynomialInNames b) => PolynomialInNamesArithmetic.Limited(a * b);
+    private PolynomialInNames Times(PolynomialInNames a, PolynomialInNames b) => polynomials.Multiply(a, b);
+    private PolynomialInNames Plus(PolynomialInNames a, PolynomialInNames b) => polynomials.Add(a, b);
 }
