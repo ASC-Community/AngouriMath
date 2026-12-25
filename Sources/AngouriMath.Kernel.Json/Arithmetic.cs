@@ -179,11 +179,11 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
          : null;
 
     // a^(n/2) is the square root to the power n, and otherwise a^b = e^(b ln a). For a below 0 neither has a value, so nothing is proved about it.
-    // With x in a, that would leave out an x for which x^(6/2) does have a value. So a whole number is a whole power, however it is written.
+    // But x^(6/2) has a value for x below 0, and (-2)^(4/2) is 4. So a whole number is a whole power, however it is written.
     public CountedTerm Power(CountedTerm value, CountedTerm exponent)
     {
         if (value.Term == Term.Exp(1)) return Of(Term.Exp(exponent.Term), exponent);
-        if (withX && exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } }) return WholePower(value, whole);
+        if (exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } } && (withX || BigInteger.Abs(whole) <= 100)) return WholePower(value, whole);
         if (exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100) return PowerOfRoot(value, (int)half.Numerator);
         HasPowerForAbove0Only |= withX && !(Enclosure.Of(value.Term, 64)?.Low.Sign > 0);
         return Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);

@@ -130,6 +130,15 @@ public class WhatAgentsWriteTest
         Assert.Equal("refuted", Compare($"-{left}", relation, right));
     }
 
+    // However a whole power is written.
+    [Theory]
+    [InlineData("(-2)**2.0", "4")] [InlineData("(1 - 3)**(4/2)", "4")] [InlineData("(-pi)**(6/2)", "-pi**3")] [InlineData("(-2)**(-4/4)", "-1/2")] [InlineData("2**(200/2)", "2**100")]
+    public void AWholePowerOfANumber(string left, string right)
+    {
+        Assert.Equal("proved", Compare(left, "=", right));
+        Assert.Equal("refuted", Compare(left, "=", $"-({right})"));
+    }
+
     [Theory]
     [InlineData("1/x", "-e", "-1", "ln(abs(-1)) - ln(abs(-e))", "ln(abs(-e)) - ln(abs(-1))", "ln(abs(x))")] [InlineData("x", "0", "abs(-2)", "abs(-2)", "-abs(-2)", "x**2/2")] [InlineData("tanh(x)", "0", "1", "ln(cosh(1))", "ln(sinh(1))", "ln(cosh(x))")]
     public void AbsInAnIntegral(string f, string from, string to, string value, string other, string F)
@@ -140,14 +149,21 @@ public class WhatAgentsWriteTest
 
     [Theory]
     [InlineData("ln(x)", "1/x", "\"x\"", "x = -2")] [InlineData("-4*ln(tan(x/2))", "-4/sin(x)", "\"x\"", "x = -2")] [InlineData("ln(x - 3)", "1/(x - 3)", "\"x\"", "x = 2")] [InlineData("x^3/x/2", "x", "\"x\"", "x = 0")]
-    [InlineData("arctan(x*sqrt(a))/sqrt(a)", "1/(1 + a*x^2)", """["x", "a"]""", "x = 2, a = -1")] [InlineData("sin(a*x)/a", "cos(a*x)", """["x", "a"]""", null)] [InlineData("ln(x + 50)", "1/(x + 50)", "\"x\"", null)] [InlineData("ln(50 - b) + a*x", "a", """["x", "a", "b"]""", null)] [InlineData("(x + a)^0*x", "1", """["x", "a"]""", "x = 2, a = -2")]
+    [InlineData("arctan(x*sqrt(a))/sqrt(a)", "1/(1 + a*x^2)", """["x", "a"]""", "x = 2, a = -1")] [InlineData("sin(a*x)/a", "cos(a*x)", """["x", "a"]""", null)] [InlineData("ln(x + 50)", "1/(x + 50)", "\"x\"", "x = -101/2")] [InlineData("ln(50 - b) + a*x", "a", """["x", "a", "b"]""", "x = 2, a = 1/100, b = 100")] [InlineData("(x + a)^0*x", "1", """["x", "a"]""", "x = 2, a = -2")]
     [InlineData("coth(e^x)", "-e^x*csch(e^x)^2", "\"x\"", null)] [InlineData("1/(e^x + 10^(-30) - e^x)", "0", "\"x\"", null)]    // F is large or small for some x, and has a value for each
+    // The part without a value is inside of another one. It needs more digits. It is a logarithm of 0. A root of 0 has a value.
+    [InlineData("x + 0*exp(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*sin(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*cos(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*arctan(ln(x))", "1", "\"x\"", "x = -2")]
+    [InlineData("x + 0*sqrt(sqrt(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*ln(5 + sqrt(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*ln(x^2)", "1", "\"x\"", "x = 0")]
+    [InlineData("x + 0*sqrt(x - 2 + sqrt(2)*x - sqrt(2)*x - 10^(-40))", "1", "\"x\"", "x = 2")] [InlineData("x + 0*(sqrt((x - 1)^2) + abs(exp(x) - e))", "1", "\"x\"", null)]
+    // F has a value for each x here, or for x = 1. The enclosures do not show it.
+    [InlineData("abs(exp(x) - e)**2/2", "exp(x)*(exp(x) - e)", "\"x\"", null)] [InlineData("ln(1 - tanh(50*x))", "-50*(1 + tanh(50*x))", "\"x\"", null)] [InlineData("x + 0*exp(exp(x))", "1", "\"x\"", null)]
+    [InlineData("arcsinh(-exp(1/x))", "exp(1/x)/(x**2*sqrt(1 + exp(2/x)))", "\"x\"", null)] [InlineData("2/3*(e*x - e)**(3/2)/e", "sqrt(e)*sqrt(x - 1)", "\"x\"", null)]
     [InlineData("ln(abs(x))", "1/x", "\"x\"", null)] [InlineData("x*ln(x) - x", "ln(x)", "\"x\"", null)] [InlineData("2/3*x*sqrt(x)", "sqrt(x)", "\"x\"", null)]
     public void WhereFHasNoValue(string F, string f, string forAll, string? example)
     {
         var (status, reason, claim) = Antiderivative(F, f, forAll);
         Assert.Equal(("proved", null), (status, reason));
-        Assert.EndsWith(example is null ? "have a value: F' = f" : $"have a value: F' = f. For {example}, f has a value and no value of F is shown", claim);
+        Assert.EndsWith(example is null ? "have a value: F' = f" : $"have a value: F' = f. For {example}, f has a value and F has none", claim);
     }
 
     [Theory]
