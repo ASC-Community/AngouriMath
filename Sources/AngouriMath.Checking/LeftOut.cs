@@ -22,9 +22,9 @@ internal static class LeftOut
 {
     private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
 
-    public static List<string> Of(Translation translation, Variable x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
+    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
     {
-        var names = left.Entity.Vars.Concat(right.Entity.Vars).Select(v => v.Name).Where(name => name != x.Name).Distinct().Order(StringComparer.Ordinal).Prepend(x.Name).ToList();
+        var names = Translation.NamesIn(left.Entity, right.Entity)!.Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
         var parts = new Dictionary<string, List<string>>();
         foreach (var region in Regions(names))
         {
@@ -69,23 +69,32 @@ internal static class LeftOut
         foreach (var point in points)
         {
             var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
-            var (hasLeft, hasRight) = (HasValue(left.Term, at, isAntiderivative), HasValue(right.Term, at, false));
-            if (hasLeft == hasRight || isAntiderivative && !hasRight) continue;
+            if (HasValue(left.Term, at, isAntiderivative) is not { } hasLeft || HasValue(right.Term, at, false) is not { } hasRight || hasLeft == hasRight || isAntiderivative && !hasRight) continue;
             return $"{string.Join(", ", at.Select(pair => $"{translation.NameOf(pair.Key)} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
         }
         return null;
     }
 
     // The derivative by the rules has the parts of the term in it, and divides by each square root. So it has a value where the term has one and no root is 0.
-    private static bool HasValue(Term term, Dictionary<char, Fraction> at, bool withDerivative)
+    // Null if neither is sure: that no number is found does not say that there is none.
+    private static bool? HasValue(Term term, Dictionary<char, Fraction> at, bool withDerivative)
     {
         var there = With(term, at, []);
-        return Encloses(there) && (!withDerivative || Parts(there).OfType<Term.SquareRoot>().All(root => Enclosure.Of(root, 1024) is { } number && number.Low.Sign > 0));
-
-        static bool Encloses(Term t) => Enclosure.Of(t, 64) is not null || Enclosure.Of(t, 1024) is not null;
+        var roots = withDerivative ? Parts(there).OfType<Term.SquareRoot>().Select(root => Enclosure.Of(root, 1024)).ToList() : [];
+        if ((Enclosure.Of(there, 64) ?? Enclosure.Of(there, 1024)) is not null && roots.All(root => root?.Low.Sign > 0)) return true;
+        return HasNoValue(there) || roots.Any(root => root is { Low.IsZero: true, High.IsZero: true }) ? false : null;
     }
 
-    /// <summary>Fractions x where a denominator, a radicand, or what is in a logarithm is 0. These are found if it is a polynomial of degree 1 or 2.</summary>
+    /// <summary>Whether it is sure that a term without letters has no value: a part of it is a division by 0, a root of a number below 0, or a logarithm of one that is not above 0.</summary>
+    internal static bool HasNoValue(Term term) => Parts(term).Any(part => part switch
+    {
+        Term.Quotient(_, var b) => Enclosure.Of(b, 256) is { Low.IsZero: true, High.IsZero: true },
+        Term.SquareRoot(var a) => Enclosure.Of(a, 256)?.High.Sign < 0,
+        Term.Logarithm(var a) => Enclosure.Of(a, 256)?.High.Sign <= 0,
+        _ => false
+    });
+
+    /// <summary>Fractions x where a denominator, a radicand, or what is in a logarithm is 0. These are found if it is a polynomial in x of degree 1 or 2, and only if they are fractions.</summary>
     private static IEnumerable<Fraction> Zeros(Term[] terms)
     {
         foreach (var part in terms.SelectMany(Parts))

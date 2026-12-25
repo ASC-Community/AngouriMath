@@ -6,6 +6,7 @@
 //
 
 
+using System.Globalization;
 using AngouriMath.Core;
 using AngouriMath.Extensions;
 using AngouriMath.Kernel;
@@ -76,6 +77,21 @@ public class TranslationTest
         Assert.NotNull(by.WhyNot);
     }
 
+    /// <summary>Some languages write a number below 0 with other signs.</summary>
+    [Fact]
+    public void TheLanguageMakesNoDifference()
+    {
+        var before = CultureInfo.CurrentCulture;
+        var other = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        other.NumberFormat.NegativeSign = "minus";
+        try
+        {
+            CultureInfo.CurrentCulture = other;
+            Assert.Equal("-3/2 + x*(-7)", Of(new Sumf(Number.Rational.Create(-3, 2), MathS.Var("x") * -7)).Term?.ToString());
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     /// <summary>A number that is rounded to 100 digits is not the number that it stands for.</summary>
     [Fact]
     public void ARoundedNumberIsRefused() => Assert.Contains("is a rounded number", Of(MathS.Sqrt(2).EvalNumerical()).By.WhyNot);
@@ -127,6 +143,8 @@ public class TranslationTest
     {
         var pi = Assert.IsType<Variable>(Assert.IsType<Summationf>(Read("sum(pi, pi, 1, 2)")).Var);
         Assert.Equal("a - pi", Of(pi - MathS.pi).Term?.ToString());
+        // Here it is the x of the claim, as there is no other variable.
+        Assert.Equal(CheckStatus.Refuted, AnswerCheck.AreEqual(pi, MathS.pi).Status);
     }
 
     [Fact]

@@ -72,6 +72,24 @@ public class RulesTest(ITestOutputHelper output)
         Assert.Equal(0, counts.Refused);
     }
 
+    /// <summary>Each function of each function of a value that is infinite, 0, not real, or none, and each two of these together. The engine has 0 for ln(1/ln(0)) times 0.</summary>
+    [Fact]
+    public void TheRulesHoldForFunctionsOfInfinities()
+    {
+        var (counts, broken) = (new Rules.Counts(), new List<string>());
+        var special = new[] { "ln(0)", "-ln(0)", "log(-1, 0)", "1/0", "0", "ln(-1)", "1" }.Select(Read).ToList();
+        foreach (var inside in special.Concat(special.SelectMany(s => OfOne.Select(f => In(f, s, 0)))))
+        {
+            foreach (var f in OfOne) Look(In(f, inside, 0));
+            foreach (var f in OfTwo.Distinct()) foreach (var s in special) { Look(In(f, inside, s)); Look(In(f, s, inside)); }
+        }
+        output.WriteLine($"{counts.LeftOut} left out, {broken.Count} broken");
+        foreach (var one in broken.Take(40)) output.WriteLine(one);
+        Assert.Empty(broken);
+
+        void Look(Entity e) { if (Rules.Broken(e, new Dictionary<string, Fraction>(), counts) is { } what) broken.Add(what); }
+    }
+
     /// <summary>Whether the first test sees an error. Each of these is made in what the translation gets, while the engine gets the entity as it is.</summary>
     [Theory]
     [InlineData("arccot(u) from 0 to pi, as many books have it", "arccotan(u)", "pi/2 - arctan(u)")]

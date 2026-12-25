@@ -50,54 +50,65 @@ internal enum Sort
 internal sealed class RealValues(Translation translation, IReadOnlyDictionary<string, Sort> region)
 {
     private const Sort Any = InBoth | NotReal;
+    /// <summary>What an infinite part gives, unless it is sure to give an infinity. The engine has 0 for ln(0) times 0, and 1 for a tanh of an infinity that is written with powers of e.</summary>
+    private const Sort Anything = Any | Infinite;
 
     private readonly Dictionary<Entity, Sort> known = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The parts where the engine can have a real value that the term does not have, each with what the reason is.</summary>
     public List<string> Reasons { get; } = [];
 
+    // The inner parts come first. So New finds each part it asks for in the table, and deep nesting does not use up the stack.
     public Sort Of(Entity e)
     {
-        if (known.TryGetValue(e, out var before)) return before;
-        return known[e] = e switch
+        if (known.TryGetValue(e, out var sorts)) return sorts;
+        var next = new Stack<Entity>([e]);
+        while (next.TryPeek(out var part))
         {
-            Number n => n is Real { IsFinite: true } r ? r.IsNegative ? Negative : r.IsZero ? Zero : Positive : throw NotTranslated(e),
-            Constant => Positive,
-            Variable v => region[v.Name],
-            Sumf(var a, var b) => Each(e, a, b, Sum),
-            Minusf(var a, var b) => Each(e, a, b, (p, q) => Sum(p, Minus(q))),
-            Mulf(var a, var b) => Each(e, a, b, Product),
-            Divf(var a, var b) => Each(e, a, b, Quotient),
-            Powf(Constant { Name: "e" }, var b) => Each(e, b, ExpOf),
-            Powf(var a, var b) when translation.Exponent(b) is { } q => Translation.KindOf(q) switch
-            {
-                PowerKind.Whole => Each(e, a, p => WholePower(p, q.Numerator)),
-                PowerKind.OfRoot => Each(e, a, p => PowerOfRoot(p, q.Numerator)),
-                _ => Each(e, a, p => OtherPower(p, q), p => p != Positive, "is 0 or a real root")
-            },
-            Powf(var a, var b) => Each(e, a, b, Power, (p, _) => p != Positive, "can have a value for a base that is not above 0"),
-            Logf(Constant { Name: "e" }, var a) => Each(e, a, LnOf),
-            // ln(a)/ln(b). The engine has log(-2, -2) = 1, from two logarithms that are not real.
-            Logf(var b, var a) => Each(e, a, b, (p, q) => All(LnOf(p), LnOf(q), Quotient), (p, q) => p != Positive || q != Positive, "can have a value for a number or a base that is not above 0"),
-            // An infinity can be one of the complex numbers: log(-1, 0) is infinite times i. There sin and cos are infinite, tan is i or -i, and sec is 0.
-            Sinf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p, Infinite)),
-            Cosf(var a) => Each(e, a, p => p == Zero ? Positive : Wave(p, Infinite)),
-            Tanf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p, NotReal)),
-            Cotanf(var a) => Each(e, a, p => p == Zero ? None : Wave(p, NotReal)),
-            Secantf(var a) => Each(e, a, p => p == Zero ? Positive : p == Infinite ? Zero : Wave(p, None) & ~Zero),
-            Cosecantf(var a) => Each(e, a, p => p == Zero ? None : p == Infinite ? Zero : Wave(p, None) & ~Zero),
-            Arcsinf(var a) => Each(e, a, ArcsinOf),
-            Arccosf(var a) => Each(e, a, ArccosOf),
-            // arctan(i) is infinite.
-            Arctanf(var a) => Each(e, a, p => p == NotReal ? NotReal | Infinite : p == Infinite ? Negative | Positive : p),
-            Arccotanf(var a) => Each(e, a, p => p == NotReal ? NotReal | Infinite : p == Infinite ? Zero : p == Zero ? Positive : p, p => p == Zero, "is pi/2 for 0"),
-            Arcsecantf(var a) => Each(e, a, p => All(Quotient(Positive, p), ArccosOf)),
-            Arccosecantf(var a) => Each(e, a, p => All(Quotient(Positive, p), ArcsinOf)),
-            Absf(var a) => Each(e, a, p => p is Zero or Infinite ? p : Positive),
-            Signumf(var a) => Each(e, a, p => p == Infinite ? Any : p, p => p == Zero, "is 0 for 0"),
-            _ => throw NotTranslated(e)
-        };
+            var before = next.Count;
+            foreach (var inside in part.DirectChildren) if (!known.ContainsKey(inside)) next.Push(inside);
+            if (next.Count == before) known[next.Pop()] = New(part);
+        }
+        return known[e];
     }
+
+    private Sort New(Entity e) => e switch
+    {
+        Number n => n is Real { IsFinite: true } r ? r.IsNegative ? Negative : r.IsZero ? Zero : Positive : throw NotTranslated(e),
+        Constant => Positive,
+        Variable v => region[v.Name],
+        Sumf(var a, var b) => Each(e, a, b, Sum),
+        Minusf(var a, var b) => Each(e, a, b, (p, q) => Sum(p, Minus(q))),
+        Mulf(var a, var b) => Each(e, a, b, Product),
+        Divf(var a, var b) => Each(e, a, b, Quotient),
+        Powf(Constant { Name: "e" }, var b) => Each(e, b, ExpOf),
+        Powf(var a, var b) when translation.Exponent(b) is { } q => Translation.KindOf(q) switch
+        {
+            PowerKind.Whole => Each(e, a, p => WholePower(p, q.Numerator), ofInfinity: q.Sign > 0 ? Infinite : Anything),
+            PowerKind.OfRoot => Each(e, a, p => PowerOfRoot(p, q.Numerator)),
+            _ => Each(e, a, p => OtherPower(p, q), p => p != Positive, "is 0 or a real root")
+        },
+        Powf(var a, var b) => Each(e, a, b, Power, (p, _) => p != Positive, "can have a value for a base that is not above 0"),
+        Logf(Constant { Name: "e" }, var a) => Each(e, a, LnOf, ofInfinity: Infinite),
+        // ln(a)/ln(b). The engine has log(-2, -2) = 1, from two logarithms that are not real.
+        Logf(var b, var a) => Each(e, a, b, (p, q) => All(LnOf(p), LnOf(q), Quotient), (p, q) => p != Positive || q != Positive, "can have a value for a number or a base that is not above 0"),
+        Sinf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p)),
+        Cosf(var a) => Each(e, a, p => p == Zero ? Positive : Wave(p)),
+        Tanf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p)),
+        Cotanf(var a) => Each(e, a, p => p == Zero ? None : Wave(p)),
+        Secantf(var a) => Each(e, a, p => p == Zero ? Positive : p == NotReal ? Any : Negative | Positive),
+        Cosecantf(var a) => Each(e, a, p => p == Zero ? None : p == NotReal ? Any : Negative | Positive),
+        Arcsinf(var a) => Each(e, a, ArcsinOf),
+        Arccosf(var a) => Each(e, a, ArccosOf),
+        // arctan(i) is infinite.
+        Arctanf(var a) => Each(e, a, p => p == NotReal ? NotReal | Infinite : p),
+        Arccotanf(var a) => Each(e, a, p => p == NotReal ? NotReal | Infinite : p == Zero ? Positive : p, p => p == Zero, "is pi/2 for 0"),
+        Arcsecantf(var a) => Each(e, a, p => All(Quotient(Positive, p), ArccosOf)),
+        Arccosecantf(var a) => Each(e, a, p => All(Quotient(Positive, p), ArcsinOf)),
+        Absf(var a) => Each(e, a, p => p == Zero ? Zero : Positive, ofInfinity: Infinite),
+        Signumf(var a) => Each(e, a, p => p, p => p == Zero, "is 0 for 0"),
+        _ => throw NotTranslated(e)
+    };
 
     private static InvalidOperationException NotTranslated(Entity e) => new($"This has no term: {e}.");
 
@@ -105,6 +116,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
 
     private static Sort Sum(Sort a, Sort b) => (a, b) switch
     {
+        (Infinite, Infinite) => Anything,
         (Infinite, _) or (_, Infinite) => Infinite,
         (NotReal, NotReal) => Any,
         (NotReal, _) or (_, NotReal) => NotReal,
@@ -113,9 +125,9 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         _ => a == b ? a : InBoth
     };
 
-    // 0 times an infinity has no value.
     private static Sort Product(Sort a, Sort b) => (a, b) switch
     {
+        (Infinite, Zero) or (Zero, Infinite) => Anything,
         (Infinite, _) or (_, Infinite) => Infinite,
         (Zero, _) or (_, Zero) => Zero,
         (NotReal, NotReal) => Any,
@@ -123,10 +135,10 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         _ => a == b ? Positive : Negative
     };
 
-    // Whatever is divided by an infinity is 0, or has no value.
-    private static Sort Quotient(Sort a, Sort b) => b == Zero ? None : b == Infinite ? Zero : Product(a, b);
+    // Nothing has a value if it is divided by 0, not even an infinity.
+    private static Sort Quotient(Sort a, Sort b) => b == Zero ? None : b == Infinite ? Anything : Product(a, b);
 
-    private static Sort ExpOf(Sort a) => a == NotReal ? Any : a == Infinite ? Zero | Infinite : Positive;
+    private static Sort ExpOf(Sort a) => a == NotReal ? Any : Positive;
 
     // For a below 0 it is ln|a| + pi i.
     private static Sort LnOf(Sort a) => a == Positive ? InBoth : a == Negative ? NotReal : a == Zero ? Infinite : a;
@@ -136,7 +148,6 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         // a^0 = 1
         Zero => n.Sign > 0 ? Zero : None,
         _ when n.IsZero => Positive,
-        Infinite => n.Sign > 0 ? Infinite : Zero,
         NotReal => BigInteger.Abs(n).IsOne ? NotReal : Any,
         _ => n.IsEven ? Positive : a
     };
@@ -145,7 +156,6 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
     private static Sort PowerOfRoot(Sort a, BigInteger n) => a switch
     {
         Zero => n.Sign > 0 ? Zero : None,
-        Infinite => Zero | Infinite,
         NotReal => BigInteger.Abs(n).IsOne ? NotReal : Any,
         _ => a == Positive ? Positive : NotReal
     };
@@ -154,18 +164,17 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
     private static Sort OtherPower(Sort a, Kernel.Rational q) => a switch
     {
         Zero => q.Sign > 0 ? Zero : None,
-        Infinite => Zero | Infinite,
         NotReal => Any,
         _ => a == Positive ? Positive : q.Denominator.IsEven ? NotReal : Any
     };
 
-    private static Sort Power(Sort a, Sort b) => b is NotReal or Infinite || a is not (Positive or Zero) ? Any | Infinite : a == Zero ? Zero : Positive;
+    private static Sort Power(Sort a, Sort b) => b is NotReal or Infinite || a is not (Positive or Zero) ? Anything : a == Zero ? Zero : Positive;
 
-    private static Sort Wave(Sort a, Sort atInfinity) => a == NotReal ? Any : a == Infinite ? atInfinity : InBoth;
+    private static Sort Wave(Sort a) => a == NotReal ? Any : InBoth;
 
     // Beyond -1 and 1 it is not real.
-    private static Sort ArcsinOf(Sort a) => a is Zero or NotReal ? a : a == Infinite ? Any | Infinite : a | NotReal;
-    private static Sort ArccosOf(Sort a) => a == Zero ? Positive : a == NotReal ? NotReal : a == Infinite ? Any | Infinite : a == Negative ? Positive | NotReal : Zero | Positive | NotReal;
+    private static Sort ArcsinOf(Sort a) => a is Zero or NotReal ? a : a | NotReal;
+    private static Sort ArccosOf(Sort a) => a == Zero ? Positive : a == NotReal ? NotReal : a == Negative ? Positive | NotReal : Zero | Positive | NotReal;
 
     /// <summary>All that f gives, for each sort that a can be.</summary>
     private static Sort All(Sort a, Func<Sort, Sort> f)
@@ -178,8 +187,8 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
 
     private static Sort All(Sort a, Sort b, Func<Sort, Sort, Sort> f) => All(a, p => All(b, q => f(p, q)));
 
-    private Sort Each(Entity e, Entity a, Func<Sort, Sort> f, Func<Sort, bool>? hasNoTerm = null, string why = "")
-        => Each(e, a, Integer.Zero, (p, _) => f(p), hasNoTerm is null ? null : (p, _) => hasNoTerm(p), why);
+    private Sort Each(Entity e, Entity a, Func<Sort, Sort> f, Func<Sort, bool>? hasNoTerm = null, string why = "", Sort ofInfinity = Anything)
+        => Each(e, a, Integer.Zero, (p, _) => p == Infinite ? ofInfinity : f(p), hasNoTerm is null ? null : (p, _) => hasNoTerm(p), why);
 
     // The term has a value if those of a and b have one, and if this function of them has one.
     private Sort Each(Entity e, Entity a, Entity b, Func<Sort, Sort, Sort> f, Func<Sort, Sort, bool>? hasNoTerm = null, string why = "")

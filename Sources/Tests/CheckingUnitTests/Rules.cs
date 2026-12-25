@@ -44,7 +44,9 @@ internal static class Rules
         var isNaN = value.RealPart.IsNaN || value.ImaginaryPart.IsNaN;
         var sort = isNaN ? Sort.None : isInfinite ? Sort.Infinite : value is not Real r ? Sort.NotReal : r.IsNegative ? Sort.Negative : r.IsZero ? Sort.Zero : Sort.Positive;
         var isReal = (sort & Sort.InBoth) != 0;
-        var number = Enclosure.Of(there, 256) ?? Enclosure.Of(there, 4096);
+        var number = Enclosure.Of(there, 256);
+        var hasNoValue = number is null && LeftOut.HasNoValue(there);
+        if (!hasNoValue) number ??= Enclosure.Of(there, 4096);
 
         // Rule 1.
         if (number is { } n)
@@ -62,7 +64,7 @@ internal static class Rules
         // Rule 2.
         if (sort == Sort.None) { counts.NoValue++; return null; }
         var onlyEngine = (Sort)((int)(sort & Sort.InBoth) * 32);
-        if (isReal && HasNoValue(there))
+        if (isReal && hasNoValue)
         {
             if ((expected & onlyEngine) == 0) return $"rule 2: {where}, the term has no value, expected {expected}";
             counts.LeftOut++;
@@ -87,15 +89,6 @@ internal static class Rules
         Powf(var a, _) => value.IsFinite ? value.IsZero && !((Complex)a.Evaled).IsZero : !((Complex)a.Evaled).IsZero,
         Secantf or Cosecantf => !value.IsFinite || value.IsZero,
         Sinf or Cosf or Tanf or Cotanf => !value.IsFinite,
-        _ => false
-    });
-
-    /// <summary>Whether it is sure that a number has no value. An enclosure that is not found does not say that.</summary>
-    private static bool HasNoValue(Term term) => LeftOut.Parts(term).Any(part => part switch
-    {
-        Term.Quotient(_, var b) => Enclosure.Of(b, 256) is { } number && number.Low.IsZero && number.High.IsZero,
-        Term.SquareRoot(var a) => Enclosure.Of(a, 256) is { } number && number.High.Sign < 0,
-        Term.Logarithm(var a) => Enclosure.Of(a, 256) is { } number && number.High.Sign <= 0,
         _ => false
     });
 }

@@ -27,7 +27,8 @@ internal sealed class Translation
 {
     // Not e and i, which are numbers in the kernel's texts, nor x, which is the variable of the claim.
     private const string Free = "abcdfghjklmnopqrstuvwyzABCDFGHJKLMNOPQRSTUVWYZ";
-    private const int DeepestTerm = 200, MostParts = 2000, MostFunctions = 50, HighestPower = 100, LongestNumber = 10_000;
+    private const int Deepest = 200, MostParts = 2000, MostFunctions = 50, HighestPower = 100, LongestNumber = 10_000;
+    internal const string TooDeep = "it is nested too deeply";
 
     private readonly Dictionary<string, char> letters = [];
     // Equal parts become one object, as the kernel works out each object once.
@@ -35,19 +36,32 @@ internal sealed class Translation
     private int functions;
     private readonly Dictionary<Entity, Term?> known = new(ReferenceEqualityComparer.Instance);
 
-    /// <param name="x">The variable that becomes the x of the kernel.</param>
+    /// <param name="x">The name of the variable that becomes the x of the kernel.</param>
     /// <param name="all">All entities of the claim, as each variable in them needs a letter of its own.</param>
-    public Translation(Variable x, params Entity[] all)
+    public Translation(string x, params Entity[] all)
     {
-        letters[x.Name] = 'x';
+        letters[x] = 'x';
+        if (NamesIn(all) is not { } names) { WhyNot = TooDeep; return; }
         // By name, as a variable is its name: x and domain(x, RR) are not equal as entities, and are the same x.
         // Names of one letter come first, so that they keep it.
-        foreach (var name in all.SelectMany(e => e.Vars).Select(v => v.Name).Distinct().OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal))
+        foreach (var name in names.OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal))
             if (!letters.ContainsKey(name))
             {
                 if (Free.Except(letters.Values).ToList() is not [var next, ..] free) { WhyNot = "it has too many variables"; return; }
                 letters[name] = name.Length == 1 && free.Contains(name[0]) ? name[0] : next;
             }
+    }
+
+    /// <summary>The names of all variables. Null if an entity is nested too deeply. This is the first thing asked, as the engine's own methods use up the stack then.</summary>
+    internal static HashSet<string>? NamesIn(params Entity[] all)
+    {
+        var (names, depth) = (new HashSet<string>(), 0);
+        for (IReadOnlyCollection<Entity> level = all; level.Count > 0; level = level.SelectMany(e => e.DirectChildren).ToHashSet<Entity>(ReferenceEqualityComparer.Instance))
+        {
+            if (++depth > Deepest) return null;
+            names.UnionWith(level.OfType<Variable>().Where(v => v is not Constant).Select(v => v.Name));
+        }
+        return names;
     }
 
     /// <summary>Why there is no term.</summary>
@@ -66,7 +80,7 @@ internal sealed class Translation
     public Term? Of(Entity e)
     {
         if (WhyNot is not null) return null;
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return No("it is nested too deeply");
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return No(TooDeep);
         if (known.TryGetValue(e, out var before)) return before;
         return known[e] = New(e);
     }
@@ -80,7 +94,7 @@ internal sealed class Translation
     private Term? New(Entity e) => e switch
     {
         Integer { Codomain: >= Domain.Integer } or Rational { Codomain: >= Domain.Rational } => ((Rational)e).ERational is { IsFinite: true } r
-            ? new Fraction(BigInteger.Parse(r.Numerator.ToString()), BigInteger.Parse(r.Denominator.ToString())) : No($"{e} is not a finite real number"),
+            ? new Fraction(new(r.Numerator.ToBytes(littleEndian: true)), new(r.Denominator.ToBytes(littleEndian: true))) : No($"{e} is not a finite real number"),
         Real { IsFinite: true } and not Rational => No($"{e} is a rounded number"),
         Number => No($"{e} is not a real number that can be written exactly"),
         { Codomain: < Domain.Real } => No($"{e} has a value in {e.Codomain} only"),
@@ -170,7 +184,7 @@ internal sealed class Translation
         if (once.TryGetValue(term, out var same)) return same.Term;
         var inside = parts.Select(part => once.TryGetValue(part, out var found) ? (found.Depth, found.Parts) : (Depth: 1, Parts: part is Term.Constant(var value) ? 1 + LengthOf(value) / 64 : 1)).ToList();
         var (depth, count) = (1 + inside.Max(part => part.Depth), 1 + inside.Sum(part => part.Parts));
-        if (depth > DeepestTerm) return No("it is nested too deeply");
+        if (depth > Deepest) return No(TooDeep);
         if (count > MostParts) return No($"it has more than {MostParts} parts");
         once[term] = (term, depth, count);
         if (term is not (Term.Sum or Term.Product or Term.Quotient)) functions++;

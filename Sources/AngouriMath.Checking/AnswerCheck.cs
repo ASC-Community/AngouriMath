@@ -38,47 +38,53 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 /// Then these values are equal. For an antiderivative, take any real numbers for which it has one for F and f. Then F has a value in the kernel too, and
 /// wherever F' by the rules has one, that is the derivative of F, and it is f.
 /// Proof. Nothing is left out by <see cref="RealValues"/>. So where the engine has a real value, the term has one, and by rule 1 of <see cref="Translation"/>
-/// it is the same. And the claim is proved about the terms. What the engine only rounds, such as e^(-10^6) to 0, counts as the number that is meant.
+/// it is the same. And the claim is proved about the terms. What the engine only rounds counts as the number that is meant, such as 0 for e^(-10^6), or for a difference of two long numbers.
 /// </remarks>
 public static class AnswerCheck
 {
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
     public static Checked IsAntiderivative(Entity F, Entity f, Variable x)
     {
+        if (Translation.NamesIn(F, f) is null) return NestedTooDeeply;
         // The constant of integration has the derivative 0, and is one letter less.
-        if (F is Sumf(var before, Variable c) && before.Vars.Concat(f.Vars).Append(x).All(v => v.Name != c.Name)) F = before;
+        if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f)!.Contains(c.Name)) F = before;
         var (bare, condition) = WithoutCondition(F);
-        var translation = new Translation(x, bare, f);
+        var translation = new Translation(x.Name, bare, f);
         if (translation.Of(bare) is not { } termOfF || translation.Of(f) is not { } termOff) return new(CheckStatus.NotChecked, "", [], translation.WhyNot!);
         var letters = string.Join(", ", translation.Letters.Prepend('x'));
         return Result(ForEveryX.IsAntiderivative(termOfF, termOff, null, translation.Letters),
-            $"for every real {letters} for which F = {termOfF}, its derivative F' by the rules and f = {termOff} have a value: F' = f", translation, condition,
-            () => LeftOut.Of(translation, x, (bare, termOfF, "F"), (f, termOff, "f"), isAntiderivative: true));
+            $"for every real {letters} for which F = {termOfF}, its derivative F' by the rules and f = {termOff} have a value: F' = f", translation, [condition],
+            () => LeftOut.Of(translation, x.Name, (bare, termOfF, "F"), (f, termOff, "f"), isAntiderivative: true));
     }
 
     /// <summary>Checks that left = right.</summary>
     public static Checked AreEqual(Entity left, Entity right)
     {
+        if (Translation.NamesIn(left, right) is null) return NestedTooDeeply;
         var ((a, one), (b, other)) = (WithoutCondition(left), WithoutCondition(right));
         // Which variable is the x of the kernel makes no difference to the claim.
-        var x = a.Vars.Concat(b.Vars).OrderBy(v => v.Name != "x").ThenBy(v => v.Name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
+        var names = Translation.NamesIn(a, b)!;
+        var x = names.OrderBy(name => name != "x").ThenBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
         var translation = new Translation(x, a, b);
         if (translation.Of(a) is not { } s || translation.Of(b) is not { } t) return new(CheckStatus.NotChecked, "", [], translation.WhyNot!);
         return Result(ForEveryX.AreEqual(s, t, translation.Letters),
-            a.Vars.Concat(b.Vars).Any() ? $"for every real {string.Join(", ", translation.Letters.Prepend('x'))} for which both sides have a value: {s} = {t}" : $"{s} = {t}", translation, one ?? other,
+            names.Count > 0 ? $"for every real {string.Join(", ", translation.Letters.Prepend('x'))} for which both sides have a value: {s} = {t}" : $"{s} = {t}", translation, [one, other],
             () => LeftOut.Of(translation, x, (a, s, "the left side"), (b, t, "the right side"), isAntiderivative: false));
     }
+
+    private static Checked NestedTooDeeply => new(CheckStatus.NotChecked, "", [], Translation.TooDeep);
 
     // Without its condition an answer says more. So if that is proved, the answer is right where the condition holds.
     private static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);
 
-    private static Checked Result(Finding finding, string claim, Translation translation, Entity? condition, Func<List<string>> leftOut)
+    private static Checked Result(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
     {
         if (translation.Meaning is { Length: > 0 } meaning) claim += $". Here {meaning}";
+        var conditions = allConditions.OfType<Entity>().Distinct().ToList();
         if (finding is Finding.Refuted(var why))
-            return condition is null ? new(CheckStatus.Refuted, claim, [], why) : new(CheckStatus.NotChecked, claim, [], $"without the condition {condition} it is false: {why}");
+            return conditions.Count == 0 ? new(CheckStatus.Refuted, claim, [], why) : new(CheckStatus.NotChecked, claim, [], $"without the condition {string.Join(" and ", conditions)} it is false: {why}");
         var missing = leftOut();
-        if (condition is not null) missing.Add($"whether the condition {condition} is right");
+        missing.AddRange(conditions.Select(condition => $"whether the condition {condition} is right"));
         return finding switch
         {
             Finding.Proved => new(missing.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, claim, missing, ""),

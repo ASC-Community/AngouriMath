@@ -9,6 +9,7 @@
 using AngouriMath.Core;
 using AngouriMath.Extensions;
 using Xunit;
+using static AngouriMath.Entity;
 
 namespace AngouriMath.Checking.Tests;
 
@@ -44,6 +45,14 @@ public class AnswerCheckTest
     [InlineData("arccotan(x)", "arctan(1/x)", "x = 0: arccotan(x) is pi/2 for 0")]
     // For x = 0 it is 0 + 1.
     [InlineData("1/ln(x) + 1", "(1 + ln(x))/ln(x)", "x = 0: 1 / ln(x) can be a real number though a part of it is infinite")]
+    // False for x = 0: 0 and 1. The rest is 0, as the engine has 0 for ln(0) times 0, and 1 or -1, as it reads tanh(ln(0)) there.
+    [InlineData("sgn(x)^2 + x * ln(e^ln(abs(x)))", "1 + x * ln(e^ln(abs(x)))", "x = 0: e ^ ln(abs(x)) can be a real number though a part of it is infinite")]
+    [InlineData("sgn(x)^2 + (e^(-ln(abs(x))) + e^ln(abs(x)))/(e^(-ln(abs(x))) - e^ln(abs(x)))", "1 + (e^(-ln(abs(x))) + e^ln(abs(x)))/(e^(-ln(abs(x))) - e^ln(abs(x)))", "x = 0: e ^ ln(abs(x)) can be a real number though a part of it is infinite")]
+    // The engine has no value for these at x = 0, but the table does not rely on that.
+    [InlineData("sgn(x)^2 + x * ln(abs(x))", "1 + x * ln(abs(x))", "x = 0: x * ln(abs(x)) can be a real number though a part of it is infinite")]
+    [InlineData("sgn(x)^2 + (ln(abs(x)) - ln(abs(x)))", "1 + (ln(abs(x)) - ln(abs(x)))", "x = 0: ln(abs(x)) - ln(abs(x)) can be a real number though a part of it is infinite")]
+    [InlineData("sgn(x)^2 + 1/(ln(abs(x))/ln(abs(x)))", "1 + 1/(ln(abs(x))/ln(abs(x)))", "x = 0: ln(abs(x)) / ln(abs(x)) can be a real number though a part of it is infinite")]
+    [InlineData("x + 0 * ln(x^2)", "x", "x = 0, and perhaps others: the right side has a value there, and the left side has none")]
     // False for x = -1: -pi^2 and pi^2.
     [InlineData("ln(x)^2", "abs(ln(x))^2", "x < 0: ln(x) ^ 2 can be a real number though a part of it is not real")]
     // False for x = -1 and y = -1: 2 pi i and 0.
@@ -73,6 +82,7 @@ public class AnswerCheckTest
     // The derivative of the root is divided by 0 at 0, and at 1/2.
     [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("x + 0 * sqrt(x - 5)", "1", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     // The zeros of a quadratic part, 30 and -7, are not among the numbers that are always tried. At the other one f has no value.
     [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x + 7)", "x = 30, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x - 30)", "x = -7, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
@@ -100,6 +110,36 @@ public class AnswerCheckTest
         var result = Antiderivative("x provided a = 0", "e^(a * x)");
         Assert.Equal(CheckStatus.NotChecked, result.Status);
         Assert.StartsWith("without the condition a = 0 it is false", result.Reason);
+    }
+
+    [Fact]
+    public void EachConditionIsNamedOnce()
+    {
+        Assert.Equal(["whether the condition a > 0 is right"], Equal("x provided a > 0", "x provided a > 0").LeftOut);
+        Assert.Equal(["whether the condition a > 0 is right", "whether the condition b > 0 is right"], Equal("x provided a > 0", "x provided b > 0").LeftOut);
+    }
+
+    /// <summary>A secant is never 0, so its logarithm is not infinite.</summary>
+    [Theory]
+    [InlineData("sec(x)")]
+    [InlineData("cosec(x)")]
+    public void ASecantIsNotZero(string f) => Assert.Equal(CheckStatus.Proved, Equal($"ln(abs({f})) - ln(abs({f}))", $"0 * ln(abs({f}))").Status);
+
+    /// <summary>For x = 10 the kernel finds no number for the left side, as it is too large. That does not say that there is none.</summary>
+    [Fact]
+    public void WhatIsOnlyTooLargeIsNotLeftOut() => Assert.Equal(CheckStatus.Proved, Equal("e^e^x / e^e^x", "1").Status);
+
+    /// <summary>These use up a small stack, whatever comes first.</summary>
+    [Fact]
+    public void ALongSumEndsInAnAnswer()
+    {
+        var (ones, answers) = ((Entity)1, new List<Checked>());
+        for (var k = 0; k < 20_000; k++) ones = new Sumf(ones, 1);
+        var thread = new Thread(() => answers = [AnswerCheck.AreEqual(ones, 20_001), AnswerCheck.IsAntiderivative(ones + "C", 0, "x"), AnswerCheck.AreEqual("x", new Providedf("x", new Greaterf("a", ones)))], 1 << 20);
+        thread.Start();
+        thread.Join();
+        Assert.Equal(3, answers.Count);
+        Assert.All(answers, answer => Assert.Equal((CheckStatus.NotChecked, "it is nested too deeply"), (answer.Status, answer.Reason)));
     }
 
     /// <summary>The kernel says only in words that it has compared the two sides. If these words change, this fails.</summary>
