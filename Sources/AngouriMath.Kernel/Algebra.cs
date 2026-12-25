@@ -177,6 +177,8 @@ internal sealed class Algebra
     private (Fraction Factor, Fraction Remaining)? TakeOutPowers(char power)
     {
         if (knownPowersTakenOut.TryGetValue(power, out var known)) return known;
+        // Null while this is worked out: then it never waits for itself.
+        knownPowersTakenOut[power] = null;
         var exponent = exponents[power - FirstPower];
         Fraction? rest = exponent;
         var taken = new List<(Fraction X, Term Size, BigInteger Whole, Rational Roots)>();
