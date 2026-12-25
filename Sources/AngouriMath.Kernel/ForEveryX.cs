@@ -39,7 +39,7 @@ public static class ForEveryX
     public static Finding AreEqual(Term left, Term right, string letters = "") => AreEqual(left, right, 0, "the left side is", "the right side is", letters);
 
     /// <summary>Whether F' = f for every real x, and every real number for each of the letters, for which F, F' and f have a value. F' is the derivative of F by x, by the rules of <see cref="Derivative"/>.</summary>
-    /// <remarks>The example is one more x to try.</remarks>
+    /// <remarks>The example is one more x to try. It is of no use with other letters, as they have no numbers there.</remarks>
     public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "")
         => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, example) : new Finding.Unknown("it is nested too deeply");
 
@@ -56,7 +56,7 @@ public static class ForEveryX
     }
 
     // A term has a value only if each of its parts has one. So one part is enough that is a division by 0, a root of a number below 0, or a logarithm of one that is not above 0.
-    private static bool HasNoValue(char[] names, Rational[] point, Term term, int digits)
+    private static bool HasNoValue(char[] names, Rational[] point, Term term, int bits)
     {
         var known = Known(names, point);
         var (parts, seen) = (new Stack<Term>([term]), new HashSet<Term>(ReferenceEqualityComparer.Instance));
@@ -87,7 +87,7 @@ public static class ForEveryX
         }
         return false;
 
-        Enclosure? Of(Term a) => Enclosure.Of(a, digits, 0, known);
+        Enclosure? Of(Term a) => Enclosure.Of(a, bits, 0, known);
     }
 
     private static char[] Names(string letters) => [.. letters.Prepend('x').Distinct()];
@@ -96,14 +96,15 @@ public static class ForEveryX
         => names.Length == 1 ? Examples.Select(x => new[] { x })
          : ExamplesWithLetters.SelectMany(x => Rows.Select(row => names.Select((_, k) => k == 0 ? x : row[(k - 1) % row.Length]).ToArray()));
 
-    private static Enclosure? At(char[] names, Rational[] point, Term term, int digits) => Enclosure.Of(term, digits, 0, Known(names, point));
+    private static Enclosure? At(char[] names, Rational[] point, Term term, int bits) => Enclosure.Of(term, bits, 0, Known(names, point));
 
     private static Dictionary<Term, Enclosure?> Known(char[] names, Rational[] point)
         => new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance);
 
     private static string Text(char[] names, Rational[] point) => string.Join(", ", point.Select((value, k) => $"{names[k]} = {value}"));
 
-    // The claim is about those x only for which this other term has a value too. So its parts, and those of a derivative, tell signs as well as those of the two sides.
+    // The claim is about those x only for which this other term has a value too. For 0 that is each x.
+    // Its parts, and those of a derivative, tell signs as well as those of the two sides.
     private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, Rational? example = null)
     {
         var difference = left - right;
