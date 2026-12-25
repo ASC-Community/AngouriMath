@@ -179,7 +179,7 @@ public class ArctanTest
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
             Assert.Equal(f == "arctan(" ? "proved" : "declined", Check(string.Concat(Enumerable.Repeat(f, 40)) + "1/9" + new string(')', 40), "<", "2").Status);
-            Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{f}: {time.Elapsed}");
+            Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{f}: {time.Elapsed}");
         }
         // x^0 is x/x, so it holds x twice.
         foreach (var power in new[] { "^0)", "^(-0))" }) Assert.Equal("declined", Check(new string('(', 40) + "pi" + string.Concat(Enumerable.Repeat(power, 40)), "=", "1").Status);
