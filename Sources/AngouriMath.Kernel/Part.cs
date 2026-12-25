@@ -30,6 +30,13 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
     public Part(Term from, Term to, Enclosure? x, int digits, bool asksForSigns) : base(ReferenceEqualityComparer.Instance)
         => (this.from, this.to, this.digits, this.asksForSigns, this[Term.X]) = (from, to, digits, asksForSigns, x);
 
+    /// <summary>One end.</summary>
+    public Term From => from;
+    /// <summary>The other end.</summary>
+    public Term To => to;
+    /// <summary>One number as a part of its own, for enclosures with as many digits.</summary>
+    public Part Only(Term x) => new(x, x, Enclosure.Of(x, digits), digits, false);
+
     /// <summary>The steps of work until now. A function is some ten steps. A term with a number in the place of x is a thousand, as the algebra may be asked.</summary>
     public int Work => Keys.Sum(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot ? 1 : 10) + questions + 1000 * ends;
 
@@ -76,5 +83,6 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
         }
     }
 
-    private bool MayAsk() => ++questions <= MostQuestions && RuntimeHelpers.TryEnsureSufficientExecutionStack();
+    /// <summary>Whether one more question is allowed.</summary>
+    public bool MayAsk() => ++questions <= MostQuestions && RuntimeHelpers.TryEnsureSufficientExecutionStack();
 }
