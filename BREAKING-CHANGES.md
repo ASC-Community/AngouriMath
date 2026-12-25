@@ -173,6 +173,17 @@ every member of the other interval, an open one too.
 
 [#3181](https://github.com/asc-community/AngouriMath/issues/3181)
 
+### `BB` is `{ true, false }`
+
+**Silent.** No special set was a subset of a listed one, and `BB` has two members.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `BB = {true, false}` | `False` | `True` |
+| `BB subset {true, false}` | `False` | `True` |
+
+[#3182](https://github.com/asc-community/AngouriMath/issues/3182)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

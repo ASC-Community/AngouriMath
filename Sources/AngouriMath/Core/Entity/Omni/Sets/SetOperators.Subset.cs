@@ -119,6 +119,10 @@ namespace AngouriMath.Core.Sets
                     return interval.Left.Evaled == interval.Right.Evaled
                         ? interval.LeftClosed && interval.RightClosed ? Members(new FiniteSet(interval.Left), super) : true
                         : false;
+                // The one special set with a list of members.
+                // https://github.com/asc-community/AngouriMath/issues/3182
+                case (SpecialSet.Booleans, FiniteSet):
+                    return Members(new FiniteSet(Entity.Boolean.True, Entity.Boolean.False), super);
                 case (SpecialSet, FiniteSet):
                     return false;
             }
