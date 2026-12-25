@@ -366,6 +366,18 @@ takes the power of each member, and `Simplify` read `a - a` as 0. Where the oper
 
 `{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
 
+### Whole numbers cut by an interval with a symbol for its end may have no member
+
+**Silent.** The same as the entry above for an interval alone. A statement was decided as though the least one were a member.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `exists k in (ZZ+ /\ [4; n]) : k = k` | `True` | unevaluated |
+| `forall k in (ZZ+ /\ [4; n]) : 1 = 2` | `False` | unevaluated |
+| `forall k in (ZZ+ /\ [1; n]) : 2^k > 5` | `False` | unevaluated |
+
+With n = 0 the first is `False` and the others are `True`. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

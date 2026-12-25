@@ -562,8 +562,9 @@ namespace AngouriMath.Functions.Boolean
                 ProofRecording.Rollback(tried);
             if (atLeast is Entity.Boolean or Providedf)
                 ProofRecording.AddBelow(body.Substitute(x, least), $"the base case, at {least}, by evaluation", "decide", atLeast);
+            // The least member is one only where the set has any: [1; n] has none for n = 0.
             if (atLeast == Entity.Boolean.False)
-                return Entity.Boolean.False;
+                return Closed(Kind.All, set, atLeast);
             if (Truth(atLeast) is not { } baseCondition)
                 return null;
             var next = x + Integer.One;
@@ -700,8 +701,9 @@ namespace AngouriMath.Functions.Boolean
             var atLeast = body.Substitute(x, least).InnerSimplified(isExact);
             if (atLeast is Entity.Boolean)
                 ProofRecording.AddBelow(body.Substitute(x, least), $"the base case, at {least}, by evaluation", "decide", atLeast);
+            // The least member is one only where the set has any: [1; n] has none for n = 0.
             if (atLeast == Entity.Boolean.False)
-                return Entity.Boolean.False;
+                return Closed(Kind.All, set, atLeast);
             if (atLeast != Entity.Boolean.True)
                 return null;
             // Read off the shape first: 3^(-t - 1) + t^3 is positive on ZZ* term by term.
@@ -1721,21 +1723,7 @@ namespace AngouriMath.Functions.Boolean
         {
             if (body is not Entity.Boolean truth)
                 return null;
-            var empty = set switch
-            {
-                // Not known where every member is under a condition, or where the ends are not ordered: whether
-                // [a; b] has a member depends on a and b. https://github.com/asc-community/AngouriMath/issues/3177
-                FiniteSet finite => finite.Count == 0 ? true : finite.HasAMember ? false : (bool?)null,
-                Interval interval => SetOperators.IsEmpty(interval) ? true : SetOperators.IsNotEmpty(interval) ? false : (bool?)null,
-                SpecialSet => false,
-                // The whole numbers from some least one, cut by an interval: empty exactly
-                // when the interval ends before the least one.
-                Intersectionf intersection when LeastMember(intersection) is { } least
-                    => (intersection.Left as Interval ?? intersection.Right as Interval) is { } cut
-                        ? cut.Right.Evaled is Real to && (Compare(least, to) > 0 || Compare(least, to) == 0 && !cut.RightClosed)
-                        : (bool?)null,
-                _ => (bool?)null,
-            };
+            var empty = IsEmpty(set);
             return (kind, empty) switch
             {
                 // True at every member, or at none, whether or not there is a member.
@@ -1753,6 +1741,25 @@ namespace AngouriMath.Functions.Boolean
                 _ => null,
             };
         }
+
+        /// <summary>Whether the set has no member, or <see langword="null"/> where that depends on a name in it or is not read.</summary>
+        private static bool? IsEmpty(Set set)
+            => set switch
+            {
+                // Not known where every member is under a condition, or where the ends are not ordered: whether
+                // [a; b] has a member depends on a and b. https://github.com/asc-community/AngouriMath/issues/3177
+                FiniteSet finite => finite.Count == 0 ? true : finite.HasAMember ? false : (bool?)null,
+                Interval interval => SetOperators.IsEmpty(interval) ? true : SetOperators.IsNotEmpty(interval) ? false : (bool?)null,
+                SpecialSet => false,
+                // The whole numbers from some least one, cut by an interval: empty exactly
+                // when the interval ends before the least one. Where the end is not a number, whether it does
+                // depends on the end. https://github.com/asc-community/AngouriMath/issues/3177
+                Intersectionf intersection when LeastMember(intersection) is { } least
+                    => (intersection.Left as Interval ?? intersection.Right as Interval) is { Right: { Evaled: Real { IsNaN: false } to } } cut
+                        ? Compare(least, to) > 0 || Compare(least, to) == 0 && !cut.RightClosed
+                        : (bool?)null,
+                _ => (bool?)null,
+            };
 
         private static Entity? OverFinite(Kind kind, Variable x, FiniteSet set, Entity body, bool isExact)
         {
