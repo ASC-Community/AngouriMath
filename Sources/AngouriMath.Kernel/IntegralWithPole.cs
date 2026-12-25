@@ -27,7 +27,7 @@ public static class IntegralWithPole
     /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="c">The pole, without x.</param>
     public static Finding HasNoIntegral(Term f, Term a, Term b, Term c)
     {
-        const int MostParts = 1000, MostWork = 100_000;
+        const int MostParts = 1000, MostWork = 50_000;
         // The product is at least 0 exactly if c is between a and b, or one of them.
         if (Decide.SignOf(b - a) is not (Sign.Positive or Sign.Negative) || Decide.SignOf((c - a) * (b - c)) is not (Sign.Positive or Sign.Zero))
             return new Finding.Unknown("it is not shown that the pole is from a to b, and that a and b differ");
@@ -50,7 +50,7 @@ public static class IntegralWithPole
         bool IsZero(Term t)
         {
             if (work > MostWork || At(t) is not { } y || y.Low.Sign * y.High.Sign > 0) return false;
-            var number = t.At(c, out var steps);
+            var number = t.At(c, out var steps, MostWork);
             work += steps;
             return (work <= MostWork || number is Term.Constant) && Decide.SignOf(number) == Sign.Zero;
         }
