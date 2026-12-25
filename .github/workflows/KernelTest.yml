@@ -1,6 +1,6 @@
 name: 'Kernel Test'
 
-# The kernel references nothing, so its tests need no more than its own folder and run in seconds.
+# The kernel references only .NET, so its tests need no more than its own folder and run in seconds.
 # https://github.com/asc-community/AngouriMath/issues/2766
 on:
   push:

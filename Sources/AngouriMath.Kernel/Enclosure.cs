@@ -27,8 +27,8 @@ public readonly partial record struct Enclosure
 
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
-    /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits)
+    /// <summary>An enclosure of the term's value, with ends of about this many bits. Null if this does not show that it has a value.</summary>
+    public static Enclosure? Of(Term term, int bits)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
         return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
@@ -47,8 +47,8 @@ public readonly partial record struct Enclosure
         }
         return result;
 
-        // Without this, a power such as (e^10000)^100 would have millions of digits.
-        static bool IsOfUsualSize(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
+        // Without this, a power such as (e^10000)^100 would have millions of bits.
+        static bool IsWithinLimits(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
     }
 
     private static Enclosure? Worked(Term term, int digits, int depth, Dictionary<Term, Enclosure?> known)
@@ -81,37 +81,39 @@ public readonly partial record struct Enclosure
         }
     }
 
+    private static Enclosure Sum(Enclosure a, Enclosure b, int bits) => Rounded(a.Low + b.Low, a.High + b.High, bits);
+
     // x y is largest and smallest where x and y are ends.
-    private static Enclosure Product(Enclosure a, Enclosure b, int digits)
+    private static Enclosure Product(Enclosure a, Enclosure b, int bits)
     {
         Rational[] corners = [a.Low * b.Low, a.Low * b.High, a.High * b.Low, a.High * b.High];
-        return Rounded(corners.Aggregate((x, y) => (x - y).Sign < 0 ? x : y), corners.Aggregate((x, y) => (x - y).Sign > 0 ? x : y), digits);
+        return Rounded(corners.Aggregate((x, y) => x < y ? x : y), corners.Aggregate((x, y) => x > y ? x : y), bits);
     }
 
-    private static Enclosure Rounded(Rational low, Rational high, int digits) => new(RoundedDown(low, digits), -RoundedDown(-high, digits));
+    private static Enclosure Rounded(Rational low, Rational high, int bits) => new(RoundedDown(low, bits), -RoundedDown(-high, bits));
 
-    /// <summary>The largest m/2^s at most x, with s such that m has about the asked number of digits. A shorter x stays as it is.</summary>
-    private static Rational RoundedDown(Rational x, int digits)
+    /// <summary>x rounded down to about this many bits, as m/2^s. A shorter x stays as it is.</summary>
+    private static Rational RoundedDown(Rational x, int bits)
     {
-        if (x.Numerator.GetBitLength() <= digits && x.Denominator.GetBitLength() <= digits) return x;
-        // m/2^k: turn the digits of m after the first ones into zeros. That rounds down for m below 0 too, as >> does.
+        if (x.Numerator.GetBitLength() <= bits && x.Denominator.GetBitLength() <= bits) return x;
+        // m/2^k: turn the bits of m after the first ones into zeros. That rounds down for m below 0 too, as >> does.
         if (x.Denominator.IsPowerOfTwo)
-            return Math.Max(0, (int)x.Numerator.GetBitLength() - digits) is var last && last == 0 ? x : new((x.Numerator >> last) << last, x.Denominator);
-        var s = digits - Size(x);
+            return Math.Max(0, (int)x.Numerator.GetBitLength() - bits) is var last && last == 0 ? x : new((x.Numerator >> last) << last, x.Denominator);
+        var s = bits - Size(x);
         return PowerOf2(-s) * Floor(x * PowerOf2(s));
     }
 
     // sqrt(x) = sqrt(4^s x) / 2^s, and for a whole r: r^2 <= floor(y) exactly if r^2 <= y.
-    private static Rational RootBelow(Rational x, int digits)
+    private static Rational RootBelow(Rational x, int bits)
     {
         if (x.ExactSquareRoot() is { } exact) return exact;
-        var s = digits - Size(x) / 2;
+        var s = bits - Size(x) / 2;
         return PowerOf2(-s) * Rational.FloorSquareRoot(Floor(x * PowerOf2(s) * PowerOf2(s)));
     }
 
-    // The next multiple of 2^-s after RootBelow is above the root.
-    private static Rational RootAbove(Rational x, int digits)
-        => x.ExactSquareRoot() ?? RootBelow(x, digits) + PowerOf2(Size(x) / 2 - digits);
+    // RootBelow is the root rounded down to a multiple of 2^-s. So one step of 2^-s more is above it.
+    private static Rational RootAbove(Rational x, int bits)
+        => x.ExactSquareRoot() ?? RootBelow(x, bits) + PowerOf2(Size(x) / 2 - bits);
 
     /// <summary>About the power of 2 that x is.</summary>
     private static int Size(Rational x) => (int)(x.Numerator.GetBitLength() - x.Denominator.GetBitLength());
