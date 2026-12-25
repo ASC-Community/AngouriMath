@@ -104,12 +104,25 @@ internal sealed class Algebra
             case Term.Logarithm(var a): return Ln(a);
             case Term.Exponential(var a) when Read(a) is { } exponent: return Exp(exponent);
             case Term.SquareRoot(var a) when Read(a) is { Size.IsZero: true } zero: return zero;
+            case Term.SquareRoot(var a) when AsSumOfRoots(a) is { } sum: return Read(sum);
+            // The root of a is 1 over the root of 1/a. The enclosure in AsSumOfRoots shows that 1/a has a value.
+            case Term.SquareRoot(var a) when AsSumOfRoots(1 / a) is { } sum: return Read(1 / sum);
             // The root of a is e^((ln a)/2), if a is above 0.
             case Term.SquareRoot(var a) when SignOf(a) > 0 && Ln(a) is { } ln && Times(new Rational(1, 2), ln) is { } half: return Exp(half);
             case Term.Sine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(false, angle));
             case Term.Cosine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(true, angle));
             default: return AsLetter(term);
         }
+    }
+
+    // Let a = p + q for fractions p, q^2 and r with r^2 = p^2 - q^2, p above 0 and r at least 0, such as 5 + 2 sqrt(6) with r = 1.
+    // Then sqrt(a) = sqrt((p + r)/2) + sqrt((p - r)/2), with - in place of + if q is below 0: the square of the right side is p + 2 sqrt((p^2 - r^2)/4) = p + |q|, or p - |q|.
+    // As r is at most p, both roots have a value, and the first is the larger one. So neither side is below 0.
+    private Term? AsSumOfRoots(Term a)
+    {
+        if (Read(a) is not { Factors: [(var polynomial, 1)] } f || polynomial.Count != 2 || !polynomial.TryGetValue("", out var c) || c * f.Size is not { Sign: > 0 } p) return null;
+        return SignOf(a - p) is var sign && sign != 0 && Difference(f, new(p, [])) is { } q && Times(q, q) is { } square && Reduced(square) is { Factors: [], Size: var s } && Read(Term.Sqrt(p * p - s)) is { Factors: [], Size: var r }
+            ? Term.Sqrt((p + r) / 2) + sign * Term.Sqrt((p - r) / 2) : null;
     }
 
     // ---- signs that follow from having a value

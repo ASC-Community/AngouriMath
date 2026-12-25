@@ -31,8 +31,7 @@ public class AlgebraTest
     // With roots of numbers.
     [InlineData("sqrt(2)*pi*sqrt(3)", "sqrt(6)*pi")]
     [InlineData("(pi + sqrt(2))*(pi - sqrt(2))", "pi^2 - 2")]
-    // True, but nothing here finds the square of sqrt(2) + sqrt(3) in 5 + 2 sqrt(6).
-    [InlineData("(sqrt(2) + sqrt(3) - sqrt(5 + 2sqrt(6)))*pi + 1", "1", "unknown")]
+    [InlineData("(sqrt(2) + sqrt(3) - sqrt(5 + 2sqrt(6)))*pi + 1", "1")]
     // The same function of equal numbers.
     [InlineData("ln(sqrt(2)*sqrt(2))", "ln(2)")]
     [InlineData("sin((pi + 1)^2)", "sin(pi^2 + 2pi + 1)")]

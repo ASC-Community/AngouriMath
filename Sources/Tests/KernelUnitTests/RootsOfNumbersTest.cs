@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
 using Xunit;
+using static AngouriMath.Kernel.Term;
 
 namespace AngouriMath.KernelTests;
 
@@ -73,11 +74,47 @@ public class RootsOfNumbersTest
     [InlineData("xabcdu", "(ln((1+1/2*(b*d-2*a*u+(2*c*d-b*u)*x)/(sqrt(c*d^2-b*d*u+a*u^2)*sqrt(a+b*x+c*x^2)))/(1-(1/2*(b*d-2*a*u+(2*c*d-b*u)*x)/(sqrt(c*d^2-b*d*u+a*u^2)*sqrt(a+b*x+c*x^2)))))/2)/sqrt(c*d^2-b*d*u+a*u^2)", "1/((d+u*x)*sqrt(a+b*x+c*x^2))")]
     public void LongAntiderivatives(string letters, string antiderivative, string of) => Assert.Equal("proved", Ask("antiderivative", antiderivative, "of", of, letters));
 
-    // True, but nothing here finds that (2 + sqrt(3))(2 - sqrt(3)) = 1 from the logarithms of the two.
+    // sqrt(5 + 2 sqrt(6)) = sqrt(3) + sqrt(2), as 5^2 - 24 is the square of 1.
     [Theory]
-    [InlineData("x*sqrt(2+sqrt(3))*sqrt(2-sqrt(3))", "x")]
-    [InlineData("x*sqrt(3+2*sqrt(2))", "x*(1+sqrt(2))")]
-    public void RootsInRoots(string left, string right) => Assert.Equal("unknown", Ask("left", left, "right", right));
+    [InlineData("sqrt(5+2*sqrt(6))", "sqrt(3)+sqrt(2)", "sqrt(3)-sqrt(2)")]
+    [InlineData("sqrt(5-2*sqrt(6))", "sqrt(3)-sqrt(2)", "sqrt(2)-sqrt(3)")]
+    [InlineData("sqrt(2+sqrt(3))*sqrt(2-sqrt(3))", "1", "-1")]
+    [InlineData("sqrt(3-sqrt(5))", "(sqrt(10)-sqrt(2))/2", "(sqrt(10)+sqrt(2))/2")]
+    [InlineData("sqrt(sqrt(5)+3)", "(sqrt(10)+sqrt(2))/2", "(sqrt(10)-sqrt(2))/2")]
+    [InlineData("sqrt(2/(3+sqrt(5)))", "(sqrt(5)-1)/2", "(sqrt(5)+1)/2")]
+    [InlineData("sqrt(1/5*(9-4*sqrt(5)))", "1-2/sqrt(5)", "2/sqrt(5)-1")]
+    public void RootsInRoots(string left, string right, string other)
+    {
+        Assert.Equal("proved", Ask("left", $"x*{left}", "right", $"x*({right})"));
+        const string Tiny = "10^(-99)*10^(-99)*10^(-99)*10^(-99)";
+        Assert.Equal("proved", Ask("left", $"1+x*{Tiny}*{left}", "right", $"1+x*{Tiny}*({right})"));
+        Assert.Equal("unknown", Ask("left", $"1+x*{Tiny}*{left}", "right", $"1+x*{Tiny}*({other})"));
+    }
+
+    [Theory]
+    // True, but there is no fraction r: r^2 would be 9 - 7 = 2, and 4 - 5 = -1.
+    [InlineData("x*sqrt(3+sqrt(7))*sqrt(3-sqrt(7))", "x*sqrt(2)")]
+    [InlineData("x*sqrt(sqrt(5)+2)*sqrt(sqrt(5)-2)", "x")]
+    // The sign of the second part is that of x.
+    [InlineData("1+10^(-99)*10^(-99)*sqrt(5+2*sqrt(6)*abs(x)/x)", "1+10^(-99)*10^(-99)*(sqrt(3)+sqrt(2))")]
+    public void OtherRootsInRoots(string left, string right) => Assert.Equal("unknown", Ask("left", left, "right", right));
+
+    // Without letters the bound for numbers with roots decides, and it needs no rule for them.
+    [Theory]
+    [InlineData("sqrt(2-sqrt(3))*sqrt(2+sqrt(3))", "1")]
+    [InlineData("sqrt(sqrt(5)+2)*sqrt(sqrt(5)-2)", "1")]
+    [InlineData("sqrt(3+sqrt(7))*sqrt(3-sqrt(7))", "sqrt(2)")]
+    public void RootsInRootsWithoutLetters(string left, string right)
+        => Assert.Equal("proved", (string?)JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = "=", ["right"] = right }.ToJsonString()))!["status"]);
+
+    // arctan(sqrt(3)) - pi/3 is 0, and 1 over it is not: it has no value.
+    [Fact] public void OneOver0IsNot0()
+    {
+        var zero = Arctan(Sqrt(3)) - Pi / 3;
+        Assert.True(Algebra.ShowsZero(zero));
+        Assert.False(Algebra.ShowsZero(1 / zero));
+        Assert.False(Algebra.ShowsZero((X + 1) / zero));
+    }
 
     // Beside arctangents a power of e is made a number again, as sqrt(2) is. Here its exponent has a cosine or a denominator, and the kernel does not do it.
     [Theory]
@@ -85,4 +122,15 @@ public class RootsOfNumbersTest
     [InlineData("ln(e^(1/x)+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "1/x+ln(x^2)")]
     [InlineData("ln(e^(e^(cos(x)))+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "e^(cos(x))+ln(x^2)")]
     public void OtherPowersBesideArctangents(string left, string right) => Assert.Equal("unknown", Ask("left", left, "right", right));
+
+    // The sine of an angle is looked at by an algebra of its own, and its steps go on from those until then.
+    [Fact] public void TheStepsForAnAngleAreCounted()
+    {
+        var (left, right) = (Power(X + Sqrt(2), 40), Power(X * X + 2 * Sqrt(2) * X + 2, 20));
+        Assert.True(Algebra.ShowsZero(left - right, null, out var without));
+        Assert.True(Algebra.ShowsZero(left - right + Arctan(Sqrt(3)) - Pi / 3, null, out var with));
+        Assert.True(without > 1000 && with > without, $"{without} and {with}");
+    }
+
+    private static Term Power(Term x, int n) => Enumerable.Repeat(x, n).Aggregate((a, b) => a * b);
 }
