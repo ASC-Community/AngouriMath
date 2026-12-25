@@ -22,6 +22,8 @@ namespace AngouriMath.Kernel;
 /// A product also has at most one sine or cosine, as two of them are a sum: sin a sin b = (cos(a - b) - cos(a + b))/2. See <see cref="SineOrCosine"/>.
 /// A sine or cosine of n arctan a + b, for a whole number n, is written with those of b. See <see cref="WithLessArctan"/>.
 /// So a sum such as 4 arctan 1 - pi is shown to be 0 by its sine. See <see cref="IsZeroAngle"/>.
+/// x is a letter too. For each x for which the term has a value, all rules hold for the numbers that the letters stand for then. The rules that need an
+/// <see cref="Enclosure"/>, for a sign or for the size of an angle, are not used for a part with x in it, as it has none.
 /// </remarks>
 internal sealed class Algebra
 {
@@ -51,6 +53,7 @@ internal sealed class Algebra
 
     /// <summary>True if this shows that the term is 0. The term has to have a value, so nothing in it is divided by 0.</summary>
     /// <remarks>
+    /// With x in it, the term has to have a value for at least one x. Then this shows that it is 0 for every x for which it has a value.
     /// First without the rules for sines and cosines, as they turn a product of n of them into a sum of 2^(n - 1).
     /// Sums of arctangents come last, as each of them is a question of its own. So nothing that is shown without them is lost.
     /// </remarks>
@@ -360,9 +363,11 @@ internal sealed class Algebra
     private Dictionary<string, Term>? Settled(Dictionary<string, Term> polynomial)
     {
         if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
+        // First sqrt(a) sqrt(a) = a, wherever the root has a value. A number does not need it: its root is a power of e as soon as it is shown to be above 0.
+        var hasRoots = letters.Exists(letter => letter.Function is Term.Variable) && polynomial.Keys.Any(product => SquareOfRoot(product) is not null);
         // The sines come first. What is below them can have powers of e, so if both were done together, each round would bring in new powers.
-        var hasArctan = polynomial.Keys.Any(product => Split(product).Angle is var angle && angle != "" && WithLessArctan(angle[0]) is not null);
-        if (!hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
+        var hasArctan = !hasRoots && polynomial.Keys.Any(product => Split(product).Angle is var angle && angle != "" && WithLessArctan(angle[0]) is not null);
+        if (!hasRoots && !hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
         // For each polynomial below, the sum of all that is above it.
         var above = new Dictionary<Dictionary<string, Term>, Dictionary<string, Term>>(ReferenceEqualityComparer.Instance);
         var one = One;
@@ -370,7 +375,11 @@ internal sealed class Algebra
         {
             Fraction? part = new(new() { [product] = c }, one);
             var (others, power, angle) = Split(product);
-            if (hasArctan)
+            if (hasRoots)
+            {
+                if (SquareOfRoot(product) is var (left, a)) part = Product(new() { [left] = c }, a.Above) is { } s ? new(s, a.Below) : null;
+            }
+            else if (hasArctan)
             {
                 if (angle != "" && WithLessArctan(angle[0]) is var (over, under)) part = Product(new() { [others + power] = c }, over) is { } r ? new(r, under) : null;
             }
@@ -383,6 +392,14 @@ internal sealed class Algebra
         foreach (var (below, all) in above) sum = sum is { } x ? Sum(x, new(all, below)) : null;
         work++;
         return sum is { } total && !TooMuch ? Settled(total.Above) : null;
+    }
+
+    // For sqrt(a) sqrt(a) b it is b and a. Null if no root is in the product twice. Equal letters are next to each other.
+    private (string Others, Fraction A)? SquareOfRoot(string product)
+    {
+        for (var k = 1; k < product.Length; k++)
+            if (product[k] == product[k - 1] && product[k] < FirstPower && letters[product[k] - 'a'] is (Term.SquareRoot, { } a)) return (product.Remove(k - 1, 2), a);
+        return null;
     }
 
     // e^(c ln x + a) = x^n e^((c - n) ln x + a), with n the whole part of c, and with square roots of x in the same way. Null if there is nothing to take out.
@@ -600,7 +617,7 @@ internal sealed class Algebra
 
     private static Term? Argument(Term function) => function switch
     {
-        Term.CircleNumber => null,
+        Term.CircleNumber or Term.Variable => null,
         Term.SquareRoot(var a) => a,
         Term.Exponential(var a) => a,
         Term.Logarithm(var a) => a,

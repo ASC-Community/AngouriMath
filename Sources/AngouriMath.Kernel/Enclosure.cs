@@ -28,10 +28,11 @@ public readonly partial record struct Enclosure
     private Enclosure(Rational low, Rational high) => (Low, High) = (low, high);
 
     /// <summary>An enclosure of the term's value, with ends of about this many binary digits. Null if this does not show that it has a value.</summary>
-    public static Enclosure? Of(Term term, int digits)
+    /// <remarks>If the term has <see cref="Term.X"/> in it, it is its value for the given x. Without a given x, nothing is shown.</remarks>
+    public static Enclosure? Of(Term term, int digits, Rational? x = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(digits, 1);
-        return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance));
+        return Of(term, digits, 0, new(ReferenceEqualityComparer.Instance) { [Term.X] = x is { } value ? new(value, value) : null });
     }
 
     // A part that occurs more than once, such as a in a a, is worked out once.
@@ -72,6 +73,7 @@ public readonly partial record struct Enclosure
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
                 return Of(a, digits, depth + 1, known) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
+            case Term.Variable: return null;
             case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
             case Term.Sine(var a):
                 return Of(a, digits, depth + 1, known) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;

@@ -14,6 +14,7 @@ namespace AngouriMath.Kernel.Json;
 /// <remarks>
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
+/// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -26,6 +27,7 @@ public static class Claims
         try
         {
             var json = Object(request);
+            if (json.ContainsKey("for all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
@@ -87,6 +89,21 @@ public static class Claims
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
+    private static string EqualForEveryX(JsonObject json)
+    {
+        foreach (var (key, _) in json)
+            if (key is not ("left" or "relation" or "right" or "for all")) throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"");
+        if (Text(json["for all"], "for all") != "x") throw new NotReadException("\"for all\" has to be \"x\"");
+        if (Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
+        var arithmetic = new TermArithmetic(withX: true);
+        var (left, right) = (Side("left"), Side("right"));
+        // As for two numbers, this is some ten seconds at most.
+        if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        return Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}");
+
+        Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
+    }
+
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)
     {
         // A root that is written twice is one root, and the claim says it once.
@@ -95,13 +112,16 @@ public static class Claims
         if (!p.IsZero && ((long)p.Degree * p.Degree * p.Coefficients.Max(Length.Of) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
             throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
         var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
-        return check(p, all) switch
-        {
-            Finding.Refuted(var reason) => Answer("refuted", reason, claim),
-            Finding.Proved => Answer("proved", null, claim),
-            var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
-        };
+        return Answer(check(p, all), claim);
     }
+
+    private static string Answer(Finding finding, string claim) => finding switch
+    {
+        Finding.Refuted(var reason) => Answer("refuted", reason, claim),
+        Finding.Unknown(var reason) => Answer("unknown", reason, claim),
+        Finding.Proved => Answer("proved", null, claim),
+        var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
+    };
 
     private static JsonObject Object(string request)
     {

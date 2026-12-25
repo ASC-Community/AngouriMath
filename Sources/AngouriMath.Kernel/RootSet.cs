@@ -17,6 +17,9 @@ public abstract record Finding
 
     /// <summary>The claim is false, for this reason.</summary>
     public sealed record Refuted(string Reason) : Finding;
+
+    /// <summary>Neither is shown, for this reason.</summary>
+    public sealed record Unknown(string Reason) : Finding;
 }
 
 /// <summary>Checks a claimed solution set of the equation p(x) = 0.</summary>

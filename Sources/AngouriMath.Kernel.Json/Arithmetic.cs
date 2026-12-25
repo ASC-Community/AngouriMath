@@ -88,18 +88,24 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
 /// <summary>Real numbers with sqrt, e^x, ln, sin, cos, tan, arctan, arcsin and arccos.</summary>
-/// <remarks>Equal parts become one object, as the kernel works out each object once.</remarks>
-internal sealed class TermArithmetic : IArithmetic<CountedTerm>
+/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and abs.</remarks>
+internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTerm>
 {
     private const int DeepestTerm = 200;
     private readonly Dictionary<Term, Term> seen = [];
 
     private Term Once(Term term) => seen.TryGetValue(term, out var same) ? same : seen[term] = term;
 
+    /// <summary>The number of different functions and roots that were read.</summary>
+    public int Functions => seen.Keys.Count(term => term is not (Term.Constant or Term.Sum or Term.Product or Term.Quotient));
+
     public CountedTerm Number(Rational value) => new(value, 1 + Length.Of(value) / 64, 1);
 
     public CountedTerm Name(string name, CountedTerm? argument) => (name, argument) switch
     {
+        ("x", null) when withX => new(Term.X, 1, 1),
+        // |a| is the root of a^2, that is at least 0.
+        ("abs", { } a) when withX => Name("sqrt", Multiply(a, a)),
         ("pi", null) => new(Term.Pi, 1, 1),
         ("e", null) => new(Once(Term.Exp(1)), 1, 2),
         ("sqrt", { } a) => Of(Term.Sqrt(a.Term), a),
