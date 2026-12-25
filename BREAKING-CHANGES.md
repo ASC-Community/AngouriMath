@@ -504,6 +504,17 @@ moves in steps does not.
 | `limit(2^(x^a/sin(x)), x, 0)` | `NaN` | the same |
 | `limit(e^(x^a/arctan(x)), x, 0)` | `NaN` | the same | [#3211](https://github.com/asc-community/AngouriMath/issues/3211)
 
+### The limit of an integral whose bounds meet is not the integral over a point
+
+**Silent.** The limits of the bounds were put in. Where they are the same number, the integral tends to 0 if the integrand is bounded
+there, and otherwise is left as a limit.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(integral(t^t/t, t, x, 2 x), x, 0)` | `integral(t^t/t, t, 0, 0)` | unevaluated; it is `ln(2)` |
+| `limitright(integral(t^t, t, 0, x)/x, x, 0)` | `+oo * integral(t^t, t, 0, 0)` | unevaluated; it is 1 |
+| `limit(integral(cos(t)^cos(t), t, 0, x), x, 0)` | `integral(cos(t)^cos(t), t, 0, 0)` | `0` | [#3202](https://github.com/asc-community/AngouriMath/issues/3202)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

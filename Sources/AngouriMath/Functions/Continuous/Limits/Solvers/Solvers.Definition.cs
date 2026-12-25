@@ -594,6 +594,9 @@ namespace AngouriMath.Functions.Algebra
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
+                       // Nor are there values beside the point to read of an integral that does not close.
+                       // https://github.com/asc-community/AngouriMath/issues/3202
+                       || limit.Nodes.Any(IsZeroOverZero) && expr.Nodes.Any(node => node is Integralf && node.ContainsNode(x))
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
                              || expr.Vars.Any(symbol => symbol != x) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)

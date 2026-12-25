@@ -1747,7 +1747,27 @@ namespace AngouriMath
                     return null;
                 // The variable of the integral is its own, whatever the name.
                 if (Var == x || !Expression.ContainsNode(x))
-                    return New(Expression, Var, (lower, upper));
+                {
+                    if (lower != upper && (lower - upper).Evaled is not Complex { IsZero: true })
+                        return New(Expression, Var, (lower, upper));
+                    // Bounds that meet leave 0 where the integrand is bounded there, and otherwise what they enclose on the way
+                    // decides: the integral of t^t/t from x to 2 x tends to ln(2) at 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3202
+                    // Read a little to either side of a number, or to the one side both bounds come from.
+                    Entity below = lower, above = upper;
+                    if (lower.Evaled is Real { IsFinite: true })
+                    {
+                        if (!BothAre(1))
+                            below = lower - Rational.Create(1, 1000);
+                        if (!BothAre(-1))
+                            above = upper + Rational.Create(1, 1000);
+                    }
+                    return IsContinuous(Expression, Var, below, above) ? Integer.Zero : null;
+
+                    bool BothAre(int sign) => Is(from, sign) && Is(to, sign);
+                    bool Is(Entity bound, int sign)
+                        => bound == lower || Sides(dist, side).All(oneSide => SignNear(bound - lower, x, dist, oneSide) == sign);
+                }
                 // A quotient of polynomials in x, as x / (t^2 + x^2), tends to that of its leading coefficients.
                 if (!dist.IsFinite && Var is Variable && Functions.IdenticalZero.LeadingQuotientIn(Expression, x) is var (leading, parts))
                     return parts.All(part => IsContinuous(part, Var, lower, upper)) ? New(leading, Var, (lower, upper)) : null;
