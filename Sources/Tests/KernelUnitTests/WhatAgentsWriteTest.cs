@@ -140,8 +140,8 @@ public class WhatAgentsWriteTest
 
     [Theory]
     [InlineData("ln(x)", "1/x", "\"x\"", "x = -2")] [InlineData("-4*ln(tan(x/2))", "-4/sin(x)", "\"x\"", "x = -2")] [InlineData("ln(x - 3)", "1/(x - 3)", "\"x\"", "x = 2")] [InlineData("x^3/x/2", "x", "\"x\"", "x = 0")]
-    [InlineData("arctan(x*sqrt(a))/sqrt(a)", "1/(1 + a*x^2)", """["x", "a"]""", "x = 2, a = -1")] [InlineData("sin(a*x)/a", "cos(a*x)", """["x", "a"]""", null)] [InlineData("ln(x + 50)", "1/(x + 50)", "\"x\"", null)] [InlineData("(x + a)^0*x", "1", """["x", "a"]""", "x = 2, a = -2")]
-    [InlineData("coth(e^x)", "-e^x*csch(e^x)^2", "\"x\"", null)] [InlineData("1/(e^(-3x^2) + 0*x)", "6x*e^(3x^2)", "\"x\"", null)]    // F is large or small for some x, and has a value for each
+    [InlineData("arctan(x*sqrt(a))/sqrt(a)", "1/(1 + a*x^2)", """["x", "a"]""", "x = 2, a = -1")] [InlineData("sin(a*x)/a", "cos(a*x)", """["x", "a"]""", null)] [InlineData("ln(x + 50)", "1/(x + 50)", "\"x\"", null)] [InlineData("ln(50 - b) + a*x", "a", """["x", "a", "b"]""", null)] [InlineData("(x + a)^0*x", "1", """["x", "a"]""", "x = 2, a = -2")]
+    [InlineData("coth(e^x)", "-e^x*csch(e^x)^2", "\"x\"", null)] [InlineData("1/(e^x + 10^(-30) - e^x)", "0", "\"x\"", null)]    // F is large or small for some x, and has a value for each
     [InlineData("ln(abs(x))", "1/x", "\"x\"", null)] [InlineData("x*ln(x) - x", "ln(x)", "\"x\"", null)] [InlineData("2/3*x*sqrt(x)", "sqrt(x)", "\"x\"", null)]
     public void WhereFHasNoValue(string F, string f, string forAll, string? example)
     {
@@ -164,6 +164,7 @@ public class WhatAgentsWriteTest
     [Theory]
     [InlineData("""{"antiderivative": "ln(x)</antiderivative>\n<parameter name=\"of\">1/x", "for_all": ["x"]}""", "antiderivative")]
     [InlineData("""{"antiderivative": "ln(x)</antiderivative>\n<parameter name=\"of\">1/x</parameter>\n<parameter name=\"for_all\">[\"x\"]"}""", "antiderivative")]
+    [InlineData("""{"antiderivative": "ln(x)</antiderivative><of>1/x", "for_all": ["x"]}""", "antiderivative")]
     [InlineData("""{"left": "x", "relation": "=</relation><parameter name=\"right\">x", "for_all": "x"}""", "relation")]
     [InlineData("""{"polynomial": "x</polynomial><parameter name=\"over\">real", "roots": ["0"]}""", "polynomial")]
     public void TwoArgumentsInOne(string request, string name)
