@@ -4287,6 +4287,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
         private const int RealnessDigits = 60;
 
+        /// <summary>
+        /// The real ones of <paramref name="roots"/> where the codomain is <see cref="Core.Domain.Real"/>, and
+        /// <paramref name="roots"/> otherwise. Beside a factor left unsolved the roots of the others are read as they are
+        /// alone: <c>(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0</c> had the roots <c>i</c> and <c>-i</c> over the reals.
+        /// </summary>
+        private static Set TheRealOnesOf(Set roots, Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value == Core.Domain.Real && roots is Unionf(Set left, Set right)
+                ? (Set)MathS.Union(TheRealOnesOf(left, equation, x), TheRealOnesOf(right, equation, x))
+                : InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(roots, equation, x), equation, x), equation, x), equation, x);
+
         /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
         internal static Set? Solve(Entity expr, Variable x)
             => expr switch
@@ -4308,8 +4318,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(
-                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x), left - right, x), left - right, x),
+                        TheRealOnesOf(WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,

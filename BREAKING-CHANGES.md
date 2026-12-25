@@ -133,6 +133,14 @@ search had found none.
 | `pi^x = 2 * 3^x` | `{ }` | `ln(2) / ln(pi/3)`, 15.03 |
 | `5^x = 8 * 4^x + 1` | `{ }` | 9.3188525 |
 
+### Over the reals, the roots beside a factor left unsolved are real
+
+**Silent.** With `Settings.Codomain` real, the roots of the other factors were given as over the complex numbers.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0` | `{ i, -i } \/ { x : sin(x) + sin(pi x) = 1/3 }` | `{ x : sin(x) + sin(pi x) = 1/3 }` |
+
 ---
 
 ## 2.11.2 — since 2.11.1
