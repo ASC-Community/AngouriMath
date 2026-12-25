@@ -1226,9 +1226,14 @@ namespace AngouriMath
                 // rules behind the descent, and leaves it unevaluated -- "not settled" --
                 // rather than wrong if none of them answers either.
                 // https://github.com/asc-community/AngouriMath/issues/754
+                // Nor is 0 to an exponent that is 0 under a condition a power without a value: x^(x^a) at 0+ is 1 where x^a
+                // tends to 0. A 0^0 without one is, and is read as NaN by what asks both sides.
+                // https://github.com/asc-community/AngouriMath/issues/3203
                 if (substituted is Powf(var substitutedBase, var substitutedExponent)
                     && !substituted.ContainsNode(x)
-                    && IsIndeterminatePowerForm(substitutedBase, substitutedExponent))
+                    && (IsIndeterminatePowerForm(substitutedBase, substitutedExponent)
+                        || (substitutedBase.Evaled is Providedf || substitutedExponent.Evaled is Providedf)
+                           && EvalAssumingContinuous(substitutedBase) == 0 && EvalAssumingContinuous(substitutedExponent) == 0))
                     return null;
                 return ComputeLimitImpl(substituted, x, dist, side);
 

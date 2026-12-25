@@ -484,6 +484,16 @@ moves in steps does not.
 | `limit(sqrt(a x - a/x), x, 0)` | `sqrt(+oo * a)` | unevaluated |
 | `limit(abs(x) * integral(cos(t)^cos(t), t, 0, 1)/x, x, 0)` | an exception | unevaluated | [#3210](https://github.com/asc-community/AngouriMath/issues/3210)
 
+### `limitright(x^(x^a), x, 0)` is 1 where x^a tends to 0
+
+**Silent.** The exponent tends to 0 under a condition, and 0 to it was read as having no value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(x^(x^a), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
+| `limitright(e^(x^a*ln(x)), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
+| `limitright((1 + x^a)^(1/x^b), x, 0)` | `1` | `1 provided Re(a) > 0 and -Re(b) > 0` | [#3203](https://github.com/asc-community/AngouriMath/issues/3203)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
