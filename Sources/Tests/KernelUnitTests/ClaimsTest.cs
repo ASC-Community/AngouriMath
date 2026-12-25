@@ -98,6 +98,7 @@ public class ClaimsTest
     [InlineData("x^2 - 7^99*7^99*7^99*7^99*7^99*7^99*7^99*7^99", null)]
     [InlineData("x^2 - sqrt(16)", null)]
     [InlineData("x^101", null)]
+    [InlineData("x + 1^99999999999", null)]
     [InlineData("(x^50)*(x^51)", null)]
     [InlineData("((9^100)^100)^100 + x", null)]
     public void Reading(string text, string? polynomial)
@@ -186,7 +187,7 @@ public class ClaimsTest
 
     private const string TooLong = "checking this would take too long: the degree is too high for numbers of this length";
     [Fact] public void AHighDegreeWithLongNumbers() => Declined(TooLong, "x^100 + (7^100)^5*x^99 + x^50 + 1", "real");
-    // Each denominator is short enough, but the common one has about 40 times as many digits. Without the limit it takes 22 seconds.
+    // Each denominator is short enough, but the common one has about 40 times as many digits. Without the limit it takes some ten seconds.
     [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{1125899906842624 + k}")), "real");
     [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
     [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
