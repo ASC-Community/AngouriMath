@@ -256,6 +256,19 @@ public class ProgramTest
         Assert.Equal((false, answer), ((bool)served["result"]!["isError"]!, Text(served)));
     }
 
+    /// <summary>What <see cref="RoundedRoots"/> adds is there too, also where the arguments were run together.</summary>
+    [Fact] public void ARoundedRoot()
+    {
+        const string added = """If it is rounded, write an interval for it. This is proved: \"roots\": [\"(1.2598, 1.2600)\"]""";
+        var (code, output, _) = Ran("""
+            {"polynomial": "x^3 - 2", "over": "real", "roots": ["1.2599"]}
+            {"polynomial": "x^3 - 2</polynomial><over>real", "roots": ["1.2599"]}
+            """);
+        Assert.Equal(1, code);
+        Assert.All(output.Split('\n')[..^1], answer => Assert.Contains(added, answer));
+        Assert.Equal((2, 1), (output.Split(added).Length - 1, output.Split("\"note\"").Length - 1));
+    }
+
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string? Text(JsonNode answer) => (string?)answer["result"]!["content"]![0]!["text"];
 
