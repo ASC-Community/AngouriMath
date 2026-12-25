@@ -181,6 +181,7 @@ public class IntegralWithPoleTest
     [InlineData("e^(1/x)", "0", "1", "0")]
     [InlineData("cos(sqrt(x - sqrt(2)))/(x - sqrt(2))", "sqrt(2)", "2", "sqrt(2)")]    // a root of 0, and sqrt(2) is not exact
     [InlineData("x^20/x^21", "-1", "1", "0")]
+    [InlineData("1/(x + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "-1", "1", "0")]    // q is 0 there, and that is not shown
     public void TooHard(string f, string from, string to, string pole) => Assert.Equal("unknown", Check(f, from, to, pole));
 
     // It is proved that there is an integral. So it can not be proved that there is none.
