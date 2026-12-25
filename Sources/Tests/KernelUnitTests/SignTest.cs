@@ -47,12 +47,13 @@ public class SignTest
     [Fact] public void AQuotient() => Is(Sign.Zero, 1 / (Sqrt(2) + 1) - Sqrt(2) + 1);
     [Fact] public void SmallFractionsAreNot0() => Is(Sign.Positive, Tiny * Sqrt(2) * Sqrt(2) - Tiny * new Rational(19, 10));
     [Fact] public void SmallFractionsThatAreEqual() => Is(Sign.Zero, Tiny * Sqrt(2) * Sqrt(2) - Tiny * 2);
-    // The sum of the roots of 2 to 9 less itself in another order: 8 roots, so 256 conjugates.
+    // The sum of the roots of 2 to 9 minus itself in another order: 8 roots, so 256 conjugates.
     [Fact] public void ManyRoots() => Is(Sign.Zero, Enumerable.Range(2, 8).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 8).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
     // With 30 roots the bound is out of reach, so nothing is said.
+    [Fact] public void ZeroTimesTooManyRootsIsStill0() => Is(Sign.Zero, 0 * Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
     [Fact] public void TooManyRoots() => Is(Sign.Unknown, Enumerable.Range(2, 30).Aggregate((Term)0, (sum, n) => sum + Sqrt(n)) - Enumerable.Range(2, 30).Reverse().Aggregate((Term)0, (sum, n) => sum + Sqrt(n)));
 
-    // ---- the bound itself, worked out by hand: (2^n - 1) (binary digits of u) + (binary digits of l), for n different roots
+    // ---- the bound itself, worked out by hand: (2^n - 1) (bits of u) + (bits of l), for n different roots
 
     private static void Bound(int expected, Term term) => Assert.Equal(expected, ZeroBound.Digits(term, 1000));
 
@@ -64,6 +65,20 @@ public class SignTest
     [Fact] public void BoundOfTheRootOfAFractionAbove1() => Bound(3 + 2, Sqrt(new Rational(5, 3)));         // u = 4, above the root of 15, and l = 3
     [Fact] public void BoundOfTheRootOfAFractionBelow1() => Bound(2 + 3, Sqrt(new Rational(3, 5)));         // u = 3, l = 4
     [Fact] public void BoundWithTwoRoots() => Bound(3 * 3 + 1, Sqrt(2) + Sqrt(3));                          // u = 2 + 2 = 4, l = 1
+    // Two roots count as two if what is under them is written in another way, wherever the difference is.
+    [Fact] public void RootsThatDifferInOnePart()
+    {
+        Term one = 1, two = 2;
+        Bound(3 * 3 + 1, Sqrt(one + 1) + Sqrt(one + 2));      // u = 2 + 2 = 4, l = 1
+        Bound(3 * 3 + 1, Sqrt(one + 1) + Sqrt(two + 1));
+        Bound(3 * 3 + 1, Sqrt(one * 2) + Sqrt(one * 3));
+        Bound(3 * 3 + 1, Sqrt(two * 1) + Sqrt((Term)3 * 1));
+        Bound(3 * 3 + 1, Sqrt(one * 2) + Sqrt(one + 2));
+        Bound(3 * 3 + 1, Sqrt(two / 1) + Sqrt((Term)3 / 1));
+        Bound(3 * 3 + 1, Sqrt(two / 1) + Sqrt(two * 1));
+        Bound(3 * 4 + 2, Sqrt(two / 1) + Sqrt(two / 3));      // u = 2*3 + 2*1 = 8, l = 3
+        Bound(15 * 3 + 1, Sqrt(Sqrt(2)) + Sqrt(Sqrt(3)));     // four roots: those of 2 and 3, and the roots of these
+    }
     [Fact] public void ARootThatOccursTwiceCountsOnce() => Bound(4 + 1, Sqrt(2) * Sqrt(2) + Sqrt(2) * Sqrt(2));   // u = 4 + 4 = 8, l = 1
     [Fact] public void NoBoundAboveTheLimit() { Assert.Equal(10, ZeroBound.Digits(Sqrt(2) + Sqrt(3), 10)); Assert.Null(ZeroBound.Digits(Sqrt(2) + Sqrt(3), 9)); }
 
@@ -76,7 +91,7 @@ public class SignTest
     [Theory, InlineData(10), InlineData(100), InlineData(700)]
     public void APowerOfSqrt2Less1(int k) => Is(Sign.Positive, Enumerable.Repeat(Sqrt(2) - 1, k).Aggregate((a, b) => a * b));
     // The same power written as p - q sqrt(2), the difference of two large numbers. For 30 and 115 its first enclosure, of 64 or 256
-    // binary digits, contains 0 and is already narrower than the square root of the bound.
+    // bits, contains 0 and is already narrower than the square root of the bound.
     [Theory, InlineData(10), InlineData(30), InlineData(100), InlineData(115), InlineData(700)]
     public void APowerOfSqrt2Less1MultipliedOut(int k)
     {
@@ -157,10 +172,11 @@ public class SignTest
         thread.Join();
         Assert.Equal(Sign.Unknown, sign);
     }
-    [Fact] public void AtLeastOneDigit() => Assert.Throws<ArgumentOutOfRangeException>(() => Enclosure.Of(Sqrt(2), 0));
+    [Fact] public void AtLeastOneBit() => Assert.Throws<ArgumentOutOfRangeException>(() => Enclosure.Of(Sqrt(2), 0));
     [Fact] public void ATermNestedTooDeeplyIsUnknown() => Is(Sign.Unknown, Enumerable.Range(0, 100_000).Aggregate((Term)1, (sum, _) => sum + 1));
     // x + x, that plus itself, and so on 200 times: 2^200 parts, but only 200 different ones.
     [Fact] public void APartThatOccursOftenIsWorkedOutOnce() => Assert.NotNull(Enclosure.Of(Enumerable.Range(0, 200).Aggregate(Sqrt(2), (x, _) => x + x), 64));
+    [Fact] public void ItsBoundToo() => Is(Sign.Zero, Enumerable.Range(0, 200).Aggregate(Sqrt(2) * Sqrt(2) - 2, (x, _) => x + x));
     // On a small stack the answer may be unknown, but the program goes on.
     [Fact] public void OnASmallStack()
     {
