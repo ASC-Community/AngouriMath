@@ -146,7 +146,7 @@ public static class Claims
     private static string Integral(JsonObject json)
     {
         foreach (var (key, _) in json)
-            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative" or "pole")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
+            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative" or "pole")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\", \"antiderivative\" and \"pole\"");
         var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
         var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
