@@ -71,7 +71,7 @@ public class ComparisonTest
     [Theory]
     [InlineData("log(100)", "'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)")]
     [InlineData("i", "'i' is not known here: these are claims about real numbers")]
-    [InlineData("x + 1", "'x' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("x + 1", "'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\"")]
     [InlineData("0^0", "0^0 has no value")]
     [InlineData("1/0", "a division by 0")]
     [InlineData("0^(-1)", "a division by 0")]
