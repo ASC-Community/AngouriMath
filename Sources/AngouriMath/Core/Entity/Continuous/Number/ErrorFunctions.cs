@@ -56,7 +56,10 @@ namespace AngouriMath
                 var (erfRe, erfIm) = ErfOnce(re, im, context);
                 // Its residual is its argument's: erf(1e-60) is 1.13e-60 and no residual of anything.
                 // https://github.com/asc-community/AngouriMath/issues/2074
+                // But no more than 1 or its own size: against a large argument the 1 was a residual, and erf(10^200) was 0.
                 var scale = im.IsZero ? re : Magnitude((re, im));
+                if (scale.CompareToTotalMagnitude(EDecimal.One) > 0)
+                    scale = EDecimal.Min(scale.Abs(), EDecimal.Max(EDecimal.One, Magnitude((erfRe, erfIm))));
                 // And it is a rational only at 0, so a value near one is that value and no rounding: erf(11), about
                 // 1 - 1.4 10^(-54), was 1. A value whole to the working digits is that whole number, as erf(30) is 1.
                 // To go with the downcasting in v3: https://github.com/asc-community/AngouriMath/issues/1019#issuecomment-5754734225

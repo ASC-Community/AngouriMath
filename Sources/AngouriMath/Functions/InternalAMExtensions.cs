@@ -1110,6 +1110,12 @@ namespace AngouriMath
         /// NaN are PeterO's answers.
         /// https://github.com/asc-community/AngouriMath/issues/1338
         /// </summary>
+        /// <remarks>
+        /// The power of ten is an integer of any size, as <see cref="EDecimal"/> keeps it: under a context with no bound on
+        /// the exponent <c>(e^e^27)^(3/2)</c> is about <c>10^(3.5 10^11)</c>, and its logarithm threw an
+        /// <see cref="OverflowException"/> where it is <c>3/2 e^27</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3214
+        /// </remarks>
         public static EDecimal NaturalLogarithm(this EDecimal x, EContext context)
         {
             if (!x.IsFinite || x.IsNegative || x.IsZero)
@@ -1118,7 +1124,7 @@ namespace AngouriMath
             var consts = ConstantCache.Lookup(working);
             var bits = consts.FixedBits;
             BigInteger mantissa;
-            var tens = 0;
+            var tens = EInteger.Zero;
             var twos = 0;
             if (x.CompareTo(sqrt2) <= 0 && x.CompareTo(halfSqrt2) >= 0)
                 mantissa = ToFixed(x, bits);
@@ -1126,7 +1132,7 @@ namespace AngouriMath
             {
                 // m * 10^tens with 1 <= m < 10, by moving the point: the digits are untouched;
                 // then halved, exactly, until it is at most sqrt(2).
-                tens = x.Exponent.Add(x.Precision()).Subtract(1).ToInt32Checked();
+                tens = x.Exponent.Add(x.Precision()).Subtract(1);
                 mantissa = ToFixed(x.MovePointLeft(tens), bits);
                 while (mantissa > consts.FixedSqrt2)
                 {
@@ -1146,8 +1152,8 @@ namespace AngouriMath
                 log += consts.FixedLnOfOnePlus(j);
             if (twos != 0)
                 log += consts.FixedLn2 * twos;
-            if (tens != 0)
-                log += consts.FixedLn10 * tens;
+            if (!tens.IsZero)
+                log += consts.FixedLn10 * ToBig(tens);
             return FromFixed(log, consts, working).RoundToPrecision(context);
         }
 
@@ -1238,6 +1244,15 @@ namespace AngouriMath
             }
             return null;
         }
+        /// <summary>
+        /// Whether <paramref name="x"/> is finite and past <c>10^1000</c> either way. Without a bound on the exponents the
+        /// power of <c>e</c> to it, whose power of ten has as many digits as <paramref name="x"/> has before its point,
+        /// is worked out in full: 0.7 s at <c>10^1000</c>, 3.5 s at <c>10^2000</c> and more than 30 s at <c>10^5000</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3214
+        /// </summary>
+        internal static bool IsPastTheReachOfAnExponential(this EDecimal x)
+            => x.IsFinite && x.CompareToTotalMagnitude(reachOfAnExponential) > 0;
+        [ConstantField] private static readonly EDecimal reachOfAnExponential = EDecimal.FromString("1E+1000");
         [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
         private const double lnTen = 2.302585092994046;
 

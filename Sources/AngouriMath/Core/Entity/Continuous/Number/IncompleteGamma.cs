@@ -58,6 +58,27 @@ namespace AngouriMath
                         return Factorial(a - Integer.One);
                     return ai.IsZero ? Real.PositiveInfinity : Real.NaN;
                 }
+                // e^(-z) is worked out without a bound on the exponents, in time growing with the digits z has before its
+                // point: gamma(1/2, e^(10^5)) did not end. A part of z past 10^1000 is taken there, where the value is past
+                // any range on the same side and with the same signs, as z^(a - 1) is nothing beside e^(-z) for a below
+                // 10^900; but for the turn of |z|^(i Im a), which is put back below. Where the caller has no range, an
+                // enclosure, there is no value on the left, whose size would be that at 10^1000, and on the right it is 0
+                // to any number of places.
+                // https://github.com/asc-community/AngouriMath/issues/3214
+                EDecimal? phase = null;
+                if ((zr.IsPastTheReachOfAnExponential() || zi.IsPastTheReachOfAnExponential())
+                    && ar.CompareToTotalMagnitude(orderFarBelowTheReach) < 0 && ai.CompareToTotalMagnitude(orderFarBelowTheReach) < 0)
+                {
+                    if (!context.HasExponentRange)
+                        return zr.IsNegative || zi.IsPastTheReachOfAnExponential() ? Real.NaN : Integer.Zero;
+                    var atTen = Working(context, 10);
+                    if (!ai.IsZero && zr.IsPastTheReachOfAnExponential())
+                        phase = zr.Abs().NaturalLogarithm(atTen).Subtract(AtTheReach(zr).Abs().NaturalLogarithm(atTen), atTen).Multiply(ai, atTen);
+                    (zr, zi) = (AtTheReach(zr), AtTheReach(zi));
+                    Real.ValuesPastTheRange |= Real.PastTheRange;
+                }
+                static EDecimal AtTheReach(EDecimal part)
+                    => !part.IsPastTheReachOfAnExponential() ? part : EDecimal.Create(part.IsNegative ? -1 : 1, 1000);
                 var digits = context.Precision.ToInt32Checked();
                 var modulus = Math.Sqrt(Math.Pow(zr.ToDouble(), 2) + Math.Pow(zi.ToDouble(), 2));
                 // The continued fraction where it converges quickly and to the principal branch: where |z| is large against
@@ -77,6 +98,8 @@ namespace AngouriMath
                 var (re, im) = useTheFraction
                     ? ByContinuedFraction((ar, ai), (zr, zi), Working(context, 10))
                     : BySeries((ar, ai), (zr, zi), modulus, context, turn);
+                if (phase is not null)
+                    (re, im) = Multiply((re, im), (phase.Cos(Working(context, 10)), phase.Sin(Working(context, 10))), Working(context, 10));
                 // On the cut, for a real a, the fraction's coefficients are real and it converges to e^(i pi a) times a real
                 // function, the mean of the value from above and its conjugate from below, short of the value from above by
                 // -i e^(i pi a) sin(pi a) Gamma(a). That is below the precision of a value e^|z| in size, but not of a part it
@@ -113,6 +136,8 @@ namespace AngouriMath
                 // size: Gamma(1/2, 300) is 3e-132, and Gamma(100, -5 + i/10) has an imaginary part 1e-86 of its real one.
                 return Complex.CreateAtScales(re.RoundToPrecision(context), im.RoundToPrecision(context), EDecimal.Zero, EDecimal.Zero);
             }
+
+            [ConstantField] private static readonly EDecimal orderFarBelowTheReach = EDecimal.FromString("1E+900");
 
             private static (EDecimal Re, EDecimal Im) ByContinuedFraction((EDecimal Re, EDecimal Im) a, (EDecimal Re, EDecimal Im) z, EContext work)
             {

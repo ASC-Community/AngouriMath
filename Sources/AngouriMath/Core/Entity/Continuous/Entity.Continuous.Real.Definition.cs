@@ -439,13 +439,24 @@ namespace AngouriMath
                 /// precision has no decimal remainder at all, so 10^200 % 7 was NaN.
                 /// </remarks>
                 public static Real operator %(Real a, Real b)
-                    => a is Rational ratioA && b is Rational { ERational.IsZero: false } ratioB
-                    ? ratioA % ratioB
-                    : a.EDecimal.Remainder(b.EDecimal, MathS.Settings.DecimalPrecisionContext)
-                        .Alias(out var truncated)
-                        .IsZero || truncated.IsNegative == b.EDecimal.IsNegative
-                        ? truncated
-                        : truncated.Add(b.EDecimal, MathS.Settings.DecimalPrecisionContext);
+                {
+                    if (a is Rational ratioA && b is Rational { ERational.IsZero: false } ratioB)
+                        return ratioA % ratioB;
+                    var context = MathS.Settings.DecimalPrecisionContext.Value;
+                    var (dividend, divisor) = (a.EDecimal, b.EDecimal);
+                    var truncated = dividend.Remainder(divisor, context);
+                    var remainder = truncated.IsZero || truncated.IsNegative == divisor.IsNegative ? truncated : truncated.Add(divisor, context);
+                    if (!dividend.IsFinite || !divisor.IsFinite || !remainder.IsFinite)
+                        return Create(remainder);
+                    // A dividend below the divisor is its own remainder, and nothing cancels: 10^(-60) pi mod 1 was 0.
+                    if (remainder.CompareTo(dividend) == 0)
+                        return CreateAtScale(remainder, EDecimal.Zero);
+                    // Otherwise a multiple of the divisor was taken from the dividend, which leaves a residual of the size of
+                    // the divisor's last digits, or of the dividend's where that is far larger.
+                    // https://github.com/asc-community/AngouriMath/issues/3196
+                    var ofTheDividend = dividend.Abs().Multiply(MathS.Settings.DowncastingTolerance, context).ScaleByPowerOfTen(3);
+                    return CreateAtScale(remainder, EDecimal.Max(EDecimal.Min(divisor.Abs(), EDecimal.One), ofTheDividend));
+                }
                 // With MathS.Settings.DowncastingEnabled, which is the default, a value that is
                 // exactly whole arrives as an Integer and one that is exactly a ratio as a
                 // Rational. The declared type is Real either way, so the difference is in the

@@ -145,5 +145,25 @@ namespace AngouriMath.Tests.Convenience
             Assert.Equal(left.ToEntity().Evaled, image.Left.Evaled);
             Assert.Equal(right.ToEntity().Evaled, image.Right.Evaled);
         }
+
+        /// <summary>
+        /// Its value of 1 was a residual against an argument past about <c>10^50</c>, and <c>erf(10^200)</c> was 0. A small
+        /// value is none against a small argument.
+        /// </summary>
+        [Theory]
+        [InlineData("erf(10^60)", "1")]
+        [InlineData("erf(10^200)", "1")]
+        [InlineData("erf(e^300)", "1")]
+        [InlineData("erf(-10^200)", "-1")]
+        [InlineData("erf(e^(10^6))", "1")]
+        [InlineData("erf(10^70 + i)", "1")]
+        [InlineData("erfi(i * 10^70)", "i")]
+        [InlineData("erf(10^40)", "1")]              // as before
+        [InlineData("erf(e^(10^5))", "1")]           // as before
+        [InlineData("erfc(10^200)", "0")]            // as before
+        [InlineData("erfc(-10^200)", "2")]           // as before
+        [InlineData("erf(10^(-60)) = 0", "false")]   // as before
+        public void OfALargeArgumentItIsOneAndNotZero(string expression, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, expression.ToEntity().Evaled);
     }
 }
