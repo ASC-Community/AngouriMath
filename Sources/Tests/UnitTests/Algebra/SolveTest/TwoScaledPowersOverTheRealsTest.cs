@@ -46,6 +46,7 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("5^x + 2 * 3^x = 0")]
         [InlineData("e^(2x) + 8 * 4^x = 0")]
         [InlineData("9^x + 3^x + 1 = 0")]
+        [InlineData("e^(1 - x) * 4^(3x) = -1/2")]
         public void NoRoot(string equation) => Assert.Empty(Solved(equation));
     }
 }

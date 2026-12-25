@@ -76,11 +76,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (TreeAnalyzer.Assuming(new Greaterf(replacement, Integer.Zero), () => AnalyticalEquationSolver.Solve(expr, replacement)) is FiniteSet els && els.Any())
             {
                 var roots = MathS.Pow(MathS.e, x).InvertEach(els, x);
-                // A polynomial in the replacement has every root listed, and an equation with a name in it is solved
-                // by formulas. Another one was left to a numerical search, which lists the roots it met:
+                // A polynomial in the replacement has every root listed, and an equation with a name in it, or with the
+                // replacement in one term, is solved by formulas. Another one was left to a numerical search, which lists the roots it met:
                 // 5^x = 8 * 4^x + 1 came back with none of a real x, and its real root, 9.32, is where the
                 // replacement is 11000. So where none is real, the equation is asked as it is written.
                 return els.All(static root => root.Evaled is Complex)
+                       && Sumf.LinearChildren(expr).Count(term => term.ContainsNode(replacement)) > 1
                        && roots is FiniteSet found && found.All(static root => root.Evaled is Complex and not Real)
                        && AnalyticalEquationSolver.DistinctRootsAtMost(expr, replacement) is null ? null : roots;
             }
