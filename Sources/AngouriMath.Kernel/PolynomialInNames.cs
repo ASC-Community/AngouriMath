@@ -1,0 +1,85 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+namespace AngouriMath.Kernel;
+
+/// <summary>A polynomial in the unknown x and in other names, such as a x^2 + b x + c, with fractions as coefficients.</summary>
+/// <remarks>A name is one letter. Which number it stands for is not known: what is shown for a name is shown for every number.</remarks>
+public sealed class PolynomialInNames
+{
+    /// <summary>The letter of the unknown. All others are names.</summary>
+    public const char X = 'x';
+
+    // 3 a^2 x is the entry "aax" with 3: each letter as often as it is a factor, in the order of the alphabet. No coefficient is 0.
+    private readonly Dictionary<string, Rational> terms = [];
+
+    private PolynomialInNames(IEnumerable<KeyValuePair<string, Rational>> sum)
+    {
+        foreach (var (letters, c) in sum)
+            if ((terms[letters] = terms.GetValueOrDefault(letters) + c).IsZero) terms.Remove(letters);
+    }
+
+    /// <summary>A fraction.</summary>
+    public static implicit operator PolynomialInNames(Rational value) => new([new("", value)]);
+    /// <summary>A whole number.</summary>
+    public static implicit operator PolynomialInNames(int value) => (Rational)value;
+    /// <summary>The unknown or a name.</summary>
+    /// <exception cref="ArgumentException">It is not a letter from a to z or from A to Z.</exception>
+    public static PolynomialInNames Letter(char letter) => char.IsAsciiLetter(letter) ? new([new($"{letter}", 1)]) : throw new ArgumentException($"'{letter}' is not a letter.");
+
+    /// <summary>The sum.</summary>
+    public static PolynomialInNames operator +(PolynomialInNames a, PolynomialInNames b) => new(a.terms.Concat(b.terms));
+    /// <summary>The difference.</summary>
+    public static PolynomialInNames operator -(PolynomialInNames a, PolynomialInNames b) => a + -1 * b;
+    /// <summary>The product: each term times each term.</summary>
+    public static PolynomialInNames operator *(PolynomialInNames a, PolynomialInNames b)
+        => new(from s in a.terms from t in b.terms select KeyValuePair.Create(string.Concat((s.Key + t.Key).Order()), s.Value * t.Value));
+
+    /// <summary>Whether this is the polynomial 0. Two polynomials are equal if their difference is.</summary>
+    public bool IsZero => terms.Count == 0;
+
+    /// <summary>The coefficient of each product of letters: "aax" for a^2 x.</summary>
+    public IReadOnlyDictionary<string, Rational> Terms => terms.AsReadOnly();
+
+    /// <summary>The letters in this polynomial, in the order of the alphabet.</summary>
+    public IEnumerable<char> Letters => terms.Keys.SelectMany(letters => letters).Distinct().Order();
+
+    /// <summary>What the highest power of x is multiplied by: a for a x^2 + b x + c. It is 0 for the polynomial 0.</summary>
+    public PolynomialInNames HighestCoefficient()
+    {
+        var degree = terms.Keys.Select(DegreeInX).DefaultIfEmpty().Max();
+        return new(terms.Where(term => DegreeInX(term.Key) == degree).Select(term => KeyValuePair.Create(term.Key.Replace($"{X}", ""), term.Value)));
+    }
+
+    private static int DegreeInX(string letters) => letters.Count(letter => letter == X);
+
+    /// <summary>The number k for which this is k times the other, which is not 0. Null if there is none.</summary>
+    public Rational? Over(PolynomialInNames other)
+    {
+        var (letters, c) = other.terms.First();
+        var k = terms.GetValueOrDefault(letters) / c;
+        return (this - k * other).IsZero ? k : null;
+    }
+
+    /// <summary>What this is with a polynomial in one unknown, or a number, in the place of each letter.</summary>
+    public Polynomial At(Func<char, Polynomial> values)
+        => terms.Aggregate(new Polynomial(), (sum, term) => sum + term.Key.Aggregate(new Polynomial(term.Value), (product, letter) => product * values(letter)));
+
+    /// <summary>Such as "a*x^2 - 1/2*b*x + 5", the highest power of x first.</summary>
+    public override string ToString()
+    {
+        var text = "";
+        foreach (var (letters, c) in terms.OrderByDescending(term => DegreeInX(term.Key)).ThenByDescending(term => term.Key.Length).ThenBy(term => term.Key, StringComparer.Ordinal))
+        {
+            var factors = letters.GroupBy(letter => letter).Select(same => same.Count() == 1 ? $"{same.Key}" : $"{same.Key}^{same.Count()}");
+            var size = c.Sign < 0 ? -c : c;
+            text += (text, c.Sign) switch { ("", < 0) => "-", ("", _) => "", (_, < 0) => " - ", _ => " + " };
+            text += string.Join("*", size == 1 && letters != "" ? factors : factors.Prepend($"{size}"));
+        }
+        return text == "" ? "0" : text;
+    }
+}

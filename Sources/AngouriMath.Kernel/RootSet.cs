@@ -17,6 +17,9 @@ public abstract record Finding
 
     /// <summary>The claim is false, for this reason.</summary>
     public sealed record Refuted(string Reason) : Finding;
+
+    /// <summary>Neither is shown. Only <see cref="RootSetWithNames"/> finds this: the checks in <see cref="RootSet"/> always decide.</summary>
+    public sealed record Unknown : Finding;
 }
 
 /// <summary>Checks a claimed solution set of the equation p(x) = 0.</summary>

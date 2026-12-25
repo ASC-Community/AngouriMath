@@ -50,7 +50,7 @@ public sealed class Polynomial
     public Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
 
     /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0.</summary>
-    private Polynomial Remainder(Polynomial divisor)
+    internal Polynomial Remainder(Polynomial divisor)
     {
         var rest = this;
         while (!rest.IsZero && rest.Degree >= divisor.Degree)
