@@ -20,6 +20,7 @@ namespace AngouriMath.Kernel.Json;
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
+/// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -137,17 +138,32 @@ public static class Claims
     private static string Integral(JsonObject json)
     {
         foreach (var (key, _) in json)
-            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
+            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative" or "pole")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
         var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
         var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
         var note = withX.HasPowerForAbove0Only ? PowerNote("a", "b") : "";
-        var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
+        var (a, b) = (Read("from", numbers), Read("to", numbers));
+        var value = Text(json["is"], "is") == "none" ? null : Read("is", numbers);
+        var pole = json.ContainsKey("pole") ? Read("pole", numbers) : null;
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        var finding = DefiniteIntegral.Is(f, a, b, value, F);
+        if (value is null)
+        {
+            var none = $"f = {f} has no integral from {a} to {b}, also no improper one";
+            Finding found = new Finding.Unknown("name a point from a to b where f has a pole, such as \"pole\": \"0\"");
+            // The ends and 0 are tried without being named.
+            foreach (var c in pole is null ? [a, b, 0] : new[] { pole })
+                if (IntegralWithPole.HasNoIntegral(f, a, b, c) is var shown && shown is Finding.Proved) return Answer(shown, $"{none}, {Near(c)}{note}");
+                else if (pole is not null) found = shown;
+            return Answer(found, none + note);
+        }
+        // Where there is no integral, each value is wrong.
+        var finding = pole is not null && IntegralWithPole.HasNoIntegral(f, a, b, pole) is Finding.Proved ? new Finding.Refuted($"f has no integral, also no improper one, {Near(pole)}") : DefiniteIntegral.Is(f, a, b, value, F);
         if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, a, b, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
+
+        static string Near(Term c) => $"as |f| is at least k/|{Term.X - c}| near x = {c} for some k > 0, wherever f has a value";
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
     }
