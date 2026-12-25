@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  The part of AngouriMath that has to be right: it checks a claim and says whether it is proved.
+  It references only .NET itself, so what has to be right is this folder and .NET's BigInteger
+  and collections. It is meant to be read whole.
+  https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="KernelUnitTests" />
+  </ItemGroup>
+
+</Project>
