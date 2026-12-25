@@ -51,8 +51,8 @@ public class LettersTest
     {
         Assert.Equal((Term)0, Derivative.Of(a));
         Assert.Equal((Term)1, Derivative.Of(X));
-        Assert.IsType<Finding.Proved>(ForEveryX.IsAntiderivative(Arctan(X / a) / a, 1 / (a * a + X * X), "a"));
-        Assert.IsType<Finding.Refuted>(ForEveryX.IsAntiderivative(a * X, X, "a"));
+        Assert.IsType<Finding.Proved>(ForEveryX.IsAntiderivative(Arctan(X / a) / a, 1 / (a * a + X * X), letters: "a"));
+        Assert.IsType<Finding.Refuted>(ForEveryX.IsAntiderivative(a * X, X, letters: "a"));
     }
     [Fact] public void ProductsOfLetters()
     {
