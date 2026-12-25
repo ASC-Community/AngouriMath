@@ -88,7 +88,14 @@ public readonly partial record struct Enclosure
         return y;
     }
 
-    // The slope of sin and cos is at most 1 in size, so over an angle of this width they change by at most the width.
-    private static Enclosure Widened(Enclosure atLow, Enclosure angle, int digits)
-        => Rounded(atLow.Low - (angle.High - angle.Low), atLow.High + (angle.High - angle.Low), digits);
+    // The slope of sin and cos is at most 1 in size, so over an angle of this width they change by at most the width. For a width of 2 that says no more than
+    // that they are from -1 to 1, which is right for every angle and takes no time.
+    private static Enclosure? OfAngle(Enclosure angle, int digits, bool cosine)
+    {
+        var width = angle.High - angle.Low;
+        if ((width - 2).Sign >= 0) return new(-1, 1);
+        if (SinAndCos(angle.Low, digits) is not var (sin, cos)) return null;
+        var atLow = cosine ? cos : sin;
+        return Rounded(atLow.Low - width, atLow.High + width, digits);
+    }
 }

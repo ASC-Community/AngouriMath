@@ -80,9 +80,9 @@ public readonly partial record struct Enclosure
             case Term.Variable: return null;
             case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
             case Term.Sine(var a):
-                return Of(a, digits, depth + 1, known) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
+                return Of(a, digits, depth + 1, known) is { } v ? OfAngle(v, digits, cosine: false) : null;
             case Term.Cosine(var a):
-                return Of(a, digits, depth + 1, known) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
+                return Of(a, digits, depth + 1, known) is { } w ? OfAngle(w, digits, cosine: true) : null;
             // The arctangent rises too.
             case Term.Arctangent(var a):
                 return Of(a, digits, depth + 1, known) is { } z && Arctan(z.Low, digits) is { } first && Arctan(z.High, digits) is { } last ? new(first.Low, last.High) : null;
