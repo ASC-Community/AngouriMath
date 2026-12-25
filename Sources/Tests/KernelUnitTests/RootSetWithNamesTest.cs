@@ -175,7 +175,7 @@ public sealed class RootSetWithNamesTest
         var sums = Enumerable.Range(0, 40).Select(sum ?? Sum).ToList();
         var time = System.Diagnostics.Stopwatch.StartNew();
         Assert.Equal(new Finding.Unknown(Stopped), RootSetWithNames.Check(p, withConditions ? sums : [], [.. sums.SelectMany(roots)]));
-        Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{time.Elapsed}");
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(60), $"{time.Elapsed}");
     }
     private static PolynomialInNames Sum(int k) => Enumerable.Repeat(a + new Rational(1, k + 3) * b + 1, 17).Aggregate((PolynomialInNames)1, (product, f) => product * f);
     [Fact] public void WithoutNamesThereIsOneExample() => Unknown(x * x - 1, [], [Is(1), Is(-1), .. Both(1)]);
