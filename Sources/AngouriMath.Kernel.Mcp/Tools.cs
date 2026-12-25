@@ -41,9 +41,9 @@ internal static class Tools
 
     private const string EqualForEveryX =
         """
-        Check whether two expressions are equal for all x. This is proved: {"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}
+        Check whether two expressions are equal for all x. This is proved: {"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}
 
-        "for all": "x" has to be given. It means all real x for which both sides have a value, so x/x = 1 is proved. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
+        "for_all" means all real x for which both sides have a value, so x/x = 1 is proved. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
         """;
 
     private const string Roots =
@@ -56,27 +56,25 @@ internal static class Tools
 
     private const string Antiderivative =
         """
-        Check an antiderivative: whether its derivative is the function "of" for all x. This is proved: {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}
+        Check an antiderivative: whether its derivative is the function "of" for all x. This is proved: {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}
 
-        "for all": "x" has to be given. It means all real x for which both sides have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. No + C. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
+        "for_all" means all real x for which both sides have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. No + C. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
         """;
 
     private const string Integral =
         """
-        Check a definite integral over x. This is proved: {"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}
+        Check a definite integral over x. This is proved: {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}
 
-        "integral of" has to be given. "antiderivative" is a help, not part of the claim; without it nothing can be proved. It needs a value everywhere from one end to the other: no poles, no jumps. Finite ends only. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
+        "antiderivative" is a help, not part of the claim; without it nothing can be proved. It needs a value everywhere from one end to the other: no poles, no jumps. Finite ends only. Use pi, e, sqrt, abs, exp, ln, sin, cos, tan, arcsin, arccos, arctan, no variable but x.
         """;
 
-    // "for all" and "integral of" are not in the schemas but in the descriptions. In the name of a property the API of Claude takes only letters,
-    // digits, "_", "." and "-". One other name there, and it refuses the request with all the tools. Such a schema is not complete: it allows other names.
     private static readonly (string Name, string Description, JsonObject Properties, string[] Optional, bool IsComplete)[] All =
     [
         ("check_comparison", Comparison, new() { ["left"] = Text(), ["relation"] = Text("=", "!=", "<", ">", "<=", ">="), ["right"] = Text() }, [], true),
-        ("check_equal_for_every_x", EqualForEveryX, new() { ["left"] = Text(), ["relation"] = Text("="), ["right"] = Text() }, [], false),
+        ("check_equal_for_every_x", EqualForEveryX, new() { ["left"] = Text(), ["relation"] = Text("="), ["right"] = Text(), ["for_all"] = Text("x") }, [], true),
         ("check_roots", Roots, new() { ["polynomial"] = Text(), ["over"] = Text("real", "complex"), ["if"] = Texts(), ["roots"] = Texts() }, ["if"], true),
-        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text() }, [], false),
-        ("check_integral", Integral, new() { ["from"] = Text(), ["to"] = Text(), ["is"] = Text(), ["antiderivative"] = Text() }, ["antiderivative"], false)
+        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text(), ["for_all"] = Text("x") }, [], true),
+        ("check_integral", Integral, new() { ["integral_of"] = Text(), ["from"] = Text(), ["to"] = Text(), ["is"] = Text(), ["antiderivative"] = Text() }, ["antiderivative"], true)
     ];
 
     public static readonly string[] Names = [.. All.Select(tool => tool.Name)];

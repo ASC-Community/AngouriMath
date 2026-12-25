@@ -17,9 +17,9 @@ const string Help = """
       amcheck '{"left": "e^pi", "relation": ">", "right": "pi^e"}'
       amcheck '{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}'
       amcheck '{"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}'
-      amcheck '{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}'
-      amcheck '{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}'
-      amcheck '{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}'
+      amcheck '{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}'
+      amcheck '{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}'
+      amcheck '{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}'
       amcheck < claims.txt    one request on each line, one answer on each line; empty lines are left out
       amcheck mcp             serves AI agents over the Model Context Protocol, on standard input and output
 

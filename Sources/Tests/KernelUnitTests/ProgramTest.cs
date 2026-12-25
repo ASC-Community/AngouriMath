@@ -113,7 +113,7 @@ public class ProgramTest
     {
         if (OperatingSystem.IsWindows()) return;
         var deep = string.Concat(Enumerable.Range(1, 46).Select(k => $"1/(x + {k} + ")) + "1" + new string(')', 46);
-        var request = $$"""{"antiderivative": "{{deep}}", "of": "1/7", "for all": "x"}""";
+        var request = $$"""{"antiderivative": "{{deep}}", "of": "1/7", "for_all": "x"}""";
         using var program = Process.Start(new ProcessStartInfo("sh", ["-c", "ulimit -s 1024; " + command, Path.Combine(AppContext.BaseDirectory, "amcheck.dll"), request, Call("1", request, "check_antiderivative")]) { RedirectStandardOutput = true })!;
         var output = program.StandardOutput.ReadToEndAsync();
         Ends(program);
@@ -187,10 +187,10 @@ public class ProgramTest
 
     // ---- a whole conversation with the program
 
-    private const string SineAndCosine = """{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}""";
+    private const string SineAndCosine = """{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}""";
     private const string QuadraticFormula = """{"polynomial": "a*x^2 + b*x + c", "over": "complex", "if": ["a != 0"], "roots": ["(-b + sqrt(b^2 - 4a*c))/(2a)", "(-b - sqrt(b^2 - 4a*c))/(2a)"]}""";
-    private const string OfLn = """{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}""";
-    private const string IntegralOfLn = """{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""";
+    private const string OfLn = """{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}""";
+    private const string IntegralOfLn = """{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""";
 
     private const string Meta = """
         "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
@@ -282,10 +282,10 @@ public class ProgramTest
     /// <summary>The answer to the example in each description, which says that it is proved.</summary>
     [Theory]
     [InlineData("check_comparison", "exp(pi) > exp(exp(1)*ln(pi))")]
-    [InlineData("check_equal_for_every_x", "for every real x for which both sides have a value: sin(x)*sin(x) = 1 - cos(x)*cos(x)", "for all")]
+    [InlineData("check_equal_for_every_x", "for every real x for which both sides have a value: sin(x)*sin(x) = 1 - cos(x)*cos(x)")]
     [InlineData("check_roots", "the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)")]
-    [InlineData("check_antiderivative", "for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f", "for all")]
-    [InlineData("check_integral", "the integral of ln(x) from 1 to exp(1) is 1", "integral of")]
+    [InlineData("check_antiderivative", "for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f")]
+    [InlineData("check_integral", "the integral of ln(x) from 1 to exp(1) is 1")]
     public void TheExampleOfATool(string name, string claim, params string[] notInTheSchema)
     {
         var (description, schema) = ((string)Tool(name)["description"]!, Tool(name)["inputSchema"]!);
@@ -324,26 +324,26 @@ public class ProgramTest
     [InlineData("""{"polynomial": "x^2 + 1", "over": "real", "roots": []}""")]
     [InlineData("""{"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}""")]
     [InlineData("""{"polynomial": "(a - b)*x - 1", "over": "complex", "if": ["a != b"], "roots": ["1/(a - b)"]}""")]
-    [InlineData("""{"left": "x/x", "relation": "=", "right": "1", "for all": "x"}""")]
-    [InlineData("""{"left": "tan(x) - (sqrt(abs(x)) + pi)/2.5", "relation": "=", "right": "sin(x)/cos(x) - (sqrt(abs(x)) + pi)*2/5", "for all": "x"}""")]
-    [InlineData("""{"left": "arcsin(x) + arctan(x)", "relation": "=", "right": "pi/2 - arccos(x) + arctan(x)", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "ln(x)", "of": "1/x", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "ln(abs(x))", "of": "1/x", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "e^x - exp(-x)", "of": "exp(x) + e^(-x)", "for all": "x"}""")]
-    [InlineData("""{"integral of": "1/(1 + x^2)", "from": "0", "to": "sqrt(3)", "is": "pi/3", "antiderivative": "arctan(x)"}""")]
+    [InlineData("""{"left": "x/x", "relation": "=", "right": "1", "for_all": "x"}""")]
+    [InlineData("""{"left": "tan(x) - (sqrt(abs(x)) + pi)/2.5", "relation": "=", "right": "sin(x)/cos(x) - (sqrt(abs(x)) + pi)*2/5", "for_all": "x"}""")]
+    [InlineData("""{"left": "arcsin(x) + arctan(x)", "relation": "=", "right": "pi/2 - arccos(x) + arctan(x)", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "ln(x)", "of": "1/x", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "ln(abs(x))", "of": "1/x", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "e^x - exp(-x)", "of": "exp(x) + e^(-x)", "for_all": "x"}""")]
+    [InlineData("""{"integral_of": "1/(1 + x^2)", "from": "0", "to": "sqrt(3)", "is": "pi/3", "antiderivative": "arctan(x)"}""")]
     public void WhatTheToolsSayCanBeWritten(string request) => Assert.StartsWith(Proved, Claims.Check(request));
 
     [Theory]
-    [InlineData("refuted", """{"antiderivative": "ln(-x)", "of": "-1/x", "for all": "x"}""")]
-    [InlineData("unknown", """{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1"}""")]
-    [InlineData("unknown", """{"integral of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""")]
-    [InlineData("unknown", """{"integral of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "-pi/2", "antiderivative": "arctan(1/x)"}""")]
-    [InlineData("declined", """{"antiderivative": "x + C", "of": "1", "for all": "x"}""")]
+    [InlineData("refuted", """{"antiderivative": "ln(-x)", "of": "-1/x", "for_all": "x"}""")]
+    [InlineData("unknown", """{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1"}""")]
+    [InlineData("unknown", """{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""")]
+    [InlineData("unknown", """{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "-pi/2", "antiderivative": "arctan(1/x)"}""")]
+    [InlineData("declined", """{"antiderivative": "x + C", "of": "1", "for_all": "x"}""")]
     [InlineData("declined", """{"antiderivative": "x", "of": "1"}""")]
     [InlineData("declined", """{"left": "x", "relation": "=", "right": "x"}""")]
-    [InlineData("declined", """{"left": "a*x", "relation": "=", "right": "x*a", "for all": "x"}""")]
+    [InlineData("declined", """{"left": "a*x", "relation": "=", "right": "x*a", "for_all": "x"}""")]
     [InlineData("declined", """{"from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""")]
-    [InlineData("declined", """{"integral of": "e^(-x)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-e^(-x)"}""")]
+    [InlineData("declined", """{"integral_of": "e^(-x)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-e^(-x)"}""")]
     [InlineData("declined", """{"polynomial": "x^2 - a", "over": "real", "roots": ["sqrt(a)", "-sqrt(a)"]}""")]
     public void WhatTheToolsWarnOf(string status, string request) => Assert.StartsWith($$"""{"status":"{{status}}",""", Claims.Check(request));
 
@@ -359,12 +359,12 @@ public class ProgramTest
 
     /// <summary>No request of a new kind is mended on its way, and a name too much or one that is there twice is declined.</summary>
     [Theory]
-    [InlineData("""{"left": "x",  "relation": "=", "right": "x", "for all": "x", "for all": "x"}""")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for\u0020all": "x", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "2", "of": "1", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "1", "for_all": "x"}""")]
-    [InlineData("""{"integral of": "2", "integral of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x"}""")]
-    [InlineData("""{"integral of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x", "for all": "x"}""")]
+    [InlineData("""{"left": "x",  "relation": "=", "right": "x", "for_all": "x", "for_all": "x"}""")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for\u0020all": "x", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "2", "of": "1", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "for ALL": "x"}""")]
+    [InlineData("""{"integral_of": "2", "integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x"}""")]
+    [InlineData("""{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x", "for_all": "x"}""")]
     [InlineData("""{"polynomial": "a*x", "over": "complex", "if": ["a != 0"], "if": [], "roots": ["0"]}""")]
     public void AWrongNameOfANewKindIsDeclined(string request)
     {

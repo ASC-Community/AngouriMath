@@ -19,7 +19,7 @@ public class DefiniteIntegralTest
 {
     private static JsonNode Answer(string f, string from, string to, string value, string? F)
     {
-        var request = new JsonObject { ["integral of"] = f, ["from"] = from, ["to"] = to, ["is"] = value };
+        var request = new JsonObject { ["integral_of"] = f, ["from"] = from, ["to"] = to, ["is"] = value };
         if (F is not null) request["antiderivative"] = F;
         return JsonNode.Parse(Claims.Check(request.ToJsonString()))!;
     }
@@ -29,41 +29,41 @@ public class DefiniteIntegralTest
     // ---- whole requests
 
     [Theory]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2", "antiderivative": "x/2 - sin(2x)/4"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2", "antiderivative": "x/2 - sin(2x)/4"}""",
         """{"status":"proved","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/2"}""")]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/3", "antiderivative": "x/2 - sin(2x)/4"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/3", "antiderivative": "x/2 - sin(2x)/4"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is larger","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/3"}""")]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "2", "antiderivative": "x/2 - sin(2x)/4"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "2", "antiderivative": "x/2 - sin(2x)/4"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is smaller","claim":"the integral of sin(x)*sin(x) from 0 to pi is 2"}""")]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/3"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/3"}""",
         """{"status":"refuted","reason":"the integral is larger, by the bounds of f","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/3"}""")]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "2"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "2"}""",
         """{"status":"refuted","reason":"the integral is smaller, by the bounds of f","claim":"the integral of sin(x)*sin(x) from 0 to pi is 2"}""")]
-    [InlineData("""{"integral of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2"}""",
+    [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2"}""",
         """{"status":"unknown","reason":"without an antiderivative this can only be refuted","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/2"}""")]
-    [InlineData("""{"integral of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""",
+    [InlineData("""{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""",
         """{"status":"unknown","reason":"near x = 0 it is not shown that F, F' and f have a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
         """{"status":"unknown","reason":"F' = f is false for the antiderivative F that was given: for x = 2 F' is larger","claim":"the integral of x from 0 to 1 is 1/2"}""")]
-    [InlineData("""{"integral of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
+    [InlineData("""{"integral_of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
         """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given: no x was found for which they differ, and it is not proved that there is none","claim":"the integral of sqrt(exp(2*x)) from 0 to 1 is exp(1) - 1"}""")]
-    [InlineData("""{"integral of": "x^(1/3)", "from": "1", "to": "8", "is": "0"}""",
+    [InlineData("""{"integral_of": "x^(1/3)", "from": "1", "to": "8", "is": "0"}""",
         """{"status":"refuted","reason":"the integral is larger, by the bounds of f","claim":"the integral of exp(1/3*ln(x)) from 1 to 8 is 0. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
-    [InlineData("""{"integral of": "0", "from": "ln(-1)", "to": "1", "is": "0", "antiderivative": "7"}""",
+    [InlineData("""{"integral_of": "0", "from": "ln(-1)", "to": "1", "is": "0", "antiderivative": "7"}""",
         """{"status":"unknown","reason":"it is not shown that both ends have a value","claim":"the integral of 0 from ln(-1) to 1 is 0"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     [Theory]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1"}""")]
-    [InlineData("""{"integral of": "x", "to": "1", "is": "1/2"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "is": "1/2"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "x", "is": "1/2"}""")]
-    [InlineData("""{"integral of": "x", "from": "x", "to": "1", "is": "1/2"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "x"}""")]
-    [InlineData("""{"integral of": "t", "from": "0", "to": "1", "is": "1/2"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "for all": "x"}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": null}""")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2/2", "of": "x"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1"}""")]
+    [InlineData("""{"integral_of": "x", "to": "1", "is": "1/2"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "is": "1/2"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "x", "is": "1/2"}""")]
+    [InlineData("""{"integral_of": "x", "from": "x", "to": "1", "is": "1/2"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "x"}""")]
+    [InlineData("""{"integral_of": "t", "from": "0", "to": "1", "is": "1/2"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": "x"}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": null}""")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2/2", "of": "x"}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
 
     [Fact] public void TooManyFunctions()
