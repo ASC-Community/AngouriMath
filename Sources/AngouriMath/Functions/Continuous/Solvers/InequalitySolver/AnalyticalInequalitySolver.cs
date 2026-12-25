@@ -19,12 +19,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// read, which <see cref="Entity.Solve(Variable)"/> reports as unsupported and the
         /// library's own callers read as not solved.
         /// </summary>
-        internal static Set? Solve(Entity expr, Variable x)
+        /// <remarks>
+        /// With <paramref name="whereZero"/> it is the strict part of <c>expr &gt;= 0</c>, to which the caller adds the roots
+        /// of <paramref name="expr"/>. Those are written over the leading coefficient and say nothing where a symbol makes
+        /// it 0, so that case is answered here with its zeros: <c>a x + b &gt;= 0</c> holds at every x where a and b are 0.
+        /// <paramref name="whereZero"/> is the condition for a zero to count: a quotient has none where its denominator is 0.
+        /// <paramref name="withTheRoot"/> includes the root of a linear <paramref name="expr"/>, which is what is left there.
+        /// https://github.com/asc-community/AngouriMath/issues/3163
+        /// </remarks>
+        internal static Set? Solve(Entity expr, Variable x, Entity? whereZero = null, bool withTheRoot = false)
         {
             switch (expr)
             {
-                case Providedf(var e, var predicate): return Solve(e, x)?.Filter(predicate, x);
-                case Piecewise p: return EquationSolver.SolvePiecewiseOrNull(p, x, Solve);
+                case Providedf(var e, var predicate): return Solve(e, x, whereZero)?.Filter(predicate, x);
+                case Piecewise p: return EquationSolver.SolvePiecewiseOrNull(p, x, (piece, name) => Solve(piece, name, whereZero));
             }
             {
                 if (MathS.Utils.TryGetPolyLinear(expr, x, out var a, out var b))
@@ -42,20 +50,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // and the answer a cast that threw.
                     if (a == Integer.Zero)
                         return Constantly(b, x);
-                    var root = PolynomialSolver.SolveLinear(a, b).First();
+                    // Without a constant term it is 0, and not 0 / a, whose condition on a would be one on the case a = 0 too.
+                    var root = b == Integer.Zero ? Integer.Zero : PolynomialSolver.SolveLinear(a, b).First();
                     if (root is Complex and not Real)
                         return Empty;
                     // a*x + b > 0 is x > -b/a for a positive a and x < -b/a for a negative one,
                     // and for a = 0 it is not an inequality in x at all -- it is b > 0, which
                     // holds everywhere or nowhere.
-                    Set below = new Interval(Real.NegativeInfinity, false, root, false);
-                    Set above = new Interval(root, false, Real.PositiveInfinity, false);
+                    Set below = new Interval(Real.NegativeInfinity, false, root, withTheRoot);
+                    Set above = new Interval(root, withTheRoot, Real.PositiveInfinity, false);
                     if (a is Real { IsNegative: true })
                         return below;
                     if (a is Real)
                         return above;
                     return BySignOf(a, x, whenPositive: above, whenNegative: below,
-                                    whenZero: Everywhere(b, x));
+                                    whenZero: Everywhere(b, x, whereZero));
                 }
             }
             {
@@ -134,7 +143,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // too, and then there is no x in it at all and the statement is a
                     // comparison of constants, true on the whole line or on none of it.
                     var degenerate = (b * x + c).InnerSimplified;
-                    if ((degenerate.ContainsNode(x) ? Solve(degenerate, x) : Everywhere(degenerate, x)) is not { } whenDegenerate)
+                    if ((!degenerate.ContainsNode(x) ? Everywhere(degenerate, x, whereZero)
+                        : whereZero is not null && a is not Real ? OrZero(Solve(degenerate, x, whereZero, withTheRoot: true), whereZero, x)
+                        : Solve(degenerate, x)) is not { } whenDegenerate)
                         return null;
                     // A leading coefficient that is zero outright, as in x^2 + 1 > x^2, leaves
                     // nothing of the parabola, and its roots would be divided by it.
@@ -163,18 +174,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     Set between = new Interval(root1, false, root2, false);
                     Set outside = new Interval(Real.NegativeInfinity, false, root1, false)
                         .Unite(new Interval(root2, false, Real.PositiveInfinity, false));
-                    var crossingZero = ByLeadingSign(a, x, outside, between, whenDegenerate);
+                    // What the endpoints needed is said of them, and not of the case in which there are none.
+                    var crossingZero = ByLeadingSign(a, x, Assuming(endpointCondition, outside, x), Assuming(endpointCondition, between, x), whenDegenerate);
                     // The discriminant's sign is a second undecidable question, and an
                     // independent one: (x + 1)(x + 2) < a negates to a leading coefficient of
                     // -1, concrete and negative, while its discriminant 1 + 4a is symbolic. So
                     // this split is made on its own evidence rather than only where the leading
                     // coefficient is a symbol.
                     if (discriminant.Evaled is Real)
-                        return Assuming(endpointCondition, crossingZero, x);
-                    return Assuming(endpointCondition,
-                        crossingZero.Filter(discriminant >= 0, x)
-                            .Unite(NeverZero().Filter(discriminant < 0, x)),
-                        x);
+                        return crossingZero;
+                    return crossingZero.Filter(discriminant >= 0, x)
+                        .Unite(NeverZero().Filter(discriminant < 0, x));
                 }
             }
             // Degree three and up, where the coefficients are rational: the sign of a
@@ -191,7 +201,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // https://github.com/asc-community/AngouriMath/issues/1409
             var (numerator, denominator) = SingleQuotient.Of(expr);
             if (denominator.ContainsNode(x) && denominator != Integer.One)
-                return Solve(numerator * denominator, x);
+                return Solve(numerator * denominator, x,
+                    whereZero is null || denominator.Vars.All(name => name == x) ? whereZero
+                    : Both(whereZero == Entity.Boolean.True ? null : whereZero, !denominator.Equalizes(Integer.Zero)));
             // Only polynomial inequalities are read, and of those only the ones whose real
             // roots can be established completely; see Unsupported for what is said of the rest.
             return null;
@@ -325,8 +337,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// The solutions of a statement that does not mention <paramref name="x"/> at all:
         /// every real number where it holds, and none where it does not.
         /// </summary>
-        private static Set Everywhere(Entity constant, Variable x)
-            => SpecialSet.Create(Domain.Real).Filter(constant > 0, x);
+        private static Set Everywhere(Entity constant, Variable x, Entity? whereZero = null)
+            => whereZero is null ? SpecialSet.Create(Domain.Real).Filter(constant > 0, x)
+             : OrZero(SpecialSet.Create(Domain.Real).Filter(constant >= 0, x), whereZero, x)!;
+
+        /// <summary><paramref name="answer"/>, to a statement that is not strict, where <paramref name="whereZero"/> holds.</summary>
+        private static Set? OrZero(Set? answer, Entity whereZero, Variable x)
+            => whereZero == Entity.Boolean.True ? answer : answer?.Filter(whereZero, x);
 
         /// <summary>
         /// <c>c &gt; 0</c> for a <c>c</c> without <c>x</c>: every real where it evaluates to

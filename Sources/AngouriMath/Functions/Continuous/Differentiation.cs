@@ -3156,14 +3156,6 @@ namespace AngouriMath
                 => TreeAnalyzer.Assuming(Predicate, () => Expression.DerivativeOver(variable)).Provided(Predicate);
         }
 
-        partial record Piecewise
-        {
-            // Each case with its own condition known to hold, as a `provided` is.
-            /// <inheritdoc/>
-            protected override Entity InnerDifferentiate(Variable variable)
-                => New(Cases.Select(c => c.New(TreeAnalyzer.Assuming(c.Predicate, () => c.Expression.DerivativeOver(variable)), c.Predicate)));
-        }
-
         partial record Application
         {
             /// <inheritdoc/>

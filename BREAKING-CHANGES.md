@@ -42,6 +42,104 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.2 — since 2.11.1
 
+### A limit sees the jumps of `mod`, `iverson` and `primepi`
+
+**Silent.** The limit of an expression with one of these inside was the value at the destination, where the function jumps
+there: `(x mod 1)^2` had the limit 0 at 3 from both sides, and from below its values go to 1. Each side now has the limit of
+the values on it, and the two-sided limit is `NaN`, no limit, where the sides differ. The same holds for a jump of `arg` at
+its cut, for the cases of a piecewise inside an expression, and at an infinity.
+
+| Limit | Was (2.11.1): left, right, two-sided | Now |
+|---|---|---|
+| `(x mod 1)^2` at 3 | 0, 0, 0 | 1, 0, `NaN` |
+| `(x mod 1) + x` at 3 | 3, 3, 3 | 4, 3, `NaN` |
+| `(x mod 1)/x` at 0 | 1, 1, 1 | `-oo`, 1, `NaN` |
+| `iverson(x > 3) * x` at 3 | 0, 0, 0 | 0, 3, `NaN` |
+| `iverson(x = 3) * x` at 3 | 3, 3, 3 | 0, 0, 0 |
+| `primepi(x)^2` at 3 | 4, 4, 4 | 1, 4, `NaN` |
+| `e^(x mod 2)` at 4 | 1, 1, 1 | `e^2`, 1, `NaN` |
+| `(x mod 1) + (-x mod 1)` at 0 | 0, 0, 0 | 1, 1, 1 |
+| `2 * arg(-1 + i * x)` at 0 | `-2 pi`, `2 pi`, `2 pi` | `-2 pi`, `2 pi`, `NaN` |
+| `((3 - 1/x) mod 3) * 2` at `+oo` | 0 | 6 |
+| `x mod 1` at 3 | unevaluated | 1, 0, `NaN` |
+| `gcd(x, 6) * x` at 3 | 9, 9, 9 | unevaluated |
+
+A function of whole numbers, such as `gcd`, `lcm` and `phi`, has no values beside one, and its limit is left unevaluated.
+A piecewise whose condition is not decided near the destination stays inside the limit: that of
+`piecewise(x provided x > 3, 1 provided true)` at a symbol `a` was `piecewise(a provided x > 3, 1 provided true)`, with
+the bound `x` free in it. The derivative of `floor(x / 2 + iverson(x > 0))` at 0, which asks such a limit, is `NaN` and was
+unevaluated. [#3162](https://github.com/asc-community/AngouriMath/issues/3162)
+
+### `>=` and `<=` keep every number where a symbol is 0
+
+**Silent.** The case an answer has for a leading coefficient of 0 was that of the strict inequality, so
+`b > 0 and x in RR and a = 0` stood where `b >= 0` belongs, and the roots, written over `a`, had no value there.
+
+| Inequality | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `a x + b >= 0` | `a = b = 0` | `{ }` | `RR` |
+| `a x <= a` | `a = 0` | `{ }` | `RR` |
+| `a x >= 0` | `a = 0` | `{ 0 }` | `RR` |
+| `a x^2 + x - 2 >= 0` | `a = 0` | `(2; +oo)` | `[2; +oo)` |
+| `(x - a)/(x - 1) >= 1` | `a = 1` | `{ }` | `RR \ { 1 }` |
+
+The strict inequalities answer as before. [#3163](https://github.com/asc-community/AngouriMath/issues/3163)
+
+### The derivative of a piecewise has no value where its cases do not join
+
+**Silent.** Each case was differentiated under its own condition, which gave a slope also at a point where the cases differ
+in value or in slope. Such a point is excluded now, as 0 is in the derivative of `abs(x)`. Where the cases join in both, the
+derivative stays as it was, and a case that holds at a single point has the slope of the function around it.
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| derivative of `piecewise(x provided x > 0, x^2 provided true)` | `piecewise(1 provided x > 0, 2 * x provided true)` | the same, `provided not x = 0` |
+| of `piecewise(5 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | the same, `provided not x = 1` |
+| of `piecewise(1 provided x > 0, 0 provided true)` | `0` | `0 provided not x = 0` |
+| of `piecewise(1 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | `piecewise(2 provided x = 1, 2 * x provided true)` |
+| of `piecewise(x^2 provided x > a, 0 provided true)` | `piecewise(2 * x provided x > a, 0 provided true)` | the same, `provided not x = a` |
+| of `piecewise(1 provided x in QQ, 0 provided true)` | `0` | unevaluated |
+| of `piecewise(x provided abs(x) = x, x^2 provided true)` | `piecewise(1 provided abs(x) = x, 2 * x provided true)` | unevaluated |
+
+A product or a power of a piecewise is differentiated by its rule, and has no value where a factor has none: `Differentiate`
+of `x * piecewise(x provided x > 0, -x provided true)`, taken at 0 before it is simplified, was 0, which is right, and is
+`NaN` now, as it is for `x * abs(x)`.
+[#3165](https://github.com/asc-community/AngouriMath/issues/3165)
+
+### Compiled `arccotan` is `pi/2` at 0
+
+**Silent.** It was computed as the arctangent of the reciprocal, which 0 does not have. Every compiler gives what evaluation
+gives now, at a zero of either sign.
+
+| Compiled | At | Was (2.11.1) | Now, and evaluated |
+|---|---|---|---|
+| `arccotan(x)`, fast expression and over `Complex` | 0 | `NaN` | `pi/2` |
+| `arccotan(-x)`, `arccotan(x * (x - 1))`, over `double` and `float` | 0 | `-pi/2` | `pi/2` |
+| `arccotan(1/x)`, over `double` and `float` | `-oo` | `-pi/2` | `pi/2` |
+| `arctan(x)`, fast expression and over `Complex` | `+oo`, `-oo` | `NaN` | `pi/2`, `-pi/2` |
+| `cotan(x)`, `cosec(x)`, over `double` and `float` | 0 | `+oo` | `NaN` |
+
+[#3166](https://github.com/asc-community/AngouriMath/issues/3166)
+
+### Compiled to a whole number, a value is not cut to the one below by its rounding
+
+**Silent.** `Compile<int, int>` computes in `double` and cuts off the decimals, and `8^(2/3)` is 3.9999999999999996 there.
+A double that lies so close to a whole number that its rounding can have put it on that side is evaluated at the argument
+instead, and the decimals of the evaluated value are cut off. So also for `long`, for `BigInteger` and for their nullable
+types.
+
+| Compiled | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `x^(2/3)` | 8, 27 | 3, 8 | 4, 9 |
+| `x^(1/3)` | 64 | 3 | 4 |
+| `log(10, x)` | 1000 | 2 | 3 |
+| `2 * cos(pi * x / 3)` | 2 | 0 | -1 |
+
+A value that is not whole has its decimals cut off as before, however near it is: `x - 1/x` at 30000000 is 29999999. A call
+that evaluates takes about 0.1 to 0.3 ms in place of some 30 ns; the others take a few nanoseconds more. With a
+`CompilationProtocol` of your own, or with an argument that is a matrix, the double is cut as before.
+[#3167](https://github.com/asc-community/AngouriMath/issues/3167)
+
 ### An integral with a real root beside a principal one is right at a negative `x`
 
 **Silent: antiderivatives were wrong at a negative `x`, and definite integrals there were wrong numbers.** `(-8)^(1/3)` is

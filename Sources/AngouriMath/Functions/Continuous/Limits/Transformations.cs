@@ -373,7 +373,7 @@ namespace AngouriMath.Functions.Algebra
         {
             currentApproach = previous;
             if (--approachDepth == 0)
-                (signMemo, limitMemo) = (null, null);
+                (signMemo, limitMemo, undecidedSteps) = (null, null, null);
         }
 
         /// <summary>
@@ -2149,6 +2149,8 @@ namespace AngouriMath.Functions.Algebra
                 // difference this cannot sign is not thereby zero.
                 case Equalsf(var left, var right):
                     return SignNear(left - right, x, dest, side) is { } ? false : null;
+                case Set.Inf(var element, var set):
+                    return IsInNear(element, set, x, dest, side);
                 default:
                     return null;
             }
@@ -2365,7 +2367,7 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         private static Entity? ItsValueAt(Entity expr, Variable x, Entity dest)
         {
-            if (!dest.IsFinite || expr.Nodes.Any(static node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise)
+            if (!dest.IsFinite || expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise || MayJump(node, x))
                 || HasAnArccotangentAtItsJump(expr, x, dest))
                 return null;
             var there = expr.Substitute(x, dest);
@@ -2389,7 +2391,7 @@ namespace AngouriMath.Functions.Algebra
         private static Entity? ItsValueOrPoleAt(Entity applied, Variable x, Entity dest, ApproachFrom side)
         {
             if (!dest.IsFinite || side is ApproachFrom.BothSides
-                || applied.Nodes.Any(static node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise)
+                || applied.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise || MayJump(node, x))
                 || HasAnArccotangentAtItsJump(applied, x, dest))
                 return null;
             var distance = dest is Integer { IsZero: true } ? (Entity)x : x - dest;
@@ -2852,7 +2854,11 @@ namespace AngouriMath.Functions.Algebra
                 Roundf(var argument) => DoesNotSettle(argument),
                 Signumf(var argument) => argument.ContainsNode(x)
                     && EvalAssumingContinuous(argument.Limit(x, dest, side)) is not Real { IsNaN: false },
-                _ => false
+                // A remainder jumps where the floor of its quotient does, and what else jumps and is not decided near the
+                // destination may jump all the way in. https://github.com/asc-community/AngouriMath/issues/3162
+                Modf(var dividend, var divisor) => DoesNotSettle(dividend / divisor),
+                PrimePif(var argument) => DoesNotSettle(argument),
+                _ => MayJump(node, x)
             });
             bool DoesNotSettle(Entity argument) => argument.ContainsNode(x)
                 && EvalAssumingContinuous(argument.Limit(x, dest, side)) is not Real { IsFinite: true };
@@ -2912,7 +2918,7 @@ namespace AngouriMath.Functions.Algebra
             bool TakeOut(Entity factor)
             {
                 if (factor.ContainsNode(x)
-                    && !factor.Nodes.Any(static node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise)
+                    && !factor.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf or Piecewise || MayJump(node, x))
                     && !(dest.IsFinite && HasAnArccotangentAtItsJump(factor, x, dest))
                     && TreeAnalyzer.IsRealValued(factor, x)
                     && (dest.IsFinite ? factor.Substitute(x, dest) : IsAPolynomialPower(factor, x) ? MathS.NaN : ComputeLimit(factor, x, dest, side) ?? MathS.NaN) is var there
@@ -3015,7 +3021,7 @@ namespace AngouriMath.Functions.Algebra
             // a piecewise can be 0 on one side and not the other, as abs(x) - x is, and
             // sin(x)^2 + cos(x)^2 - 1 is 0 though it may evaluate to a rounding error.
             bool IsAnalyticAndNotZero(Entity @base)
-                => !@base.Nodes.Any(static node => node is Absf or Signumf or Floorf or Ceilf or Roundf or Piecewise or Providedf)
+                => !@base.Nodes.Any(node => node is Absf or Signumf or Floorf or Ceilf or Roundf or Piecewise or Providedf || MayJump(node, x))
                    && (ClearlyNotZero(@base.Substitute(x, Rational.Create(7, 3))) || ClearlyNotZero(@base.Substitute(x, Rational.Create(-11, 5))));
             static bool ClearlyNotZero(Entity value)
                 => value.Evaled is Complex { IsFinite: true } number && !number.IsNaN && Complex.Abs(number) > Rational.Create(1, 1000);

@@ -150,13 +150,16 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
         /* POST-INVERSE TRIGONOMETRY */
 
+        // Over the reals by Divide, so that a cotangent and a cosecant have no value at 0, where they were an infinity.
+        // https://github.com/asc-community/AngouriMath/issues/3166
+
 
         public static System.Numerics.Complex Cot(System.Numerics.Complex a)
             => 1 / System.Numerics.Complex.Tan(a);
         public static double Cot(double a)
-            => 1 / Math.Tan(a);
+            => Divide(1, Math.Tan(a));
         public static float Cot(float a)
-            => (float)(1 / Math.Tan(a));
+            => (float)Divide(1, Math.Tan(a));
         public static long Cot(long a)
             => (long)(1 / Math.Tan(a));
         public static int Cot(int a)
@@ -168,9 +171,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         public static System.Numerics.Complex Sec(System.Numerics.Complex a)
             => AngouriMath.Core.Compilation.CompiledHyperbolic.Secant(a);
         public static double Sec(double a)
-            => 1 / Math.Cos(a);
+            => Divide(1, Math.Cos(a));
         public static float Sec(float a)
-            => (float)(1 / Math.Cos(a));
+            => (float)Divide(1, Math.Cos(a));
         public static long Sec(long a)
             => (long)(1 / Math.Cos(a));
         public static int Sec(int a)
@@ -182,9 +185,9 @@ namespace AngouriMath.Core.Compilation.IntoLinq
         public static System.Numerics.Complex Csc(System.Numerics.Complex a)
             => AngouriMath.Core.Compilation.CompiledHyperbolic.Cosecant(a);
         public static double Csc(double a)
-            => 1 / Math.Sin(a);
+            => Divide(1, Math.Sin(a));
         public static float Csc(float a)
-            => (float)(1 / Math.Sin(a));
+            => (float)Divide(1, Math.Sin(a));
         public static long Csc(long a)
             => (long)(1 / Math.Sin(a));
         public static int Csc(int a)
@@ -198,16 +201,17 @@ namespace AngouriMath.Core.Compilation.IntoLinq
 
         public static System.Numerics.Complex Acot(System.Numerics.Complex a)
             => AngouriMath.Core.Compilation.ComplexBranches.Arccotan(a);
+        // pi/2 at 0, of either sign: https://github.com/asc-community/AngouriMath/issues/3166
         public static double Acot(double a)
-            => Math.Atan(1 / a);
+            => AngouriMath.Core.Compilation.ComplexBranches.Arccotan(a);
         public static float Acot(float a)
-            => (float)Math.Atan(1 / a);
+            => (float)Acot((double)a);
         public static long Acot(long a)
-            => (long)Math.Atan(1 / a);
+            => (long)Acot((double)a);
         public static int Acot(int a)
-            => (int)Math.Atan(1 / a);
+            => (int)Acot((double)a);
         public static BigInteger Acot(BigInteger a)
-            => (BigInteger)Math.Atan(1 / (double)a);
+            => (BigInteger)Acot((double)a);
 
 
         public static System.Numerics.Complex Asec(System.Numerics.Complex a)

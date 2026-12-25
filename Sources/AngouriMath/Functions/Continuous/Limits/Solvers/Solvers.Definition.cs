@@ -1242,6 +1242,19 @@ namespace AngouriMath.Functions.Algebra
             (comparingSides, descentRoot, comparedRoot) = (false, null, null);
             try
             {
+                // A remainder, a bracket and a case of a piecewise are one expression on each side of the destination, and where
+                // the two sides are not the same expression the limit is the one their limits agree on.
+                // https://github.com/asc-community/AngouriMath/issues/3162
+                if (expr.Nodes.Any(node => IsAStepOfItsOwn(node, x)) && !BindsTheVariable(expr, x))
+                {
+                    var stepped = Sides(dest, side).Select(oneSide => WithStepsOfTheirOwnPutIn(expr, x, dest, oneSide)).ToList();
+                    if (stepped.Count == 2 && stepped[0] != stepped[1])
+                        return LimitOfTheTwoSides(stepped[0], stepped[1], x, dest);
+                    expr = stepped[0];
+                    // The case that holds may be one without a value anywhere, as log(0, x) is.
+                    if (partsWithoutAValue && HasNoValueAnywhere(expr, x))
+                        return MathS.NaN;
+                }
                 var limit = OrByTheOtherRules(ComputeLimitWithinApproach(expr, x, dest, side, acceptNaN)) is { } found && !HasNoDirection(found)
                        && !PointsOffTheAxisOfItsInfinity(expr, x, dest, side, found) ? found
                     // Last, where nothing else answers: the parts of an arcsine on its cut, each real on the approach.
