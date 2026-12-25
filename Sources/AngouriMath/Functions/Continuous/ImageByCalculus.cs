@@ -381,9 +381,37 @@ namespace AngouriMath.Functions
                 Interval interval => new List<Interval> { interval },
                 Unionf(var left, var right) => Pieces(left) is { } l && Pieces(right) is { } r ? l.Concat(r).ToList() : null,
                 SetMinusf(var from, FiniteSet removed) when removed.All(point => AsReal(point) is { IsFinite: true })
-                    => Pieces(from) is { } pieces ? pieces.SelectMany(piece => CutAt(piece, removed.Select(point => (point, AsReal(point)!)).ToList())).ToList() : null,
+                    => Pieces(from) is { } pieces ? Without(pieces, removed) : null,
                 _ => null,
             };
+
+        /// <summary>
+        /// The intervals with the points taken out: cut at one inside, and open at an end that is one. The image of
+        /// <c>[0; 1] \ {0}</c> is that of <c>(0; 1]</c>. <see langword="null"/> where it is not decided whether a point
+        /// is an end. https://github.com/asc-community/AngouriMath/issues/3181
+        /// </summary>
+        private static List<Interval>? Without(List<Interval> pieces, FiniteSet removed)
+        {
+            var left = new List<Interval>();
+            foreach (var piece in pieces)
+            {
+                var (leftClosed, rightClosed) = (piece.LeftClosed, piece.RightClosed);
+                var inside = new List<(Entity, Real)>();
+                foreach (var point in removed)
+                {
+                    if (Core.Sets.SetOperators.Order(point, piece.Left) is not { } fromLeft || Core.Sets.SetOperators.Order(point, piece.Right) is not { } fromRight)
+                        return null;
+                    leftClosed &= fromLeft != 0;
+                    rightClosed &= fromRight != 0;
+                    if (fromLeft > 0 && fromRight < 0)
+                        inside.Add((point, AsReal(point)!));
+                }
+                var opened = new Interval(piece.Left, leftClosed, piece.Right, rightClosed);
+                if (!opened.IsSetEmpty)
+                    left.AddRange(CutAt(opened, inside));
+            }
+            return left;
+        }
 
         /// <summary>The interval cut open at each of the points inside it.</summary>
         private static IEnumerable<Interval> CutAt(Interval piece, List<(Entity Root, Real Value)> points)

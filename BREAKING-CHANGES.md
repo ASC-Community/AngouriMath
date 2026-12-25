@@ -158,6 +158,21 @@ every member of the other interval, an open one too.
 
 [#3180](https://github.com/asc-community/AngouriMath/issues/3180)
 
+### The image of a set leaves out an end point that is taken out of it
+
+**Silent.** A point taken out of an interval was left out of the image only where it lies between the ends.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `union({ x^2 }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `0 in union({ x^2 }, x in [0; 1] \ {0})` | `True` | `False` |
+| `union({ x }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `union({ x^2 + x }, x in [0; 1] \ {0, 1/2})` | `[0; 3/4) \/ (3/4; 2]` | `(0; 3/4) \/ (3/4; 2]` |
+| `union({ x }, x in (0; 1] \ {1})` | `(0; 1]` | `(0; 1)` |
+| `union({ 1/x }, x in [1; 2] \ {1})` | `[1/2; 1]` | `[1/2; 1)` |
+
+[#3181](https://github.com/asc-community/AngouriMath/issues/3181)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
