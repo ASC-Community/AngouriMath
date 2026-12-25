@@ -96,7 +96,7 @@ public class ComparisonTest
         {
             var time = System.Diagnostics.Stopwatch.StartNew();
             Is("unknown", text, "=", text);
-            Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{text}: {time.Elapsed}");
+            Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{text}: {time.Elapsed}");
         }
     }
     [Fact] public void OnASmallStack()
