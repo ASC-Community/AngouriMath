@@ -55,7 +55,7 @@ internal sealed class Algebra
     private readonly List<(Fraction A, Fraction Root)> atLeast0 = [];
     private readonly Dictionary<char, Fraction> simplerRoots = [];
     private readonly Dictionary<(int, int), (Fraction Cos, Fraction Sin)?> knownOfArctan = [];
-    // Most steps of work take some 0.001 milliseconds, and one with long numbers up to some 0.03. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 400.
+    // Most steps of work take some 0.001 milliseconds, and one with long numbers or many letters up to some 0.05. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 400.
     private const int MostWork = 80_000;
     private int work;
     private bool sumsOfArctan;
@@ -746,11 +746,25 @@ internal sealed class Algebra
         var size = polynomial.Values.All(c => c is Term.Constant { Value.IsZero: false }) && polynomial[last] is Term.Constant(var value) ? value : 1;
         foreach (var c in polynomial.Values)
             if (!TooMuch && size != 1 && c is Term.Constant(var d)) work += Steps(size, d) - 1;
-        var letters = last.Distinct().Select(letter => (Letter: letter.ToString(), Power: polynomial.Keys.Min(product => product.Count(other => other == letter))))
-            .Where(part => part.Power > 0).ToArray();
-        var all = string.Concat(letters.Select(part => new string(part.Letter[0], part.Power)));
+        var all = polynomial.Keys.Aggregate(last, InBoth);
+        // Taking a letter out of a product takes some 0.0001 milliseconds.
+        work += (int)Math.Min((long)polynomial.Count * all.Length / 10, MostWork);
+        var letters = all.GroupBy(letter => letter).Select(same => (Letter: same.Key.ToString(), Power: same.Count())).ToArray();
         var rest = size == 1 && all == "" ? polynomial : polynomial.ToDictionary(part => Without(part.Key, all)!, part => Times(1 / size, part.Value));
         return new(size, [.. letters.Select(part => (new Dictionary<string, Term> { [part.Letter] = 1 }, part.Power)), .. IsOne(rest) ? [] : new[] { (rest, 1) }]);
+    }
+
+    // The letters that both products have: aab for aabc and aabbd. The letters of a product are in order, so one pass is enough.
+    private static string InBoth(string a, string b)
+    {
+        if (a == "") return a;
+        var (both, j) = (new System.Text.StringBuilder(), 0);
+        foreach (var letter in a)
+        {
+            while (j < b.Length && b[j] < letter) j++;
+            if (j < b.Length && b[j] == letter) (both, j) = (both.Append(letter), j + 1);
+        }
+        return both.ToString();
     }
 
     // Null for a power above 1000 or below -1000. So none is ever too large for an int.
