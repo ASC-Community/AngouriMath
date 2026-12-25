@@ -366,6 +366,85 @@ takes the power of each member, and `Simplify` read `a - a` as 0. Where the oper
 
 `{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
 
+### 0 times a logarithm of 0 has no value however the 0 is written
+
+**Silent.** The infinity of `ln(0)` was taken for a finite number past the range of the decimals, which 0 times is 0, where
+`e` was in the antilogarithm as well as being the logarithm's base. `0 * e^e^27`, of such a finite number, is still 0.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `0 * ln(e^ln(0))` | 0 | `NaN` |
+| `0 * ln(1/ln(0))` | 0 | `NaN` |
+| `0 * ln(0^ln(5))` | 0 | `NaN` |
+| `x * ln(e^ln(x))` at `x = 0` | 0 | `NaN` |
+
+[#3213](https://github.com/asc-community/AngouriMath/issues/3213)
+
+### A number whose power of ten is past an `int` no longer throws
+
+An `OverflowException` came out of a power of a power where the number was past about `10^(2 * 10^9)` on the way, and out of
+the integral of a real or an imaginary part with a bound past about `4.6 * 10^18`.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `((e^e^27)^(3/2))^(1/3)` | `OverflowException` | `+oo`, as `(e^e^27)^(1/3)` is |
+| `((e^e^27)^(-3/2))^(1/3)` | `OverflowException` | 0 |
+| `(ln(e^e^27) + 1)^(-3/2)` | `OverflowException` | 2.5767…e-18 |
+| `integral(im(sqrt(x)), x, -10^20, 10^20)` | `OverflowException` | `2/3 * 10^30` |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
+### A power of `e` past `10^1000` no longer hangs the function it is in
+
+The incomplete gamma function of an argument past about `10^5000`, and a function of a special function of one past the range
+of the decimals, worked out `e` to that number in full and did not end. They have the values that smaller arguments give.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `gamma(1/2, e^(10^5))` | no end | 0 |
+| `gamma(1/3, -e^(10^5))` | no end | `+oo` |
+| `tanh(erfc(e^(6*10^9)))` | no end | 0 |
+| `tanh(Ei(e^(6*10^9)))` | no end | 1 |
+| `tanh(gamma(1/2, e^(6*10^9)))` | `OverflowException` | 0 |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
+### `erf` of an argument past about `10^50` is 1, not 0
+
+**Silent.** The value was dropped as a rounding error against the size of the argument.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `erf(10^200)` | 0 | 1 |
+| `erf(-10^200)` | 0 | -1 |
+| `erf(e^(10^6))` | 0 | 1 |
+| `erfi(i * 10^70)` | 0 | `i` |
+
+[#3216](https://github.com/asc-community/AngouriMath/issues/3216)
+
+### A small power with an irrational exponent is not 0
+
+**Silent.** A power of a positive number with an irrational exponent, below about 10^(-50), was evaluated to 0, and what was
+built on it was wrong or had no value. A remainder `a mod b` with such an `a`, the logarithm of a number that near 1 to a
+large base, and a small number read by `MathS.FromBaseN` were 0 too. What a cancellation leaves is still 0: `sin(pi)`,
+`sqrt(2)^2 - 2`, `2^(ln(3)/ln(2)) - 3`.
+
+| Evaluated | Was (2.11.2) | Now |
+|---|---|---|
+| `(1/2)^(60*pi)` | 0 | 1.8079…E-57 |
+| `1/(1/2)^(100*pi)` | `NaN` | 3.7270…E+94 |
+| `ln((1/2)^(e^8))` | `-oo` | -2066.24… |
+| `(1/2)^(100*pi) * 2^(100*pi)` | 0 | 1 |
+| `sgn((1/2)^(60*pi))` | 0 | 1 |
+| `(1/2)^(60*pi) > 0` | `0 > 0` | `True` |
+| `(10^(-60)*pi) mod 1` | 0 | 3.1415…E-60 |
+| `e^(-150) + i*e^(-10^7)` | 0 | 7.1750…E-66 |
+| `sin(10^(-60)*pi + 10^1200*i)` | `+ooi` | `+oo + +ooi` |
+| `Number.Log(10^200, 1 + 10^(-49)*pi)` | 0 | 6.8218…E-52 |
+| `x - (1/2)^(60*pi) = 0`, solved | `{ x : x - (1/2) ^ (60 * pi) = 0 }` | `{ (1/2) ^ (60 * pi) }` |
+
+[#3196](https://github.com/asc-community/AngouriMath/issues/3196)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

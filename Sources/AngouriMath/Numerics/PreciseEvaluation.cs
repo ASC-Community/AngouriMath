@@ -307,8 +307,12 @@ namespace AngouriMath.Numerics
         // absolute: the sine's grows with the argument, whose reduction by 2 pi uses pi to the
         // same fixed point.
 
+        // Of a number past its reach it is taken as the 0 or the infinity it is near: the 0 is widened by the least
+        // error below, which e to that is far below, and with the infinity there is no enclosure.
+        // https://github.com/asc-community/AngouriMath/issues/3214
         private PreciseInterval Exp(PreciseInterval a)
-            => AtTheEnds(a, x => x.Exponential(near), increasing: true, EDecimal.Zero);
+            => AtTheEnds(a, x => !x.IsPastTheReachOfAnExponential() ? x.Exponential(near) : x.IsNegative ? EDecimal.Zero : EDecimal.PositiveInfinity,
+                increasing: true, EDecimal.Zero);
 
         private PreciseInterval Log(PreciseInterval a)
             => a.Low.Sign > 0 ? AtTheEnds(a, x => x.NaturalLogarithm(near), increasing: true, fixedPointError) : new(EDecimal.NaN, EDecimal.NaN);
@@ -967,7 +971,8 @@ namespace AngouriMath.Numerics
             var (re, im) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
             if (!re.IsFinite || !im.IsFinite)
                 return undefined;
-            var floor = relativeRightOfZero && a.IsReal && a.Re.Low.Sign > 0 ? moved : moved.Add(EDecimal.Max(fixedPointError, least), up);
+            // A value of 0 is one too small for the function, and not known relatively: erfc(10^5000) is not 0.
+            var floor = relativeRightOfZero && a.IsReal && a.Re.Low.Sign > 0 && !re.IsZero ? moved : moved.Add(EDecimal.Max(fixedPointError, least), up);
             var reReach = floor.Add(re.Abs().Multiply(unit, up), up);
             var imReach = floor.Add(im.Abs().Multiply(unit, up), up);
             // On the real line an imaginary part that is exactly zero at the middle is zero over
