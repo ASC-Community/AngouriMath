@@ -627,6 +627,21 @@ part. The condition is written where the limit depends on it.
 
 [#3219](https://github.com/asc-community/AngouriMath/issues/3219)
 
+### An inequality or a quantifier over `limit(x t, t, +oo)` has the 0
+
+**Silent.** The limit is `x * (+oo)`, and 0 at 0. An inequality with such a limit or integral in it was solved without the 0 and
+is left unsolved, as is one that such a limit is in an interval. A quantifier over one is decided by its members.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(x t, t, +oo) < 5`, solved | `(-oo; 0)` | `{ x : limit(x * t, t, +oo) < 5 }` |
+| `limit(x^2 t, t, +oo) < 5`, solved | `{ }` | `{ x : limit(x ^ 2 * t, t, +oo) < 5 }` |
+| `limit(x t, t, +oo) in [0; +oo)`, solved | `(0; +oo)` | `{ x : limit(x * t, t, +oo) in [0; +oo) }` |
+| `exists x in [0; 1] : limit(x t, t, +oo) < 5` | `False` | `True` |
+| `forall x in RR : limit(x^2 t, t, +oo) > 5` | `True` | `False` |
+
+[#3220](https://github.com/asc-community/AngouriMath/issues/3220)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
