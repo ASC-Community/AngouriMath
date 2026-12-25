@@ -32,6 +32,11 @@ public class SignsFromValuesTest
         """{"status":"proved","claim":"for every real x for which both sides have a value: exp(ln(x)) = x"}""",
         Claims.Check("""{"left": "exp(ln(x))", "relation": "=", "right": "x", "for all": "x"}"""));
 
+    // The logarithm is in the claim only since x^(1/3) is read as e^((ln x)/3).
+    [Fact] public void TheLogarithmInAPower() => Assert.Equal(
+        """{"status":"proved","claim":"for every real x for which both sides have a value: exp(1/3*ln(x)) + sqrt(x*x) = exp(1/3*ln(x)) + x. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""",
+        Claims.Check("""{"left": "x^(1/3) + sqrt(x^2)", "relation": "=", "right": "x^(1/3) + x", "for all": "x"}"""));
+
     // ---- true for every x for which both sides have a value
 
     [Theory]
@@ -65,6 +70,7 @@ public class SignsFromValuesTest
     [InlineData("sqrt(x/(x + 1))", "sqrt(x)/sqrt(x + 1)")]
     [InlineData("sqrt((x - 1)*(x - 2))", "sqrt(x - 1)*sqrt(x - 2)")]    // for x at least 2
     [InlineData("sqrt((x - 1)*(x - 2))", "sqrt(1 - x)*sqrt(2 - x)")]    // for x at most 1
+    [InlineData("(1 + 1/x)^(2/3)*sqrt(1/(x + 3))*((1 + 1/x)^(2/3)*sqrt(1/(x + 3)))", "(x + 1)/x*(1 + 1/x)^(1/3)/(x + 3)")]    // x + 3 comes below first, and x after that
     [InlineData("sqrt(x*(1 + sqrt(x)))", "sqrt(x)*sqrt(1 + sqrt(x))")]
     [InlineData("sqrt(6x*(x + 1)*(x + 2))", "sqrt(2x)*sqrt(3)*sqrt((x + 1)*(x + 2))")]
     // The root of a square, where the sign follows from another part.
@@ -90,6 +96,7 @@ public class SignsFromValuesTest
     [InlineData("arcsin(x) + sqrt(1 - x)*sqrt(1 + x)", "sqrt(1 - x)/sqrt(1 + x)")]
     [InlineData("arcsin(sqrt(2/11)*sqrt(3 + 5x))", "sqrt(5/2)/(sqrt(1 - 2x)*sqrt(3 + 5x))")]
     [InlineData("arcsin(1 - 2x)", "-1/(sqrt(x)*sqrt(1 - x))")]
+    [InlineData("2/5*arcsin(sin(x)*sqrt(5/2))/sqrt(5) + sin(x)/(10sqrt(2 - 5sin(x)^2))", "cos(x)*cos(2x)/(2 - 5sin(x)^2)^(3/2)")]
     [InlineData("3ln(1 + x^(1/3))", "1/(x^(2/3)*(1 + x^(1/3)))")]
     [InlineData("(x^2 + 1)^(4/3)*3/8", "x*(x^2 + 1)^(1/3)")]
     public void Antiderivatives(string F, string f)
@@ -105,6 +112,7 @@ public class SignsFromValuesTest
     [InlineData("sqrt({0})", "proved")]
     [InlineData("ln({0}/5)", "proved")]
     [InlineData("{0}^(1/3)", "proved")]
+    [InlineData("{0}^x", "proved")]              // read as e^(x ln a), and the claim says so
     [InlineData("sqrt(2*{0})", "proved")]
     [InlineData("ln({0} + 5)", "unknown")]
     [InlineData("ln({0} - 5)", "unknown")]       // it is above 5, but sums are not looked at
@@ -113,6 +121,9 @@ public class SignsFromValuesTest
     [InlineData("ln({0}^2)", "unknown")]
     [InlineData("ln(abs({0}))", "unknown")]
     [InlineData("sqrt({0}^2*({0} + 5))", "unknown")]
+    [InlineData("{0}^(4/2)", "unknown")]         // a whole power
+    [InlineData("{0}^(-3)", "unknown")]
+    [InlineData("({0}^2)^(1/3)", "unknown")]
     [InlineData("1/{0}", "unknown")]
     [InlineData("1/{0}^2", "unknown")]
     [InlineData("1/sqrt({0}^2)", "unknown")]
@@ -191,6 +202,8 @@ public class SignsFromValuesTest
     [InlineData("(-x)^(1/3)*(-x)^(1/3)*(-x)^(1/3)", "x")]
     [InlineData("(x^2)^(1/3)*(x^2)^(1/3)*(x^2)^(1/3)", "x")]
     [InlineData("1/(sqrt(x)*sqrt(x))", "1/x^2")]
+    [InlineData("(1 + 1/x)^(2/3)*sqrt(1/(x + 3))*((1 + 1/x)^(2/3)*sqrt(1/(x + 3)))", "(x + 1)*(1 + 1/x)^(1/3)/(x + 3)")]
+    [InlineData("(1 + 1/x)^(2/3)*sqrt(1/(x + 3))*((1 + 1/x)^(2/3)*sqrt(1/(x + 3)))", "(x + 1)/x*(1 + 1/x)^(1/3)")]
     [InlineData("sqrt(1/x)*sqrt(1/x)*sqrt(x + 1)", "x*sqrt(x + 1)")]
     public void FalseByVeryLittle(string left, string right)
     {
