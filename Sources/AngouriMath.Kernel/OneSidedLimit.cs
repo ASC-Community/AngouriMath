@@ -37,6 +37,9 @@ internal sealed class OneSidedLimit(Term c, int side)
     /// <summary>1 for the x above c, and -1 for those below.</summary>
     public int Side => side;
 
+    /// <summary>The steps of work until now.</summary>
+    public int Work => sizes + work;
+
     /// <summary>The derivative of t by the rules, or null if t is nested too deeply.</summary>
     public Term? SlopeOf(Term t) => Derivative.Of(t, slopes);
 
@@ -76,8 +79,9 @@ internal sealed class OneSidedLimit(Term c, int side)
             Term.Exponential(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Exp(limit), 0, 0) : p.Sign == Sign.Negative ? New(0, 0, 0) : null,
             // For a close to K h^p L^q, ln a is close to ln K - p L + q ln L. And (ln L)/L goes to 0.
             Term.Logarithm(var a) => Of(a) is not { Sign: Sign.Positive } p ? null : p.Order == 0 ? New(Term.Ln(p.Factor), 0, 0) : New(-p.Power, 0, 1),
-            Term.Sine(var a) => Of(a)?.Limit is { } limit ? New(Term.Sin(limit), 0, 0) : null,
-            Term.Cosine(var a) => Of(a)?.Limit is { } limit ? New(Term.Cos(limit), 0, 0) : null,
+            // They are from -1 to 1, so divided by L they go to 0, also where a has no limit.
+            Term.Sine(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Sin(limit), 0, 0) : New(0, 0, 1),
+            Term.Cosine(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Cos(limit), 0, 0) : New(0, 0, 1),
             // If a goes to infinity, arctan a goes to pi/2, and if a goes to -infinity, to -pi/2.
             Term.Arctangent(var a) => Of(a) is not { } p ? null : p.Limit is { } limit ? New(Term.Arctan(limit), 0, 0)
                 : p.Sign switch { Sign.Positive => New(Term.Pi / 2, 0, 0), Sign.Negative => New(-1 * Term.Pi / 2, 0, 0), _ => null },

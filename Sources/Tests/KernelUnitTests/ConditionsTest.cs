@@ -341,4 +341,39 @@ public class ConditionsTest
         var many = string.Join("+", Enumerable.Range(1, 51).Select(k => $"sin({k}*x)"));
         Assert.StartsWith("checking this would take too long", Reason(Equal("x", "x", many + " > 0")));
     }
+
+    // An inequality says nothing about conditions yet. So one that has both gets no verdict, as that would be about other numbers.
+    [Theory]
+    [InlineData("\"left\": \"x + 1/x\", \"relation\": \">=\", \"right\": \"2\", \"for_all\": \"x\"", "refuted", "x > 0")]
+    [InlineData("\"left\": \"1/x\", \"relation\": \">\", \"right\": \"0\", \"for_all\": [\"x\"]", "refuted", "x > 0")]
+    [InlineData("\"left\": \"x\", \"relation\": \"!=\", \"right\": \"1\", \"for_all\": \"x\"", "refuted", "x != 1")]
+    [InlineData("\"left\": \"x^2\", \"relation\": \"<=\", \"right\": \"x\", \"for_all\": \"x\"", "refuted", "x >= 0; x <= 1")]
+    [InlineData("\"left\": \"1/x\", \"relation\": \"<\", \"right\": \"1/x + 1\", \"for_all\": \"x\"", "proved", "1/x > 0")]
+    [InlineData("\"left\": \"x^2\", \"relation\": \">\", \"right\": \"-1\", \"for_all\": \"x\"", "proved", "x > 1; x < 0")]
+    [InlineData("\"left\": \"x^2\", \"relation\": \">\", \"right\": \"1\", \"solution\": [\"(-infinity, -1)\", \"(1, infinity)\"]", "proved", "x > 0")]
+    [InlineData("\"left\": \"x^2\", \"relation\": \"=\", \"right\": \"1\", \"solution\": [\"1\"]", "refuted", "x > 0")]
+    public void NotForInequalities(string claim, string without, string conditions)
+    {
+        Assert.Equal(without, Status(JsonNode.Parse(Claims.Check($"{{{claim}}}"))!));
+        foreach (var list in new[] { "[]", $"[{string.Join(", ", conditions.Split("; ").Select(one => $"\"{one}\""))}]", $"\"{conditions}\"" })
+        {
+            var answer = JsonNode.Parse(Claims.Check($"{{{claim}, \"if\": {list}}}"))!;
+            Assert.Equal("declined", Status(answer));
+            Assert.Equal("an inequality, or a claim with \"solution\", cannot have conditions for now: \"if\" is for claims with = and for antiderivatives, for all x", Reason(answer));
+            Assert.Null(answer["claim"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(">")]
+    [InlineData("<")]
+    [InlineData(">=")]
+    [InlineData("<=")]
+    [InlineData("!=")]
+    public void NotForInequalitiesWithLetters(string relation)
+    {
+        var answer = JsonNode.Parse(Claims.Check($$"""{"left": "x^2", "relation": "{{relation}}", "right": "c", "for_all": ["x", "c"], "if": ["c = -1"]}"""))!;
+        Assert.Equal("declined", Status(answer));
+        Assert.Equal("with other letters than x, \"relation\" has to be = for now", Reason(answer));
+    }
 }

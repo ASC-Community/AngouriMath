@@ -85,7 +85,7 @@ public class LettersTest
     [InlineData("""{"left": "a", "relation": "=", "right": "a"}""", "'a' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2"}""", "'a' is not known here: a number is written with fractions, x, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("""{"integral_of": "x", "from": "0", "to": "a", "is": "a^2/2", "antiderivative": "x^2/2"}""", "'a' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
-    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": ["x", "a"]}""", "'for_all' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": ["x", "a"]}""", "'for_all' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\", \"antiderivative\" and \"pole\"")]
     public void WhereThereAreNone(string request, string reason) => Assert.Equal(("declined", reason), (Status(JsonNode.Parse(Claims.Check(request))!), (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
     // ---- true wherever both sides have a value
