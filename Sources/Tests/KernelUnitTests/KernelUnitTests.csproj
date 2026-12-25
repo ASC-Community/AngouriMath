@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../../AngouriMath.Kernel/AngouriMath.Kernel.csproj" />
     <ProjectReference Include="../../AngouriMath.Kernel.Json/AngouriMath.Kernel.Json.csproj" />
+    <ProjectReference Include="../../AngouriMath.Kernel.Mcp/AngouriMath.Kernel.Mcp.csproj" />
   </ItemGroup>
 
 </Project>
