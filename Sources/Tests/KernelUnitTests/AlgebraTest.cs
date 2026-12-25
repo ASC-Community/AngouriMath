@@ -250,11 +250,11 @@ public class AlgebraTest
     // x times itself, that times itself, and so on: 2^60 parts, but only 60 different ones.
     [Fact] public void ARootOfAPartThatOccursOften() => Is(Sign.Zero, Sqrt(Enumerable.Range(0, 60).Aggregate((Term)1, (x, _) => x * x)) - 1);
 
-    // This has more than 100 letters, so it is not read. Then each sine of a sum with it gets a letter of its own.
-    private static readonly Term Unread = Enumerable.Range(0, 101).Aggregate((Term)1, (product, _) => product * (Pi / 3));
+    // This is (pi/3)^1024, and a power above 1000 is not read. Then each sine of a sum with it gets a letter of its own.
+    private static readonly Term Unread = Enumerable.Range(0, 10).Aggregate(Pi / 3, (x, _) => x * x);
 
-    // Each new letter is compared with all others. With 300 letters that is too much work, and then nothing is shown, not even that pi is pi.
-    [Fact] public void TooManyLetters() => Is(Sign.Unknown, Enumerable.Range(1, 300).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Sin(Unread + k)));
+    // Each new letter is compared with all others. With 500 letters that is too much work, and then nothing is shown, not even that pi is pi.
+    [Fact] public void TooManyLetters() => Is(Sign.Unknown, Enumerable.Range(1, 500).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Sin(Unread + k)));
 
     [Fact] public void NotTooManyLetters() => Is(Sign.Zero, Enumerable.Range(1, 100).Aggregate(Pi - Pi, (sum, k) => sum + 0 * Sin(Unread + k)));
 
@@ -299,7 +299,7 @@ public class AlgebraTest
     [Fact] public void LongFractions()
     {
         Assert.Equal("proved", Check("(pi + 1/3)^40", "((pi + 1/3)^20)^2"));
-        Assert.Equal("unknown", Check($"(pi + 1/{new string('7', 250)})^90", $"((pi + 1/{new string('7', 250)})^45)^2"));
+        Assert.Equal("unknown", Check($"(pi + 1/{new string('7', 250)})^90 - pi", $"((pi + 1/{new string('7', 250)})^45)^2 - pi"));
     }
 
     // The same sum of 11 roots in every coefficient. That is too many for the bound, so in each of them the roots become letters.
@@ -325,7 +325,7 @@ public class AlgebraTest
         if (failure is not null) throw failure;
     }
 
-    [Fact] public void TooMuchWork() { var text = "(" + string.Join("+", Enumerable.Range(2, 20).Select(n => $"ln({n})")) + ")^20"; Assert.Equal("unknown", Check(text, "1*" + text + "*1 + 0*pi")); }
+    [Fact] public void TooMuchWork() { var text = "(" + string.Join("+", Enumerable.Range(2, 20).Select(n => $"ln({n})")) + ")^20"; Assert.Equal("unknown", Check(text + " - pi", "-pi + " + text)); }
 
     // Two numbers without a bound of their own, and without a letter: these must not send the question round in circles.
     [Fact] public void AFractionThatIsTooLongForTheBound() => Assert.NotEqual(Sign.Zero, Decide.SignOf(Enumerable.Range(0, 15).Aggregate((Term)new Rational(1, 3), (x, _) => x * x) + new Rational(1, 7)));

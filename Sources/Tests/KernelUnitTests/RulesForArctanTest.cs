@@ -248,13 +248,15 @@ public class RulesForArctanTest
         Assert.Equal("unknown", Check($"arctan(tan({x}))", $"{x} - pi"));
         // The root of a fraction is a coefficient, and those can be anything where they do not stand before an arctangent.
         Assert.Equal("proved", Check("arctan(tan(sqrt(2)))", "sqrt(2)"));
+        // The root is in each part of the difference, so it is taken out.
+        Assert.Equal("proved", Check("sqrt(2)*arctan(1)", "sqrt(2)*pi/4"));
     }
 
     [Theory]
     // True, but it is (arctan 1 - pi/4)(arctan 1 + pi/4), and no factors are looked for.
     [InlineData("arctan(1)^2", "pi^2/16")]
     // True, but the root of a fraction before an arctangent is a coefficient, and only fractions are taken out.
-    [InlineData("sqrt(2)*arctan(1)", "sqrt(2)*pi/4")]
+    [InlineData("sqrt(2)*arctan(1)", "pi/sqrt(8)")]
     // The square of cos 1 is written as (1 + cos 2)/2, and nothing finds the root of that.
     [InlineData("arcsin(sin(1))", "1")]
     [InlineData("ln(arctan(1))", "ln(pi) - ln(4)")]

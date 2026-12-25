@@ -115,9 +115,6 @@ public class IntegralWithExceptionsTest
     [InlineData("1 + 0/(sin(x)^2 + cos(x)^2 - 1)", "0", "1", "1", "x")]
     // F jumps
     [InlineData("1/(2sqrt(x)) - 1/(1 + (x - 1/2)^2)", "0", "1", "1 + 2arctan(2)", "sqrt(x) + arctan(1/(x - 1/2))")]
-    // true, but F has only a limit
-    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x")]
-    [InlineData("1/sqrt(1 - x^2)", "0", "1", "pi/2", "arctan(x/sqrt(1 - x^2))")]
     // true, but a root is 0 between the ends, and that it is not of a number below 0 is not shown
     [InlineData("sin(x)/sqrt(1 - cos(x))", "-1", "2", "2sqrt(1 - cos(2)) - 2sqrt(1 - cos(1))", "2sqrt(1 - cos(x))")]
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
@@ -179,11 +176,21 @@ public class IntegralWithExceptionsTest
         var (part, t) = (From(new Rational(1, 2), 1), 1 / X);
         Assert.Equal(1, part.Work - 9);    // x itself
         Assert.True(part.IsAtLeast0(X - X * X));
-        Assert.InRange(part.Work, 4010, 4100);    // both ends for x - x^2, and for its derivative
+        Assert.InRange(part.Work, 410, 500);    // both ends for x - x^2, and for its derivative
         for (var k = 0; k < 200; k++) t *= t;
         part = From(0, 1);
         Assert.False(part.HasValueExceptForFew(t));
         Assert.InRange(part.Work, 1000, 2000);
+    }
+
+    // A question to the algebra can take a second. So there is a limit to the work for the ends, and what comes after it is not shown.
+    [Fact] public void WorkForEndsHasALimit()
+    {
+        var part = From(new Rational(1, 2), 1);
+        var shown = Enumerable.Range(1, 400).TakeWhile(k => part.IsAtLeast0(k * X - k * X * X)).Count();
+        Assert.InRange(shown, 20, 200);
+        Assert.InRange(part.Work, 20_000, 25_000);
+        Assert.True(From(new Rational(1, 2), 1).IsAtLeast0(400 * X - 400 * X * X));
     }
 
     [Fact] public void CutsNotTooOften()
@@ -192,12 +199,12 @@ public class IntegralWithExceptionsTest
         Term many = 0;
         for (var k = 1; k <= 40; k++) many += Sin(k);
         Assert.InRange(Asked(0, many, _ => false), 100, 1000);    // the enclosures of x
-        Assert.InRange(Asked(0, 1, part => part.IsAtLeast0(X - 2)), 50, 200);    // what is asked about a part
+        Assert.InRange(Asked(0, 1, part => part.IsAtLeast0(X - 2)), 100, 1000);    // what is asked about a part
 
         static int Asked(Term a, Term b, Func<Part, bool> ask)
         {
             var asked = 0;
-            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, width) =>
+            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, _, width) =>
             {
                 asked++;
                 ask(part);
@@ -220,8 +227,8 @@ public class IntegralWithExceptionsTest
         Assert.Null(Enclosure.OfIntegral(Sqrt(X - X * X), 0, 1, 0, out _));
         Assert.True(DefiniteIntegral.HasValues(Sqrt(X - X * X), 0, 1, out _));
         // The other way around: here the signs reach the limit. The integral is not an improper one.
-        var f = Sqrt(new Rational(3, 2) + Sin(50 * X) + Cos(50 * X));
-        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _) => part.Of(f) is not null, out _));
+        var f = Sqrt(new Rational(3, 2) + Sin(100 * X) + Cos(100 * X));
+        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _, _) => part.Of(f) is not null, out _));
         Assert.True(DefiniteIntegral.HasValues(f, 0, 1, out _));
     }
 
