@@ -40,7 +40,7 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.11.2
+## 2.11.3 — since 2.11.2
 
 ### The MCP server's `am_integrate` gives the integral between two limits, not a difference
 
