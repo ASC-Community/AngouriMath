@@ -71,12 +71,10 @@ public readonly partial record struct Enclosure
                 return Of(a, bits, depth + 1, known) is { } t && Exp(t.Low, bits) is { } least && Exp(t.High, bits) is { } most ? new(least.Low, most.High) : null;
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
-                return Of(a, digits, depth + 1) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
-            case Term.CircleNumber: return PiNear(GuessedPi(digits), digits);
-            case Term.Sine(var a):
-                return Of(a, digits, depth + 1) is { } v && SinAndCos(v.Low, digits) is var (sin, _) ? Widened(sin, v, digits) : null;
-            case Term.Cosine(var a):
-                return Of(a, digits, depth + 1) is { } w && SinAndCos(w.Low, digits) is var (_, cos) ? Widened(cos, w, digits) : null;
+                return Of(a, bits, depth + 1, known) is { } u && u.Low > 0 && Ln(u.Low, bits) is { } lower && Ln(u.High, bits) is { } upper ? new(lower.Low, upper.High) : null;
+            case Term.CircleNumber: return PiNear(GuessedPi(bits), bits);
+            case Term.Sine(var a): return Of(a, bits, depth + 1, known) is { } v ? OfAngle(v, bits, cosine: false) : null;
+            case Term.Cosine(var a): return Of(a, bits, depth + 1, known) is { } w ? OfAngle(w, bits, cosine: true) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }

@@ -33,9 +33,9 @@ public static class Decide
     public static Sign SignOf(Term term)
     {
         const int First = 64, Last = 16384, LastWithoutBound = 4096;
-        var bound = ZeroBound.Digits(term, Last - First);
-        for (var digits = First; digits <= (bound is null ? LastWithoutBound : Last); digits *= 4)
-            if (Enclosure.Of(term, digits) is { } number)
+        Rational? closest = ZeroBound.Digits(term, Last - First) is { } b ? new Rational(1, BigInteger.One << b) : null;
+        for (var bits = First; bits <= (closest is null ? LastWithoutBound : Last); bits *= 4)
+            if (Enclosure.Of(term, bits) is { } number)
             {
                 if (number.Low > 0) return Sign.Positive;
                 if (number.High < 0) return Sign.Negative;
