@@ -265,7 +265,7 @@ public class ForEveryXTest
         Assert.Null(Enclosure.Of(X, 64));
         Assert.Null(Enclosure.Of(0 * X, 64));
         Assert.Null(Enclosure.Of(1 / X, 64, 0));
-        Assert.Null(Enclosure.Of(new Variable(), 64));
+        Assert.Null(Enclosure.Of(Letter('a'), 64, 3));
         Assert.Equal("[9, 9]", Enclosure.Of(X * X, 64, 3).ToString());
         Assert.Equal("[9, 9]", Enclosure.Of(X * X, 64, -3).ToString());
         Assert.Equal(Enclosure.Of(Sin(2), 64), Enclosure.Of(Sin(X), 64, 2));
