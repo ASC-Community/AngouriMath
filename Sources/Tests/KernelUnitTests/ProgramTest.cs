@@ -244,6 +244,18 @@ public class ProgramTest
         Assert.Equal("{}", answers["5"]["result"]!.ToJsonString());
     }
 
+    /// <summary>What <see cref="RunTogether"/> does is done for an argument, for a line and for an agent.</summary>
+    [Fact] public void ArgumentsThatWereRunTogether()
+    {
+        const string request = """{"antiderivative": "x*ln(x) - x</antiderivative>\n<parameter name=\"of\">ln(x)", "for_all": ["x"]}""";
+        var answer = RunTogether.Check(request, Claims.Check);
+        Assert.StartsWith(Proved, answer);
+        Assert.Equal((0, answer + "\n", ""), Ran("", request));
+        Assert.Equal((0, answer + "\n", ""), Ran(request + "\n"));
+        var served = Conversation(Call("1", request, "check_antiderivative"))["1"];
+        Assert.Equal((false, answer), ((bool)served["result"]!["isError"]!, Text(served)));
+    }
+
     private static readonly JsonSerializerOptions Relaxed = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string? Text(JsonNode answer) => (string?)answer["result"]!["content"]![0]!["text"];
 

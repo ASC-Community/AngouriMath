@@ -30,6 +30,7 @@ const string Help = """
       unknown     neither was proved; this does not mean that the claim is false
       declined    the request cannot be read or is too large, and "reason" says what is wrong
     "claim" is what was checked. Compare it with what you meant.
+    "note" says how a request was read that had two arguments in one.
 
     Exit code, and with several requests the highest of them:
       0  proved
@@ -51,18 +52,21 @@ var output = new StreamWriter(StandardOutput(), utf8);
 switch (args)
 {
     case ["mcp"]:
-        return new Server(Input(), output, errors, Claims.Check).Run();
+        return new Server(Input(), output, errors, Check).Run();
     case ["--help" or "-h"]:
         Console.WriteLine(Help);
         return 0;
     case [var request] when !request.StartsWith('-'):
-        return WithStack(() => new CommandLine(output, errors, Claims.Check).Run(request));
+        return WithStack(() => new CommandLine(output, errors, Check).Run(request));
     case [] when Console.IsInputRedirected:
-        return WithStack(() => new CommandLine(output, errors, Claims.Check).Run(Input()));
+        return WithStack(() => new CommandLine(output, errors, Check).Run(Input()));
     default:
         errors.WriteLine(Help);
         return CommandLine.NoAnswer;
 }
+
+// What is only a convenience for language models is done here and not in the kernel. The "claim" in the answer is still that of the kernel.
+static string Check(string request) => RunTogether.Check(request, Claims.Check);
 
 static int WithStack(Func<int> run)
 {

@@ -83,6 +83,12 @@ internal static class Tools
 
     public static readonly string[] Names = [.. All.Select(tool => tool.Name)];
 
+    /// <summary>Whether some tool has all of these arguments.</summary>
+    public static bool OneHas(IEnumerable<string> arguments) => All.Any(tool => arguments.All(tool.Properties.ContainsKey));
+
+    /// <summary>Whether an argument with this name is a list.</summary>
+    public static bool IsList(string argument) => All.Any(tool => (string?)tool.Properties[argument]?["type"] == "array");
+
     public static JsonArray List() => [.. All.Select(tool => Tool(tool.Name, tool.Description, tool.Properties, tool.Optional))];
 
     private static JsonObject Tool(string name, string description, JsonObject properties, string[] optional)
