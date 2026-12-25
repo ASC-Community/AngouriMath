@@ -60,6 +60,7 @@ public static class Claims
             };
         }
         catch (NotReadException notRead) { return Answer("declined", notRead.Message, null); }
+        catch (InsufficientExecutionStackException) { return Answer("declined", "the stack is too small for a number that is nested this deeply", null); }
     }
 
     /// <summary>Every relation is one about the sign of left - right.</summary>
