@@ -39,19 +39,25 @@ public readonly partial record struct Enclosure
     {
         // Nothing is shown about a term that is nested deeper than this: going on would end the program.
         if (depth > 1000 || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        return Worked(term, digits, depth) is { } result && (term is Term.Constant || IsOfUsualSize(result.Low) && IsOfUsualSize(result.High)) ? result : null;
+        if (!known.TryGetValue(term, out var result))
+        {
+            result = Compute(term, bits, depth, known);
+            if (result is { } found && term is not Term.Constant && !(IsWithinLimits(found.Low) && IsWithinLimits(found.High))) result = null;
+            known[term] = result;
+        }
+        return result;
 
-        // Without this, a power such as (e^10000)^100 would have millions of digits.
-        static bool IsOfUsualSize(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
+        // Without this, a power such as (e^10000)^100 would have millions of bits.
+        static bool IsWithinLimits(Rational end) => end.IsZero || Math.Abs(Size(end)) <= LargestSize;
     }
 
-    private static Enclosure? Worked(Term term, int digits, int depth)
+    private static Enclosure? Compute(Term term, int bits, int depth, Dictionary<Term, Enclosure?> known)
     {
         switch (term)
         {
             case Term.Constant(var value): return new(value, value);
-            case Term.Sum(var a, var b): return Of(a, digits, depth + 1) is { } x && Of(b, digits, depth + 1) is { } y ? Sum(x, y, digits) : null;
-            case Term.Product(var a, var b): return Of(a, digits, depth + 1) is { } p && Of(b, digits, depth + 1) is { } q ? Product(p, q, digits) : null;
+            case Term.Sum(var a, var b): return Of(a, bits, depth + 1, known) is { } x && Of(b, bits, depth + 1, known) is { } y ? Sum(x, y, bits) : null;
+            case Term.Product(var a, var b): return Of(a, bits, depth + 1, known) is { } p && Of(b, bits, depth + 1, known) is { } q ? Product(p, q, bits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
             case Term.Quotient(var a, var b):
                 return Of(a, bits, depth + 1, known) is { } n && Of(b, bits, depth + 1, known) is { } d && d.Low.Sign * d.High.Sign > 0
@@ -59,13 +65,13 @@ public readonly partial record struct Enclosure
                     : null;
             // The square root rises.
             case Term.SquareRoot(var a):
-                return Of(a, digits, depth + 1) is { } r && r.Low.Sign >= 0 ? new(RootBelow(r.Low, digits), RootAbove(r.High, digits)) : null;
+                return Of(a, bits, depth + 1, known) is { } r && r.Low >= 0 ? new(RootBelow(r.Low, bits), RootAbove(r.High, bits)) : null;
             // So does e^x.
             case Term.Exponential(var a):
-                return Of(a, digits, depth + 1) is { } t && Exp(t.Low, digits) is { } least && Exp(t.High, digits) is { } most ? new(least.Low, most.High) : null;
+                return Of(a, bits, depth + 1, known) is { } t && Exp(t.Low, bits) is { } least && Exp(t.High, bits) is { } most ? new(least.Low, most.High) : null;
             // And so does ln x, which has a value for x above 0 only.
             case Term.Logarithm(var a):
-                return Of(a, digits, depth + 1) is { } u && u.Low.Sign > 0 && Ln(u.Low, digits) is { } lower && Ln(u.High, digits) is { } upper ? new(lower.Low, upper.High) : null;
+                return Of(a, bits, depth + 1, known) is { } u && u.Low > 0 && Ln(u.Low, bits) is { } lower && Ln(u.High, bits) is { } upper ? new(lower.Low, upper.High) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }
@@ -84,11 +90,11 @@ public readonly partial record struct Enclosure
     /// <summary>x rounded down to about this many bits, as m/2^s. A shorter x stays as it is.</summary>
     private static Rational RoundedDown(Rational x, int bits)
     {
-        if (x.Numerator.GetBitLength() <= digits && x.Denominator.GetBitLength() <= digits) return x;
-        // m/2^k: turn the digits of m after the first ones into zeros. That rounds down for m below 0 too, as >> does.
+        if (x.Numerator.GetBitLength() <= bits && x.Denominator.GetBitLength() <= bits) return x;
+        // m/2^k: turn the bits of m after the first ones into zeros. That rounds down for m below 0 too, as >> does.
         if (x.Denominator.IsPowerOfTwo)
-            return Math.Max(0, (int)x.Numerator.GetBitLength() - digits) is var last && last == 0 ? x : new((x.Numerator >> last) << last, x.Denominator);
-        var s = digits - Size(x);
+            return Math.Max(0, (int)x.Numerator.GetBitLength() - bits) is var last && last == 0 ? x : new((x.Numerator >> last) << last, x.Denominator);
+        var s = bits - Size(x);
         return PowerOf2(-s) * Floor(x * PowerOf2(s));
     }
 

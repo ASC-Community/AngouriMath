@@ -37,12 +37,10 @@ public static class Decide
         for (var bits = First; bits <= (closest is null ? LastWithoutBound : Last); bits *= 4)
             if (Enclosure.Of(term, bits) is { } number)
             {
-                if (number.Low.Sign > 0) return Sign.Positive;
-                if (number.High.Sign < 0) return Sign.Negative;
+                if (number.Low > 0) return Sign.Positive;
+                if (number.High < 0) return Sign.Negative;
                 if (number.Low.IsZero && number.High.IsZero) return Sign.Zero;
-                if (bound is { } b && IsWithin(number.Low) && IsWithin(number.High)) return Sign.Zero;
-
-                bool IsWithin(Rational end) => (end * end * (BigInteger.One << (2 * b)) - 1).Sign < 0;
+                if (closest is { } c && -c < number.Low && number.High < c) return Sign.Zero;
             }
         return Sign.Unknown;
     }

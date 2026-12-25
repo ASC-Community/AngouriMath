@@ -63,11 +63,9 @@ internal sealed class ZeroBound
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
             // If the root is 0, the second is 0/0. Then U = 0 and L = 1 describe it, and u and l are at least that. So the bound still holds.
             case Term.SquareRoot(var a):
-                if (Parts(a, roots, limit, depth + 1) is not var (x, y)) return null;
-                // Only now, as this goes through all of the term, and it is known not to be nested too deeply.
-                roots.Add(term);
-                result = x >= y ? (RootAbove(x * y), y) : (x, RootAbove(x * y));
-                break;
+                if (Of(a, depth + 1) is not var (x, y, under)) return null;
+                roots.Add(under);
+                return x >= y ? Result(RootAbove(x * y), y, 0, under) : Result(x, RootAbove(x * y), 0, under);
             // There is no such bound for these.
             case Term.Exponential or Term.Logarithm: return null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
