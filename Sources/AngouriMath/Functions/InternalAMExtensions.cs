@@ -1244,6 +1244,15 @@ namespace AngouriMath
             }
             return null;
         }
+        /// <summary>
+        /// Whether <paramref name="x"/> is finite and past <c>10^1000</c> either way. Without a bound on the exponents the
+        /// power of <c>e</c> to it, whose power of ten has as many digits as <paramref name="x"/> has before its point,
+        /// is worked out in full: 0.7 s at <c>10^1000</c>, 3.5 s at <c>10^2000</c> and more than 30 s at <c>10^5000</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3214
+        /// </summary>
+        internal static bool IsPastTheReachOfAnExponential(this EDecimal x)
+            => x.IsFinite && x.CompareToTotalMagnitude(reachOfAnExponential) > 0;
+        [ConstantField] private static readonly EDecimal reachOfAnExponential = EDecimal.FromString("1E+1000");
         [ConstantField] private static readonly EDecimal lnTenAbove = EDecimal.FromString("2.3026");
         private const double lnTen = 2.302585092994046;
 

@@ -394,6 +394,21 @@ the integral of a real or an imaginary part with a bound past about `4.6 * 10^18
 
 [#3214](https://github.com/asc-community/AngouriMath/issues/3214)
 
+### A power of `e` past `10^1000` no longer hangs the function it is in
+
+The incomplete gamma function of an argument past about `10^5000`, and a function of a special function of one past the range
+of the decimals, worked out `e` to that number in full and did not end. They have the values that smaller arguments give.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `gamma(1/2, e^(10^5))` | no end | 0 |
+| `gamma(1/3, -e^(10^5))` | no end | `+oo` |
+| `tanh(erfc(e^(6*10^9)))` | no end | 0 |
+| `tanh(Ei(e^(6*10^9)))` | no end | 1 |
+| `tanh(gamma(1/2, e^(6*10^9)))` | `OverflowException` | 0 |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
