@@ -40,6 +40,21 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## Unreleased — since 2.11.2
+
+### The MCP server's `am_integrate` gives the integral between two limits, not a difference
+
+**Silent.** Its `definite_value` was F(to) − F(from), also where the antiderivative F jumps between the limits or the integrand
+has a pole there. It is the library's own definite integral now, which sees both.
+
+| `definite_value` | Was (2.11.2) | Now |
+|---|---|---|
+| `1/(2 + cos(x))` from 0 to `2 pi` | 0 | `2/3 * sqrt(3) * pi` |
+| `sin(x/2)^2 / (5/4 + sin(3x/2))` from `-3 pi` to `5 pi` | 0 | 16.7551…, as a sum over roots |
+| `1/x^2` from -1 to 1 | -2 | `+oo` |
+
+[#3173](https://github.com/asc-community/AngouriMath/issues/3173)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
