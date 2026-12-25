@@ -79,12 +79,13 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
             Logf(Constant { Name: "e" }, var a) => Each(e, a, LnOf),
             // ln(a)/ln(b). The engine has log(-2, -2) = 1, from two logarithms that are not real.
             Logf(var b, var a) => Each(e, a, b, (p, q) => All(LnOf(p), LnOf(q), Quotient), (p, q) => p != Positive || q != Positive, "can have a value for a number or a base that is not above 0"),
-            Sinf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p)),
-            Cosf(var a) => Each(e, a, p => p == Zero ? Positive : Wave(p)),
-            Tanf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p)),
-            Cotanf(var a) => Each(e, a, p => p == Zero ? None : Wave(p)),
-            Secantf(var a) => Each(e, a, p => p == Zero ? Positive : Wave(p) & ~Zero),
-            Cosecantf(var a) => Each(e, a, p => p == Zero ? None : Wave(p) & ~Zero),
+            // An infinity can be one of the complex numbers: log(-1, 0) is infinite times i. There sin and cos are infinite, tan is i or -i, and sec is 0.
+            Sinf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p, Infinite)),
+            Cosf(var a) => Each(e, a, p => p == Zero ? Positive : Wave(p, Infinite)),
+            Tanf(var a) => Each(e, a, p => p == Zero ? Zero : Wave(p, NotReal)),
+            Cotanf(var a) => Each(e, a, p => p == Zero ? None : Wave(p, NotReal)),
+            Secantf(var a) => Each(e, a, p => p == Zero ? Positive : p == Infinite ? Zero : Wave(p, None) & ~Zero),
+            Cosecantf(var a) => Each(e, a, p => p == Zero ? None : p == Infinite ? Zero : Wave(p, None) & ~Zero),
             Arcsinf(var a) => Each(e, a, ArcsinOf),
             Arccosf(var a) => Each(e, a, ArccosOf),
             // arctan(i) is infinite.
@@ -160,7 +161,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
 
     private static Sort Power(Sort a, Sort b) => b is NotReal or Infinite || a is not (Positive or Zero) ? Any | Infinite : a == Zero ? Zero : Positive;
 
-    private static Sort Wave(Sort a) => a == NotReal ? Any : a == Infinite ? None : InBoth;
+    private static Sort Wave(Sort a, Sort atInfinity) => a == NotReal ? Any : a == Infinite ? atInfinity : InBoth;
 
     // Beyond -1 and 1 it is not real.
     private static Sort ArcsinOf(Sort a) => a is Zero or NotReal ? a : a == Infinite ? Any | Infinite : a | NotReal;

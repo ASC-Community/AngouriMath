@@ -49,15 +49,15 @@ public class AnswerCheckTest
     [InlineData("ln(x) + ln(y)", "ln(x * y)", "x < 0, y < 0: ln(x) + ln(y) can be a real number though a part of it is not real")]
     // True, but the kernel says nothing about x = -2.
     [InlineData("e^ln(x)", "x", "x < 0: e ^ ln(x) can be a real number though a part of it is not real")]
-    [InlineData("log(x, x)", "1", "x < 0: log(x, x) can have a value for a number or a base that is not above 0")]
-    [InlineData("x^x", "e^(x * ln(x))", "x < 0: x ^ x can have a value for a base that is not above 0")]
+    [InlineData("log(x, x)", "1", "x < 0; x = 0: log(x, x) can have a value for a number or a base that is not above 0")]
+    [InlineData("x^x", "e^(x * ln(x))", "x < 0; x = 0: x ^ x can have a value for a base that is not above 0")]
     public void ProvedInPartOnly(string left, string right, string leftOut)
     {
-        foreach (var result in new[] { Equal(left, right), Equal(right, left) })
-        {
-            Assert.Equal(CheckStatus.ProvedInPart, result.Status);
-            Assert.Contains(result.LeftOut, part => part.Contains(leftOut[(leftOut.IndexOf(": ") + 2)..].Replace("the right side", "").Replace("the left side", "")) && part.Contains(leftOut[..leftOut.IndexOf(": ")]));
-        }
+        var (result, other) = (Equal(left, right), Equal(right, left));
+        Assert.Equal((CheckStatus.ProvedInPart, CheckStatus.ProvedInPart), (result.Status, other.Status));
+        // Each part of the line has one reason, the first that is found. So the other way around it can be another one.
+        Assert.Contains(leftOut, result.LeftOut);
+        Assert.Contains(other.LeftOut, part => part.StartsWith(leftOut[..leftOut.IndexOf(": ")]));
     }
 
     [Theory]

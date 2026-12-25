@@ -21,7 +21,7 @@ internal static class Rules
     /// <summary>How often a point told something.</summary>
     public sealed class Counts
     {
-        public int Refused, Equal, NoValue, LeftOut, NotDecided;
+        public int Refused, Equal, NoValue, LeftOut, NotDecided, RoundedAway;
     }
 
     /// <summary>What is wrong with the translation of e at this point, or null. The engine gets e, and the translation gets what <paramref name="change"/> makes of it.</summary>
@@ -38,6 +38,7 @@ internal static class Rules
 
         var at = point.Aggregate(e, (all, pair) => all.Substitute(pair.Key, Rational.Create(PeterO.Numbers.ERational.FromString(pair.Value.ToString()))));
         if (at.Evaled is not Complex value) { counts.NotDecided++; return null; }
+        if (IsRoundedAway(at)) { counts.RoundedAway++; return null; }
         var where = $"{e} at {string.Join(", ", point.Select(pair => $"{pair.Key} = {pair.Value}"))}: engine {Short(value)}";
         var isInfinite = value.RealPart.EDecimal.IsInfinity() || value.ImaginaryPart.EDecimal.IsInfinity();
         var isNaN = value.RealPart.IsNaN || value.ImaginaryPart.IsNaN;
@@ -75,6 +76,19 @@ internal static class Rules
             => PeterO.Numbers.EDecimal.FromString(q.Numerator.ToString(CultureInfo.InvariantCulture)).Divide(PeterO.Numbers.EDecimal.FromString(q.Denominator.ToString(CultureInfo.InvariantCulture)), PeterO.Numbers.EContext.ForPrecision(200));
         static string Short(object number) => number.ToString() is { Length: > 30 } text ? text[..30] + "..." : number.ToString()!;
     }
+
+    /// <summary>Whether some part is 0 or infinite for the engine only because it is too small or too large for it.</summary>
+    /// <remarks>
+    /// The engine's decimals end at 10^100000 and 10^(-100000), and a power with an irrational exponent below 10^(-50) is 0. The rules are about the values
+    /// that are meant. What infinity a pole has, or a logarithm of 0, is not such a case.
+    /// </remarks>
+    private static bool IsRoundedAway(Entity at) => at.Nodes.Any(node => node.Evaled is Complex value && node.DirectChildren.All(part => part.Evaled is Complex { IsFinite: true }) && node switch
+    {
+        Powf(var a, _) => value.IsFinite ? value.IsZero && !((Complex)a.Evaled).IsZero : !((Complex)a.Evaled).IsZero,
+        Secantf or Cosecantf => !value.IsFinite || value.IsZero,
+        Sinf or Cosf or Tanf or Cotanf => !value.IsFinite,
+        _ => false
+    });
 
     /// <summary>Whether it is sure that a number has no value. An enclosure that is not found does not say that.</summary>
     private static bool HasNoValue(Term term) => LeftOut.Parts(term).Any(part => part switch

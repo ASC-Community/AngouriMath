@@ -24,7 +24,7 @@ public class RulesTest(ITestOutputHelper output)
          "ln(u)", "e^u", "log(2, u)", "log(u, 2)", "log(1/3, u)", "2^u", "sqrt(u)", "u^2", "u^3", "u^0", "u^(-1)", "u^(-2)", "u^(-1/2)", "u^(3/2)", "u^(1/3)", "u^(2/3)", "u^(-1/3)", "u^(1/4)", "u^(1/6)",
          "u^(2/11)", "u^pi", "-u"];
     private static readonly string[] OfTwo = ["u + v", "u - v", "u * v", "u / v", "u + v", "u * v", "u ^ v", "log(u, v)"];
-    private static readonly string[] Leaves = ["x", "x", "x", "y", "x_1", "0", "1", "-1", "2", "1/2", "-3/2", "pi", "e"];
+    private static readonly string[] Leaves = ["x", "x", "x", "y", "x_1", "0", "1", "-1", "2", "1/2", "-3/2", "pi", "e", "ln(0)", "ln(-1)", "log(-1, 0)"];
 
     private static Entity Read(string text) => MathS.FromString(text, useCache: true);
 
@@ -47,7 +47,7 @@ public class RulesTest(ITestOutputHelper output)
             for (var point = 0; point < 4; point++)
                 if (Rules.Broken(e, new[] { "x", "y", "x_1" }.ToDictionary(name => name, _ => Numbers[random.Next(Numbers.Length)]), counts, change) is { } what) { broken.Add(what); break; }
         }
-        output.WriteLine($"{compositions} compositions: {counts.Equal} equal values, {counts.LeftOut} values of the engine that are said to be left out, {counts.NoValue} without a real value, {counts.NotDecided} not decided, {counts.Refused} refused, {broken.Count} broken");
+        output.WriteLine($"{compositions} compositions: {counts.Equal} equal values, {counts.LeftOut} values of the engine that are said to be left out, {counts.NoValue} without a real value, {counts.NotDecided} not decided, {counts.RoundedAway} too large or small for the engine, {counts.Refused} refused, {broken.Count} broken");
         foreach (var one in broken.Take(40)) output.WriteLine(one);
         return broken;
     }

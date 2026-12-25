@@ -28,7 +28,7 @@ public enum CheckStatus
 /// <summary>An answer that was checked.</summary>
 /// <param name="Status">What is known.</param>
 /// <param name="Claim">What was checked, in full. It is written from what the kernel got, and not from the entities. Empty if no claim could be made.</param>
-/// <param name="LeftOut">Where the engine has a value, or can have one, and the claim says nothing.</param>
+/// <param name="LeftOut">Where the engine has a value, or can have one, and the claim says nothing. Each part has one reason, and there can be more.</param>
 /// <param name="Reason">Why it is not proved. Empty if it is.</param>
 public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<string> LeftOut, string Reason);
 
@@ -38,7 +38,7 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 /// Then these values are equal. For an antiderivative, take any real numbers for which it has one for F and f. Then F has a value in the kernel too, and
 /// wherever F' by the rules has one, that is the derivative of F, and it is f.
 /// Proof. Nothing is left out by <see cref="RealValues"/>. So where the engine has a real value, the term has one, and by rule 1 of <see cref="Translation"/>
-/// it is the same. And the claim is proved about the terms.
+/// it is the same. And the claim is proved about the terms. What the engine only rounds, such as e^(-10^6) to 0, counts as the number that is meant.
 /// </remarks>
 public static class AnswerCheck
 {

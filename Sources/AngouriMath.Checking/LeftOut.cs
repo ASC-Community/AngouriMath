@@ -15,6 +15,7 @@ namespace AngouriMath.Checking;
 /// <remarks>
 /// There are two parts. The first, by <see cref="RealValues"/>, is about all real numbers at once: a real value that only the engine has is never missed.
 /// The second is about the terms: where f has a value, and F or its derivative has none. There it only tries some points, so it can miss one.
+/// The parts of the line are coarse. If an entity can have a value there that only the engine has, all of the part is named.
 /// The claim is right all the same, as it says "for which ... have a value".
 /// </remarks>
 internal static class LeftOut
@@ -31,12 +32,14 @@ internal static class LeftOut
             var (a, b) = (values.Of(left.Entity), values.Of(right.Entity));
             // An antiderivative does not have to say anything where f has no value.
             if (((isAntiderivative ? b : a | b) & AnyReal) == 0) continue;
-            var reasons = ((a | b) & Sort.OnlyEngine) != 0 ? values.Reasons
-                : (a & Sort.InBoth) == 0 ? [$"{left.Name} has no real value"]
-                : (b & Sort.InBoth) == 0 ? [$"{right.Name} has no real value"]
-                : new List<string>();
+            // The first reason is the innermost one, and most others follow from it.
+            var reason = ((a | b) & Sort.OnlyEngine) != 0 ? values.Reasons[0]
+                : (a & Sort.InBoth) == 0 ? $"{left.Name} has no real value"
+                : (b & Sort.InBoth) == 0 ? $"{right.Name} has no real value"
+                : null;
+            if (reason is null) continue;
             var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{pair.Key} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
-            foreach (var reason in reasons) (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
+            (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
         }
         var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
         if (Points(translation, left, right, isAntiderivative) is { } point) all.Add(point);
