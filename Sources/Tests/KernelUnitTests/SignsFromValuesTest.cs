@@ -226,6 +226,10 @@ public class SignsFromValuesTest
 
     // ---- it ends
 
+    // A polynomial can have a term that is 0 times a product. No number k is something above 0 divided by that.
+    [Fact] public void ZeroTimesALetter()
+        => Assert.Equal("refuted", Check("ln(0 - x)", "ln(0*x*e - x*(sqrt(1 + (x + e)^2)*cos(arctan(x + e)))^2) + 10^(-90)"));
+
     // To see whether (x^2)^(1/3) to the power 4 has a simpler form, the kernel looks for the sign of x, and meets the same power again.
     [Fact] public void ARootThatHasThePowerInIt()
         => Assert.Equal("proved", Check("sqrt(1 + x + (x^2)^(1/3))*(x^2)^(1/3)*(x^2)^(1/3)", "sqrt(1 + x + (x^2)^(1/3))*(x^4)^(1/3)"));

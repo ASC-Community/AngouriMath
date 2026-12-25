@@ -207,7 +207,7 @@ internal sealed class Algebra
     private Term? Ratio(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
         var (product, c) = p.FirstOrDefault(part => !IsZero(part.Value));
-        if (product is null || !q.TryGetValue(product, out var d)) return null;
+        if (product is null || !q.TryGetValue(product, out var d) || IsZero(d)) return null;
         var k = c is Term.Constant(var x) && d is Term.Constant(var y) ? x / y : c / d;
         return Product(q, new() { [""] = Times(-1, k) }) is { } minus && IsZero(Sum(p, minus)) ? k : null;
     }
