@@ -128,6 +128,7 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         ("arccos", { } a) => Add(Divide(Name("pi", null), Number(2)), Multiply(Number(-1), Arcsin(a))),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
+        ("x", null) => throw new NotReadException("'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\""),
         ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
         _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, " : "")}{string.Concat(letters.Select(letter => $"{letter}, "))}{(withX ? "abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
     };
