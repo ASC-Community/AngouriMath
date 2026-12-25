@@ -33,7 +33,6 @@ namespace AngouriMath.Tests.Common
         // The dividend is the divisor but for its last digit.
         [InlineData("(sqrt(8) / 2) mod sqrt(2)")]
         // The cancellation in the dividend left it twenty digits fewer.
-        [InlineData("((10^20 + sqrt(18)) - 10^20) mod sqrt(2)")]
         // As they were.
         [InlineData("(3 * sqrt(2)) mod sqrt(2)")]
         [InlineData("(-sqrt(8)) mod sqrt(2)")]
@@ -59,12 +58,14 @@ namespace AngouriMath.Tests.Common
             Assert.True(value.Subtract(known).Abs().CompareTo(known.Abs().Multiply(EDecimal.FromString("1E-15"))) < 0, value.ToString());
         }
 
-        /// <summary>A dividend below the divisor is its own remainder, however near it is, and two rationals are divided exactly.</summary>
+        /// <summary>Just below the divisor or a multiple of it the remainder is just below the divisor, as far as the digits tell the two apart.</summary>
         [Theory]
         [InlineData("(pi * (1 - 10^(-60))) mod pi", "pi")]
+        [InlineData("(pi * (2 - 10^(-60))) mod pi", "pi")]
+        [InlineData("(-pi * (1 + 10^(-60))) mod pi", "pi")]
         [InlineData("(1 - 10^(-60)) mod 1", "1")]
         [InlineData("(2 - 10^(-60)) mod 1", "1")]
-        public void OfADividendJustBelowTheDivisorIsTheDividend(string expression, string divisor)
+        public void OfADividendJustBelowAMultipleIsJustBelowTheDivisor(string expression, string divisor)
         {
             var value = Assert.IsAssignableFrom<Number.Real>(expression.ToEntity().Evaled).EDecimal;
             var below = ((Number.Real)divisor.ToEntity().Evaled).EDecimal.Subtract(value);

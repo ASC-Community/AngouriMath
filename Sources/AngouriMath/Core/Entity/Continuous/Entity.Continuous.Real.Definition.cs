@@ -470,8 +470,9 @@ namespace AngouriMath
 
                     // Next to a multiple of the divisor, on either side of it, the dividend is that multiple: the decimal of
                     // sqrt(8) is one unit in its last digit below twice that of sqrt(2), and the remainder was sqrt(2).
-                    // Next to it is within the last digits of the dividend, or, where a multiple was taken away, a residual of
-                    // the size of the divisor's. A dividend below the divisor is its own remainder, and so pi (1 - 10^(-60)) is
+                    // Next to it is within the last digits of the dividend, or, above it and where a multiple was taken away, a
+                    // residual of the size of the divisor's. Not below it: pi (2 - 10^(-60)) mod pi is pi less 10^(-60) pi, which
+                    // the digits do give. A dividend below the divisor is its own remainder, and so pi (1 - 10^(-60)) is
                     // not next to pi; and one just below 0 leaves the divisor less it.
                     // https://github.com/asc-community/AngouriMath/issues/3196
                     // https://github.com/asc-community/AngouriMath/issues/3215
@@ -479,7 +480,7 @@ namespace AngouriMath
                     {
                         var scale = ofTheDivisor < 0 ? divisor : EDecimal.One;
                         if (IsNextToAMultiple(above, asAResidual: !isBelowTheDivisor || !sameSign)
-                            || (!isBelowTheDivisor || sameSign) && IsNextToAMultiple(below, asAResidual: !isBelowTheDivisor))
+                            || (!isBelowTheDivisor || sameSign) && IsNextToAMultiple(below, asAResidual: false))
                             return Integer.Zero;
 
                         bool IsNextToAMultiple(EInteger distance, bool asAResidual)
