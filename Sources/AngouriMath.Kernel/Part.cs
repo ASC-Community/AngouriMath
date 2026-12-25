@@ -33,6 +33,9 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
     /// <summary>The steps of work until now. A function is some ten steps. A term with a number in the place of x is a thousand, as the algebra may be asked.</summary>
     public int Work => Keys.Sum(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot ? 1 : 10) + questions + 1000 * ends;
 
+    /// <summary>Whether <see cref="IsAtLeast0"/> was needed and not asked. If not, asking for signs changes nothing.</summary>
+    public bool LacksASign { get; private set; }
+
     /// <summary>If this is not null, t has a value for each x, and all these values are in it.</summary>
     public Enclosure? Of(Term t) => Enclosure.Of(t, digits, 0, this);
 
@@ -59,6 +62,7 @@ internal sealed class Part : Dictionary<Term, Enclosure?>
     /// So it is at least as large as at one of the two ends.</remarks>
     public bool IsAtLeast0(Term t, int turns = 2)
     {
+        LacksASign |= !asksForSigns;
         return Of(t) is { } y && (y.Low.Sign >= 0 || asksForSigns && MayAsk() && (t is Term.Product(var a, var b) && (ReferenceEquals(a, b) || IsAtLeast0(a, turns) && IsAtLeast0(b, turns))
             || turns > 0 && HasOneSign() && IsAtLeast0For(from) && IsAtLeast0For(to)));
 

@@ -45,15 +45,25 @@ public static class DefiniteIntegral
                 else if ((integral.High - claimed.Low).Sign < 0) return new Finding.Refuted("the integral is smaller, by the bounds of f");
         return new Finding.Unknown(why);
 
-        bool IsShown(Part part, Rational width) => part.Of(F!) is not null && part.HasValueExceptForFew(Derivative.Of(F!)!) && part.HasValueExceptForFew(f);
+        bool IsShown(Part part) => part.Of(F!) is not null && part.HasValueExceptForFew(Derivative.Of(F!)!) && part.HasValueExceptForFew(f);
     }
 
     /// <summary>Whether it is shown that f has a value for every x from a to b, both ends included. If not, the integral may be an improper one.</summary>
     /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param>
     /// <param name="near">Where no value is shown, roughly.</param>
-    public static bool HasValues(Term f, Term a, Term b, out Rational? near) => ForAllParts(a, b, (part, _) => part.Of(f) is not null, out near);
+    public static bool HasValues(Term f, Term a, Term b, out Rational? near) => ForAllParts(a, b, part => part.Of(f) is not null, out near);
 
     // To ask for signs takes longer, so with the limit on the work it can show less. It is done only if it is needed.
-    private static bool ForAllParts(Term a, Term b, Func<Part, Rational, bool> isShown, out Rational? near)
-        => Enclosure.ForAllParts(a, b, 0, false, isShown, out near) || Enclosure.ForAllParts(a, b, 0, true, isShown, out near);
+    private static bool ForAllParts(Term a, Term b, Func<Part, bool> isShown, out Rational? near)
+    {
+        var lacksASign = false;
+        return Enclosure.ForAllParts(a, b, 0, false, IsShown, out near) || lacksASign && Enclosure.ForAllParts(a, b, 0, true, IsShown, out near);
+
+        bool IsShown(Part part, Rational width)
+        {
+            var shown = isShown(part);
+            lacksASign |= part.LacksASign;
+            return shown;
+        }
+    }
 }
