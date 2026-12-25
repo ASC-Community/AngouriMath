@@ -156,6 +156,14 @@ namespace AngouriMath.Functions
             return true;
         }
 
+        /// <summary>The numeric exponents <paramref name="of"/> stands under in <paramref name="expr"/>.</summary>
+        private static IEnumerable<EDecimal> WrittenPowers(Entity expr, Variable of)
+        {
+            foreach (var node in expr.Nodes)
+                if (node is Powf(var @base, Real { IsFinite: true } power) && @base == of)
+                    yield return power.EDecimal;
+        }
+
         private static (Entity Divided, Entity Remainder)? DivideOnePolynomial(
             Entity p, Entity q, bool replaceVars, bool genericCase, Variable? inTermsOf)
         {
@@ -304,7 +312,10 @@ namespace AngouriMath.Functions
             // x^(1/6) at a negative x, where the cube root is real and the other two are
             // principal. See Patterns.PowersOfOneBaseCombine.
             // https://github.com/asc-community/AngouriMath/issues/2735
-            if (!PowersReadAlike(originalPowers.Concat(result.Keys).Concat(powersOfP.Keys)))
+            // And so must the powers as they are written, which reading a term as one power has added
+            // already: x^(1/6) x^(1/3) / sqrt(x) is a cube root of 1 at a negative x, and not 1.
+            // https://github.com/asc-community/AngouriMath/issues/3155
+            if (!PowersReadAlike(originalPowers.Concat(result.Keys).Concat(powersOfP.Keys).Concat(WrittenPowers(p, polyvar)).Concat(WrittenPowers(q, polyvar))))
                 return null;
 
             // check if all left in P is zero. If something left, division is impossible => return P / Q

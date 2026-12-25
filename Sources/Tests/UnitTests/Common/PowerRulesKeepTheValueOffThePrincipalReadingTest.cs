@@ -74,6 +74,11 @@ namespace AngouriMath.Tests.Common
         [Theory]
         [InlineData("sqrt(x) / x^(1/3)", "-2")]
         [InlineData("(x^(3/5) + 2 * x^(3/10) + 1) / (x^(3/10) + 1)", "-2")]
+        // Two powers in one term, https://github.com/asc-community/AngouriMath/issues/3155
+        [InlineData("x^(1/6) * x^(1/3) / sqrt(x)", "-2")]
+        [InlineData("x^(1/3) * sqrt(x) / x^(5/6)", "-2")]
+        [InlineData("(x^(1/3) * sqrt(x) + 1) / x^(5/6)", "-2")]
+        [InlineData("sqrt(x) / x^(1/3) / x^(1/6)", "-2")]
         public void ALongDivisionKeepsTheValue(string expression, string point)
             => AssertSameValue(expression, expression.ToEntity().Simplify(), point);
 

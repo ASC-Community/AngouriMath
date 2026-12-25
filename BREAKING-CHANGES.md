@@ -42,6 +42,52 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.2 — since 2.11.1
 
+### An integral with a real root beside a principal one is right at a negative `x`
+
+**Silent: antiderivatives were wrong at a negative `x`, and definite integrals there were wrong numbers.** `(-8)^(1/3)` is
+the real root -2 and `sqrt(-8)` is the principal one, `2.83i`, and both were taken for powers of the principal `x^(1/6)`,
+of which `x^(1/3)` is a power for `x >= 0` only. The substitution is now a root of which each is a power for every `x`,
+`sqrt(x)/x^(1/3)`. So for every pair of an even root and a root of odd order below 10, of `x` or of another radicand.
+Where the integrand has the principal `x^(1/6)` itself in a sum with such a root, the answer has the condition it needs.
+The values now agree with quadrature.
+
+| Integral | Was (2.11.1) | Now |
+|---|---|---|
+| `sqrt((1 + x^(1/3)) x)` over `[-3, -2]` | `0.680 - 2.155i` | `0.942` |
+| `x^(1/3) sqrt((1 + x^(1/3)) x)` over `[-3, -2]` | `2.998 - 0.664i` | `-1.283` |
+| `((1 + x^(1/3)) x^(1/3))^(3/2)` over `[-3, -2]` | `4.281 + 1.776i` | `0.341` |
+| `1/(sqrt(x) + x^(1/3))` over `[-3, -2]` | `0.085 - 0.343i` | `-0.314 - 0.365i` |
+| `sqrt(x)/(1 + x^(1/3))` over `[-3, -2]` | `0.442 + 0.631i` | `-4.507i` |
+| `1/(x^(1/6) + x^(1/3))` | an answer wrong for `x < 0` | the same, `provided x >= 0` |
+
+Antiderivatives of this kind are written in `sqrt(x)/x^(1/3)` where they were written in `x^(1/6)`.
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
+### The integral of a root of a product keeps every factor
+
+**Silent: a wrong answer for every `x`.** The root of a product whose last factor is a power of `x` was integrated as the
+root of that power alone. What has no elementary antiderivative is left as written.
+
+| Integrand | Was (2.11.1) | Now |
+|---|---|---|
+| `sqrt((1 + x) sqrt(x))` | `x^(5/4)/(5/4)` | unevaluated |
+| `sqrt((1 + x) x^(1/3))` | `x sqrt((1 + x) x^(1/3))/(7/6)` | unevaluated |
+| `sqrt((1 + x) x^n)` | `x sqrt((1 + x) x^n)/(n/2 + 1)` | unevaluated |
+
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
+### `Simplify` does not cancel `x^(1/6) x^(1/3)` against `sqrt(x)`
+
+**Silent.** They are equal for `x >= 0`, and at a negative `x`, where `x^(1/3)` is real and the other two are not, their
+quotient is a complex cube root of 1.
+
+| Expression | Was (2.11.1) | Now |
+|---|---|---|
+| `x^(1/6) x^(1/3)/sqrt(x)` | `1 provided not x = 0` | as written |
+| `(x^(1/3) sqrt(x) + 1)/x^(5/6)` | `1 + 1/x^(5/6)` | as written |
+
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
 ### A power of a negative multiple of `x` beside a logarithm is integrated with the right sign
 
 **Silent: a wrong answer.** `(d x)^m` was taken apart as `d^m x^m`, which for a negative `d`, a negative `x` and an `m`
