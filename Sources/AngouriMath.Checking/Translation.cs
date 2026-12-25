@@ -59,6 +59,9 @@ internal sealed class Translation
     /// <summary>Which letter stands for which variable, where they are not the same, such as "a stands for a_1".</summary>
     public string Meaning => string.Join(", ", letters.Where(pair => pair.Key != pair.Value.ToString()).Select(pair => $"{pair.Value} stands for {pair.Key}"));
 
+    /// <summary>The variable that has this letter.</summary>
+    public string NameOf(char letter) => letters.First(pair => pair.Value == letter).Key;
+
     /// <summary>The entity as a term. Null if there is none, and then for all that follow too.</summary>
     public Term? Of(Entity e)
     {

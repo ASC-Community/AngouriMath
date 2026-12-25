@@ -71,7 +71,7 @@ internal static class LeftOut
             var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
             var (hasLeft, hasRight) = (HasValue(left.Term, at, isAntiderivative), HasValue(right.Term, at, false));
             if (hasLeft == hasRight || isAntiderivative && !hasRight) continue;
-            return $"{string.Join(", ", at.Select(pair => $"{pair.Key} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
+            return $"{string.Join(", ", at.Select(pair => $"{translation.NameOf(pair.Key)} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
         }
         return null;
     }
