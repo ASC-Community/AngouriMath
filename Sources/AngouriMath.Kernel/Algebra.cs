@@ -208,9 +208,10 @@ internal sealed class Algebra
             if (part is Term.Logarithm) IsAbove0(a);
             if (Read(a) is { } value && value.Factors.Any(factor => factor.Power < 0)) IsAbove0(1 / (a + 1));
         }
-        // There is a letter ln |u| only for a u that is not 0. So for a product of such u, sqrt(a) tells that a is above 0 too.
+        // Each letter ln |u| here comes from the logarithm of a number above 0, so u is not 0. Let a be a number that is not 0 times powers of such u. Then a is not 0, and as sqrt(a) has a value, a is above 0.
+        // For sqrt(0 x (x + 17)) the number is 0. This tells nothing about x and x + 17.
         foreach (var part in found)
-            if (part is Term.SquareRoot(var a) && Read(a) is { } value && value.Factors.All(factor => letters.Exists(letter => letter is (Term.Logarithm, { Factors: [(var u, 1)] }) && Same(u, factor.Polynomial)))) IsAbove0(a);
+            if (part is Term.SquareRoot(var a) && Read(a) is { Size.IsZero: false } value && value.Factors.All(factor => letters.Exists(letter => letter is (Term.Logarithm, { Factors: [(var u, 1)] }) && Same(u, factor.Polynomial)))) IsAbove0(a);
         // What was read before that is right too, but not in its simplest form.
         known.Clear();
         knownPowersTakenOut.Clear();
@@ -253,7 +254,8 @@ internal sealed class Algebra
 
     /// <summary>Remembers that this number is above 0, with its logarithm.</summary>
     /// <remarks>
-    /// It is above 0 at each point that the claim is about: it is a for a part ln a, or 1/(a + 1) for a part ln a or sqrt(a), as a is at least 0 there.
+    /// It has to be above 0 at each point that the claim is about, or a sign that follows is wrong, and so is each letter ln |u| for a factor u of it, as u could be 0.
+    /// It is a for a part ln a, or 1/(a + 1) for a part ln a or sqrt(a), as a is at least 0 there. It is also a for a part sqrt(a), if a is not 0 there.
     /// For a = u/v that is v/(u + v). So for ln((1 + x)/(1 - x)) it is (1 - x)/2, and 1 - x is above 0.
     /// The logarithm of a = u/v is ln |u| - ln |v|. So e^(3/2 ln |u| - 3/2 ln |v| + c) is a sqrt(a) e^c, whatever the signs of u and v are. See <see cref="TakeOutPowers"/>.
     /// For this each number has a letter ln |u| of its own, that is there once in its logarithm, and not in the others. If a and b are above 0, so are 1/a, a/b^n, and a/u^2 for each u that is not 0.

@@ -99,6 +99,13 @@ public class SignsOfProductsTest
         { "x = 0, and a below 0", RootOfSquare(a) - a, Sqrt(a * x) + Ln(x + 1) + Sqrt(x) },
         { "a = 0, and x below 0, with arctangents of them", RootOfSquare(x) - x, Sqrt(a * x) + Sqrt(a) + Sqrt(Arctan(a) * Arctan(a)) + Sqrt(Arctan(x) * Arctan(x)) },
         { "x = 0 in a quotient", RootOfSquare(a) - a, Sqrt(x / a) + Sqrt(x) },
+        // The root of 0 has a value for each a and x. So it tells nothing about them.
+        { "0 times x (x + 17) in a root, and x = -17", RootOfSquare(x) - x, Sqrt(0 * x * (x + 17)) + Sqrt(x * (x + 17) * (x + 17)) },
+        { "0 times a in a root", Abs(a) - a, Sqrt(0 * a) },
+        { "0 times a in a root, with other parts", Abs(a) - a, Sqrt(0 * a) + Sqrt(x) + Ln(x) },
+        { "a difference that is 0 in a root", Abs(a) - a, Sqrt((b * x - x * b) * a) },
+        { "0 over a in a root", Abs(a) - a, Sqrt(0 / a) },
+        { "a number that is 0 for a = 0 and for x = 0, and one of both", RootOfSquare(a) - a, Sqrt(0 * a * x) + Sqrt(a * x * x) + Sqrt(a * a * x) },
         // 1/(u/v + 1) is v/(u + v).
         { "for the arccotangent x - 1 can be below 0", Abs(x - 1) - (x - 1), Ln((1 + x) / (x - 1)) },
         { "for the arccotangent x can be below 0", Abs(x) - x, Ln((1 + x) / (x - 1)) },
@@ -115,6 +122,12 @@ public class SignsOfProductsTest
         { "the size in 1/(u/v + 1)", Exp(Ln(1 - x)) - (1 - x) / 2, Ln((1 + x) / (1 - x)) },
         // The quotient of the two numbers above 0 is 2.
         { "a number and a square", Exp(Ln(2 * Exp(x) + 2) - Ln(Exp(x) + 1) + Ln(a * a)) - a * a, Ln(2 * Exp(x) + 2) + Ln(Exp(x) + 1) },
+        { "a half that is lost", Exp(Ln(a * x) / 2) - 1, Ln(a * x) },
+        { "a half that is lost beside a whole one", Exp(3 * Ln(a * x) / 2) - a * x, Ln(a * x) },
+        { "the size in a logarithm", Ln(2 * x + 2 * a) - Ln(x + a), Sqrt(x) },
+        { "the size in a power of e", Exp(Ln(2 * x + 2 * a) / 2) - Sqrt(x + a), Ln(x + a) },
+        { "the root of the same number twice", Sqrt(a * x) - a, Sqrt(a) + Sqrt(x) },
+        { "the root of the other number twice", Sqrt(a * x) - x, Sqrt(a) + Sqrt(x) },
         { "a root of 1/a^2", Sqrt(1 / (a * a * x * x)) - a * x, Ln(a * x) }
     };
     [Theory, MemberData(nameof(NotZero))]
@@ -123,6 +136,15 @@ public class SignsOfProductsTest
         Assert.False(Algebra.ShowsZero(term, other), why);
         Assert.False(Algebra.ShowsZero(term + 0 * other, term), why);
     }
+
+    // For x = -17 all of it has a value, and the two sides are 17 and -17. The kernel tries no x like that, so only the algebra can refuse it.
+    [Theory]
+    [InlineData("left", "0*sqrt(0*x*(x+17))+0*sqrt(x*(x+17)^2)+abs(x)", "right", "x")]
+    [InlineData("left", "0*sqrt(0*x*(x+17))+sqrt(x*(x+17)^2)*abs(x)", "right", "x*sqrt(x*(x+17)^2)")]
+    [InlineData("left", "0*sqrt((a-a)*x*(x+17))+0*sqrt(x*(x+17)^2)+abs(x)", "right", "x")]
+    [InlineData("antiderivative", "x^2/2", "of", "0*sqrt(0*x*(x+17))+0*sqrt(x*(x+17)^2)+abs(x)")]
+    [InlineData("left", "1+(1/10^100)^20*(e^(ln(b^2)/2)+0*sqrt(0*b))", "right", "1+(1/10^100)^20*b")]
+    public void ARootOf0(string first, string left, string second, string right) => Assert.Equal("unknown", Ask(first, left, second, right));
 
     // The same, where the claim is true: so it is the sign that is missing above, and not something else.
     [Fact] public void IsShownToBeZero()
@@ -144,6 +166,9 @@ public class SignsOfProductsTest
         Assert.True(Algebra.ShowsZero(Abs(a - x) * a - Abs(a) * (a - x), Ln((a + x) / (a - x))));
         Assert.True(Algebra.ShowsZero(Exp(Ln(1 - x)) - (1 - x), Ln((1 + x) / (1 - x))));
         Assert.True(Algebra.ShowsZero(Sqrt(1 / (a * a * x * x)) - 1 / (a * x), Ln(a * x)));
+        Assert.True(Algebra.ShowsZero(Abs(x) - x, Sqrt(2 * x) + Ln(x * x)));
+        Assert.True(Algebra.ShowsZero(Sqrt(a * x) - Sqrt(a) * Sqrt(x), Sqrt(0 * a * x)));
+        Assert.True(Algebra.ShowsZero(Ln(2 * x + 2 * a) - Ln(2) - Ln(x + a), Sqrt(x)));
     }
 
     // The logarithm of |x| is there, so x is not 0. It does not tell its sign, and e^(ln |x|) is not written with itself.
