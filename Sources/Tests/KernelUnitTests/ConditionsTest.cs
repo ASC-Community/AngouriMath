@@ -101,6 +101,20 @@ public class ConditionsTest
     [InlineData("0*x >= 0; sqrt(0*x) >= 0", "refuted")]
     public void NothingIsSaid(string conditions, string status = "unknown") => Assert.Equal(status, Status(Equal("abs(x)", "x", conditions)));
 
+    // The sign of u is needed for a whole power too, if it is odd: |u|^3 is u^3 for u at least 0 only.
+    [Theory]
+    [InlineData("a", 3)]
+    [InlineData("x + a", 3)]
+    [InlineData("a", 5)]
+    [InlineData("1/a", 3)]
+    public void OddPowers(string u, int c)
+    {
+        foreach (var condition in new[] { $"{u} > 0", $"{u} >= 0" }) Assert.Equal("proved", Status(Equal($"abs({u})^{c}", $"({u})^{c}", condition)));
+        foreach (var condition in new[] { $"{u} < 0", $"0 >= {u}" }) Assert.Equal("proved", Status(Equal($"abs({u})^{c}", $"-({u})^{c}", condition)));
+        foreach (var condition in new[] { $"{u} != 0", $"{u} >= -10^(-100)", $"-({u})^2 <= 0", $"{u} < 0" }) Assert.NotEqual("proved", Status(Equal($"abs({u})^{c}", $"({u})^{c}", condition)));
+        Assert.Equal("proved", Status(Equal($"abs({u})^{c + 1}", $"({u})^{c + 1}", $"{u} != 0")));
+    }
+
     // The same for terms that are 0, in the claim itself.
     [Theory]
     [InlineData("0*sqrt(0*x*(x+17))")]
@@ -125,11 +139,24 @@ public class ConditionsTest
         { "a number above 1 is not above 2", Sqrt((x - 2) * (x - 2)) - (x - 2), new(x, ">", 1) },
         { "a is above x, not above 0", Sqrt(a * a) - a, new(a, ">", x) },
         { "a value says nothing about its sign", Sqrt(a * a) - a, new(c, "=", a) },
+        { "|x|^3 is not x^3 for each x", Exp(3 * Ln(x * x) / 2) - x * x * x, new(a, ">", 0) },
+        { "|x|^5 is not x^5 for each x", Exp(5 * Ln(x * x) / 2) - x * x * x * x * x, new(a, ">=", 0) },
+        { "|x| is not x for each x", Exp(Ln(x * x) / 2) - x, new(a, ">", 0) },
     };
 
     [Theory]
     [MemberData(nameof(NotZero))]
     public void IsNotZero(string why, Term term, TermCondition condition) => Assert.False(Algebra.ShowsZero(term, TermCondition.AllHold([condition])), why);
+
+    // For an odd c, |u|^c is u^c where u is not below 0 only. For x = -17 the conditions hold, and this x is not tried.
+    [Fact]
+    public void PowersOfAnAbsoluteValue()
+    {
+        Assert.True(Algebra.ShowsZero(Exp(4 * Ln(x * x) / 2) - x * x * x * x, TermCondition.AllHold([new(a, ">", 0)])));
+        Assert.True(Algebra.ShowsZero(Exp(3 * Ln(x * x) / 2) - x * x * x, TermCondition.AllHold([new(x, ">", 0)])));
+        Assert.Equal("proved", Status(Equal("e^(4/2*ln(x^2))", "x^4", "x*(x+17)^2 >= 0")));
+        Assert.Equal("unknown", Status(Equal("e^(3/2*ln(x^2))", "x^3", "x*(x+17)^2 >= 0")));
+    }
 
     [Fact]
     public void AConditionHasAValueWhereItHolds()
@@ -244,8 +271,8 @@ public class ConditionsTest
     {
         Assert.Equal("for every real x, a, b, c with x > 0 and a != 1 and b*b <= 4 for which both sides have a value: sqrt(x*x) = x", Claim(Equal("abs(x)", "x", "x>0;a!=1;b^2<=4;x > 0")));
         Assert.EndsWith(": sqrt(x*x) = x. A condition holds only where both of its sides have a value", Claim(Equal("abs(x)", "x", "ln(x) != 0")));
-        foreach (var condition in new[] { "1/x > 0", "sqrt(x) > 0", "b/(2*x) > 0", "x > sqrt(2)" }) Assert.EndsWith(" where both of its sides have a value", Claim(Equal("abs(x)", "x", condition)));
-        foreach (var condition in new[] { "x > 1/2", "x > pi/2", "x/3 >= 0", "abs(x) != 1", "abs(x - a) < 1", "x = 1/2" }) Assert.DoesNotContain("A condition holds", (string?)Equal("abs(x)", "x", condition)["claim"] ?? "");
+        foreach (var condition in new[] { "1/x > 0", "sqrt(x) > 0", "b/(2*x) > 0", "abs(1/a + 1) > 0", "abs(abs(b) + ln(c)) > 0", "x > sqrt(a*b)", "0 < abs(x)/abs(a)", "e^(1/b) > 0", "sin(1/b) + 2 > 0", "arctan(cos(sqrt(b))) > 0", "ln(a)/2 > 0", "a*(2 + 1/b)*x > 0", "a = 1/b" }) Assert.EndsWith(" where both of its sides have a value", Claim(Equal("abs(x)", "x", condition)));
+        foreach (var condition in new[] { "x > 1/2", "x > pi/2", "x/3 >= 0", "abs(x) != 1", "abs(x - a) < 1", "x = 1/2", "x > sqrt(2)", "x > ln(3)/7", "x > 1/ln(3)", "abs(abs(x - 3) + 2*a) >= 0", "e^x > 0", "sin(cos(arctan(x))) < 7", "a = b/3 + pi" }) Assert.DoesNotContain("A condition holds", (string?)Equal("abs(x)", "x", condition)["claim"] ?? "");
         // The other note is about conditions too.
         Assert.Contains("base^exponent is exp(exponent*ln(base))", Claim(Equal("x", "x", "x^(1/3) > 0")));
         // F has no value for x = -2, but the claim is about x > 0 only.

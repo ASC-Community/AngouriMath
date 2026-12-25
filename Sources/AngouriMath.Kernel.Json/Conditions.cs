@@ -15,8 +15,6 @@ internal static class Conditions
 {
     private const int Most = 10;
 
-    private static readonly Regex MayHaveNoValue = new(@"/(?![0-9])|ln\(|sqrt\("), RootOfSquare = new(@"sqrt\(([a-zA-Z]|\([^()]*\))\*\1\)");
-
     /// <summary>The conditions. After this, the arithmetic reads the value in the place of each letter that they give one.</summary>
     /// <remarks>So the claim is written with these values, and the derivative is that of F with them. No value has a letter in it that is given one too, so the order does not matter.</remarks>
     public static TermCondition[] Read(JsonNode? list, TermArithmetic arithmetic, string letters, bool isAntiderivative)
@@ -52,8 +50,32 @@ internal static class Conditions
     {
         if (conditions.Length == 0) return "";
         var text = string.Join(" and ", conditions.Select(condition => $"{condition}").Distinct());
-        // Is ln(x) != 0 true for x = -1? Here it is not. A division by a number has a value, and so has the root of a square, as abs(x) is written.
-        if (MayHaveNoValue.IsMatch(RootOfSquare.Replace(text, ""))) note += ". A condition holds only where both of its sides have a value";
+        // Is ln(x) != 0 true for x = -1? Here it is not.
+        if (conditions.Any(condition => Letters(condition.Left).CanHaveNoValue || Letters(condition.Right).CanHaveNoValue)) note += ". A condition holds only where both of its sides have a value";
         return $" with {text}";
+    }
+
+    // Whether the term has a letter in it, and whether it can be without a value for some numbers. This only decides about the note, so it may be too careful: x^2 + 1 is not seen to be other than 0.
+    private static (bool Any, bool CanHaveNoValue) Letters(Term term)
+    {
+        switch (term)
+        {
+            case Term.Variable: return (true, false);
+            case Term.Sum(var a, var b): return Either(Letters(a), Letters(b));
+            case Term.Product(var a, var b): return Either(Letters(a), Letters(b));
+            case Term.Quotient(var a, var b): return Either(Letters(a), OnlyForSome(Letters(b)));
+            // As abs(a) is written.
+            case Term.SquareRoot(Term.Product(var a, var b)) when a == b: return Letters(a);
+            case Term.SquareRoot(var a): return OnlyForSome(Letters(a));
+            case Term.Logarithm(var a): return OnlyForSome(Letters(a));
+            case Term.Exponential(var a): return Letters(a);
+            case Term.Sine(var a): return Letters(a);
+            case Term.Cosine(var a): return Letters(a);
+            case Term.Arctangent(var a): return Letters(a);
+            default: return default;
+        }
+
+        static (bool, bool) OnlyForSome((bool Any, bool) a) => (a.Any, a.Any);
+        static (bool, bool) Either((bool, bool) a, (bool, bool) b) => (a.Item1 || b.Item1, a.Item2 || b.Item2);
     }
 }
