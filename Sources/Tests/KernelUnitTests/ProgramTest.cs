@@ -22,6 +22,7 @@ public class ProgramTest
 {
     private const string EToThePi = """{"left": "e^pi", "relation": ">", "right": "pi^e"}""";
     private const string EToThePiAnswer = """{"status":"proved","claim":"exp(pi) > exp(exp(1)*ln(pi))"}""";
+    private const string Proved = """{"status":"proved",""";
     private const string False = """{"left": "1", "relation": ">", "right": "2"}""";
     private const string Unknown = """{"left": "sqrt(-1)", "relation": "=", "right": "1"}""";
 
@@ -89,7 +90,9 @@ public class ProgramTest
     {
         var (code, output, _) = Ran("", "--help");
         Assert.Equal(0, code);
-        foreach (var example in output.Split('\'').Where(part => part.StartsWith('{'))) Assert.Contains("\"proved\"", Claims.Check(example));
+        var examples = output.Split('\'').Where(part => part.StartsWith('{')).ToList();
+        Assert.Equal(6, examples.Count);
+        foreach (var example in examples) Assert.StartsWith(Proved, Claims.Check(example));
     }
 
     [Fact] public void AnErrorInTheProgramIsNotAVerdict()
@@ -99,6 +102,27 @@ public class ProgramTest
         var line = """{"status":"failed","reason":"an error in this program: nothing was found out about the claim"}""" + "\n";
         Assert.Equal(line + line, output.ToString());
         Assert.Contains("broken", errors.ToString());
+    }
+
+    /// <summary>With little room for calls inside of each other the kernel says "unknown", and a system that gives little must not change an answer.</summary>
+    [Theory]
+    [InlineData("exec dotnet \"$0\" \"$1\"", false)]
+    [InlineData("echo \"$1\" | dotnet \"$0\"", false)]
+    [InlineData("echo \"$2\" | dotnet \"$0\" mcp", true)]
+    public void ASmallStack(string command, bool isServer)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var deep = string.Concat(Enumerable.Range(1, 46).Select(k => $"1/(x + {k} + ")) + "1" + new string(')', 46);
+        var request = $$"""{"antiderivative": "{{deep}}", "of": "1/7", "for all": "x"}""";
+        using var program = Process.Start(new ProcessStartInfo("sh", ["-c", "ulimit -s 1024; " + command, Path.Combine(AppContext.BaseDirectory, "amcheck.dll"), request, Call("1", request, "check_antiderivative")]) { RedirectStandardOutput = true })!;
+        var output = program.StandardOutput.ReadToEndAsync();
+        Ends(program);
+        string? answer = null;
+        var thread = new Thread(() => answer = Claims.Check(request), CommandLine.Stack);
+        thread.Start();
+        thread.Join();
+        Assert.StartsWith("""{"status":"refuted",""", answer);
+        Assert.Equal(answer, isServer ? Text(JsonNode.Parse(output.Result)!) : output.Result.TrimEnd('\n'));
     }
 
     // As a shell starts it. A server without input has nothing to do and ends well.
@@ -163,6 +187,11 @@ public class ProgramTest
 
     // ---- a whole conversation with the program
 
+    private const string SineAndCosine = """{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}""";
+    private const string QuadraticFormula = """{"polynomial": "a*x^2 + b*x + c", "over": "complex", "if": ["a != 0"], "roots": ["(-b + sqrt(b^2 - 4a*c))/(2a)", "(-b - sqrt(b^2 - 4a*c))/(2a)"]}""";
+    private const string OfLn = """{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}""";
+    private const string IntegralOfLn = """{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""";
+
     private const string Meta = """
         "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}
         """;
@@ -194,11 +223,20 @@ public class ProgramTest
             Call("2", EToThePi),
             Call("\"three\"", """{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}""", "check_roots"),
             Call("4", "{}"),
-            """{"jsonrpc":"2.0","id":5,"method":"ping","params":{}}""");
-        Assert.Equal(6, answers.Count);
+            """{"jsonrpc":"2.0","id":5,"method":"ping","params":{}}""",
+            Call("6", SineAndCosine, "check_equal_for_every_x"),
+            Call("7", QuadraticFormula, "check_roots"),
+            Call("8", OfLn, "check_antiderivative"),
+            Call("9", IntegralOfLn, "check_integral"));
+        Assert.Equal(10, answers.Count);
+        Assert.All(new[] { ("6", SineAndCosine), ("7", QuadraticFormula), ("8", OfLn), ("9", IntegralOfLn) }, call =>
+        {
+            Assert.StartsWith(Proved, Text(answers[call.Item1]));
+            Assert.Equal((false, Claims.Check(call.Item2)), ((bool)answers[call.Item1]["result"]!["isError"]!, Text(answers[call.Item1])));
+        });
         Assert.Equal(given, (string?)answers["0"]["result"]!["protocolVersion"]);
         Assert.Equal("angourimath-kernel", (string?)answers["0"]["result"]!["serverInfo"]!["name"]);
-        Assert.Equal(["check_comparison", "check_roots"], answers["1"]["result"]!["tools"]!.AsArray().Select(tool => (string?)tool!["name"]));
+        Assert.Equal(["check_comparison", "check_equal_for_every_x", "check_roots", "check_antiderivative", "check_integral"], answers["1"]["result"]!["tools"]!.AsArray().Select(tool => (string?)tool!["name"]));
         var result = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = EToThePiAnswer }), ["isError"] = false };
         Assert.Equal(result.ToJsonString(), answers["2"]["result"]!.ToJsonString());
         Assert.Equal("""{"status":"proved","claim":"the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)"}""", Text(answers["\"three\""]));
@@ -219,29 +257,62 @@ public class ProgramTest
             """{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}""",
             """{"jsonrpc":"2.0","id":6,"method":"server/discover"}""",
             Asked("7", "ping", Meta),
-            Asked("8", "initialize", Meta));
+            Asked("8", "initialize", Meta),
+            Asked("9", "tools/call", $$""" "name":"check_integral","arguments":{{IntegralOfLn}},{{Meta}} """),
+            Asked("10", "tools/call", $$""" "name":"check_antiderivative","arguments":{{OfLn}},{{Meta}} """),
+            Asked("11", "tools/call", $$""" "name":"check_equal_for_every_x","arguments":{{SineAndCosine}},{{Meta}} """),
+            Asked("12", "tools/call", $$""" "name":"check_roots","arguments":{{QuadraticFormula}},{{Meta}} """));
         foreach (var id in new[] { "1", "2", "3" })
             Assert.Equal(("complete", "angourimath-kernel"), ((string?)answers[id]["result"]!["resultType"], (string?)answers[id]["result"]!["_meta"]!["io.modelcontextprotocol/serverInfo"]!["name"]));
         foreach (var id in new[] { "1", "2" })
             Assert.Equal((3_600_000, "public"), ((int)answers[id]["result"]!["ttlMs"]!, (string?)answers[id]["result"]!["cacheScope"]));
         Assert.Equal("""["2026-07-28"]""", answers["1"]["result"]!["supportedVersions"]!.ToJsonString());
         Assert.Equal(EToThePiAnswer, Text(answers["3"]));
+        Assert.Equal(new[] { IntegralOfLn, OfLn, SineAndCosine, QuadraticFormula }.Select(Claims.Check), new[] { "9", "10", "11", "12" }.Select(id => Text(answers[id])));
         Assert.Equal("""{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"1900-01-01"}}""", answers["4"]["error"]!.ToJsonString());
         Assert.Equal([-32602, -32602, -32601, -32601], new[] { "5", "6", "7", "8" }.Select(id => (int)answers[id]["error"]!["code"]!));
     }
 
     // ---- what a model reads about the tools is true
 
-    [Fact] public void TheExamplesInTheToolsAreProved()
+    private static JsonNode Tool(string name) => Tools.List().Single(tool => (string?)tool!["name"] == name)!;
+    private static List<string> Members(JsonNode? json) => [.. json!.AsObject().Select(member => member.Key)];
+    private static List<string> Texts(JsonNode? json) => [.. json!.AsArray().Select(text => (string)text!)];
+
+    /// <summary>The answer to the example in each description, which says that it is proved.</summary>
+    [Theory]
+    [InlineData("check_comparison", "exp(pi) > exp(exp(1)*ln(pi))")]
+    [InlineData("check_equal_for_every_x", "for every real x for which both sides have a value: sin(x)*sin(x) = 1 - cos(x)*cos(x)", "for all")]
+    [InlineData("check_roots", "the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)")]
+    [InlineData("check_antiderivative", "for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f", "for all")]
+    [InlineData("check_integral", "the integral of ln(x) from 1 to exp(1) is 1", "integral of")]
+    public void TheExampleOfATool(string name, string claim, params string[] notInTheSchema)
     {
-        foreach (var tool in Tools.List())
-        {
-            var description = (string)tool!["description"]!;
-            var example = description[(description.IndexOf("Example: ") + 9)..description.IndexOf('\n')];
-            Assert.StartsWith("""{"status":"proved",""", Claims.Check(example));
-            Assert.Equal(tool["inputSchema"]!["required"]!.ToJsonString(), new JsonArray([.. JsonNode.Parse(example)!.AsObject().Select(member => JsonValue.Create(member.Key))]).ToJsonString());
-        }
+        var (description, schema) = ((string)Tool(name)["description"]!, Tool(name)["inputSchema"]!);
+        const string start = "This is proved: ";
+        var example = description[(description.IndexOf(start) + start.Length)..description.IndexOf('\n')];
+        Assert.Equal($$"""{"status":"proved","claim":"{{claim}}"}""", Claims.Check(example));
+        // The example has all the names of the schema that have to be given, and the others are in the text once more.
+        Assert.Empty(Texts(schema["required"]).Except(Members(JsonNode.Parse(example))));
+        Assert.Equal(notInTheSchema, Members(JsonNode.Parse(example)).Except(Members(schema["properties"])));
+        Assert.All(notInTheSchema, given => Assert.Contains($"\n\"{given}\"", description));
+        Assert.Equal(notInTheSchema.Length == 0, (bool?)schema["additionalProperties"] == false);
     }
+
+    [Fact] public void EachToolSaysWhatTheAnswerMeans()
+    {
+        Assert.Equal(Tools.Names, Tools.List().Select(tool => (string)tool!["name"]!));
+        foreach (var tool in Tools.List())
+            foreach (var part in new[] { "\n- proved: ", "\n- refuted: ", "\n- unknown: not decided. This does NOT mean false.", "\n- declined: ", "\n\"claim\" is what was checked" })
+                Assert.Contains(part, (string)tool!["description"]!);
+    }
+
+    /// <summary>A model reads it in every conversation. This is some 1,100 tokens.</summary>
+    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 4_400);
+
+    /// <summary>The API of Claude refuses other names, and a client leaves out a tool that has one.</summary>
+    [Fact] public void TheNamesInTheSchemasAreTakenByClients()
+        => Assert.All(Tools.List().SelectMany(tool => Members(tool!["inputSchema"]!["properties"]).Append((string)tool["name"]!)), name => Assert.Matches("^[a-zA-Z0-9_-]{1,64}$", name));
 
     [Theory]
     [InlineData("""{"left": "2*10^(-3)", "relation": "=", "right": "0.002"}""")]
@@ -251,14 +322,60 @@ public class ProgramTest
     [InlineData("""{"polynomial": "x^2 + 2/3", "over": "complex", "roots": ["i*sqrt(2/3)", "-sqrt(-2/3)"]}""")]
     [InlineData("""{"polynomial": "x^4 - 2x", "over": "real", "roots": ["0", "(1, 3/2)"]}""")]
     [InlineData("""{"polynomial": "x^2 + 1", "over": "real", "roots": []}""")]
-    public void WhatTheToolsSayCanBeWritten(string request) => Assert.StartsWith("""{"status":"proved",""", Claims.Check(request));
+    [InlineData("""{"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}""")]
+    [InlineData("""{"polynomial": "(a - b)*x - 1", "over": "complex", "if": ["a != b"], "roots": ["1/(a - b)"]}""")]
+    [InlineData("""{"left": "x/x", "relation": "=", "right": "1", "for all": "x"}""")]
+    [InlineData("""{"left": "tan(x) - (sqrt(abs(x)) + pi)/2.5", "relation": "=", "right": "sin(x)/cos(x) - (sqrt(abs(x)) + pi)*2/5", "for all": "x"}""")]
+    [InlineData("""{"left": "arcsin(x) + arctan(x)", "relation": "=", "right": "pi/2 - arccos(x) + arctan(x)", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "ln(x)", "of": "1/x", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "ln(abs(x))", "of": "1/x", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "e^x - exp(-x)", "of": "exp(x) + e^(-x)", "for all": "x"}""")]
+    [InlineData("""{"integral of": "1/(1 + x^2)", "from": "0", "to": "sqrt(3)", "is": "pi/3", "antiderivative": "arctan(x)"}""")]
+    public void WhatTheToolsSayCanBeWritten(string request) => Assert.StartsWith(Proved, Claims.Check(request));
+
+    [Theory]
+    [InlineData("refuted", """{"antiderivative": "ln(-x)", "of": "-1/x", "for all": "x"}""")]
+    [InlineData("unknown", """{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1"}""")]
+    [InlineData("unknown", """{"integral of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""")]
+    [InlineData("unknown", """{"integral of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "-pi/2", "antiderivative": "arctan(1/x)"}""")]
+    [InlineData("declined", """{"antiderivative": "x + C", "of": "1", "for all": "x"}""")]
+    [InlineData("declined", """{"antiderivative": "x", "of": "1"}""")]
+    [InlineData("declined", """{"left": "x", "relation": "=", "right": "x"}""")]
+    [InlineData("declined", """{"left": "a*x", "relation": "=", "right": "x*a", "for all": "x"}""")]
+    [InlineData("declined", """{"from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""")]
+    [InlineData("declined", """{"integral of": "e^(-x)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-e^(-x)"}""")]
+    [InlineData("declined", """{"polynomial": "x^2 - a", "over": "real", "roots": ["sqrt(a)", "-sqrt(a)"]}""")]
+    public void WhatTheToolsWarnOf(string status, string request) => Assert.StartsWith($$"""{"status":"{{status}}",""", Claims.Check(request));
 
     [Fact] public void EveryChoiceInASchemaIsRead()
     {
-        foreach (var relation in Tools.List()[0]!["inputSchema"]!["properties"]!["relation"]!["enum"]!.AsArray())
-            Assert.DoesNotContain("declined", Claims.Check($$"""{"left": "1", "relation": {{relation!.ToJsonString()}}, "right": "2"}"""));
-        foreach (var over in Tools.List()[1]!["inputSchema"]!["properties"]!["over"]!["enum"]!.AsArray())
-            Assert.DoesNotContain("declined", Claims.Check($$"""{"polynomial": "x", "over": {{over!.ToJsonString()}}, "roots": ["0"]}"""));
+        List<string> Choices(string tool, string of) => Texts(Tool(tool)["inputSchema"]!["properties"]![of]!["enum"]);
+        Assert.Equal(["=", "!=", "<", ">", "<=", ">="], Choices("check_comparison", "relation"));
+        Assert.Equal(["real", "complex"], Choices("check_roots", "over"));
+        Assert.Equal(["="], Choices("check_equal_for_every_x", "relation"));
+        foreach (var relation in Choices("check_comparison", "relation")) Assert.DoesNotContain("declined", Claims.Check($$"""{"left": "1", "relation": "{{relation}}", "right": "2"}"""));
+        foreach (var over in Choices("check_roots", "over")) Assert.DoesNotContain("declined", Claims.Check($$"""{"polynomial": "x", "over": "{{over}}", "roots": ["0"]}"""));
+    }
+
+    /// <summary>No request of a new kind is mended on its way, and a name too much or one that is there twice is declined.</summary>
+    [Theory]
+    [InlineData("""{"left": "x",  "relation": "=", "right": "x", "for all": "x", "for all": "x"}""")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for\u0020all": "x", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "2", "of": "1", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "for_all": "x"}""")]
+    [InlineData("""{"integral of": "2", "integral of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x"}""")]
+    [InlineData("""{"integral of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x", "for all": "x"}""")]
+    [InlineData("""{"polynomial": "a*x", "over": "complex", "if": ["a != 0"], "if": [], "roots": ["0"]}""")]
+    public void AWrongNameOfANewKindIsDeclined(string request)
+    {
+        foreach (var tool in Tools.Names)
+        {
+            string? seen = null;
+            var answer = JsonNode.Parse(Served(Call("1", request, tool), text => { seen = text; return Claims.Check(text); }))!;
+            Assert.Equal(request, seen);
+            Assert.StartsWith("""{"status":"declined",""", Text(answer));
+            Assert.True((bool)answer["result"]!["isError"]!);
+        }
     }
 
     // ---- the server and messages that make no sense: each line, and the code of the error, with the id where it can be read

@@ -60,7 +60,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
     public int Run()
     {
         // The threads are in the background, so that none that waits for input keeps the program alive.
-        var workers = Enumerable.Range(0, Workers).Select(_ => new Thread(Work) { IsBackground = true }).ToList();
+        var workers = Enumerable.Range(0, Workers).Select(_ => new Thread(Work, CommandLine.Stack) { IsBackground = true }).ToList();
         workers.ForEach(worker => worker.Start());
         new Thread(() =>
         {
@@ -147,7 +147,6 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
         catch (Exception e) when (e is RefusedException or InvalidOperationException) { }
     }
 
-    /// <summary>The result, or null where a worker will send it.</summary>
     /// <summary>The id as JSON, or null if it cannot be one. Equal ids give the same: "a/b" may also be written "a\/b".</summary>
     private static string? Id(JsonElement given) => given.ValueKind switch
     {
@@ -156,6 +155,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
         _ => null
     };
 
+    /// <summary>The result, or null where a worker will send it.</summary>
     private JsonObject? Result(string id, string method, JsonElement? parameters)
     {
         var modern = IsModern(parameters);
@@ -175,7 +175,7 @@ internal sealed class Server(LineReader input, TextWriter output, TextWriter err
                 return Result(new() { ["tools"] = Tools.List() }, modern, cacheable: true);
             case "tools/call":
                 var tool = Member(parameters, "name") is { ValueKind: JsonValueKind.String } name ? name.GetString()! : throw new RefusedException(WrongParameters, "\"name\" has to be the name of a tool");
-                if (!Tools.Names.Contains(tool)) throw new RefusedException(WrongParameters, $"unknown tool: {tool}. The tools are {string.Join(" and ", Tools.Names)}");
+                if (!Tools.Names.Contains(tool)) throw new RefusedException(WrongParameters, $"unknown tool: {tool}. The tools are {string.Join(", ", Tools.Names)}");
                 var arguments = Member(parameters, "arguments");
                 if (arguments is { ValueKind: not JsonValueKind.Object }) throw new RefusedException(WrongParameters, "\"arguments\" has to be a JSON object");
                 var call = new Call(id, arguments?.GetRawText() ?? "{}", modern);

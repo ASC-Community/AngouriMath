@@ -16,6 +16,10 @@ const string Help = """
 
       amcheck '{"left": "e^pi", "relation": ">", "right": "pi^e"}'
       amcheck '{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}'
+      amcheck '{"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}'
+      amcheck '{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}'
+      amcheck '{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}'
+      amcheck '{"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}'
       amcheck < claims.txt    one request on each line, one answer on each line; empty lines are left out
       amcheck mcp             serves AI agents over the Model Context Protocol, on standard input and output
 
@@ -51,12 +55,21 @@ switch (args)
         Console.WriteLine(Help);
         return 0;
     case [var request] when !request.StartsWith('-'):
-        return new CommandLine(output, errors, Claims.Check).Run(request);
+        return WithStack(() => new CommandLine(output, errors, Claims.Check).Run(request));
     case [] when Console.IsInputRedirected:
-        return new CommandLine(output, errors, Claims.Check).Run(Input());
+        return WithStack(() => new CommandLine(output, errors, Claims.Check).Run(Input()));
     default:
         errors.WriteLine(Help);
         return CommandLine.NoAnswer;
+}
+
+static int WithStack(Func<int> run)
+{
+    var code = CommandLine.NoAnswer;
+    var thread = new Thread(() => code = run(), CommandLine.Stack);
+    thread.Start();
+    thread.Join();
+    return code;
 }
 
 LineReader Input() => new(IsOpen(0) ? new StreamReader(new PatientStream(Console.OpenStandardInput()), utf8) : TextReader.Null);

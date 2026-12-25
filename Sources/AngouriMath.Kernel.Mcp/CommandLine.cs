@@ -14,6 +14,10 @@ internal sealed class CommandLine(TextWriter output, TextWriter errors, Func<str
 {
     public const int NoAnswer = 4;
 
+    /// <summary>The room for calls inside of each other, in bytes, for each thread that asks the kernel.</summary>
+    /// <remarks>Where it is nearly full, the kernel answers "unknown". Systems give from 0.5 to 8 MB, and the answer must not depend on that.</remarks>
+    public const int Stack = 8 << 20;
+
     public int Run(string request)
     {
         try { return Answer(request); }
