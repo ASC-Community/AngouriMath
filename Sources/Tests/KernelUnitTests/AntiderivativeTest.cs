@@ -16,28 +16,28 @@ namespace AngouriMath.KernelTests;
 
 public class AntiderivativeTest
 {
-    private static JsonNode Answer(string F, string f) => JsonNode.Parse(Claims.Check(new JsonObject { ["antiderivative"] = F, ["of"] = f, ["for all"] = "x" }.ToJsonString()))!;
+    private static JsonNode Answer(string F, string f) => JsonNode.Parse(Claims.Check(new JsonObject { ["antiderivative"] = F, ["of"] = f, ["for_all"] = "x" }.ToJsonString()))!;
     private static string? Check(string F, string f) => (string?)Answer(F, f)["status"];
 
     // ---- whole requests
 
     [Fact] public void TheLogarithm() => Assert.Equal(
         """{"status":"proved","claim":"for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f"}""",
-        Claims.Check("""{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}"""));
+        Claims.Check("""{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}"""));
     [Fact] public void TheWrongSign() => Assert.Equal(
         """{"status":"refuted","reason":"for x = 2 F' is larger","claim":"for every real x for which F = x*ln(x) + x, its derivative F' by the rules and f = ln(x) have a value: F' = f"}""",
-        Claims.Check("""{"antiderivative": "x*ln(x) + x", "of": "ln(x)", "for all": "x"}"""));
+        Claims.Check("""{"antiderivative": "x*ln(x) + x", "of": "ln(x)", "for_all": "x"}"""));
 
     [Theory]
     [InlineData("""{"antiderivative": "x", "of": "1"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "1", "for all": "t"}""")]
-    [InlineData("""{"antiderivative": "x", "for all": "x"}""")]
-    [InlineData("""{"of": "x", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "1", "relation": "=", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "1", "left": "1", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "x", "of": "1", "from": "0", "to": "1", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "ln(y)", "of": "1/x", "for all": "x"}""")]
-    [InlineData("""{"antiderivative": "log(x)", "of": "1/x", "for all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "for_all": "t"}""")]
+    [InlineData("""{"antiderivative": "x", "for_all": "x"}""")]
+    [InlineData("""{"of": "x", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "relation": "=", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "left": "1", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "x", "of": "1", "from": "0", "to": "1", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "ln(y)", "of": "1/x", "for_all": "x"}""")]
+    [InlineData("""{"antiderivative": "log(x)", "of": "1/x", "for_all": "x"}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
 
     // ---- known integrals, and the same with something small added, or with a wrong factor
