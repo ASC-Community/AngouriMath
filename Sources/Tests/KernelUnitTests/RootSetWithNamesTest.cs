@@ -148,16 +148,33 @@ public sealed class RootSetWithNamesTest
     [Fact] public void ManyExamplesAreTried() => Refuted("for a = 60: every number is a root of the zero polynomial", (a - 60) * x, [], Is(0));
     // False for a = 200 only.
     [Fact] public void NotAllNumbersAreTried() => Unknown((a - 200) * x, [], Is(0));
+    // Equal roots are looked at once, so different ones may not be taken for equal.
+    [Fact] public void EqualPolynomials()
+    {
+        Assert.True((a + b).Equals(b + a));
+        Assert.False(a.Equals(2 * a));
+        Assert.False(a.Equals(a + b));
+        Assert.False((a + b).Equals(a));
+    }
+    [Fact] public void RootsThatDifferByAFactor()
+    {
+        Refuted("for a = 1: 2 is not a root", x - a, [], Is(a), Is(2 * a));
+        Refuted("for a = 1: 2 is not a root", x - a, [], Is(2 * a, 2), Is(2 * a));
+        Refuted("for a = 1: 0 + sqrt(2) is not a root", x * x - a, [], [.. Both(2 * a, under: 2), .. Both(2 * a)]);
+        Refuted("for a = 1: 3 is not a root", (x - a) * (x - a) - a, [], [.. Both(a, a), .. Both(a, 2 * a)]);
+    }
     // The root 1, 40 times as (k g)/(k g). Then each time with another g of 171 terms, and last 1 and -1 as g sqrt(1)/g and -g sqrt(1)/g.
     // The last two are true, but not proved, as a^2 + 1 may be 0.
     [Fact] public void ManyEqualRoots() => Proved(x - 1, [Sum(0)], [.. Enumerable.Range(1, 40).Select(k => Is(k * Sum(0), k * Sum(0)))]);
     [Fact] public void ManyDifferentRoots() => Stops((a * a + 1) * (x - 1), g => [Is(g, g)]);
     [Fact] public void ManyDifferentPairs() => Stops((a * a + 1) * (x * x - 1), g => [Sqrt(1, g, below: g), Sqrt(1, -1 * g, below: g)]);
-    private static void Stops(PolynomialInNames p, Func<PolynomialInNames, RootWithNames[]> roots)
+    // Here the limit is passed while values are worked out. Some are 0 then that are not, and that refutes nothing.
+    [Fact] public void ManyDifferentRootsWithoutConditions() => Stops(x - 1, g => [Is(g, g)], k => Enumerable.Repeat(a * a + new Rational(1, k + 3) * b * b + new Rational(1, 7), 17).Aggregate((PolynomialInNames)1, (product, f) => product * f), withConditions: false);
+    private static void Stops(PolynomialInNames p, Func<PolynomialInNames, RootWithNames[]> roots, Func<int, PolynomialInNames>? sum = null, bool withConditions = true)
     {
-        var sums = Enumerable.Range(0, 40).Select(Sum).ToList();
+        var sums = Enumerable.Range(0, 40).Select(sum ?? Sum).ToList();
         var time = System.Diagnostics.Stopwatch.StartNew();
-        Assert.Equal(new Finding.Unknown(Stopped), RootSetWithNames.Check(p, sums, [.. sums.SelectMany(roots)]));
+        Assert.Equal(new Finding.Unknown(Stopped), RootSetWithNames.Check(p, withConditions ? sums : [], [.. sums.SelectMany(roots)]));
         Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{time.Elapsed}");
     }
     private static PolynomialInNames Sum(int k) => Enumerable.Repeat(a + new Rational(1, k + 3) * b + 1, 17).Aggregate((PolynomialInNames)1, (product, f) => product * f);
