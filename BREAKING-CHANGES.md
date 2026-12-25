@@ -55,6 +55,29 @@ has a pole there. It is the library's own definite integral now, which sees both
 
 [#3173](https://github.com/asc-community/AngouriMath/issues/3173)
 
+### A small power with an irrational exponent is not 0
+
+**Silent.** A power of a positive number with an irrational exponent, below about 10^(-50), was evaluated to 0, and what was
+built on it was wrong or had no value. A remainder `a mod b` with such an `a`, the logarithm of a number that near 1 to a
+large base, and a small number read by `MathS.FromBaseN` were 0 too. What a cancellation leaves is still 0: `sin(pi)`,
+`sqrt(2)^2 - 2`, `2^(ln(3)/ln(2)) - 3`.
+
+| Evaluated | Was (2.11.2) | Now |
+|---|---|---|
+| `(1/2)^(60*pi)` | 0 | 1.8079…E-57 |
+| `1/(1/2)^(100*pi)` | `NaN` | 3.7270…E+94 |
+| `ln((1/2)^(e^8))` | `-oo` | -2066.24… |
+| `(1/2)^(100*pi) * 2^(100*pi)` | 0 | 1 |
+| `sgn((1/2)^(60*pi))` | 0 | 1 |
+| `(1/2)^(60*pi) > 0` | `0 > 0` | `True` |
+| `(10^(-60)*pi) mod 1` | 0 | 3.1415…E-60 |
+| `e^(-150) + i*e^(-10^7)` | 0 | 7.1750…E-66 |
+| `sin(10^(-60)*pi + 10^1200*i)` | `+ooi` | `+oo + +ooi` |
+| `Number.Log(10^200, 1 + 10^(-49)*pi)` | 0 | 6.8218…E-52 |
+| `x - (1/2)^(60*pi) = 0`, solved | `{ x : x - (1/2) ^ (60 * pi) = 0 }` | `{ (1/2) ^ (60 * pi) }` |
+
+[#3196](https://github.com/asc-community/AngouriMath/issues/3196)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

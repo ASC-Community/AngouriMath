@@ -4834,7 +4834,7 @@ namespace AngouriMath
         /// </code>
         /// </example>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Number.Real FromBaseN(string num, int N) => BaseConversion.FromBaseN(num, N);
+        public static Number.Real FromBaseN(string num, int N) => Number.Real.CreateAtScale(BaseConversion.FromBaseN(num, N), EDecimal.Zero);
 
         /// <returns>
         /// The <a href="https://en.wikipedia.org/wiki/LaTeX">LaTeX</a> representation of the argument
