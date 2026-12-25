@@ -16,20 +16,20 @@ namespace AngouriMath.KernelTests;
 public class ForEveryXTest
 {
     private static JsonNode Answer(string left, string right, string relation = "=", string name = "x")
-        => JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = relation, ["right"] = right, ["for all"] = name }.ToJsonString()))!;
+        => JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = relation, ["right"] = right, ["for_all"] = name }.ToJsonString()))!;
     private static string? Check(string left, string right) => (string?)Answer(left, right)["status"];
 
     // ---- whole requests
 
     [Fact] public void SinSquared() => Assert.Equal(
         """{"status":"proved","claim":"for every real x for which both sides have a value: sin(x)*sin(x) = 1 - cos(x)*cos(x)"}""",
-        Claims.Check("""{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for all": "x"}"""));
+        Claims.Check("""{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}"""));
     [Fact] public void TheRootOfASquare() => Assert.Equal(
         """{"status":"refuted","reason":"for x = -2 the left side is larger","claim":"for every real x for which both sides have a value: sqrt(x*x) = x"}""",
-        Claims.Check("""{"left": "sqrt(x^2)", "relation": "=", "right": "x", "for all": "x"}"""));
+        Claims.Check("""{"left": "sqrt(x^2)", "relation": "=", "right": "x", "for_all": "x"}"""));
     [Fact] public void NoValueAnywhere() => Assert.Equal(
         """{"status":"unknown","reason":"no x was found for which all of it has a value","claim":"for every real x for which both sides have a value: ln(-1 - x*x) = ln(-1 - x*x)"}""",
-        Claims.Check("""{"left": "ln(-1 - x^2)", "relation": "=", "right": "ln(-1 - x^2)", "for all": "x"}"""));
+        Claims.Check("""{"left": "ln(-1 - x^2)", "relation": "=", "right": "ln(-1 - x^2)", "for_all": "x"}"""));
 
     // ---- powers
 
@@ -44,28 +44,28 @@ public class ForEveryXTest
 
     [Fact] public void APowerForAbove0OnlySaysSo() => Assert.Equal(
         """{"status":"proved","claim":"for every real x for which both sides have a value: exp(1/3*ln(x)) = exp(1/3*ln(x)). Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""",
-        Claims.Check("""{"left": "x^(1/3)", "relation": "=", "right": "x^(2/6)", "for all": "x"}"""));
+        Claims.Check("""{"left": "x^(1/3)", "relation": "=", "right": "x^(2/6)", "for_all": "x"}"""));
 
     [Theory]
     [InlineData("2^x", false)] [InlineData("(1 + pi)^(1/3)*x", false)] [InlineData("e^x", false)] [InlineData("x^(3/2)", false)] [InlineData("sqrt(x)^3", false)]
     [InlineData("x^x", true)] [InlineData("x^sqrt(9)", true)] [InlineData("(x^2 + 1)^(1/3)", true)] [InlineData("(-2)^x + 0*x", true)]
     public void OnlySuchPowersSaySo(string side, bool says) => Assert.Equal(says, ((string)Answer(side, side)["claim"]!).Contains("has to be above 0"));
 
-    // ---- without "for all" there is no x
+    // ---- without "for_all" there is no x
 
     [Theory]
     [InlineData("""{"left": "x", "relation": "=", "right": "x"}""", "'x' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "abs(2)", "relation": "=", "right": "2"}""", "'abs' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"left": "x(x + 1)", "relation": "=", "right": "x", "for all": "x"}""", "a multiplication sign is missing after x")]
-    [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for all": "x"}""", "a power is above 100")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": "y"}""", "\"for all\" has to be \"x\"")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": 1}""", "for all has to be a text")]
-    [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for all": "x"}""", "for all x, \"relation\" has to be =")]
-    [InlineData("""{"left": "x", "right": "x", "for all": "x"}""", "relation has to be a text")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"")]
-    [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for all": "x"}""", "'y' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"left": "x/0", "relation": "=", "right": "1", "for all": "x"}""", "a division by 0")]
-    [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"")]
+    [InlineData("""{"left": "x(x + 1)", "relation": "=", "right": "x", "for_all": "x"}""", "a multiplication sign is missing after x")]
+    [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for_all": "x"}""", "a power is above 100")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\"")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for all has to be a text")]
+    [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for_all": "x"}""", "for all x, \"relation\" has to be =")]
+    [InlineData("""{"left": "x", "right": "x", "for_all": "x"}""", "relation has to be a text")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for_all\"")]
+    [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for_all": "x"}""", "'y' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"left": "x/0", "relation": "=", "right": "1", "for_all": "x"}""", "a division by 0")]
+    [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for_all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for_all\"")]
     public void NotRead(string request, string reason) => Assert.Equal(("declined", reason), ((string?)JsonNode.Parse(Claims.Check(request))!["status"], (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
     // This number is above 0 and below 2^(-64), so the first enclosure does not show its sign. The answer without x stays what it was.

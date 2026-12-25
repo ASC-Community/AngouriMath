@@ -15,7 +15,7 @@ namespace AngouriMath.Kernel.Json;
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
-/// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
+/// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -28,7 +28,7 @@ public static class Claims
         try
         {
             var json = Object(request);
-            if (json.ContainsKey("for all")) return EqualForEveryX(json);
+            if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
@@ -96,8 +96,8 @@ public static class Claims
     private static string EqualForEveryX(JsonObject json)
     {
         foreach (var (key, _) in json)
-            if (key is not ("left" or "relation" or "right" or "for all")) throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for all\"");
-        if (Text(json["for all"], "for all") != "x") throw new NotReadException("\"for all\" has to be \"x\"");
+            if (key is not ("left" or "relation" or "right" or "for_all")) throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\", \"right\" and \"for_all\"");
+        if (Text(json["for_all"], "for_all") != "x") throw new NotReadException("\"for_all\" has to be \"x\"");
         if (Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true);
         var (left, right) = (Side("left"), Side("right"));
