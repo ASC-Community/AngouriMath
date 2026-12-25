@@ -80,11 +80,12 @@ public static class RootSetWithNames
     ///
     /// A claim is refuted by numbers for the names for which <see cref="RootSet"/> refutes it, or one of the claimed numbers has no value.
     /// </remarks>
-    /// <exception cref="ArgumentException">x is in a claimed number or in a condition.</exception>
+    /// <exception cref="ArgumentException">x is in a claimed number or in a condition, or a condition is that 0 is not 0. All other conditions are true together for some values.</exception>
     public static Finding Check(PolynomialInNames p, IReadOnlyCollection<PolynomialInNames> notZero, IReadOnlyCollection<RootWithNames> claimed)
     {
         var names = claimed.SelectMany(root => root.Parts).Concat(notZero).SelectMany(part => part.Letters).ToHashSet();
         if (names.Contains(PolynomialInNames.X)) throw new ArgumentException("The roots and the conditions may not depend on x.");
+        if (notZero.Any(g => g.IsZero)) throw new ArgumentException("A condition is that 0 is not 0, so nothing is claimed.");
         var different = claimed.DistinctBy(root => root.WithoutFactors()).ToList();
         var (proof, search) = (new Work(MostWork), new Work(MostWork));
         // With too much work some products are 0 that are not. So this is asked last.
@@ -150,7 +151,7 @@ public static class RootSetWithNames
 
             var example = names.Count == 0 ? "" : $"for {string.Join(", ", names.Zip(numbers, (name, number) => $"{name} = {number}"))}: ";
             if (roots.Find(root => root.Number is null).Text is { } without) return $"{example}{without} has no value";
-            // The check without names has no limit of its own. It divides by the highest coefficient first, and then its numbers get up to twice the degree times as many digits.
+            // The check without names has no limit of its own. It divides by the highest coefficient first, and then its numbers get up to twice the degree times as many bits.
             double size = q.Coefficients.Count;
             if (!q.IsZero && !work.Allows(size * size, 2 * size * Work.Length(q.Coefficients.Select(c => c / q.Coefficients[^1])))) return null;
             foreach (var root in roots)

@@ -194,9 +194,9 @@ public sealed class RootSetWithNamesTest
     [Fact] public void XIsNotARoot() => Assert.Throws<ArgumentException>(() => RootSetWithNames.Check(x - a, [], [Is(x)]));
     [Fact] public void XIsNotUnderARoot() => Assert.Throws<ArgumentException>(() => RootSetWithNames.Check(x - a, [], Both(1, under: x)));
     [Fact] public void XIsNotInACondition() => Assert.Throws<ArgumentException>(() => RootSetWithNames.Check(x - a, [x], [Is(a)]));
+    // Nothing is claimed then: every solution set would be right.
+    [Fact] public void ZeroIsNotNotZero() => Assert.Throws<ArgumentException>(() => RootSetWithNames.Check(x - a, [a, b - b], [Is(a)]));
     [Fact] public void ADigitIsNotAName() => Assert.Throws<ArgumentException>(() => Letter('1'));
-
-    // ---- it ends
 
 
     // ---- polynomials
