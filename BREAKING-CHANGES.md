@@ -110,6 +110,17 @@ numbers, the default, nothing changes.
 
 The condition printed with such a closed form is `n >= 1` for the first, and was `n >= 0`.
 
+### Compiled over `Complex`, a power without a value is `NaN`
+
+**Silent.** A number that does not exist to the power 0 was 1, and 0 to such a power, or to one that is not real, was 0. The
+fast expression and `Compile<Complex, Complex>` give what evaluation gives now.
+
+| Compiled | At | Was (2.11.2) | Now, and evaluated |
+|---|---|---|---|
+| `(x/x)^0`, `(1/x)^0` | 0 | 1 | `NaN` |
+| `x^(1/x)` | 0 | 0 | `NaN` |
+| `0^x` | `i`, `-1 + i` | 0 | `NaN` |
+
 ---
 
 ## 2.11.2 — since 2.11.1

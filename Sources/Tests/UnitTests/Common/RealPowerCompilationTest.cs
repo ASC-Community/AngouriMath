@@ -56,6 +56,27 @@ namespace AngouriMath.Tests.Common
             Assert.True(compared > 80, $"only {compared} powers compared");
         }
 
+        // The first four were 1, 1, 0 and 0, where the exponent or the base has no value; the next three 0, where 0 to a
+        // power has none, which it has for a power of positive real part only.
+        [Theory]
+        [InlineData("(x / x)^0", "0")]
+        [InlineData("(1 / x)^0", "0")]
+        [InlineData("x^(1/x)", "0")]
+        [InlineData("x^(x / x)", "0")]
+        [InlineData("0^x", "i")]
+        [InlineData("(x - i)^x", "i")]
+        [InlineData("0^x", "-1 + i")]
+        [InlineData("0^x", "1 + i")]
+        [InlineData("0^x", "1/2 - i")]
+        [InlineData("x^(1/x)", "i")]
+        [InlineData("(1 / x)^0", "i")]
+        public void WhereAPowerHasNoValueNeitherHasTheCompiledOne(string expression, string at)
+        {
+            var expected = ((Entity.Number.Complex)expression.ToEntity().Substitute("x", at).Evaled).ToNumerics();
+            Assert.True(Agree(expected, expression.ToEntity().Compile("x").Call(Numeric(at))));
+            Assert.True(Agree(expected, expression.ToEntity().Compile<Complex, Complex>("x")(Numeric(at))));
+        }
+
         [Theory]
         [InlineData("x^2", "+oo")]
         [InlineData("x^2", "-oo")]
