@@ -13,6 +13,7 @@ namespace AngouriMath.Kernel.Json;
 /// <summary>Claims in, verdicts out, both as JSON.</summary>
 /// <remarks>
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
+/// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
@@ -30,7 +31,8 @@ public static class Claims
             if (json.ContainsKey("for all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
-                if (key is not ("polynomial" or "over" or "roots")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
+                if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
+            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
             var roots = (json["roots"] as JsonArray ?? throw new NotReadException("\"roots\" has to be a list")).Select(root => Text(root, "a root")).ToList();
             return Text(json["over"], "over") switch
@@ -111,19 +113,31 @@ public static class Claims
         // A root that is written twice is one root, and the claim says it once.
         var all = roots.Distinct().ToList();
         // The time grows with the square of the degree and with the length of the numbers. Within these limits it is a few seconds at most.
-        if (!p.IsZero && ((long)p.Degree * p.Degree * p.Coefficients.Max(Length.Of) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
+        if (!p.IsZero && ((long)p.Degree * p.Degree * Length.Of(p.Coefficients) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
             throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
         var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
         return Answer(check(p, all), claim);
     }
 
-    private static string Answer(Finding finding, string claim) => finding switch
+    internal static string Answer(Finding finding, string claim) => finding switch
     {
         Finding.Refuted(var reason) => Answer("refuted", reason, claim),
         Finding.Unknown(var reason) => Answer("unknown", reason, claim),
         Finding.Proved => Answer("proved", null, claim),
         var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
     };
+
+    /// <summary>The polynomial and the roots, as far as they are texts.</summary>
+    private static IEnumerable<string> Texts(JsonObject json)
+    {
+        foreach (var node in (json["roots"] as JsonArray ?? []).Prepend(json["polynomial"]))
+        {
+            string? text;
+            try { text = Text(node, ""); }
+            catch (NotReadException) { continue; }
+            yield return text;
+        }
+    }
 
     private static JsonObject Object(string request)
     {
@@ -137,7 +151,7 @@ public static class Claims
         catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { throw new NotReadException("the request is not valid JSON, or has a name twice"); }
     }
 
-    private static string Text(JsonNode? node, string what)
+    internal static string Text(JsonNode? node, string what)
     {
         try { return node is JsonValue value && value.TryGetValue<string>(out var text) ? text : throw new NotReadException($"{what} has to be a text"); }
         catch (InvalidOperationException) { throw new NotReadException($"{what} is not a valid text"); }
@@ -148,7 +162,7 @@ public static class Claims
     private static long Size(QuadraticNumber x) => Math.Max(Length.Of(x.Center), Length.Of(x.Radicand));
     private static long Size(Interval x) => Math.Max(Length.Of(x.From), Length.Of(x.To));
 
-    private static bool IsInterval(string root) => root.Contains(',');
+    internal static bool IsInterval(string root) => root.Contains(',');
 
     private static Interval IntervalOrFraction(string root)
     {
