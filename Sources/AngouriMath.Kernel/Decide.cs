@@ -39,8 +39,8 @@ public static class Decide
         for (var digits = First; digits <= (bound is null ? LastWithoutBound : Last); digits *= 4)
             if (Enclosure.Of(term, digits) is { } number)
             {
-                if (number.Low.Sign > 0) return Sign.Positive;
-                if (number.High.Sign < 0) return Sign.Negative;
+                if (number.Low > 0) return Sign.Positive;
+                if (number.High < 0) return Sign.Negative;
                 if (number.Low.IsZero && number.High.IsZero) return Sign.Zero;
                 if (bound is { } b && IsWithin(number.Low) && IsWithin(number.High)) return Sign.Zero;
                 if (askAlgebra && Algebra.ShowsZero(term)) return Sign.Zero;

@@ -13,14 +13,14 @@ namespace AngouriMath.Kernel;
 /// <summary>How close to 0 a number can be without being 0.</summary>
 /// <remarks>
 /// Theorem (Burnikel, Funke, Mehlhorn, Schirra and Schmitt, "A separation bound for real algebraic expressions", 2001).
-/// Write the number as U/L, where U and L are made from whole numbers with + * and square roots only. Let all conjugates of U be at
-/// most u in size and let L be at most l, with u and l at least 1. If there are n different square roots, then U has at most
-/// D = 2^n conjugates. If U is not 0, the product of its conjugates is a whole number that is not 0, so at least 1 in size. Hence U is
-/// at least 1/u^(D - 1) in size, and the number at least 1/(u^(D - 1) l).
+/// Write the number as U/L, where U and L are made from whole numbers with + * and square roots only. Changing the signs of the roots in U
+/// in all ways gives its conjugates. Let each of them be at most u in absolute value, and L at most l, with u and l at least 1. If there are
+/// n different square roots, there are at most D = 2^n conjugates. If U is not 0, their product is a whole number that is not 0, so at least 1
+/// in absolute value. Hence that of U is at least 1/u^(D - 1), and that of the number at least 1/(u^(D - 1) l).
 /// </remarks>
-internal static class ZeroBound
+internal sealed class ZeroBound
 {
-    /// <summary>A whole number b such that the term's value is 0 if it is less than 2^-b in size. Null if b would be above the limit.</summary>
+    /// <summary>A whole number b such that the term's value is 0 if it is between -2^-b and 2^-b. Null if b would be above the limit.</summary>
     /// <remarks>The term has to have a value.</remarks>
     public static int? Digits(Term term, int limit) => Digits(term, limit, out _);
 
@@ -66,7 +66,7 @@ internal static class ZeroBound
                 (result, written) = ((v.U * w.L, v.L * w.U), (typeof(Term.Quotient), 0, v.Number, w.Number));
                 break;
             // The root of U/L is, but for signs, the root of U L over L, and also U over the root of U L. Take the one with smaller parts.
-            // (Where a root is 0, the second is 0/0. Then take 0/1 for that root: all rules rise with u and l, so the bound found here is still one.)
+            // If the root is 0, the second is 0/0. Then U = 0 and L = 1 describe it, and u and l are at least that. So the bound still holds.
             case Term.SquareRoot(var a):
                 if (Parts(a, roots, limit, depth + 1, known, numbers) is not var (x, y, under)) return null;
                 roots.Add(under);
