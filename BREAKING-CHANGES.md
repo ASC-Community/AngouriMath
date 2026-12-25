@@ -98,6 +98,18 @@ numbers, the default, nothing changes.
 | `(-1)^x + x = 0` | `{ }` | `{ 1 }` |
 | `(-1)^x x = 3` | `{ }` | `{ -3 }` |
 
+### A geometric sum over an empty range is 0 at a base of 0
+
+**Silent.** The closed form was used at the empty range too, where its two powers are the base to the power 0.
+
+| Sum | At | Was (2.11.2) | Now |
+|---|---|---|---|
+| `sum(q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+| `sum(q^k, k, 0, n)` | `q = 0`, `n = -1` | `NaN` | 0 |
+| `sum(k * q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+
+The condition printed with such a closed form is `n >= 1` for the first, and was `n >= 0`.
+
 ---
 
 ## 2.11.2 — since 2.11.1
