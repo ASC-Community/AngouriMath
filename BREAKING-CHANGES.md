@@ -612,6 +612,21 @@ large base, and a small number read by `MathS.FromBaseN` were 0 too. What a canc
 
 [#3196](https://github.com/asc-community/AngouriMath/issues/3196)
 
+### `limitright(sin(x^a)/x^a, x, 0)` is 1 where `x^a` tends to 0
+
+**Silent.** What a limit reads off a part that tends to 0 only where `Re(a) > 0` holds only there, and it said so of no such
+part. The condition is written where the limit depends on it.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(sin(x^a)/x^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(ln(1+x^a)/x^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(e^(sin(x^a)/x^a), x, 0)` | `e` | `e provided Re(a) > 0` |
+| `limit(sin(abs(x)^a)/abs(x)^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(sin(x^a)/x, x, 0)` | `+oo ^ (1 - a)` | `+oo ^ (1 - a) provided Re(a) > 0` |
+
+[#3219](https://github.com/asc-community/AngouriMath/issues/3219)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

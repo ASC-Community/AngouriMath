@@ -49,10 +49,14 @@ namespace AngouriMath.Functions.Algebra
                     _ => antilogarithm - 1
                 }
                 : expr;
+        /// <summary>
+        /// What <paramref name="expr"/>, a limit or a part of one, evaluates to, without the condition it holds under, which
+        /// <see cref="WhereItIsTheLimit"/> gives back to the limit asked for where that depends on it.
+        /// </summary>
         internal static Entity EvalAssumingContinuous(Entity expr) =>
             expr.Evaled switch
             {
-                Providedf(var inner, _) => inner,
+                Providedf(var inner, var condition) => WithoutTheCondition(inner, condition),
                 // Nor does the evaluation cancel symbols: ln(a / a) is 0 for every a it has a value for.
                 // https://github.com/asc-community/AngouriMath/issues/3067
                 var x => x is not Number && WhereItVanishes(x) is Vanishes.Always ? Integer.Zero : x

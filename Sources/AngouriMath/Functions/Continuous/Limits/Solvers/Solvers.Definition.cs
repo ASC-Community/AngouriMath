@@ -1173,8 +1173,12 @@ namespace AngouriMath.Functions.Algebra
             if (limitMemo is { } memo && memo.TryGetValue(key, out var known))
                 return known;
             var enclosingPartsWithoutAValue = partsWithoutAValue;
-            if (Entity.limitsBeingTaken == 0)
+            var isTheOutermost = Entity.limitsBeingTaken == 0;
+            if (isTheOutermost)
+            {
                 partsWithoutAValue = HasAPartWithNoValueAnywhere(expr, x);
+                conditionsLeftOut = null;
+            }
             // Past the decimals' range a limit reads the 0 or the infinity a value rounds to.
             // https://github.com/asc-community/AngouriMath/issues/2851
             Entity? found;
@@ -1190,6 +1194,12 @@ namespace AngouriMath.Functions.Algebra
             {
                 Entity.limitsBeingTaken--;
                 partsWithoutAValue = enclosingPartsWithoutAValue;
+            }
+            if (isTheOutermost && conditionsLeftOut is { } leftOut)
+            {
+                conditionsLeftOut = null;
+                if (found is { })
+                    found = WhereItIsTheLimit(found, leftOut, expr, x, dest, side);
             }
             if (found is { } && limitMemo is { } store && found.Evaled != MathS.NaN)
                 store[key] = found;
