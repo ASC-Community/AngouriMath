@@ -92,7 +92,7 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 /// <summary>A real number, how many parts its text has, and how deeply they are nested.</summary>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
-/// <summary>Real numbers with roots, e^x, ln, the functions of angles and those of e^x and e^(-x), and the inverses of sin, cos, tan, sinh, cosh and tanh.</summary>
+/// <summary>Real numbers with roots, e^x, ln, the functions of angles and those of e^x and e^(-x), and the inverses of sin, cos, tan and of those of e^x and e^(-x).</summary>
 /// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and the letters that the claim names.</remarks>
 internal sealed class TermArithmetic(bool withX = false, string letters = "") : IArithmetic<CountedTerm>
 {
@@ -103,6 +103,9 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
 
     /// <summary>Whether some a^b was read as e^(b ln a) where a is not known to be above 0. The claim says so, as it says nothing about x where a is below 0.</summary>
     public bool HasPowerForAbove0Only { get; private set; }
+
+    /// <summary>A name such as "asin" that was read, if a is a letter of the claim. The claim says that it is arcsin, as a*sin could be meant.</summary>
+    public string? InverseNextToA { get; private set; }
 
     /// <summary>The number of different functions and roots that were read.</summary>
     public int Functions => seen.Keys.Count(term => term is not (Term.Constant or Term.Sum or Term.Product or Term.Quotient));
@@ -142,8 +145,15 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         ("arccosh", { } a) => Name("ln", Add(a, Name("sqrt", Add(Multiply(a, a), Number(-1))))),
         // For x between -1 and 1. For all others the quotient is at most 0 or has no value.
         ("arctanh", { } a) => Divide(Name("ln", Divide(Add(Number(1), a), Add(Number(1), Multiply(Number(-1), a)))), Number(2)),
-        ("arccot", _) => throw new NotReadException("'arccot' is not read, as its values below 0 differ between books: write arctan(1/x), or pi/2 - arctan(x)"),
-        ("arcsec" or "arccsc", _) => throw new NotReadException($"'{name}' is not read, as its values below 0 differ between books: write arccos(1/x) for arcsec(x), and arcsin(1/x) for arccsc(x)"),
+        // y = arccoth x is x = coth y, and so 1/x = tanh y. The other two are alike, and arcsech is at least 0, as arccosh is.
+        ("arccoth", { } a) => Name("arctanh", Divide(Number(1), a)),
+        ("arcsech", { } a) => Name("arccosh", Divide(Number(1), a)),
+        ("arccsch", { } a) => Name("arcsinh", Divide(Number(1), a)),
+        // Other names for these. artanh is the one in the standard ISO 80000-2, and atanh the one in most programs.
+        ("arsinh" or "arcosh" or "artanh" or "arcoth" or "arsech" or "arcsch", _) => Name("arc" + name[2..], argument),
+        ("asin" or "acos" or "atan" or "asinh" or "acosh" or "atanh" or "acoth" or "asech" or "acsch", _) => Inverse(name, argument),
+        ("arccot" or "acot", _) => throw new NotReadException($"'{name}' is not read, as its values below 0 differ between books: write arctan(1/x), or pi/2 - arctan(x)"),
+        ("arcsec" or "arccsc" or "asec" or "acsc", _) => throw new NotReadException($"'{name}' is not read, as its values below 0 differ between books: write arccos(1/x) for arcsec(x), and arcsin(1/x) for arccsc(x)"),
         // x/abs(x) has no value for x = 0. So sign(x)^2 = 1 would be proved, and it is false for x = 0 if sign(0) is 0.
         ("sign" or "sgn", _) => throw new NotReadException($"'{name}' is not read, as many take 0 for {name}(0): write x/abs(x), which has no value for x = 0"),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
@@ -152,6 +162,12 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
         _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, " : "")}{string.Concat(letters.Select(letter => $"{letter}, "))}pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")
     };
+
+    private CountedTerm Inverse(string name, CountedTerm? argument)
+    {
+        if (letters.Contains('a')) InverseNextToA = name;
+        return Name("arc" + name[1..], argument);
+    }
 
     // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
     // sin t/(1 + cos t) = tan(t/2), with t/2 from -pi/4 to pi/4. For x beyond -1 and 1 the root has no value, and so all of it has none.

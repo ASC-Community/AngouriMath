@@ -99,6 +99,47 @@ public class WhatAgentsWriteTest
     [InlineData("sgn", "'sgn' is not read, as many take 0 for sgn(0): write x/abs(x), which has no value for x = 0")]
     public void MoreThanOneMeaning(string text, string reason) => Assert.Equal(("declined", reason, null), Ask($$"""{"left": "{{text}}", "relation": "=", "right": "x", "for_all": "x"}"""));
 
+    // ---- other names of the inverse functions
+
+    [Theory]
+    [InlineData("asin", "arcsin")] [InlineData("acos", "arccos")] [InlineData("atan", "arctan")]
+    [InlineData("asinh", "arcsinh")] [InlineData("acosh", "arccosh")] [InlineData("atanh", "arctanh")] [InlineData("acoth", "arccoth")] [InlineData("asech", "arcsech")] [InlineData("acsch", "arccsch")]
+    [InlineData("arsinh", "arcsinh")] [InlineData("arcosh", "arccosh")] [InlineData("artanh", "arctanh")] [InlineData("arcoth", "arccoth")] [InlineData("arsech", "arcsech")] [InlineData("arcsch", "arccsch")]
+    public void AnotherName(string name, string same)
+    {
+        string Asked(string name) => Claims.Check($$"""{"antiderivative": "b*{{name}}(x/3) + x", "of": "{{name}}(x)^2", "for_all": ["x", "b"]}""");
+        Assert.Equal(Asked(same), Asked(name));
+        Assert.DoesNotContain("declined", Asked(name));
+        // Next to a letter a, a*sin could be meant. The claim says that it is not.
+        string? Claim(string name) => Ask($$"""{"left": "a*{{name}}(x)", "relation": "=", "right": "x", "for_all": ["x", "a"]}""").Claim;
+        Assert.Equal(Claim(same) + (name.StartsWith("ar") ? "" : $". Here a name such as {name} is {same}, and not a*{name[1..]}"), Claim(name));
+        Assert.Equal("declined", Equal($"{name} x", "x"));
+    }
+
+    [Theory]
+    [InlineData("arccoth", "coth")] [InlineData("arcsech", "sech")] [InlineData("arccsch", "csch")]
+    public void TheInversesOfCothSechAndCsch(string inverse, string of) => Assert.Equal("proved", Equal($"{of}({inverse}(x))", "x"));
+
+    // The numbers are from mpmath. arccsch and arccoth are below 0 for x below 0.
+    [Theory]
+    [InlineData("arccoth(2)", "0.54930614433405484570")] [InlineData("arccoth(-2)", "-0.54930614433405484570")] [InlineData("arcsech(1/2)", "1.31695789692481670863")]
+    [InlineData("arccsch(2)", "0.48121182505960344750")] [InlineData("arccsch(-1/2)", "-1.44363547517881034249")]
+    public void ValuesOfInverses(string text, string number) => Values(text, number);
+
+    [Theory]
+    [InlineData("arccoth(1/2)")] [InlineData("arccoth(1)")] [InlineData("arccoth(-1)")] [InlineData("arccoth(0)")] [InlineData("arcsech(2)")] [InlineData("arcsech(0)")] [InlineData("arcsech(-1/2)")] [InlineData("arccsch(0)")]
+    public void NoValueOfAnInverse(string text) => Assert.NotEqual("proved", Compare($"({text})/({text})", "=", "1"));
+
+    [Theory]
+    [InlineData("acoth(x)", "1/(1 - x^2)", "1/(1 + x^2)")] [InlineData("asech(x)", "-1/(x^2*sqrt(1/x^2 - 1))", "1/(x^2*sqrt(1/x^2 - 1))")] [InlineData("acsch(x)", "-1/(abs(x)*sqrt(1 + x^2))", "-1/(x*sqrt(1 + x^2))")]
+    [InlineData("asin(x)", "1/sqrt(1 - x^2)", "-1/sqrt(1 - x^2)")] [InlineData("acos(x)", "-1/sqrt(1 - x^2)", "1/sqrt(1 - x^2)")] [InlineData("atan(x)", "1/(1 + x^2)", "1/(1 - x^2)")]
+    public void AntiderivativesWithInverses(string F, string f, string other) => Antiderivatives(F, f, other);
+
+    // Books differ on these, whatever the name.
+    [Theory]
+    [InlineData("acot", "write arctan(1/x), or pi/2 - arctan(x)")] [InlineData("asec", "write arccos(1/x) for arcsec(x), and arcsin(1/x) for arccsc(x)")] [InlineData("acsc", "write arccos(1/x) for arcsec(x), and arcsin(1/x) for arccsc(x)")]
+    public void StillNotRead(string name, string instead) => MoreThanOneMeaning($"{name}(x)", $"'{name}' is not read, as its values below 0 differ between books: {instead}");
+
     // ---- a list without x
 
     [Theory]

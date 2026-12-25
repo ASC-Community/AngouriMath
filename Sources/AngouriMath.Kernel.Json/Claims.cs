@@ -119,6 +119,7 @@ public static class Claims
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var note = arithmetic.HasPowerForAbove0Only ? letters == "" ? PowerNote("a", "b") : PowerNote("base", "exponent") : "";
+        if (arithmetic.InverseNextToA is { } inverse) note += $". Here a name such as {inverse} is arc{inverse[1..]}, and not a*{inverse[1..]}";
         var (all, byX) = (string.Join(", ", letters.Prepend('x')), letters == "" ? "" : " with respect to x");
         if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
         var finding = ForEveryX.IsAntiderivative(left, right, null, letters);
