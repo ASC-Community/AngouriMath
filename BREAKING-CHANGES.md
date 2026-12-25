@@ -88,6 +88,104 @@ quotient is a complex cube root of 1.
 
 [#3155](https://github.com/asc-community/AngouriMath/issues/3155)
 
+### A power of a negative multiple of `x` beside a logarithm is integrated with the right sign
+
+**Silent: a wrong answer.** `(d x)^m` was taken apart as `d^m x^m`, which for a negative `d`, a negative `x` and an `m`
+that is not whole differs from it by the factor `e^(2 pi i m)`: -1 for a square root. `sqrt(-x) ln(-x)` is real for
+`x < 0` alone, and had the negative of an antiderivative there. For a number `d < 0` the integral is taken in `u = -x`;
+for a symbol the power stays whole beside a logarithm other than `ln(x)`, and beside whole powers of `ln(x)`, so some
+answers that were right are written with `(d x)^m` in place of `d^m x^m`.
+[#3158](https://github.com/asc-community/AngouriMath/issues/3158)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(-x) * ln(-x), x, -4, -1)` | `28/9 - 16/3 ln(4)`, which is -4.28246 | 4.28246 |
+| `integral(sqrt(-x) / ln(-x), x, -4, -2)` | -3.25060 | 3.25060 |
+| `integral(ln(-x) / sqrt(-x), x, -4, -1)` | -1.54518 | 1.54518 |
+| `integral((-x)^(3/4) * ln(-x), x, -2, -1)` | `-0.56048 i` | 0.56048 |
+| `integral(sqrt(abs(x)) * ln(abs(x)), x, -2, -1)` | -0.49438 | 0.49438 |
+| `integral((-x)^a * ln(-x), x, -2, -1)` at `a = 1/2` | -0.49438 | 0.49438 |
+| `integral(sqrt(b x) * ln(b x), x, -2, -1)` at `b = -3` | -3.17577 | 3.17577 |
+| antiderivative of `(b x)^a ln(b x)` | `b^a x^(a + 1) ln(b x)/(a + 1) - b^a x^(a + 1)/(a + 1)^2` | `(b x)^a x ln(b x)/(a + 1) - (b x)^a x/(a + 1)^2` |
+
+### Beyond the zero of a modulus, one function is no longer taken for a constant multiple of another
+
+**Silent: a wrong answer.** The integrator decided whether one function is a constant multiple of another at `x = 0.29`,
+0.61, 1.43 and 3.17. `abs(x - 5)` is `-(x - 5)` at all four, and `x - 5` above 5, so integrals over a range past the zero
+came out with the wrong sign. The two are now compared on both sides of each zero of a modulus, a sign or the root of an
+even power. A definite integral is split there and answered; an antiderivative that held on one side alone is left
+unevaluated.
+[#3159](https://github.com/asc-community/AngouriMath/issues/3159)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 5, 6)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 3, 8)` | `16/5 - 18/5 sqrt(6)` | `16/5 + 18/5 sqrt(6)` |
+| `integral(sqrt(abs(2x + 2)) * abs(x + 1), x, -2, -1)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(abs(x - 5) * abs(5 - x)^(3/2), x, 5, 6)` | `-2/7` | `2/7` |
+| `integral(abs(x - 5) * sgn(x - 5)^a, x, 6, 7)` | `-3/2` | `3/2` |
+| `integral(sqrt(abs(x + 2)) * sin(sgn(x + 2)), x, -3, -2)` | `2/3 sin(1)` | `-2/3 sin(1)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x)` | `-1/5 abs(2x - 10)^(3/2) abs(x - 5) + C` | unevaluated |
+
+### Nothing is substituted into a derivative or an integral left unevaluated inside an integrand
+
+**Silent: a wrong answer.** By parts leaves `derivative(abs(a + x^3), x)` for a symbol `a`. Under `u = x^3` this became
+`derivative(abs(a + u), x)`, which is 0, so the modulus was integrated as a constant. An integrand that holds the variable
+under a derivative, an inner integral, a sum, a limit or another operator that binds a variable is now taken apart term by
+term and read as a function times its derivative, and otherwise left unevaluated.
+[#3160](https://github.com/asc-community/AngouriMath/issues/3160)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(ln(1 + abs(x^3 + a)), x, 0, 1)` | `ln(1 + abs(1 + a))`, 1.0986 at `a = 1` for 0.8035 | unevaluated |
+| `integral(ln(1 + abs(x^2 + a)) * x, x, 0, 1)` | `ln(abs(a + 1) + 1) / 2`, 0.5493 at `a = 1` for 0.4548 | unevaluated |
+| `integral(ln(1 + abs(a + x^3)), x)` | `ln(1 + abs(a + x^3)) * x + C` | unevaluated |
+| `integral(abs(x^3 - a) * e^x, x, 0, 1)` | `e * abs(1 - a) - abs(a)` | unevaluated |
+| `integral(abs(x^2 - a) * arctan(x), x)` | `abs(x^2 - a) * (x * arctan(x) - ln(1 + x^2) / 2) + C` | unevaluated |
+| `integral(x * integral(e^(t^3 * x^2) * sin(t), t, 0, 1), x)` | `(1 - cos(1)) * e^(t^3 * x^2) / (2 * t^3) + C` | unevaluated |
+| `integral(derivative(abs(a + x^3), x), x)` | `C` | `abs(a + x^3) + C` |
+| `integral(derivative(apply(f, x), x) * apply(f, x), x)` | unevaluated | `apply(f, x)^2 / 2 + C` |
+| `integral(arg(x) * e^x, x)` | unevaluated | `arg(x) * e^x + C` |
+| `integral(phi(x^2) * e^x, x)` | `phi(x^2) * e^x + C`, where `phi(x^2)` has a value at isolated points | unevaluated |
+
+### A definite integral of a remainder or a rounding is split where it jumps
+
+**Silent: a wrong answer.** `x mod 1` and `round(x)` in an integrand were taken through an antiderivative across their
+jumps. A remainder is now written `a - b floor(a/b)` and a rounding `floor(u + 1/2)`, and the integral split at the jumps, as
+that of a floor is. With a symbol in a bound or in the divisor, or over a half line, it is left unevaluated.
+[#3161](https://github.com/asc-community/AngouriMath/issues/3161)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral((x mod 1)^2, x, 0, 3)` | `0` | `1` |
+| `integral((x mod 1)^2, x, 0, 3/2)` | `1/24` | `3/8` |
+| `integral(sin(x mod 1), x, 0, 3)` | `0` | `3 - 3 * cos(1)` |
+| `integral((x mod 1) * e^x, x, 0, 3)` | `1 - e^3` | `1 + e + e^2` |
+| `integral(round(x) * e^x, x, 0, 3)` | `3 * e^3` | `3 * e^3 - (e^(3/2) + sqrt(e) + e^(5/2))` |
+| `integral(abs(x - round(x)), x, 0, 3)` | `0` | `3/4` |
+| `integral(x mod 1, x, 0, 3)` | unevaluated | `3/2` |
+| `integral((x mod 1)^2, x, 0, a)` | `(a mod 1)^3 / 3`, which holds for `0 <= a < 1` | unevaluated |
+| `integral(round(x) * e^(-x), x, 0, +oo)` | `0` | unevaluated |
+
+### A definite integral with a symbol in a bound is right where that bound is at a jump of the antiderivative
+
+**Silent: a wrong answer at one value of the symbol.** The jump was taken half way there, as `sgn(0)` is, where `arccotan(0)`
+is the limit from above. It is now taken as the antiderivative is at that point, so `sgn(arccotan(a - 1))`, which is 1 at
+`a = 1`, stands in some answers where `sgn(a - 1)` did. A limit under a condition on the symbols is also decided now, which
+gives some integrals a value over more of their bounds. Where it depends on the sign of a symbol which limit it is, the answer
+has a condition that leaves the wrong one out.
+[#3164](https://github.com/asc-community/AngouriMath/issues/3164)
+
+| Input | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `integral(arccotan(x - 1) * x, x, a, 2)` | `a = 1` | `0.846574` | `1.631972` |
+| `integral(sqrt((x + 1/2)^2) * e^(a x), x, -1, -a)` | `a = 1/2` | `-3.032653` | `0.082550` |
+| the same | `a = 1/4` | `NaN`, from `provided -a <= -1/2` | `0.130291` |
+| `integral(x * arccotan(x - a), x, 1, a)` | `a = 1` | `-0.785398` | `0` |
+| `integral(arccotan(x)^2 / (1 + x^2), x, a, 1)` | `a = 0` | `2.422365` | `1.130437` |
+| `integral(sin(x) * cos(x) * arccotan(sin(x)), x, 1, a)` | `a = pi` | `1.191358` | `-0.379438` |
+| `integral(arccotan(b x + c) * x, x, 0, 1)` | `b = 1`, `c = -1` | `0.938825` | `NaN`, where `-0.631972` is right |
+
 ---
 
 ## 2.11.1 — since 2.11.0
