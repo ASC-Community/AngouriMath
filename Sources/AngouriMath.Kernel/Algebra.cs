@@ -53,7 +53,7 @@ internal sealed class Algebra
         var bound = ZeroBound.Digits(c, 16384, out var parts);
         work += 1 + parts / 20;
         if (TooMuch || Enclosure.Of(c, 64) is { } near && near.Low.Sign * near.High.Sign > 0) return false;
-        if (bound is not { } digits)
+        if (bound is not { } bits)
         {
             // It has too many roots, so here too each root becomes a letter.
             var other = new Algebra(rootsAreLetters: true) { work = work };
@@ -61,9 +61,9 @@ internal sealed class Algebra
             work = other.work;
             return isZero;
         }
-        // The enclosures have 64 digits, 256, 1024, ... until they are finer than the bound, and the time rises with the square of that.
+        // The enclosures have 64 bits, 256, 1024, ... until they are finer than the bound, and the time rises with the square of that.
         long needed = 64;
-        while (needed <= digits && needed < 16384) needed *= 4;
+        while (needed <= bits && needed < 16384) needed *= 4;
         work += (int)Math.Min(parts * needed * needed / 8_000_000, MostWork);
         return !TooMuch && Decide.SignOf(c) == Sign.Zero;
     }
@@ -95,19 +95,20 @@ internal sealed class Algebra
 
     private Fraction? Worked(Term term)
     {
-        if (!HasLetters(term)) return new(new() { [""] = term }, One);
+        // The kernel is asked about left + (-1) right, so for right = 1/4 this is (-1) 1/4. It has to be one fraction.
+        if (!HasLetters(term)) return new(new() { [""] = term is Term.Product(var c, var d) ? Times(c, d) : term }, One);
         switch (term)
         {
             // a/b + c/d = (a d + c b)/(b d)
             case Term.Sum(var a, var b): return Read(a) is { } x && Read(b) is { } y ? Sum(x, y) : null;
-            case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
+            case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Times(p, q) : null;
             case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
             case Term.Logarithm(var a): return Ln(a);
-            default: return Alone(term);
+            default: return AsLetter(term);
         }
     }
 
-    private Fraction? Alone(Term function) => Letter(function) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
+    private Fraction? AsLetter(Term function) => Letter(function) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
 
     /// <summary>ln |x|, written with simpler logarithms. That is ln x, as ln x has a value and so x is above 0.</summary>
     /// <remarks>With |x| the rules hold for all numbers except 0. So no part of x has to be shown to be above 0.</remarks>
@@ -130,7 +131,7 @@ internal sealed class Algebra
                 case Term.SquareRoot(var a): return Ln(a) is { } r ? Times(new Rational(1, 2), r) : null;
                 // ln e^a = a
                 case Term.Exponential(var a): return Read(a);
-                default: return Alone(Term.Ln(x));
+                default: return AsLetter(Term.Ln(x));
             }
         }
     }
@@ -143,9 +144,9 @@ internal sealed class Algebra
         {
             var times = 0;
             for (; (n % k).IsZero; n /= k) times++;
-            if (times > 0 && sum is { } before) sum = Alone(Term.Ln(k)) is { } ln && Times(times, ln) is { } part ? Sum(before, part) : null;
+            if (times > 0 && sum is { } before) sum = AsLetter(Term.Ln(k)) is { } ln && Times(times, ln) is { } part ? Sum(before, part) : null;
         }
-        return n.IsOne ? sum : sum is { } all && Alone(Term.Ln(new Rational(n, 1))) is { } left ? Sum(all, left) : null;
+        return n.IsOne ? sum : sum is { } all && AsLetter(Term.Ln(new Rational(n, 1))) is { } left ? Sum(all, left) : null;
     }
 
     // The argument is read first, so that the functions in it have their letters before this one is compared with the others.
@@ -186,14 +187,20 @@ internal sealed class Algebra
 
     private static Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below) => above is null || below is null ? null : new(above, below);
 
+    private Fraction? Times(Fraction x, Fraction y) => Over(Product(x.Above, y.Above), Product(x.Below, y.Below));
+
     private Fraction? Difference(Fraction x, Fraction y) => Times(-1, y) is { } minus ? Sum(x, minus) : null;
 
     private Fraction? Times(Rational c, Fraction x) => Product(x.Above, new() { [""] = c }) is { } above ? x with { Above = above } : null;
 
     private Fraction? Sum(Fraction x, Fraction y)
-        => ReferenceEquals(x.Below, y.Below) || IsOne(x.Below) && IsOne(y.Below) ? new(Sum(x.Above, y.Above), x.Below)
+        => ReferenceEquals(x.Below, y.Below) || Text(x.Below) is { } below && below == Text(y.Below) ? new(Sum(x.Above, y.Above), x.Below)
          : Product(x.Above, y.Below) is { } p && Product(y.Above, x.Below) is { } q ? Over(Sum(p, q), Product(x.Below, y.Below))
          : null;
+
+    // The same text means the same polynomial. Null if a coefficient has roots.
+    private static string? Text(Dictionary<string, Term> polynomial)
+        => polynomial.Values.All(c => c is Term.Constant) ? string.Join(" ", polynomial.OrderBy(part => part.Key, StringComparer.Ordinal).Select(part => $"{part.Key}:{((Term.Constant)part.Value).Value}")) : null;
 
     private static Dictionary<string, Term> Sum(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
@@ -210,21 +217,28 @@ internal sealed class Algebra
         foreach (var (a, c) in p)
             foreach (var (b, d) in q)
             {
-                // A product of fractions is done at once. One with roots is worked out later, and more than once.
-                var (x, y) = ((c as Term.Constant)?.Value, (d as Term.Constant)?.Value);
-                work += x is { } v && y is { } w ? Steps(v, w) : 10;
+                work += c is Term.Constant(var v) && d is Term.Constant(var w) ? Steps(v, w) : 10;
                 if (TooMuch || a.Length + b.Length > 100) return null;
-                var both = x * y;
-                Add(result, string.Concat((a + b).Order()), both ?? c * d);
+                Add(result, string.Concat((a + b).Order()), Times(c, d));
             }
         return result;
     }
 
+    // A product of fractions is done at once. One with roots is worked out later, and more than once.
+    private static Term Times(Term c, Term d) => (c, d) switch
+    {
+        (Term.Constant(var x), Term.Constant(var y)) => x * y,
+        (Term.Constant(var x), _) when x == 1 => d,
+        (_, Term.Constant(var y)) when y == 1 => c,
+        (Term.Constant { Value.IsZero: true }, _) or (_, Term.Constant { Value.IsZero: true }) => 0,
+        _ => c * d
+    };
+
     // The time for a product of fractions, and for adding it to another, rises with the square of their length.
     private static int Steps(Rational x, Rational y)
     {
-        var digits = new[] { x.Numerator, x.Denominator, y.Numerator, y.Denominator }.Sum(n => n.GetBitLength());
-        return 1 + (int)Math.Min(digits * digits / 200_000_000, MostWork);
+        var bits = new[] { x.Numerator, x.Denominator, y.Numerator, y.Denominator }.Sum(n => n.GetBitLength());
+        return 1 + (int)Math.Min(bits * bits / 200_000_000, MostWork);
     }
 
     private static void Add(Dictionary<string, Term> sum, string product, Term c)
