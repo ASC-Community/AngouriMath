@@ -196,6 +196,9 @@ public sealed class RealRootsWithNamesTest
 
     // Without a limit this takes long: each of the 16 names can be the one for completing the square, then each of 15, and so on.
     [Fact] public void MuchWork() => Is("unknown", Stopped, Answer(string.Join(" + ", "xabcdfghjklmnopq".Select(letter => $"{letter}^2")) + " + 1", "", ""));
+    // Each term is divided by each of the ten long conditions.
+    [Fact] public void MuchWorkWithConditions() => Is("unknown", Stopped, Answer(string.Join(" + ", "xabcdfghj".Select(letter => $"{letter}^2/4")) + " + 1",
+        string.Join(";", Enumerable.Range(1, 10).Select(k => $"({string.Join("+", "abcdfghjklmnop".AsEnumerable())})*({string.Join("+", "qrstuvwyzABCD".AsEnumerable())}+{k}) != 0")), ""));
 
     // ---- from C#
 

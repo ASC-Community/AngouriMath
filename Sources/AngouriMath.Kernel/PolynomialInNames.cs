@@ -95,7 +95,8 @@ public sealed class PolynomialInNames
     }
 
     // '~' comes after all letters.
-    private KeyValuePair<string, Rational> FirstTerm => terms.MinBy(term => term.Key + '~', StringComparer.Ordinal);
+    private KeyValuePair<string, Rational> FirstTerm => firstTerm ??= terms.MinBy(term => term.Key + '~', StringComparer.Ordinal);
+    private KeyValuePair<string, Rational>? firstTerm;
 
     /// <summary>What the highest power of x is multiplied by: a for a x^2 + b x + c. It is 0 for the polynomial 0.</summary>
     public PolynomialInNames HighestCoefficient()
