@@ -106,7 +106,7 @@ public static class Claims
             if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
         var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))])
-            : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\"");
+            : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true, letters);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));

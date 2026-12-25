@@ -58,7 +58,7 @@ public class LettersTest
     [InlineData("""["x", 1]""", "a letter has to be a text")]
     [InlineData("""["x", null]""", "a letter has to be a text")]
     [InlineData("""["x", "a", "b", "a"]""", "a letter is twice in \"for_all\"")]
-    [InlineData("\"x, a\"", "\"for_all\" has to be \"x\"")]
+    [InlineData("\"x, a\"", "\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]")]
     [InlineData("""{"x": "a"}""", "for_all has to be a text")]
     public void NotRead(string names, string reason)
         => Assert.Equal(("declined", reason), (Status(JsonNode.Parse(Read(names))!), (string?)JsonNode.Parse(Read(names))!["reason"]));
