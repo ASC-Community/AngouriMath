@@ -120,7 +120,7 @@ public static class Claims
         if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
         var finding = ForEveryX.IsAntiderivative(left, right, null, letters);
         // ln(x) fits 1/x, but it is no answer to 1/x for all x. The claim does not say that it is, and so that this is seen, it names an example.
-        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters) is { } example) note += $". For {example}, f has a value and no value of F is shown";
+        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters) is { } example) note += $". For {example}, f has a value and F has none";
         return Answer(finding, $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;

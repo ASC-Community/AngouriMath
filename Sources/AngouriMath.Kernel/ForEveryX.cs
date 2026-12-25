@@ -43,16 +43,51 @@ public static class ForEveryX
     public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "")
         => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, example) : new Finding.Unknown("it is nested too deeply");
 
-    /// <summary>One of the examples for which f is shown to have a value and F is not, such as "x = -2" for F = ln(x) and f = 1/x. Null if there is none.</summary>
+    /// <summary>One of the examples for which f has a value and F has none, such as "x = -2" for F = ln(x) and f = 1/x. Null if this is shown for none of them.</summary>
     /// <remarks>
-    /// This proves nothing about F, and is no part of what <see cref="IsAntiderivative"/> says. F may have a value that is not shown: 1/tanh(e^x) has one for each x, and for x = -1000 it is too large.
-    /// So only numbers from -10 to 10 are looked at, and F with more digits too.
+    /// It is no part of what <see cref="IsAntiderivative"/> says. Null does not mean that F has a value wherever f has one: only the examples are looked at.
+    /// F can also have a value that is not shown, as it is too large, or as a number under a root is 0 and only seems to be near 0. Such an example is not named.
     /// </remarks>
     public static string? ExampleWithoutF(Term F, Term f, string letters = "")
     {
         var names = Names(letters);
-        return Points(names).Where(point => point.All(number => BigInteger.Abs(number.Numerator) <= 10 * number.Denominator))
-            .FirstOrDefault(point => At(names, point, F, 64) is null && At(names, point, f, 64) is not null && At(names, point, F, 1024) is null) is { } found ? Text(names, found) : null;
+        return Points(names).FirstOrDefault(point => At(names, point, F, 64) is null && At(names, point, f, 64) is not null
+            && (HasNoValue(names, point, F, 64) || HasNoValue(names, point, F, 1024))) is { } found ? Text(names, found) : null;
+    }
+
+    // A term has a value only if each of its parts has one. So one part is enough that is a division by 0, a root of a number below 0, or a logarithm of one that is not above 0.
+    private static bool HasNoValue(char[] names, Rational[] point, Term term, int digits)
+    {
+        var known = Known(names, point);
+        var (parts, seen) = (new Stack<Term>([term]), new HashSet<Term>(ReferenceEqualityComparer.Instance));
+        while (parts.TryPop(out var part))
+        {
+            if (!seen.Add(part)) continue;
+            switch (part)
+            {
+                case Term.Sum(var a, var b): parts.Push(a); parts.Push(b); break;
+                case Term.Product(var a, var b): parts.Push(a); parts.Push(b); break;
+                case Term.Quotient(var a, var b):
+                    if (Of(b) is { Low.IsZero: true, High.IsZero: true }) return true;
+                    parts.Push(a); parts.Push(b);
+                    break;
+                case Term.SquareRoot(var a):
+                    if (Of(a)?.High.Sign < 0) return true;
+                    parts.Push(a);
+                    break;
+                case Term.Logarithm(var a):
+                    if (Of(a)?.High.Sign <= 0) return true;
+                    parts.Push(a);
+                    break;
+                case Term.Exponential(var a): parts.Push(a); break;
+                case Term.Sine(var a): parts.Push(a); break;
+                case Term.Cosine(var a): parts.Push(a); break;
+                case Term.Arctangent(var a): parts.Push(a); break;
+            }
+        }
+        return false;
+
+        Enclosure? Of(Term a) => Enclosure.Of(a, digits, 0, known);
     }
 
     private static char[] Names(string letters) => [.. letters.Prepend('x').Distinct()];
@@ -61,8 +96,10 @@ public static class ForEveryX
         => names.Length == 1 ? Examples.Select(x => new[] { x })
          : ExamplesWithLetters.SelectMany(x => Rows.Select(row => names.Select((_, k) => k == 0 ? x : row[(k - 1) % row.Length]).ToArray()));
 
-    private static Enclosure? At(char[] names, Rational[] point, Term term, int digits)
-        => Enclosure.Of(term, digits, 0, new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance));
+    private static Enclosure? At(char[] names, Rational[] point, Term term, int digits) => Enclosure.Of(term, digits, 0, Known(names, point));
+
+    private static Dictionary<Term, Enclosure?> Known(char[] names, Rational[] point)
+        => new(point.Select((value, k) => KeyValuePair.Create(Term.Letter(names[k]), (Enclosure?)new Enclosure(value, value))), ReferenceEqualityComparer.Instance);
 
     private static string Text(char[] names, Rational[] point) => string.Join(", ", point.Select((value, k) => $"{names[k]} = {value}"));
 

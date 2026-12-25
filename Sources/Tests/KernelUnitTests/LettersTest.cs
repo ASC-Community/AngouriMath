@@ -40,7 +40,7 @@ public class LettersTest
         """{"status":"unknown","reason":"no numbers for the letters were found for which all of it has a value","claim":"for every real x, a for which both sides have a value: ln(-a*a)*x = 0"}""")]
     // The words for a power are others here, as a and b can be letters of the claim.
     [InlineData("""{"antiderivative": "x^(n + 1)/(n + 1)", "of": "x^n", "for_all": ["x", "n"]}""",
-        """{"status":"proved","claim":"for every real x, n for which F = exp((n + 1)*ln(x))/(n + 1), its derivative F' with respect to x by the rules and f = exp(n*ln(x)) have a value: F' = f. Here base^exponent is exp(exponent*ln(base)) where exponent is not a whole number that is written out, so base has to be above 0. For x = 2, n = -1, f has a value and no value of F is shown"}""")]
+        """{"status":"proved","claim":"for every real x, n for which F = exp((n + 1)*ln(x))/(n + 1), its derivative F' with respect to x by the rules and f = exp(n*ln(x)) have a value: F' = f. Here base^exponent is exp(exponent*ln(base)) where exponent is not a whole number that is written out, so base has to be above 0. For x = 2, n = -1, f has a value and F has none"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     [Theory]
