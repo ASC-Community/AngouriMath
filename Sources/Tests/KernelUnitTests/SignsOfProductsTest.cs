@@ -54,6 +54,9 @@ public class SignsOfProductsTest
     [InlineData("e^(2*(ln((1+a*x)/(a*x-1))/2))", "(1+a*x)/(a*x-1)")]
     [InlineData("e^(ln((1+a*x)/(a*x-1))/2)", "a*x*sqrt(1-1/(a^2*x^2))/(a*x-1)")]
     [InlineData("ln((1+x)/(x-1))+e^(ln(x^2)/2)*(x-1)", "ln((1+x)/(x-1))+x*e^(ln((x-1)^2)/2)")]
+    // |x| is x, and that is known only after both logarithms were read.
+    [InlineData("ln(1+x)", "ln(1+abs(x))+0*sqrt(x)")]
+    [InlineData("ln(x+sqrt(2))*x", "ln(e^(x*ln(x+sqrt(2+x-x))))")]
     public void Proved(string left, string right)
     {
         Assert.Equal("proved", Ask("left", left, "right", right));

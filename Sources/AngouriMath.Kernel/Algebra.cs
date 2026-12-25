@@ -226,6 +226,9 @@ internal sealed class Algebra
         for (var letter = 'a'; letter < 'a' + letters.Count && work < MostWork / 2; letter++)
             if (letters[letter - 'a'] is (Term.SquareRoot, { } a) && AsProduct(a, letter) is var (k, root) && SignOf(k) > 0 && Read(Term.Sqrt(k)) is { } rootOfK && Times(rootOfK, root) is { } simpler)
                 rootsWithSimplerForm[letter] = simpler;
+        // What was read before that is right too, but without these simpler forms. So ln(1 + |x|) can be the letter ln(1 + x) from here on.
+        known.Clear();
+        knownLogarithms.Clear();
         return Shows(term);
     }
 
