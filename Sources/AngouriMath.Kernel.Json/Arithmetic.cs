@@ -96,6 +96,9 @@ internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTe
 
     private Term Once(Term term) => seen.TryGetValue(term, out var same) ? same : seen[term] = term;
 
+    /// <summary>Whether some a^b was read as e^(b ln a) where a is not known to be above 0. The claim says so, as it says nothing about x where a is below 0.</summary>
+    public bool HasPowerForAbove0Only { get; private set; }
+
     /// <summary>The number of different functions and roots that were read.</summary>
     public int Functions => seen.Keys.Count(term => term is not (Term.Constant or Term.Sum or Term.Product or Term.Quotient));
 
@@ -120,7 +123,8 @@ internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTe
         ("arccos", { } a) => Add(Divide(Name("pi", null), Number(2)), Multiply(Number(-1), Arcsin(a))),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
-        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
+        ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
     };
 
     // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
@@ -146,10 +150,22 @@ internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTe
          : null;
 
     // a^(n/2) is the square root to the power n, and otherwise a^b = e^(b ln a). For a below 0 neither has a value, so nothing is proved about it.
+    // With x in a, that would leave out an x for which x^(6/2) does have a value. So a whole number is a whole power, however it is written.
     public CountedTerm Power(CountedTerm value, CountedTerm exponent)
-        => value.Term == Term.Exp(1) ? Of(Term.Exp(exponent.Term), exponent)
-         : exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100 ? PowerOfRoot(value, (int)half.Numerator)
-         : Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);
+    {
+        if (value.Term == Term.Exp(1)) return Of(Term.Exp(exponent.Term), exponent);
+        if (withX && exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } }) return WholePower(value, whole);
+        if (exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100) return PowerOfRoot(value, (int)half.Numerator);
+        HasPowerForAbove0Only |= withX && !(Enclosure.Of(value.Term, 64)?.Low.Sign > 0);
+        return Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);
+    }
+
+    private CountedTerm WholePower(CountedTerm value, BigInteger n)
+    {
+        if (BigInteger.Abs(n) > 100) throw new NotReadException("a power is above 100");
+        var power = SpecialPower(value, (int)BigInteger.Abs(n)) ?? Enumerable.Repeat(value, (int)BigInteger.Abs(n)).Aggregate(Multiply);
+        return n.Sign < 0 ? Divide(Number(1), power) : power;
+    }
 
     private CountedTerm PowerOfRoot(CountedTerm value, int n)
     {

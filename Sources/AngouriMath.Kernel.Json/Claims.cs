@@ -89,6 +89,8 @@ public static class Claims
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
+    private const string PowerNote = ". Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0";
+
     private static string EqualForEveryX(JsonObject json)
     {
         foreach (var (key, _) in json)
@@ -99,7 +101,7 @@ public static class Claims
         var (left, right) = (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        return Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}");
+        return Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}{(arithmetic.HasPowerForAbove0Only ? PowerNote : "")}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
