@@ -141,6 +141,19 @@ search had found none.
 |---|---|---|
 | `(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0` | `{ i, -i } \/ { x : sin(x) + sin(pi x) = 1/3 }` | `{ x : sin(x) + sin(pi x) = 1/3 }` |
 
+### No root of an equation is a point where it has no value
+
+**Silent.** An equation that holds wherever it has a value was solved by every number, and one with a name in it could have a
+pole among its roots.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `x / x = 1` | `CC` | `{ x : not x = 0 and x in CC }`, as `0 / x = 0` is |
+| `x / x = 1 and x = 0` | `{ 0 }` | `{ }` |
+| `3 / (x + 3) * (x + 3) = 3` | `CC` | `{ x : not x + 3 = 0 and x in CC }` |
+| `x * ((x + a) / x) = a` | `{ 0 }` | `{ }` |
+| `x * (x + a) * ((x + a) / (a x)) = a` | `{ 0, -2a }` | `{ -2a }` |
+
 ---
 
 ## 2.11.2 — since 2.11.1
