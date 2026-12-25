@@ -49,10 +49,14 @@ namespace AngouriMath.Functions.Algebra
                     _ => antilogarithm - 1
                 }
                 : expr;
+        /// <summary>
+        /// What <paramref name="expr"/>, a limit or a part of one, evaluates to, without the condition it holds under, which
+        /// <see cref="WhereItIsTheLimit"/> gives back to the limit asked for where that depends on it.
+        /// </summary>
         internal static Entity EvalAssumingContinuous(Entity expr) =>
             expr.Evaled switch
             {
-                Providedf(var inner, _) => inner,
+                Providedf(var inner, var condition) => WithoutTheCondition(inner, condition),
                 // Nor does the evaluation cancel symbols: ln(a / a) is 0 for every a it has a value for.
                 // https://github.com/asc-community/AngouriMath/issues/3067
                 var x => x is not Number && WhereItVanishes(x) is Vanishes.Always ? Integer.Zero : x
@@ -536,7 +540,8 @@ namespace AngouriMath.Functions.Algebra
                 || !@base.ContainsNode(x) || !power.ContainsNode(x)
                 || indeterminatePowerDepth >= MaxIndeterminatePowerDepth)
                 return null;
-            if (EvalAssumingContinuous(power.Limit(x, dest, side)) != 0)
+            var powerLimit = power.Limit(x, dest, side);
+            if (EvalAssumingContinuous(powerLimit) != 0)
                 return null;
 
             // f^g is e^(g * ln f), and this rule computes the limit of the exponent. Where the
@@ -548,16 +553,19 @@ namespace AngouriMath.Functions.Algebra
 
             if (byStirling is null)
             {
-                var baseLimit = EvalAssumingContinuous(@base.Limit(x, dest, side));
+                var baseLimitAsItIs = @base.Limit(x, dest, side);
+                var baseLimit = EvalAssumingContinuous(baseLimitAsItIs);
                 // A base tending to a number other than 0 is not an indeterminate form, and
                 // its limit is the limit's power: g * ln(f) tends to 0 whatever the branch of
                 // ln(f), which stays bounded on the cut too, so f^g tends to 1. Answered here
                 // rather than left to the descent, which asks the base's limit by its own
                 // reading and can decline what this one has just taken:
                 // lim x->0+ log(x, tanh(x))^(x^(pi + x)) is 1, and was answered only while
-                // an undecided base was taken for an infinite one.
+                // an undecided base was taken for an infinite one. Where either tends there under a condition on the
+                // symbols, so does the power: (1 + x^a)^(1/x^b) at 0 from the right, for a > 0 and b < 0.
+                // https://github.com/asc-community/AngouriMath/issues/3203
                 if (IsFiniteNode(baseLimit) && baseLimit.Evaled is Complex { IsZero: false } finite && finite.IsFinite)
-                    return Integer.One;
+                    return Conditioned(Conditioned(Integer.One, powerLimit), baseLimitAsItIs).InnerSimplified;
                 if (baseLimit != 0 && !IsInfiniteNode(baseLimit))
                     return null;
                 // Every route out of ln(f) runs through differentiating f, so a base this
@@ -583,6 +591,9 @@ namespace AngouriMath.Functions.Algebra
                 return MathS.e.Pow(exponent).InnerSimplified;
             }
             finally { indeterminatePowerDepth--; }
+
+            static Entity Conditioned(Entity value, Entity limit)
+                => limit.Evaled is Providedf(_, var condition) ? value.Provided(condition) : value;
         }
 
         /// <summary>

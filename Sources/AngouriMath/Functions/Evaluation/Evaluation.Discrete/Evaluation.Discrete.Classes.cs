@@ -819,9 +819,21 @@ namespace AngouriMath
                 // or that 0 < k < p, is decided with those facts in scope.
                 // https://github.com/asc-community/AngouriMath/issues/1409
                 if (Functions.Boolean.QuantifierFacts.Decide(Kind, Var, over, Body, isExact) is var (verdict, decided))
-                    return verdict ?? New(Var, over, decided);
+                    return IsOfItsBody(verdict) ? verdict ?? New(Var, over, decided) : OfTheBodyAsWritten();
                 var body = Body.InnerSimplified(isExact);
-                return Functions.Boolean.Quantifiers.Decide(Kind, Var, over, body, isExact) ?? New(Var, over, body);
+                return Functions.Boolean.Quantifiers.Decide(Kind, Var, over, body, isExact) is var found && IsOfItsBody(found)
+                    ? found ?? New(Var, over, body) : OfTheBodyAsWritten();
+
+                // A limit or an integral with the name in it is simplified to its general form, and can be another number at
+                // some members: the limit of x t at +oo is x oo, and 0 at 0. A member that the general form has as a witness,
+                // or as a counterexample, is one of the body, and a verdict on every member is not read off it.
+                // https://github.com/asc-community/AngouriMath/issues/3220
+                bool IsOfItsBody(Entity? verdict)
+                    => verdict == (Kind == Functions.Boolean.Quantifiers.Kind.Some ? True : Kind == Functions.Boolean.Quantifiers.Kind.All ? False : null) && verdict is { }
+                       || Var is not Variable x || !Functions.Algebra.AnalyticalSolving.InfiniteTerms.HoldsALimitThatIsInfiniteInGeneral(Body, x)
+                       || Functions.Algebra.AnalyticalSolving.InfiniteTerms.AreTheirGeneralFormOver(Body, x, over, isExact);
+
+                Entity OfTheBodyAsWritten() => Functions.Boolean.Quantifiers.Decide(Kind, Var, over, Body, isExact) ?? New(Var, over, Body);
             }
 
             private Functions.Boolean.Quantifiers.Kind Kind => this switch

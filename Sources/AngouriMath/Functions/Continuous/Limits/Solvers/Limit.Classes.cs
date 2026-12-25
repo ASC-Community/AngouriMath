@@ -1165,6 +1165,13 @@ namespace AngouriMath
                     return lim;
                 var baseLimit = Base.ComputeLimitDivideEtImpera(x, dist, side);
                 var exponentLimit = Exponent.ComputeLimitDivideEtImpera(x, dist, side);
+                // An exponent with a symbol in it whose parts' limits make an indeterminate form is asked whole, as a quotient is:
+                // x^a / sin(x) at 0 from the right is 0 where Re(a) > 1, and e to it was read as e^(0/0).
+                // https://github.com/asc-community/AngouriMath/issues/3211
+                if (!Base.ContainsNode(x) && exponentLimit?.Evaled == MathS.NaN && Exponent.Vars.Any(symbol => symbol != x)
+                    && AsTheWholeLimit(Exponent, x, dist, side) is { IsFinite: true } whole && whole.Evaled != MathS.NaN
+                    && !whole.Nodes.Any(static node => node is Limitf))
+                    exponentLimit = whole;
                 // A power to an exponent that is not whole has the logarithm's cut, for the reason
                 // the logarithm above declines it. https://github.com/asc-community/AngouriMath/issues/2266
                 if (exponentLimit?.Evaled is not Integer && ArrivesOnTheCutOffTheRealLine(Base, baseLimit, x, dist, orAtItsEnd: true))
@@ -1226,9 +1233,14 @@ namespace AngouriMath
                 // rules behind the descent, and leaves it unevaluated -- "not settled" --
                 // rather than wrong if none of them answers either.
                 // https://github.com/asc-community/AngouriMath/issues/754
+                // Nor is 0 to an exponent that is 0 under a condition a power without a value: x^(x^a) at 0+ is 1 where x^a
+                // tends to 0. A 0^0 without one is, and is read as NaN by what asks both sides.
+                // https://github.com/asc-community/AngouriMath/issues/3203
                 if (substituted is Powf(var substitutedBase, var substitutedExponent)
                     && !substituted.ContainsNode(x)
-                    && IsIndeterminatePowerForm(substitutedBase, substitutedExponent))
+                    && (IsIndeterminatePowerForm(substitutedBase, substitutedExponent)
+                        || (substitutedBase.Evaled is Providedf || substitutedExponent.Evaled is Providedf)
+                           && EvalAssumingContinuous(substitutedBase) == 0 && EvalAssumingContinuous(substitutedExponent) == 0))
                     return null;
                 return ComputeLimitImpl(substituted, x, dist, side);
 
@@ -1735,7 +1747,27 @@ namespace AngouriMath
                     return null;
                 // The variable of the integral is its own, whatever the name.
                 if (Var == x || !Expression.ContainsNode(x))
-                    return New(Expression, Var, (lower, upper));
+                {
+                    if (lower != upper && (lower - upper).Evaled is not Complex { IsZero: true })
+                        return New(Expression, Var, (lower, upper));
+                    // Bounds that meet leave 0 where the integrand is bounded there, and otherwise what they enclose on the way
+                    // decides: the integral of t^t/t from x to 2 x tends to ln(2) at 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3202
+                    // Read a little to either side of a number, or to the one side both bounds come from.
+                    Entity below = lower, above = upper;
+                    if (lower.Evaled is Real { IsFinite: true })
+                    {
+                        if (!BothAre(1))
+                            below = lower - Rational.Create(1, 1000);
+                        if (!BothAre(-1))
+                            above = upper + Rational.Create(1, 1000);
+                    }
+                    return IsContinuous(Expression, Var, below, above) ? Integer.Zero : null;
+
+                    bool BothAre(int sign) => Is(from, sign) && Is(to, sign);
+                    bool Is(Entity bound, int sign)
+                        => bound == lower || Sides(dist, side).All(oneSide => SignNear(bound - lower, x, dist, oneSide) == sign);
+                }
                 // A quotient of polynomials in x, as x / (t^2 + x^2), tends to that of its leading coefficients.
                 if (!dist.IsFinite && Var is Variable && Functions.IdenticalZero.LeadingQuotientIn(Expression, x) is var (leading, parts))
                     return parts.All(part => IsContinuous(part, Var, lower, upper)) ? New(leading, Var, (lower, upper)) : null;

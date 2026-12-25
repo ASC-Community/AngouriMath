@@ -2642,9 +2642,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.Zero : Integer.MinusOne,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => whole,
-                        Real n when !isExact => Integer.Create(n.EDecimal.Floor().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).Floor().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.Floor(), n.ImaginaryPart.EDecimal.Floor()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).Floor(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).Floor()),
                         // Idempotent: the floor of an integer is that integer, and floor
                         // always produces one.
                         Floorf or Ceilf => a,
@@ -2669,6 +2669,27 @@ namespace AngouriMath
             return up ? (value.Numerator.Sign > 0 ? quotient + PeterO.Numbers.EInteger.One : quotient)
                       : (value.Numerator.Sign < 0 ? quotient - PeterO.Numbers.EInteger.One : quotient);
         }
+
+        /// <summary>
+        /// The whole number, or the half of an odd one, that <paramref name="value"/> is within its last digits of, and
+        /// <paramref name="value"/> where there is none. Where a rounding jumps, the last digit of the decimal would decide
+        /// it: <c>10^60 sqrt(8) / sqrt(2)</c> is <c>1.99...9 10^60</c> in a hundred digits, and its floor was <c>2 10^60 - 1</c>.
+        /// A value below <c>10^50</c> next to a whole number is made that number by the downcasting before this, and one next
+        /// to a half below <c>10^8</c>. https://github.com/asc-community/AngouriMath/issues/3215
+        /// </summary>
+        private static PeterO.Numbers.EDecimal AtItsWholeOrHalf(PeterO.Numbers.EDecimal value)
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            // Where fewer than ten digits stand after the point, the last of them are too near the first to be told from it.
+            if (!MathS.Settings.DowncastingEnabled || precision.IsZero || Number.Log10OfTheSizeOf(value) is not { } size
+                || size < 7 || size > precision.ToInt64Checked() - 10)
+                return value;
+            var twice = value.Add(value);
+            var whole = twice.RoundHalfEven();
+            return twice.Subtract(whole).Abs().LessThan(value.Abs().ScaleByPowerOfTen(PeterO.Numbers.EInteger.FromInt32(3).Subtract(precision)))
+                ? whole.Multiply(half) : value;
+        }
+        [ConstantField] private static readonly PeterO.Numbers.EDecimal half = PeterO.Numbers.EDecimal.FromString("0.5");
 
         /// <summary>
         /// The integer nearest to a rational, exactly, and the even one of the two at a tie: its floor, or
@@ -2701,9 +2722,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.One : Integer.Zero,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => Integer.Create(whole.EInteger + PeterO.Numbers.EInteger.One),
-                        Real n when !isExact => Integer.Create(n.EDecimal.Ceiling().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).Ceiling().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.Ceiling(), n.ImaginaryPart.EDecimal.Ceiling()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).Ceiling(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).Ceiling()),
                         Floorf or Ceilf => a,
                         // As in Floorf: https://github.com/asc-community/AngouriMath/issues/1409
                         _ => Functions.Boolean.QuantifierFacts.Rounded(a, up: true, isExact)
@@ -2732,9 +2753,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Rational.Create(1, 2)) is not null => Integer.Zero,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a + Rational.Create(1, 2)) is { } whole => whole,
-                        Real n when !isExact => Integer.Create(n.EDecimal.RoundHalfEven().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).RoundHalfEven().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.RoundHalfEven(), n.ImaginaryPart.EDecimal.RoundHalfEven()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).RoundHalfEven(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).RoundHalfEven()),
                         // Anything that already produced an integer is left alone.
                         Floorf or Ceilf or Roundf => a,
                         _ => null
