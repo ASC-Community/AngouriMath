@@ -92,8 +92,8 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
 /// <summary>Real numbers with sqrt, e^x, ln, sin, cos, tan, arctan, arcsin and arccos.</summary>
-/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and abs.</remarks>
-internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTerm>
+/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and abs, and the letters that the claim names.</remarks>
+internal sealed class TermArithmetic(bool withX = false, string letters = "") : IArithmetic<CountedTerm>
 {
     private const int DeepestTerm = 200;
     private readonly Dictionary<Term, Term> seen = [];
@@ -111,6 +111,7 @@ internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTe
     public CountedTerm Name(string name, CountedTerm? argument) => (name, argument) switch
     {
         ("x", null) when withX => new(Term.X, 1, 1),
+        (var one, _) when one.Length == 1 && letters.Contains(one) => argument is null ? new(Term.Letter(one[0]), 1, 1) : throw new NotReadException($"a multiplication sign is missing after {one}"),
         // |a| is the root of a^2, that is at least 0.
         ("abs", { } a) when withX => Name("sqrt", Multiply(a, a)),
         ("pi", null) => new(Term.Pi, 1, 1),
@@ -129,7 +130,7 @@ internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTe
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
         ("x", null) => throw new NotReadException("'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\""),
         ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
-        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, " : "")}{string.Concat(letters.Select(letter => $"{letter}, "))}{(withX ? "abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
     };
 
     // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
