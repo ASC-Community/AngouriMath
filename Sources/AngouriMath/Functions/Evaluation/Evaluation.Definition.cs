@@ -832,7 +832,8 @@ namespace AngouriMath
             if (realFixed && imaginaryFixed)
                 // The value at the mark where it is that value too, which carries none of the move; the last otherwise.
                 return Agree(value, last) ? value : last;
-            var kept = Number.Complex.Create(realFixed ? last.RealPart.EDecimal : EDecimal.Zero, imaginaryFixed ? last.ImaginaryPart.EDecimal : EDecimal.Zero);
+            var kept = Number.Complex.CreateAtScales(realFixed ? last.RealPart.EDecimal : EDecimal.Zero, imaginaryFixed ? last.ImaginaryPart.EDecimal : EDecimal.Zero,
+                EDecimal.Zero, EDecimal.Zero);
             return MarkedPastTheRange(kept, OneDirection(values, kept));
         }
 

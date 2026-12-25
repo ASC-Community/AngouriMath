@@ -705,9 +705,9 @@ namespace AngouriMath
                 // rather than a cosine of pi/2 at a hundred digits.
                 // https://github.com/asc-community/AngouriMath/issues/1378
                 if (@base is not Real && @base.ImaginaryPart.EDecimal.IsZero)
-                    @base = Real.Create(@base.RealPart.EDecimal);
+                    @base = Real.CreateAtScale(@base.RealPart.EDecimal, EDecimal.Zero);
                 if (power is not Real && power.ImaginaryPart.EDecimal.IsZero)
-                    power = Real.Create(power.RealPart.EDecimal);
+                    power = Real.CreateAtScale(power.RealPart.EDecimal, EDecimal.Zero);
                 // e to a real power is the exponential of the power: raising the constant's
                 // hundred digits loses to the power what it multiplies their error by --
                 // e^700 came back to ninety-seven digits -- and the exponential is a series
@@ -866,7 +866,9 @@ namespace AngouriMath
 
                 var context = MathS.Settings.DecimalPrecisionContext;
                 if (@base is Real { EDecimal: { IsNegative: false } realBase } && power is Real { EDecimal: var realPower })
-                    return PowerOfReals(realBase, realPower, context);
+                    // A power of a number that is not 0 is not 0, however small: (1/2)^(60 pi), about 1.8E-57, was 0.
+                    // https://github.com/asc-community/AngouriMath/issues/3196
+                    return Complex.CreateAtScales(PowerOfReals(realBase, realPower, context), EDecimal.Zero, EDecimal.Zero, EDecimal.Zero);
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,7dc9c2ee4f99814a
                 // NOTE: System.Numerics.Complex.Pow(0, System.Numerics.Complex(-2, 1)) gives 0 + 0i despite being mathematically undefined
                 // NOTE: System.Numerics.Complex.Pow(0, 0) gives 1 + 0i despite being mathematically undefined
@@ -1046,7 +1048,16 @@ namespace AngouriMath
                 if (x is Real real && real.EDecimal.CompareTo(EDecimal.Zero) > 0
                     && @base is Real realBase && realBase.EDecimal.CompareTo(EDecimal.Zero) > 0
                     && realBase.EDecimal.CompareTo(EDecimal.One) != 0)
-                    return LogOfReals(real.EDecimal, realBase.EDecimal, MathS.Settings.DecimalPrecisionContext);
+                {
+                    // Near x = 1 the logarithm is a residual of x, as Ln reads it, and divided by ln(b) it is a smaller one.
+                    // https://github.com/asc-community/AngouriMath/issues/3196
+                    var context = MathS.Settings.DecimalPrecisionContext;
+                    var logarithm = LogOfReals(real.EDecimal, realBase.EDecimal, context);
+                    if (!logarithm.Abs().LessThan(MathS.Settings.DowncastingTolerance))
+                        return logarithm;
+                    var lnOfBase = realBase.EDecimal.NaturalLogarithm(context).Abs();
+                    return Complex.CreateAtScales(logarithm, EDecimal.Zero, lnOfBase.CompareTo(EDecimal.One) > 0 ? EDecimal.One.Divide(lnOfBase, context) : EDecimal.One, EDecimal.Zero);
+                }
                 // From https://source.dot.net/#System.Runtime.Numerics/System/Numerics/Complex.cs,cf15f2e5cc49cef1
                 return Ln(x) / Ln(@base);
             }
@@ -1223,8 +1234,9 @@ namespace AngouriMath
                 // A part taken as the infinity it is near is a value past the decimals' range.
                 // https://github.com/asc-community/AngouriMath/issues/2851
                 Real.ValuesPastTheRange |= Real.PastTheRange;
-                return Complex.Create(pastRe ? (re.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : re,
-                                      pastIm ? (im.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : im);
+                return Complex.CreateAtScales(pastRe ? (re.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : re,
+                                              pastIm ? (im.IsNegative ? EDecimal.NegativeInfinity : EDecimal.PositiveInfinity) : im,
+                                              EDecimal.Zero, EDecimal.Zero);
                 static bool PastTheReach(EDecimal part) => part.IsFinite && part.CompareToTotalMagnitude(specialFunctionsReach) > 0;
             }
             [ConstantField] private static readonly EDecimal specialFunctionsReach = EDecimal.FromString("1E+1000");
