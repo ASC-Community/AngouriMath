@@ -111,6 +111,22 @@ list whose members are all under a condition. It is not decided now until the na
 With a = 1 and b = 0 the second is `False`, and with c = -1 the sixth is `True`. An interval to an infinity, `(a; +oo)`, still has
 a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
 
+### `ZZ+`, `ZZ*` and `PP` are subsets of an interval to `+oo` that has their least member
+
+**Silent.** Every number set was taken to be unbounded on both sides, so that only `(-oo; +oo)` had one as a subset.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `ZZ+ subset [1; +oo)` | `False` | `True` |
+| `ZZ+ subset (0; +oo)` | `False` | `True` |
+| `ZZ* subset [0; +oo)` | `False` | `True` |
+| `ZZ* subset (-1; +oo)` | `False` | `True` |
+| `PP subset [2; +oo)` | `False` | `True` |
+| `ZZ+ in powerset([1; +oo))` | `False` | `True` |
+| `ZZ+ /\ [1; +oo) = ZZ+` | `False` | `True` |
+
+[#3178](https://github.com/asc-community/AngouriMath/issues/3178)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
