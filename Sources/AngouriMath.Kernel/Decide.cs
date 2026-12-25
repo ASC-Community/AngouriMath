@@ -27,15 +27,15 @@ public static class Decide
 {
     /// <summary>The sign of a number, from finer and finer enclosures.</summary>
     /// <remarks>
-    /// An enclosure with both ends above 0 proves that the number is. One that contains 0 proves nothing by itself, however narrow it
-    /// is. It proves that the number is 0 if it lies within the number's own <see cref="ZeroBound"/>.
+    /// An enclosure with both ends above 0 proves that the number is. The enclosure [0, 0] proves that the number is 0. Any other one that
+    /// contains 0 proves nothing by itself, however narrow it is. It proves 0 if it lies within the number's own <see cref="ZeroBound"/>.
     /// </remarks>
     public static Sign SignOf(Term term)
     {
-        const int First = 64, Last = 16384;
-        var bound = ZeroBound.Digits(term, Last - First);
-        for (var digits = First; digits <= Last; digits *= 4)
-            if (Enclosure.Of(term, digits) is { } number)
+        const int First = 64, Last = 16384, LastWithoutBound = 4096;
+        Rational? closest = ZeroBound.Digits(term, Last - First) is { } b ? new Rational(1, BigInteger.One << b) : null;
+        for (var bits = First; bits <= (closest is null ? LastWithoutBound : Last); bits *= 4)
+            if (Enclosure.Of(term, bits) is { } number)
             {
                 if (number.Low.Sign > 0) return Sign.Positive;
                 if (number.High.Sign < 0) return Sign.Negative;
