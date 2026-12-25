@@ -90,6 +90,8 @@ public static class Claims
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
+    private const string PowerNote = ". Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0";
+
     private static string EqualForEveryX(JsonObject json)
     {
         var isAntiderivative = json.ContainsKey("antiderivative");
@@ -102,9 +104,10 @@ public static class Claims
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        var note = arithmetic.HasPowerForAbove0Only ? PowerNote : "";
         return isAntiderivative
-            ? Answer(ForEveryX.IsAntiderivative(left, right), $"for every real x for which F = {left}, its derivative F' by the rules and f = {right} have a value: F' = f")
-            : Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}");
+            ? Answer(ForEveryX.IsAntiderivative(left, right), $"for every real x for which F = {left}, its derivative F' by the rules and f = {right} have a value: F' = f{note}")
+            : Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }

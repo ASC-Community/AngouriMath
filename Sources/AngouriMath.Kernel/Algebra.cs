@@ -331,7 +331,8 @@ internal sealed class Algebra
     private static Rational NumberOf(int letter, Fraction angle)
     {
         // For pi in (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
-        var last = angle.Below.Keys.Max(StringComparer.Ordinal)!;
+        // A below that is 0 means that there is no value. It is not met, as there is an x with a value, and any number will do.
+        if (angle.Below.Keys.Max(StringComparer.Ordinal) is not { } last) return 0;
         return angle.Above.TryGetValue(string.Concat(((char)('a' + letter) + last).Order()), out var c) && c is Term.Constant(var above) && angle.Below[last] is Term.Constant(var below) && !below.IsZero ? above / below : 0;
     }
 

@@ -22,13 +22,13 @@ public static class ForEveryX
     /// Refuted with one x: the enclosures show that both sides have a value there, and different ones. Proved if <see cref="Algebra"/> shows that left - right is 0 whenever it has a value.
     /// A claim about no x at all says nothing. So it is only proved if there is an example for which both sides have a value.
     /// </remarks>
-    public static Finding AreEqual(Term left, Term right) => AreEqual(left, right, 0);
+    public static Finding AreEqual(Term left, Term right) => AreEqual(left, right, 0, "the left side is", "the right side is");
 
     /// <summary>Whether F' = f for every real x for which F, F' and f have a value. F' is the derivative of F by the rules of <see cref="Derivative"/>.</summary>
-    public static Finding IsAntiderivative(Term F, Term f) => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F) : new Finding.Unknown("it is nested too deeply");
+    public static Finding IsAntiderivative(Term F, Term f) => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is") : new Finding.Unknown("it is nested too deeply");
 
     // The claim is about those x only for which this other term has a value too. So its parts, and those of a derivative, tell signs as well as those of the two sides.
-    private static Finding AreEqual(Term left, Term right, Term other)
+    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs)
     {
         var difference = left - right;
         var hasValue = new List<Rational>();
@@ -42,11 +42,11 @@ public static class ForEveryX
         // For a difference as small as 10^-300, which takes longer.
         foreach (var x in hasValue.Take(10))
             if (Enclosure.Of(difference, 1024, x) is { } number && Refuted(number, x) is { } refuted) return refuted;
-        return new Finding.Unknown("no x was found for which the two sides differ, and it is not proved that there is none");
+        return new Finding.Unknown("no x was found for which they differ, and it is not proved that there is none");
 
-        static Finding? Refuted(Enclosure number, Rational x)
-            => number.Low.Sign > 0 ? new Finding.Refuted($"for x = {x} the left side is larger")
-             : number.High.Sign < 0 ? new Finding.Refuted($"for x = {x} the right side is larger")
+        Finding? Refuted(Enclosure number, Rational x)
+            => number.Low.Sign > 0 ? new Finding.Refuted($"for x = {x} {leftIs} larger")
+             : number.High.Sign < 0 ? new Finding.Refuted($"for x = {x} {rightIs} larger")
              : null;
     }
 }

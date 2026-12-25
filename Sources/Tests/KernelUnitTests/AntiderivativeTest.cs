@@ -25,7 +25,7 @@ public class AntiderivativeTest
         """{"status":"proved","claim":"for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f"}""",
         Claims.Check("""{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"}"""));
     [Fact] public void TheWrongSign() => Assert.Equal(
-        """{"status":"refuted","reason":"for x = 2 the left side is larger","claim":"for every real x for which F = x*ln(x) + x, its derivative F' by the rules and f = ln(x) have a value: F' = f"}""",
+        """{"status":"refuted","reason":"for x = 2 F' is larger","claim":"for every real x for which F = x*ln(x) + x, its derivative F' by the rules and f = ln(x) have a value: F' = f"}""",
         Claims.Check("""{"antiderivative": "x*ln(x) + x", "of": "ln(x)", "for all": "x"}"""));
 
     [Theory]
@@ -134,6 +134,7 @@ public class AntiderivativeTest
     [InlineData("sqrt(x^2 + x^3)*sqrt(x^2 + x^3)/sqrt(x^2)", "1 + 2x")]
     [InlineData("arctan(sqrt(x^2 - 1))", "1/(sqrt(x^2)*sqrt(x^2 - 1))")]
     [InlineData("-ln((1 + sqrt(1 + x^2))/x)", "1/(abs(x)*sqrt(1 + x^2)) + (x - 2)*(x - 1/2)")]
+    [InlineData("x^((3))/3", "abs(x)^((3))/x")] [InlineData("x^(4/2)/2", "abs(x)")]
     public void Refuted(string F, string f) => Assert.Equal("refuted", Check(F, f));
 
     // ---- false, but right for each x that is tried
