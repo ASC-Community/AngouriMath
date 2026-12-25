@@ -158,7 +158,7 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x^2 = 2", "{ sqrt(2), -sqrt(2) }", "the real roots of x^2 - 2 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2)")]
     [InlineData("x^2 + 1 = 0", "{ }", "x^2 + 1 = 0 has no real roots")]
     [InlineData("x^4 - 10x^2 + 1 = 0", "{ sqrt(3) - sqrt(2), sqrt(2) - sqrt(3), sqrt(2) + sqrt(3), -sqrt(2) - sqrt(3) }", "the real roots of x^4 - 10*x^2 + 1 = 0 are exactly: sqrt(3) - sqrt(2); sqrt(2) - sqrt(3); sqrt(2) + sqrt(3); -sqrt(2) - sqrt(3)")]
-    [InlineData("x^5 - x - 1 = 0", "{ 1.1673039782614186842560458998548 }", "the real roots of x^5 - x - 1 = 0 are exactly: one between 1.167303978161 and 1.167303978361")]
+    [InlineData("x^5 - x - 1 = 0", "{ 1.1673039782614186842560458998548 }", "the real roots of x^5 - x - 1 = 0 are exactly: one between 1.167303978144 and 1.167303978379")]
     [InlineData("x^3 = 2", "{ 2^(1/3) }", "the real roots of x^3 - 2 = 0 are exactly: exp(1/3*ln(2))")]
     [InlineData("(x-a)*(x-b) = 0", "{ a, b }", "for all real a, b, the real roots of x^2 - a*x - b*x + a*b = 0 are exactly: a; b")]
     [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0 }", "for all real a with a >= 0, the real roots of x^2 - a = 0 are exactly: sqrt(a); -sqrt(a); and for all real a with a < 0, x^2 - a = 0 has no real roots")]
@@ -167,8 +167,14 @@ public class RootsTest(ITestOutputHelper output)
     // Not both a >= 0 and -a > 0, so there are two cases and not four.
     [InlineData("x = a", "{ a provided a >= 0, a provided -a > 0 }", "for all real a with a >= 0, the real roots of x - a = 0 are exactly: a; and for all real a with a < 0, the real roots of x - a = 0 are exactly: a")]
     [InlineData("x^2 = a^2 + b^2", "{ sqrt(a^2 + b^2) provided a^2 + b^2 >= 0, -sqrt(a^2 + b^2) provided a^2 + b^2 >= 0 }", "for all real a, b, the real roots of x^2 - a^2 - b^2 = 0 are exactly: sqrt(a^2 + b^2); -sqrt(a^2 + b^2)")]
-    [InlineData("x^2 = 2", "{ 1.4142135623730950488, -1.4142135623730950488 }", "the real roots of x^2 - 2 = 0 are exactly: one between 1.414213562273 and 1.414213562473; one between -1.414213562474 and -1.414213562274")]
-    [InlineData("(x^2 - 2) * (x^3 - x - 1) = 0", "{ sqrt(2), -sqrt(2), 1.3247179572447460259609 }", "the real roots of x^5 - 3*x^3 - x^2 + 2*x + 2 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one between 1.324717957144 and 1.324717957344")]
+    [InlineData("x^2 = 2", "{ 1.4142135623730950488, -1.4142135623730950488 }", "the real roots of x^2 - 2 = 0 are exactly: one between 1.414213562231 and 1.414213562515; one between -1.414213562515 and -1.414213562231")]
+    [InlineData("(x^2 - 2) * (x^3 - x - 1) = 0", "{ sqrt(2), -sqrt(2), 1.3247179572447460259609 }", "the real roots of x^5 - 3*x^3 - x^2 + 2*x + 2 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one between 1.324717957112 and 1.324717957378")]
+    [InlineData("x^2 = 2 * 10^20", "{ 14142135623.730950488, -14142135623.730950488 }", "the real roots of x^2 - 200000000000000000000 = 0 are exactly: one between 14142135622.31 and 14142135625.15; one between -14142135625.15 and -14142135622.31")]
+    [InlineData("x^3 = 2 * 10^(-30)", "{ 0.000000000125992104989487316476721 }", "the real roots of x^3 - 1/500000000000000000000000000000 = 0 are exactly: one between 0.0000000001259921049768 and 0.0000000001259921050021")]
+    [InlineData("x^2 = 2 * 10^40", "{ 141421356237309504880.16887242096980785, -141421356237309504880.16887242096980785 }", "the real roots of x^2 - 20000000000000000000000000000000000000000 = 0 are exactly: one between 141421356223167369256 and 141421356251451640504; one between -141421356251451640504 and -141421356223167369256")]
+    [InlineData("x^3 - x^2 = 0", "{ 0 * 2^(1/3), 1 }", "the real roots of x^3 - x^2 = 0 are exactly: 0*exp(1/3*ln(2)); 1")]
+    // These codomains change nothing for real numbers.
+    [InlineData("domain(x, RR) = domain(a + 1, CC)", "{ domain(domain(a, RR) + 1, Any) }", "for all real a, the real roots of x - a - 1 = 0 are exactly: a + 1")]
     [InlineData("x + b = 0", "{ -1 provided b = 1, -b provided not b = 1 }", "for all real b with b - 1 = 0, the real roots of x + b = 0 are exactly: -1; and for all real b with b - 1 != 0, the real roots of x + b = 0 are exactly: -b")]
     [InlineData("x^2 + 1 = 0", "{ 0 provided 1 > 2 }", "x^2 + 1 = 0 has no real roots")]
     [InlineData("x_1 = x", "{ x_1 }", "for all real a, the real roots of -x + a = 0 are exactly: a. Here a stands for x_1")]
@@ -210,6 +216,8 @@ public class RootsTest(ITestOutputHelper output)
     // Of these two one is a root, and the other is not, though it is as close as 10^(-40).
     [InlineData("x^3 = 2", "{ 2^(1/3), 2^(1/3) + 10^(-40) }", "exp(1/3*ln(2)) + 1/10000000000000000000000000000000000000000 is not a root")]
     [InlineData("x^5 - x - 1 = 0", "{ 1.167303979261418684256 }", "")]
+    // 10 digits are asked of a small number too. 10^(-20) is not 1.41 10^(-11).
+    [InlineData("x = 10^(-20)", "{ 0.0000000000141421356237309504880168872420969807 }", "")]
     [InlineData("0 * x = 0", "{ 0 }", "every real number is a root of the zero polynomial")]
     [InlineData("(x^2 - 2) * (x^3 - x - 1) = 0", "{ sqrt(2 + 10^(-40)), -sqrt(2), 1.3247179572447460259609 }", "0 + sqrt(20000000000000000000000000000000000000001/10000000000000000000000000000000000000000) is not a root")]
     [InlineData("a * x = b", "{ a / b }", "")]
@@ -237,7 +245,29 @@ public class RootsTest(ITestOutputHelper output)
     // 0^0 has no value, so 0 is no solution of this one.
     [InlineData("x^0 = 1", "{ }", "0^0 has no value")]
     [InlineData("x = 1.4142135623730950488 * a", "{ 1.4142135623730950488 * a }", "1.4142135623730950488 is a rounded number")]
-    [InlineData("domain(x, ZZ) = 2 * a", "{ 2 * a }", "domain(x, ZZ) has a value in Integer only")]
+    [InlineData("domain(x, ZZ) = 2 * a", "{ 2 * a }", "a part of the kind Variable has the codomain Integer, which may change its value")]
+    // domain(e, D) has no value where that of e is not in D. This is found wherever it is: around a number, a rounded one, a sum, a condition, "provided", the equation or the answer.
+    [InlineData("x = a", "{ domain(sqrt(a), RR)^2 }", "a part of the kind Powf has the codomain Real, which may change its value")]
+    [InlineData("domain(sqrt(x), RR)^2 = -4", "{ -4 }", "a part of the kind Powf has the codomain Real, which may change its value")]
+    [InlineData("domain(x = a, ZZ)", "{ a }", "a part of the kind Equalsf has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "domain({ a }, ZZ)", "a part of the kind FiniteSet has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "{ domain(a, ZZ) }", "a part of the kind Variable has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "{ domain(a + 1, QQ) - 1 }", "a part of the kind Sumf has the codomain Rational, which may change its value")]
+    [InlineData("x = a", "{ domain(a provided 1 > 0, ZZ) }", "a part of the kind Providedf has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "{ a provided domain(a > 0, ZZ), a provided a <= 0 }", "a part of the kind Greaterf has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "{ a provided domain(a > 0 and a > 1, ZZ), a provided a <= 1 }", "a part of the kind Andf has the codomain Integer, which may change its value")]
+    [InlineData("x = a", "{ a provided domain(a, ZZ) > 0, a provided a <= 0 }", "a part of the kind Variable has the codomain Integer, which may change its value")]
+    [InlineData("x = 1/2", "{ domain(1/2, ZZ) }", "a part of the kind Rational has the codomain Integer, which may change its value")]
+    [InlineData("x^5 - x - 1 = 0", "{ domain(1.1673039782614186842560458998548, ZZ) }", "a part of the kind Real has the codomain Integer, which may change its value")]
+    [InlineData("x = 1", "{ 1.234567E-24000 }", "1.234567E-24000 is too large or too small")]
+    [InlineData("x^40 = 2", "{ 1.234567E-2000 }", "the degree is too high for numbers of this length")]
+    // The engine writes this. The imaginary part is real by itself, so its codomain changes nothing.
+    [InlineData("x = a", "{ a provided Im(sqrt(a)) = 0 }", "Im(sqrt(a)) is not made of letters, fractions and one square root")]
+    // For a = -1 a side is not real, and then the comparison has no value.
+    [InlineData("x = 5", "{ 5 provided sqrt(a) >= sqrt(a) }", "the condition sqrt(a) >= sqrt(a) does not compare two polynomials")]
+    [InlineData("x = 5", "{ 5 provided sqrt(-2) > sqrt(-2) - 1 }", "the condition sqrt(-2) > sqrt(-2) - 1 does not compare two polynomials")]
+    [InlineData("x = 5", "{ 5 provided not sqrt(a) < sqrt(a) }", "the condition not sqrt(a) < sqrt(a) does not compare two polynomials")]
+    [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, 7 provided sqrt(a) < sqrt(a) + 1 and a < 0 }", "the condition sqrt(a) < sqrt(a) + 1 and a < 0 does not compare two polynomials")]
     // The engine's number is right, but the root of a number below 0 has no term.
     [InlineData("x^3 = -2", "{ (-2)^(1/3) }", "no real number was found for (-2) ^ (1/3)")]
     [InlineData("x = a", "{ sqrt(1 + sqrt(a)) }", "it has a square root in a square root")]
@@ -260,7 +290,7 @@ public class RootsTest(ITestOutputHelper output)
     {
         var result = Roots("x^3 = 2", "{ 2^(1/3) + (10^(-90))^20 }");
         Assert.Equal(CheckStatus.ProvedInPart, result.Status);
-        Assert.Equal("the real roots of x^3 - 2 = 0 are exactly: one between 1.259921049794 and 1.259921049994", result.Claim);
+        Assert.Equal("the real roots of x^3 - 2 = 0 are exactly: one between 1.259921049768 and 1.259921050021", result.Claim);
         Assert.StartsWith("whether exp(1/3*ln(2)) + ", Assert.Single(result.LeftOut));
     }
 

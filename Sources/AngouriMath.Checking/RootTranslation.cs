@@ -18,8 +18,12 @@ namespace AngouriMath.Checking;
 /// <summary>Entities as (c + m sqrt(r/t))/q, where all five are polynomials in letters. Polynomials are such numbers too, with m = 0 and q = 1.</summary>
 /// <remarks>
 /// Rule 3. Give each variable a real number. If q and t are not 0 then, and r/t is at least 0 if m is not the polynomial 0, the entity has this value.
-/// So whatever has to be different from 0 is kept: a/a stays a/a, and b/(1/a) is a b/a.
-/// Each step is also right for r/t below 0, where the engine goes through complex numbers: sqrt(s) sqrt(s) = s, and sqrt(k^2 s) = k sqrt(s) for a number k above 0.
+/// An entity can have no value for three reasons, and this is where each of them is seen:
+/// - Something is divided by 0. Whatever has to be different from 0 is kept in q and t: a/a stays a/a, and b/(1/a) is a b/a.
+/// - A part is not in its codomain. <see cref="Translation.WhyNotRead"/> refuses such an entity before anything is read.
+/// - A side of a comparison is not real. <see cref="RootsWithLetters"/> takes only sides without a root, each by itself.
+/// A part of a number may be not real. Then the engine goes through complex numbers, and each step is right there too: sqrt(s) sqrt(s) = s also for s below 0,
+/// and sqrt(k^2 s) = k sqrt(s) for a number k above 0. So sqrt(a) - sqrt(a) is 0 for a = -1, but sqrt(a) >= sqrt(a) has no value.
 /// </remarks>
 internal sealed class RootTranslation(Translation translation)
 {
@@ -52,11 +56,9 @@ internal sealed class RootTranslation(Translation translation)
 
     private RootWithNames New(Entity e) => WhyNot is not null ? No("") : e switch
     {
-        Integer { Codomain: >= Domain.Integer } or Rational { Codomain: >= Domain.Rational }
-            => ((Rational)e).ERational is { IsFinite: true } r ? new(Limited(Translation.FractionOf(r)), 1) : No($"{e} is not a finite real number"),
+        Rational { ERational: var q } => q is { IsFinite: true } r ? new(Limited(Translation.FractionOf(r)), 1) : No($"{e} is not a finite real number"),
         Real { IsFinite: true } => No($"{e} is a rounded number"),
         Number => No($"{e} is not a real number"),
-        { Codomain: < Domain.Real } => No($"{e} has a value in {e.Codomain} only"),
         Constant => No($"{e} is not a fraction"),
         Variable v => new(PolynomialInNames.Letter(translation.LetterOf(v)), 1),
         Sumf(var a, var b) => Add(New(a), New(b)),

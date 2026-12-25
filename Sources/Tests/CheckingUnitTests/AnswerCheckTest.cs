@@ -170,4 +170,45 @@ public class AnswerCheckTest
         using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
         Assert.Equal(CheckStatus.Proved, AnswerCheck.IsAntiderivative(f.ToEntity().Integrate("x"), f, "x").Status);
     }
+
+    /// <summary>domain(e, D) has no value where that of e is not in D, and no rule says this. It is found outside of what becomes a term too: around "+ C" and "provided", and in a condition.</summary>
+    [Theory]
+    [InlineData("domain(x^2/2 + C, ZZ)", "x", "a part of the kind Sumf has the codomain Integer, which may change its value")]
+    [InlineData("x^2/2 + domain(C, ZZ)", "x", "a part of the kind Variable has the codomain Integer, which may change its value")]
+    [InlineData("domain(x^2/2 provided x > 0, ZZ)", "x", "a part of the kind Providedf has the codomain Integer, which may change its value")]
+    [InlineData("x^2/2 provided domain(x > 0, ZZ)", "x", "a part of the kind Greaterf has the codomain Integer, which may change its value")]
+    [InlineData("domain(x^2, QQ)/2", "x", "a part of the kind Powf has the codomain Rational, which may change its value")]
+    [InlineData("x^2/2", "domain(x + 0, ZZ)", "a part of the kind Sumf has the codomain Integer, which may change its value")]
+    [InlineData("2/3 * domain(sqrt(x), RR)^3", "sqrt(x)", "a part of the kind Powf has the codomain Real, which may change its value")]
+    public void ACodomainIsRefused(string F, string f, string reason)
+    {
+        foreach (var result in new[] { Antiderivative(F, f), Equal(F, f), Equal(f, F) }) Assert.Equal((CheckStatus.NotChecked, "", reason), (result.Status, result.Claim, result.Reason));
+    }
+
+    [Fact]
+    public void ACodomainThatChangesNothing() => Assert.Equal(CheckStatus.Proved, Antiderivative("domain(domain(x, RR)^2, CC)/2 + C", "domain(x, RR)").Status);
+
+    /// <summary>All codomains around all kinds of nodes. Where the engine has another value than without the codomain, for one of these numbers, the entity must be refused, and also inside others.</summary>
+    [Fact]
+    public void ACodomainThatChangesAValueIsRefused()
+    {
+        var (changed, read) = (0, 0);
+        static Entity Read(string text) => text.ToEntity();
+        // Entity.Substitute does not find the variable in domain(a, D).
+        static Entity Value(Entity e, string number) => e.Replace(part => part is Variable { Name: "a" } ? Read(number).WithCodomain(part.Codomain) : part).Evaled.WithCodomain(Domain.Any);
+        foreach (var text in new[] { "2", "1/2", "1.1673039782614186842560458998548", "pi", "a", "a + 1", "1 - a", "2 * a", "a / 2", "a^2", "sqrt(a)", "ln(a)", "log(2, a)", "sin(a)", "arctan(a)", "abs(a)", "sgn(a)", "a mod 2", "Re(a)", "Im(sqrt(a))", "arg(a)",
+            "a > 0", "a >= 1", "a < 1", "a <= 2", "a = 2", "not a > 0", "a > 0 and a < 2", "a > 1 or a < 0", "a provided a > 0", "{ a }", "a^2 = a" })
+        foreach (var domain in Enum.GetValues<Domain>())
+        {
+            var (e, narrow) = (Read(text), Read(text).WithCodomain(domain));
+            var changes = new[] { "-1", "1/2", "2", "1.1673039782614186842560458998548" }.Any(number => Value(e, number) != Value(narrow, number));
+            var refused = new[] { narrow, new Entity.Providedf(narrow, true), new Entity.Providedf(1, narrow), new Entity.Set.FiniteSet(narrow) + 1, new Entity.Equalsf(narrow, 1), new Entity.Notf(narrow) }
+                .SelectMany(all => new[] { AnswerCheck.AreEqual(all, 1), AnswerCheck.IsAntiderivative(all, 1, "x"), AnswerCheck.AreAllRealRoots(all, "x", new Entity.Set.FiniteSet()), AnswerCheck.AreAllRealRoots(new Entity.Equalsf("x", 1), "x", all) })
+                .Select(result => result.Reason.Contains("which may change its value")).Distinct().Single();
+            Assert.True(refused || !changes, $"{text} in {domain}");
+            if (changes) changed++;
+            if (!refused) read++;
+        }
+        Assert.True(changed > 100 && read > 50, $"{changed} {read}");
+    }
 }

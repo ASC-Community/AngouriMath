@@ -18,6 +18,7 @@ namespace AngouriMath.Checking;
 
 /// <summary>Entities as terms of the kernel. All of them share one table of letters.</summary>
 /// <remarks>
+/// The rules are about entities without a codomain that changes something. <see cref="WhyNotRead"/> refuses all others first.
 /// Rule 1. Give each variable a real number. If the term has a value then, the entity has the same value.
 /// Rule 2. If the entity has a real value then and the term has none, <see cref="RealValues"/> says so.
 /// A claim that is proved is about the terms. With both rules it is about the entities: where all have real values and nothing is left out,
@@ -42,10 +43,10 @@ internal sealed class Translation
     public Translation(string x, params Entity[] all)
     {
         letters[x] = 'x';
-        if (NamesIn(all) is not { } names) { WhyNot = TooDeep; return; }
+        if (WhyNotRead(all) is { } why) { WhyNot = why; return; }
         // By name, as a variable is its name: x and domain(x, RR) are not equal as entities, and are the same x.
         // Names of one letter come first, so that they keep it.
-        foreach (var name in names.OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal))
+        foreach (var name in NamesIn(all).OrderBy(name => name.Length).ThenBy(name => name, StringComparer.Ordinal))
             if (!letters.ContainsKey(name))
             {
                 if (Free.Except(letters.Values).ToList() is not [var next, ..] free) { WhyNot = "it has too many variables"; return; }
@@ -53,16 +54,43 @@ internal sealed class Translation
             }
     }
 
-    /// <summary>The names of all variables. Null if an entity is nested too deeply. This is the first thing asked, as the engine's own methods use up the stack then.</summary>
-    internal static HashSet<string>? NamesIn(params Entity[] all)
+    /// <summary>Why these entities must not be read at all, or null. This is the first thing asked about whatever comes from outside, and about the whole of it: an answer with its conditions, and an equation.</summary>
+    /// <remarks>
+    /// The engine's own methods use up the stack if an entity is nested too deeply. And domain(e, D) has no value where that of e is not in D. No rule says this,
+    /// so nothing that follows looks at a codomain.
+    /// </remarks>
+    internal static string? WhyNotRead(params Entity[] all)
     {
-        var (names, depth) = (new HashSet<string>(), 0);
-        for (IReadOnlyCollection<Entity> level = all; level.Count > 0; level = level.SelectMany(e => e.DirectChildren).ToHashSet<Entity>(ReferenceEqualityComparer.Instance))
+        var depth = 0;
+        foreach (var level in Levels(all))
         {
-            if (++depth > Deepest) return null;
-            names.UnionWith(level.OfType<Variable>().Where(v => v is not Constant).Select(v => v.Name));
+            if (++depth > Deepest) return TooDeep;
+            // Only its kind is written. The whole entity could use up the stack, as the depth is not known yet.
+            if (level.FirstOrDefault(e => !CodomainChangesNothing(e)) is { } e) return $"a part of the kind {e.GetType().Name} has the codomain {e.Codomain}, which may change its value";
         }
-        return names;
+        return null;
+    }
+
+    /// <summary>Whether the entity has the same value as with any other codomain, for real variables.</summary>
+    private static bool CodomainChangesNothing(Entity e) => e.Codomain == Domain.Any || e switch
+    {
+        Integer => e.Codomain >= Domain.Integer,
+        Rational => e.Codomain >= Domain.Rational,
+        // A variable is a real number, and pi, e and |a| are real too, as is whatever the engine gives this codomain by itself.
+        Real or Variable or Absf or Ref or Imf or Argf or Modf => e.Codomain >= Domain.Real,
+        Statement => e.Codomain == Domain.Boolean,
+        ContinuousNode => e.Codomain >= Domain.Complex,
+        // Such as "a provided c", and sets. Some others, such as the number of elements of a set, have a smaller codomain by themselves. No rule reads those.
+        _ => false
+    };
+
+    /// <summary>The names of all variables, in entities that can be read.</summary>
+    internal static HashSet<string> NamesIn(params Entity[] all) => [.. Levels(all).SelectMany(level => level).OfType<Variable>().Where(v => v is not Constant).Select(v => v.Name)];
+
+    // The entities, their parts, the parts of those, and so on.
+    private static IEnumerable<IReadOnlyCollection<Entity>> Levels(Entity[] all)
+    {
+        for (IReadOnlyCollection<Entity> level = all; level.Count > 0; level = level.SelectMany(e => e.DirectChildren).ToHashSet<Entity>(ReferenceEqualityComparer.Instance)) yield return level;
     }
 
     /// <summary>Why there is no term.</summary>
@@ -97,11 +125,10 @@ internal sealed class Translation
 
     private Term? New(Entity e) => e switch
     {
-        Integer { Codomain: >= Domain.Integer } or Rational { Codomain: >= Domain.Rational } => ((Rational)e).ERational is { IsFinite: true } r
+        Rational { ERational: var q } => q is { IsFinite: true } r
             ? FractionOf(r) : No($"{e} is not a finite real number"),
-        Real { IsFinite: true } and not Rational => No($"{e} is a rounded number"),
+        Real { IsFinite: true } => No($"{e} is a rounded number"),
         Number => No($"{e} is not a real number that can be written exactly"),
-        { Codomain: < Domain.Real } => No($"{e} has a value in {e.Codomain} only"),
         Constant { Name: "pi" } => Term.Pi,
         Constant { Name: "e" } => Exp(1),
         Constant => No($"{e} has no counterpart in the kernel"),

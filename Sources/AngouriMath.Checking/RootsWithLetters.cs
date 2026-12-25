@@ -177,18 +177,19 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             case Andf(var a, var b): return Read(a, reader) is { } one && Read(b, reader) is { } other
                 ? new([.. one.Holds, .. other.Holds], [.. one.Fails, .. other.Fails.Select(fails => (List<Condition>)[.. one.Holds, .. fails])], [.. one.Under, .. other.Under]) : null;
             case Notf(var a): return Read(a, reader) is { Fails: [var fails] } not ? new(fails, [not.Holds], not.Under) : null;
-            case Equalsf(var a, var b): return Compare(a - b, Signs.Zero);
-            case Greaterf(var a, var b): return Compare(a - b, Signs.Positive);
-            case GreaterOrEqualf(var a, var b): return Compare(a - b, Signs.AtLeastZero);
-            case Lessf(var a, var b): return Compare(a - b, Signs.Negative);
-            case LessOrEqualf(var a, var b): return Compare(a - b, Signs.AtMostZero);
+            case Equalsf(var a, var b): return Compare(a, b, Signs.Zero);
+            case Greaterf(var a, var b): return Compare(a, b, Signs.Positive);
+            case GreaterOrEqualf(var a, var b): return Compare(a, b, Signs.AtLeastZero);
+            case Lessf(var a, var b): return Compare(a, b, Signs.Negative);
+            case LessOrEqualf(var a, var b): return Compare(a, b, Signs.AtMostZero);
             default: return null;
         }
 
-        // n/q has the sign of n q.
-        Cases? Compare(Entity e, Signs signs)
+        // Each side has to be a real number by itself. For a = -1 the difference of sqrt(a) and sqrt(a) is 0, but sqrt(a) >= sqrt(a) has no value.
+        Cases? Compare(Entity a, Entity b, Signs signs)
         {
-            if (reader.Of(e) is not { Factor.IsZero: true } number) return null;
+            if (reader.Of(a) is not { Factor.IsZero: true } || reader.Of(b) is not { Factor.IsZero: true } || reader.Of(a - b) is not { Factor.IsZero: true } number) return null;
+            // n/q has the sign of n q.
             var g = number.Center * number.Below;
             List<PolynomialInNames> under = Number(number.Below) is null ? [number.Below] : [];
             // Such as a^2 + b^2 >= 0: then +sqrt(a^2 + b^2) and -sqrt(a^2 + b^2) are the real roots of x^2 = a^2 + b^2 for all numbers.

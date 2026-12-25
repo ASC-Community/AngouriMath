@@ -45,12 +45,12 @@ public static partial class AnswerCheck
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
     public static Checked IsAntiderivative(Entity F, Entity f, Variable x)
     {
-        if (Translation.NamesIn(F, f) is null) return NestedTooDeeply;
+        if (Translation.WhyNotRead(F, f) is { } why) return NotChecked(why);
         // The constant of integration has the derivative 0, and is one letter less.
-        if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f)!.Contains(c.Name)) F = before;
+        if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f).Contains(c.Name)) F = before;
         var (bare, condition) = WithoutCondition(F);
         var translation = new Translation(x.Name, bare, f);
-        if (translation.Of(bare) is not { } termOfF || translation.Of(f) is not { } termOff) return new(CheckStatus.NotChecked, "", [], translation.WhyNot!);
+        if (translation.Of(bare) is not { } termOfF || translation.Of(f) is not { } termOff) return NotChecked(translation.WhyNot!);
         var letters = string.Join(", ", translation.Letters.Prepend('x'));
         return Result(ForEveryX.IsAntiderivative(termOfF, termOff, null, translation.Letters),
             $"for every real {letters} for which F = {termOfF}, its derivative F' by the rules and f = {termOff} have a value: F' = f", translation, [condition],
@@ -60,19 +60,19 @@ public static partial class AnswerCheck
     /// <summary>Checks that left = right.</summary>
     public static Checked AreEqual(Entity left, Entity right)
     {
-        if (Translation.NamesIn(left, right) is null) return NestedTooDeeply;
+        if (Translation.WhyNotRead(left, right) is { } why) return NotChecked(why);
         var ((a, one), (b, other)) = (WithoutCondition(left), WithoutCondition(right));
         // Which variable is the x of the kernel makes no difference to the claim.
-        var names = Translation.NamesIn(a, b)!;
+        var names = Translation.NamesIn(a, b);
         var x = names.OrderBy(name => name != "x").ThenBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
         var translation = new Translation(x, a, b);
-        if (translation.Of(a) is not { } s || translation.Of(b) is not { } t) return new(CheckStatus.NotChecked, "", [], translation.WhyNot!);
+        if (translation.Of(a) is not { } s || translation.Of(b) is not { } t) return NotChecked(translation.WhyNot!);
         return Result(ForEveryX.AreEqual(s, t, translation.Letters),
             names.Count > 0 ? $"for every real {string.Join(", ", translation.Letters.Prepend('x'))} for which both sides have a value: {s} = {t}" : $"{s} = {t}", translation, [one, other],
             () => LeftOut.Of(translation, x, (a, s, "the left side"), (b, t, "the right side"), isAntiderivative: false));
     }
 
-    private static Checked NestedTooDeeply => new(CheckStatus.NotChecked, "", [], Translation.TooDeep);
+    internal static Checked NotChecked(string why) => new(CheckStatus.NotChecked, "", [], why);
 
     // Without its condition an answer says more. So if that is proved, the answer is right where the condition holds.
     internal static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);

@@ -24,7 +24,7 @@ internal static class LeftOut
 
     public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
     {
-        var names = Translation.NamesIn(left.Entity, right.Entity)!.Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
+        var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
         var parts = new Dictionary<string, List<string>>();
         foreach (var region in Regions(names))
         {
