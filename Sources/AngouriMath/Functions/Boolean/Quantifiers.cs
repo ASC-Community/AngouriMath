@@ -798,20 +798,48 @@ namespace AngouriMath.Functions.Boolean
                         (Signum.Positive, Signum.Positive) => Signum.Positive,
                         _ => Signum.NonNegative,
                     };
-                // A positive base to any real power; the exponent is real where it mentions
-                // nothing but x, which ranges over whole numbers.
-                case Powf(var @base, var exponent) when exponent.Vars.All(v => v == x):
+                // A positive base to any real power, where the power is real: 3^(i pi x / ln(3)) is -1 at 1,
+                // and 2^(1/(x - 1)) has no value there. https://github.com/asc-community/AngouriMath/issues/3201
+                case Powf(var @base, var exponent):
                     return Sign(@base, x, set, isExact) switch
                     {
-                        Signum.Positive => Signum.Positive,
+                        Signum.Positive when IsRealAtEveryMember(exponent, x, set, isExact) => Signum.Positive,
                         Signum.NonNegative when exponent.Evaled is Integer { IsNegative: false } => Signum.NonNegative,
-                        _ => exponent.Evaled is Integer { EInteger.IsEven: true } && @base.Vars.All(v => v == x) ? Signum.NonNegative : null,
+                        _ => exponent.Evaled is Integer { EInteger.IsEven: true, IsNegative: false } && IsRealAtEveryMember(@base, x, set, isExact) ? Signum.NonNegative : null,
                     };
                 case Factorialf(var argument) when argument.Vars.All(v => v == x) && IsWholePolynomial(argument):
                     return Sign(argument, x, set, isExact) is not null ? Signum.Positive : null;
                 default:
                     return SignOfPolynomial(expr, x, set, isExact);
             }
+        }
+
+        /// <summary>
+        /// Whether the expression has a real value at every member of the set, read off its shape. It mentions
+        /// nothing but <paramref name="x"/>, a divisor in it has a sign, a root is of something that is not
+        /// negative, and a logarithm of something positive.
+        /// </summary>
+        private static bool IsRealAtEveryMember(Entity expr, Variable x, Set set, bool isExact)
+        {
+            bool IsReal(Entity part) => IsRealAtEveryMember(part, x, set, isExact);
+            bool IsPositive(Entity part) => Sign(part, x, set, isExact) == Signum.Positive;
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Real { IsFinite: true };
+            return expr switch
+            {
+                Variable => WithinReals(set),
+                Sumf(var a, var b) => IsReal(a) && IsReal(b),
+                Minusf(var a, var b) => IsReal(a) && IsReal(b),
+                Mulf(var a, var b) => IsReal(a) && IsReal(b),
+                Divf(var a, var b) => IsReal(a) && IsReal(b) && (IsPositive(b) || IsPositive((-b).InnerSimplified)),
+                Powf(var @base, Integer { IsNegative: false }) => IsReal(@base),
+                Powf(var @base, var exponent) => IsReal(exponent)
+                    && (IsPositive(@base) || exponent.Evaled is Real { IsPositive: true } && Sign(@base, x, set, isExact) == Signum.NonNegative),
+                Logf(var @base, var antilogarithm) => @base.Evaled is Real { IsPositive: true, IsFinite: true } and not Integer(1) && IsPositive(antilogarithm),
+                Factorialf => IsPositive(expr),
+                Sinf or Cosf or Arctanf or Absf or Signumf or Floorf or Ceilf or Roundf => IsReal(expr.DirectChildren[0]),
+                _ => false,
+            };
         }
 
         /// <summary>

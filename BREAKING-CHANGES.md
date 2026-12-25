@@ -391,6 +391,18 @@ has no value.
 
 Over `RR` and the sets in it nothing changes. [#3209](https://github.com/asc-community/AngouriMath/issues/3209)
 
+### An exponential is positive in a proof only where its exponent is real
+
+**Silent.** A power of a positive number was taken for positive where the exponent mentions nothing but the whole number of the
+quantifier.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in ZZ* : 3^(i pi x / ln(3)) > 0` | `True` | `False`, being -1 at 1 |
+| `forall x in ZZ* : 2^x + (i x)^2 >= 0` | `True` | `False` |
+| `forall n in ZZ* : 2^(i n) > 0` | `True` | unevaluated |
+| `forall n in ZZ* : 2^(sqrt(1 - n)) > 0` | `True` | unevaluated | [#3201](https://github.com/asc-community/AngouriMath/issues/3201)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
