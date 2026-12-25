@@ -30,11 +30,11 @@ public static class Decide
     /// </remarks>
     public static Sign SignOf(Term term)
     {
-        for (var digits = 64; digits <= 4096; digits *= 4)
-            if (Enclosure.Of(term, digits) is { } number)
+        for (var bits = 64; bits <= 4096; bits *= 4)
+            if (Enclosure.Of(term, bits) is { } number)
             {
-                if (number.Low.Sign > 0) return Sign.Positive;
-                if (number.High.Sign < 0) return Sign.Negative;
+                if (number.Low > 0) return Sign.Positive;
+                if (number.High < 0) return Sign.Negative;
                 if (number.Low.IsZero && number.High.IsZero) return Sign.Zero;
             }
         return Sign.Unknown;

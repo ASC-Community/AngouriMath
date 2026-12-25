@@ -76,15 +76,16 @@ public readonly record struct Rational
 
     private static BigInteger? WholeSquareRoot(BigInteger n) => n.Sign >= 0 && FloorSquareRoot(n) is var r && r * r == n ? r : null;
 
-    /// <summary>The largest whole r with r^2 at most n, for n at least 0: one binary digit at a time from the highest.</summary>
+    /// <summary>The largest whole r with r^2 at most n, for n at least 0, by Newton's method.</summary>
+    /// <remarks>
+    /// Start above the root. The mean of r and n/r is never below the root, so each step rounded down is at least the wanted number. While
+    /// r is above that number the step goes down, so where it does not, r is the wanted number.
+    /// </remarks>
     internal static BigInteger FloorSquareRoot(BigInteger n)
     {
-        var r = BigInteger.Zero;
-        for (var bit = (int)(n.GetBitLength() / 2); bit >= 0; bit--)
-        {
-            var next = r + (BigInteger.One << bit);
-            if (next * next <= n) r = next;
-        }
+        if (n.IsZero) return n;
+        var r = BigInteger.One << (int)((n.GetBitLength() + 1) / 2);
+        while ((r + n / r) / 2 is var next && next < r) r = next;
         return r;
     }
 
