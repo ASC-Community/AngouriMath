@@ -151,6 +151,10 @@ public class WhatAgentsWriteTest
     [InlineData("ln(x)", "1/x", "\"x\"", "x = -2")] [InlineData("-4*ln(tan(x/2))", "-4/sin(x)", "\"x\"", "x = -2")] [InlineData("ln(x - 3)", "1/(x - 3)", "\"x\"", "x = 2")] [InlineData("x^3/x/2", "x", "\"x\"", "x = 0")]
     [InlineData("arctan(x*sqrt(a))/sqrt(a)", "1/(1 + a*x^2)", """["x", "a"]""", "x = 2, a = -1")] [InlineData("sin(a*x)/a", "cos(a*x)", """["x", "a"]""", null)] [InlineData("ln(x + 50)", "1/(x + 50)", "\"x\"", "x = -101/2")] [InlineData("ln(50 - b) + a*x", "a", """["x", "a", "b"]""", "x = 2, a = 1/100, b = 100")] [InlineData("(x + a)^0*x", "1", """["x", "a"]""", "x = 2, a = -2")]
     [InlineData("coth(e^x)", "-e^x*csch(e^x)^2", "\"x\"", null)] [InlineData("1/(e^x + 10^(-30) - e^x)", "0", "\"x\"", null)]    // F is large or small for some x, and has a value for each
+    // The part without a value is inside of another one. It needs more digits. It is a logarithm of 0. A root of 0 has a value.
+    [InlineData("x + 0*exp(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*sin(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*cos(ln(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*arctan(ln(x))", "1", "\"x\"", "x = -2")]
+    [InlineData("x + 0*sqrt(sqrt(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*ln(5 + sqrt(x))", "1", "\"x\"", "x = -2")] [InlineData("x + 0*ln(x^2)", "1", "\"x\"", "x = 0")]
+    [InlineData("x + 0*sqrt(x - 2 + sqrt(2)*x - sqrt(2)*x - 10^(-40))", "1", "\"x\"", "x = 2")] [InlineData("x + 0*(sqrt((x - 1)^2) + abs(exp(x) - e))", "1", "\"x\"", null)]
     // F has a value for each x here, or for x = 1. The enclosures do not show it.
     [InlineData("abs(exp(x) - e)**2/2", "exp(x)*(exp(x) - e)", "\"x\"", null)] [InlineData("ln(1 - tanh(50*x))", "-50*(1 + tanh(50*x))", "\"x\"", null)] [InlineData("x + 0*exp(exp(x))", "1", "\"x\"", null)]
     [InlineData("arcsinh(-exp(1/x))", "exp(1/x)/(x**2*sqrt(1 + exp(2/x)))", "\"x\"", null)] [InlineData("2/3*(e*x - e)**(3/2)/e", "sqrt(e)*sqrt(x - 1)", "\"x\"", null)]
