@@ -16,7 +16,8 @@ namespace AngouriMath.Kernel;
 /// <param name="c">The number, without x.</param><param name="side">1 for the x above c, and -1 for those below.</param>
 internal sealed class OneSidedLimit(Term c, int side)
 {
-    /// <summary>What is shown for a term t: it has a value for all x close enough to c on this side, and t / (h^Power L^LogPower) goes to the Factor. That is a number without x. It may be 0, and this is its Sign.</summary>
+    /// <summary>What is shown for a term t: it has a value for all x close enough to c on this side, and t / (h^Power L^LogPower) goes to the Factor.</summary>
+    /// <param name="Factor">A number without x. It may be 0.</param><param name="Power">The power of h.</param><param name="LogPower">The power of L.</param><param name="Sign">What is shown for the sign of the Factor.</param>
     internal sealed record Size(Term Factor, Rational Power, Rational LogPower, Sign Sign)
     {
         /// <summary>-1 if h^Power L^LogPower goes to 0, 1 if it goes to infinity, and 0 if it is 1.</summary>
@@ -26,11 +27,12 @@ internal sealed class OneSidedLimit(Term c, int side)
     }
 
     // To ask for more turns takes longer.
-    private const int MostTurns = 2, MostSizes = 2000;
+    private const int MostTurns = 2, MostSizes = 2000, MostWork = 20_000;
     private readonly Dictionary<Term, Size?>[] known = [.. Enumerable.Range(0, MostTurns + 1).Select(_ => new Dictionary<Term, Size?>(ReferenceEqualityComparer.Instance))];
     private readonly Dictionary<Term, Term?> slopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, Enclosure?> enclosures = new(ReferenceEqualityComparer.Instance);
-    private int sizes;
+    // How many sizes were asked for, and the steps of the algebra.
+    private int sizes, work;
 
     /// <summary>1 for the x above c, and -1 for those below.</summary>
     public int Side => side;
@@ -91,7 +93,15 @@ internal sealed class OneSidedLimit(Term c, int side)
     private Size New(Term factor, Rational power, Rational logPower) => new(factor, power, logPower, SignOf(factor));
 
     // Finer enclosures, as in Decide, would show little more here.
-    private Sign SignOf(Term number) => Enclosure.Of(number, 64, 0, enclosures) is not { } y ? Sign.Unknown
-        : y.Low.Sign > 0 ? Sign.Positive : y.High.Sign < 0 ? Sign.Negative
-        : y.Low.IsZero && y.High.IsZero || Algebra.ShowsZero(number) ? Sign.Zero : Sign.Unknown;
+    private Sign SignOf(Term number)
+    {
+        if (Enclosure.Of(number, 64, 0, enclosures) is not { } y) return Sign.Unknown;
+        if (y.Low.Sign > 0) return Sign.Positive;
+        if (y.High.Sign < 0) return Sign.Negative;
+        if (y.Low.IsZero && y.High.IsZero) return Sign.Zero;
+        if (work > MostWork) return Sign.Unknown;
+        var isZero = Algebra.ShowsZero(number, null, out var steps);
+        work += steps;
+        return isZero ? Sign.Zero : Sign.Unknown;
+    }
 }

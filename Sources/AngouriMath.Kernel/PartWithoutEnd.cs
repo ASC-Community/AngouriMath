@@ -41,8 +41,9 @@ internal sealed class PartWithoutEnd(Part part, OneSidedLimit end, Term far)
         return result;
     }
 
-    /// <summary>1, 0 or -1 if t is above 0, is 0, or is below 0 for each of these x. Null if none of that is shown. Before this is asked for t, HasSlope(t) has to be shown. It can also be asked for the derivative of t then.</summary>
+    /// <summary>1, 0 or -1 if t is above 0, is 0, or is below 0 for each of these x. Null if none of that is shown.</summary>
     /// <remarks>
+    /// Before this is asked for t, HasSlope(t) has to be shown. Then it can also be asked for the derivative of t.
     /// Without a sign from its parts: if the derivative is above 0 for each x, or below 0 for each, then t only rises or only falls from c to the far end.
     /// If it rises, it is above its limit at c, and nowhere above its value at the far end. If it falls, it is below its limit, and nowhere below that value.
     /// </remarks>
