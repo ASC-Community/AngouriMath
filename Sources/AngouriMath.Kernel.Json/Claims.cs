@@ -15,9 +15,9 @@ namespace AngouriMath.Kernel.Json;
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
-/// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
-/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first is the second.
-/// {"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
+/// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first is the second.
+/// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
@@ -31,8 +31,8 @@ public static class Claims
         try
         {
             var json = Object(request);
-            if (json.ContainsKey("integral of")) return Integral(json);
-            if (json.ContainsKey("for all")) return EqualForEveryX(json);
+            if (json.ContainsKey("integral_of")) return Integral(json);
+            if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
@@ -101,9 +101,9 @@ public static class Claims
     {
         var isAntiderivative = json.ContainsKey("antiderivative");
         foreach (var (key, _) in json)
-            if (!(key is "for all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
+            if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
-        if (Text(json["for all"], "for all") != "x") throw new NotReadException("\"for all\" has to be \"x\"");
+        if (Text(json["for_all"], "for_all") != "x") throw new NotReadException("\"for_all\" has to be \"x\"");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
@@ -120,9 +120,9 @@ public static class Claims
     private static string Integral(JsonObject json)
     {
         foreach (var (key, _) in json)
-            if (key is not ("integral of" or "from" or "to" or "is" or "antiderivative")) throw new NotReadException($"'{key}' is not known: an integral has \"integral of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
+            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
         var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
-        var f = Read("integral of", withX);
+        var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
         var note = withX.HasPowerForAbove0Only ? PowerNote : "";
         var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));

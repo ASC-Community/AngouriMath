@@ -19,22 +19,22 @@ public class IntegralWithExceptionsTest
 {
     private static JsonNode Answer(string f, string from, string to, string value, string? F)
     {
-        var request = new JsonObject { ["integral of"] = f, ["from"] = from, ["to"] = to, ["is"] = value };
+        var request = new JsonObject { ["integral_of"] = f, ["from"] = from, ["to"] = to, ["is"] = value };
         if (F is not null) request["antiderivative"] = F;
         return JsonNode.Parse(Claims.Check(request.ToJsonString()))!;
     }
     private static string? Check(string f, string from, string to, string value, string? F) => (string?)Answer(f, from, to, value, F)["status"];
 
     [Theory]
-    [InlineData("""{"integral of": "sqrt(x)", "from": "0", "to": "1", "is": "2/3", "antiderivative": "2/3*x*sqrt(x)"}""",
+    [InlineData("""{"integral_of": "sqrt(x)", "from": "0", "to": "1", "is": "2/3", "antiderivative": "2/3*x*sqrt(x)"}""",
         """{"status":"proved","claim":"the integral of sqrt(x) from 0 to 1 is 2/3"}""")]
-    [InlineData("""{"integral of": "1/sqrt(1 - x^2)", "from": "0", "to": "1", "is": "pi/2", "antiderivative": "arcsin(x)"}""",
+    [InlineData("""{"integral_of": "1/sqrt(1 - x^2)", "from": "0", "to": "1", "is": "pi/2", "antiderivative": "arcsin(x)"}""",
         """{"status":"proved","claim":"the integral of 1/sqrt(1 - x*x) from 0 to 1 is pi/2. It is meant as an improper integral where f has no value. Near x = 1 no value is shown"}""")]
-    [InlineData("""{"integral of": "1/sqrt(x)", "from": "0", "to": "1", "is": "3", "antiderivative": "2sqrt(x)"}""",
+    [InlineData("""{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "3", "antiderivative": "2sqrt(x)"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is smaller","claim":"the integral of 1/sqrt(x) from 0 to 1 is 3. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
-    [InlineData("""{"integral of": "1/sqrt(x)", "from": "0", "to": "1", "is": "2"}""",
+    [InlineData("""{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "2"}""",
         """{"status":"unknown","reason":"without an antiderivative this can only be refuted","claim":"the integral of 1/sqrt(x) from 0 to 1 is 2"}""")]
-    [InlineData("""{"integral of": "x/sqrt(x^2 - 1)", "from": "-2", "to": "2", "is": "0", "antiderivative": "sqrt(x^2 - 1)"}""",
+    [InlineData("""{"integral_of": "x/sqrt(x^2 - 1)", "from": "-2", "to": "2", "is": "0", "antiderivative": "sqrt(x^2 - 1)"}""",
         """{"status":"unknown","reason":"near x = -1 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of x/sqrt(x*x - 1) from -2 to 2 is 0"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
