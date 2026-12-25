@@ -12,13 +12,13 @@ namespace AngouriMath.Kernel;
 
 /// <summary>Shows that a number is 0 by the rules of algebra, such as pi (e + 1) - e pi - pi.</summary>
 /// <remarks>
-/// Every function in the number, such as pi or ln 2, becomes a letter. With letters, a number is one polynomial over another, by
-/// the rules for adding, multiplying and dividing fractions. If all coefficients of the polynomial above are 0, the number is 0,
+/// Every function in the number, such as pi or ln 2, becomes a letter. With letters, a number is a product of whole powers of polynomials, by
+/// the rules for adding, multiplying and dividing fractions. See <see cref="Fraction"/>. If all coefficients of a polynomial above the line are 0, the number is 0,
 /// whatever the letters stand for. Two functions become the same letter only if they are the same function of equal numbers.
 /// The coefficients have no functions, only fractions and roots, so <see cref="ZeroBound"/> decides about them.
 /// In a number without functions, the roots are the letters.
 /// Before ln x becomes a letter, it is written with simpler ones, by the rules at <see cref="Ln"/>.
-/// A power of e becomes a letter too, but a product has at most one: e^a e^b = e^(a + b). See <see cref="Settled"/> for the rest.
+/// A power of e becomes a letter too, but a product has at most one: e^a e^b = e^(a + b). See <see cref="Settled(Dictionary{string, Term})"/> for the rest.
 /// A product also has at most one sine or cosine, as two of them are a sum: sin a sin b = (cos(a - b) - cos(a + b))/2. See <see cref="SineOrCosine"/>.
 /// A sine or cosine of n arctan a + b, for a whole number n, is written with those of b. See <see cref="WithLessArctan"/>.
 /// So a sum such as 4 arctan 1 - pi is shown to be 0 by its sine. See <see cref="IsZeroAngle"/>.
@@ -29,7 +29,15 @@ namespace AngouriMath.Kernel;
 /// </remarks>
 internal sealed class Algebra
 {
-    private readonly record struct Fraction(Dictionary<string, Term> Above, Dictionary<string, Term> Below);
+    /// <summary>A number as a product: the size, times each polynomial to its power. A power below 0 is below the line, so 2 (a + 1)^3/b is 2 with (a + 1, 3) and (b, -1).</summary>
+    /// <remarks>
+    /// The product is not multiplied out before it has to be. So a factor that is above the line and below it is seen, and is taken out.
+    /// This loses no x, and adds none. All of it is about an x for which the whole claim has a value, with F for an antiderivative. A polynomial p gets a power below 0 only where a part of the claim
+    /// is divided by it, or has its logarithm, as for e^(-2 ln p) = p^(-2), or where it is above 0 for every x, as 1 + a^2 for arctan a. So then p is not 0 for this x.
+    /// Hence p^m p^n = p^(m + n): if m or n is below 0, p is not 0, and if both are not, it is so for p = 0 too, with p^0 = 1.
+    /// No two factors have the same polynomial, by <see cref="Same(Dictionary{string, Term}, Dictionary{string, Term})"/>, so a polynomial has one power.
+    /// </remarks>
+    private readonly record struct Fraction(Rational Size, (Dictionary<string, Term> Polynomial, int Power)[] Factors);
 
     private readonly bool rootsAreLetters, rulesForAngles;
     private readonly List<(Term Function, Fraction? Argument)> letters = [];
@@ -41,16 +49,17 @@ internal sealed class Algebra
     private readonly Dictionary<string, Fraction?> knownFactors = [];
     private readonly Dictionary<string, string?> knownPairs = [];
     private readonly List<Fraction> angles = [];
-    private readonly Dictionary<string, (int Index, int Sign)> knownAngles = [];
+    private readonly Dictionary<(Dictionary<string, Term>, int), Dictionary<string, Term>?> knownPowers = [];
     private readonly Dictionary<string, Dictionary<string, Term>?> knownPairsOfAngles = [];
     private readonly Dictionary<char, Fraction?> knownWithLessArctan = [];
     private readonly List<(Fraction A, Fraction Root)> atLeast0 = [];
     private readonly Dictionary<char, Fraction> simplerRoots = [];
-    private readonly Dictionary<(int, int), (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)?> knownOfArctan = [];
-    // One step of work takes up to some 0.1 milliseconds. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 200.
-    private const int MostWork = 20_000;
+    private readonly Dictionary<(int, int), (Fraction Cos, Fraction Sin)?> knownOfArctan = [];
+    // Most steps of work take some 0.001 milliseconds, and one with long numbers up to some 0.03. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 400.
+    private const int MostWork = 80_000;
     private int work;
     private bool sumsOfArctan;
+    private const int MostPower = 1000;
     private bool TooMuch => work > MostWork;
 
     private Algebra(bool rootsAreLetters, bool rulesForAngles) => (this.rootsAreLetters, this.rulesForAngles) = (rootsAreLetters, rulesForAngles);
@@ -79,8 +88,8 @@ internal sealed class Algebra
             shown = angles.Shows(term);
             steps += angles.work;
             if (shown) return true;
-            // What takes long there takes long here too, so half of that work counts.
-            work = angles.work / 2;
+            // What takes long there takes long here too, so half of that work counts. Its last step can count for more than was left, but it was not done then.
+            work = Math.Min(angles.work, MostWork) / 2;
         }
         if (algebra.letters.Any(letter => letter.Function is Term.Arctangent))
         {
@@ -96,15 +105,21 @@ internal sealed class Algebra
         return shown;
     }
 
-    private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction.Above) && !TooMuch;
+    private bool Shows(Term term) => HasLetters(term) && Read(term) is { } fraction && IsZero(fraction) && !TooMuch;
 
-    private bool IsZero(Dictionary<string, Term> polynomial) => Settled(polynomial) is { } settled && (settled.Values.All(IsZero) || HasOnlyZeroAngles(settled));
+    // A product is 0 if a factor is. In (|x| + x)(|x| - x) none is 0 for every x, so if there are two sums in it, it is multiplied out too.
+    private bool IsZero(Fraction x)
+        => Settled(x) is { } settled && (HasZero(settled) || settled.Factors.Count(factor => factor.Power > 0 && factor.Polynomial.Count > 1) > 1 && Polynomial(settled, 1) is { } all && Settled(all) is { } other && HasZero(other));
+
+    private bool HasZero(Fraction x) => x.Size.IsZero || x.Factors.Any(factor => factor.Power > 0 && IsZero(factor.Polynomial));
+
+    private bool IsZero(Dictionary<string, Term> polynomial) => polynomial.Values.All(IsZero) || HasOnlyZeroAngles(polynomial);
 
     private bool IsZero(Term c)
     {
         if (c is Term.Constant(var value)) return value.IsZero;
         var bound = ZeroBound.Digits(c, 16384, out var parts);
-        work += 1 + parts / 20;
+        work += 1 + parts / 5;
         if (TooMuch || Enclosure.Of(c, 64) is { } near && near.Low.Sign * near.High.Sign > 0) return false;
         if (bound is not { } digits)
         {
@@ -117,7 +132,7 @@ internal sealed class Algebra
         // The enclosures have 64 digits, 256, 1024, ... until they are finer than the bound, and the time rises with the square of that.
         long needed = 64;
         while (needed <= digits && needed < 16384) needed *= 4;
-        work += (int)Math.Min(parts * needed * needed / 8_000_000, MostWork);
+        work += (int)Math.Min(parts * needed * needed / 2_000_000, MostWork);
         return !TooMuch && Decide.SignOf(c) == Sign.Zero;
     }
 
@@ -143,26 +158,26 @@ internal sealed class Algebra
     private Fraction? Read(Term term)
     {
         if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
-        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term) is { } worked ? atLeast0.Count > 0 ? Simplified(worked) : worked : null;
+        if (!known.TryGetValue(term, out var result)) known[term] = result = Worked(term) is { } worked ? atLeast0.Count > 0 ? Settled(worked) : worked : null;
         return result;
     }
 
     private Fraction? Worked(Term term)
     {
         // The kernel is asked about left + (-1) right, so for right = 1/4 this is (-1) 1/4. It has to be one fraction.
-        if (!HasLetters(term)) return new(new() { [""] = term is Term.Product(var c, var d) ? Times(c, d) : term }, One);
+        if (!HasLetters(term)) return Product("", term is Term.Product(var c, var d) ? Times(c, d) : term);
         switch (term)
         {
             // a/b + c/d = (a d + c b)/(b d)
             case Term.Sum(var a, var b): return Read(a) is { } x && Read(b) is { } y ? Sum(x, y) : null;
-            case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Over(Product(p.Above, q.Above), Product(p.Below, q.Below)) : null;
-            case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(Product(v.Above, w.Below), Product(v.Below, w.Above)) : null;
+            case Term.Product(var a, var b): return Read(a) is { } p && Read(b) is { } q ? Times(p, q) : null;
+            case Term.Quotient(var a, var b): return Read(a) is { } v && Read(b) is { } w ? Over(v, w) : null;
             case Term.Logarithm(var a): return Ln(a);
             case Term.Exponential(var a) when Read(a) is { } exponent: return Exp(exponent);
             // The root of a is e^((ln a)/2), if a is above 0.
             case Term.SquareRoot(var a) when SignOf(a) > 0 && Ln(a) is { } ln && Times(new Rational(1, 2), ln) is { } half: return Exp(half);
-            case Term.Sine(var a) when rulesForAngles && Read(a) is { } angle: return SineOrCosine(false, angle) is { } sine ? new(sine, One) : null;
-            case Term.Cosine(var a) when rulesForAngles && Read(a) is { } angle: return SineOrCosine(true, angle) is { } cosine ? new(cosine, One) : null;
+            case Term.Sine(var a) when rulesForAngles && Read(a) is { } angle: return SineOrCosine(false, angle) is { } sine ? Of(sine) : null;
+            case Term.Cosine(var a) when rulesForAngles && Read(a) is { } angle: return SineOrCosine(true, angle) is { } cosine ? Of(cosine) : null;
             default: return Alone(term);
         }
     }
@@ -179,7 +194,7 @@ internal sealed class Algebra
     /// </remarks>
     private bool ShowsWithSigns(Term term, Term other)
     {
-        atLeast0.Add((new(One, One), new(One, One)));
+        atLeast0.Add((new(1, []), new(1, [])));
         var seen = new HashSet<Term>(ReferenceEqualityComparer.Instance);
         FindSigns(term, seen);
         FindSigns(other, seen);
@@ -205,18 +220,18 @@ internal sealed class Algebra
         };
         if (a is not null) FindSigns(a, seen);
         if (b is not null) FindSigns(b, seen);
-        if (term is Term.SquareRoot or Term.Logarithm && HasLetters(a!) && Read(a!) is { } value && Read(Term.Sqrt(a!)) is { } root && !atLeast0.Exists(other => other.Root.Above.Keys.SequenceEqual(root.Above.Keys)))
+        if (term is Term.SquareRoot or Term.Logarithm && HasLetters(a!) && Read(a!) is { } value && Read(Term.Sqrt(a!)) is { } root && !atLeast0.Exists(other => Same(other.Root, root)))
             atLeast0.Add((value, root));
     }
 
-    // k and sqrt(b) sqrt(c), if this shows that a = k b c. Here k is a number, and b and c are from the list.
+    // k and sqrt(b) sqrt(c), if this shows that a = k b c. For a/(b c) = p/q that is p = k q: all that was taken out is the same in a and in b c, so a = k b c also where b c is 0. Here k is a number, and b and c are from the list.
     // If itself is the letter for the root of a, that is not used for b and c. Neither is a root that has a simpler form. So no root is written with itself in the end.
     private (Term K, Fraction Root)? AsProduct(Fraction a, char? itself = null)
     {
-        var others = atLeast0.FindAll(other => !other.Root.Above.Keys.Any(product => product.Any(letter => letter == itself || simplerRoots.ContainsKey(letter))));
+        var others = atLeast0.FindAll(other => !other.Root.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter == itself || simplerRoots.ContainsKey(letter)))));
         for (var i = 0; i < others.Count; i++)
             for (var j = i; j < others.Count; j++)
-                if (Times(others[i].A, others[j].A) is var (above, below) && Product(a.Above, below) is { } p && Product(above, a.Below) is { } q && Ratio(p, q) is { } k && Times(others[i].Root, others[j].Root) is { } root)
+                if (Times(others[i].A, others[j].A) is { } product && Over(a, product) is { } ratio && Polynomial(ratio, 1) is { } p && Polynomial(ratio, -1) is { } q && Ratio(p, q) is { } k && Times(others[i].Root, others[j].Root) is { } root)
                     return (k, root);
         return null;
     }
@@ -233,15 +248,6 @@ internal sealed class Algebra
     // The sign of x, for a letter ln |x|, where a is x as a fraction: 1, -1, or 0 if it does not follow from having a value.
     private int SignOf(Term x, Fraction a) => atLeast0.Count > 0 && SignOf(x) == 0 && AsProduct(a) is var (k, _) ? SignOf(k) : 0;
 
-    // The same number, with both polynomials as Settled writes them.
-    private Fraction? Simplified(Fraction x)
-    {
-        var (belowAbove, belowBelow) = (new List<Dictionary<string, Term>>(), new List<Dictionary<string, Term>>());
-        return Settled(x.Above, belowAbove) is { } above && Settled(x.Below, belowBelow) is { } below ? Over(All(above, belowBelow), All(below, belowAbove)) : null;
-
-        Dictionary<string, Term>? All(Dictionary<string, Term> first, List<Dictionary<string, Term>> others) => others.Aggregate<Dictionary<string, Term>, Dictionary<string, Term>?>(first, (p, q) => p is null ? null : Product(p, q));
-    }
-
     // A product is written as letters for other functions, then at most one power of e, then at most one sine or cosine.
     private static (string Letters, string Power, string Angle) Split(string product)
     {
@@ -254,14 +260,16 @@ internal sealed class Algebra
 
     private const char FirstPower = '\u1000';
 
-    private Fraction? Exp(Fraction exponent) => Power(exponent) is { } power ? new(new() { [power] = 1 }, One) : null;
+    private Fraction? Exp(Fraction exponent) => Power(exponent) is { } power ? Product(power, 1) : null;
 
     // The letter for e^exponent, and no letter for e^0. Equal exponents have the same letter.
-    // Each new one is compared with all others, and each comparison is work, so there are at most 200 here too. The other letters never come near FirstPower.
+    // Each new one is compared with all others, and that is counted, so there are at most 400 here too. The other letters never come near FirstPower.
     private string? Power(Fraction exponent)
     {
-        if (IsZero(exponent.Above)) return "";
-        var index = exponents.FindIndex(other => Difference(other, exponent) is { } difference && IsZero(difference.Above));
+        if (IsZero(exponent)) return "";
+        var index = exponents.FindIndex(other => Same(other, exponent));
+        if (index < 0) work += exponents.Count;
+        if (index < 0) index = exponents.FindIndex(other => Difference(other, exponent) is { } difference && IsZero(difference));
         if (TooMuch) return null;
         if (index < 0)
         {
@@ -303,7 +311,7 @@ internal sealed class Algebra
             angle = left;
         }
         var k = (int)(turn % 24);
-        if (IsZero(angle.Above)) return Written("", cosine ? SineOf(k + 6) : SineOf(k), "", 0);
+        if (IsZero(angle)) return Written("", cosine ? SineOf(k + 6) : SineOf(k), "", 0);
         if (IndexOf(angle) is not var (index, sign)) return null;
         var (sin, cos) = (((char)(FirstAngle + 2 * index)).ToString(), ((char)(FirstAngle + 2 * index + 1)).ToString());
         return cosine ? Written(cos, SineOf(k + 6), sin, Times(-sign, SineOf(k))) : Written(sin, Times(sign, SineOf(k + 6)), cos, SineOf(k));
@@ -312,30 +320,21 @@ internal sealed class Algebra
     // The index of the angle, with the sign 1, or that of the opposite one, with the sign -1.
     private (int Index, int Sign)? IndexOf(Fraction angle)
     {
-        // The same text means the same polynomials, so this only saves time.
-        var text = Text(angle.Above) is { } above && Text(angle.Below) is { } below ? above + "/" + below : null;
-        if (text is not null && knownAngles.TryGetValue(text, out var known)) return known;
-        var (index, sign) = (0, 0);
-        for (; index < angles.Count; index++)
-        {
-            if (Difference(angles[index], angle) is { } difference && IsZero(difference.Above)) sign = 1;
-            else if (Sum(angles[index], angle) is { } sum && IsZero(sum.Above)) sign = -1;
-            if (sign != 0) break;
-        }
-        // Each comparison is work, so there are never more than 200 angles.
+        // Most are found by looking, and that only saves time.
+        var (index, sign) = (angles.FindIndex(other => Same(other, angle)), 1);
+        if (index < 0) (index, sign) = (angles.FindIndex(other => Same(other, angle with { Size = -angle.Size })), -1);
+        // Each new one is compared with all others, and that is counted, so there are never more than 400 angles.
+        if (index < 0) work += angles.Count;
+        if (index < 0) (index, sign) = (angles.FindIndex(other => Difference(other, angle) is { } difference && IsZero(difference)), 1);
+        if (index < 0) (index, sign) = (angles.FindIndex(other => Sum(other, angle) is { } sum && IsZero(sum)), -1);
         if (TooMuch) return null;
-        if (sign == 0)
+        if (index < 0)
         {
-            sign = 1;
+            (index, sign) = (angles.Count, 1);
             angles.Add(angle);
         }
-        if (text is not null) knownAngles[text] = (index, sign);
         return (index, sign);
     }
-
-    // Null if a coefficient has roots.
-    private static string? Text(Dictionary<string, Term> polynomial)
-        => polynomial.Values.All(c => c is Term.Constant) ? string.Join(" ", polynomial.OrderBy(part => part.Key, StringComparer.Ordinal).Select(part => $"{part.Key}:{((Term.Constant)part.Value).Value}")) : null;
 
     private static Dictionary<string, Term> Written(string a, Term c, string b, Term d)
     {
@@ -346,12 +345,12 @@ internal sealed class Algebra
     }
 
     // How often a letter is in the angle: a c for which angle - c letter is as simple as possible. The rules hold for each c, so this only decides what is recognised.
-    private static Rational NumberOf(int letter, Fraction angle)
+    private Rational NumberOf(int letter, Fraction angle)
     {
         // For pi in (3 pi^2 + 1)/(4 pi) it is 3/4: the number before pi times the last product below, over the number before that product.
         // A below that is 0 means that there is no value. It is not met, as there is an x with a value, and any number will do.
-        if (angle.Below.Keys.Max(StringComparer.Ordinal) is not { } last) return 0;
-        return angle.Above.TryGetValue(string.Concat(((char)('a' + letter) + last).Order()), out var c) && c is Term.Constant(var above) && angle.Below[last] is Term.Constant(var below) && !below.IsZero ? above / below : 0;
+        if (Polynomial(angle, 1) is not { } p || Polynomial(angle, -1) is not { } q || q.Keys.Max(StringComparer.Ordinal) is not { } last) return 0;
+        return p.TryGetValue(string.Concat(((char)('a' + letter) + last).Order()), out var c) && c is Term.Constant(var above) && q[last] is Term.Constant(var below) && !below.IsZero ? above / below : 0;
     }
 
     // The k for which the angle is x + k pi/12 with as simple an x as possible.
@@ -415,25 +414,25 @@ internal sealed class Algebra
     /// cos t = 1/sqrt(1 + a^2). There is no root in cos 2t = (cos^2 t - sin^2 t)/(cos^2 t + sin^2 t) and sin 2t = 2 sin t cos t/(cos^2 t + sin^2 t).
     /// Both stay the same with x cos t and x sin t in place of cos t and sin t, for any x except 0. For a = p/q these can be q and p. Then 4t follows from 2t, and so on.
     /// </remarks>
-    private (Dictionary<string, Term> Cos, Dictionary<string, Term> Sin, Dictionary<string, Term> Below)? OfArctan(int letter, int n)
+    private (Fraction Cos, Fraction Sin)? OfArctan(int letter, int n)
     {
-        if (letters[letter] is not (Term.Arctangent(var a), var (p, q))) return null;
-        // Known ones are the same objects, so that Settled sees that they have the same polynomial below.
+        if (letters[letter] is not (Term.Arctangent(var a), { } t)) return null;
         if (knownOfArctan.TryGetValue((letter, n), out var known)) return known;
-        (Dictionary<string, Term>, Dictionary<string, Term>, Dictionary<string, Term>)? result = null;
+        (Fraction, Fraction)? result = null;
         if (n == 1)
         {
-            if (Read(1 / Term.Sqrt(1 + a * a)) is var (above, below) && Product(q, above) is { } cos && Product(p, above) is { } sin && Product(q, below) is { } all) result = (cos, sin, all);
+            if (Read(1 / Term.Sqrt(1 + a * a)) is { } cos && Times(t, cos) is { } sin) result = (cos, sin);
         }
-        else if ((n == 2 ? (q, p, q) : OfArctan(letter, n / 2)) is var (c, s, _) && Product(c, c) is { } cc && Product(s, s) is { } ss && Product(c, s) is { } cs)
-            result = (Sum(cc, Negative(ss)), Sum(cs, cs), Sum(cc, ss));
+        else if ((n == 2 ? (new(1, []), t) : OfArctan(letter, n / 2)) is var (c, s) && Times(c, c) is { } cc && Times(s, s) is { } ss && Times(c, s) is { } cs
+                 && Sum(cc, ss) is { } all && Difference(cc, ss) is { } x && Over(x, all) is { } cosine && Times(2, cs) is { } y && Over(y, all) is { } sine)
+            result = (cosine, sine);
         return knownOfArctan[(letter, n)] = result;
     }
 
     /// <summary>The sine or cosine for this letter, if its angle is c arctan a + b with c above 1/2 or below -1/2, written with a c that is closer to 0. Otherwise null.</summary>
     /// <remarks>
     /// For t = n arctan a: sin(b + t) = sin b cos t + cos b sin t and cos(b + t) = cos b cos t - sin b sin t.
-    /// <see cref="Settled"/> asks again until c is from -1/2 to 1/2. So a whole c becomes 0.
+    /// <see cref="Settled(Dictionary{string, Term})"/> asks again until c is from -1/2 to 1/2. So a whole c becomes 0.
     /// </remarks>
     private Fraction? WithLessArctan(char letter)
     {
@@ -449,59 +448,68 @@ internal sealed class Algebra
             // The largest n below |c| + 1/2, so that what is left is above -1/2.
             while (n < 1 << 20 && (twice + 1 - 4 * n).Sign > 0) n *= 2;
             // Null for a letter that is not an arctangent.
-            if (OfArctan(arctan, n) is not var (cos, sin, below)) continue;
-            if (c.Sign < 0) sin = Negative(sin);
-            return knownWithLessArctan[letter] = Sum(angle, new(new() { [((char)('a' + arctan)).ToString()] = -n * c.Sign }, One)) is { } b
-                && SineOrCosine(cosine, b) is { } same && SineOrCosine(!cosine, b) is { } other && Product(same, cos) is { } x && Product(other, sin) is { } y
-                ? new(Sum(x, cosine ? Negative(y) : y), below)
+            if (OfArctan(arctan, n) is not var (cos, sin)) continue;
+            return knownWithLessArctan[letter] = Sum(angle, Product(((char)('a' + arctan)).ToString(), -n * c.Sign)) is { } b
+                && SineOrCosine(cosine, b) is { } same && SineOrCosine(!cosine, b) is { } other && Times(Of(same), cos) is { } x && Times(Of(other), sin) is { } y && Times(cosine ? -c.Sign : c.Sign, y) is { } z
+                ? Sum(x, z)
                 : null;
         }
         return null;
     }
 
-    /// <summary>A polynomial that is 0 exactly if this one is: this one times all the belows. It is without powers such as e^(3 ln x + a), as that is x^3 e^a, and without sines such as sin(arctan x + a).</summary>
-    private Dictionary<string, Term>? Settled(Dictionary<string, Term> polynomial, List<Dictionary<string, Term>>? belows = null)
+    /// <summary>The same number without sqrt(a) sqrt(a), as that is a, without powers such as e^(3 ln x + a), as that is x^3 e^a, and without sines such as sin(arctan x + a).</summary>
+    private Fraction? Settled(Fraction x)
+    {
+        Fraction? result = new(x.Size, []);
+        foreach (var (polynomial, power) in x.Factors)
+        {
+            // A letter to a power is one product again, as Settled looks for sqrt(a) sqrt(a) in that. And e^a to the power n is e^(n a).
+            var letter = polynomial.Count == 1 ? polynomial.Keys.First() : "";
+            var whole = letter is [< FirstPower] ? Settled(new Dictionary<string, Term> { [new(letter[0], Math.Abs(power))] = 1 }) is { } roots ? ToThe(roots, Math.Sign(power)) : null
+                : letter is [< FirstAngle] && power != 1 ? Times(power, exponents[letter[0] - FirstPower]) is { } exponent && Exp(exponent) is { } e ? Settled(e) : null
+                : Settled(polynomial) is { } settled ? ToThe(settled, power) : null;
+            result = result is { } before && whole is { } factor ? Times(before, factor) : null;
+        }
+        return result;
+    }
+
+    /// <summary>The same for one of its polynomials.</summary>
+    private Fraction? Settled(Dictionary<string, Term> polynomial)
     {
         if (TooMuch || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) return null;
         // First sqrt(a) sqrt(a) = a, wherever the root has a value. A number does not need it: its root is a power of e as soon as it is shown to be above 0.
         var hasRoots = letters.Exists(letter => letter.Function is Term.Variable) && polynomial.Keys.Any(product => SquareOfRoot(product) is not null);
         // The sines come first. What is below them can have powers of e, so if both were done together, each round would bring in new powers.
         var hasArctan = !hasRoots && polynomial.Keys.Any(product => Split(product).Angle is var angle && angle != "" && WithLessArctan(angle[0]) is not null);
-        if (!hasRoots && !hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return polynomial;
-        // For each polynomial below, the sum of all that is above it.
-        var above = new Dictionary<Dictionary<string, Term>, Dictionary<string, Term>>(ReferenceEqualityComparer.Instance);
-        var one = One;
+        if (!hasRoots && !hasArctan && !polynomial.Keys.Any(product => Split(product).Power is var power && power != "" && Parts(power[0]) is not null)) return Of(polynomial);
+        var parts = new List<Fraction>();
         foreach (var (product, c) in polynomial)
         {
-            Fraction? part = new(new() { [product] = c }, one);
+            Fraction? part = Product(product, c);
             var (others, power, angle) = Split(product);
             if (hasRoots)
             {
-                if (SquareOfRoot(product) is var (left, a)) part = Product(new() { [left] = c }, a.Above) is { } s ? new(s, a.Below) : null;
+                if (SquareOfRoot(product) is var (left, a, n)) part = ToThe(a, n) is { } whole ? Times(Product(left, c), whole) : null;
             }
             else if (hasArctan)
             {
-                if (angle != "" && WithLessArctan(angle[0]) is var (over, under)) part = Product(new() { [others + power] = c }, over) is { } r ? new(r, under) : null;
+                if (angle != "" && WithLessArctan(angle[0]) is { } less) part = Times(Product(others + power, c), less);
             }
             else if (power != "" && Parts(power[0]) is var (factor, rest))
-                part = Product(new() { [others + angle] = c }, factor.Above) is { } p && Exp(rest) is { } e && Product(p, e.Above) is { } q ? new(q, factor.Below) : null;
+                part = Exp(rest) is { } e && Times(Product(others + angle, c), factor) is { } p ? Times(p, e) : null;
             if (part is not { } found) return null;
-            above[found.Below] = above.TryGetValue(found.Below, out var before) ? Sum(before, found.Above) : found.Above;
+            parts.Add(found);
         }
-        Fraction? sum = new(new(), One);
-        foreach (var (below, all) in above) sum = sum is { } x ? Sum(x, new(all, below)) : null;
         work++;
-        if (sum is not { } total || TooMuch) return null;
-        belows?.Add(total.Below);
-        return Settled(total.Above, belows);
+        return Sum([.. parts]) is { } sum && !TooMuch ? Settled(sum) : null;
     }
 
     // For sqrt(a) sqrt(a) b it is b and a, and for sqrt(a) b it is b and the simpler form of sqrt(a), if there is one. Otherwise null. Equal letters are next to each other.
-    private (string Others, Fraction A)? SquareOfRoot(string product)
+    private (string Others, Fraction A, int Power)? SquareOfRoot(string product)
     {
         for (var k = 0; k < product.Length; k++)
-            if (simplerRoots.TryGetValue(product[k], out var simpler)) return (product.Remove(k, 1), simpler);
-            else if (k > 0 && product[k] == product[k - 1] && product[k] < FirstPower && letters[product[k] - 'a'] is (Term.SquareRoot, { } a)) return (product.Remove(k - 1, 2), a);
+            if (simplerRoots.TryGetValue(product[k], out var simpler)) return (product.Remove(k, 1), simpler, 1);
+            else if (k > 0 && product[k] == product[k - 1] && product[k] < FirstPower && letters[product[k] - 'a'] is (Term.SquareRoot, { } a) && product.Count(letter => letter == product[k]) / 2 is var n) return (product.Remove(k - 1, 2 * n), a, n);
         return null;
     }
 
@@ -515,8 +523,8 @@ internal sealed class Algebra
         Fraction? rest = exponent;
         var taken = new List<(Fraction X, Term Size, BigInteger Whole, Rational Roots)>();
         var name = "";
-        if (IsOne(exponent.Below))
-            foreach (var (product, c) in exponent.Above)
+        if (Polynomial(exponent, 1) is { } above && Polynomial(exponent, -1) is { } below && IsOne(below))
+            foreach (var (product, c) in above)
             {
                 if (product.Length != 1 || product[0] >= FirstPower || c is not Term.Constant(var value)) continue;
                 if (letters[product[0] - 'a'] is not (Term.Logarithm(var x), { } argument)) continue;
@@ -533,17 +541,17 @@ internal sealed class Algebra
                 if (Times(sign, argument) is not { } size) return knownParts[power] = null;
                 taken.Add((size, sign > 0 ? x : -1 * x, whole, roots));
                 name += $"{product}{whole + roots} ";
-                rest = rest is { } r && Product(new() { [product] = 1 }, new() { [""] = -(roots + whole) }) is { } minus ? Sum(r, new(minus, One)) : null;
+                rest = rest is { } r ? Sum(r, Product(product, -(roots + whole))) : null;
             }
         if (taken.Count == 0) return knownParts[power] = null;
-        // Equal factors are the same object, so that Settled sees that they have the same polynomial below.
+        // This only saves time: the same powers are met again and again.
         if (!knownFactors.TryGetValue(name, out var factor))
         {
-            factor = new(One, One);
+            factor = new(1, []);
             foreach (var (x, size, whole, roots) in taken)
             {
                 factor = factor is { } f && ToThe(x, whole) is { } g ? Times(f, g) : null;
-                if (!roots.IsZero) factor = factor is { } h && (atLeast0.Count > 0 ? Read(Roots(size, roots)) : new(new() { [""] = Roots(size, roots) }, One)) is { } root ? Times(h, root) : null;
+                if (!roots.IsZero) factor = factor is { } h && (atLeast0.Count > 0 ? Read(Roots(size, roots)) : Product("", Roots(size, roots))) is { } root ? Times(h, root) : null;
             }
             knownFactors[name] = factor;
         }
@@ -575,11 +583,14 @@ internal sealed class Algebra
 
     private Fraction? ToThe(Fraction x, BigInteger n)
     {
-        if (BigInteger.Abs(n) > 100) return null;
-        var (above, below) = n.Sign < 0 ? (x.Below, x.Above) : (x.Above, x.Below);
-        Fraction? result = new(One, One);
-        for (var k = 0; k < BigInteger.Abs(n); k++) result = result is { } r ? Over(Product(r.Above, above), Product(r.Below, below)) : null;
-        return result;
+        if (BigInteger.Abs(n) > MostPower || n.Sign < 0 && x.Size.IsZero) return null;
+        Rational size = 1;
+        for (var k = 0; k < BigInteger.Abs(n) && !TooMuch; k++)
+        {
+            work += Steps(size, x.Size) - 1;
+            size *= x.Size;
+        }
+        return Of(n.Sign < 0 ? 1 / size : size, x.Factors.Select(factor => (factor.Polynomial, factor.Power * (int)n)));
     }
 
     // 1, -1, or 0 if this does not show the sign.
@@ -646,8 +657,8 @@ internal sealed class Algebra
             if (isPi) number = 12 * number;
             (above, below) = (BigInteger.GreatestCommonDivisor(above, number.Numerator), below / BigInteger.GreatestCommonDivisor(below, number.Denominator) * number.Denominator);
         }
-        // An enclosure works out each function in the sum, also those in the arguments of others, and each of these has a letter. That is up to some 5 steps for each.
-        work += sum.Count + 5 * letters.Count;
+        // An enclosure works out each function in the sum, also those in the arguments of others, and each of these has a letter. That is up to some 20 steps for each.
+        work += 4 * sum.Count + 20 * letters.Count;
         if (TooMuch) return false;
         var whole = new Rational(2 * below, above);
         if (Enclosure.Of(whole * value, 64) is not { } t || (t.Low + 3).Sign <= 0 || (3 - t.High).Sign <= 0 || t.Low.Sign * t.High.Sign > 0) return false;
@@ -660,7 +671,7 @@ internal sealed class Algebra
 
     // ---- the letters
 
-    private Fraction? Alone(Term function) => Letter(function) is { } letter ? new(new() { [letter.ToString()] = 1 }, One) : null;
+    private Fraction? Alone(Term function) => Letter(function) is { } letter ? Product(letter.ToString(), 1) : null;
 
     /// <summary>ln |x|, written with simpler logarithms. That is ln x, as ln x has a value and so x is above 0.</summary>
     /// <remarks>With |x| the rules hold for all numbers except 0. So no part of x has to be shown to be above 0.</remarks>
@@ -691,7 +702,7 @@ internal sealed class Algebra
     // For n above 0: ln(2^3 5 k) = 3 ln 2 + ln 5 + ln k, for what is left after dividing by 2, 3, 4, ... as often as possible.
     private Fraction? LnOfWhole(BigInteger n)
     {
-        Fraction? sum = new(new(), One);
+        Fraction? sum = new(0, []);
         for (var k = 2; k < 10_000 && n > 1; k++)
         {
             var times = 0;
@@ -720,9 +731,9 @@ internal sealed class Algebra
     private bool HaveEqualArguments((Term Function, Fraction? Argument) f, (Term Function, Fraction? Argument) g)
         => Argument(f.Function) is not { } argument ? f.Function == g.Function : ReferenceEquals(argument, Argument(g.Function))
            || f.Argument is { } a && g.Argument is { } b
-              && (Difference(a, b) is { } difference && IsZero(difference.Above)
+              && (Difference(a, b) is { } difference && IsZero(difference)
                   // The letter stands for ln |x|, which is ln |-x| too.
-                  || f.Function is Term.Logarithm && Sum(a, b) is { } sum && IsZero(sum.Above));
+                  || f.Function is Term.Logarithm && Sum(a, b) is { } sum && IsZero(sum));
 
     private static Term? Argument(Term function) => function switch
     {
@@ -742,22 +753,85 @@ internal sealed class Algebra
 
     private static bool IsOne(Dictionary<string, Term> p) => p.Count == 1 && p.TryGetValue("", out var c) && c is Term.Constant(var value) && value == 1;
 
-    // Over a fraction, such as 3, it is a polynomial again.
-    private Fraction? Over(Dictionary<string, Term>? above, Dictionary<string, Term>? below)
-        => above is null || below is null ? null
-         : below.Count == 1 && below.TryGetValue("", out var c) && c is Term.Constant(var value) && !value.IsZero ? Times(1 / value, new(above, One))
-         : new(above, below);
+    private Fraction Product(string product, Term c) => c is Term.Constant { Value.IsZero: true } ? new(0, []) : Of(new() { [product] = c });
 
-    private Fraction? Times(Fraction x, Fraction y) => Over(Product(x.Above, y.Above), Product(x.Below, y.Below));
+    // The last coefficient is taken out, and each letter that is in all products. So 2 a x + 2 a b and 3 x + 3 b both have the factor x + b.
+    // With a root in a coefficient that would only make the coefficients longer: two with roots are not compared, see Same.
+    private Fraction Of(Dictionary<string, Term> polynomial)
+    {
+        if (polynomial.Keys.Max(StringComparer.Ordinal) is not { } last) return new(0, []);
+        var size = polynomial.Values.All(c => c is Term.Constant { Value.IsZero: false }) && polynomial[last] is Term.Constant(var value) ? value : 1;
+        foreach (var c in polynomial.Values)
+            if (!TooMuch && size != 1 && c is Term.Constant(var d)) work += Steps(size, d) - 1;
+        var letters = last.Distinct().Select(letter => (Letter: letter.ToString(), Power: polynomial.Keys.Min(product => product.Count(other => other == letter))))
+            .Where(part => part.Power > 0).ToArray();
+        var all = string.Concat(letters.Select(part => new string(part.Letter[0], part.Power)));
+        var rest = size == 1 && all == "" ? polynomial : polynomial.ToDictionary(part => Without(part.Key, all)!, part => Times(1 / size, part.Value));
+        return new(size, [.. letters.Select(part => (new Dictionary<string, Term> { [part.Letter] = 1 }, part.Power)), .. IsOne(rest) ? [] : new[] { (rest, 1) }]);
+    }
 
-    private Fraction? Difference(Fraction x, Fraction y) => Times(-1, y) is { } minus ? Sum(x, minus) : null;
+    // Null for a power above 1000 or below -1000. So none is ever too large for an int.
+    private static Fraction? Of(Rational size, IEnumerable<(Dictionary<string, Term> Polynomial, int Power)> factors)
+        => factors.Where(factor => factor.Power != 0).ToArray() is var all && all.All(factor => Math.Abs(factor.Power) <= MostPower) ? new(size, all) : null;
 
-    private Fraction? Times(Rational c, Fraction x) => Product(x.Above, new() { [""] = c }) is { } above ? x with { Above = above } : null;
+    private static bool Same(Dictionary<string, Term> p, Dictionary<string, Term> q)
+        => ReferenceEquals(p, q) || p.Count == q.Count && p.All(part => q.TryGetValue(part.Key, out var c) && (ReferenceEquals(c, part.Value) || c is Term.Constant(var x) && part.Value is Term.Constant(var y) && x == y));
 
-    private Fraction? Sum(Fraction x, Fraction y)
-        => ReferenceEquals(x.Below, y.Below) || Text(x.Below) is { } below && below == Text(y.Below) ? new(Sum(x.Above, y.Above), x.Below)
-         : Product(x.Above, y.Below) is { } p && Product(y.Above, x.Below) is { } q ? Over(Sum(p, q), Product(x.Below, y.Below))
-         : null;
+    private static bool Same(Fraction x, Fraction y) => x.Size == y.Size && x.Factors.Length == y.Factors.Length && x.Factors.All(factor => PowerIn(y, factor.Polynomial) == factor.Power);
+
+    private static int PowerIn(Fraction x, Dictionary<string, Term> polynomial) => x.Factors.FirstOrDefault(factor => Same(factor.Polynomial, polynomial)).Power;
+
+    // What is above the line, for the sign 1, or below it, for the sign -1. It is multiplied out.
+    private Dictionary<string, Term>? Polynomial(Fraction x, int sign)
+    {
+        var result = sign > 0 ? new() { [""] = x.Size } : One;
+        foreach (var (polynomial, power) in x.Factors)
+            if (sign * power > 0)
+                if (PowerOf(polynomial, sign * power) is { } all && Product(result, all) is { } product) result = product;
+                else return null;
+        return result;
+    }
+
+    private Dictionary<string, Term>? PowerOf(Dictionary<string, Term> polynomial, int n)
+    {
+        if (knownPowers.TryGetValue((polynomial, n), out var result)) return result;
+        result = n == 1 ? polynomial : PowerOf(polynomial, n / 2) is { } p && PowerOf(polynomial, n - n / 2) is { } q ? Product(p, q) : null;
+        return knownPowers[(polynomial, n)] = result;
+    }
+
+    private Fraction? Times(Fraction x, Fraction y)
+    {
+        work += Steps(x.Size, y.Size) - 1 + x.Factors.Length * y.Factors.Length / 100;
+        if (TooMuch) return null;
+        if (x.Size.IsZero || y.Size.IsZero) return new(0, []);
+        return Of(x.Size * y.Size, x.Factors.Select(factor => (factor.Polynomial, factor.Power + PowerIn(y, factor.Polynomial))).Concat(y.Factors.Where(factor => PowerIn(x, factor.Polynomial) == 0)));
+    }
+
+    private Fraction? Times(Rational c, Fraction x) => Times(new Fraction(c, []), x);
+
+    private Fraction? Over(Fraction x, Fraction y) => ToThe(y, -1) is { } inverse ? Times(x, inverse) : null;
+
+    private Fraction? Difference(Fraction x, Fraction y) => Sum(x, y with { Size = -y.Size });
+
+    // a c + b c = (a + b) c. Here c has each factor to the lowest power that it has in all of them, and that is 0 where it is not met. So a/(b c) + d/b^2 = (a b + c d)/(b^2 c).
+    // After that no power in a and b is below 0, and they are multiplied out. A factor of c that is 0 for some x is no harm: p^n = p^m p^(n - m) for m from 0 to n too.
+    private Fraction? Sum(params Fraction[] all)
+    {
+        all = [.. all.Where(x => !x.Size.IsZero)];
+        if (all.Length < 2) return all.Length == 0 ? new(0, []) : all[0];
+        var common = all[0] with { Size = 1 };
+        foreach (var x in all.Skip(1))
+            common = new(1, [.. common.Factors.Select(factor => (factor.Polynomial, Power: Math.Min(factor.Power, PowerIn(x, factor.Polynomial)))).Where(factor => factor.Power != 0),
+                             .. x.Factors.Where(factor => factor.Power < 0 && PowerIn(common, factor.Polynomial) == 0)]);
+        var sum = new Dictionary<string, Term>();
+        foreach (var x in all)
+        {
+            if (Over(x, common) is not { } left || Polynomial(left, 1) is not { } part) return null;
+            work += 1 + part.Count / 10;
+            foreach (var (product, c) in part) Add(sum, product, c);
+        }
+        return Times(Of(sum), common);
+    }
 
     private static Dictionary<string, Term> Sum(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
@@ -765,8 +839,6 @@ internal sealed class Algebra
         foreach (var (product, c) in q) Add(sum, product, c);
         return sum;
     }
-
-    private static Dictionary<string, Term> Negative(Dictionary<string, Term> p) => p.ToDictionary(part => part.Key, part => Times(-1, part.Value));
 
     private Dictionary<string, Term>? Product(Dictionary<string, Term> p, Dictionary<string, Term> q)
     {
@@ -777,7 +849,7 @@ internal sealed class Algebra
             foreach (var (b, d) in q)
             {
                 work += c is Term.Constant(var v) && d is Term.Constant(var w) ? Steps(v, w) : 10;
-                if (TooMuch || a.Length + b.Length > 100) return null;
+                if (TooMuch || a.Length + b.Length > 200) return null;
                 var (x, y) = (Split(a), Split(b));
                 if (ProductOfPowers(x.Power, y.Power) is not { } power || ProductOfAngles(x.Angle, y.Angle) is not { } sum) return null;
                 var others = string.Concat((x.Letters + y.Letters).Order());
@@ -801,7 +873,7 @@ internal sealed class Algebra
     private static int Steps(Rational x, Rational y)
     {
         var digits = new[] { x.Numerator, x.Denominator, y.Numerator, y.Denominator }.Sum(n => n.GetBitLength());
-        return 1 + (int)Math.Min(digits * digits / 200_000_000, MostWork);
+        return 1 + (int)Math.Min(digits * digits / 12_500_000, MostWork);
     }
 
     private static void Add(Dictionary<string, Term> sum, string product, Term c)
