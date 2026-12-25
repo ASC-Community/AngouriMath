@@ -45,7 +45,9 @@ namespace AngouriMath.Core.Sets
             if (sub == super || sub is Set { IsSetEmpty: true })
                 return true;
             if (super is Set { IsSetEmpty: true })
-                return sub is FiniteSet or Interval { IsNumeric: true } or SpecialSet ? false : null;
+                // A list has a member where one of its entries is not under a condition.
+                // https://github.com/asc-community/AngouriMath/issues/3177
+                return sub is FiniteSet { HasAMember: true } or Interval { IsNumeric: true } or SpecialSet ? false : null;
 
             // The algebra, read off the operators before any member is looked at. Each arm
             // states an equivalence, or an implication that settles the answer one way and
@@ -92,11 +94,24 @@ namespace AngouriMath.Core.Sets
                 case (Interval { IsNumeric: true } interval, SpecialSet special):
                     return IntervalWithin(interval, special);
                 case (SpecialSet special, Interval { IsNumeric: true } interval):
-                    // A number set is unbounded, so only the whole line holds one, and only a
-                    // real one: the complex numbers are not on the line.
-                    return RankInTheNumberChain(special) is { } rank
-                        ? rank <= 4 && interval.Left.Evaled == Real.NegativeInfinity && interval.Right.Evaled == Real.PositiveInfinity
-                        : null;
+                    // A number set is unbounded above, so an interval that holds one runs to +oo, and holds only
+                    // real ones: the complex numbers are not on the line. The primes and the integers from 0 or
+                    // from 1 on are in it where their least member is, and the others only in the whole line.
+                    // https://github.com/asc-community/AngouriMath/issues/3178
+                    if (RankInTheNumberChain(special) is not { } rank)
+                        return null;
+                    if (rank > 4 || interval.Right.Evaled != Real.PositiveInfinity)
+                        return false;
+                    return special switch
+                    {
+                        SpecialSet.Primes => Holds(interval, 2),
+                        SpecialSet.PositiveIntegers => Holds(interval, 1),
+                        SpecialSet.NonNegativeIntegers => Holds(interval, 0),
+                        _ => interval.Left.Evaled == Real.NegativeInfinity
+                    };
+
+                    static bool? Holds(Interval interval, Integer least)
+                        => interval.TryContains(least, out var contains) ? contains : null;
                 case (Interval { IsNumeric: true } a, Interval { IsNumeric: true } b):
                     return IntervalWithin(a, b);
                 case (Interval { IsNumeric: true } interval, FiniteSet):
@@ -104,6 +119,10 @@ namespace AngouriMath.Core.Sets
                     return interval.Left.Evaled == interval.Right.Evaled
                         ? interval.LeftClosed && interval.RightClosed ? Members(new FiniteSet(interval.Left), super) : true
                         : false;
+                // The one special set with a list of members.
+                // https://github.com/asc-community/AngouriMath/issues/3182
+                case (SpecialSet.Booleans, FiniteSet):
+                    return Members(new FiniteSet(Entity.Boolean.True, Entity.Boolean.False), super);
                 case (SpecialSet, FiniteSet):
                     return false;
             }

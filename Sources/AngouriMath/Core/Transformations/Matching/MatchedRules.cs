@@ -582,19 +582,22 @@ namespace AngouriMath.Core.Transformations.Matching
         /// One rule, and the first whose <b>predicate on a hole is a mathematical property</b>
         /// rather than a sign or a type: <c>phi(p ^ k) = p ^ (k - 1) * (p - 1)</c> holds for a
         /// prime <c>p</c> and for no other integer, so primality is the condition and the hole
-        /// carries it. The replacement is arithmetic on the bound prime, so it is code and the
+        /// carries it. The exponent is a whole number from 1 on, by its value or by the facts in
+        /// scope: <c>phi(2 ^ 0)</c> is 1, and <c>2 ^ (0 - 1)</c> is 1/2.
+        /// https://github.com/asc-community/AngouriMath/issues/3179
+        /// The replacement is arithmetic on the bound prime, so it is code and the
         /// rule does not reverse.
         /// </remarks>
         internal static MatchedRuleSet PhiFunction { get; } = new(
             nameof(PhiFunction),
 
-            // phi(p ^ k) -> p ^ (k - 1) * (p - 1), for a prime p
+            // phi(p ^ k) -> p ^ (k - 1) * (p - 1), for a prime p and a whole k from 1 on
             new MatchedRule(
                 "eulers-totient-of-a-prime-power",
                 MatchPattern.Node<Phif>(
                     MatchPattern.Node<Powf>(
                         MatchPattern.Any<Integer>("p", p => Functions.Primes.IsPrime(p.EInteger) is true),
-                        MatchPattern.Any("k"))),
+                        MatchPattern.Any<Entity>("k", static k => Functions.Boolean.QuantifierFacts.IsWholeAndNotNegative(k - 1)))),
                 // (Integer) on the prime and not on the exponent, and the difference is the
                 // point: p - 1 is arithmetic that folds to a number, k - 1 is a tree because k
                 // is whatever was bound. Written without the cast the rule builds 2 ^ (5 - 1) *
@@ -605,7 +608,7 @@ namespace AngouriMath.Core.Transformations.Matching
                 // p the integers below p^k sharing a factor with it are exactly the multiples of
                 // p, of which there are p^(k-1).
                 Soundness.Sound,
-                description: "phi(p ^ k) = p ^ (k - 1) * (p - 1), for a prime p",
+                description: "phi(p ^ k) = p ^ (k - 1) * (p - 1), for a prime p and a whole k from 1 on",
                 // Each of the two holes is used once on both sides, and (p - 1) folds to a single
                 // integer as the replacement is built -- the cast noted above is what makes it
                 // fold. So what the replacement adds is the product and the decremented exponent,

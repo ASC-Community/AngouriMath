@@ -417,6 +417,12 @@ namespace AngouriMath
                 /// <inheritdoc/>
                 public override bool IsSetEmpty => Count == 0;
 
+                /// <summary>
+                /// Whether it has a member whatever its names stand for: one that is not under a condition.
+                /// <c>{ c provided c > 0 }</c> is empty where <c>c</c> is not positive.
+                /// </summary>
+                internal bool HasAMember => this.Any(static member => member is not (Providedf or Piecewise));
+
                 /// <inheritdoc/>
                 public override Set Filter(Entity predicate, Variable over) => Apply(c => c.Provided(predicate.Substitute(over, c)));
             }
@@ -754,7 +760,17 @@ namespace AngouriMath
                     => Predicate.Substitute(Var, universalVoidConstant).GetHashCode();
 
                 /// <inheritdoc/>
-                public override Set Filter(Entity predicate, Variable over) => new ConditionalSet(Var, Predicate & predicate.Substitute(over, Var));
+                public override Set Filter(Entity predicate, Variable over)
+                    => over != Var && predicate.ContainsNode(Var)
+                        ? WithFreshName(predicate + over).Filter(predicate, over)
+                        : new ConditionalSet(Var, Predicate & predicate.Substitute(over, Var));
+
+                /// <summary>This set with a bound name that neither its predicate nor <paramref name="other"/> has.</summary>
+                internal ConditionalSet WithFreshName(Entity other)
+                {
+                    var fresh = Variable.CreateUnique(Predicate + Var + other, Var is Variable { Name: var name } ? name : "t");
+                    return (ConditionalSet)New(fresh, Predicate.Substitute(Var, fresh));
+                }
             }
             #endregion
 

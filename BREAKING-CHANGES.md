@@ -55,6 +55,174 @@ has a pole there. It is the library's own definite integral now, which sees both
 
 [#3173](https://github.com/asc-community/AngouriMath/issues/3173)
 
+### Two set builders with different bound names keep their own names
+
+**Silent.** A union, an intersection and a difference of two set builders, and their equality, are read in one bound name.
+It was that of the first also where the second has it as a free name, so `y < x` was read as `x < x`. A name that neither
+of them has is taken there now. `Set.Filter` with a condition on the bound name of the set builder does the same.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{ x : x > y } /\ { y : y < x }` | `{  }` | `{ x_1 : x_1 < x and x_1 > y }` |
+| `0 in ({ x : x > y } \/ { y : y < x })`, then x = 5 and y = 1 | `False` | `True` |
+| `3 in ({ x : x > y } \ { y : y < x })`, then x = 5 and y = 1 | `True` | `False` |
+| `{ x : x > x } = { y : x > y }` | `True` | `{  } = { y : x > y }` |
+| `{ x : x = x } = { y : x = y }` | `True` | `{ x : True } = { y : x = y }` |
+
+[#3175](https://github.com/asc-community/AngouriMath/issues/3175)
+
+### The solver reads a case of a piecewise after one whose condition has no value
+
+**Silent.** A case whose condition has no value at a point is not taken there, and the piecewise has the value of a later
+case: `piecewise(1 provided 1/x > 0, 5)` at 0 is 5. The solver asked the negation of the earlier condition to be true, which it is
+not where the condition has no value, and left such a point out.
+
+| Solved for `x` | Was (2.11.2) | Now |
+|---|---|---|
+| `piecewise(1 provided 1/x > 0, x) = 0` | `{  }` | `{ 0 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) = 0` | `{ 2 }` | `{ 0, 2 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) >= 0` | `(-oo; 0) \/ (0; 1) \/ [2; +oo)` | `(-oo; 1) \/ [2; +oo)` |
+| `piecewise(1 provided ln(x) > 0, x + 1) = 0` | `{  }` | `{ -1 }` |
+| `piecewise(1 provided sqrt(x) > 2, x^2 - 9) = 0` | `{ 3 }` | `{ 3, -3 }` |
+| `piecewise(1 provided x > 0, x^2 + 1) = 0` | `{  }` | `{ i, -i }` |
+| `piecewise(1 provided y > 0, x) = 0` | `{ 0 provided not y > 0 }` | `{ 0 provided not y > 0 or not y in RR }` |
+
+A root with a symbol in the condition of an earlier case has a longer condition, as in the last row: `y > 0` has no value for a
+`y` that is not real. [#3176](https://github.com/asc-community/AngouriMath/issues/3176)
+
+### A quantifier over a set that may be empty is left as it is
+
+**Silent.** A statement `exists x in S`, `exists! x in S` or `forall x in S` whose body is `true` or `false` is answered from
+whether S has a member. An interval with a name in an end was taken to have one, and for `exists!` exactly one, and so was a
+list whose members are all under a condition. It is not decided now until the names have values.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `exists! x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: x = x` | `True` | unevaluated |
+| `forall x in [a; b]: false` | `False` | unevaluated |
+| `exists x in { c provided c > 0 }: true` | `True` | unevaluated |
+| `{ c provided c > 0 } subset {}` | `False` | unevaluated |
+| `{ c provided c > 0 } = {}` | `False` | unevaluated |
+| `union({ 5 }, x in { c provided c > 0 })` | `{ 5 }` | unevaluated |
+| `union([0; 1], x in [1; 0])` | `[0; 1]` | unevaluated |
+
+With a = 1 and b = 0 the second is `False`, and with c = -1 the sixth is `True`. An interval to an infinity, `(a; +oo)`, still has
+a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
+
+### `ZZ+`, `ZZ*` and `PP` are subsets of an interval to `+oo` that has their least member
+
+**Silent.** Every number set was taken to be unbounded on both sides, so that only `(-oo; +oo)` had one as a subset.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `ZZ+ subset [1; +oo)` | `False` | `True` |
+| `ZZ+ subset (0; +oo)` | `False` | `True` |
+| `ZZ* subset [0; +oo)` | `False` | `True` |
+| `ZZ* subset (-1; +oo)` | `False` | `True` |
+| `PP subset [2; +oo)` | `False` | `True` |
+| `ZZ+ in powerset([1; +oo))` | `False` | `True` |
+| `ZZ+ /\ [1; +oo) = ZZ+` | `False` | `True` |
+
+[#3178](https://github.com/asc-community/AngouriMath/issues/3178)
+
+### `phi(p^k)` is `p^(k - 1) (p - 1)` only where `k` is known to be a whole number from 1 on
+
+**Silent.** The rule was used for every exponent, and `phi(2^0)` is 1.
+
+| Input, simplified | Was (2.11.2) | Now | At |
+|---|---|---|---|
+| `phi(2^x)` | `2 ^ (x - 1)` | `phi(2 ^ x)` | x = 0: was `1/2`, is 1 |
+| `phi(3^n)` | `2 * 3 ^ (n - 1)` | `phi(3 ^ n)` | n = 0: was `2/3`, is 1 |
+| `phi(7^n) * 2` | `12 * 7 ^ (n - 1)` | `2 * phi(7 ^ n)` | n = 0: was `12/7`, is 2 |
+| `phi(3^(n + 1))` | `2 * 3 ^ n` | `phi(3 ^ (1 + n))` | n = -1: was `2/3`, is 1 |
+| `phi(2^x) / 2^x` | `1/2` | `phi(2 ^ x) / 2 ^ x` | x = 0: was `1/2`, is 1 |
+
+Under a quantifier that says what `k` is, the rule is still used: `forall n in ZZ+: phi(2^n) = 2^(n - 1)` is `True`.
+[#3179](https://github.com/asc-community/AngouriMath/issues/3179)
+
+### A product of intervals has the 0 that a closed end gives
+
+**Silent.** An end of a product was closed only where both ends it is made of are. An end that is 0 and closed gives 0 with
+every member of the other interval, an open one too.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `[0; 1] * (2; 3)` | `(0; 3)` | `[0; 3)` |
+| `0 in [0; 1] * (2; 3)` | `False` | `True` |
+| `[-1; 0] * (2; 3)` | `(-3; 0)` | `(-3; 0]` |
+| `[0; 1] / (2; 3)` | `(0; 1/2)` | `[0; 1/2)` |
+| `[-1; 0] / (2; 3)` | `(-1/2; 0)` | `(-1/2; 0]` |
+| `[0; 1] * (0; 1)` | `(0; 1)` | `[0; 1)` |
+
+[#3180](https://github.com/asc-community/AngouriMath/issues/3180)
+
+### The image of a set leaves out an end point that is taken out of it
+
+**Silent.** A point taken out of an interval was left out of the image only where it lies between the ends.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `union({ x^2 }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `0 in union({ x^2 }, x in [0; 1] \ {0})` | `True` | `False` |
+| `union({ x }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `union({ x^2 + x }, x in [0; 1] \ {0, 1/2})` | `[0; 3/4) \/ (3/4; 2]` | `(0; 3/4) \/ (3/4; 2]` |
+| `union({ x }, x in (0; 1] \ {1})` | `(0; 1]` | `(0; 1)` |
+| `union({ 1/x }, x in [1; 2] \ {1})` | `[1/2; 1]` | `[1/2; 1)` |
+
+[#3181](https://github.com/asc-community/AngouriMath/issues/3181)
+
+### `BB` is `{ true, false }`
+
+**Silent.** No special set was a subset of a listed one, and `BB` has two members.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `BB = {true, false}` | `False` | `True` |
+| `BB subset {true, false}` | `False` | `True` |
+
+[#3182](https://github.com/asc-community/AngouriMath/issues/3182)
+
+### The rank of a matrix counts an entry that is 0 only near the origin
+
+**Silent.** Elimination takes an entry for 0 where it is 0 at sampled values of its symbols, and all of these were between
+-3 and 3. An entry that is 0 at all of them is asked at points far from the origin now, and near its constants where it has a
+function that jumps. The row echelon forms change with the rank.
+
+| Matrix | Rank, was (2.11.2) | Rank, now |
+|---|---|---|
+| `[[1, sgn(x - 5)], [1, -1]]` | 1 | 2 |
+| `[[1, iverson(x > 3)], [1, 0]]` | 1 | 2 |
+| `[[1, piecewise(1 provided x > 3, 0)], [1, 0]]` | 1 | 2 |
+| `[[1, abs(re(x) - 5)], [1, 5 - re(x)]]` | 1 | 2 |
+| `[[sqrt((x + 5)^2), x + 5], [1, 1]]` | 1 | 2 |
+| `[[ln((x + 5)^2), 2 * ln(x + 5)], [1, 1]]` | 1 | 2 |
+
+[#3183](https://github.com/asc-community/AngouriMath/issues/3183)
+
+### Arithmetic of a set with itself takes every pair
+
+**Silent.** Arithmetic of two sets takes every pair of members, and that of two equal ones did not: `a * a` was `a^2`, a power
+takes the power of each member, and `Simplify` read `a - a` as 0. Where the operation is not carried out it is left as it is.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{1, -1} * {1, -1}` | `{ 1 }` | `{ 1, -1 }` |
+| `{1, 2} * {1, 2}` | `{ 1, 4 }` | `{ 1, 2, 4 }` |
+| `2 in {1, 2} * {1, 2}` | `False` | `True` |
+| `[-1; 1] * [-1; 1]` | `[0; 1]` | `[-1; 1]` |
+| `-1 in [-1; 1] * [-1; 1]` | `False` | `True` |
+| `[1; 2] - [1; 2]`, simplified | `0` | `[1; 2] - [1; 2]` |
+| `[a; b] / [a; b]`, simplified | `1 provided not [a; b] = 0` | `[a; b] / [a; b]` |
+| `[a; b] * [a; b]` | `[a; b] ^ 2` | `[a; b] * [a; b]` |
+| `x * [1; 2] * [1; 2]`, simplified | `x * [1; 4]` | `x * [1; 2] * [1; 2]` |
+| `{4, 6} mod {4, 6}` | `0 provided not { 4, 6 } = 0` | `{ 0, 4, 2 }` |
+| `gcd({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 2, 6 }` |
+| `lcm({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 12, 6 }` |
+
+`{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

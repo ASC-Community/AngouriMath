@@ -64,6 +64,10 @@ namespace AngouriMath.Functions
         {
             if (ProductsOfMatrices.Frozen(expr) is var (frozen, products))
                 return ProductsOfMatrices.SimplifiedSetAside(frozen, products, level);
+            // Every rule reads the two sets of [1; 2] - [1; 2] as one number, whose difference is 0.
+            // https://github.com/asc-community/AngouriMath/issues/3184
+            if (ArithmeticOfSets.HasASetTwice(expr))
+                return expr.InnerSimplified;
             simplifying++;
             try
             {
