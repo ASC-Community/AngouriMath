@@ -71,6 +71,8 @@ public abstract record Term
     // How tightly it holds together: 0 for a sum, 1 for a product, 2 for what needs no brackets.
     private string Text(int needed)
     {
+        // An exception can be caught, and a full stack ends the program.
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var (holds, text) = this switch
         {
             Constant(var value) => (value.Sign < 0 ? 0 : value.Denominator.IsOne ? 2 : 1, value.ToString()),
