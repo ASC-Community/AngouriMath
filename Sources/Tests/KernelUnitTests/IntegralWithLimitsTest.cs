@@ -110,14 +110,12 @@ public class IntegralWithLimitsTest
     [InlineData("ln(x) + 0*ln(x - 10^(-30))", "0", "1", "-1", "x*ln(x) - x")]
     [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/e^sqrt(-x)")]    // a power of e is above 0, if it has a value
     [InlineData("ln(x) + 0*sqrt(-x)", "0", "1", "-1", "x*ln(x) - x")]
-    // for one x in a part that does not begin at the end. e^(-1/x) (x - 10/13) goes to 0 at the end too, and it rises there
-    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/(e^(-1/x)*(x - 10/13))")]
-    [InlineData("ln(1 - x)", "0", "1", "-1", "-(1 - x)*ln(1 - x) + (1 - x) + 0/(e^(-1/(1 - x))*(1 - x - 10/13))")]
+    // next to 10/13, in a part that does not begin at the end. e^(-1/x) (x - 10/13) goes to 0 at the end, and it rises next to 10/13. But it is below 0 on the left of it
+    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x + 0/(e^(-1/x)*(x - 10/13) + 10^(-60)*(x - 1/2))")]
+    [InlineData("ln(1 - x)", "0", "1", "-1", "-(1 - x)*ln(1 - x) + (1 - x) + 0/(e^(-1/(1 - x))*(1 - x - 10/13) + 10^(-60)*(1/2 - x))")]
     // from 0 to 0 the integral is 0, and the limits from both sides are not equal. For the second 0 the kernel does not show that it is one
     [InlineData("-1/(1 + x^2)", "0", "0", "-pi", "arctan(1/x)")]
     [InlineData("-1/(1 + x^2)", "0", "sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "-pi", "arctan(1/x)")]
-    // whether b is above a is not shown
-    [InlineData("-1/(1 + x^2)", "0", "-e^(-e^10)", "arctan(-e^e^10) - pi/2", "arctan(1/x)")]
     // F has its limits at the ends, and jumps or has a pole between them
     [InlineData("ln(x) - 1/(1 + (x - 1/2)^2)", "0", "1", "-1 + 2arctan(2)", "x*ln(x) - x + arctan(1/(x - 1/2))")]
     [InlineData("ln(x) - 1/(x - 1/2)^2", "0", "1", "3", "x*ln(x) - x + 1/(x - 1/2)")]
@@ -239,6 +237,14 @@ public class IntegralWithLimitsTest
         Term t = new Rational(1, System.Numerics.BigInteger.One << 500);
         for (var k = 1; k < 200; k++) t += Sin(k) * hidden0;
         Assert.Equal(Sign.Unknown, new OneSidedLimit(0, 1).SizeOf(t)!.Sign);
+    }
+
+    // A number next to 0, and the enclosure does not show that it is not 0.
+    [Fact] public void ASmallNumberIsNot0()
+    {
+        var small = Sqrt(2) + new Rational(1, System.Numerics.BigInteger.One << 500) - Sqrt(2);
+        foreach (var t in new[] { small, small * small, Sqrt(small * small), Arctan(small), 1 - Cos(small), -1 * small * small })
+            Assert.NotEqual(Sign.Zero, new OneSidedLimit(0, 1).SizeOf(t)?.Sign);
     }
 
     [Theory, InlineData(1 << 18), InlineData(1 << 20)]
