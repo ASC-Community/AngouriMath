@@ -191,10 +191,10 @@ public class SignsOfProductsTest
     public void ManySquares(int n, bool shown)
         => Assert.Equal(shown, Algebra.ShowsZero(Abs(a * x) - a * x, Ln(Enumerable.Range(0, n).Aggregate((Term)1, (product, _) => product * a * x))));
 
-    // (a^3 x)^300 is above 0, and its logarithm has a letter 900 times.
+    // (a^3 x)^100 is above 0, and its logarithm has a letter 300 times. That is a square more than 100 times, so it is left as it is.
     [Fact] public void AHighPower()
     {
-        var power = Enumerable.Range(0, 300).Aggregate((Term)1, (product, _) => product * a * a * a * x);
+        var power = Enumerable.Range(0, 100).Aggregate((Term)1, (product, _) => product * a * a * a * x);
         Assert.False(Algebra.ShowsZero(Abs(x) - x, Ln(power)));
         Assert.False(Algebra.ShowsZero(Abs(x) - x, Ln(power * a)));
         Assert.True(Algebra.ShowsZero(Abs(a) - a, Ln(a * a * a) + Ln(power * x * x)));

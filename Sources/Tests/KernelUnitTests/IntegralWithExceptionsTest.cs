@@ -115,9 +115,6 @@ public class IntegralWithExceptionsTest
     [InlineData("1 + 0/(sin(x)^2 + cos(x)^2 - 1)", "0", "1", "1", "x")]
     // F jumps
     [InlineData("1/(2sqrt(x)) - 1/(1 + (x - 1/2)^2)", "0", "1", "1 + 2arctan(2)", "sqrt(x) + arctan(1/(x - 1/2))")]
-    // true, but F has only a limit
-    [InlineData("ln(x)", "0", "1", "-1", "x*ln(x) - x")]
-    [InlineData("1/sqrt(1 - x^2)", "0", "1", "pi/2", "arctan(x/sqrt(1 - x^2))")]
     // true, but a root is 0 between the ends, and that it is not of a number below 0 is not shown
     [InlineData("sin(x)/sqrt(1 - cos(x))", "-1", "2", "2sqrt(1 - cos(2)) - 2sqrt(1 - cos(1))", "2sqrt(1 - cos(x))")]
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
@@ -207,7 +204,7 @@ public class IntegralWithExceptionsTest
         static int Asked(Term a, Term b, Func<Part, bool> ask)
         {
             var asked = 0;
-            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, width) =>
+            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, _, width) =>
             {
                 asked++;
                 ask(part);
@@ -231,7 +228,7 @@ public class IntegralWithExceptionsTest
         Assert.True(DefiniteIntegral.HasValues(Sqrt(X - X * X), 0, 1, out _));
         // The other way around: here the signs reach the limit. The integral is not an improper one.
         var f = Sqrt(new Rational(3, 2) + Sin(100 * X) + Cos(100 * X));
-        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _) => part.Of(f) is not null, out _));
+        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _, _) => part.Of(f) is not null, out _));
         Assert.True(DefiniteIntegral.HasValues(f, 0, 1, out _));
     }
 

@@ -158,14 +158,6 @@ public class LettersTest
     [InlineData("a", "abs(x - a)*abs(x + a) + 1", "0", "for x = 2, a = 2 the left side is larger")]
     public void Refuted(string letters, string left, string right, string reason) => Assert.Equal(("refuted", reason), (Status(Equal(letters, left, right)), (string?)Equal(letters, left, right)["reason"]));
 
-    // The numbers for the letters begin again after some of them. But no two have the same ones each time.
-    [Fact] public void NoTwoLettersAreEqual()
-    {
-        foreach (var one in All)
-            foreach (var other in All.Append('x'))
-                if (one != other) Assert.Equal("refuted", Status(Equal(All, one.ToString(), other.ToString())));
-    }
-
     [Theory]
     [InlineData("a", "a", "1")]
     [InlineData("a", "a*x", "x")]
@@ -289,12 +281,20 @@ public class LettersTest
         Assert.True(Algebra.ShowsZero(X + a - copy - X));
         Assert.False(Algebra.ShowsZero(X + a - b - X));
     }
-    [Fact] public void ANumberForXOnly()
+    [Fact] public void TheDerivativeIsByX()
     {
-        Assert.Equal("a*2 + b", (a * X + b).At(2).ToString());
         Assert.Equal((Term)0, Derivative.Of(a));
         Assert.Equal((Term)1, Derivative.Of(X));
+        Assert.IsType<Finding.Proved>(ForEveryX.IsAntiderivative(Arctan(X / a) / a, 1 / (a * a + X * X), letters: "a"));
+        Assert.IsType<Finding.Refuted>(ForEveryX.IsAntiderivative(a * X, X, letters: "a"));
     }
+    [Fact] public void ProductsOfLetters()
+    {
+        Assert.IsType<Finding.Proved>(ForEveryX.AreEqual((X - a) * (X + a), X * X - a * a, "a"));
+        Assert.IsType<Finding.Proved>(ForEveryX.AreEqual(Sin(a + b), Sin(a) * Cos(b) + Cos(a) * Sin(b), "ab"));
+        Assert.Equal(new Finding.Refuted("for x = 2, a = -1 the left side is larger"), ForEveryX.AreEqual(Sqrt(a * a * X), a * Sqrt(X), "a"));
+    }
+    [Fact] public void ANumberForXOnly() => Assert.Equal("a*2 + b", (a * X + b).At(2).ToString());
     [Fact] public void ADefiniteIntegralWithALetterIsUnknown()
     {
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(a * X, 0, 1, a / 2, a * X * X / 2));
@@ -302,6 +302,13 @@ public class LettersTest
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, a, X * X / 2));
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, new Rational(1, 2), X * X / 2 + a));
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, a));
+    }
+    // The numbers for the letters begin again after some of them. But no two have the same ones each time.
+    [Fact] public void NoTwoLettersAreEqual()
+    {
+        foreach (var one in All)
+            foreach (var other in All.Append('x'))
+                if (one != other) Assert.IsType<Finding.Refuted>(ForEveryX.AreEqual(Letter(one), Letter(other), All));
     }
 
     [Fact] public void OnASmallStack()

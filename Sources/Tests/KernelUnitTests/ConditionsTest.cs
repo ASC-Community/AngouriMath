@@ -112,7 +112,7 @@ public class ConditionsTest
 
     // ---- the algebra by itself, as a false claim is nearly always refuted before the algebra is asked
 
-    public static readonly TheoryData<string, Term, Condition> NotZero = new()
+    public static readonly TheoryData<string, Term, TermCondition> NotZero = new()
     {
         { "x can be below 0", Sqrt(x * x) - x, new(x, "!=", 0) },
         { "x can be -1/2", Sqrt(x * x) - x, new(x, ">", -1) },
@@ -129,7 +129,7 @@ public class ConditionsTest
 
     [Theory]
     [MemberData(nameof(NotZero))]
-    public void IsNotZero(string why, Term term, Condition condition) => Assert.False(Algebra.ShowsZero(term, Condition.AllHold([condition])), why);
+    public void IsNotZero(string why, Term term, TermCondition condition) => Assert.False(Algebra.ShowsZero(term, TermCondition.AllHold([condition])), why);
 
     [Fact]
     public void AConditionHasAValueWhereItHolds()
@@ -138,24 +138,24 @@ public class ConditionsTest
             foreach (var (relation, holds) in new[] { (">", left > right), ("<", left < right), (">=", left >= right), ("<=", left <= right), ("!=", left != right) })
             {
                 // Once with numbers, and once with letters, of which nothing is known before.
-                Assert.Equal(holds, Enclosure.Of(Condition.AllHold([new(left, relation, right)]), 64) is not null);
-                Assert.Equal(holds, Enclosure.Of(Condition.AllHold([new(x, relation, right)]), 64, left) is not null);
-                Assert.Equal(holds, Enclosure.Of(Condition.AllHold([new(left, relation, x)]), 64, right) is not null);
-                Assert.Equal(holds, Enclosure.Of(Condition.AllHold([new(1, ">", 0), new(x, relation, right), new(x, "!=", 100)]), 64, left) is not null);
+                Assert.Equal(holds, Enclosure.Of(TermCondition.AllHold([new(left, relation, right)]), 64) is not null);
+                Assert.Equal(holds, Enclosure.Of(TermCondition.AllHold([new(x, relation, right)]), 64, left) is not null);
+                Assert.Equal(holds, Enclosure.Of(TermCondition.AllHold([new(left, relation, x)]), 64, right) is not null);
+                Assert.Equal(holds, Enclosure.Of(TermCondition.AllHold([new(1, ">", 0), new(x, relation, right), new(x, "!=", 100)]), 64, left) is not null);
             }
-        Assert.Null(Enclosure.Of(Condition.AllHold([new(a, "=", Ln(-1))]), 64));
-        Assert.Throws<ArgumentException>(() => Condition.AllHold([new(x, "=", 1)]));
-        Assert.Throws<ArgumentException>(() => Condition.AllHold([new(a + 1, "=", 1)]));
-        Assert.Throws<ArgumentException>(() => Condition.AllHold([new(x, "==", 1)]));
+        Assert.Null(Enclosure.Of(TermCondition.AllHold([new(a, "=", Ln(-1))]), 64));
+        Assert.Throws<ArgumentException>(() => TermCondition.AllHold([new(x, "=", 1)]));
+        Assert.Throws<ArgumentException>(() => TermCondition.AllHold([new(a + 1, "=", 1)]));
+        Assert.Throws<ArgumentException>(() => TermCondition.AllHold([new(x, "==", 1)]));
     }
 
     // The kernel is told that a is 1, but the claim still has an a. That is not taken for a claim about every a, also not for a = 1.
     [Fact]
     public void ALetterThatIsLeftHasNoValue()
     {
-        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, a, "a", new Condition(a, "=", 1)));
-        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, 1, "a", new Condition(a, "=", 1)));
-        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, 2, "a", new Condition(a, "=", 1)));
+        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, a, "a", new TermCondition(a, "=", 1)));
+        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, 1, "a", new TermCondition(a, "=", 1)));
+        Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, 2, "a", new TermCondition(a, "=", 1)));
     }
 
     // ---- antiderivatives

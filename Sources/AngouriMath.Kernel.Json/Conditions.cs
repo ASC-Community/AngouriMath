@@ -19,7 +19,7 @@ internal static class Conditions
 
     /// <summary>The conditions. After this, the arithmetic reads the value in the place of each letter that they give one.</summary>
     /// <remarks>So the claim is written with these values, and the derivative is that of F with them. No value has a letter in it that is given one too, so the order does not matter.</remarks>
-    public static Condition[] Read(JsonNode? list, TermArithmetic arithmetic, string letters, bool isAntiderivative)
+    public static TermCondition[] Read(JsonNode? list, TermArithmetic arithmetic, string letters, bool isAntiderivative)
     {
         var texts = (list as JsonArray ?? throw new NotReadException("\"if\" has to be a list")).Select(one => Claims.Text(one, "a condition")).ToList();
         if (texts.Count > Most) throw new NotReadException($"there may be up to {Most} conditions");
@@ -30,7 +30,7 @@ internal static class Conditions
         var values = all.Where(one => one.Relation == "=").Select(one => (one.Left, Value: Side(one.Right))).ToList();
         arithmetic.Given.Remove("x");
         foreach (var (letter, value) in values) arithmetic.Given[letter] = value;
-        return [.. all.Select(one => new Condition(one.Relation == "=" ? Term.Letter(one.Left[0]) : Side(one.Left).Term, one.Relation, Side(one.Right).Term))];
+        return [.. all.Select(one => new TermCondition(one.Relation == "=" ? Term.Letter(one.Left[0]) : Side(one.Left).Term, one.Relation, Side(one.Right).Term))];
 
         CountedTerm Side(string text) => new Reader<CountedTerm>(text, arithmetic).Read();
 
@@ -48,7 +48,7 @@ internal static class Conditions
     }
 
     /// <summary>Such as " with a > 0 and c = 0", for the claim. The note says what is easily misread.</summary>
-    public static string Text(Condition[] conditions, ref string note)
+    public static string Text(TermCondition[] conditions, ref string note)
     {
         if (conditions.Length == 0) return "";
         var text = string.Join(" and ", conditions.Select(condition => $"{condition}").Distinct());

@@ -27,17 +27,17 @@ public sealed class Work(double limit)
     internal Polynomial Times(Polynomial a, Polynomial b) => Allows((double)a.Coefficients.Count * b.Coefficients.Count, Length(a) + Length(b)) ? a * b : new();
     internal Polynomial Plus(Polynomial a, Polynomial b) => Allows(b.Coefficients.Count, Length(a) + Length(b)) ? a + b : new();
 
-    /// <summary>Counts so many products of numbers, with so many binary digits together. False if there was too much work.</summary>
-    internal bool Allows(double products, double digits)
+    /// <summary>Counts so many products of numbers, with so many bits together. False if there was too much work.</summary>
+    internal bool Allows(double products, double bits)
     {
         // Each fraction is brought to lowest terms, and for long numbers that takes the square of their length. Measured on one computer.
-        done += products * (1 + digits / 100 + digits * digits / 1_600_000);
+        done += products * (1 + bits / 100 + bits * bits / 1_600_000);
         return !TooMuch;
     }
 
     internal static long Length(Polynomial p) => Length(p.Coefficients);
 
-    /// <summary>The binary digits of the longest number above a line, and of the common denominator of all.</summary>
+    /// <summary>The bits of the longest numerator and of the common denominator of all.</summary>
     internal static long Length(IEnumerable<Rational> numbers)
         => numbers.Select(c => c.Numerator.GetBitLength()).DefaultIfEmpty().Max()
            + numbers.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength();

@@ -16,10 +16,10 @@ namespace AngouriMath.Kernel;
 /// So a claim with conditions is a claim without any, for the points where one more term has a value. Nothing new has to be shown about signs: they follow from having a value, see <see cref="Algebra"/>.
 /// If a letter is equal to a term, a point is a choice of numbers for the other letters for which this term has a value.
 /// </remarks>
-public sealed record Condition(Term Left, string Relation, Term Right)
+public sealed record TermCondition(Term Left, string Relation, Term Right)
 {
     /// <summary>A term that has a value where all of them hold, and nowhere else.</summary>
-    internal static Term AllHold(Condition[] conditions) => conditions.Aggregate((Term)0, (all, condition) => all + condition.Holds);
+    internal static Term AllHold(TermCondition[] conditions) => conditions.Aggregate((Term)0, (all, condition) => all + condition.Holds);
 
     private Term Holds => Relation switch
     {
