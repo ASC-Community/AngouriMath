@@ -66,7 +66,7 @@ switch (args)
 }
 
 // What is only a convenience for language models is done here and not in the kernel. The "claim" in the answer is still that of the kernel.
-static string Check(string request) => RunTogether.Check(request, apart => AnotherVariable.Check(apart, withX => RoundedRoots.Check(withX, Claims.Check)));
+static string Check(string request) => RunTogether.Check(request, apart => AnotherVariable.Check(apart, withX => Reasons.Check(withX, asked => RoundedRoots.Check(asked, Claims.Check))));
 
 static int WithStack(Func<int> run)
 {

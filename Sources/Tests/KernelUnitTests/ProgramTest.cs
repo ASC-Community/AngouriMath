@@ -261,10 +261,12 @@ public class ProgramTest
     {
         var (code, output, _) = Ran("""
             {"antiderivative": "t^2</antiderivative>\n<parameter name=\"of\">2t</parameter>\n<parameter name=\"for_all\">[\"t\"]"}
+            {"antiderivative": "(t^2</antiderivative>\n<parameter name=\"of\">2t", "for_all": ["t"]}
             """);
-        Assert.Equal(0, code);
+        Assert.Equal(3, code);
         Assert.Equal("""
             {"status":"proved","claim":"for every real x for which F = x*x, its derivative F' by the rules and f = 2*x have a value: F' = f","note":"\"antiderivative\" held more than one argument. This was split off: \"of\": \"2t\", \"for_all\": [\"t\"]. Send each argument by itself. In this answer x stands for t"}
+            {"status":"declined","reason":"\"antiderivative\" lacks a ')': the '(' at position 1 is not closed: '(x^2'","note":"\"antiderivative\" held more than one argument. This was split off: \"of\": \"2t\". Send each argument by itself. In this answer x stands for t"}
 
             """.ReplaceLineEndings("\n"), output);
     }
