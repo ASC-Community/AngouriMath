@@ -54,6 +54,7 @@ internal sealed class Algebra
     private readonly Dictionary<char, Fraction?> knownWithLessArctan = [];
     private readonly List<(Fraction A, Fraction Root)> atLeast0 = [];
     private readonly Dictionary<char, Fraction> simplerRoots = [];
+    private readonly List<(char Letter, Term A, Fraction Ln)> above0 = [];
     private readonly Dictionary<(int, int), (Fraction Cos, Fraction Sin)?> knownOfArctan = [];
     // Most steps of work take some 0.001 milliseconds, and one with long numbers up to some 0.03. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 400.
     private const int MostWork = 80_000;
@@ -189,24 +190,45 @@ internal sealed class Algebra
     /// Take such an x. Then each part of the two terms has a value too. So for each part sqrt(a), a is at least 0, and for each part ln a, it is above 0.
     /// Let b and c be two of these numbers, or 1, and let a = k b c for a number k.
     /// If a is one of them too, and k is above 0, then sqrt(a) = sqrt(k) sqrt(b) sqrt(c): neither side is below 0, and their squares are equal. All of them may be 0.
-    /// If there is a letter for ln |a|, then a is not 0. So it has the sign of k.
+    /// For the numbers above 0, see <see cref="IsAbove0"/>.
     /// Only the two terms of the claim are searched. For what the rules write down, nobody has said that it has a value.
     /// </remarks>
     private bool ShowsWithSigns(Term term, Term other)
     {
         atLeast0.Add((new(1, []), new(1, [])));
         var seen = new HashSet<Term>(ReferenceEqualityComparer.Instance);
-        FindSigns(term, seen);
-        FindSigns(other, seen);
-        if (atLeast0.Count == 1) return false;
-        for (var letter = 'a'; letter < 'a' + letters.Count; letter++)
+        var found = new List<Term>();
+        FindSigns(term, seen, found);
+        FindSigns(other, seen, found);
+        if (found.Count == 0) return false;
+        foreach (var part in found)
+        {
+            var a = Argument(part)!;
+            if (part is Term.Logarithm) IsAbove0(a);
+            if (Read(a) is { } value && value.Factors.Any(factor => factor.Power < 0)) IsAbove0(1 / (a + 1));
+        }
+        // There is a letter ln |u| only for a u that is not 0. So for a product of such u, sqrt(a) tells that a is above 0 too.
+        foreach (var part in found)
+            if (part is Term.SquareRoot(var a) && Read(a) is { } value && value.Factors.All(factor => letters.Exists(letter => letter is (Term.Logarithm, { Factors: [(var u, 1)] }) && Same(u, factor.Polynomial)))) IsAbove0(a);
+        // What was read before that is right too, but not in its simplest form.
+        known.Clear();
+        knownParts.Clear();
+        foreach (var part in found) IsAtLeast0(Read(Argument(part)!), Read(Term.Sqrt(Argument(part)!)));
+        // The root of 1/a^2 is 1/a, as a is above 0. That is of use only for a root in the claim, and a long list takes much work.
+        foreach (var (_, a, _) in above0)
+        {
+            IsAtLeast0(Read(a), Read(Term.Sqrt(a)));
+            if (found.Exists(part => part is Term.SquareRoot)) IsAtLeast0(Read(1 / (a * a)), Read(1 / a));
+        }
+        // A root without a simpler form is right too. So half of the work is kept for what follows.
+        for (var letter = 'a'; letter < 'a' + letters.Count && work < MostWork / 2; letter++)
             if (letters[letter - 'a'] is (Term.SquareRoot, { } a) && AsProduct(a, letter) is var (k, root) && SignOf(k) > 0 && Read(Term.Sqrt(k)) is { } rootOfK && Times(rootOfK, root) is { } simpler)
                 simplerRoots[letter] = simpler;
         return Shows(term);
     }
 
     // The parts of a part come first, as in Read.
-    private void FindSigns(Term term, HashSet<Term> seen)
+    private void FindSigns(Term term, HashSet<Term> seen, List<Term> found)
     {
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) work = MostWork + 1;
         if (TooMuch || !seen.Add(term)) return;
@@ -218,11 +240,64 @@ internal sealed class Algebra
             Term.Quotient(var c, var d) => (c, d),
             _ => (Argument(term), null)
         };
-        if (a is not null) FindSigns(a, seen);
-        if (b is not null) FindSigns(b, seen);
-        if (term is Term.SquareRoot or Term.Logarithm && HasLetters(a!) && Read(a!) is { } value && Read(Term.Sqrt(a!)) is { } root && !atLeast0.Exists(other => Same(other.Root, root)))
-            atLeast0.Add((value, root));
+        if (a is not null) FindSigns(a, seen, found);
+        if (b is not null) FindSigns(b, seen, found);
+        if (term is Term.SquareRoot or Term.Logarithm && HasLetters(a!)) found.Add(term);
     }
+
+    private void IsAtLeast0(Fraction? a, Fraction? root)
+    {
+        if (a is { } x && root is { } y && !atLeast0.Exists(other => Same(other.Root, y))) atLeast0.Add((x, y));
+    }
+
+    /// <summary>Remembers that this number is above 0, with its logarithm.</summary>
+    /// <remarks>
+    /// It is above 0 at each point that the claim is about: it is a for a part ln a, or 1/(a + 1) for a part ln a or sqrt(a), as a is at least 0 there.
+    /// For a = u/v that is v/(u + v). So for ln((1 + x)/(1 - x)) it is (1 - x)/2, and 1 - x is above 0.
+    /// The logarithm of a = u/v is ln |u| - ln |v|. So e^(3/2 ln |u| - 3/2 ln |v| + c) is a sqrt(a) e^c, whatever the signs of u and v are. See <see cref="Parts"/>.
+    /// For this each number has a letter ln |u| of its own, that is there once in its logarithm, and not in the others. If a and b are above 0, so are 1/a, a/b^n, and a/u^2 for each u that is not 0.
+    /// </remarks>
+    private void IsAbove0(Term term)
+    {
+        // A power of e is above 0 anyway. For e^(ln |x|) the letter would be ln |x|, and then this power would be written with itself.
+        if (Read(term) is not { } value || value.Factors.Any(factor => factor.Polynomial.Count == 1 && factor.Polynomial.Keys.First() is [>= FirstPower and < FirstAngle]) || Ln(term) is not { } ln) return;
+        (term, ln) = Simpler(term, ln);
+        for (var letter = 'a'; letter < 'a' + letters.Count; letter++)
+        {
+            // The sign of a number without x is known already.
+            if (letters[letter - 'a'].Function is not Term.Logarithm(var x) || SignOf(x) != 0 || NumberOf(letter, ln) is var n && n != 1 && n != -1) continue;
+            var others = above0.ToArray();
+            above0.Clear();
+            above0.Add((letter, n == 1 ? term : 1 / term, ln with { Size = n * ln.Size }));
+            foreach (var other in others)
+            {
+                var (a, lnOfA) = Simpler(other.A, other.Ln);
+                above0.Add((other.Letter, a, lnOfA));
+            }
+            return;
+        }
+    }
+
+    // a over whole powers of these numbers, and over even powers of others, and its logarithm. The letters of these numbers are not in it, and others are there less than 2 times, if a has only whole powers.
+    private (Term A, Fraction Ln) Simpler(Term a, Fraction ln)
+    {
+        foreach (var (letter, b, lnOfB) in above0) Divide(Floor(NumberOf(letter, ln)), b, lnOfB);
+        for (var letter = 'a'; letter < 'a' + letters.Count; letter++)
+            if (letters[letter - 'a'].Function is Term.Logarithm(var x) && NumberOf(letter, ln) is var c) Divide(c.Numerator / (2 * c.Denominator), x * x, Product(letter.ToString(), 2));
+        return (a, ln);
+
+        // A very high power is left as it is.
+        void Divide(BigInteger n, Term b, Fraction lnOfB)
+        {
+            if (n.IsZero || BigInteger.Abs(n) > 100 || Times(new Rational(-n, 1), lnOfB) is not { } less || Sum(ln, less) is not { } left) return;
+            for (var k = 0; k < BigInteger.Abs(n); k++) a = n.Sign > 0 ? a / b : a * b;
+            ln = left;
+        }
+    }
+
+    // The c for which the number is c times the letter, and other products. It is 0 if something is below the line.
+    private Rational NumberOf(char letter, Fraction number)
+        => Polynomial(number, -1) is { } below && IsOne(below) && Polynomial(number, 1) is { } above && above.TryGetValue(letter.ToString(), out var c) && c is Term.Constant(var value) ? value : 0;
 
     // k and sqrt(b) sqrt(c), if this shows that a = k b c. For a/(b c) = p/q that is p = k q: all that was taken out is the same in a and in b c, so a = k b c also where b c is 0. Here k is a number, and b and c are from the list.
     // If itself is the letter for the root of a, that is not used for b and c. Neither is a root that has a simpler form. So no root is written with itself in the end.
@@ -244,9 +319,6 @@ internal sealed class Algebra
         var k = c is Term.Constant(var x) && d is Term.Constant(var y) ? x / y : c / d;
         return Product(q, new() { [""] = Times(-1, k) }) is { } minus && IsZero(Sum(p, minus)) ? k : null;
     }
-
-    // The sign of x, for a letter ln |x|, where a is x as a fraction: 1, -1, or 0 if it does not follow from having a value.
-    private int SignOf(Term x, Fraction a) => atLeast0.Count > 0 && SignOf(x) == 0 && AsProduct(a) is var (k, _) ? SignOf(k) : 0;
 
     // A product is written as letters for other functions, then at most one power of e, then at most one sine or cosine.
     private static (string Letters, string Power, string Angle) Split(string product)
@@ -520,6 +592,20 @@ internal sealed class Algebra
         // Null while this is worked out: then it never waits for itself.
         knownParts[power] = null;
         var exponent = exponents[power - FirstPower];
+        // First a^c for each a that is above 0. Here c is how often the letter of a is there, without a fraction of 0 up to 1. See below for the roots in c.
+        // Then e^(the rest) is asked for its parts again, and what follows here is done.
+        Fraction first = new(1, []);
+        foreach (var (letter, a, ln) in above0)
+        {
+            var c = NumberOf(letter, exponent);
+            var roots = PartOverPowerOf2(c);
+            var whole = Floor(c - roots);
+            if (whole.IsZero && roots.IsZero) continue;
+            if (Read(a) is not { } x || ToThe(x, whole) is not { } p || Read(Roots(a, roots)) is not { } root || Times(p, root) is not { } part || Times(first, part) is not { } product
+                || Times(-(whole + roots), ln) is not { } less || Sum(exponent, less) is not { } left) return null;
+            (first, exponent) = (product, left);
+        }
+        if (!Same(exponent, exponents[power - FirstPower])) return knownParts[power] = (first, exponent);
         Fraction? rest = exponent;
         var taken = new List<(Fraction X, Term Size, BigInteger Whole, Rational Roots)>();
         var name = "";
@@ -529,12 +615,11 @@ internal sealed class Algebra
                 if (product.Length != 1 || product[0] >= FirstPower || c is not Term.Constant(var value)) continue;
                 if (letters[product[0] - 'a'] is not (Term.Logarithm(var x), { } argument)) continue;
                 // c = whole + roots + a fraction of 0 up to 1, where roots is 1/2, 1/4, 3/4, 1/8, ...: these are square roots of x.
-                // For an x without functions they can be part of a coefficient. If the sign of x follows from having a value, they are letters.
-                var fromValue = SignOf(x, argument);
-                var roots = fromValue == 0 && (rootsAreLetters || HasLetters(x)) ? 0 : PartOverPowerOf2(value);
+                // For an x without functions they can be part of a coefficient.
+                var roots = rootsAreLetters || HasLetters(x) ? 0 : PartOverPowerOf2(value);
                 var whole = Floor(value - roots);
                 // The letter stands for ln |x|, so its power is |x|.
-                var sign = whole.IsZero && roots.IsZero ? 0 : fromValue != 0 ? fromValue : SignOf(x);
+                var sign = whole.IsZero && roots.IsZero ? 0 : SignOf(x);
                 // For an even n, |x|^n is x^n.
                 if (sign == 0 && atLeast0.Count > 0) (sign, roots, whole) = (1, 0, 2 * Floor(value / 2));
                 if (sign == 0 || whole.IsZero && roots.IsZero) continue;
@@ -551,7 +636,7 @@ internal sealed class Algebra
             foreach (var (x, size, whole, roots) in taken)
             {
                 factor = factor is { } f && ToThe(x, whole) is { } g ? Times(f, g) : null;
-                if (!roots.IsZero) factor = factor is { } h && (atLeast0.Count > 0 ? Read(Roots(size, roots)) : Product("", Roots(size, roots))) is { } root ? Times(h, root) : null;
+                if (!roots.IsZero) factor = factor is { } h ? Times(h, Product("", Roots(size, roots))) : null;
             }
             knownFactors[name] = factor;
         }
@@ -649,7 +734,7 @@ internal sealed class Algebra
         foreach (var (product, c) in sum)
         {
             if (product.Any(letter => letter >= FirstPower)) return false;
-            value += product.Aggregate(c, (x, letter) => x * letters[letter - 'a'].Function);
+            value += TermOf(KeyValuePair.Create(product, c));
             var isPi = product.Length == 1 && letters[product[0] - 'a'].Function is Term.CircleNumber;
             if (!isPi && !product.Any(IsArctan)) continue;
             if (c is not Term.Constant(var number)) return false;
@@ -670,6 +755,9 @@ internal sealed class Algebra
     }
 
     // ---- the letters
+
+    // A product of letters with its coefficient, as a term.
+    private Term TermOf(KeyValuePair<string, Term> part) => part.Key.Aggregate(part.Value, (x, letter) => Times(x, letters[letter - 'a'].Function));
 
     private Fraction? Alone(Term function) => Letter(function) is { } letter ? Product(letter.ToString(), 1) : null;
 
@@ -694,7 +782,14 @@ internal sealed class Algebra
                 case Term.SquareRoot(var a): return Ln(a) is { } r ? Times(new Rational(1, 2), r) : null;
                 // ln e^a = a
                 case Term.Exponential(var a): return Read(a);
-                default: return Alone(Term.Ln(x));
+                default:
+                    // With signs: ln |s p^m q^n| = ln |s| + m ln |p| + n ln |q|, for the factors of x. None of them is 0, as x is not. A factor with a power of e has no term here.
+                    if (atLeast0.Count == 0 || Read(x) is not { } f || f is { Factors: [(_, 1)] } && (f.Size == 1 || f.Size == -1) || f.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter >= FirstPower))))
+                        return Alone(Term.Ln(x));
+                    var sum = Ln(f.Size);
+                    foreach (var (polynomial, power) in f.Factors)
+                        sum = sum is { } before && Ln(polynomial.Select(TermOf).Aggregate((y, z) => y + z)) is { } one && Times(power, one) is { } part ? Sum(before, part) : null;
+                    return sum;
             }
         }
     }
