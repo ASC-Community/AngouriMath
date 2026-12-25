@@ -27,7 +27,7 @@ public static class RootSet
     /// Theorem. Let p be a polynomial that is not 0, with k different complex roots. If k different numbers are roots of p, there is no
     /// other root. Each hypothesis is decided exactly, so this check always gives an answer.
     /// </remarks>
-    public static Finding Check(Polynomial p, IEnumerable<QuadraticNumber> claimed) => Check(p, claimed, p => p.CountDifferentRoots(), "");
+    public static Finding CheckComplex(Polynomial p, IEnumerable<QuadraticNumber> claimed) => Check(p, claimed, p => p.CountDifferentRoots(), "");
 
     /// <summary>Whether the claimed numbers are real roots of p, and all of them.</summary>
     /// <remarks>The same theorem, with "real" for "complex": k real numbers that are roots are all of the k real roots.</remarks>
@@ -60,7 +60,7 @@ public static class RootSet
 
     private static string? WhyNotOneRoot(Polynomial p, Interval one)
     {
-        if ((one.To - one.From).Sign < 0) return $"{one.From} is above {one.To}";
+        if (one.From > one.To) return $"{one.From} is above {one.To}";
         if (one.From == one.To) return p.At(one.From).IsZero ? null : $"{one} is not a root";
         // Sturm's theorem needs ends that are not roots. The ends are not in the interval, so roots there may be divided out.
         var count = p.WithoutRoot(one.From).WithoutRoot(one.To).CountDifferentRealRoots(one.From, one.To);

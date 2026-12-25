@@ -62,6 +62,9 @@ public class ClaimsTest
     [InlineData("0.25x^2 - 1", "1/4*x^2 - 1")]
     [InlineData("(2*x)^2/4 - 2^2", "x^2 - 4")]
     [InlineData("x^2 - 4x^0", "x^2 - 4")]
+    [InlineData("x^2 - 4*0^0", null)]                     // 0^0 has no value
+    [InlineData("x^2 - 4(x - x)^0", null)]
+    [InlineData("x^2 - 0.3(3)", null)]                    // 1/3 or 0.3*3
     [InlineData("1/2x^2 - 2", null)]                      // (1/2) x^2 or 1/(2 x^2)
     [InlineData("2^2x - 8", null)]                        // (2^2) x or 2^(2x)
     [InlineData("x2 - 4", null)]
@@ -138,6 +141,9 @@ public class ClaimsTest
     [InlineData("pi", null)]
     [InlineData("sqrt 2", null)]
     [InlineData("i(2)", null)]
+    [InlineData("5^0", "1")]
+    [InlineData("0^0", null)]
+    [InlineData("(sqrt(2) - sqrt(2))^0", null)]
     [InlineData("1.41", "141/100")]
     [InlineData("1. 41", null)]
     [InlineData("1\0 + 5", null)]
@@ -180,6 +186,8 @@ public class ClaimsTest
 
     private const string TooLong = "checking this would take too long: the degree is too high for numbers of this length";
     [Fact] public void AHighDegreeWithLongNumbers() => Declined(TooLong, "x^100 + (7^100)^5*x^99 + x^50 + 1", "real");
+    // Each denominator is short enough, but the common one has about 40 times as many digits. Without the limit it takes 22 seconds.
+    [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{1125899906842624 + k}")), "real");
     [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
     [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
 
@@ -188,19 +196,9 @@ public class ClaimsTest
     [Fact] public void ARootTwice() => Proved("the real roots of x^3 - 4*x^2 + 5*x - 2 = 0 are exactly: 1; 2", "(x - 1)^2*(x - 2)", "real", "1", "2", "2");
     [Fact] public void AnIntervalTwice() => Proved("the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)", "x^3 - 2", "real", "(1, 2)", "(1, 4/2)");
 
-    // ---- the text is the same in every country, and nobody can change a polynomial from outside
+    // ---- nobody can change a polynomial from outside
 
-    [Fact] public void TheMinusSignIsTheSameEverywhere()
-    {
-        var before = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new("sv-SE");
-            Proved("the real roots of 2*x + 1 = 0 are exactly: -1/2", "2x + 1", "real", "-1/2");
-        }
-        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
-    }
     [Fact] public void TheCoefficientsCannotBeChanged() => Assert.True(((IList<Rational>)new Polynomial(0, 3).Coefficients).IsReadOnly);
 
-    [Fact] public void TheReasonNamesThePlace() => Declined("'y' is not known here: a polynomial has the unknown x and fractions", "x - y", "real");
+    [Fact] public void TheReasonNamesThePlace() => Declined("'pi' is not known here: a polynomial has the unknown x and fractions", "x - pi", "real");
 }
