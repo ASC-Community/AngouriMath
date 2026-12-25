@@ -403,6 +403,17 @@ quantifier.
 | `forall n in ZZ* : 2^(i n) > 0` | `True` | unevaluated |
 | `forall n in ZZ* : 2^(sqrt(1 - n)) > 0` | `True` | unevaluated | [#3201](https://github.com/asc-community/AngouriMath/issues/3201)
 
+### A power with an exponent that can be negative is not decided by its residues
+
+**Silent.** `b^e` modulo m repeats where e is not negative. An exponent that is negative at some later or earlier member was read
+the same way.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in ZZ* : 4^(20 - x) mod 3 = 1` | `True` | `False` |
+| `exists x in ZZ* : 2^(x - 20) mod 3 = 2` | `False` | unevaluated; it is true at 21 |
+| `forall x in ZZ* : 3 divides 4^(20 - x) - 1` | `True` | unevaluated | [#3208](https://github.com/asc-community/AngouriMath/issues/3208)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

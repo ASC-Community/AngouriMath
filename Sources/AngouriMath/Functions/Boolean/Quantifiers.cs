@@ -334,7 +334,7 @@ namespace AngouriMath.Functions.Boolean
                 // whole coefficients repeats with the modulus, so the residues decide it:
                 // forall n in ZZ : 6 divides n^3 + 5 n is six cases. Sullivan and Mackey's "case
                 // analysis over the classes" (Ex 6.5.14).
-                if (Period(body, x, integers) is { } period && period.CompareTo(EInteger.FromInt32(LargestPeriod)) <= 0)
+                if (Period(body, x, integers, isExact) is { } period && period.CompareTo(EInteger.FromInt32(LargestPeriod)) <= 0)
                 {
                     by = ($"the statement repeats modulo {period}, so its {period} residues decide it", "decide");
                     return OverResidues(kind, x, integers, body, period, isExact);
@@ -1170,7 +1170,7 @@ namespace AngouriMath.Functions.Boolean
             var modulus = EInteger.One;
             if (past.ContainsNode(x))
             {
-                if (Period(past, x, (SpecialSet)MathS.Sets.Z) is not { } period || period.CompareTo(EInteger.FromInt32(LargestPeriod)) > 0)
+                if (Period(past, x, (SpecialSet)MathS.Sets.Z, isExact) is not { } period || period.CompareTo(EInteger.FromInt32(LargestPeriod)) > 0)
                     return null;
                 modulus = period;
             }
@@ -1217,27 +1217,27 @@ namespace AngouriMath.Functions.Boolean
         /// with whole coefficients, joined by the connectives; the least common multiple of the
         /// parts' periods.
         /// </summary>
-        private static EInteger? Period(Entity body, Variable x, SpecialSet set)
+        private static EInteger? Period(Entity body, Variable x, SpecialSet set, bool isExact)
         {
             switch (body)
             {
                 case Entity.Boolean:
                     return EInteger.One;
                 case Dividesf(Integer divisor, var dividend):
-                    return divisor.EInteger.IsZero ? null : PeriodModulo(dividend, divisor.EInteger.Abs(), x, set);
+                    return divisor.EInteger.IsZero ? null : PeriodModulo(dividend, divisor.EInteger.Abs(), x, set, isExact);
                 case Congruentf(var left, var right, Integer modulus):
-                    return modulus.EInteger.IsZero ? null : PeriodModulo(left - right, modulus.EInteger.Abs(), x, set);
+                    return modulus.EInteger.IsZero ? null : PeriodModulo(left - right, modulus.EInteger.Abs(), x, set, isExact);
                 case Notf(var operand):
-                    return Period(operand, x, set);
+                    return Period(operand, x, set, isExact);
                 // A quantifier over whole numbers inside: its body is periodic in x with the
                 // same period whatever the inner name takes, so the residues of x decide the
                 // outer statement and the inner one is decided at each of them.
                 case Quantifier { Over: SpecialSet inner } quantifier when IsIntegerSet(inner):
-                    return Period(quantifier.Body, x, set);
+                    return Period(quantifier.Body, x, set, isExact);
                 case Andf or Orf or Impliesf or Xorf:
                     if (body is not IBinaryNode { NodeFirstChild: var first, NodeSecondChild: var second })
                         return null;
-                    if (Period(first, x, set) is not { } one || Period(second, x, set) is not { } another)
+                    if (Period(first, x, set, isExact) is not { } one || Period(second, x, set, isExact) is not { } another)
                         return null;
                     return one * another / one.GreatestCommonDivisor(another);
                 // An equation or an order comparison between residues -- a^7 mod 7 = a mod 7,
@@ -1250,7 +1250,7 @@ namespace AngouriMath.Functions.Boolean
                     // drifts cancel: floor(n/2) + ceil(n/2) - n repeats with 2.
                     if (DriftlessPeriod(lhs - rhs, x) is { } rounding)
                         return rounding;
-                    if (ResiduePeriod(lhs, x, set) is not { } l || ResiduePeriod(rhs, x, set) is not { } r)
+                    if (ResiduePeriod(lhs, x, set, isExact) is not { } l || ResiduePeriod(rhs, x, set, isExact) is not { } r)
                         return null;
                     return l * r / l.GreatestCommonDivisor(r);
                 default:
@@ -1304,18 +1304,18 @@ namespace AngouriMath.Functions.Boolean
         /// <c>x</c> only through <c>p(x)</c> modulo <c>m</c>; <see langword="null"/> where
         /// <paramref name="x"/> appears outside a residue.
         /// </summary>
-        private static EInteger? ResiduePeriod(Entity expr, Variable x, SpecialSet set)
+        private static EInteger? ResiduePeriod(Entity expr, Variable x, SpecialSet set, bool isExact)
         {
             if (!expr.ContainsNode(x))
                 return EInteger.One;
             switch (expr)
             {
                 case Modf(var dividend, Integer modulus) when !modulus.EInteger.IsZero:
-                    return PeriodModulo(dividend, modulus.EInteger.Abs(), x, set);
+                    return PeriodModulo(dividend, modulus.EInteger.Abs(), x, set, isExact);
                 case Sumf or Minusf or Mulf:
                     if (expr is not IBinaryNode { NodeFirstChild: var first, NodeSecondChild: var second })
                         return null;
-                    if (ResiduePeriod(first, x, set) is not { } one || ResiduePeriod(second, x, set) is not { } another)
+                    if (ResiduePeriod(first, x, set, isExact) is not { } one || ResiduePeriod(second, x, set, isExact) is not { } another)
                         return null;
                     return one * another / one.GreatestCommonDivisor(another);
                 default:
@@ -1373,11 +1373,11 @@ namespace AngouriMath.Functions.Boolean
         /// and with a power <c>a^e</c> of a whole base coprime to the modulus among the terms --
         /// <c>7^n - 4^n</c> modulo <c>3</c>, <c>2^n + 1</c> modulo <c>7</c> -- the least common
         /// multiple with the order of each base, since <c>a^(e + k) = a^e</c> modulo <c>m</c>
-        /// where <c>a^k = 1</c>. Over the non-negative whole numbers only, where the powers are
-        /// whole; <see langword="null"/> for a base sharing a factor with the modulus, whose
+        /// where <c>a^k = 1</c>. Over the non-negative whole numbers only, and for an exponent that is
+        /// not negative at any of them, where the powers are whole; <see langword="null"/> for a base sharing a factor with the modulus, whose
         /// powers repeat only eventually. Sullivan and Mackey's Ex 5.3.7 and §5.2.4 Try 3.
         /// </summary>
-        private static EInteger? PeriodModulo(Entity expr, EInteger modulus, Variable x, SpecialSet set)
+        private static EInteger? PeriodModulo(Entity expr, EInteger modulus, Variable x, SpecialSet set, bool isExact)
         {
             if (IsWholePolynomial(expr))
                 return modulus;
@@ -1391,6 +1391,10 @@ namespace AngouriMath.Functions.Boolean
                 if (power.Base.Evaled is not Integer { EInteger: var @base } || !power.Exponent.Vars.All(v => v == x) || !IsWholePolynomial(power.Exponent))
                     return null;
                 if (!@base.GreatestCommonDivisor(modulus).Equals(EInteger.One))
+                    return null;
+                // 4^(20 - x) is 1/4 at 21, which has a residue of its own. Of a power of 1 or -1 the sign of the
+                // exponent changes nothing. https://github.com/asc-community/AngouriMath/issues/3208
+                if (!@base.Abs().Equals(EInteger.One) && Sign(power.Exponent, x, set, isExact) is null)
                     return null;
                 var order = EInteger.One;
                 var value = @base.Mod(modulus);
