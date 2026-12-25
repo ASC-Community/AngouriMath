@@ -58,7 +58,7 @@ public class ForEveryXTest
     [InlineData("""{"left": "abs(2)", "relation": "=", "right": "2"}""", "'abs' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "x(x + 1)", "relation": "=", "right": "x", "for_all": "x"}""", "a multiplication sign is missing after x")]
     [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for_all": "x"}""", "a power is above 100")]
-    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\"")]
+    [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for_all has to be a text")]
     [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for_all": "x"}""", "for all x, \"relation\" has to be =")]
     [InlineData("""{"left": "x", "right": "x", "for_all": "x"}""", "relation has to be a text")]

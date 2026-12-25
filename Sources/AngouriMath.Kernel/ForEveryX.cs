@@ -32,6 +32,7 @@ public static class ForEveryX
     /// <remarks>
     /// Refuted with one x: the enclosures show that both sides have a value there, and different ones. Proved if <see cref="Algebra"/> shows that left - right is 0 whenever it has a value.
     /// A claim about no x at all says nothing. So it is only proved if there is an example for which both sides have a value.
+    /// The letters are the ones next to x that the sides can have, each of them an ASCII character, such as "ab".
     /// </remarks>
     public static Finding AreEqual(Term left, Term right, string letters = "") => AreEqual(left, right, 0, "the left side is", "the right side is", letters);
 
