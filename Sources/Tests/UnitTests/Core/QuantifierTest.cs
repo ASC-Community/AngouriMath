@@ -305,6 +305,33 @@ namespace AngouriMath.Tests.Core
         public void Latex()
             => Assert.Equal(@"\forall x \in \mathbb{R} : {x}^{2} \geq 0", "forall x in RR : x^2 >= 0".ToEntity().Latexize());
 
+        // Each was True, or False for the last three: the equation was solved for a general value of the other
+        // name, a x = 0 as { 0 }, and at a = 0 it holds for every x.
+        [Theory]
+        [InlineData("exists! x in RR : a x = 0", "not a = 0")]
+        [InlineData("exists! x in RR : a (x - 1) = 0", "not a = 0")]
+        [InlineData("exists! x in RR : a b x = 0", "not a = 0 and not b = 0")]
+        [InlineData("exists! x in RR : (a - b) x = 0", "not a = b")]
+        [InlineData("exists! x in RR : (a^2 - 1) x = 0", "not a = 1 and not a = -1")]
+        [InlineData("forall x in RR : a x = 0 implies x = 0", "not a = 0")]
+        [InlineData("forall x in RR : a x = b x implies x = 0", "not a = b")]
+        [InlineData("forall a in RR : exists! x in RR : a x = 0", "False")]
+        [InlineData("forall a in ZZ+ : exists! x in RR : a x = 0", "True")]
+        [InlineData("exists x in ZZ+ : a x = 0", "a = 0")]
+        [InlineData("exists x in RR : a / x = 0", "a = 0")]
+        [InlineData("exists x in RR : a x = 0 and x > 0", "a = 0")]
+        public void AnEquationThatCanVanishIsDecidedWhereItDoes(string statement, string expected)
+            => Assert.Equal(expected.ToEntity(), statement.ToEntity().InnerSimplified);
+
+        // and one that cannot is decided as it was.
+        [Theory]
+        [InlineData("exists x in RR : a x = 0")]
+        [InlineData("forall x in RR : x = a implies x^2 = a^2")]
+        [InlineData("forall x in RR : x^2 = a^2 implies x = a or x = -a")]
+        [InlineData("forall x in RR : x a = 1 implies x = 1 / a")]
+        public void AnEquationThatHoldsForEveryValueOfAName(string statement)
+            => Assert.Equal(Entity.Boolean.True, statement.ToEntity().InnerSimplified);
+
         [Fact]
         public void TheNameIsBoundThroughoutAndTheRestIsFree()
         {

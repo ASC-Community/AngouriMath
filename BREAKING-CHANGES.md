@@ -40,6 +40,25 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## Unreleased — since 2.11.2
+
+### A quantified equation is decided where its leading coefficient is 0 as well
+
+**Silent.** The equation was solved for a general value of the other names, `a x = 0` as `{ 0 }`, and the statement was
+decided by that, though every `x` solves it at `a = 0`. A closed statement could come out with the opposite truth value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall a in RR : exists! x in RR : a x = 0` | `True` | `False` |
+| `exists! x in RR : a x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = 0 implies x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = b x implies x = 0` | `True` | `not a = b` |
+| `exists x in RR : a / x = 0` | `False` | `a = 0` |
+| `exists x in RR : a x = 0 and x > 0` | `False` | `a = 0` |
+| `forall x in RR : a x^2 + b x = 0 implies x = 0 or x = -b/a` | `True` | unevaluated |
+
+---
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

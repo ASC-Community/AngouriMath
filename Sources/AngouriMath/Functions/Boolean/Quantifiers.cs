@@ -404,10 +404,10 @@ namespace AngouriMath.Functions.Boolean
                     : "two members at which the body is true", "exact ⟨_, by decide⟩");
                 return byWitness;
             }
-            if (BySolving(kind, x, set, body) is { } bySolving)
+            if (BySolving(kind, x, set, body, isExact) is { } bySolving)
             {
                 by = bySolving is not Entity.Boolean
-                    ? ("the body holds exactly at its listed solutions, so there is a member where it holds exactly when one of them is a member", "exists_eq_left")
+                    ? ("the body holds exactly at its solutions, so the statement is that one of the listed ones is a member, or a condition on the names an equation can vanish at", "exists_eq_left")
                     : ((kind, bySolving == Entity.Boolean.True) switch
                     {
                         (Kind.All, true) => "the negation of the body has no solution in the set",
@@ -1883,7 +1883,100 @@ namespace AngouriMath.Functions.Boolean
                 _ => null,
             };
 
-        private static Entity? BySolving(Kind kind, Variable x, Set set, Entity body)
+        /// <summary>
+        /// The verdict the solutions of the body give, with the values of the other names at which an
+        /// equation in it loses its leading term decided on their own. The solver answers for the
+        /// general value: <c>a x = 0</c> is <c>{ 0 }</c>, and every <c>x</c> at <c>a = 0</c>. So
+        /// <c>exists! x in RR : a x = 0</c> is <c>not a = 0</c>, where it was <c>True</c>, and
+        /// <c>forall a in RR : exists! x in RR : a x = 0</c> with it.
+        /// </summary>
+        private static Entity? BySolving(Kind kind, Variable x, Set set, Entity body, bool isExact)
+        {
+            if (BySolvingInGeneral(kind, x, set, body) is not { } inGeneral)
+                return null;
+            var exceptions = new HashSet<(Variable Name, Entity Value)>();
+            foreach (var equation in body.Nodes.OfType<Equalsf>())
+                if (!AddWhereTheLeadingTermVanishes(equation, x, exceptions))
+                    return null;
+            if (exceptions.Count == 0)
+                return inGeneral;
+            if (inGeneral is not Entity.Boolean verdict)
+                return null;
+            Entity? changed = null;
+            foreach (var (name, value) in exceptions)
+            {
+                if (set.Substitute(name, value).InnerSimplified(isExact) is not Set setThere
+                    || Decide(kind, x, setThere, body.Substitute(name, value).InnerSimplified(isExact), isExact) is not Entity.Boolean there)
+                    return null;
+                if (there == verdict)
+                    continue;
+                var isThere = name.EqualTo(value);
+                changed = (changed, (bool)verdict) switch
+                {
+                    (null, true) => !isThere,
+                    (null, false) => isThere,
+                    (var before, true) => before & !isThere,
+                    (var before, false) => before | isThere,
+                };
+            }
+            return changed ?? verdict;
+        }
+
+        /// <summary>
+        /// Adds the values of the names other than <paramref name="x"/> at which the leading
+        /// coefficient of <paramref name="equation"/> in <paramref name="x"/> is 0, where its solutions
+        /// are not those of the general value. False where these are not found. An equation that is not a
+        /// polynomial one is asked at 0, 1 and -1, whether <paramref name="x"/> leaves it there.
+        /// </summary>
+        private static bool AddWhereTheLeadingTermVanishes(Equalsf equation, Variable x, HashSet<(Variable, Entity)> exceptions)
+        {
+            if (!equation.ContainsNode(x) || equation.Vars.All(name => name == x))
+                return true;
+            var difference = SingleQuotient.Of((equation.Left - equation.Right).InnerSimplified).Numerator.InnerSimplified;
+            if (TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials))
+            {
+                var leading = monomials.Where(static monomial => monomial.Value.InnerSimplified is not Complex { IsZero: true })
+                    .OrderByDescending(static monomial => monomial.Key).Select(static monomial => monomial.Value).FirstOrDefault();
+                return leading is null || AddZeros(leading.InnerSimplified);
+            }
+            foreach (var name in difference.Vars)
+                if (name != x)
+                    foreach (var value in new[] { Integer.Zero, Integer.One, Integer.MinusOne })
+                        if (!difference.Substitute(name, value).InnerSimplified.ContainsNode(x))
+                            exceptions.Add((name, value));
+            return true;
+
+            bool AddZeros(Entity coefficient)
+            {
+                if (!coefficient.Vars.Any())
+                    return coefficient.Evaled is Complex { IsZero: false };
+                switch (coefficient)
+                {
+                    case Variable name:
+                        exceptions.Add((name, Integer.Zero));
+                        return true;
+                    case Mulf(var left, var right):
+                        return AddZeros(left) && AddZeros(right);
+                    case Powf(var @base, Integer { IsPositive: true }):
+                        return AddZeros(@base);
+                }
+                // Read in a name whose own leading coefficient is a number, so that the roots in it are
+                // all there are: b^2 - c is 0 where c is b^2.
+                foreach (var name in coefficient.Vars)
+                    if (TreeAnalyzer.TryGetPolynomial(coefficient, name, out var inName)
+                        && inName.OrderByDescending(static monomial => monomial.Key).First().Value.Evaled is Complex { IsZero: false }
+                        && Algebra.AnalyticalSolving.StatementSolver.Solved(coefficient.EqualTo(Integer.Zero), name) is FiniteSet { Count: > 0 } roots
+                        && roots.All(static root => root is not Providedf))
+                    {
+                        foreach (var root in roots)
+                            exceptions.Add((name, root));
+                        return true;
+                    }
+                return false;
+            }
+        }
+
+        private static Entity? BySolvingInGeneral(Kind kind, Variable x, Set set, Entity body)
         {
             // The inequality solver answers over the reals, so an order comparison is asked
             // only over a set of reals; an equation is answered over the complex numbers and
