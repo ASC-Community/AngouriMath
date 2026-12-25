@@ -82,6 +82,7 @@ public class SignsFromValuesTest
     [InlineData("sqrt(x^2) + sqrt(-x)", "sqrt(-x) - x")]
     [InlineData("sqrt(x^2)/ln(3x)", "x/ln(3x)")]
     [InlineData("arctan(sqrt(x^2)*x^(1/3))", "arctan(x^(4/3))")]
+    [InlineData("ln(1 + arctan(sqrt(x^2)*x^(1/3)))", "ln(1 + arctan(x^(4/3)))")]
     [InlineData("ln((x - 1)*(x - 2))", "ln(x - 1) + ln(x - 2)")]
     [InlineData("sin(sqrt(4x))", "2sin(sqrt(x))*cos(sqrt(x))")]
     public void Proved(string left, string right)
@@ -223,7 +224,6 @@ public class SignsFromValuesTest
     [InlineData("sqrt(x^2) + ln(x - 5)", "x + ln(x - 5)")]
     [InlineData("e^(3ln(x^2)/2)", "x^2*abs(x)")]
     [InlineData("ln(x^2 - 1)", "ln(x + 1) + ln(x - 1)")]
-    [InlineData("ln(1 + arctan(sqrt(x^2)*x^(1/3)))", "ln(1 + arctan(x^(4/3)))")]
     public void WhereTheRulesEnd(string left, string right) => Assert.Equal("unknown", Check(left, right));
 
     // ---- it ends
