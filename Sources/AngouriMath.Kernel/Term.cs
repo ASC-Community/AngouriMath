@@ -5,13 +5,65 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Runtime.CompilerServices;
+
 namespace AngouriMath.Kernel;
 
-/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x, cos x and arctan x.</summary>
+/// <summary>A real number, written with fractions, + * /, square roots, e^x, ln x, pi, sin x, cos x and arctan x. With <see cref="X"/> in it, it is a number for each x.</summary>
 /// <remarks>It may have no value: a division by 0, the square root of a number below 0, and ln x for x at most 0 have none.</remarks>
 public abstract record Term
 {
     private Term() { }
+
+    /// <summary>The term with b in the place of x. If b has a value, this has the value that the term has for that x, or none if it has none there.</summary>
+    /// <remarks>
+    /// A part that is shown to be a fraction is written as that fraction: 1 + 1 1 is 2, and sin 0 is 0. The algebra needs this. Its enclosure shows it, or for
+    /// a multiple of 1/2, such as sin pi or cos(pi/3), the algebra.
+    /// </remarks>
+    internal Term At(Term b)
+    {
+        // A part that occurs more than once becomes one object again, and its enclosure is worked out once.
+        var known = new Dictionary<Term, Term>(ReferenceEqualityComparer.Instance);
+        var enclosures = new Dictionary<Term, Enclosure?>(ReferenceEqualityComparer.Instance);
+        var notShown = 0;
+        return Of(this);
+
+        Term Of(Term term)
+        {
+            if (known.TryGetValue(term, out var result)) return result;
+            result = Worked(term);
+            return known[term] = Enclosure.Of(result, 256, 0, enclosures) is { } number && Fraction(result, number) is { } fraction ? fraction : result;
+        }
+
+        Rational? Fraction(Term term, Enclosure number)
+        {
+            if (number.Low == number.High) return number.Low;
+            var half = new Rational(Enclosure.Floor(2 * number.High), 2);
+            // Asking the algebra can take a second, so not too often in vain.
+            if ((half - number.Low).Sign < 0 || notShown == 3) return null;
+            if (Algebra.ShowsZero(term - half)) return half;
+            notShown++;
+            return null;
+        }
+
+        Term Worked(Term term) => term switch
+        {
+            // Nothing is shown about a term that is nested too deeply, so a term without a value takes its place.
+            _ when !RuntimeHelpers.TryEnsureSufficientExecutionStack() => new Quotient(1, 0),
+            Variable => b,
+            Constant or CircleNumber => term,
+            Sum(var c, var d) => Of(c) + Of(d),
+            Product(var c, var d) => Of(c) * Of(d),
+            Quotient(var c, var d) => Of(c) / Of(d),
+            SquareRoot(var c) => Sqrt(Of(c)),
+            Exponential(var c) => Exp(Of(c)),
+            Logarithm(var c) => Ln(Of(c)),
+            Sine(var c) => Sin(Of(c)),
+            Cosine(var c) => Cos(Of(c)),
+            Arctangent(var c) => Arctan(Of(c)),
+            _ => throw new InvalidOperationException($"A term of an unknown kind: {term}.")
+        };
+    }
 
     /// <summary>The number as text, such as "sqrt(2) + 1/3*pi". Brackets are where the reading order needs them.</summary>
     public sealed override string ToString() => Text(0);
@@ -32,6 +84,7 @@ public abstract record Term
             Exponential(var a) => (2, $"exp({a})"),
             Logarithm(var a) => (2, $"ln({a})"),
             CircleNumber => (2, "pi"),
+            Variable => (2, "x"),
             Sine(var a) => (2, $"sin({a})"),
             Cosine(var a) => (2, $"cos({a})"),
             Arctangent(var a) => (2, $"arctan({a})"),
@@ -63,6 +116,8 @@ public abstract record Term
     public sealed record Cosine(Term A) : Term;
     /// <summary>arctan a: the angle between -pi/2 and pi/2 whose tangent is a.</summary>
     public sealed record Arctangent(Term A) : Term;
+    /// <summary>x, which stands for any real number.</summary>
+    public sealed record Variable : Term;
 
     /// <summary>A fraction.</summary>
     public static implicit operator Term(Rational value) => new Constant(value);
@@ -84,6 +139,8 @@ public abstract record Term
     public static Term Ln(Term a) => new Logarithm(a);
     /// <summary>pi.</summary>
     public static Term Pi { get; } = new CircleNumber();
+    /// <summary>x, which stands for any real number.</summary>
+    public static Term X { get; } = new Variable();
     /// <summary>sin a, with a in radians.</summary>
     public static Term Sin(Term a) => new Sine(a);
     /// <summary>cos a, with a in radians.</summary>

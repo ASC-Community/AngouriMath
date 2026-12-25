@@ -23,6 +23,8 @@ internal sealed class PolynomialArithmetic : IArithmetic<Polynomial>
         => b.IsZero ? throw new NotReadException("a division by 0")
          : b.Degree > 0 ? throw new NotReadException("a division by something with x is not a polynomial")
          : a * new Polynomial(1 / b.At(0));
+    // x^0 is the polynomial 1.
+    public Polynomial? SpecialPower(Polynomial value, int power) => power > 0 ? null : value.IsZero ? throw new NotReadException("0^0 has no value") : Number(1);
     public long Size(Polynomial value) => value.Coefficients.Select(Length.Of).DefaultIfEmpty().Max();
 }
 
@@ -68,6 +70,8 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
         return bottom.IsZero ? throw new NotReadException("a division by 0") : Multiply(a, Of(b.Fraction / bottom, -b.Factor / bottom, b.Radicand));
     }
 
+    public Surd? SpecialPower(Surd value, int power) => power > 0 ? null : value.Number == 0 ? throw new NotReadException("0^0 has no value") : Number(1);
+
     public long Size(Surd value) => new[] { value.Fraction, value.Factor, value.Radicand }.Max(Length.Of);
 
     private static Surd Of(Rational fraction, Rational factor, Rational radicand) => factor.IsZero ? new(fraction, 0, 0) : new(fraction, factor, radicand);
@@ -88,18 +92,27 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
 /// <summary>Real numbers with sqrt, e^x, ln, sin, cos, tan, arctan, arcsin and arccos.</summary>
-/// <remarks>Equal parts become one object, as the kernel works out each object once.</remarks>
-internal sealed class TermArithmetic : IArithmetic<CountedTerm>
+/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and abs.</remarks>
+internal sealed class TermArithmetic(bool withX = false) : IArithmetic<CountedTerm>
 {
     private const int DeepestTerm = 200;
     private readonly Dictionary<Term, Term> seen = [];
 
     private Term Once(Term term) => seen.TryGetValue(term, out var same) ? same : seen[term] = term;
 
+    /// <summary>Whether some a^b was read as e^(b ln a) where a is not known to be above 0. The claim says so, as it says nothing about x where a is below 0.</summary>
+    public bool HasPowerForAbove0Only { get; private set; }
+
+    /// <summary>The number of different functions and roots that were read.</summary>
+    public int Functions => seen.Keys.Count(term => term is not (Term.Constant or Term.Sum or Term.Product or Term.Quotient));
+
     public CountedTerm Number(Rational value) => new(value, 1 + Length.Of(value) / 64, 1);
 
     public CountedTerm Name(string name, CountedTerm? argument) => (name, argument) switch
     {
+        ("x", null) when withX => new(Term.X, 1, 1),
+        // |a| is the root of a^2, that is at least 0.
+        ("abs", { } a) when withX => Name("sqrt", Multiply(a, a)),
         ("pi", null) => new(Term.Pi, 1, 1),
         ("e", null) => new(Once(Term.Exp(1)), 1, 2),
         ("sqrt", { } a) => Of(Term.Sqrt(a.Term), a),
@@ -114,7 +127,8 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
         ("arccos", { } a) => Add(Divide(Name("pi", null), Number(2)), Multiply(Number(-1), Arcsin(a))),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
-        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
+        ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
     };
 
     // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
@@ -140,10 +154,22 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
          : null;
 
     // a^(n/2) is the square root to the power n, and otherwise a^b = e^(b ln a). For a below 0 neither has a value, so nothing is proved about it.
+    // With x in a, that would leave out an x for which x^(6/2) does have a value. So a whole number is a whole power, however it is written.
     public CountedTerm Power(CountedTerm value, CountedTerm exponent)
-        => value.Term == Term.Exp(1) ? Of(Term.Exp(exponent.Term), exponent)
-         : exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100 ? PowerOfRoot(value, (int)half.Numerator)
-         : Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);
+    {
+        if (value.Term == Term.Exp(1)) return Of(Term.Exp(exponent.Term), exponent);
+        if (withX && exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } }) return WholePower(value, whole);
+        if (exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100) return PowerOfRoot(value, (int)half.Numerator);
+        HasPowerForAbove0Only |= withX && !(Enclosure.Of(value.Term, 64)?.Low.Sign > 0);
+        return Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);
+    }
+
+    private CountedTerm WholePower(CountedTerm value, BigInteger n)
+    {
+        if (BigInteger.Abs(n) > 100) throw new NotReadException("a power is above 100");
+        var power = SpecialPower(value, (int)BigInteger.Abs(n)) ?? Enumerable.Repeat(value, (int)BigInteger.Abs(n)).Aggregate(Multiply);
+        return n.Sign < 0 ? Divide(Number(1), power) : power;
+    }
 
     private CountedTerm PowerOfRoot(CountedTerm value, int n)
     {
@@ -164,4 +190,8 @@ internal sealed class TermArithmetic : IArithmetic<CountedTerm>
 internal static class Length
 {
     public static long Of(Rational value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
+
+    /// <summary>The digits of the longest one, or of the common denominator of all if that is longer.</summary>
+    public static long Of(IEnumerable<Rational> values)
+        => Math.Max(values.Max(Of), values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength());
 }

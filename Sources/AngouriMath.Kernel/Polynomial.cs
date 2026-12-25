@@ -49,11 +49,11 @@ public sealed class Polynomial
     /// <summary>The derivative: k c x^(k - 1) for each term c x^k.</summary>
     public Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
 
-    /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0.</summary>
-    private Polynomial Remainder(Polynomial divisor)
+    /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0. If the work is too much, it is no result.</summary>
+    internal Polynomial Remainder(Polynomial divisor, Work? work = null)
     {
         var rest = this;
-        while (!rest.IsZero && rest.Degree >= divisor.Degree)
+        while (!rest.IsZero && rest.Degree >= divisor.Degree && work?.Allows(divisor.Degree + 1, Work.Length(rest) + Work.Length(divisor)) != false)
         {
             // Subtract the multiple of the divisor that takes away the highest term.
             var factor = rest.coefficients[^1] / divisor.coefficients[^1];
