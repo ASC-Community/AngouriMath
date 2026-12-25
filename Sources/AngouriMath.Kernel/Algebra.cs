@@ -167,6 +167,8 @@ internal sealed class Algebra
     {
         // The kernel is asked about left + (-1) right, so for right = 1/4 this is (-1) 1/4. It has to be one fraction.
         if (!HasLetters(term)) return Product("", term is Term.Product(var c, var d) ? Times(c, d) : term);
+        // Without room on the stack it is not known whether there is a letter in it.
+        if (TooMuch) return null;
         switch (term)
         {
             // a/b + c/d = (a d + c b)/(b d)
@@ -226,6 +228,9 @@ internal sealed class Algebra
         for (var letter = 'a'; letter < 'a' + letters.Count && work < MostWork / 2; letter++)
             if (letters[letter - 'a'] is (Term.SquareRoot, { } a) && AsProduct(a, letter) is var (k, root) && SignOf(k) > 0 && Read(Term.Sqrt(k)) is { } rootOfK && Times(rootOfK, root) is { } simpler)
                 rootsWithSimplerForm[letter] = simpler;
+        // What was read before that is right too, but without these simpler forms. So ln(1 + |x|) can be the letter ln(1 + x) from here on.
+        known.Clear();
+        knownLogarithms.Clear();
         return Shows(term);
     }
 

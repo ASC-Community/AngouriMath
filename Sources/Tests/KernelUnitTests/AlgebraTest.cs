@@ -275,6 +275,43 @@ public class AlgebraTest
         Assert.Equal(Sign.Unknown, sign);
     }
 
+    // The deepest part is the number 1. The stack is filled so far that there is just no room to look whether it has a letter. It was taken for a function then.
+    [Fact] public void TheDeepestPartHasNoRoomOnTheStack()
+    {
+        const int Stack = 1024 * 1024;
+        var x = Enumerable.Range(0, 300).Aggregate(1 + Pi, (y, _) => y + 0);
+        var term = x - x;
+        // The compiler can make the frames smaller while this runs, so it is done more than once.
+        for (var round = 0; round < 3; round++)
+        {
+            var (enough, tooMuch) = (0, Stack - 140_000);
+            while (tooMuch - enough > 16)
+            {
+                var filled = (enough + tooMuch) / 2;
+                if (IsShown(filled)) enough = filled;
+                else tooMuch = filled;
+            }
+            Assert.True(enough > 0);
+        }
+
+        bool IsShown(int filled)
+        {
+            var shown = false;
+            Exception? thrown = null;
+            var thread = new Thread(() =>
+            {
+                Span<byte> used = stackalloc byte[filled];
+                used[0] = 1;
+                try { shown = Algebra.ShowsZero(term); }
+                catch (Exception e) { thrown = e; }
+            }, Stack);
+            thread.Start();
+            thread.Join();
+            Assert.Null(thrown);
+            return shown;
+        }
+    }
+
     private static void Is(Sign expected, Term term) => Assert.Equal(expected, Decide.SignOf(term));
 
     // The same limit for powers of e, as each new one is compared with all others too.
