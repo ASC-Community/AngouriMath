@@ -9770,37 +9770,74 @@ namespace AngouriMath.Functions.Algebra
         private static Entity? SolveABinomialDifferential(Entity expr, Entity.Variable x, bool withSymbols)
         {
             if (!TryReadABinomialDifferential(expr, x, out var power, out var exponent,
-                    out var inner, out var free, out var leading, out var factor))
+                    out var inner, out var free, out var leading, out var factor, out var ofX, out var ofTheBracket))
                 return null;
             if (withSymbols != (free.Vars.Any() || leading.Vars.Any() || factor.Vars.Any(symbol => symbol != x)))
                 return null;
             var u = Variable.CreateUnique(expr, "u_binom");
             var bracket = (free + leading * MathS.Pow(x, Number.Rational.Create(inner))).InnerSimplified;
             var root = MathS.Pow(bracket, Number.Rational.Create(EInteger.One, exponent.Denominator));
+            // The powers of the bracket are one power of its root, and those of x the power the
+            // substitution takes them for, where a negative base is read alike by all of them, and up
+            // to a constant on each side of zero where a real root stands beside a principal one:
+            // `(3 + x^(1/5))^(2/3) x^(2/3)` in `x^(1/15)` was wrong at every negative x.
+            // https://github.com/asc-community/AngouriMath/issues/3155
+            var ofTheRoot = Number.Rational.Create(EInteger.One, exponent.Denominator);
+            factor = factor * WhatGatheringCosts(bracket, ofTheBracket, MathS.Pow(root, Number.Integer.Create(exponent.Numerator)), ofTheRoot);
 
             // m + 1 + n (p/q + 1) = 0, a case of the third with one term for its answer:
             // (x^(m+1) (a + b x^n)^(p/q+1))' is (m + 1) a x^m (a + b x^n)^(p/q) exactly there.
             var raisedPower = power.Add(ERational.One);
             if (!raisedPower.IsZero && raisedPower.Add(inner.Multiply(exponent.Add(ERational.One))).IsZero)
-                return (factor * MathS.Pow(x, Number.Rational.Create(raisedPower))
+                return (factor * WhatGatheringCosts(x, ofX, MathS.Pow(x, Number.Rational.Create(power)), Number.Rational.Create(power))
+                        * MathS.Pow(x, Number.Rational.Create(raisedPower))
                         * MathS.Pow(bracket, Number.Rational.Create(exponent.Add(ERational.One)))
                         / (free * Number.Rational.Create(raisedPower))).InnerSimplified;
 
             // The second case: s = (m + 1)/n whole.
             var s = raisedPower.Divide(inner);
+            var theInner = Number.Rational.Create(inner);
             if (s.IsInteger())
+                // x^m is (x^n)^s/x.
                 return IntegrateABinomialDifferentialInTheSecondCase(
-                    power, inner, exponent, free, leading, u, root, factor);
+                    power, inner, exponent, free, leading, u, root,
+                    factor * WhatGatheringCosts(x, ofX, MathS.Pow(MathS.Pow(x, theInner), Number.Integer.Create(s.ToEIntegerIfExact())) / x, theInner));
 
             // The third: s + p/q whole, taken to the second by x = 1/y.
             if (!s.Add(exponent).IsInteger())
                 return null;
             var reflectedPower = power.Negate().Subtract(ERational.FromInt32(2)).Subtract(inner.Multiply(exponent));
-            var back = root / MathS.Pow(x, Number.Rational.Create(inner.Divide(ERational.FromEInteger(exponent.Denominator))));
+            // What the root is divided by has x^n for its q-th power: x^(n/q), but for a real root
+            // x^n whose root of the order q is principal as a power of x.
+            var rootOfThePower = Number.Rational.Create(inner.Divide(ERational.FromEInteger(exponent.Denominator)));
+            var nested = Functions.Patterns.ReadingOf(theInner) is Functions.Patterns.NegativeBaseReading.RealRoot
+                && Functions.Patterns.ReadingOf(rootOfThePower) is Functions.Patterns.NegativeBaseReading.Principal;
+            var below = nested ? MathS.Pow(MathS.Pow(x, theInner), ofTheRoot) : MathS.Pow(x, rootOfThePower);
+            var back = root / below;
+            // And x^m is (x^n)^(s + p/q)/(x below^p).
+            factor = factor * WhatGatheringCosts(x, ofX,
+                MathS.Pow(MathS.Pow(x, theInner), Number.Integer.Create(s.Add(exponent).ToEIntegerIfExact())) / (x * MathS.Pow(below, Number.Integer.Create(exponent.Numerator))),
+                theInner, nested ? ofTheRoot : rootOfThePower);
             if (IntegrateABinomialDifferentialInTheSecondCase(
                     reflectedPower, inner, exponent, leading, free, u, back, Number.Integer.MinusOne) is not { } reflected)
                 return null;
             return (factor * reflected).InnerSimplified;
+        }
+
+        /// <summary>
+        /// The product of the powers <paramref name="exponents"/> of <paramref name="of"/> over
+        /// <paramref name="gathered"/>, the one expression they were taken for, equal to it for a
+        /// positive base: 1 where all of them, and the exponents <paramref name="asWritten"/> in what
+        /// is written for them, read a negative base alike. A constant on every interval without a zero
+        /// of the base: the logarithmic derivative of either is the same.
+        /// </summary>
+        private static Entity WhatGatheringCosts(Entity of, List<ERational> exponents, Entity gathered, params Number.Rational[] asWritten)
+        {
+            if (Functions.Patterns.NeverANegativeReal(of)
+                || exponents.Select(exponent => (Entity)Number.Rational.Create(exponent)).Concat(asWritten).Select(Functions.Patterns.ReadingOf)
+                    .Where(reading => reading is not Functions.Patterns.NegativeBaseReading.Whole).Distinct().Count() <= 1)
+                return Number.Integer.One;
+            return exponents.Aggregate((Entity)Number.Integer.One, (all, exponent) => all * MathS.Pow(of, Number.Rational.Create(exponent))) / gathered;
         }
 
         /// <summary>
@@ -10102,8 +10139,11 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         private static bool TryReadABinomialDifferential(
             Entity expr, Entity.Variable x, out ERational power, out ERational exponent,
-            out ERational inner, out Entity free, out Entity leading, out Entity factor)
+            out ERational inner, out Entity free, out Entity leading, out Entity factor,
+            out List<ERational> powersOfX, out List<ERational> powersOfTheBracket)
         {
+            var (ofX, ofTheBracket) = (new List<ERational>(), new List<ERational>());
+            (powersOfX, powersOfTheBracket) = (ofX, ofTheBracket);
             power = ERational.Zero;
             exponent = ERational.Zero;
             inner = ERational.Zero;
@@ -10161,6 +10201,7 @@ namespace AngouriMath.Functions.Algebra
                         return true;
                     case Variable v when v == x:
                         powerFound = powerFound.Add(ERational.FromInt32(multiplicity));
+                        ofX.Add(ERational.FromInt32(multiplicity));
                         return true;
                     case Mulf(var left, var right):
                         return Read(left, multiplicity) && Read(right, multiplicity);
@@ -10174,6 +10215,7 @@ namespace AngouriMath.Functions.Algebra
                         var raisedHere = raised.ERational.Multiply(ERational.FromInt32(multiplicity));
                         var ofTheVariable = ofTheBase.Multiply(raised.ERational);
                         powerFound = powerFound.Add(ofTheBase.Multiply(raisedHere));
+                        ofX.Add(ofTheBase.Multiply(raisedHere));
                         if (@base != x)
                         {
                             var standingOutside = node / MathS.Pow(x, Number.Rational.Create(ofTheVariable));
@@ -10187,12 +10229,14 @@ namespace AngouriMath.Functions.Algebra
                             return false;
                         bracket = @base;
                         exponentFound = exponentFound.Add(ERational.FromInt32(multiplicity).Multiply(raised.ERational));
+                        ofTheBracket.Add(ERational.FromInt32(multiplicity).Multiply(raised.ERational));
                         return true;
                     case Sumf or Minusf:
                         if (bracket is not null && bracket != node)
                             return false;
                         bracket = node;
                         exponentFound = exponentFound.Add(ERational.FromInt32(multiplicity));
+                        ofTheBracket.Add(ERational.FromInt32(multiplicity));
                         return true;
                     default:
                         return false;
@@ -16227,10 +16271,16 @@ namespace AngouriMath.Functions.Algebra
                 return null;
 
             var q = denominators.Aggregate(1, Lcm);
-            if (q < 2 || q > 12)   // beyond this the rewritten polynomial is not worth building
+            // A real root beside a principal one, `sqrt(x)` beside `x^(1/3)`: no whole power of the
+            // principal x^(1/6) is both at a negative x, and u is then the root of which each is one.
+            var mixed = variableIsNonnegative ? null : ARealRootBesideAPrincipalOne.In(expr, radicalBase, q);
+            // Beyond this the rewritten polynomial is not worth building, but for the root of both,
+            // which no other substitution has.
+            if (q < 2 || q > 12 && mixed is null)
                 return null;
 
             var u = Variable.CreateUnique(expr, "u_rad");
+            var turn = mixed is { } ? Variable.CreateUnique(expr + u, "k_turn") : null;
             Entity xInU;
             Entity dx;
             if (TreeAnalyzer.TryGetPolyLinear(radicalBase, x, out var a, out var b))
@@ -16262,7 +16312,9 @@ namespace AngouriMath.Functions.Algebra
                 && radical == radicalBase
                 && e.ERational.Denominator.CanFitInInt32()
                 && e.ERational.Numerator.CanFitInInt32()
-                    ? MathS.Pow(u, q / e.ERational.Denominator.ToInt32Checked()
+                    ? mixed is { } both
+                        ? both.Written(e, u, turn!)
+                        : MathS.Pow(u, q / e.ERational.Denominator.ToInt32Checked()
                                    * e.ERational.Numerator.ToInt32Checked())
                     : node);
 
@@ -16273,6 +16325,21 @@ namespace AngouriMath.Functions.Algebra
             var integrand = Functions.SingleQuotient.Combine((rewritten * dx).Simplify());
             if (integrand is Providedf(var inner, _))
                 integrand = inner;
+            Entity? condition = null;
+            Entity turned = Number.Integer.One;
+            if (mixed is { } roots && integrand.ContainsNode(turn!))
+            {
+                // The constant that x^(1/6) is of u comes out as a factor of the integrand. In a sum,
+                // `1/(x^(1/6) + x^(1/3))`, it does not: u is the principal root there, which it is
+                // where the radicand is not negative, and the answer says so.
+                if (WithoutTheFactorsThatAre(turn!, integrand) is var (rest, factor))
+                    (integrand, turned) = (rest, factor.Substitute(turn!, roots.Turn));
+                else
+                {
+                    (integrand, mixed) = (integrand.Substitute(turn!, Number.Integer.One).InnerSimplified, null);
+                    condition = radicalBase >= Number.Integer.Zero;
+                }
+            }
             // The quotient of linears leaves `(a (1 - u^2))^5` below the bar, which the rational
             // reader does not read and whose distributed spelling it answers at once: Rubi's
             // `x^3 sqrt((a x + 1)/(a x - 1))` took nine seconds through the split terms, and
@@ -16298,11 +16365,14 @@ namespace AngouriMath.Functions.Algebra
             // so an answer that used them is conditioned on the radicand -- unless the caller
             // knows its variable to be non-negative, as an exponential is.
             // https://github.com/asc-community/AngouriMath/issues/718
-            Entity? condition = null;
             if (q % 2 == 0)
             {
                 var factored = FactorANonnegativeVariableOutOfRadicals(integrand, u);
-                if (factored != integrand && !variableIsNonnegative)
+                // The root of both is not real there, and what comes out of a radical that is a factor
+                // comes out up to a constant, which goes in front instead.
+                if (factored != integrand && mixed is { } && WhatTheFactoringCosts(integrand, u) is { } cost)
+                    turned *= mixed.WrittenBack(cost, u);
+                else if (factored != integrand && !variableIsNonnegative)
                     condition = radicalBase >= Number.Integer.Zero;
                 integrand = factored;
             }
@@ -16314,13 +16384,199 @@ namespace AngouriMath.Functions.Algebra
             // `1/(x^(7/2) sqrt(a + b x^5))` was real at a negative x with a zero imaginary part, the outer
             // root on its branch cut there, and the measurement below could not read the answer where
             // the integrand is real, and kept `provided x >= 0` on an answer that holds on both sides.
-            var back = WithWholePowersOfARootAsPowersOfItsRadicand(result.Substitute(u, MathS.Pow(radicalBase, Number.Rational.Create(1, q))), radicalBase);
+            var back = mixed is { } exact
+                ? turned * exact.WrittenBack(result, u)
+                : WithWholePowersOfARootAsPowersOfItsRadicand(result.Substitute(u, MathS.Pow(radicalBase, Number.Rational.Create(1, q))), radicalBase);
+            // The root of both is imaginary where the radicand is negative, and a rule asked for the
+            // integral in u can take u real without saying so, `sqrt((1 + u^2)^2)` as `1 + u^2`; beside
+            // another root that is measured.
+            if (condition is null && mixed is { } && HoldsAnEvenRootBesides(expr, radicalBase, x)
+                && (Functions.PartialFractions.DerivativeDiffersWhereReal(back, expr, x) || Functions.PartialFractions.DerivativeDiffersWhereNegative(back, expr, radicalBase, x)))
+                condition = radicalBase >= Number.Integer.Zero;
             // Beside a second root the integrand can be real where this radicand is negative, and
             // the condition was the whole of its domain there: the remainder parts leaves from
             // Timofeev's `arcsec(x) sqrt(x^2 - 1)/x^4`, in `w = x^2`, is
             // `(w - 1)^(3/2)/(sqrt(w^2 - w) w^2)`, real on `0 < w < 1`, where the answer through an
             // imaginary u holds. So the condition stays only where the answer does not hold there.
             return condition is null ? back : ConditionedOnTheRadicand(back, expr, radicalBase, x);
+        }
+
+        /// <summary>
+        /// The root <c>u</c> of a radicand <c>B</c> of which every real root and every principal
+        /// one of <c>B</c> in an integrand is a whole power, up to a constant.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A power of odd denominator below 10 is the real root of a negative number and any other
+        /// fractional power is the principal one (<see cref="Functions.Patterns.NegativeBaseReading"/>), so
+        /// with <c>t = B^(1/6)</c> principal, <c>sqrt(B)</c> is <c>t^3</c> everywhere and <c>B^(1/3)</c> is
+        /// <c>t^2</c> only where <c>B</c> is not negative: at -8 the one is -2 and the other
+        /// <c>1 + 1.73i</c>. The answer to <c>sqrt((1 + x^(1/3)) x)</c> through <c>t</c> was wrong for
+        /// <c>x &lt; -1</c>, where the integrand is real.
+        /// </para>
+        /// <para>
+        /// For <c>q = 2^k m</c> with an odd <c>m</c>, let <c>v = B^(1/m)</c> be the real root and
+        /// <c>w = B^(1/2^k)</c> the principal one, <c>v^m = B = w^(2^k)</c>. With whole numbers
+        /// <c>2^k a + m b = 1</c>, <c>u = v^a w^b</c> has <c>u^(2^k) = v^(2^k a) B^b = v</c> and
+        /// <c>u^m = B^a w^(m b) = w</c>, for every <c>B</c> but 0: <c>sqrt(B)/B^(1/3)</c> for a sixth
+        /// root. Where <c>B</c> is not negative that is <c>B^(1/q)</c>. A power <c>B^(p/q)</c> whose
+        /// denominator is neither a power of two nor odd, <c>x^(1/6)</c> itself, is <c>K^p u^p</c> with
+        /// <c>K = B^(1/q)/u</c>, an <c>m</c>-th root of unity and constant on each side of 0.
+        /// </para>
+        /// https://github.com/asc-community/AngouriMath/issues/3155
+        /// </remarks>
+        private sealed class ARealRootBesideAPrincipalOne
+        {
+            private readonly Entity radicand;
+            private readonly int q, odd, even;
+
+            private ARealRootBesideAPrincipalOne(Entity radicand, int q, int odd) => (this.radicand, this.q, this.odd, even) = (radicand, q, odd, q / odd);
+
+            /// <summary>
+            /// The root for the powers of <paramref name="radicand"/> in <paramref name="expr"/> as whole
+            /// powers of one of order <paramref name="q"/>, a multiple of their denominators;
+            /// <see langword="null"/> where <c>B^(1/q)</c> serves, none of them being a real root or
+            /// <paramref name="q"/> being odd, and past the order <see cref="LargestOrder"/>.
+            /// </summary>
+            internal static ARealRootBesideAPrincipalOne? In(Entity expr, Entity radicand, int q)
+            {
+                var odd = q;
+                while (odd % 2 == 0)
+                    odd /= 2;
+                // Below 10, for the odd root to be the real one.
+                if (odd == q || odd == 1 || odd >= 10 || q > LargestOrder || Functions.Patterns.NeverANegativeReal(radicand))
+                    return null;
+                foreach (var node in expr.Nodes)
+                    if (node is Powf(var @base, Number.Rational exponent) && @base == radicand
+                        && Functions.Patterns.ReadingOf(exponent) is Functions.Patterns.NegativeBaseReading.RealRoot)
+                        return new ARealRootBesideAPrincipalOne(radicand, q, odd);
+                return null;
+            }
+
+            /// <summary>The order of the root of which a fourth and a ninth root are powers.</summary>
+            private const int LargestOrder = 36;
+
+            /// <summary>Whether <c>B^<paramref name="exponent"/></c> is a power of the root itself, with no constant beside it.</summary>
+            internal bool IsAPowerOfTheRoot(Number.Rational exponent) => Turns(exponent) == 0;
+
+            private int Turns(Number.Rational exponent)
+                => Functions.Patterns.ReadingOf(exponent) is Functions.Patterns.NegativeBaseReading.Principal
+                    ? Modulo(q / exponent.ERational.Denominator.ToInt32Checked() * exponent.ERational.Numerator.ToInt32Checked(), odd) : 0;
+
+            /// <summary><c>B^(1/q)/u</c>, 1 where the radicand is positive.</summary>
+            internal Entity Turn => MathS.Pow(radicand, Number.Rational.Create(1, q)) / PowerOfTheRoot(1);
+
+            /// <summary><c>B^<paramref name="exponent"/></c> in the root and the constant.</summary>
+            internal Entity Written(Number.Rational exponent, Entity.Variable u, Entity.Variable turn)
+            {
+                var denominator = exponent.ERational.Denominator.ToInt32Checked();
+                var power = q / denominator * exponent.ERational.Numerator.ToInt32Checked();
+                var turns = Turns(exponent);
+                Entity written = MathS.Pow(u, power);
+                return turns == 0 ? written : turns == 1 ? turn * written : MathS.Pow(turn, turns) * written;
+            }
+
+            /// <summary><paramref name="answer"/> with the root written for <paramref name="u"/>.</summary>
+            internal Entity WrittenBack(Entity answer, Entity.Variable u) => WithItsPowersWritten(answer, u, PowerOfTheRoot);
+
+            /// <summary>
+            /// <paramref name="answer"/> with <paramref name="powerOf"/> of n written for the n-th power of
+            /// <paramref name="u"/>, and of 1 for <paramref name="u"/>.
+            /// </summary>
+            internal static Entity WithItsPowersWritten(Entity answer, Entity.Variable u, System.Func<int, Entity> powerOf)
+                => answer
+                    .Replace(node => node is Powf(Powf(var inner, Number.Integer k), Number.Integer m) && inner == u
+                        ? MathS.Pow(u, Number.Integer.Create(k.EInteger * m.EInteger)) : node)
+                    .Replace(node => node is Powf(var inner, Number.Integer { EInteger: var n }) && inner == u && n.CanFitInInt32()
+                        ? powerOf(n.ToInt32Checked()) : node)
+                    .Substitute(u, powerOf(1));
+
+            // u^n = v^s w^r for n = 2^k s + m r, with 0 <= r < 2^k: a quotient only for the n that
+            // are no such sum of whole numbers from 0 up, the first power of a sixth root alone.
+            internal Entity PowerOfTheRoot(int n)
+            {
+                var r = 0;
+                while (Modulo(n - odd * r, even) != 0)
+                    r++;
+                var s = (n - odd * r) / even;
+                Entity? above = null, below = null;
+                void Times(int numerator, int denominator)
+                {
+                    if (numerator == 0)
+                        return;
+                    var power = MathS.Pow(radicand, Number.Rational.Create(System.Math.Abs(numerator), denominator)).InnerSimplified;
+                    if (numerator > 0)
+                        above = above is null ? power : above * power;
+                    else
+                        below = power;
+                }
+                Times(r, even);
+                Times(s, odd);
+                return (above, below) switch
+                {
+                    (null, null) => Number.Integer.One,
+                    ({ } top, null) => top,
+                    (null, { } bottom) => 1 / bottom,
+                    ({ } top, { } bottom) => top / bottom
+                };
+            }
+
+            private static int Modulo(int n, int by) => (n % by + by) % by;
+        }
+
+        /// <summary>
+        /// The radicals of <paramref name="integrand"/> that <see cref="FactorANonnegativeVariableOutOfRadicals"/>
+        /// rewrites, over what it writes for them: <c>(a b)^r/(a^r b^r)</c>, constant wherever it is
+        /// continuous, for any <paramref name="u"/>. <see langword="null"/> where one of them is not a
+        /// factor of the integrand, and the constant does not come out in front.
+        /// </summary>
+        private static Entity? WhatTheFactoringCosts(Entity integrand, Entity.Variable u)
+        {
+            var (above, below) = Functions.SingleQuotient.Of(integrand);
+            Entity cost = Number.Integer.One;
+            foreach (var (side, underneath) in new[] { (above, false), (below, true) })
+                foreach (var factor in Mulf.LinearChildren(side))
+                {
+                    var written = FactorANonnegativeVariableOutOfRadicals(factor, u);
+                    if (written == factor)
+                        continue;
+                    if (factor is not Powf(var radicand, Number.Rational power) || power is Number.Integer
+                        || FactorANonnegativeVariableOutOfRadicals(radicand, u) != radicand)
+                        return null;
+                    // The same radicand with its terms in another order costs nothing.
+                    if (written is Powf(var same, Number.Rational unchanged) && unchanged == power && IsTheZeroPolynomial(radicand - same))
+                        continue;
+                    cost = underneath ? cost * written / factor : cost * factor / written;
+                }
+            return cost;
+        }
+
+        /// <summary>
+        /// <paramref name="expr"/> without the powers of <paramref name="factor"/> among its factors,
+        /// and their product; <see langword="null"/> where it stands elsewhere in it.
+        /// </summary>
+        private static (Entity WithoutIt, Entity Factor)? WithoutTheFactorsThatAre(Entity.Variable factor, Entity expr)
+        {
+            var (above, below) = Functions.SingleQuotient.Of(expr);
+            Entity taken = Number.Integer.One;
+            Entity Without(Entity side, int sign)
+            {
+                Entity product = Number.Integer.One;
+                foreach (var child in Mulf.LinearChildren(side))
+                {
+                    var power = child == factor ? EInteger.One
+                        : child is Powf(var @base, Number.Integer { EInteger: var whole }) && @base == factor ? whole : EInteger.Zero;
+                    if (power.IsZero)
+                        product = product == Number.Integer.One ? child : product * child;
+                    else
+                        taken *= MathS.Pow(factor, Number.Integer.Create(power * sign));
+                }
+                return product;
+            }
+            var top = Without(above, 1);
+            var bottom = Without(below, -1);
+            var rest = bottom == Number.Integer.One ? top : top / bottom;
+            return rest.ContainsNode(factor) ? null : (rest, taken.InnerSimplified);
         }
 
         /// <summary>
@@ -16544,6 +16800,16 @@ namespace AngouriMath.Functions.Algebra
                 && terms.Keys.All(power => power.Sign >= 0 && power.CanFitInInt32()) && terms.Values.All(value => !value.ContainsNode(x))
                 && terms.Keys.Max()!.ToInt32Unchecked() is var degree && degree >= 2
                 && Enumerable.Range(0, degree + 1).All(power => terms.TryGetValue(EInteger.FromInt32(power), out var value) && !VanishesIdentically(value)));
+            // A real root beside a principal one of either linear is a power of the root of both.
+            // A power that is that root's only up to a constant, `(1 - x)^(5/6)`, is taken as its
+            // power, which it is where the linear is not negative, and the answer says so.
+            // https://github.com/asc-community/AngouriMath/issues/3155
+            var ofTheFirst = ARealRootBesideAPrincipalOne.In(expr, first, q);
+            var ofTheSecond = ARealRootBesideAPrincipalOne.In(expr, second, q);
+            Entity? condition = null;
+            foreach (var (linear, itsRoot) in new[] { (first, ofTheFirst), (second, ofTheSecond) })
+                if (itsRoot is { } && expr.Nodes.Any(node => node is Powf(var b, Number.Rational e) && e is not Number.Integer && b == linear && !itsRoot.IsAPowerOfTheRoot(e)))
+                    condition = condition is null ? linear >= Number.Integer.Zero : condition & linear >= Number.Integer.Zero;
             var t = Variable.CreateUnique(expr, "t_rad");
             var w = Variable.CreateUnique(expr, "w_rad");
             var tq = MathS.Pow(t, q);
@@ -16573,6 +16839,14 @@ namespace AngouriMath.Functions.Algebra
             // simplification, as before.
             var root = Number.Rational.Create(1, q);
             var back = MathS.Pow(first, root) / MathS.Pow(second, root);
+            Entity WrittenBack(Entity answer)
+            {
+                var written = ofTheFirst is null && ofTheSecond is null
+                    ? answer.Substitute(t, back)
+                    : ARealRootBesideAPrincipalOne.WithItsPowersWritten(answer, t, n =>
+                        (ofTheFirst?.PowerOfTheRoot(n) ?? MathS.Pow(MathS.Pow(first, root), n)) / (ofTheSecond?.PowerOfTheRoot(n) ?? MathS.Pow(MathS.Pow(second, root), n)));
+                return condition is null ? written : written.Provided(condition);
+            }
             foreach (var simplified in new[] { false, true })
             {
                 var product = rewritten * dx;
@@ -16618,12 +16892,12 @@ namespace AngouriMath.Functions.Algebra
                 {
                     foreach (var (name, value) in names)
                         namedResult = namedResult.Substitute(name, value);
-                    var answer = namedResult.Substitute(t, back);
+                    var answer = WrittenBack(namedResult);
                     if (Functions.PartialFractions.DerivativeHoldsAtSampledPoints(answer, expr, x))
                         return answer;
                 }
                 if (Integration.ComputeIndefiniteIntegral(integrand, t, integrateByParts) is { } result)
-                    return result.Substitute(t, back);
+                    return WrittenBack(result);
             }
             return null;
 
@@ -22021,24 +22295,35 @@ namespace AngouriMath.Functions.Algebra
             var compared = 0;
             foreach (var at in new[] { "0.29", "1.43", "3.17", "0.61" })
             {
-                var point = Number.Real.Create(EDecimal.FromString(at));
-                // A point where either side has no value is not a verdict.
-                if (left.Substitute(x, point).Evaled is not Number.Complex l || right.Substitute(x, point).Evaled is not Number.Complex r
-                    || l.IsNaN || r.IsNaN || r.Abs().EDecimal.CompareTo(EDecimal.FromString("1e-30")) < 0)
+                if (RatioAt(at) is not { } here)
                     continue;
-                var here = l / r;
                 if (ratio is null)
                     ratio = here;
-                else
-                {
-                    var difference = (here - ratio).Abs().EDecimal;
-                    var scale = EDecimal.Max(EDecimal.One, ratio.Abs().EDecimal);
-                    if (difference.CompareTo(scale.Multiply(EDecimal.FromString("1e-9"))) > 0)
-                        return false;
-                }
+                else if (Differs(here, ratio))
+                    return false;
                 compared++;
             }
-            return compared >= 2;
+            if (compared < 2 || ratio is null)
+                return false;
+            // The constant beyond the zero of a modulus or a sign is another one, and the four points may all
+            // lie on one side of it: `abs(x - 5)` is `-(x - 5)` at each. Where the ratio is not real, neither
+            // side of it is what a real integrand asks about.
+            // https://github.com/asc-community/AngouriMath/issues/3159
+            foreach (var at in PointsBetweenTheRealRoots.OnEitherSideOfEverySign(left, x).Concat(PointsBetweenTheRealRoots.OnEitherSideOfEverySign(right, x)))
+                if (RatioAt(at) is { ImaginaryPart.IsZero: true } beyond && Differs(beyond, ratio))
+                    return false;
+            return true;
+
+            // Null where either side has no value, which is not a verdict.
+            Number.Complex? RatioAt(string at)
+            {
+                var point = Number.Real.Create(EDecimal.FromString(at));
+                return left.Substitute(x, point).Evaled is not Number.Complex l || right.Substitute(x, point).Evaled is not Number.Complex r
+                    || l.IsNaN || r.IsNaN || r.Abs().EDecimal.CompareTo(EDecimal.FromString("1e-30")) < 0 ? null : l / r;
+            }
+
+            static bool Differs(Number.Complex here, Number.Complex ratio)
+                => (here - ratio).Abs().EDecimal.CompareTo(EDecimal.Max(EDecimal.One, ratio.Abs().EDecimal).Multiply(EDecimal.FromString("1e-9"))) > 0;
         }
 
         /// <summary>
@@ -24173,6 +24458,82 @@ namespace AngouriMath.Functions.Algebra
         private const int MaximumAnsatzDegree = 64;
 
         /// <summary>
+        /// The factor <c>(d x)^m</c> of an integrand, with the sign of <see cref="Exponent"/> turned
+        /// where it stands below the bar.
+        /// </summary>
+        private sealed record PowerOfAMultiple(Entity Multiplier, Entity Exponent);
+
+        /// <summary>
+        /// <c>(d x)^m</c> read from <paramref name="factor"/> for a <c>d</c> and an <c>m</c> without
+        /// <paramref name="x"/>, or <see langword="null"/>.
+        /// </summary>
+        private static PowerOfAMultiple? ReadAPowerOfAMultiple(Entity factor, bool underneath, Entity.Variable x)
+            => factor is Powf(Mulf(var left, var right), var exponent) && (left == x) != (right == x)
+               && (left == x ? right : left) is var multiplier && !multiplier.ContainsNode(x) && !exponent.ContainsNode(x)
+                ? new(multiplier, underneath ? -exponent : exponent) : null;
+
+        /// <summary>
+        /// Whether <paramref name="expr"/> has a factor <c>(d x)^m</c> for a number <c>d</c> below 0
+        /// and an <c>m</c> that is not a whole number.
+        /// </summary>
+        /// <remarks>
+        /// <c>(d x)^m</c> is <c>d^m x^m</c> times <c>e^(-2 pi i m)</c> where <c>d</c> and <c>x</c> are
+        /// both negative, and those <c>x</c> are the ones where it is real. In <c>u = -x</c> the
+        /// multiplier is positive and <c>(-d u)^m = (-d)^m u^m</c> everywhere.
+        /// https://github.com/asc-community/AngouriMath/issues/3158
+        /// </remarks>
+        private static bool HoldsAFractionalPowerOfANegativeMultiple(Entity expr, Entity.Variable x) => expr switch
+        {
+            Mulf(var left, var right) => HoldsAFractionalPowerOfANegativeMultiple(left, x) || HoldsAFractionalPowerOfANegativeMultiple(right, x),
+            Divf(var numerator, var denominator) => HoldsAFractionalPowerOfANegativeMultiple(numerator, x) || HoldsAFractionalPowerOfANegativeMultiple(denominator, x),
+            Powf(Mulf(var left, var right), var exponent) => (left == x || right == x)
+                && (left == x ? right : left).Evaled is Number.Real { IsNegative: true }
+                && !exponent.ContainsNode(x) && exponent.Evaled is not Number.Integer,
+            _ => false
+        };
+
+        /// <summary>
+        /// The integral of <paramref name="expr"/> by <paramref name="solve"/> under <c>u = -x</c>,
+        /// written back in <paramref name="x"/>.
+        /// </summary>
+        private static Entity? UnderTheOppositeVariable(Entity expr, Entity.Variable x, System.Func<Entity, Entity.Variable, Entity?> solve)
+        {
+            var u = Variable.CreateUnique(expr, "u");
+            var inU = expr
+                .Replace(node => node is Powf && HoldsAFractionalPowerOfANegativeMultiple(node, x) && ReadAPowerOfAMultiple(node, underneath: false, x) is { } power
+                    ? MathS.Pow(-power.Multiplier * u, power.Exponent) : node)
+                .Substitute(x, -u).InnerSimplified;
+            if (HoldsAFractionalPowerOfANegativeMultiple(inU, u))
+                return null;
+            return solve(inU, u) is { } inTheOpposite ? (-inTheOpposite).Substitute(u, -x).InnerSimplified : null;
+        }
+
+        /// <summary>
+        /// <paramref name="constant"/> with <c>d^m</c> taken into it, and no multiple left, where
+        /// <c>(d x)^m = d^m x^m</c>: for a whole <c>m</c>, for a positive number <c>d</c>, and where
+        /// <paramref name="whereXIsPositive"/>. Otherwise both as they are, for
+        /// <see cref="ThePowerOfX"/>: a symbol <c>d</c> may be negative.
+        /// https://github.com/asc-community/AngouriMath/issues/3158
+        /// </summary>
+        private static (Entity Constant, PowerOfAMultiple? Multiple) WithTheMultiplierTakenOut(Entity constant, PowerOfAMultiple? multiple, bool whereXIsPositive)
+            => multiple is not null && (whereXIsPositive || multiple.Exponent.Evaled is Number.Integer || multiple.Multiplier.Evaled is Number.Real { IsPositive: true })
+                ? (constant * MathS.Pow(multiple.Multiplier, multiple.Exponent), null)
+                : (constant, multiple);
+
+        /// <summary>
+        /// <c>x^k</c>, or <c>(d x)^m x^(k - m)</c> where <c>(d x)^m</c> was read as <c>x^m</c>. Their
+        /// quotient is a constant on either side of 0, and not the same one on both, so the second
+        /// has the derivative that <c>d^m x^k</c> has for a positive <c>d</c>, for every <c>d</c>.
+        /// </summary>
+        private static Entity ThePowerOfX(Entity.Variable x, Entity k, PowerOfAMultiple? multiple)
+        {
+            if (multiple is null)
+                return k == Number.Integer.Zero ? Number.Integer.One : MathS.Pow(x, k);
+            return MathS.Pow(multiple.Multiplier * x, multiple.Exponent)
+                * MathS.Pow(x, Functions.PartialFractions.Bare((k - multiple.Exponent).Simplify()));
+        }
+
+        /// <summary>
         /// A power of x times a whole power of its logarithm, <c>x^p ln(x)^n</c>, by the
         /// closed reduction
         /// <c>x^(p + 1) sum_(k = 0..n) (-1)^k n!/(n - k)! ln(x)^(n - k)/(p + 1)^(k + 1)</c>, for
@@ -24194,7 +24555,10 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveAPowerTimesAPowerOfTheLogarithm(Entity expr, Entity.Variable x)
         {
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAPowerOfTheLogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             var n = 0;
             Entity constant = Number.Integer.One;
             var logarithm = MathS.Ln(x);
@@ -24210,13 +24574,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
-                else if (factor is Powf(Mulf(var scale, var scaled), var scaledExponent) && scaled == x && !scale.ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    // `(d x)^m` as `d^m x^m`, the generic case, as the table's power rule takes it.
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(scale, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (factor == logarithm && n == 0 && !underneath)
                     n = 1;
                 else if (factor is Powf(var l, Number.Integer whole) && l == logarithm && whole.EInteger.Sign > 0 && whole.EInteger.CanFitInInt32() && n == 0 && !underneath)
@@ -24234,6 +24593,7 @@ namespace AngouriMath.Functions.Algebra
             p = (p ?? Number.Integer.Zero).InnerSimplified;
             if (p.Evaled is Number.Complex and not Number.Real)
                 return null;
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: false);
             // The factor F and s with F' = s/x: ln x itself, or A + B ln(c x^r) with s = B r.
             Entity slopeOfF = Number.Integer.One;
             if (affine is { })
@@ -24244,12 +24604,12 @@ namespace AngouriMath.Functions.Algebra
                     return null;
             }
             if ((p + 1).InnerSimplified.Evaled is Number.Complex { IsZero: true })
-                return (constant * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF)).InnerSimplified;
+                return (constant * ThePowerOfX(x, Number.Integer.Zero, multiple) * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF)).InnerSimplified;
             // Written out term by term, each with its coefficient folded: the derivative of
             // `x^3 ln(x)/3 - x^3/9` cancels symbolically against `x^2 ln(x)`, where a nested
             // `x^3 (ln(x)/3 - 1/9)` left a residual the simplifier did not close.
             var pPlusOne = (p + 1).InnerSimplified;
-            var powerOfX = MathS.Pow(x, pPlusOne);
+            var powerOfX = ThePowerOfX(x, pPlusOne, multiple);
             Entity sum = Number.Integer.Zero;
             var fallingFactorial = EInteger.One;   // n!/(n - k)!
             for (var k = 0; k <= n; k++)
@@ -24284,7 +24644,10 @@ namespace AngouriMath.Functions.Algebra
         /// </remarks>
         internal static Entity? SolveAPowerTimesAHalfOddPowerOfTheLogarithm(Entity expr, Entity.Variable x)
         {
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAHalfOddPowerOfTheLogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Number.Rational? n = null;
             Entity constant = Number.Integer.One;
             Entity? logarithm = null;
@@ -24300,12 +24663,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
-                else if (factor is Powf(Mulf(var scale, var scaled), var scaledExponent) && scaled == x && !scale.ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(scale, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (n is null && factor is Powf(var f, Number.Rational half) && half.ERational.Denominator.Equals(EInteger.FromInt32(2)))
                 {
                     if (f == MathS.Ln(x) || IsAffineInALogarithmOfAPowerOfX(f, x))
@@ -24332,6 +24691,9 @@ namespace AngouriMath.Functions.Algebra
             p = (p ?? Number.Integer.Zero).InnerSimplified;
             if (p.Evaled is Number.Complex and not Number.Real)
                 return null;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             Entity slopeOfF = Number.Integer.One;
             if (logarithm != MathS.Ln(x))
             {
@@ -24340,11 +24702,11 @@ namespace AngouriMath.Functions.Algebra
                     return null;
             }
             if (polynomial is null)
-                return HalfOddLogarithmicTerm(p, logarithm, n, slopeOfF, x) is { } single ? (constant * single).InnerSimplified : null;
+                return HalfOddLogarithmicTerm(p, multiple, logarithm, n, slopeOfF, x) is { } single ? (constant * single).InnerSimplified : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (HalfOddLogarithmicTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, logarithm, n, slopeOfF, x) is not { } term)
+                if (HalfOddLogarithmicTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, logarithm, n, slopeOfF, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24399,11 +24761,11 @@ namespace AngouriMath.Functions.Algebra
         /// The integral of <c>x^q F^n</c> for a half-odd <c>n</c> and <c>F' = s/x</c>: see
         /// <see cref="SolveAPowerTimesAHalfOddPowerOfTheLogarithm"/>.
         /// </summary>
-        private static Entity? HalfOddLogarithmicTerm(Entity q, Entity logarithm, Number.Rational n, Entity slopeOfF, Entity.Variable x)
+        private static Entity? HalfOddLogarithmicTerm(Entity q, PowerOfAMultiple? multiple, Entity logarithm, Number.Rational n, Entity slopeOfF, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             if (qPlusOne.Evaled is Number.Complex { IsZero: true })
-                return MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF);
+                return ThePowerOfX(x, Number.Integer.Zero, multiple) * MathS.Pow(logarithm, n + 1) / ((n + 1) * slopeOfF);
             // t^(2n + 1) e^((q + 1) t^2/s) in a variable of its own, for the table's moments.
             var t = Variable.CreateUnique(logarithm, "t");
             var power = (2 * n.ERational + ERational.One).ToEInteger();
@@ -24416,7 +24778,7 @@ namespace AngouriMath.Functions.Algebra
             // x^(q + 1) e^(-(q + 1) ln(x)) is 1 wherever ln(x) is real, so for ln(x) itself it is left out.
             Entity theConstant = logarithm == MathS.Ln(x)
                 ? Number.Integer.One
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -qPlusOne * logarithm / slopeOfF);
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -qPlusOne * logarithm / slopeOfF);
             return 2 / slopeOfF * theConstant * answerInT.Substitute(t, MathS.Sqrt(logarithm));
         }
 
@@ -24441,7 +24803,10 @@ namespace AngouriMath.Functions.Algebra
         {
             if (expr is not (Divf or Powf or Mulf) || !expr.Nodes.Any(node => node is Logf))
                 return null;
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerOverAPowerOfALogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Entity constant = Number.Integer.One;
             Entity? affine = null;
             var k = 0;
@@ -24458,13 +24823,8 @@ namespace AngouriMath.Functions.Algebra
                 else if (factor is Powf(var @base, var exponent) && @base == x && !exponent.ContainsNode(x) && p is null)
                     p = underneath ? -exponent : exponent;
                 // (g x)^m, as a substitution u = (a + b x)/(c + d x) leaves (a g + b g x)^m.
-                else if (factor is Powf(Mulf(var left, var right), var scaledExponent) && (left == x) != (right == x)
-                         && !(left == x ? right : left).ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(left == x ? right : left, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (affine is null && AReciprocalPowerOfALogarithm(factor, underneath, x) is { } read)
                     (affine, k) = read;
                 else if (polynomial is null && !underneath && TreeAnalyzer.TryGetPolynomial(factor, x, out var monomials)
@@ -24503,16 +24863,19 @@ namespace AngouriMath.Functions.Algebra
             if (rate.ContainsNode(x) || rate.Evaled is Number.Complex { IsZero: true } || rate.Nodes.Any(node => node == MathS.NaN))
                 return null;
             p = (p ?? Number.Integer.Zero).InnerSimplified;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             // Bare: the simplification attaches `provided not B r = 0` to the quotients it
             // cancels, and the generic case is what every rule answers in. Carried, it is what a
             // substitution above checks the answer's derivative against, and fails at every point.
             if (polynomial is null)
-                return AReciprocalPowerOfALogarithmTerm(p, affine, k, logarithm, slope, intercept, rate, x) is { } single
+                return AReciprocalPowerOfALogarithmTerm(p, multiple, affine, k, logarithm, slope, intercept, rate, x) is { } single
                     ? Functions.PartialFractions.Bare((constant * single).InnerSimplified) : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (AReciprocalPowerOfALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, affine, k, logarithm, slope, intercept, rate, x) is not { } term)
+                if (AReciprocalPowerOfALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, affine, k, logarithm, slope, intercept, rate, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24551,7 +24914,7 @@ namespace AngouriMath.Functions.Algebra
         /// The integral of <c>x^q F^(-k)</c> for <c>F = A + B L</c> and <c>L' = s/x</c>: see
         /// <see cref="SolveAPowerOverAPowerOfALogarithm"/>.
         /// </summary>
-        private static Entity? AReciprocalPowerOfALogarithmTerm(Entity q, Entity affine, int k, Entity logarithm, Entity slope, Entity intercept, Entity rate, Entity.Variable x)
+        private static Entity? AReciprocalPowerOfALogarithmTerm(Entity q, PowerOfAMultiple? multiple, Entity affine, int k, Entity logarithm, Entity slope, Entity intercept, Entity rate, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             if (qPlusOne.Evaled is Number.Complex { IsZero: true })
@@ -24563,7 +24926,7 @@ namespace AngouriMath.Functions.Algebra
             // x^(q + 1) e^(-(q + 1) t/(B s)), which for ln(x) itself is e^(-(q + 1) A/B).
             Entity theConstant = logarithm == MathS.Ln(x)
                 ? MathS.Pow(MathS.e, (-qPlusOne * intercept / slope).InnerSimplified)
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -growth * affine);
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -growth * affine);
             return theConstant / (slope * rate) * inT.Substitute(t, affine);
         }
 
@@ -24595,7 +24958,10 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             if (TheLogarithmOfAPowerOfX(theExponential.Exponent, x) is not { } logarithm)
                 return LinearUnderALogarithm(theExponential.Exponent, x) is { } linear ? UnderTheLinearUnderTheLogarithm(expr, x, linear, SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm) : null;
+            if (HoldsAFractionalPowerOfANegativeMultiple(expr, x))
+                return UnderTheOppositeVariable(expr, x, SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm);
             Entity? p = null;
+            PowerOfAMultiple? multiple = null;
             Entity constant = Number.Integer.One;
             Entity? @base = null, exponent = null;
             Dictionary<EInteger, Entity>? polynomial = null;
@@ -24610,13 +24976,8 @@ namespace AngouriMath.Functions.Algebra
                     p = underneath ? Number.Integer.MinusOne : Number.Integer.One;
                 else if (factor is Powf(var b, var e) && b == x && !e.ContainsNode(x) && p is null)
                     p = underneath ? -e : e;
-                else if (factor is Powf(Mulf(var left, var right), var scaledExponent) && (left == x) != (right == x)
-                         && !(left == x ? right : left).ContainsNode(x) && !scaledExponent.ContainsNode(x) && p is null)
-                {
-                    p = underneath ? -scaledExponent : scaledExponent;
-                    var scalePower = MathS.Pow(left == x ? right : left, scaledExponent);
-                    constant = underneath ? constant / scalePower : constant * scalePower;
-                }
+                else if (p is null && ReadAPowerOfAMultiple(factor, underneath, x) is { } readMultiple)
+                    (p, multiple) = (readMultiple.Exponent, readMultiple);
                 else if (exponent is null && factor is Powf(var g, var power) && !g.ContainsNode(x) && power.ContainsNode(x))
                     (@base, exponent) = (g, underneath ? -power : power);
                 else if (polynomial is null && !underneath && TreeAnalyzer.TryGetPolynomial(factor, x, out var monomials)
@@ -24636,12 +24997,15 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var exponentInT = @base == MathS.e ? inT : inT * MathS.Ln(@base);
             p = (p ?? Number.Integer.Zero).InnerSimplified;
+            // Beside ln(x), which is real for a positive x alone, the answer has no power of x to
+            // keep (d x)^m with, and the limit of (d x)^m x^(-m) at 0 is not found for a symbol m.
+            (constant, multiple) = WithTheMultiplierTakenOut(constant, multiple, whereXIsPositive: logarithm == MathS.Ln(x));
             if (polynomial is null)
-                return ExponentialOfAQuadraticInALogarithmTerm(p, exponentInT, t, logarithm, rate, x) is { } single ? (constant * single).InnerSimplified : null;
+                return ExponentialOfAQuadraticInALogarithmTerm(p, multiple, exponentInT, t, logarithm, rate, x) is { } single ? (constant * single).InnerSimplified : null;
             Entity sum = Number.Integer.Zero;
             foreach (var monomial in polynomial)
             {
-                if (ExponentialOfAQuadraticInALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, exponentInT, t, logarithm, rate, x) is not { } term)
+                if (ExponentialOfAQuadraticInALogarithmTerm((p + Number.Integer.Create(monomial.Key)).InnerSimplified, multiple, exponentInT, t, logarithm, rate, x) is not { } term)
                     return null;
                 sum += monomial.Value * term;
             }
@@ -24653,7 +25017,7 @@ namespace AngouriMath.Functions.Algebra
         /// <paramref name="t"/> standing for <paramref name="logarithm"/> and <c>L' = s/x</c>: see
         /// <see cref="SolveAPowerTimesAnExponentialOfAQuadraticInALogarithm"/>.
         /// </summary>
-        private static Entity? ExponentialOfAQuadraticInALogarithmTerm(Entity q, Entity exponentInT, Entity.Variable t, Entity logarithm, Entity rate, Entity.Variable x)
+        private static Entity? ExponentialOfAQuadraticInALogarithmTerm(Entity q, PowerOfAMultiple? multiple, Entity exponentInT, Entity.Variable t, Entity logarithm, Entity rate, Entity.Variable x)
         {
             var qPlusOne = (q + 1).InnerSimplified;
             var atMinusOne = qPlusOne.Evaled is Number.Complex { IsZero: true };
@@ -24662,8 +25026,8 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             // x^(q + 1) e^(-(q + 1) ln(x)) is 1 wherever ln(x) is real, so for ln(x) itself it is left out.
             Entity theConstant = atMinusOne || logarithm == MathS.Ln(x)
-                ? Number.Integer.One
-                : MathS.Pow(x, qPlusOne) * MathS.Pow(MathS.e, -qPlusOne * logarithm / rate);
+                ? ThePowerOfX(x, Number.Integer.Zero, multiple)
+                : ThePowerOfX(x, qPlusOne, multiple) * MathS.Pow(MathS.e, -qPlusOne * logarithm / rate);
             return theConstant / rate * answerInT.Substitute(t, logarithm);
         }
 
@@ -33111,6 +33475,7 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             var outside = found is var (_, _, powerOfTheSum, lowestPower, _) ? Simplified(lowestPower * powerOfTheSum) : Number.Integer.Zero;
             Entity constant = Number.Integer.One;
+            var gathered = new List<Entity>();
             var (top, powerAbove) = Rewritten(above, Number.Integer.One);
             var (bottom, powerBelow) = Rewritten(below, Number.Integer.MinusOne);
             // Every power of x as one: a negative whole one below the bar and the question
@@ -33122,6 +33487,14 @@ namespace AngouriMath.Functions.Algebra
             // `1/(x^(1 - n/2) sqrt(a + b x^n))` is declined where `x^(-1 + n/2)/sqrt(a + b x^n)`
             // is answered.
             var powerOfX = Shifted(powerAbove, powerBelow, subtract: true);
+            // A real root and a principal one gathered are the one power up to a constant on each side of
+            // 0: at -1, `x^(1/3) sqrt(x)` is -i and `x^(5/6)` is `-0.866 + 0.5i`.
+            // https://github.com/asc-community/AngouriMath/issues/3155
+            if (gathered.Count > 1 && !ReadANegativeBaseAlike(gathered.Append(powerOfX)))
+            {
+                var turn = gathered.Select(exponent => (Entity)MathS.Pow(x, exponent)).Aggregate((all, power) => all * power) / MathS.Pow(x, powerOfX);
+                constant = constant == Number.Integer.One ? turn : constant * turn;
+            }
             Entity question;
             if (powerOfX is Number.Integer { EInteger.Sign: < 0 } negative)
                 question = (top / Times(bottom, MathS.Pow(x, Number.Integer.Create(negative.EInteger.Negate())))).InnerSimplified;
@@ -33153,11 +33526,14 @@ namespace AngouriMath.Functions.Algebra
                     Entity turn = Number.Integer.One;
                     if (factor == x || factor is Powf(var bx, var ex) && bx == x && !ex.ContainsNode(x))
                     {
-                        exponent = Shifted(exponent, factor is Powf(_, var e) ? e : Number.Integer.One, subtract: false);
+                        var ofX = factor is Powf(_, var e) ? e : Number.Integer.One;
+                        gathered.Add((sign * ofX).InnerSimplified);
+                        exponent = Shifted(exponent, ofX, subtract: false);
                         continue;
                     }
                     if (found is var (theFactor, theSum, exponentOfTheSum, j, theRest) && factor == theFactor)
                     {
+                        gathered.Add((sign * outside).InnerSimplified);
                         exponent = Shifted(exponent, outside, subtract: false);
                         written = exponentOfTheSum == Number.Integer.One ? theRest : MathS.Pow(theRest, exponentOfTheSum);
                         if (exponentOfTheSum is Number.Integer)
@@ -33168,12 +33544,19 @@ namespace AngouriMath.Functions.Algebra
                             turn = whole.EInteger.IsEven ? Number.Integer.One : MathS.Signum(x);
                         else
                         {
-                            var fraction = FractionalPart((sign * exponentOfTheSum).InnerSimplified).Fraction;
+                            var signed = (sign * exponentOfTheSum).InnerSimplified;
+                            var fraction = FractionalPart(signed).Fraction;
+                            // The whole part drops out only where a negative x reads `x^j` and its powers
+                            // alike: for `(x^(1/3) (1 + x^(1/3)))^(3/2)`, `x^(1/6) x^(1/3)` is not `sqrt(x)`.
+                            // https://github.com/asc-community/AngouriMath/issues/3155
+                            if (fraction != signed && !ReadANegativeBaseAlike(new[] { j, Simplified(j * fraction), Simplified(j * signed) }))
+                                fraction = signed;
                             turn = MathS.Pow(theSum, fraction) / (MathS.Pow(x, Simplified(j * fraction)) * MathS.Pow(theRest, fraction));
                         }
                     }
                     else if (AMonomial(factor, x) is var (@base, c, e, m))
                     {
+                        gathered.Add(Simplified(sign * e * m));
                         exponent = Shifted(exponent, Simplified(e * m), subtract: false);
                         written = Number.Integer.One;
                         var (whole, fraction) = FractionalPart((sign * m).InnerSimplified);
@@ -33190,6 +33573,12 @@ namespace AngouriMath.Functions.Algebra
 
             static Entity Times(Entity product, Entity factor)
                 => product == Number.Integer.One ? factor : factor * product;
+
+            // Whether no two of the exponents, those that are numbers and not whole, are a real root and
+            // a principal power.
+            static bool ReadANegativeBaseAlike(IEnumerable<Entity> exponents)
+                => exponents.Where(exponent => exponent is Number.Rational and not Number.Integer)
+                    .Select(exponent => Functions.Patterns.ReadingOf(exponent)).Distinct().Count() <= 1;
 
             // An exponent written as it simplifies: `1 + n - 1` is `n`, which the inner
             // simplification leaves standing, and an answer carried it. Exponents are small.
@@ -47097,7 +47486,10 @@ namespace AngouriMath.Functions.Algebra
                     rest = rest == Number.Integer.One ? factor : rest * factor;
                     restFactors++;
                     single = factor;
-                    if (degree is not null)
+                    // The rest is a power of x only where that power is all of it: read off the last
+                    // factor of `(1 + x) sqrt(x)`, the degree 1/2 dropped the `1 + x`.
+                    // https://github.com/asc-community/AngouriMath/issues/3155
+                    if (restFactors > 1)
                     {
                         degree = null;
                         continue;
@@ -47273,10 +47665,20 @@ namespace AngouriMath.Functions.Algebra
 
             // The powers of x among the factors of a product as one power, the exponent
             // simplified: `x^a x^b` is `x^(a + b)` for every a and b on the principal branch,
-            // x = 0 aside.
+            // x = 0 aside. The real roots, `x^(1/3)`, are gathered apart from the principal powers,
+            // and a sum that reads a negative x as the other kind does, 1/6 + 1/6, is not made.
+            // https://github.com/asc-community/AngouriMath/issues/3155
             static Entity WithThePowersOfXGathered(Entity product, Entity.Variable x)
             {
                 Entity exponent = Number.Integer.Zero;
+                Entity ofTheRealRoots = Number.Integer.Zero;
+                void Gather(Entity power, bool subtract)
+                {
+                    if (Functions.Patterns.ReadingOf(power) is Functions.Patterns.NegativeBaseReading.RealRoot)
+                        ofTheRealRoots = subtract ? ofTheRealRoots - power : ofTheRealRoots + power;
+                    else
+                        exponent = subtract ? exponent - power : exponent + power;
+                }
                 var gathered = 0;
                 var above = new List<Entity>();
                 var below = new List<Entity>();
@@ -47284,16 +47686,16 @@ namespace AngouriMath.Functions.Algebra
                     switch (factor)
                     {
                         case Entity.Variable bare when bare == x:
-                            exponent += Number.Integer.One;
+                            Gather(Number.Integer.One, subtract: false);
                             gathered++;
                             break;
                         case Powf(Entity.Variable bare, var power) when bare == x && !power.ContainsNode(x):
-                            exponent += power;
+                            Gather(power, subtract: false);
                             gathered++;
                             break;
                         case Powf(Powf(Entity.Variable bare, var power), var minusOne) when bare == x && !power.ContainsNode(x)
                                 && minusOne == Number.Integer.MinusOne:
-                            exponent -= power;
+                            Gather(power, subtract: true);
                             gathered++;
                             break;
                         case Powf(var divisor, var minusOne) when minusOne == Number.Integer.MinusOne:
@@ -47306,8 +47708,13 @@ namespace AngouriMath.Functions.Algebra
                 if (gathered < 2)
                     return product;
                 var folded = SimplifiedExponent(exponent.InnerSimplified);
-                if (folded != Number.Integer.Zero)
-                    above.Insert(0, folded == Number.Integer.One ? x : MathS.Pow(x, folded));
+                var foldedRoots = SimplifiedExponent(ofTheRealRoots.InnerSimplified);
+                if (Functions.Patterns.ReadingOf(folded) is Functions.Patterns.NegativeBaseReading.RealRoot
+                    || Functions.Patterns.ReadingOf(foldedRoots) is Functions.Patterns.NegativeBaseReading.Principal)
+                    return product;
+                foreach (var power in new[] { foldedRoots, folded })
+                    if (power != Number.Integer.Zero)
+                        above.Insert(0, power == Number.Integer.One ? x : MathS.Pow(x, power));
                 var numerator = above.Count == 0 ? Number.Integer.One : above.Aggregate((all, factor) => all * factor);
                 return below.Count == 0 ? numerator : numerator / below.Aggregate((all, factor) => all * factor);
             }
@@ -50271,6 +50678,8 @@ namespace AngouriMath.Functions.Algebra
             // `u = cos(x)` that way is `ln(1 - cos(x)^2)/2`, and under the sine it is written
             // with, `ln(sin(x))`, which is the answer to give.
             var firstPass = new Dictionary<Entity, Entity>();
+            var askedForTheRootOfBoth = false;
+            Entity? throughTheRootOfBoth = null;
             foreach (var complementEvenPowers in new[] { false, true })
             foreach (var u in candidates)
             {
@@ -50301,6 +50710,29 @@ namespace AngouriMath.Functions.Algebra
                 // it is how the antiderivative of x * ln(x) came back holding a NaN.
                 if (!u.ContainsNode(x) || duDx.Evaled == 0)
                     continue;
+
+                // Under a principal root, `u = sqrt(x)`, a real root of the same radicand is a power of
+                // u only where the radicand is not negative: `x^(1/3)` is `u^(2/3)` at 8 and not at -8.
+                // The linear-radical substitution has the root both are powers of, and is asked first;
+                // where it declines, the answer through u says where it holds.
+                // https://github.com/asc-community/AngouriMath/issues/3155
+                var besideTheOther = BesideARootOfTheOtherKind(u, expr, x);
+                if (besideTheOther is not Functions.Patterns.NegativeBaseReading.Whole)
+                {
+                    if (!askedForTheRootOfBoth)
+                    {
+                        askedForTheRootOfBoth = true;
+                        throughTheRootOfBoth = SolveByLinearRadicalSubstitution(expr, x, integrateByParts);
+                    }
+                    // Conditioned on the radicand, it is kept in case a real root answers without that.
+                    if (throughTheRootOfBoth is { } && !(throughTheRootOfBoth is Providedf(_, var owed) && owed.ContainsNode(((Powf)u).Base >= Number.Integer.Zero)))
+                        return throughTheRootOfBoth;
+                    if (throughTheRootOfBoth is { } && besideTheOther is Functions.Patterns.NegativeBaseReading.Principal)
+                        continue;
+                }
+                Entity WhereItHolds(Entity answer)
+                    => besideTheOther is Functions.Patterns.NegativeBaseReading.Principal && answer is not Providedf
+                        ? ConditionedOnTheRadicand(answer, expr, ((Powf)u).Base, x) : answer;
 
                 // A candidate that takes one value at two points, where the quotient by its
                 // derivative takes two, is no substitution, whatever the simplifier makes of it:
@@ -50643,10 +51075,10 @@ namespace AngouriMath.Functions.Algebra
                         var answer = resultInU.Substitute(uSub, u);
                         if (HoldsAnEvenRootBesides(expr, rootOf, x) && Functions.PartialFractions.DerivativeDiffersWhereReal(answer, expr, x))
                             return Functions.PartialFractions.Bare(answer).Provided(rootOf >= Number.Integer.Zero);
-                        return answer;
+                        return WhereItHolds(answer);
                     }
                     // Substitute back: replace u with g(x)
-                    return resultInU.Substitute(uSub, u);
+                    return WhereItHolds(resultInU.Substitute(uSub, u));
                 }
 
                 // A power of u under a root -- `1/sqrt(u^2 (3 - 3u^2 + u^4))`, which is
@@ -50681,7 +51113,7 @@ namespace AngouriMath.Functions.Algebra
                 }
             }
 
-            return null;
+            return throughTheRootOfBoth;
         }
 
         /// <summary>
@@ -50900,6 +51332,34 @@ namespace AngouriMath.Functions.Algebra
                 if (node is not Sumf && node.DirectChildren.Any(child => child == u))
                     return false;
             return true;
+        }
+
+        /// <summary>
+        /// How <paramref name="u"/>, a root of a radicand that can be negative, reads a negative one
+        /// where <paramref name="expr"/> holds a root of the same radicand that reads it the other way:
+        /// a principal root beside a real one of odd order below 10, or, in an algebraic integrand,
+        /// a real root beside a principal one; otherwise <c>Whole</c>.
+        /// </summary>
+        /// <remarks>
+        /// The second is exact as it stands, <c>sqrt(x)</c> under <c>u = x^(1/3)</c> being
+        /// <c>sgn(u) u^(3/2)</c>, but nothing differentiates that sign at a negative x, and the
+        /// linear-radical substitution answers without one.
+        /// </remarks>
+        private static Functions.Patterns.NegativeBaseReading BesideARootOfTheOtherKind(Entity u, Entity expr, Entity.Variable x)
+        {
+            const Functions.Patterns.NegativeBaseReading neither = Functions.Patterns.NegativeBaseReading.Whole;
+            if (u is not Powf(var radicand, Number.Rational root) || Functions.Patterns.ReadingOf(root) is var reading && reading is neither
+                || Functions.Patterns.NeverANegativeReal(radicand))
+                return neither;
+            var (beside, algebraic) = (false, true);
+            foreach (var node in expr.Nodes)
+            {
+                if (node is Powf(var @base, Number.Rational exponent))
+                    beside |= @base == radicand && Functions.Patterns.ReadingOf(exponent) is var other && other is not neither && other != reading;
+                else if (node is not (Sumf or Minusf or Mulf or Divf or Number or Variable) && node.ContainsNode(x))
+                    algebraic = false;
+            }
+            return beside && (algebraic || reading is Functions.Patterns.NegativeBaseReading.Principal) ? reading : neither;
         }
 
         /// <summary>

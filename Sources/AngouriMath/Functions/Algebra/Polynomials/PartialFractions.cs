@@ -3175,6 +3175,33 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>
+        /// Whether the derivative of <paramref name="antiderivative"/> differs from
+        /// <paramref name="integrand"/>, compared as complex numbers, at a point of
+        /// <see cref="AlongTheLine"/> where <paramref name="radicand"/> is negative, with the symbols
+        /// pinned as <see cref="DerivativeHoldsAtSampledPoints"/> pins them. A point where either has no
+        /// value says nothing.
+        /// </summary>
+        internal static bool DerivativeDiffersWhereNegative(Entity antiderivative, Entity integrand, Entity radicand, Variable x)
+        {
+            using var _ = MathS.Settings.DowncastingEnabled.Set(false);
+            // Pinned together, for a symbol to have one value in all three.
+            var (pinnedAntiderivative, both) = Pinned(Bare(antiderivative), MathS.Vector(integrand, radicand), x);
+            var (pinnedIntegrand, pinnedRadicand) = (both.DirectChildren[0], both.DirectChildren[1]);
+            var inDecimals = new System.Lazy<PreciseEvaluation>[] { new(() => PreciseEvaluation.In(40)), new(() => PreciseEvaluation.In(80)) };
+            Entity? derivative = null;
+            foreach (var at in AlongTheLine)
+            {
+                var point = Real.Create(EDecimal.FromString(at));
+                if (pinnedRadicand.Substitute(x, point).Evaled is not Real { IsNegative: true })
+                    continue;
+                derivative ??= pinnedAntiderivative.Differentiate(x);
+                if (Agree(derivative.Substitute(x, point), pinnedIntegrand.Substitute(x, point), 1e-9, inDecimals) is false)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Where the derivative of <paramref name="antiderivative"/> is shown to be
         /// <paramref name="integrand"/> on the part of the line where <paramref name="radicand"/> is
         /// negative: at every point there of a spread along the line, compared as complex numbers,

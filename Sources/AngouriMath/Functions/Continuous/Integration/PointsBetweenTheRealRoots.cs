@@ -53,6 +53,54 @@ namespace AngouriMath.Functions.Algebra
         }
 
         /// <summary>
+        /// Points on either side of every zero of the arguments of the moduli, the signs and the roots of even powers
+        /// in <paramref name="expr"/>, whose symbols but <paramref name="x"/> are numbers; none where it holds no such
+        /// node.
+        /// </summary>
+        /// <remarks>
+        /// There a constant factor between two functions can change on the way across: <c>abs(x - 5)</c> is
+        /// <c>-(x - 5)</c> at every point below 5, and <c>x - 5</c> above it. The zeros of an argument that is no
+        /// polynomial are not looked for, and a spread along the line stands for them.
+        /// https://github.com/asc-community/AngouriMath/issues/3159
+        /// </remarks>
+        internal static List<string> OnEitherSideOfEverySign(Entity expr, Variable x)
+        {
+            var points = new List<string>();
+            List<double>? roots = null;
+            foreach (var argument in ArgumentsOfSigns(expr, x))
+            {
+                roots ??= new();
+                if (TreeAnalyzer.TryGetPolynomial(argument, x, out _) && RealRootsOf(argument, x) is { } found)
+                    roots.AddRange(found);
+                else if (points.Count == 0)
+                    points.AddRange(AlongTheLine);
+            }
+            if (roots is null || roots.Count == 0)
+                return points;
+            roots.Sort();
+            points.Add(Written(roots[0] - 0.73));
+            for (var i = 0; i + 1 < roots.Count && i < MostPoints; i++)
+                if (roots[i + 1] - roots[i] > 1e-9 * System.Math.Max(1, System.Math.Abs(roots[i])))
+                    points.Add(Written(roots[i] + Fractions[0] * (roots[i + 1] - roots[i])));
+            points.Add(Written(roots[roots.Count - 1] + 0.73));
+            return points;
+        }
+
+        /// <summary>The arguments in <paramref name="expr"/> whose sign a modulus, a sign or a root of an even power reads.</summary>
+        private static IEnumerable<Entity> ArgumentsOfSigns(Entity expr, Variable x)
+        {
+            foreach (var node in expr.Nodes)
+                if (node switch
+                    {
+                        Absf(var argument) => argument,
+                        Signumf(var argument) => argument,
+                        Powf(Powf(var argument, Number.Integer { EInteger.IsEven: true }), Number.Rational and not Number.Integer) => argument,
+                        _ => null
+                    } is { } read && read.ContainsNode(x))
+                    yield return read;
+        }
+
+        /// <summary>
         /// The real roots, in doubles and in order, of the polynomials in <paramref name="integrand"/> under a root, a
         /// logarithm, a modulus or a sign, each factor taken on its own.
         /// </summary>
@@ -187,6 +235,10 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>Where in each gap the two points are, as fractions of it.</summary>
         [ConstantField]
         private static readonly double[] Fractions = { 0.382, 0.617 };
+
+        /// <summary>On both sides of 0 and further apart away from it, where the zeros of <c>ln(x) - 3</c> are.</summary>
+        [ConstantField]
+        private static readonly string[] AlongTheLine = { "-41.3", "-13.1", "-7.3", "-4.1", "-2.37", "-1.19", "-0.53", "0.13", "2.2", "4.6", "5.9", "8.7", "13.7", "29.3", "61.7" };
 
         /// <summary>The largest degree a polynomial's roots are looked for at.</summary>
         private const int LargestDegree = 8;

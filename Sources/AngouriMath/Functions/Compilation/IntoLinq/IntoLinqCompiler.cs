@@ -34,6 +34,7 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             // carried out first, as simplification will not, and one taken of a number is refused before simplification
             // reads it as a number. https://github.com/asc-community/AngouriMath/issues/105
             bool IsNumberArgument(Variable variable) => typesAndNames.Any(c => c.variable == variable && !TensorCompilation.IsMatrixType(c.type));
+            var asked = expr;
             expr = MatrixOperationsOverNumbers.Rewritten(expr, IsNumberArgument);
             MatrixOperationsOverNumbers.Check(expr, IsNumberArgument, anyLeft: false);
             if (expr.Nodes.Any(node => node is Entity.Matrix))
@@ -98,7 +99,12 @@ namespace AngouriMath.Core.Compilation.IntoLinq
                 if (TensorCompilation.IsTensor(tree.Type) && returnType is not null && !TensorCompilation.IsMatrixType(returnType)
                     && TensorCompilation.IsOneByOne(expr, argumentShape))
                     tree = TensorCompilation.ToScalar(tree);
-                var treeWithLocals = Expression.Block(localVars, variableAssignments.Append(tree));
+                Expression treeWithLocals = Expression.Block(localVars, variableAssignments.Append(tree));
+                // What a protocol of the caller's own computes is not known to be what evaluation answers.
+                // https://github.com/asc-community/AngouriMath/issues/3167
+                if (returnType is not null && IsWholeType(Nullable.GetUnderlyingType(returnType) ?? returnType) && protocol.GetType() == typeof(CompilationProtocol)
+                    && WholeResults.Read(treeWithLocals, asked, typesAndNames.ToList(), functionArguments) is { } whole)
+                    treeWithLocals = whole;
                 Expression entireExpression = returnType is not null ? protocol.ConvertType(treeWithLocals, returnType) : treeWithLocals;
                 var finalLambda = Expression.Lambda<TDelegate>(entireExpression, functionArguments);
 
@@ -169,8 +175,10 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             };
 
         private static bool IsRealType(Type type)
-            => type == typeof(double) || type == typeof(float) || type == typeof(int) || type == typeof(long)
-               || type == typeof(System.Numerics.BigInteger);
+            => type == typeof(double) || type == typeof(float) || IsWholeType(type);
+
+        private static bool IsWholeType(Type type)
+            => type == typeof(int) || type == typeof(long) || type == typeof(System.Numerics.BigInteger);
 
         /// <summary>
         /// Whether <paramref name="expr"/> is real wherever it is defined with every argument real, by

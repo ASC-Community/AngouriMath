@@ -78,9 +78,26 @@ namespace AngouriMath.Core.Compilation
         /// The arctangent, by <see cref="CompiledHyperbolic.Arctangent"/>: <see cref="System.Numerics.Complex.Atan(System.Numerics.Complex)"/>
         /// lost the small part of a small argument and of a large one. https://github.com/asc-community/AngouriMath/issues/2826
         /// </summary>
-        public static NumericsComplex Arctan(NumericsComplex a) => CompiledHyperbolic.Arctangent(a);
+        /// <remarks>
+        /// At an infinity of the real line it is pi/2 or -pi/2, as evaluation takes it, where the form was NaN.
+        /// https://github.com/asc-community/AngouriMath/issues/3166
+        /// </remarks>
+        public static NumericsComplex Arctan(NumericsComplex a)
+            => a.Imaginary == 0 && double.IsInfinity(a.Real) ? Math.Atan(a.Real) : CompiledHyperbolic.Arctangent(a);
 
-        public static NumericsComplex Arccotan(NumericsComplex a) => Arctan(1 / a);
+        /// <summary>
+        /// The arccotangent the library evaluates to, the arctangent of the reciprocal and pi/2 at 0, which has none. A real
+        /// number is taken over the reals, where the reciprocal of one below 10^(-308) is an infinity and not NaN.
+        /// https://github.com/asc-community/AngouriMath/issues/3166
+        /// </summary>
+        public static NumericsComplex Arccotan(NumericsComplex a) => a.Imaginary == 0 ? Arccotan(a.Real) : Arctan(1 / a);
+
+        /// <summary>
+        /// The arccotangent of a real number. At 0 it is pi/2, at a zero of either sign, since the library has one:
+        /// the arctangent of the reciprocal was -pi/2 at <c>-0.0</c>, which <c>-x</c> is at 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3166
+        /// </summary>
+        public static double Arccotan(double a) => a == 0 ? Math.PI / 2 : Math.Atan(1 / a);
 
         public static NumericsComplex Arcsecant(NumericsComplex a) => Arccos(1 / a);
 

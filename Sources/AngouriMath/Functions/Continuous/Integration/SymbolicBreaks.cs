@@ -687,16 +687,21 @@ namespace AngouriMath
                     {
                         if (kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, point.At, samples) is { } step)
                         {
+                            var sides = SidesItHasAt(antiderivative, point.At, samples);
+                            if (sides.Count > 1)
+                                return false;
+                            var side = sides.Count == 0 ? 1 : sides.Single();
+                            Entity PeriodsPastIt(Entity bound) => PeriodsPast(bound, point.At, period, side);
                             var (pastTo, pastFrom) = (toIsTakenInside ? WholePeriodsPast(to, point.At, period) : null,
                                 fromIsTakenInside ? WholePeriodsPast(from, point.At, period) : null);
                             if (pastTo is null && pastFrom is null)
                                 steps += step * (((to - from) / period).Simplify() is Number.Integer wholePeriods ? wholePeriods
-                                    : PeriodsPast(to, point.At, period) - PeriodsPast(from, point.At, period));
+                                    : PeriodsPastIt(to) - PeriodsPastIt(from));
                             else
                                 // The one at the bound is past it where the other bound is, and is not where that is before it.
                                 // https://github.com/asc-community/AngouriMath/issues/3112
-                                steps += step * ((pastTo is { } atTo ? atTo + (SideOf(from, to) - 1) / 2 : PeriodsPast(to, point.At, period))
-                                    - (pastFrom is { } atFrom ? atFrom + (SideOf(to, from) - 1) / 2 : PeriodsPast(from, point.At, period))).InnerSimplified;
+                                steps += step * ((pastTo is { } atTo ? atTo + (SideOf(from, to, side) - 1) / 2 : PeriodsPastIt(to))
+                                    - (pastFrom is { } atFrom ? atFrom + (SideOf(to, from, side) - 1) / 2 : PeriodsPastIt(from))).InnerSimplified;
                             continue;
                         }
                         // A pole: no whole number of periods past it between the bounds.
@@ -713,7 +718,7 @@ namespace AngouriMath
                             }
                         }
                         else if (start is null && end is null)
-                            conditions.Add(new Equalsf(PeriodsPast(from, point.At, period), PeriodsPast(to, point.At, period)));
+                            conditions.Add(new Equalsf(PeriodsPast(from, point.At, period, 1), PeriodsPast(to, point.At, period, 1)));
                         else
                             return false;
                     }
@@ -753,9 +758,12 @@ namespace AngouriMath
                 static Number.Integer? WholePeriodsPast(Entity bound, Entity at, Entity period)
                     => ((bound - at) / period).Expand().Simplify() as Number.Integer;
 
-                static Entity PeriodsPast(Entity bound, Entity at, Entity period)
+                // At a break itself, that one is past the bound where the antiderivative has its limit from above there, is
+                // not where it has that from below, and is half past it where it is half way between them.
+                static Entity PeriodsPast(Entity bound, Entity at, Entity period, int side)
                 {
-                    var periods = MathS.Floor((bound - at) / period).InnerSimplified;
+                    var (past, before) = (MathS.Floor((bound - at) / period), -MathS.Floor((at - bound) / period) - 1);
+                    var periods = (side > 0 ? past : side < 0 ? before : (past + before) / 2).InnerSimplified;
                     return periods.Evaled is Number.Integer number ? number : periods;
                 }
 
@@ -871,8 +879,8 @@ namespace AngouriMath
                                     && At(at, sample.Item1).Evaled is Number.Real value && IsBetween(value, sample.Item2, sample.Item3))
                                     inside.Add(sample);
                         }
-                // At a bound a jump is taken half way, as sgn(0) is, where the antiderivative is.
-                var atABound = inside.Count == 0 && exists is null && AtABound(antiderivative, at, from, to, samples);
+                // At a bound a jump is taken as the antiderivative is there: half way, as sgn(0) is, or at one side of it.
+                var atABound = inside.Count == 0 && exists is null && (AreEqual(from, at) || AreEqual(to, at)) && SidesItHasAt(antiderivative, at, samples).Count > 0;
                 if (inside.Count == 0 && !atABound)
                     return true;
                 // A power with a symbol in its exponent is one thing or the other as the symbol has it.
@@ -881,11 +889,23 @@ namespace AngouriMath
                     return true;
                 if (real && exponent is null && exists is null && !LeavesTheRealsBesideARadical() && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
                 {
-                    steps += step * (SideOf(to, at) - SideOf(from, at)) / 2;
+                    var sides = SidesItHasAt(antiderivative, at, samples);
+                    // Nothing on the symbols tells the two apart where the break is a bound itself.
+                    if (sides.Count > 1 && (AreEqual(from, at) || AreEqual(to, at)))
+                        return false;
+                    var side = sides.Count switch { 0 => 0, 1 => sides.Single(), _ => 1 };
+                    steps += step * (SideOf(to, at, side) - SideOf(from, at, side)) / 2;
+                    // At one side for some values of the symbols and at the other for the rest.
+                    if (sides.Count > 1)
+                        NoBoundIsAt(at, from, to, antiderivative, stepsAreAdded: true);
                     return true;
                 }
                 if (atABound)
                     return true;
+                // The antiderivative has a value at a jump that is not kept out by its bounds being on one side of it, and that
+                // value need not be its limit from between them.
+                if (kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && SidesItHasAt(antiderivative, at, samples).Count > 0)
+                    NoBoundIsAt(at, from, to, antiderivative, stepsAreAdded: false);
                 // Where the exponent is not negative the power is continuous.
                 Entity? continuous = exponent is null ? null : new Greaterf(exponent, Number.Integer.Zero);
                 if (!outside && continuous is null && exists is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
@@ -988,16 +1008,54 @@ namespace AngouriMath
             }
 
             /// <summary>
-            /// Whether <paramref name="at"/> is one of the bounds, and the antiderivative's value there is half way between its
-            /// limits, as <c>sgn(u) G</c> is where <c>u</c> is 0.
+            /// Which of its limits at the jump at <paramref name="at"/> the antiderivative has there, over the samples: 1 for that
+            /// from above, -1 for that from below, and 0 for neither, as <c>sgn(u) G</c> is half way between them where <c>u</c> is
+            /// 0. Empty where it has no value there.
             /// </summary>
-            private bool AtABound(Entity antiderivative, Entity at, Entity from, Entity to,
-                List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
-                => (AreEqual(from, at) || AreEqual(to, at))
-                    && samples.Take(3).All(sample => Near(antiderivative, sample.Values, At(at, sample.Values), -1) is { } before
-                        && Near(antiderivative, sample.Values, At(at, sample.Values), 1) is { } after
-                        && At(antiderivative, sample.Values).Substitute(x, At(at, sample.Values)).Evaled is Number.Complex { IsFinite: true } there
-                        && IsSmall((there - (before + after) / 2).Evaled));
+            /// <remarks>
+            /// <c>arccotan(0)</c> is <c>pi/2</c>, the limit from above, so with a jump of <c>x^2 arccotan(x - 1)/2</c> read as
+            /// half way the integral of <c>x arccotan(x - 1)</c> from <c>a</c> to 2 was off by <c>pi/4</c> at <c>a = 1</c>.
+            /// https://github.com/asc-community/AngouriMath/issues/3164
+            /// </remarks>
+            private HashSet<int> SidesItHasAt(Entity antiderivative, Entity at, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                var sides = new HashSet<int>();
+                foreach (var (values, _, _) in samples.Take(6))
+                    if (At(at, values) is var point
+                        && Near(antiderivative, values, point, -1) is { } before && Near(antiderivative, values, point, 1) is { } after && !IsSmall((after - before).Evaled)
+                        && At(antiderivative, values).Substitute(x, point).Evaled is Number.Complex { IsFinite: true } there)
+                        sides.Add(IsSmall((there - after).Evaled) ? 1 : IsSmall((there - before).Evaled) ? -1 : 0);
+                return sides;
+            }
+
+            /// <summary>
+            /// Asks that neither bound is <paramref name="at"/>, where that depends on the symbols, but where the antiderivative has
+            /// the limit there that is wanted: that from above where <paramref name="stepsAreAdded"/>, and that from between the
+            /// bounds where not. It has it where its jump is 0 there, and where each <c>arccotan(u)</c> with <c>u</c> 0 there has
+            /// <c>u</c> positive on that side of it.
+            /// </summary>
+            private void NoBoundIsAt(Entity at, Entity from, Entity to, Entity antiderivative, bool stepsAreAdded)
+            {
+                var jumping = antiderivative.Nodes.Where(node => node is Signumf or Arccotanf && node.ContainsNode(x)
+                    && IsZeroAt(node.DirectChildren[0], x, at)).Distinct().ToList();
+                foreach (var (bound, other) in new[] { (from, to), (to, from) })
+                {
+                    if (AreEqual(bound, at) || !(bound - at).Vars.Any() || jumping.Count > 0 && jumping.All(node => IsWithoutWeightAt(node, bound)))
+                        continue;
+                    Entity apart = new Notf(new Equalsf(bound, at));
+                    if (jumping.Count > 0 && jumping.All(static node => node is Arccotanf))
+                        apart |= jumping.Select(node => node.DirectChildren[0].Differentiate(x).Substitute(x, at) * (stepsAreAdded ? 1 : other - bound) > 0)
+                            .Aggregate((left, right) => left & right);
+                    conditions.Add(apart);
+                }
+
+                // As x^2 arccotan(b x + c) is at x = 0.
+                bool IsWithoutWeightAt(Entity node, Entity bound)
+                {
+                    var t = Variable.CreateUnique(antiderivative + bound, "t");
+                    return IsZeroAt(antiderivative.Substitute(node, t).Differentiate(t), x, bound);
+                }
+            }
 
             /// <summary>Whether the two are one expression, <c>a + -a</c> being 0 for <c>Simplify</c> alone.</summary>
             private static bool AreEqual(Entity left, Entity right)
@@ -1007,11 +1065,17 @@ namespace AngouriMath
             private bool IsReal(Entity zero, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
                 => samples.All(sample => TreeAnalyzer.IsRealValued(At(zero, sample.Values), x));
 
-            /// <summary>-1 where <paramref name="bound"/> is below <paramref name="at"/>, and 1 where it is above.</summary>
-            private static Entity SideOf(Entity bound, Entity at)
+            /// <summary>
+            /// -1 where <paramref name="bound"/> is below <paramref name="at"/>, 1 where it is above, and
+            /// <paramref name="whereEqual"/>, one of -1, 0 and 1, where it is that. <c>arccotan(u)</c> has the sign of <c>u</c>, and
+            /// is positive at 0.
+            /// </summary>
+            private static Entity SideOf(Entity bound, Entity at, int whereEqual = 0)
                 => bound.Evaled is Number.Real { IsFinite: false } infinite ? infinite.IsPositive ? Number.Integer.One : Number.Integer.MinusOne
-                    : AreEqual(bound, at) ? Number.Integer.Zero
-                    : MathS.Signum((bound - at).InnerSimplified) is var side && side.Evaled is Number.Integer known ? known : side;
+                    : AreEqual(bound, at) ? Number.Integer.Create(whereEqual)
+                    : (whereEqual > 0 ? MathS.Signum(MathS.Arccotan((bound - at).InnerSimplified))
+                        : whereEqual < 0 ? -MathS.Signum(MathS.Arccotan((at - bound).InnerSimplified))
+                        : MathS.Signum((bound - at).InnerSimplified)) is var side && side.Evaled is Number.Integer known ? known : side;
 
             /// <summary>
             /// What the integral diverges to at the pole at <paramref name="at"/>, where that is between the bounds for every
@@ -1265,6 +1329,9 @@ namespace AngouriMath
             /// </summary>
             private Entity? StepAt(Entity antiderivative, Entity at, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
+                // The limits are of what a condition on the symbols alone is written over.
+                if (antiderivative is Providedf(var unconditioned, var ofTheSymbols) && !ofTheSymbols.ContainsNode(x))
+                    antiderivative = unconditioned;
                 // Beside a break with a symbol in it each limit costs more, and one not decided in a few is not decided in the
                 // most either: that of sqrt(a x^2 + 1) at 1/sqrt(-a) went on for minutes. The jump is then kept out by a condition.
                 var limits = at.Vars.Any() ? LimitsBesideASymbolicBreak : LimitsAtABound;

@@ -40,7 +40,253 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
-## Unreleased — since 2.11.0
+## 2.11.2 — since 2.11.1
+
+### A limit sees the jumps of `mod`, `iverson` and `primepi`
+
+**Silent.** The limit of an expression with one of these inside was the value at the destination, where the function jumps
+there: `(x mod 1)^2` had the limit 0 at 3 from both sides, and from below its values go to 1. Each side now has the limit of
+the values on it, and the two-sided limit is `NaN`, no limit, where the sides differ. The same holds for a jump of `arg` at
+its cut, for the cases of a piecewise inside an expression, and at an infinity.
+
+| Limit | Was (2.11.1): left, right, two-sided | Now |
+|---|---|---|
+| `(x mod 1)^2` at 3 | 0, 0, 0 | 1, 0, `NaN` |
+| `(x mod 1) + x` at 3 | 3, 3, 3 | 4, 3, `NaN` |
+| `(x mod 1)/x` at 0 | 1, 1, 1 | `-oo`, 1, `NaN` |
+| `iverson(x > 3) * x` at 3 | 0, 0, 0 | 0, 3, `NaN` |
+| `iverson(x = 3) * x` at 3 | 3, 3, 3 | 0, 0, 0 |
+| `primepi(x)^2` at 3 | 4, 4, 4 | 1, 4, `NaN` |
+| `e^(x mod 2)` at 4 | 1, 1, 1 | `e^2`, 1, `NaN` |
+| `(x mod 1) + (-x mod 1)` at 0 | 0, 0, 0 | 1, 1, 1 |
+| `2 * arg(-1 + i * x)` at 0 | `-2 pi`, `2 pi`, `2 pi` | `-2 pi`, `2 pi`, `NaN` |
+| `((3 - 1/x) mod 3) * 2` at `+oo` | 0 | 6 |
+| `x mod 1` at 3 | unevaluated | 1, 0, `NaN` |
+| `gcd(x, 6) * x` at 3 | 9, 9, 9 | unevaluated |
+
+A function of whole numbers, such as `gcd`, `lcm` and `phi`, has no values beside one, and its limit is left unevaluated.
+A piecewise whose condition is not decided near the destination stays inside the limit: that of
+`piecewise(x provided x > 3, 1 provided true)` at a symbol `a` was `piecewise(a provided x > 3, 1 provided true)`, with
+the bound `x` free in it. The derivative of `floor(x / 2 + iverson(x > 0))` at 0, which asks such a limit, is `NaN` and was
+unevaluated. [#3162](https://github.com/asc-community/AngouriMath/issues/3162)
+
+### `>=` and `<=` keep every number where a symbol is 0
+
+**Silent.** The case an answer has for a leading coefficient of 0 was that of the strict inequality, so
+`b > 0 and x in RR and a = 0` stood where `b >= 0` belongs, and the roots, written over `a`, had no value there.
+
+| Inequality | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `a x + b >= 0` | `a = b = 0` | `{ }` | `RR` |
+| `a x <= a` | `a = 0` | `{ }` | `RR` |
+| `a x >= 0` | `a = 0` | `{ 0 }` | `RR` |
+| `a x^2 + x - 2 >= 0` | `a = 0` | `(2; +oo)` | `[2; +oo)` |
+| `(x - a)/(x - 1) >= 1` | `a = 1` | `{ }` | `RR \ { 1 }` |
+
+The strict inequalities answer as before. [#3163](https://github.com/asc-community/AngouriMath/issues/3163)
+
+### The derivative of a piecewise has no value where its cases do not join
+
+**Silent.** Each case was differentiated under its own condition, which gave a slope also at a point where the cases differ
+in value or in slope. Such a point is excluded now, as 0 is in the derivative of `abs(x)`. Where the cases join in both, the
+derivative stays as it was, and a case that holds at a single point has the slope of the function around it.
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| derivative of `piecewise(x provided x > 0, x^2 provided true)` | `piecewise(1 provided x > 0, 2 * x provided true)` | the same, `provided not x = 0` |
+| of `piecewise(5 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | the same, `provided not x = 1` |
+| of `piecewise(1 provided x > 0, 0 provided true)` | `0` | `0 provided not x = 0` |
+| of `piecewise(1 provided x = 1, x^2 provided true)` | `piecewise(0 provided x = 1, 2 * x provided true)` | `piecewise(2 provided x = 1, 2 * x provided true)` |
+| of `piecewise(x^2 provided x > a, 0 provided true)` | `piecewise(2 * x provided x > a, 0 provided true)` | the same, `provided not x = a` |
+| of `piecewise(1 provided x in QQ, 0 provided true)` | `0` | unevaluated |
+| of `piecewise(x provided abs(x) = x, x^2 provided true)` | `piecewise(1 provided abs(x) = x, 2 * x provided true)` | unevaluated |
+
+A product or a power of a piecewise is differentiated by its rule, and has no value where a factor has none: `Differentiate`
+of `x * piecewise(x provided x > 0, -x provided true)`, taken at 0 before it is simplified, was 0, which is right, and is
+`NaN` now, as it is for `x * abs(x)`.
+[#3165](https://github.com/asc-community/AngouriMath/issues/3165)
+
+### Compiled `arccotan` is `pi/2` at 0
+
+**Silent.** It was computed as the arctangent of the reciprocal, which 0 does not have. Every compiler gives what evaluation
+gives now, at a zero of either sign.
+
+| Compiled | At | Was (2.11.1) | Now, and evaluated |
+|---|---|---|---|
+| `arccotan(x)`, fast expression and over `Complex` | 0 | `NaN` | `pi/2` |
+| `arccotan(-x)`, `arccotan(x * (x - 1))`, over `double` and `float` | 0 | `-pi/2` | `pi/2` |
+| `arccotan(1/x)`, over `double` and `float` | `-oo` | `-pi/2` | `pi/2` |
+| `arctan(x)`, fast expression and over `Complex` | `+oo`, `-oo` | `NaN` | `pi/2`, `-pi/2` |
+| `cotan(x)`, `cosec(x)`, over `double` and `float` | 0 | `+oo` | `NaN` |
+
+[#3166](https://github.com/asc-community/AngouriMath/issues/3166)
+
+### Compiled to a whole number, a value is not cut to the one below by its rounding
+
+**Silent.** `Compile<int, int>` computes in `double` and cuts off the decimals, and `8^(2/3)` is 3.9999999999999996 there.
+A double that lies so close to a whole number that its rounding can have put it on that side is evaluated at the argument
+instead, and the decimals of the evaluated value are cut off. So also for `long`, for `BigInteger` and for their nullable
+types.
+
+| Compiled | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `x^(2/3)` | 8, 27 | 3, 8 | 4, 9 |
+| `x^(1/3)` | 64 | 3 | 4 |
+| `log(10, x)` | 1000 | 2 | 3 |
+| `2 * cos(pi * x / 3)` | 2 | 0 | -1 |
+
+A value that is not whole has its decimals cut off as before, however near it is: `x - 1/x` at 30000000 is 29999999. A call
+that evaluates takes about 0.1 to 0.3 ms in place of some 30 ns; the others take a few nanoseconds more. With a
+`CompilationProtocol` of your own, or with an argument that is a matrix, the double is cut as before.
+[#3167](https://github.com/asc-community/AngouriMath/issues/3167)
+
+### An integral with a real root beside a principal one is right at a negative `x`
+
+**Silent: antiderivatives were wrong at a negative `x`, and definite integrals there were wrong numbers.** `(-8)^(1/3)` is
+the real root -2 and `sqrt(-8)` is the principal one, `2.83i`, and both were taken for powers of the principal `x^(1/6)`,
+of which `x^(1/3)` is a power for `x >= 0` only. The substitution is now a root of which each is a power for every `x`,
+`sqrt(x)/x^(1/3)`. So for every pair of an even root and a root of odd order below 10, of `x` or of another radicand.
+Where the integrand has the principal `x^(1/6)` itself in a sum with such a root, the answer has the condition it needs.
+The values now agree with quadrature.
+
+| Integral | Was (2.11.1) | Now |
+|---|---|---|
+| `sqrt((1 + x^(1/3)) x)` over `[-3, -2]` | `0.680 - 2.155i` | `0.942` |
+| `x^(1/3) sqrt((1 + x^(1/3)) x)` over `[-3, -2]` | `2.998 - 0.664i` | `-1.283` |
+| `((1 + x^(1/3)) x^(1/3))^(3/2)` over `[-3, -2]` | `4.281 + 1.776i` | `0.341` |
+| `1/(sqrt(x) + x^(1/3))` over `[-3, -2]` | `0.085 - 0.343i` | `-0.314 - 0.365i` |
+| `sqrt(x)/(1 + x^(1/3))` over `[-3, -2]` | `0.442 + 0.631i` | `-4.507i` |
+| `1/(x^(1/6) + x^(1/3))` | an answer wrong for `x < 0` | the same, `provided x >= 0` |
+
+Antiderivatives of this kind are written in `sqrt(x)/x^(1/3)` where they were written in `x^(1/6)`.
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
+### The integral of a root of a product keeps every factor
+
+**Silent: a wrong answer for every `x`.** The root of a product whose last factor is a power of `x` was integrated as the
+root of that power alone. What has no elementary antiderivative is left as written.
+
+| Integrand | Was (2.11.1) | Now |
+|---|---|---|
+| `sqrt((1 + x) sqrt(x))` | `x^(5/4)/(5/4)` | unevaluated |
+| `sqrt((1 + x) x^(1/3))` | `x sqrt((1 + x) x^(1/3))/(7/6)` | unevaluated |
+| `sqrt((1 + x) x^n)` | `x sqrt((1 + x) x^n)/(n/2 + 1)` | unevaluated |
+
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
+### `Simplify` does not cancel `x^(1/6) x^(1/3)` against `sqrt(x)`
+
+**Silent.** They are equal for `x >= 0`, and at a negative `x`, where `x^(1/3)` is real and the other two are not, their
+quotient is a complex cube root of 1.
+
+| Expression | Was (2.11.1) | Now |
+|---|---|---|
+| `x^(1/6) x^(1/3)/sqrt(x)` | `1 provided not x = 0` | as written |
+| `(x^(1/3) sqrt(x) + 1)/x^(5/6)` | `1 + 1/x^(5/6)` | as written |
+
+[#3155](https://github.com/asc-community/AngouriMath/issues/3155)
+
+### A power of a negative multiple of `x` beside a logarithm is integrated with the right sign
+
+**Silent: a wrong answer.** `(d x)^m` was taken apart as `d^m x^m`, which for a negative `d`, a negative `x` and an `m`
+that is not whole differs from it by the factor `e^(2 pi i m)`: -1 for a square root. `sqrt(-x) ln(-x)` is real for
+`x < 0` alone, and had the negative of an antiderivative there. For a number `d < 0` the integral is taken in `u = -x`;
+for a symbol the power stays whole beside a logarithm other than `ln(x)`, and beside whole powers of `ln(x)`, so some
+answers that were right are written with `(d x)^m` in place of `d^m x^m`.
+[#3158](https://github.com/asc-community/AngouriMath/issues/3158)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(-x) * ln(-x), x, -4, -1)` | `28/9 - 16/3 ln(4)`, which is -4.28246 | 4.28246 |
+| `integral(sqrt(-x) / ln(-x), x, -4, -2)` | -3.25060 | 3.25060 |
+| `integral(ln(-x) / sqrt(-x), x, -4, -1)` | -1.54518 | 1.54518 |
+| `integral((-x)^(3/4) * ln(-x), x, -2, -1)` | `-0.56048 i` | 0.56048 |
+| `integral(sqrt(abs(x)) * ln(abs(x)), x, -2, -1)` | -0.49438 | 0.49438 |
+| `integral((-x)^a * ln(-x), x, -2, -1)` at `a = 1/2` | -0.49438 | 0.49438 |
+| `integral(sqrt(b x) * ln(b x), x, -2, -1)` at `b = -3` | -3.17577 | 3.17577 |
+| antiderivative of `(b x)^a ln(b x)` | `b^a x^(a + 1) ln(b x)/(a + 1) - b^a x^(a + 1)/(a + 1)^2` | `(b x)^a x ln(b x)/(a + 1) - (b x)^a x/(a + 1)^2` |
+
+### Beyond the zero of a modulus, one function is no longer taken for a constant multiple of another
+
+**Silent: a wrong answer.** The integrator decided whether one function is a constant multiple of another at `x = 0.29`,
+0.61, 1.43 and 3.17. `abs(x - 5)` is `-(x - 5)` at all four, and `x - 5` above 5, so integrals over a range past the zero
+came out with the wrong sign. The two are now compared on both sides of each zero of a modulus, a sign or the root of an
+even power. A definite integral is split there and answered; an antiderivative that held on one side alone is left
+unevaluated.
+[#3159](https://github.com/asc-community/AngouriMath/issues/3159)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 5, 6)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x, 3, 8)` | `16/5 - 18/5 sqrt(6)` | `16/5 + 18/5 sqrt(6)` |
+| `integral(sqrt(abs(2x + 2)) * abs(x + 1), x, -2, -1)` | `-2/5 sqrt(2)` | `2/5 sqrt(2)` |
+| `integral(abs(x - 5) * abs(5 - x)^(3/2), x, 5, 6)` | `-2/7` | `2/7` |
+| `integral(abs(x - 5) * sgn(x - 5)^a, x, 6, 7)` | `-3/2` | `3/2` |
+| `integral(sqrt(abs(x + 2)) * sin(sgn(x + 2)), x, -3, -2)` | `2/3 sin(1)` | `-2/3 sin(1)` |
+| `integral(sqrt(abs(2x - 10)) * abs(x - 5), x)` | `-1/5 abs(2x - 10)^(3/2) abs(x - 5) + C` | unevaluated |
+
+### Nothing is substituted into a derivative or an integral left unevaluated inside an integrand
+
+**Silent: a wrong answer.** By parts leaves `derivative(abs(a + x^3), x)` for a symbol `a`. Under `u = x^3` this became
+`derivative(abs(a + u), x)`, which is 0, so the modulus was integrated as a constant. An integrand that holds the variable
+under a derivative, an inner integral, a sum, a limit or another operator that binds a variable is now taken apart term by
+term and read as a function times its derivative, and otherwise left unevaluated.
+[#3160](https://github.com/asc-community/AngouriMath/issues/3160)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral(ln(1 + abs(x^3 + a)), x, 0, 1)` | `ln(1 + abs(1 + a))`, 1.0986 at `a = 1` for 0.8035 | unevaluated |
+| `integral(ln(1 + abs(x^2 + a)) * x, x, 0, 1)` | `ln(abs(a + 1) + 1) / 2`, 0.5493 at `a = 1` for 0.4548 | unevaluated |
+| `integral(ln(1 + abs(a + x^3)), x)` | `ln(1 + abs(a + x^3)) * x + C` | unevaluated |
+| `integral(abs(x^3 - a) * e^x, x, 0, 1)` | `e * abs(1 - a) - abs(a)` | unevaluated |
+| `integral(abs(x^2 - a) * arctan(x), x)` | `abs(x^2 - a) * (x * arctan(x) - ln(1 + x^2) / 2) + C` | unevaluated |
+| `integral(x * integral(e^(t^3 * x^2) * sin(t), t, 0, 1), x)` | `(1 - cos(1)) * e^(t^3 * x^2) / (2 * t^3) + C` | unevaluated |
+| `integral(derivative(abs(a + x^3), x), x)` | `C` | `abs(a + x^3) + C` |
+| `integral(derivative(apply(f, x), x) * apply(f, x), x)` | unevaluated | `apply(f, x)^2 / 2 + C` |
+| `integral(arg(x) * e^x, x)` | unevaluated | `arg(x) * e^x + C` |
+| `integral(phi(x^2) * e^x, x)` | `phi(x^2) * e^x + C`, where `phi(x^2)` has a value at isolated points | unevaluated |
+
+### A definite integral of a remainder or a rounding is split where it jumps
+
+**Silent: a wrong answer.** `x mod 1` and `round(x)` in an integrand were taken through an antiderivative across their
+jumps. A remainder is now written `a - b floor(a/b)` and a rounding `floor(u + 1/2)`, and the integral split at the jumps, as
+that of a floor is. With a symbol in a bound or in the divisor, or over a half line, it is left unevaluated.
+[#3161](https://github.com/asc-community/AngouriMath/issues/3161)
+
+| Input | Was (2.11.1) | Now |
+|---|---|---|
+| `integral((x mod 1)^2, x, 0, 3)` | `0` | `1` |
+| `integral((x mod 1)^2, x, 0, 3/2)` | `1/24` | `3/8` |
+| `integral(sin(x mod 1), x, 0, 3)` | `0` | `3 - 3 * cos(1)` |
+| `integral((x mod 1) * e^x, x, 0, 3)` | `1 - e^3` | `1 + e + e^2` |
+| `integral(round(x) * e^x, x, 0, 3)` | `3 * e^3` | `3 * e^3 - (e^(3/2) + sqrt(e) + e^(5/2))` |
+| `integral(abs(x - round(x)), x, 0, 3)` | `0` | `3/4` |
+| `integral(x mod 1, x, 0, 3)` | unevaluated | `3/2` |
+| `integral((x mod 1)^2, x, 0, a)` | `(a mod 1)^3 / 3`, which holds for `0 <= a < 1` | unevaluated |
+| `integral(round(x) * e^(-x), x, 0, +oo)` | `0` | unevaluated |
+
+### A definite integral with a symbol in a bound is right where that bound is at a jump of the antiderivative
+
+**Silent: a wrong answer at one value of the symbol.** The jump was taken half way there, as `sgn(0)` is, where `arccotan(0)`
+is the limit from above. It is now taken as the antiderivative is at that point, so `sgn(arccotan(a - 1))`, which is 1 at
+`a = 1`, stands in some answers where `sgn(a - 1)` did. A limit under a condition on the symbols is also decided now, which
+gives some integrals a value over more of their bounds. Where it depends on the sign of a symbol which limit it is, the answer
+has a condition that leaves the wrong one out.
+[#3164](https://github.com/asc-community/AngouriMath/issues/3164)
+
+| Input | At | Was (2.11.1) | Now |
+|---|---|---|---|
+| `integral(arccotan(x - 1) * x, x, a, 2)` | `a = 1` | `0.846574` | `1.631972` |
+| `integral(sqrt((x + 1/2)^2) * e^(a x), x, -1, -a)` | `a = 1/2` | `-3.032653` | `0.082550` |
+| the same | `a = 1/4` | `NaN`, from `provided -a <= -1/2` | `0.130291` |
+| `integral(x * arccotan(x - a), x, 1, a)` | `a = 1` | `-0.785398` | `0` |
+| `integral(arccotan(x)^2 / (1 + x^2), x, a, 1)` | `a = 0` | `2.422365` | `1.130437` |
+| `integral(sin(x) * cos(x) * arccotan(sin(x)), x, 1, a)` | `a = pi` | `1.191358` | `-0.379438` |
+| `integral(arccotan(b x + c) * x, x, 0, 1)` | `b = 1`, `c = -1` | `0.938825` | `NaN`, where `-0.631972` is right |
+
+---
+
+## 2.11.1 — since 2.11.0
 
 ### In WebAssembly, `i` is the imaginary unit again
 

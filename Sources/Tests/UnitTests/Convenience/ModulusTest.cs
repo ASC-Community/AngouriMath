@@ -143,35 +143,37 @@ namespace AngouriMath.Tests.Convenience
             Assert.IsType<Entity.Derivativef>("5 mod x".ToEntity().Differentiate("x").Simplify());
 
         /// <summary>
-        /// The remainder is continuous except where the dividend reaches a non-zero multiple of
-        /// the divisor. Zero is not one of those: the remainder takes the dividend's sign, so
-        /// x mod 3 is x on either side of 0.
+        /// The remainder is continuous except where the dividend crosses a multiple of the divisor. Zero is one of
+        /// those: the remainder has the divisor's sign, so x mod 3 just below 0 is just below 3.
+        /// https://github.com/asc-community/AngouriMath/issues/3162
         /// </summary>
         [Theory]
         [InlineData("x mod 3", "2", "2")]
-        [InlineData("x mod 3", "0", "0")]
+        [InlineData("x ^ 2 mod 3", "0", "0")]
         [InlineData("x ^ 2 mod 5", "2", "4")]
         public void ALimitAtAPointItIsContinuousAtIsTheValueThere(string expression, string destination, string expected) =>
             Assert.Equal(expected.ToEntity().Evaled,
                 expression.ToEntity().Limit("x", destination.ToEntity()).Simplify().Evaled);
 
         /// <summary>
-        /// At a jump there is no two-sided limit, and which one-sided value is taken depends on
-        /// the direction the dividend crosses in rather than only on what it tends to. Left
-        /// unevaluated rather than answered with the value at the point, which is one of the two
-        /// one-sided limits and neither the other nor the two-sided one. It must also terminate:
+        /// At a jump there is no two-sided limit, which is said rather than left unevaluated, and at an infinity,
+        /// where the remainder does not settle, it is left. It must also terminate:
         /// a node with no reading of its own sends the descent back through Limitf's own
         /// evaluation, and that is a cycle.
         /// </summary>
         [Theory]
-        [InlineData("x mod 3", "3")]
-        [InlineData("x mod 3", "+oo")]
-        public void AJumpIsLeftUnevaluatedAndTerminates(string expression, string destination)
+        [InlineData("x mod 3", "3", true)]
+        [InlineData("x mod 3", "0", true)]
+        [InlineData("x mod 3", "+oo", false)]
+        public void AJumpHasNoLimitAndTerminates(string expression, string destination, bool isDecided)
         {
             var task = System.Threading.Tasks.Task.Run(
                 () => expression.ToEntity().Limit("x", destination.ToEntity()).Simplify());
             Assert.True(task.Wait(LimitTermination.Guard), "the limit did not terminate");
-            Assert.IsType<Entity.Limitf>(task.Result);
+            if (isDecided)
+                Assert.Equal(MathS.NaN, task.Result);
+            else
+                Assert.IsType<Entity.Limitf>(task.Result);
         }
 
         /// <summary>

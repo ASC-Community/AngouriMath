@@ -4354,10 +4354,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 // An inequality is over the reals, so of the equation's roots only the real ones
                 // are solutions: x^2 + 1 <= 0 was { i, -i }. https://github.com/asc-community/AngouriMath/issues/2733
                 LessOrEqualf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x)
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(right, left), x, whereZero: Entity.Boolean.True)
                         ?.Unite(EndsOf(Minus(left, right), x)), Minus(left, right), x), left, right, expr, x), left, right, expr, x),
                 GreaterOrEqualf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
-                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x) is { } above
+                    WithoutPoles(AnalyticalInequalitySolver.Solve(Minus(left, right), x, whereZero: Entity.Boolean.True) is { } above
                         ? (Set)MathS.Union(above, EndsOf(Minus(left, right), x)) : null, Minus(left, right), x), left, right, expr, x), left, right, expr, x),
 
                 Lessf(var left, var right) => OrTheStatement(WhereBothSidesAreReal(
