@@ -74,7 +74,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // symbolic exponent, (e ^ x) ^ ln(a), has the one preimage it is inverted to.
             // https://github.com/asc-community/AngouriMath/issues/2938
             if (TreeAnalyzer.Assuming(new Greaterf(replacement, Integer.Zero), () => AnalyticalEquationSolver.Solve(expr, replacement)) is FiniteSet els && els.Any())
-                return MathS.Pow(MathS.e, x).InvertEach(els, x);
+            {
+                var roots = MathS.Pow(MathS.e, x).InvertEach(els, x);
+                // A polynomial in the replacement has every root listed, and an equation with a name in it is solved
+                // by formulas. Another one was left to a numerical search, which lists the roots it met:
+                // 5^x = 8 * 4^x + 1 came back with none of a real x, and its real root, 9.32, is where the
+                // replacement is 11000. So where none is real, the equation is asked as it is written.
+                return els.All(static root => root.Evaled is Complex)
+                       && roots is FiniteSet found && found.All(static root => root.Evaled is Complex and not Real)
+                       && AnalyticalEquationSolver.DistinctRootsAtMost(expr, replacement) is null ? null : roots;
+            }
             else
                 return null;
         }
@@ -260,6 +269,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>-ln(6) / ln(3/2)</c>.
         /// </para>
         /// <para>
+        /// So is <c>c a ^ p + d b ^ q = 0</c> with numbers <c>c</c> and <c>d</c> and linear <c>p</c> and <c>q</c>, which is
+        /// <c>p ln a = q ln b + ln(-d / c)</c> where <c>c</c> and <c>d</c> have opposite signs and has no real root where they
+        /// do not. The numerical search answered <c>e^(2x) = 8 * 4^x</c>, whose root is <c>ln(8) / (2 - ln(4))</c>, 3.39,
+        /// with none.
+        /// </para>
+        /// <para>
         /// Both bases must be <b>decidably positive reals</b>, which is what makes <c>ln</c> of
         /// them real and the step an equivalence rather than a branch choice. Anything else
         /// declines and the substitution path still gets its turn, so this only ever adds
@@ -279,6 +294,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
             if (MathS.Settings.Codomain.Value != Core.Domain.Real)
                 return SolveTwoPowersOverTheComplexNumbers(terms[0], terms[1], x);
+
+            if (AsScaledPower(terms[0], x) is var (c, a, p) && AsScaledPower(terms[1], x) is var (d, b, q) && a != b
+                && a.Evaled is Real { IsPositive: true } && b.Evaled is Real { IsPositive: true }
+                && c.Evaled is Real && d.Evaled is Real && IsRealIn(p) && IsRealIn(q))
+            {
+                var ratio = (-d / c).InnerSimplified;
+                if (ratio.Evaled is Real { IsNegative: true })
+                    return new FiniteSet();
+                var linear = (p * MathS.Ln(a) - q * MathS.Ln(b) - MathS.Ln(ratio)).InnerSimplified;
+                if (ratio.Evaled is Real { IsPositive: true } && linear.ContainsNode(x))
+                    return AnalyticalEquationSolver.Solve(linear, x) as FiniteSet;
+            }
+
+            bool IsRealIn(Entity exponent)
+                => TreeAnalyzer.TryGetPolyLinear(exponent, x, out var slope, out var constant)
+                   && slope.Evaled is Real { IsFinite: true } && constant.Evaled is Real { IsFinite: true };
 
             var (leftBase, leftPower, leftSign) = AsPower(terms[0]);
             var (rightBase, rightPower, rightSign) = AsPower(terms[1]);

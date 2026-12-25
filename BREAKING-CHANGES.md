@@ -121,6 +121,18 @@ fast expression and `Compile<Complex, Complex>` give what evaluation gives now.
 | `x^(1/x)` | 0 | 0 | `NaN` |
 | `0^x` | `i`, `-1 + i` | 0 | `NaN` |
 
+### Over the reals, two scaled powers that meet far out have their root
+
+**Silent.** With `Settings.Codomain` real, `c a^x = d b^x` was searched for numerically, and answered with no root where the
+search had found none.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `e^(2x) = 8 * 4^x` | `{ }` | `ln(8) / (2 - ln(4))`, 3.388 |
+| `5^x = 2 * 4^(x + 1)` | `{ }` | `ln(8) / ln(5/4)`, 9.319 |
+| `pi^x = 2 * 3^x` | `{ }` | `ln(2) / ln(pi/3)`, 15.03 |
+| `5^x = 8 * 4^x + 1` | `{ }` | 9.3188525 |
+
 ---
 
 ## 2.11.2 — since 2.11.1

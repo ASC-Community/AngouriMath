@@ -774,7 +774,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // which reaches the same equations by a substitution that goes through a decimal.
             // https://github.com/asc-community/AngouriMath/issues/1007
             if (ExponentialSolver.SolveTwoPowersOfNumericBases(expr, x) is { } expTwo
-                && expTwo is FiniteSet elsExpTwo && elsExpTwo.Any())
+                && expTwo is FiniteSet elsExpTwo && (elsExpTwo.Any() || MathS.Settings.Codomain.Value == Core.Domain.Real))
                 return (Set)elsExpTwo.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
             // // //
 
