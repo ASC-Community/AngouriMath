@@ -6,6 +6,7 @@
 //
 
 using System.Text.Json.Nodes;
+using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
 using Xunit;
 
@@ -112,6 +113,23 @@ public class ComparisonTest
         thread.Join();
         Assert.True(status is "proved" or "unknown", status);
     }
+    // The text of the claim takes more of the stack than all else.
+    [Theory]
+    [InlineData("+")]
+    [InlineData("-")]
+    [InlineData("*")]
+    [InlineData("/")]
+    public void OnAStackThatIsTooSmall(string sign)
+    {
+        JsonNode? answer = null;
+        var thread = new Thread(() => answer = Check(string.Join(sign, Enumerable.Repeat("pi", 190)), "=", "1"), 160 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Equal("declined", (string?)answer!["status"]);
+        Assert.Equal("the stack is too small for a number that is nested this deeply", (string?)answer["reason"]);
+    }
+    [Fact] public void TheTextOfATermThatIsNestedTooDeeply()
+        => Assert.Throws<InsufficientExecutionStackException>(() => Enumerable.Repeat(Term.Pi, 100_000).Aggregate((a, b) => a + b).ToString());
     [Fact] public void ManyFunctions() => Declined("checking this would take too long: it has more than 50 different functions and roots", string.Join("+", Enumerable.Range(2, 51).Select(n => $"ln({n})")));
     [Fact] public void OtherRequests()
     {
