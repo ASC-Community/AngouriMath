@@ -45,8 +45,8 @@ public static class DefiniteIntegral
                 _ => new Finding.Unknown($"the integral is F(b) - F(a){how}, and that is equal to the number given or very close to it and neither is proved, or that number may have no value")
             };
         if (Enclosure.Of(value, 64) is { } claimed)
-            foreach (var cuts in new[] { 4, 9 })
-                if (Enclosure.OfIntegral(f, a, b, cuts, out _) is not { } integral) break;
+            foreach (var depth in new[] { 4, 9 })
+                if (Enclosure.OfIntegral(f, a, b, depth, out _) is not { } integral) break;
                 else if ((integral.Low - claimed.High).Sign > 0) return new Finding.Refuted("the integral is larger, by the bounds of f");
                 else if ((integral.High - claimed.Low).Sign < 0) return new Finding.Refuted("the integral is smaller, by the bounds of f");
         return new Finding.Unknown(why!);
@@ -80,11 +80,11 @@ public static class DefiniteIntegral
 
             Term Plus(Term piece) => sum is null ? piece : sum + piece;
 
-            Term? Piece(Term c, Term d, out Rational? near, out Enclosure? stuck, int mostCuts = 128, int mostWork = 100_000)
+            Term? Piece(Term c, Term d, out Rational? near, out Enclosure? stuck, int deepestCut = 128, int mostWork = 100_000)
             {
                 var way = Decide.SignOf(d - c) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
                 var ((atC, limitC), (atD, limitD)) = (AtEnd(c, way), AtEnd(d, -way));
-                if (!Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts, mostWork)) return null;
+                if (!Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, deepestCut, mostWork)) return null;
                 hasLimits |= (limitC ?? limitD) is not null;
                 return atD - atC;
 
@@ -102,7 +102,7 @@ public static class DefiniteIntegral
             {
                 var value = F.At(c, out var steps);
                 work += 100 + steps;
-                // No enclosure of a part has more digits than this.
+                // No enclosure of a part has more bits than this.
                 if (side == 0 || Enclosure.Of(value, 320) is not null) return (value, null);
                 var limit = new OneSidedLimit(c, side);
                 var number = limit.SizeOf(F)?.Limit;

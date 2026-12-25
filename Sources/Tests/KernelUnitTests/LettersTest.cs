@@ -40,7 +40,7 @@ public class LettersTest
         """{"status":"unknown","reason":"no numbers for the letters were found for which all of it has a value","claim":"for every real x, a for which both sides have a value: ln(-a*a)*x = 0"}""")]
     // The words for a power are others here, as a and b can be letters of the claim.
     [InlineData("""{"antiderivative": "x^(n + 1)/(n + 1)", "of": "x^n", "for_all": ["x", "n"]}""",
-        """{"status":"proved","claim":"for every real x, n for which F = exp((n + 1)*ln(x))/(n + 1), its derivative F' with respect to x by the rules and f = exp(n*ln(x)) have a value: F' = f. Here base^exponent is exp(exponent*ln(base)) where exponent is not a whole number that is written out, so base has to be above 0"}""")]
+        """{"status":"proved","claim":"for every real x, n for which F = exp((n + 1)*ln(x))/(n + 1), its derivative F' with respect to x by the rules and f = exp(n*ln(x)) have a value: F' = f. Here base^exponent is exp(exponent*ln(base)) where exponent is not a whole number that is written out, so base has to be above 0. For x = 2, n = -1, f has a value and F has none"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     [Theory]
@@ -52,12 +52,10 @@ public class LettersTest
     public void AListOfXAloneIsX(string claim) => Assert.Equal(Claims.Check($$"""{{{claim}}, "for_all": "x"}"""), Claims.Check($$"""{{{claim}}, "for_all": ["x"]}"""));
 
     [Theory]
-    [InlineData("""[]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
-    [InlineData("""["a"]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
-    [InlineData("""["a", "x"]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
     [InlineData("""["x", 1]""", "a letter has to be a text")]
     [InlineData("""["x", null]""", "a letter has to be a text")]
     [InlineData("""["x", "a", "b", "a"]""", "a letter is twice in \"for_all\"")]
+    [InlineData("""["x", "x"]""", "a letter is twice in \"for_all\"")]
     [InlineData("\"x, a\"", "\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]")]
     [InlineData("""{"x": "a"}""", "for_all has to be a text")]
     public void NotRead(string names, string reason)
@@ -65,7 +63,7 @@ public class LettersTest
     private static string Read(string names) => Claims.Check($$"""{"left": "x", "relation": "=", "right": "x", "for_all": {{names}}}""");
 
     [Theory]
-    [InlineData("x")] [InlineData("e")] [InlineData("i")] [InlineData("X")] [InlineData("E")] [InlineData("I")] [InlineData("")] [InlineData("ab")] [InlineData("pi")] [InlineData("a ")]
+    [InlineData("e")] [InlineData("i")] [InlineData("X")] [InlineData("E")] [InlineData("I")] [InlineData("")] [InlineData("ab")] [InlineData("pi")] [InlineData("a ")]
     [InlineData("1")] [InlineData("+")] [InlineData(" ")] [InlineData("\0")] [InlineData("{")] [InlineData("[")] [InlineData("\u007f")] [InlineData("\u0080")] [InlineData("\u00e9")] [InlineData("\u0430")] [InlineData("\u1000")] [InlineData("\uffff")]
     public void NoLetter(string name)
     {
@@ -74,20 +72,20 @@ public class LettersTest
     }
 
     [Theory]
-    [InlineData("a", "a + b", "'b' is not known here: a number is written with fractions, x, a, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("ab", "ab", "'ab' is not known here: a number is written with fractions, x, a, b, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("a", "a + b", "'b' is not known here: a number is written with fractions, x, a, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
+    [InlineData("ab", "ab", "'ab' is not known here: a number is written with fractions, x, a, b, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("a", "a(x + 1)", "a multiplication sign is missing after a")]
     [InlineData("a", "x(a + 1)", "a multiplication sign is missing after x")]
-    [InlineData("a", "A", "'A' is not known here: a number is written with fractions, x, a, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("a", "A", "'A' is not known here: a number is written with fractions, x, a, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     public void ASideThatIsNotRead(string letters, string side, string reason) => Assert.Equal(("declined", reason), (Status(Equal(letters, side, "x")), (string?)Equal(letters, side, "x")["reason"]));
 
     // Without the list nothing changes, and an integral from a to b has no other letters yet.
     [Theory]
-    [InlineData("""{"left": "a", "relation": "=", "right": "a", "for_all": "x"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"left": "a", "relation": "=", "right": "a"}""", "'a' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral_of": "x", "from": "0", "to": "a", "is": "a^2/2", "antiderivative": "x^2/2"}""", "'a' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": ["x", "a"]}""", "'for_all' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"")]
+    [InlineData("""{"left": "a", "relation": "=", "right": "a", "for_all": "x"}""", "'a' is not known here: a number is written with fractions, x, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
+    [InlineData("""{"left": "a", "relation": "=", "right": "a"}""", "'a' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
+    [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2"}""", "'a' is not known here: a number is written with fractions, x, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "a", "is": "a^2/2", "antiderivative": "x^2/2"}""", "'a' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": ["x", "a"]}""", "'for_all' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\", \"antiderivative\" and \"pole\"")]
     public void WhereThereAreNone(string request, string reason) => Assert.Equal(("declined", reason), (Status(JsonNode.Parse(Claims.Check(request))!), (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
     // ---- true wherever both sides have a value
@@ -159,14 +157,6 @@ public class LettersTest
     // Equal letters, or letters with the sum 0.
     [InlineData("a", "abs(x - a)*abs(x + a) + 1", "0", "for x = 2, a = 2 the left side is larger")]
     public void Refuted(string letters, string left, string right, string reason) => Assert.Equal(("refuted", reason), (Status(Equal(letters, left, right)), (string?)Equal(letters, left, right)["reason"]));
-
-    // The numbers for the letters begin again after some of them. But no two have the same ones each time.
-    [Fact] public void NoTwoLettersAreEqual()
-    {
-        foreach (var one in All)
-            foreach (var other in All.Append('x'))
-                if (one != other) Assert.Equal("refuted", Status(Equal(All, one.ToString(), other.ToString())));
-    }
 
     [Theory]
     [InlineData("a", "a", "1")]
@@ -291,12 +281,20 @@ public class LettersTest
         Assert.True(Algebra.ShowsZero(X + a - copy - X));
         Assert.False(Algebra.ShowsZero(X + a - b - X));
     }
-    [Fact] public void ANumberForXOnly()
+    [Fact] public void TheDerivativeIsByX()
     {
-        Assert.Equal("a*2 + b", (a * X + b).At(2).ToString());
         Assert.Equal((Term)0, Derivative.Of(a));
         Assert.Equal((Term)1, Derivative.Of(X));
+        Assert.IsType<Finding.Proved>(ForEveryX.IsAntiderivative(Arctan(X / a) / a, 1 / (a * a + X * X), letters: "a"));
+        Assert.IsType<Finding.Refuted>(ForEveryX.IsAntiderivative(a * X, X, letters: "a"));
     }
+    [Fact] public void ProductsOfLetters()
+    {
+        Assert.IsType<Finding.Proved>(ForEveryX.AreEqual((X - a) * (X + a), X * X - a * a, "a"));
+        Assert.IsType<Finding.Proved>(ForEveryX.AreEqual(Sin(a + b), Sin(a) * Cos(b) + Cos(a) * Sin(b), "ab"));
+        Assert.Equal(new Finding.Refuted("for x = 2, a = -1 the left side is larger"), ForEveryX.AreEqual(Sqrt(a * a * X), a * Sqrt(X), "a"));
+    }
+    [Fact] public void ANumberForXOnly() => Assert.Equal("a*2 + b", (a * X + b).At(2).ToString());
     [Fact] public void ADefiniteIntegralWithALetterIsUnknown()
     {
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(a * X, 0, 1, a / 2, a * X * X / 2));
@@ -304,6 +302,13 @@ public class LettersTest
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, a, X * X / 2));
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, new Rational(1, 2), X * X / 2 + a));
         Assert.IsType<Finding.Unknown>(DefiniteIntegral.Is(X, 0, 1, a));
+    }
+    // The numbers for the letters begin again after some of them. But no two have the same ones each time.
+    [Fact] public void NoTwoLettersAreEqual()
+    {
+        foreach (var one in All)
+            foreach (var other in All.Append('x'))
+                if (one != other) Assert.IsType<Finding.Refuted>(ForEveryX.AreEqual(Letter(one), Letter(other), All));
     }
 
     [Fact] public void OnASmallStack()

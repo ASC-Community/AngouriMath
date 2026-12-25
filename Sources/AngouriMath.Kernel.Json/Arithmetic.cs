@@ -29,9 +29,10 @@ internal sealed class PolynomialArithmetic : IArithmetic<Polynomial>
 }
 
 /// <summary>The number Fraction + Factor * sqrt(Radicand), where Radicand is 0 or not the square of a fraction.</summary>
+/// <remarks>A <see cref="QuadraticNumber"/> can only be compared. While a text is read, numbers have to be added and multiplied, and that is done here.</remarks>
 internal sealed record Surd(Rational Fraction, Rational Factor, Rational Radicand)
 {
-    public QuadraticNumber Number => Factor.Sign < 0 ? QuadraticNumber.Less(Fraction, Factor * Factor * Radicand) : QuadraticNumber.Plus(Fraction, Factor * Factor * Radicand);
+    public QuadraticNumber Number => Factor.Sign < 0 ? QuadraticNumber.Minus(Fraction, Factor * Factor * Radicand) : QuadraticNumber.Plus(Fraction, Factor * Factor * Radicand);
 }
 
 /// <summary>Numbers with one square root.</summary>
@@ -91,8 +92,8 @@ internal sealed class SurdArithmetic : IArithmetic<Surd>
 /// <summary>A real number, how many parts its text has, and how deeply they are nested.</summary>
 internal sealed record CountedTerm(Term Term, long Parts, int Depth);
 
-/// <summary>Real numbers with sqrt, e^x, ln, sin, cos, tan, arctan, arcsin and arccos.</summary>
-/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and abs, and the letters that the claim names.</remarks>
+/// <summary>Real numbers with roots, e^x, ln, the functions of angles and those of e^x and e^(-x), and the inverses of sin, cos, tan, sinh, cosh and tanh.</summary>
+/// <remarks>Equal parts become one object, as the kernel works out each object once. In claims about every real x there is also x, and the letters that the claim names.</remarks>
 internal sealed class TermArithmetic(bool withX = false, string letters = "") : IArithmetic<CountedTerm>
 {
     private const int DeepestTerm = 200;
@@ -113,7 +114,7 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         ("x", null) when withX => new(Term.X, 1, 1),
         (var one, _) when one.Length == 1 && letters.Contains(one) => argument is null ? new(Term.Letter(one[0]), 1, 1) : throw new NotReadException($"a multiplication sign is missing after {one}"),
         // |a| is the root of a^2, that is at least 0.
-        ("abs", { } a) when withX => Name("sqrt", Multiply(a, a)),
+        ("abs", { } a) => Name("sqrt", Multiply(a, a)),
         ("pi", null) => new(Term.Pi, 1, 1),
         ("e", null) => new(Once(Term.Exp(1)), 1, 2),
         ("sqrt", { } a) => Of(Term.Sqrt(a.Term), a),
@@ -122,15 +123,34 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         ("sin", { } a) => Of(Term.Sin(a.Term), a),
         ("cos", { } a) => Of(Term.Cos(a.Term), a),
         ("tan", { } a) => Of(Once(Term.Sin(a.Term)) / Once(Term.Cos(a.Term)), a, a),
+        ("cot", { } a) => Divide(Name("cos", a), Name("sin", a)),
+        ("sec", { } a) => Divide(Number(1), Name("cos", a)),
+        ("csc", { } a) => Divide(Number(1), Name("sin", a)),
+        ("sinh", { } a) => Divide(ExpMinus(a), Number(2)),
+        ("cosh", { } a) => Divide(ExpPlus(a), Number(2)),
+        ("tanh", { } a) => Divide(ExpMinus(a), ExpPlus(a)),
+        ("coth", { } a) => Divide(ExpPlus(a), ExpMinus(a)),
+        ("sech", { } a) => Divide(Number(2), ExpPlus(a)),
+        ("csch", { } a) => Divide(Number(2), ExpMinus(a)),
         ("arctan", { } a) => Of(Term.Arctan(a.Term), a),
         ("arcsin", { } a) => Arcsin(a),
         // arccos x = pi/2 - arcsin x, as cos t = sin(pi/2 - t).
         ("arccos", { } a) => Add(Divide(Name("pi", null), Number(2)), Multiply(Number(-1), Arcsin(a))),
+        // For every x: x + sqrt(x^2 + 1) is above 0.
+        ("arcsinh", { } a) => Name("ln", Add(a, Name("sqrt", Add(Multiply(a, a), Number(1))))),
+        // The one that is at least 0, for x from 1 on. For x from -1 down, x + sqrt(x^2 - 1) is below 0 and has no logarithm.
+        ("arccosh", { } a) => Name("ln", Add(a, Name("sqrt", Add(Multiply(a, a), Number(-1))))),
+        // For x between -1 and 1. For all others the quotient is at most 0 or has no value.
+        ("arctanh", { } a) => Divide(Name("ln", Divide(Add(Number(1), a), Add(Number(1), Multiply(Number(-1), a)))), Number(2)),
+        ("arccot", _) => throw new NotReadException("'arccot' is not read, as its values below 0 differ between books: write arctan(1/x), or pi/2 - arctan(x)"),
+        ("arcsec" or "arccsc", _) => throw new NotReadException($"'{name}' is not read, as its values below 0 differ between books: write arccos(1/x) for arcsec(x), and arcsin(1/x) for arccsc(x)"),
+        // x/abs(x) has no value for x = 0. So sign(x)^2 = 1 would be proved, and it is false for x = 0 if sign(0) is 0.
+        ("sign" or "sgn", _) => throw new NotReadException($"'{name}' is not read, as many take 0 for {name}(0): write x/abs(x), which has no value for x = 0"),
         ("log", _) => throw new NotReadException("'log' is not read, as its base differs between books: write ln(x), or ln(x)/ln(10)"),
         ("i", null) => throw new NotReadException("'i' is not known here: these are claims about real numbers"),
         ("x", null) => throw new NotReadException("'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\""),
         ("x", { }) when withX => throw new NotReadException("a multiplication sign is missing after x"),
-        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, " : "")}{string.Concat(letters.Select(letter => $"{letter}, "))}{(withX ? "abs, " : "")}pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")
+        _ => throw new NotReadException($"'{name}' is not known here: a number is written with fractions, {(withX ? "x, " : "")}{string.Concat(letters.Select(letter => $"{letter}, "))}pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")
     };
 
     // arcsin x = 2 arctan(x/(1 + sqrt(1 - x^2))). For t = arcsin x, from -pi/2 to pi/2, the root is cos t, as that is at least 0. And
@@ -140,6 +160,10 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
         var root = Name("sqrt", Add(Number(1), Multiply(Number(-1), Multiply(x, x))));
         return Multiply(Number(2), Name("arctan", Divide(x, Add(Number(1), root))));
     }
+
+    // e^a + e^(-a) and e^a - e^(-a), which are 2 cosh a and 2 sinh a.
+    private CountedTerm ExpPlus(CountedTerm a) => Add(Name("exp", a), Name("exp", Multiply(Number(-1), a)));
+    private CountedTerm ExpMinus(CountedTerm a) => Add(Name("exp", a), Multiply(Number(-1), Name("exp", Multiply(Number(-1), a))));
 
     // Fractions are worked out at once.
     public CountedTerm Add(CountedTerm a, CountedTerm b) => Fractions(a, b) is var (x, y) ? Number(x + y) : Of(a.Term + b.Term, a, b);
@@ -156,11 +180,11 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
          : null;
 
     // a^(n/2) is the square root to the power n, and otherwise a^b = e^(b ln a). For a below 0 neither has a value, so nothing is proved about it.
-    // With x in a, that would leave out an x for which x^(6/2) does have a value. So a whole number is a whole power, however it is written.
+    // But x^(6/2) has a value for x below 0, and (-2)^(4/2) is 4. So a whole number is a whole power, however it is written.
     public CountedTerm Power(CountedTerm value, CountedTerm exponent)
     {
         if (value.Term == Term.Exp(1)) return Of(Term.Exp(exponent.Term), exponent);
-        if (withX && exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } }) return WholePower(value, whole);
+        if (exponent.Term is Term.Constant { Value: { Denominator.IsOne: true, Numerator: var whole } } && (withX || BigInteger.Abs(whole) <= 100)) return WholePower(value, whole);
         if (exponent.Term is Term.Constant { Value: var half } && half.Denominator == 2 && BigInteger.Abs(half.Numerator) <= 100) return PowerOfRoot(value, (int)half.Numerator);
         HasPowerForAbove0Only |= withX && !(Enclosure.Of(value.Term, 64)?.Low.Sign > 0);
         return Of(Term.Exp(Once(exponent.Term * Once(Term.Ln(value.Term)))), value, exponent);
@@ -191,9 +215,10 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
 
 internal static class Length
 {
+    /// <summary>The bits of the numerator, or of the denominator if that is longer.</summary>
     public static long Of(Rational value) => Math.Max(value.Numerator.GetBitLength(), value.Denominator.GetBitLength());
 
-    /// <summary>The digits of the longest one, or of the common denominator of all if that is longer.</summary>
+    /// <summary>The bits of the longest one, or of the common denominator of all if that is longer.</summary>
     public static long Of(IEnumerable<Rational> values)
         => Math.Max(values.Max(Of), values.Aggregate(BigInteger.One, (all, c) => all / BigInteger.GreatestCommonDivisor(all, c.Denominator) * c.Denominator).GetBitLength());
 }

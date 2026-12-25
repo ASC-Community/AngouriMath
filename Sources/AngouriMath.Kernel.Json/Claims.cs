@@ -14,12 +14,18 @@ namespace AngouriMath.Kernel.Json;
 /// <remarks>
 /// A request is {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}, and claims that these are all the roots.
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
+/// With "over": "real" these letters are real numbers, and conditions can also have > >= &lt; and &lt;=: {"polynomial": "x^2 - a", "over": "real", "if": ["a > 0"], "roots": ["sqrt(a)", "-sqrt(a)"]}.
+/// Then "factors": ["x^2 + a^2 + 1"] can help the proof: these are factors of the polynomial that have no real root.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
-/// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them.
-/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second.
+/// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them. If x is not in the list, it is added.
+/// Such a claim can also be {"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": "x"}, with quotients of polynomials in x.
+/// {"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]} claims that these are all the real solutions.
+/// Next to intervals there can be single numbers, and an end without a formula is written as the interval that it is in: "((1, 2), infinity)" for x^3 > 2.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
+/// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -32,19 +38,22 @@ public static class Claims
         try
         {
             var json = Object(request);
+            if (json.FirstOrDefault(part => HasNextArgument(part.Value)).Key is { } both)
+                throw new NotReadException($"\"{both}\" has '</' in it, so it seems to hold the next argument too: send each argument by itself");
             if (json.ContainsKey("integral_of")) return Integral(json);
+            if (json.ContainsKey("solution")) return ClaimsAboutInequalities.Check(json);
             if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
             if (json.ContainsKey("antiderivative")) throw new NotReadException("a claim with \"antiderivative\" also has \"of\" and \"for_all\": \"x\", or it is about an integral and has \"integral_of\"");
             foreach (var (key, _) in json)
-                if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
-            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
+                if (key is not ("polynomial" or "over" or "roots" or "if" or "factors")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
+            if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || json.ContainsKey("factors") || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
             var p = new Reader<Polynomial>(Text(json["polynomial"], "polynomial"), new PolynomialArithmetic()).Read();
             var roots = (json["roots"] as JsonArray ?? throw new NotReadException("\"roots\" has to be a list")).Select(root => Text(root, "a root")).ToList();
             return Text(json["over"], "over") switch
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
-                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.Check),
+                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.CheckComplex),
                 "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
                 "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
@@ -54,6 +63,17 @@ public static class Claims
     }
 
     /// <summary>Every relation is one about the sign of left - right.</summary>
+    internal static Sign[] SignsFor(string relation) => relation switch
+    {
+        "=" => [Sign.Zero],
+        "!=" => [Sign.Negative, Sign.Positive],
+        "<" => [Sign.Negative],
+        ">" => [Sign.Positive],
+        "<=" => [Sign.Negative, Sign.Zero],
+        ">=" => [Sign.Positive, Sign.Zero],
+        _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
+    };
+
     private static string Comparison(JsonObject json)
     {
         foreach (var (key, _) in json)
@@ -61,21 +81,12 @@ public static class Claims
         var arithmetic = new TermArithmetic();
         var (left, right) = (Side("left"), Side("right"));
         var relation = Text(json["relation"], "relation");
-        Sign[] holds = relation switch
-        {
-            "=" => [Sign.Zero],
-            "!=" => [Sign.Negative, Sign.Positive],
-            "<" => [Sign.Negative],
-            ">" => [Sign.Positive],
-            "<=" => [Sign.Negative, Sign.Zero],
-            ">=" => [Sign.Positive, Sign.Zero],
-            _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
-        };
-        // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is some ten seconds at most, and most often far less.
+        var holds = SignsFor(relation);
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried. With the algebra, which has a limit of its own, it is some ten seconds at most.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
-        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+        return sign == Sign.Unknown ? Answer("unknown", "neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", claim)
              : holds.Contains(sign) ? Answer("proved", null, claim)
              : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
 
@@ -106,43 +117,61 @@ public static class Claims
         foreach (var (key, _) in json)
             if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
-        var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))])
+        var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))], isAntiderivative)
             : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]");
-        if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
+        if (!isAntiderivative && Text(json["relation"], "relation") != "=") return letters == "" ? ClaimsAboutInequalities.Check(json) : throw new NotReadException("with other letters than x, \"relation\" has to be = for now");
         var arithmetic = new TermArithmetic(withX: true, letters);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var note = arithmetic.HasPowerForAbove0Only ? letters == "" ? PowerNote("a", "b") : PowerNote("base", "exponent") : "";
         var (all, byX) = (string.Join(", ", letters.Prepend('x')), letters == "" ? "" : " with respect to x");
-        return isAntiderivative
-            ? Answer(ForEveryX.IsAntiderivative(left, right, null, letters), $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}")
-            : Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
+        if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
+        var finding = ForEveryX.IsAntiderivative(left, right, null, letters);
+        // ln(x) fits 1/x, but it is no answer to 1/x for all x. The claim does not say that it is, and so that this is seen, it names an example.
+        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters) is { } example) note += $". For {example}, f has a value and F has none";
+        return Answer(finding, $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
-    // "ab" for ["x", "a", "b"].
-    private static string Letters(string[] names)
-        => names is not ["x", ..] ? throw new NotReadException("a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")
-         : names.Skip(1).FirstOrDefault(name => !ClaimsWithNames.IsName(name)) is { } other ? throw new NotReadException($"'{other}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first")
+    // "ab" for ["x", "a", "b"]. An equality for all of these numbers is the same for ["a", "b", "x"], and to add an x that the list lacks only makes it say more.
+    // But ["a"] can mean the derivative by a.
+    private static string Letters(string[] names, bool isAntiderivative)
+        => isAntiderivative && names is not ["x", ..] ? throw new NotReadException("a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"], as the derivative is by x: if your variable has another name, write x for it")
+         : names.Where(name => name != "x").FirstOrDefault(name => !ClaimsWithNames.IsName(name)) is { } other ? throw new NotReadException($"'{other}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first")
          : names.Distinct().Count() < names.Length ? throw new NotReadException("a letter is twice in \"for_all\"")
-         : string.Concat(names.Skip(1));
+         : string.Concat(names.Where(name => name != "x"));
 
     private static string Integral(JsonObject json)
     {
         foreach (var (key, _) in json)
-            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"");
+            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative" or "pole")) throw new NotReadException($"'{key}' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\", \"antiderivative\" and \"pole\"");
         var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
         var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
         var note = withX.HasPowerForAbove0Only ? PowerNote("a", "b") : "";
-        var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
+        var (a, b) = (Read("from", numbers), Read("to", numbers));
+        var value = Text(json["is"], "is") == "none" ? null : Read("is", numbers);
+        var pole = json.ContainsKey("pole") ? Read("pole", numbers) : null;
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        var finding = DefiniteIntegral.Is(f, a, b, value, F);
+        if (value is null)
+        {
+            var none = $"f = {f} has no integral from {a} to {b}, also no improper one";
+            Finding found = new Finding.Unknown("name a point from a to b where f has a pole, such as \"pole\": \"0\"");
+            // The ends and 0 are tried without being named.
+            foreach (var c in pole is null ? [a, b, 0] : new[] { pole })
+                if (IntegralWithPole.HasNoIntegral(f, a, b, c) is var shown && shown is Finding.Proved) return Answer(shown, $"{none}, {Near(c)}{note}");
+                else if (pole is not null) found = shown;
+            return Answer(found, none + note);
+        }
+        // Where there is no integral, each value is wrong.
+        var finding = pole is not null && IntegralWithPole.HasNoIntegral(f, a, b, pole) is Finding.Proved ? new Finding.Refuted($"f has no integral, also no improper one, {Near(pole)}") : DefiniteIntegral.Is(f, a, b, value, F);
         if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, a, b, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
+
+        static string Near(Term c) => $"as |f| is at least k/|{Term.X - c}| near x = {c} for some k > 0, wherever f has a value";
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
     }
@@ -178,6 +207,13 @@ public static class Claims
         }
     }
 
+    // A program that writes </antiderivative><parameter name="of"> between two arguments has not taken them apart. No formula has '</' in it.
+    private static bool HasNextArgument(JsonNode? node)
+    {
+        try { return node is JsonValue && Text(node, "").Contains("</"); }
+        catch (NotReadException) { return false; }
+    }
+
     private static JsonObject Object(string request)
     {
         try
@@ -196,14 +232,14 @@ public static class Claims
         catch (InvalidOperationException) { throw new NotReadException($"{what} is not a valid text"); }
     }
 
-    private static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
+    internal static QuadraticNumber Number(string root) => new Reader<Surd>(root, new SurdArithmetic()).Read().Number;
 
     private static long Size(QuadraticNumber x) => Math.Max(Length.Of(x.Center), Length.Of(x.Radicand));
     private static long Size(Interval x) => Math.Max(Length.Of(x.From), Length.Of(x.To));
 
     internal static bool IsInterval(string root) => root.Contains(',');
 
-    private static Interval IntervalOrFraction(string root)
+    internal static Interval IntervalOrFraction(string root)
     {
         if (!IsInterval(root)) return new(Fraction(root), Fraction(root));
         var inside = root.Trim();

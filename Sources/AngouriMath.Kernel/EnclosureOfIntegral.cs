@@ -16,14 +16,14 @@ public readonly partial record struct Enclosure
     /// lies between its width times the ends of the enclosure.
     /// </remarks>
     /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param>
-    /// <param name="leastCuts">So many times each part is cut at least. More cuts give a narrower enclosure.</param>
+    /// <param name="leastDepth">How often each part is halved at least: a part of depth n is 2^-n of the whole. More gives a narrower enclosure.</param>
     /// <param name="near">Where no value is shown, roughly.</param>
-    internal static Enclosure? OfIntegral(Term f, Term a, Term b, int leastCuts, out Rational? near)
+    internal static Enclosure? OfIntegral(Term f, Term a, Term b, int leastDepth, out Rational? near)
     {
         Rational low = 0, high = 0;
         var work = 0;
         var integrand = (b - a) * f;
-        return ForAllParts(a, b, leastCuts, false, ref work, IsShown, out near, out _) ? new(low, high) : null;
+        return ForAllParts(a, b, leastDepth, false, ref work, IsShown, out near, out _) ? new(low, high) : null;
 
         bool IsShown(Part part, Rational from, Rational width)
         {
@@ -38,36 +38,36 @@ public readonly partial record struct Enclosure
     /// These numbers are x = a + (b - a) t with t from 0 to 1. Cut [0, 1] into halves, and those into halves, until it is shown for each.
     /// The parts have their ends in common, so together they are all of [0, 1].
     /// </remarks>
-    /// <param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="leastCuts">So many times each part is cut at least.</param>
+    /// <param name="a">The start, without x.</param><param name="b">The end, without x.</param><param name="leastDepth">How often each part is halved at least.</param>
     /// <param name="asksForSigns">See <see cref="Part"/>.</param>
     /// <param name="work">The steps of work until now.</param>
     /// <param name="isShown">Whether it is shown for a part. It also gets the t at which the part begins, and its width in t.</param>
     /// <param name="near">Where it is not shown, roughly.</param><param name="stuck">The same, as an enclosure of all x of the last part.</param>
-    /// <param name="mostCuts">So many times each part is cut at most.</param>
+    /// <param name="deepestCut">How often each part is halved at most.</param>
     /// <param name="mostWork">The limit on the work. A step takes up to some 0.03 milliseconds, and a function is some ten steps.</param>
-    internal static bool ForAllParts(Term a, Term b, int leastCuts, bool asksForSigns, ref int work, Func<Part, Rational, Rational, bool> isShown, out Rational? near, out Enclosure? stuck, int mostCuts = 128, int mostWork = 100_000)
+    internal static bool ForAllParts(Term a, Term b, int leastDepth, bool asksForSigns, ref int work, Func<Part, Rational, Rational, bool> isShown, out Rational? near, out Enclosure? stuck, int deepestCut = 128, int mostWork = 100_000)
     {
         (near, stuck) = (null, null);
-        var parts = new Stack<(Rational From, int Cuts)>([(0, 0)]);
+        var parts = new Stack<(Rational From, int Depth)>([(0, 0)]);
         while (parts.TryPop(out var next))
         {
-            var (from, cuts) = next;
-            var (width, digits) = (PowerOf2(-cuts), 64 + 2 * cuts);
-            var t = new Part(from, from + width, new Enclosure(from, from + width), digits, false);
+            var (from, depth) = next;
+            var (width, bits) = (PowerOf2(-depth), 64 + 2 * depth);
+            var t = new Part(from, from + width, new Enclosure(from, from + width), bits, false);
             var x = t.Of(At(Term.X));
             work += t.Work;
-            var part = new Part(At(from), At(from + width), x, digits, asksForSigns);
-            var shown = cuts >= leastCuts && x is not null && isShown(part, from, width);
+            var part = new Part(At(from), At(from + width), x, bits, asksForSigns);
+            var shown = depth >= leastDepth && x is not null && isShown(part, from, width);
             work += part.Work;
             if (shown) continue;
-            if (cuts == mostCuts || work >= mostWork)
+            if (depth == deepestCut || work >= mostWork)
             {
                 near = Of(At(new Rational(Floor(1024 * from + new Rational(1, 2)), 1024)), 64) is { } place ? RoundedDown(place.Low, 10) : null;
                 stuck = x;
                 return false;
             }
-            parts.Push((from + width / 2, cuts + 1));
-            parts.Push((from, cuts + 1));
+            parts.Push((from + width / 2, depth + 1));
+            parts.Push((from, depth + 1));
         }
         return true;
 
