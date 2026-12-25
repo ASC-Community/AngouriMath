@@ -145,6 +145,8 @@ public class SignsFromValuesTest
     [InlineData($"({Far}^2)^(1/6)*({Far}^2)^(1/6)*({Far}^2)^(1/6)", Far)]
     [InlineData($"e^(3ln({Far}^2)/2)", $"{Far}^3")]
     [InlineData($"e^ln(abs({Far}))", Far)]
+    [InlineData($"sqrt({Far}^2.0)", Far)]    // a whole power, and not e^(2 ln a), which would tell a sign
+    [InlineData($"sqrt({Far}^(4/2))", Far)]
     [InlineData($"ln({Far}^2) + sqrt(({Far} + 3)^2)", $"ln({Far}^2) + {Far} + 3")]
     [InlineData($"sqrt({Far}^2) + ln(-{Far}^2*(3 - {Far}))", $"{Far} + ln(-{Far}^2*(3 - {Far}))")]
     public void FalseOrNotShown(string left, string right) => Assert.Equal("unknown", Check(left, right));
@@ -219,12 +221,19 @@ public class SignsFromValuesTest
     [Fact] public void RootsThatAreWrittenWithEachOther()
         => Assert.Equal("proved", Check("sqrt(12x) + sqrt(8x) + sqrt(4x)", "(1 + sqrt(2) + sqrt(3))*2sqrt(x)"));
 
-    [Fact] public void OnASmallStack()
+    [Theory]
+    [InlineData(1_000)]
+    [InlineData(2_000)]
+    [InlineData(3_000)]
+    [InlineData(4_000)]
+    [InlineData(5_000)]
+    [InlineData(20_000)]
+    public void OnASmallStack(int depth)
     {
         var left = Sqrt(X);
-        for (var k = 0; k < 20_000; k++) left += 1;
+        for (var k = 0; k < depth; k++) left += 1;
         Finding? finding = null;
-        var thread = new Thread(() => finding = ForEveryX.AreEqual(left, left), 1 << 20);
+        var thread = new Thread(() => finding = ForEveryX.AreEqual(left + Sqrt(X * X * X * X), left + X * X), 1 << 20);
         thread.Start();
         thread.Join();
         Assert.IsType<Finding.Unknown>(finding);
