@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Globalization;
 using System.Numerics;
 using AngouriMath.Kernel;
 using Xunit;
@@ -34,6 +35,33 @@ public sealed class RationalTest
         Assert.Equal(new(1, 6), half - third);
         Assert.Equal(new(1, 6), half * third);
         Assert.Equal(new(3, 2), half / third);
+    }
+
+    [Fact]
+    public void Order()
+    {
+        // From below: each is less than all that follow. A default value has the denominator 0 stored.
+        Rational[] all = [-2, new(-1, 2), new(-1, 3), default, new(1, 3), new(1, 2), 2];
+        for (var i = 0; i < all.Length; i++)
+            for (var j = 0; j < all.Length; j++)
+            {
+                Assert.Equal(i < j, all[i] < all[j]);
+                Assert.Equal(i > j, all[i] > all[j]);
+                Assert.Equal(i <= j, all[i] <= all[j]);
+                Assert.Equal(i >= j, all[i] >= all[j]);
+            }
+    }
+
+    [Fact]
+    public void TheMinusSignIsTheSameInEveryCountry()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new("sv-SE");
+            Assert.Equal("-1/2", new Rational(1, -2).ToString());
+        }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 
     [Fact]

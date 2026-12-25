@@ -34,7 +34,7 @@ public static class Claims
             return Text(json["over"], "over") switch
             {
                 "complex" when roots.Any(IsInterval) => throw new NotReadException("an interval holds real roots only: use it with \"over\": \"real\""),
-                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.Check),
+                "complex" => All(p, "complex", roots.Select(Number), Size, RootSet.CheckComplex),
                 "real" when roots.Any(IsInterval) => All(p, "real", roots.Select(IntervalOrFraction), Size, RootSet.CheckRealIntervals),
                 "real" => All(p, "real", roots.Select(Number), Size, RootSet.CheckReal),
                 _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"")
@@ -61,11 +61,11 @@ public static class Claims
             ">=" => [Sign.Positive, Sign.Zero],
             _ => throw new NotReadException("\"relation\" has to be =, !=, <, >, <= or >=")
         };
-        // Each function takes up to some ten milliseconds, and the algebra has a limit of its own. So this is a few seconds at most.
+        // Each function takes some 10 ms at most, so 50 of them take about three seconds with all the numbers of bits that are tried. The algebra has a limit of its own.
         if (Functions(left).Concat(Functions(right)).Distinct().Count() > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var claim = $"{left} {relation} {right}";
         var sign = Decide.SignOf(left - right);
-        return sign == Sign.Unknown ? Answer("unknown", "the two sides are equal or very close and neither is proved, or one of them may have no value", claim)
+        return sign == Sign.Unknown ? Answer("unknown", "neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", claim)
              : holds.Contains(sign) ? Answer("proved", null, claim)
              : Answer("refuted", sign switch { Sign.Zero => "the two sides are equal", Sign.Positive => "the left side is larger", _ => "the right side is larger" }, claim);
 
@@ -92,16 +92,18 @@ public static class Claims
         // A root that is written twice is one root, and the claim says it once.
         var all = roots.Distinct().ToList();
         // The time grows with the square of the degree and with the length of the numbers. Within these limits it is a few seconds at most.
-        if (!p.IsZero && ((long)p.Degree * p.Degree * p.Coefficients.Max(Length.Of) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
+        if (!p.IsZero && ((long)p.Degree * p.Degree * Length.Of(p.Coefficients) > 100_000 || (long)p.Degree * p.Degree * all.Sum(size) > 4_000_000))
             throw new NotReadException("checking this would take too long: the degree is too high for numbers of this length");
         var claim = all.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", all.Select(root => root is Interval { From: var a, To: var b } && a != b ? $"one in {root}" : $"{root}"))}";
-        return check(p, all) switch
-        {
-            Finding.Refuted(var reason) => Answer("refuted", reason, claim),
-            Finding.Proved => Answer("proved", null, claim),
-            var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
-        };
+        return Answer(check(p, all), claim);
     }
+
+    private static string Answer(Finding finding, string claim) => finding switch
+    {
+        Finding.Refuted(var reason) => Answer("refuted", reason, claim),
+        Finding.Proved => Answer("proved", null, claim),
+        var other => throw new InvalidOperationException($"A finding of an unknown kind: {other}.")
+    };
 
     private static JsonObject Object(string request)
     {
