@@ -36,6 +36,8 @@ public class IntegralWithPoleTest
         """{"status":"proved","claim":"f = exp(1/3*ln(x))/(x - 1) has no integral from 0 to 2, also no improper one, as |f| is at least k/|x - 1| near x = 1 for some k > 0, wherever f has a value. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "none", "pole": "0"}""",
         """{"status":"unknown","reason":"f is read as p/q, and it is not shown that p and the derivative of q have a value at the pole","claim":"f = 1/sqrt(x) has no integral from 0 to 1, also no improper one"}""")]
+    [InlineData("""{"integral_of": "x^(1/3)", "from": "0", "to": "1", "is": "none"}""",
+        """{"status":"unknown","reason":"name a point from a to b where f has a pole, such as \"pole\": \"0\"","claim":"f = exp(1/3*ln(x)) has no integral from 0 to 1, also no improper one. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/(x - 1/2)", "from": "0", "to": "1", "is": "none"}""",
         """{"status":"unknown","reason":"name a point from a to b where f has a pole, such as \"pole\": \"0\"","claim":"f = 1/(x - 1/2) has no integral from 0 to 1, also no improper one"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "pole": "0", "antiderivative": "-1/x"}""",
@@ -151,6 +153,9 @@ public class IntegralWithPoleTest
     [InlineData("1/sin(x) - 1/x", "-1", "1", "0")]
     [InlineData("cot(x) - 1/x", "-1", "1", "0")]
     [InlineData("1/(1/x)", "-1", "1", "0")]
+    [InlineData("1/(1/x*x)", "-1", "1", "0")]
+    [InlineData("1/(x*(1/x))", "-1", "1", "0")]
+    [InlineData("1/(x/x)", "-1", "1", "0")]
     [InlineData("tan(x)*cos(x)", "0", "2", "pi/2")]
     // large there, but no pole
     [InlineData("1/(x^2 + 10^(-40))", "-1", "1", "0")]
@@ -161,6 +166,7 @@ public class IntegralWithPoleTest
     [InlineData("1/x", "-2", "-1", "0")]
     [InlineData("tan(x)", "0", "3/2", "pi/2")]
     [InlineData("tan(x)", "0", "2", "0")]
+    [InlineData("1/(x - sqrt(2) - 10^(-99)*10^(-99)*10^(-99)*10^(-99))", "1", "2", "sqrt(2)")]    // 10^(-396) beside it
     // a number has no value
     [InlineData("1/x", "ln(-1)", "1", "0")]
     [InlineData("1/x", "-1", "ln(-1)", "0")]
@@ -182,6 +188,7 @@ public class IntegralWithPoleTest
     [InlineData("cos(sqrt(x - sqrt(2)))/(x - sqrt(2))", "sqrt(2)", "2", "sqrt(2)")]    // a root of 0, and sqrt(2) is not exact
     [InlineData("x^20/x^21", "-1", "1", "0")]
     [InlineData("1/(x + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "-1", "1", "0")]    // q is 0 there, and that is not shown
+    [InlineData("1/(x - 1)", "1 + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "2", "1")]    // the pole is at the end, and that is not shown
     public void TooHard(string f, string from, string to, string pole) => Assert.Equal("unknown", Check(f, from, to, pole));
 
     // It is proved that there is an integral. So it can not be proved that there is none.
