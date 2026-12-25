@@ -92,30 +92,36 @@ public sealed class Polynomial
 
     /// <summary>The number of different real roots of a polynomial that is not 0.</summary>
     /// <remarks>
-    /// Sturm's theorem. Start with p and p', and let each next polynomial be minus the remainder of the two before it, until that
-    /// is 0. Write down the signs of these polynomials at a point, leave out the zeros, and count how often the sign changes. That
-    /// count at a, less that count at b, is the number of different roots between a and b, for a below b with p(a) and p(b) not 0.
-    /// Far enough to the left and to the right no polynomial of the sequence has a root any more, and its sign is that of its
-    /// highest term.
+    /// Sturm's theorem. At a point, write down the signs of the polynomials of <see cref="SturmSequence"/>, leave out the zeros, and count
+    /// how often neighbours differ. That count at a, minus that count at b, is the number of different roots between a and b, if a is below b
+    /// and neither is a root. Repeated roots count once: with them, all polynomials of the sequence share the factor gcd(p, p'), and dividing
+    /// it out changes all signs at a point or none.
+    /// Far enough to the left and to the right each polynomial has the sign of its highest term, so no points have to be chosen here.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">This is the zero polynomial.</exception>
     public int CountDifferentRealRoots()
     {
-        if (Degree == 0) return 0;
-        var sequence = new List<Polynomial> { this, Derivative() };
-        while (sequence[^2].Remainder(sequence[^1]) is { IsZero: false } remainder)
-        {
-            // Dividing by a number above 0 changes no sign and keeps the numbers short.
-            var size = remainder.coefficients[^1].Sign * remainder.coefficients[^1];
-            sequence.Add(new(remainder.coefficients.Select(c => -c / size)));
-        }
-        var right = sequence.Select(q => q.coefficients[^1].Sign);
-        var left = sequence.Select(q => q.coefficients[^1].Sign * (q.Degree % 2 == 0 ? 1 : -1));
-        return SignChanges(left) - SignChanges(right);
+        var sequence = SturmSequence();
+        return SignChanges(sequence.Select(q => (q.Degree % 2 == 0 ? 1 : -1) * q.coefficients[^1].Sign)) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
     }
+
+    private List<Polynomial>? sturmSequence;
+
+    /// <summary>p, p', and then each time minus the remainder of the two before, until that is 0.</summary>
+    private List<Polynomial> SturmSequence()
+    {
+        if (sturmSequence is not null) return sturmSequence;
+        var sequence = new List<Polynomial> { this };
+        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).NegatedAndScaled()) sequence.Add(next);
+        return sturmSequence = sequence;
+    }
+
+    /// <summary>-p divided by a number above 0. That has the signs of -p, and short numbers.</summary>
+    private Polynomial NegatedAndScaled() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
 
     private static int SignChanges(IEnumerable<int> signs)
     {
-        var all = signs.ToList();
+        var all = signs.Where(sign => sign != 0).ToList();
         return all.Zip(all.Skip(1)).Count(pair => pair.First != pair.Second);
     }
 }

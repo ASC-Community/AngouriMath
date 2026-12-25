@@ -63,11 +63,12 @@ public sealed class RootSetTest
     [Fact] public void TheRealRootOfXCubedMinus1() => ProvedReal(new(-1, 0, 0, 1), 1);
     [Fact] public void ARealRootIsMissing() => RefutedReal("there are 1 different real roots, and 0 are given", new(-1, 0, 0, 1));
     [Fact] public void XSquaredPlus1HasNoRealRoots() => ProvedReal(new(1, 0, 1));
-    [Fact] public void IIsNotReal() => RefutedReal("0 + sqrt(-1) is not real", new(1, 0, 1), Plus(0, -1), Less(0, -1));
+    [Fact] public void IIsNotReal() => RefutedReal("0 + sqrt(-1) is not real", new(1, 0, 1), Plus(0, -1), Minus(0, -1));
     [Fact] public void AllComplexRootsAreNotAllReal() => Refuted("there are 3 different roots, and 1 are given", new(-1, 0, 0, 1), 1);
     [Fact] public void ADoubleRealRootIsOneRoot() => ProvedReal(new(1, -2, 1), 1);
     [Fact] public void AConstantHasNoRealRoots() => ProvedReal(new(-5));
     [Fact] public void EveryRealNumberIsARootOfZero() => RefutedReal("every real number is a root of the zero polynomial", new(), 0);
+    [Fact] public void TheRootsOfZeroCannotBeCounted() => Assert.Throws<InvalidOperationException>(() => new Polynomial().CountDifferentRealRoots());
 
     // x^4 - 2 has the real roots +-2^(1/4), which are not of the form c +- sqrt(r). The count is right, so nothing that can be given is complete.
     [Fact] public void ASetThatCannotBeWrittenIsNotProved() => RefutedReal("there are 2 different real roots, and 0 are given", new(-2, 0, 0, 0, 1));
@@ -99,7 +100,7 @@ public sealed class RootSetTest
         foreach (var (p, roots) in Products())
         {
             products++;
-            Assert.IsType<Finding.Proved>(RootSet.Check(p, roots));
+            Assert.IsType<Finding.Proved>(RootSet.CheckComplex(p, roots));
             var real = roots.Where(r => r.IsReal).ToList();
             Assert.IsType<Finding.Proved>(RootSet.CheckReal(p, real));
             foreach (var root in real) Assert.IsType<Finding.Refuted>(RootSet.CheckReal(p, real.Where(r => r != root)));
