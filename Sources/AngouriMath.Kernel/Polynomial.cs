@@ -40,7 +40,7 @@ public sealed class Polynomial
     }
 
     /// <summary>The derivative: k c x^(k - 1) for each term c x^k.</summary>
-    public Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
+    private Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
 
     /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0.</summary>
     private Polynomial Remainder(Polynomial divisor)
@@ -57,7 +57,7 @@ public sealed class Polynomial
     }
 
     /// <summary>The greatest common divisor, up to a constant factor, by Euclid's algorithm.</summary>
-    public static Polynomial GreatestCommonDivisor(Polynomial a, Polynomial b)
+    private static Polynomial GreatestCommonDivisor(Polynomial a, Polynomial b)
     {
         while (!b.IsZero)
         {
@@ -70,12 +70,12 @@ public sealed class Polynomial
 
     /// <summary>Whether the polynomial is 0 at x.</summary>
     /// <remarks>
-    /// With s = sqrt(r), every value is u + v s for fractions u and v, since s^2 = r. If r is 0 the value is u. Otherwise s is
-    /// irrational, and u + v s = 0 only for u = v = 0: with v not 0, s would be the fraction -u/v.
+    /// If r is 0, x is a fraction and v below stays 0. Otherwise s = sqrt(r) is not a fraction, and the value is u + v s with fractions
+    /// u and v, since s^2 = r. If v were not 0 and the value 0, s would be the fraction -u/v. So the value is 0 only for u = v = 0.
     /// </remarks>
     public bool IsZeroAt(QuadraticNumber x)
     {
-        Rational u = 0, v = 0, c = x.Center, d = x.Radicand.IsZero ? 0 : x.Minus ? -1 : 1;
+        Rational u = 0, v = 0, c = x.Center, d = x.Radicand.IsZero ? 0 : x.HasMinus ? -1 : 1;
         // Horner's scheme: value := value * (c + d s) + the next coefficient.
         foreach (var coefficient in coefficients.Reverse())
             (u, v) = (u * c + v * d * x.Radicand + coefficient, u * d + v * c);
