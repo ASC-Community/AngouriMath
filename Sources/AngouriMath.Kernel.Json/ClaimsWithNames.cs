@@ -24,7 +24,7 @@ internal static class ClaimsWithNames
     public static bool HasName(string text) => Word.Matches(text).Any(word => IsName(word.Value));
 
     /// <summary>One letter, but not x, i or e, which have a meaning already, and not X, I or E, which are easily taken for them.</summary>
-    private static bool IsName(string word) => word.Length == 1 && !"xieXIE".Contains(word);
+    internal static bool IsName(string word) => word is [var letter] && char.IsAsciiLetter(letter) && !"xieXIE".Contains(letter);
 
     /// <summary>The name, or a <see cref="NotReadException"/> that says why it is none.</summary>
     public static PolynomialInNames Name(string name, bool hasArgument)

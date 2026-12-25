@@ -16,7 +16,8 @@ namespace AngouriMath.Kernel.Json;
 /// With other letters in the coefficients it may have conditions: {"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}.
 /// Or it is {"left": "e^pi", "relation": ">", "right": "pi^e"}, and compares two real numbers.
 /// With "for all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
-/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first is the second.
+/// With "for all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them.
+/// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for all": "x"} claims that the derivative of the first by x is the second.
 /// {"integral of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
@@ -94,7 +95,8 @@ public static class Claims
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
 
-    private const string PowerNote = ". Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0";
+    // The words are others where a and b can be letters of the claim.
+    private static string PowerNote(string a, string b) => $". Here {a}^{b} is exp({b}*ln({a})) where {b} is not a whole number that is written out, so {a} has to be above 0";
 
     private static string EqualForEveryX(JsonObject json)
     {
@@ -102,19 +104,28 @@ public static class Claims
         foreach (var (key, _) in json)
             if (!(key is "for all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
-        if (Text(json["for all"], "for all") != "x") throw new NotReadException("\"for all\" has to be \"x\"");
+        var letters = json["for all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))])
+            : Text(json["for all"], "for all") == "x" ? "" : throw new NotReadException("\"for all\" has to be \"x\"");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
-        var arithmetic = new TermArithmetic(withX: true);
+        var arithmetic = new TermArithmetic(withX: true, letters);
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
-        var note = arithmetic.HasPowerForAbove0Only ? PowerNote : "";
+        var note = arithmetic.HasPowerForAbove0Only ? letters == "" ? PowerNote("a", "b") : PowerNote("base", "exponent") : "";
+        var (all, byX) = (string.Join(", ", letters.Prepend('x')), letters == "" ? "" : " with respect to x");
         return isAntiderivative
-            ? Answer(ForEveryX.IsAntiderivative(left, right), $"for every real x for which F = {left}, its derivative F' by the rules and f = {right} have a value: F' = f{note}")
-            : Answer(ForEveryX.AreEqual(left, right), $"for every real x for which both sides have a value: {left} = {right}{note}");
+            ? Answer(ForEveryX.IsAntiderivative(left, right, null, letters), $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}")
+            : Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;
     }
+
+    // "ab" for ["x", "a", "b"].
+    private static string Letters(string[] names)
+        => names is not ["x", ..] ? throw new NotReadException("a list for \"for all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")
+         : names.Skip(1).FirstOrDefault(name => !ClaimsWithNames.IsName(name)) is { } other ? throw new NotReadException($"'{other}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first")
+         : names.Distinct().Count() < names.Length ? throw new NotReadException("a letter is twice in \"for all\"")
+         : string.Concat(names.Skip(1));
 
     private static string Integral(JsonObject json)
     {
@@ -123,7 +134,7 @@ public static class Claims
         var (withX, numbers) = (new TermArithmetic(withX: true), new TermArithmetic());
         var f = Read("integral of", withX);
         // The claim is not about F, so a power in F is not part of it.
-        var note = withX.HasPowerForAbove0Only ? PowerNote : "";
+        var note = withX.HasPowerForAbove0Only ? PowerNote("a", "b") : "";
         var (a, b, value) = (Read("from", numbers), Read("to", numbers), Read("is", numbers));
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");

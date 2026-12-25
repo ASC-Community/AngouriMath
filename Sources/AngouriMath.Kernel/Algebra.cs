@@ -25,6 +25,7 @@ namespace AngouriMath.Kernel;
 /// x is a letter too. For each x for which the term has a value, all rules hold for the numbers that the letters stand for then. The rules that need an
 /// <see cref="Enclosure"/>, for a sign or for the size of an angle, are not used for a part with x in it, as it has none.
 /// But some signs follow from having a value. See <see cref="ShowsWithSigns"/>.
+/// All that is said about x here is also true for more letters, such as x, a and b: "for each x" is then "for each choice of numbers for all of them".
 /// </remarks>
 internal sealed class Algebra
 {
@@ -698,8 +699,9 @@ internal sealed class Algebra
         return (char)('a' + index);
     }
 
+    // pi has no argument, and x and a have none, so there the names have to be equal.
     private bool HaveEqualArguments((Term Function, Fraction? Argument) f, (Term Function, Fraction? Argument) g)
-        => ReferenceEquals(Argument(f.Function), Argument(g.Function))
+        => Argument(f.Function) is not { } argument ? f.Function == g.Function : ReferenceEquals(argument, Argument(g.Function))
            || f.Argument is { } a && g.Argument is { } b
               && (Difference(a, b) is { } difference && IsZero(difference.Above)
                   // The letter stands for ln |x|, which is ln |-x| too.
