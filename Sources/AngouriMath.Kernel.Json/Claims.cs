@@ -33,6 +33,7 @@ public static class Claims
             if (json.ContainsKey("integral_of")) return Integral(json);
             if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
+            if (json.ContainsKey("antiderivative")) throw new NotReadException("a claim with \"antiderivative\" also has \"of\" and \"for_all\": \"x\"");
             foreach (var (key, _) in json)
                 if (key is not ("polynomial" or "over" or "roots" or "if")) throw new NotReadException($"'{key}' is not known: a request has \"polynomial\", \"over\" and \"roots\", or \"left\", \"relation\" and \"right\"");
             if (json.ContainsKey("if") && json["if"] is not JsonArray { Count: 0 } || Texts(json).Any(ClaimsWithNames.HasName)) return ClaimsWithNames.Check(json);
