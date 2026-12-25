@@ -1053,7 +1053,7 @@ namespace AngouriMath
                     // https://github.com/asc-community/AngouriMath/issues/3196
                     var context = MathS.Settings.DecimalPrecisionContext;
                     var logarithm = LogOfReals(real.EDecimal, realBase.EDecimal, context);
-                    if (!logarithm.Abs().LessThan(MathS.Settings.DowncastingTolerance))
+                    if (!IsAResidualOfItsArgument(logarithm, EDecimal.One, readsResiduals: true))
                         return logarithm;
                     var lnOfBase = realBase.EDecimal.NaturalLogarithm(context).Abs();
                     return Complex.CreateAtScales(logarithm, EDecimal.Zero, lnOfBase.CompareTo(EDecimal.One) > 0 ? EDecimal.One.Divide(lnOfBase, context) : EDecimal.One, EDecimal.Zero);
