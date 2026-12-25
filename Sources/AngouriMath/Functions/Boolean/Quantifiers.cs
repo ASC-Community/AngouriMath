@@ -2064,7 +2064,7 @@ namespace AngouriMath.Functions.Boolean
                 _ => false,
             };
 
-        private static bool WithinReals(Set set)
+        internal static bool WithinReals(Set set)
             => set switch
             {
                 SpecialSet special => special.ToDomain() <= Domain.Real && special.ToDomain() != Domain.Boolean,

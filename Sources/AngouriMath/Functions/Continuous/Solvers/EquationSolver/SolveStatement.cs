@@ -2276,6 +2276,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return answer;
                 poles.AddRange(zeros.Where(zero => zero.Evaled is Number.Real));
             }
+            // A denominator in a condition, or in a case not taken there, leaves a piecewise the value it has:
+            // piecewise(1 provided 1/x > 1, x) is 0 at 0. https://github.com/asc-community/AngouriMath/issues/3176
+            if (poles.Count > 0 && expr.Nodes.Any(static node => node is Piecewise))
+                poles.RemoveAll(pole => !expr.Substitute(x, pole).Evaled.Nodes.Any(static node => node == MathS.NaN));
             return poles.Count == 0 ? answer : (Set)MathS.SetSubtraction(answer, new FiniteSet(poles)).InnerSimplified;
         }
 

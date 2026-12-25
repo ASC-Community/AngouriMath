@@ -71,6 +71,25 @@ of them has is taken there now. `Set.Filter` with a condition on the bound name 
 
 [#3175](https://github.com/asc-community/AngouriMath/issues/3175)
 
+### The solver reads a case of a piecewise after one whose condition has no value
+
+**Silent.** A case whose condition has no value at a point is not taken there, and the piecewise has the value of a later
+case: `piecewise(1 provided 1/x > 0, 5)` at 0 is 5. The solver asked the negation of the earlier condition to be true, which it is
+not where the condition has no value, and left such a point out.
+
+| Solved for `x` | Was (2.11.2) | Now |
+|---|---|---|
+| `piecewise(1 provided 1/x > 0, x) = 0` | `{  }` | `{ 0 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) = 0` | `{ 2 }` | `{ 0, 2 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) >= 0` | `(-oo; 0) \/ (0; 1) \/ [2; +oo)` | `(-oo; 1) \/ [2; +oo)` |
+| `piecewise(1 provided ln(x) > 0, x + 1) = 0` | `{  }` | `{ -1 }` |
+| `piecewise(1 provided sqrt(x) > 2, x^2 - 9) = 0` | `{ 3 }` | `{ 3, -3 }` |
+| `piecewise(1 provided x > 0, x^2 + 1) = 0` | `{  }` | `{ i, -i }` |
+| `piecewise(1 provided y > 0, x) = 0` | `{ 0 provided not y > 0 }` | `{ 0 provided not y > 0 or not y in RR }` |
+
+A root with a symbol in the condition of an earlier case has a longer condition, as in the last row: `y > 0` has no value for a
+`y` that is not real. [#3176](https://github.com/asc-community/AngouriMath/issues/3176)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
