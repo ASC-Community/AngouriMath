@@ -39,6 +39,7 @@ public class AntiderivativeTest
     [InlineData("""{"antiderivative": "ln(y)", "of": "1/x", "for_all": "x"}""")]
     [InlineData("""{"antiderivative": "log(x)", "of": "1/x", "for_all": "x"}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
+    [Fact] public void SaysWhatIsMissing() => Assert.Contains("\\\"for_all\\\"", Claims.Check("""{"antiderivative": "x", "of": "1"}"""));
 
     // ---- known integrals, and the same with something small added, or with a wrong factor
 
