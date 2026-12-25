@@ -111,7 +111,7 @@ public class DefiniteIntegralTest
     [InlineData("arctan(x)", "0", "1", "pi/4 - ln(2)/2", "x*arctan(x) - ln(1 + x^2)/2")]
     [InlineData("1/sqrt(1 - x^2)", "0", "1/2", "pi/6", "arcsin(x)")]
     [InlineData("1/(x^2 - 1)", "2", "3", "ln(3/2)/2", "ln((x - 1)/(x + 1))/2")]
-    [InlineData("1/(x^2 - x)", "1 + 10^(-30)", "2", "ln(1/2) - ln(10^(-30)/(1 + 10^(-30)))", "ln((x - 1)/x)")]    // about 100 cuts
+    [InlineData("1/(x^2 - x)", "1 + 10^(-30)", "2", "ln(1/2) - ln(10^(-30)/(1 + 10^(-30)))", "ln((x - 1)/x)")]    // one part is halved about 100 times
     [InlineData("2x/(1 + x^2)", "0", "sqrt(3)", "ln(1 + sqrt(3)*sqrt(3))", "ln(1 + x^2)")]
     [InlineData("1/sqrt(1 - (x - 5000)^2)", "5000", "10001/2", "pi/6", "arcsin(x - 5000)")]    // no x between the ends is among those that are always tried
     public void Proved(string f, string from, string to, string value, string F)
