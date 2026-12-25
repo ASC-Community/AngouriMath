@@ -45,7 +45,9 @@ namespace AngouriMath.Core.Sets
             if (sub == super || sub is Set { IsSetEmpty: true })
                 return true;
             if (super is Set { IsSetEmpty: true })
-                return sub is FiniteSet or Interval { IsNumeric: true } or SpecialSet ? false : null;
+                // A list has a member where one of its entries is not under a condition.
+                // https://github.com/asc-community/AngouriMath/issues/3177
+                return sub is FiniteSet { HasAMember: true } or Interval { IsNumeric: true } or SpecialSet ? false : null;
 
             // The algebra, read off the operators before any member is looked at. Each arm
             // states an equivalence, or an implication that settles the answer one way and

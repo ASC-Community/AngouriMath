@@ -90,6 +90,27 @@ not where the condition has no value, and left such a point out.
 A root with a symbol in the condition of an earlier case has a longer condition, as in the last row: `y > 0` has no value for a
 `y` that is not real. [#3176](https://github.com/asc-community/AngouriMath/issues/3176)
 
+### A quantifier over a set that may be empty is left as it is
+
+**Silent.** A statement `exists x in S`, `exists! x in S` or `forall x in S` whose body is `true` or `false` is answered from
+whether S has a member. An interval with a name in an end was taken to have one, and for `exists!` exactly one, and so was a
+list whose members are all under a condition. It is not decided now until the names have values.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `exists! x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: x = x` | `True` | unevaluated |
+| `forall x in [a; b]: false` | `False` | unevaluated |
+| `exists x in { c provided c > 0 }: true` | `True` | unevaluated |
+| `{ c provided c > 0 } subset {}` | `False` | unevaluated |
+| `{ c provided c > 0 } = {}` | `False` | unevaluated |
+| `union({ 5 }, x in { c provided c > 0 })` | `{ 5 }` | unevaluated |
+| `union([0; 1], x in [1; 0])` | `[0; 1]` | unevaluated |
+
+With a = 1 and b = 0 the second is `False`, and with c = -1 the sixth is `True`. An interval to an infinity, `(a; +oo)`, still has
+a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

@@ -200,7 +200,9 @@ namespace AngouriMath.Functions
                 SpecialSet.NonNegativeIntegers => (new Interval(Integer.Zero, true, Real.PositiveInfinity, false), true),
                 SpecialSet.Integers => (new Interval(Real.NegativeInfinity, false, Real.PositiveInfinity, false), true),
                 SpecialSet.Reals => (new Interval(Real.NegativeInfinity, false, Real.PositiveInfinity, false), false),
-                Interval interval when interval.IsNumeric => (interval, false),
+                // One with no member has no extremes, reached or approached.
+                // https://github.com/asc-community/AngouriMath/issues/3177
+                Interval interval when interval.IsNumeric && Core.Sets.SetOperators.IsNotEmpty(interval) => (interval, false),
                 _ => null,
             };
 

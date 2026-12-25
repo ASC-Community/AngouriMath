@@ -417,6 +417,12 @@ namespace AngouriMath
                 /// <inheritdoc/>
                 public override bool IsSetEmpty => Count == 0;
 
+                /// <summary>
+                /// Whether it has a member whatever its names stand for: one that is not under a condition.
+                /// <c>{ c provided c > 0 }</c> is empty where <c>c</c> is not positive.
+                /// </summary>
+                internal bool HasAMember => this.Any(static member => member is not (Providedf or Piecewise));
+
                 /// <inheritdoc/>
                 public override Set Filter(Entity predicate, Variable over) => Apply(c => c.Provided(predicate.Substitute(over, c)));
             }

@@ -466,6 +466,13 @@ namespace AngouriMath
                     {
                         if (indices.Count == 0)
                             return this is IndexedUnionf ? Set.Empty : New(Var, over, body);
+                        // An index under a condition is one only where it holds, and the set at it then says so
+                        // only in a union of lists with the index in each entry: the union of {5} over
+                        // {c provided c > 0} is not {5} where c is -1.
+                        // https://github.com/asc-community/AngouriMath/issues/3177
+                        if (indices.Any(static index => index is Providedf or Piecewise)
+                            && !(this is IndexedUnionf && body is FiniteSet entries && entries.All(entry => entry.ContainsNode(Var))))
+                            return New(Var, over, body);
                         Entity? folded = null;
                         foreach (var index in indices)
                         {
