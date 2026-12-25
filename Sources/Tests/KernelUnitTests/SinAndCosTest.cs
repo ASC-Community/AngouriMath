@@ -44,7 +44,7 @@ public class SinAndCosTest
     [Fact] public void SinOfATinyNumber() { Is(Sign.Positive, Tiny - Sin(Tiny)); Is(Sign.Positive, Sin(Tiny)); Is(Sign.Positive, 1 - Cos(Tiny)); }
     [Fact] public void NextToPi() { Is(Sign.Positive, Sin(Pi - Tiny)); Is(Sign.Negative, Sin(Pi + Tiny)); }
 
-    // Nothing here proves that a number with sin is 0, so numbers that are 0 stay unknown.
+    // By the table in Algebra.SineOf.
     [Fact] public void SinOfPiIs0() => Is(Sign.Zero, Sin(Pi));
     [Fact] public void TanOfHalfPiHasNoValue() => Is(Sign.Unknown, Sin(Pi / 2) / Cos(Pi / 2));
     [Fact] public void ALargeAngle() => Assert.NotEqual(Sign.Unknown, Decide.SignOf(Sin((Rational)BigInteger.Pow(10, 70))));
@@ -114,7 +114,7 @@ public class SinAndCosTest
         }
     }
 
-    // The bound that proves a number with roots to be 0 says nothing about sin.
+    // By the rules in Algebra. The bound that proves a number with roots to be 0 says nothing about sin.
     [Fact] public void SinOf1AndMinus1() => Is(Sign.Zero, Sin(1) + Sin(-1));
 
     // An angle that is known only roughly: sin and cos of each number in it are in the result.

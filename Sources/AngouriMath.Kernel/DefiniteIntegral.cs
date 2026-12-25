@@ -37,8 +37,8 @@ public static class DefiniteIntegral
                 _ => new Finding.Unknown("the integral is F(b) - F(a), and that is equal to the number given or very close to it and neither is proved, or that number may have no value")
             };
         if (Enclosure.Of(value, 64) is { } claimed)
-            foreach (var cuts in new[] { 4, 9 })
-                if (Enclosure.OfIntegral(f, a, b, cuts, out _) is not { } integral) break;
+            foreach (var depth in new[] { 4, 9 })
+                if (Enclosure.OfIntegral(f, a, b, depth, out _) is not { } integral) break;
                 else if ((integral.Low - claimed.High).Sign > 0) return new Finding.Refuted("the integral is larger, by the bounds of f");
                 else if ((integral.High - claimed.Low).Sign < 0) return new Finding.Refuted("the integral is smaller, by the bounds of f");
         return new Finding.Unknown(why);

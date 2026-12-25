@@ -16,29 +16,29 @@ public readonly partial record struct Enclosure
     /// lies between its width times the ends of the enclosure. The parts have their ends in common, so together they are all of [0, 1].
     /// </remarks>
     /// <param name="f">The term with x in it.</param><param name="a">The start, without x.</param><param name="b">The end, without x.</param>
-    /// <param name="leastCuts">So many times each part is cut at least. More cuts give a narrower enclosure.</param>
+    /// <param name="leastDepth">How often each part is halved at least: a part of depth n is 2^-n of the whole. More gives a narrower enclosure.</param>
     /// <param name="near">Where no value is shown, roughly.</param>
-    internal static Enclosure? OfIntegral(Term f, Term a, Term b, int leastCuts, out Rational? near)
+    internal static Enclosure? OfIntegral(Term f, Term a, Term b, int leastDepth, out Rational? near)
     {
         // A step of work takes up to some 0.03 milliseconds, and a function is some ten steps.
-        const int MostCuts = 128, MostWork = 100_000;
+        const int DeepestCut = 128, MostWork = 100_000;
         near = null;
         Rational low = 0, high = 0;
         var (atT, integrand, work) = (a + (b - a) * Term.X, (b - a) * f, 0);
-        var parts = new Stack<(Rational From, int Cuts)>([(0, 0)]);
+        var parts = new Stack<(Rational From, int Depth)>([(0, 0)]);
         while (parts.TryPop(out var part))
         {
-            var (from, cuts) = part;
-            var (width, digits) = (PowerOf2(-cuts), 64 + 2 * cuts);
+            var (from, depth) = part;
+            var (width, bits) = (PowerOf2(-depth), 64 + 2 * depth);
             var known = new Dictionary<Term, Enclosure?>(ReferenceEqualityComparer.Instance) { [Term.X] = new Enclosure(from, from + width) };
-            var x = Of(atT, digits, 0, known);
+            var x = Of(atT, bits, 0, known);
             work += Steps(known);
             known = new(ReferenceEqualityComparer.Instance) { [Term.X] = x };
-            if (cuts >= leastCuts && x is not null && Of(integrand, digits, 0, known) is { } y) (low, high) = (low + width * y.Low, high + width * y.High);
-            else if (cuts < MostCuts && work < MostWork)
+            if (depth >= leastDepth && x is not null && Of(integrand, bits, 0, known) is { } y) (low, high) = (low + width * y.Low, high + width * y.High);
+            else if (depth < DeepestCut && work < MostWork)
             {
-                parts.Push((from + width / 2, cuts + 1));
-                parts.Push((from, cuts + 1));
+                parts.Push((from + width / 2, depth + 1));
+                parts.Push((from, depth + 1));
             }
             else
             {
