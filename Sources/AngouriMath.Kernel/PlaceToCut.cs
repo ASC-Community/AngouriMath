@@ -34,9 +34,16 @@ internal static class PlaceToCut
     }
 
     /// <summary>The fraction from low to high with the smallest denominator, by continued fractions.</summary>
+    /// <remarks>It is a loop, as there can be some 200 steps: too many calls for a small stack.</remarks>
     private static Rational Simplest(Rational low, Rational high)
     {
-        var whole = Enclosure.Floor(low);
-        return low == whole ? low : (high - whole - 1).Sign >= 0 ? whole + 1 : whole + 1 / Simplest(1 / (high - whole), 1 / (low - whole));
+        var wholes = new Stack<BigInteger>();
+        while (true)
+        {
+            var whole = Enclosure.Floor(low);
+            if (low == whole || (high - whole - 1).Sign >= 0) return wholes.Aggregate(low == whole ? low : whole + 1, (x, before) => before + 1 / x);
+            wholes.Push(whole);
+            (low, high) = (1 / (high - whole), 1 / (low - whole));
+        }
     }
 }
