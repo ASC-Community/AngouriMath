@@ -70,6 +70,19 @@ multiple of the divisor.
 | `(x - x) mod 2` | `NaN` | `0` |
 | `floor(x) mod 2`, at 5/2 | `NaN` | `0` |
 
+### The solutions of `round(x) = n` have both ends where `n` is even
+
+**Silent.** `round` takes a half to the even neighbour, so `round(3/2)` and `round(5/2)` are both 2, and neither was in the
+solution set of `round(x) = 2`.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `round(x) = 2` | `2 + t`, with `t` in `(-1/2; 1/2)` | `2 + t`, with `t` in `[-1/2; 1/2]` |
+| `round(2 x) = 4`, at 9/4 | not a solution | a solution |
+| `round(x) = a` | `a + t`, with `t` in `(-1/2; 1/2)` | the same, and with `t` in `[-1/2; 1/2]` where `a/2` is whole |
+
+`round(x) = 3` is `(5/2; 7/2)` as before.
+
 ---
 
 ## 2.11.2 — since 2.11.1
