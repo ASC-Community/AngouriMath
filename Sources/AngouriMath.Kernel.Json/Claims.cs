@@ -18,6 +18,7 @@ namespace AngouriMath.Kernel.Json;
 /// With "for_all": "x" the two sides have an x in them, and the claim is about every real x for which both have a value.
 /// With "for_all": ["x", "a", "b"] they can have these letters too, and the claim is about every real number for each of them. If x is not in the list, it is added.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
+/// Both may have conditions, as in "if": ["a > 0", "x != 1", "c = 0"]. Then they are about the numbers for which all of these hold.
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
@@ -107,21 +108,22 @@ public static class Claims
     {
         var isAntiderivative = json.ContainsKey("antiderivative");
         foreach (var (key, _) in json)
-            if (!(key is "for_all" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
+            if (!(key is "for_all" or "if" || (isAntiderivative ? key is "antiderivative" or "of" : key is "left" or "relation" or "right")))
                 throw new NotReadException($"'{key}' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"");
         var letters = json["for_all"] is JsonArray list ? Letters([.. list.Select(letter => Text(letter, "a letter"))], isAntiderivative)
             : Text(json["for_all"], "for_all") == "x" ? "" : throw new NotReadException("\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]");
         if (!isAntiderivative && Text(json["relation"], "relation") != "=") throw new NotReadException("for all x, \"relation\" has to be =");
         var arithmetic = new TermArithmetic(withX: true, letters);
+        var conditions = json.ContainsKey("if") ? Conditions.Read(json["if"], arithmetic, letters, isAntiderivative) : [];
         var (left, right) = isAntiderivative ? (Side("antiderivative"), Side("of")) : (Side("left"), Side("right"));
         // As for two numbers, this is some ten seconds at most.
         if (arithmetic.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         var note = arithmetic.HasPowerForAbove0Only ? letters == "" ? PowerNote("a", "b") : PowerNote("base", "exponent") : "";
-        var (all, byX) = (string.Join(", ", letters.Prepend('x')), letters == "" ? "" : " with respect to x");
-        if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
-        var finding = ForEveryX.IsAntiderivative(left, right, null, letters);
+        var (all, byX) = (string.Join(", ", letters.Prepend('x')) + Conditions.Text(conditions, ref note), letters == "" ? "" : " with respect to x");
+        if (!isAntiderivative) return Answer(ForEveryX.AreEqual(left, right, letters, conditions), $"for every real {all} for which both sides have a value: {left} = {right}{note}");
+        var finding = ForEveryX.IsAntiderivative(left, right, null, letters, conditions);
         // ln(x) fits 1/x, but it is no answer to 1/x for all x. The claim does not say that it is, and so that this is seen, it names an example.
-        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters) is { } example) note += $". For {example}, f has a value and F has none";
+        if (finding is Finding.Proved && ForEveryX.ExampleWithoutF(left, right, letters, conditions) is { } example) note += $". For {example}, f has a value and F has none";
         return Answer(finding, $"for every real {all} for which F = {left}, its derivative F'{byX} by the rules and f = {right} have a value: F' = f{note}");
 
         Term Side(string side) => new Reader<CountedTerm>(Text(json[side], side), arithmetic).Read().Term;

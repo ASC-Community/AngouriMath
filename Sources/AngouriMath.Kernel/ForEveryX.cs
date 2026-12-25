@@ -13,6 +13,7 @@ namespace AngouriMath.Kernel;
 /// <remarks>
 /// With more letters than x the claim is about points: each gives x and each letter a number. All that is said here about one x is said about one point,
 /// and nothing about points next to it. A term with a letter that is not named has no value at any point.
+/// With conditions the claim is about the points where all of them hold, see <see cref="Condition"/>. So one more term has to have a value there.
 /// </remarks>
 public static class ForEveryX
 {
@@ -36,22 +37,23 @@ public static class ForEveryX
     /// A claim about no x at all says nothing. So it is only proved if there is an example for which both sides have a value.
     /// The letters are the ones next to x that the sides can have, each of them an ASCII character, such as "ab".
     /// </remarks>
-    public static Finding AreEqual(Term left, Term right, string letters = "") => AreEqual(left, right, 0, "the left side is", "the right side is", letters);
+    public static Finding AreEqual(Term left, Term right, string letters = "", params Condition[] conditions) => AreEqual(left, right, 0, "the left side is", "the right side is", letters, conditions);
 
     /// <summary>Whether F' = f for every real x, and every real number for each of the letters, for which F, F' and f have a value. F' is the derivative of F by x, by the rules of <see cref="Derivative"/>.</summary>
     /// <remarks>The example is one more x to try.</remarks>
-    public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "")
-        => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, example) : new Finding.Unknown("it is nested too deeply");
+    public static Finding IsAntiderivative(Term F, Term f, Rational? example = null, string letters = "", params Condition[] conditions)
+        => Derivative.Of(F) is { } derivative ? AreEqual(derivative, f, F, "F' is", "f is", letters, conditions, example) : new Finding.Unknown("it is nested too deeply");
 
     /// <summary>One of the examples for which f has a value and F has none, such as "x = -2" for F = ln(x) and f = 1/x. Null if this is shown for none of them.</summary>
     /// <remarks>
     /// It is no part of what <see cref="IsAntiderivative"/> says. Null does not mean that F has a value wherever f has one: only the examples are looked at.
     /// F can also have a value that is not shown, as it is too large, or as a number under a root is 0 and only seems to be near 0. Such an example is not named.
     /// </remarks>
-    public static string? ExampleWithoutF(Term F, Term f, string letters = "")
+    public static string? ExampleWithoutF(Term F, Term f, string letters = "", params Condition[] conditions)
     {
-        var names = Names(letters);
-        return Points(names).FirstOrDefault(point => At(names, point, F, 64) is null && At(names, point, f, 64) is not null
+        var names = Names(letters, conditions);
+        var where = f + Condition.AllHold(conditions);
+        return Points(names, conditions).FirstOrDefault(point => At(names, point, F, 64) is null && At(names, point, where, 64) is not null
             && (HasNoValue(names, point, F, 64) || HasNoValue(names, point, F, 1024))) is { } found ? Text(names, found) : null;
     }
 
@@ -90,7 +92,44 @@ public static class ForEveryX
         Enclosure? Of(Term a) => Enclosure.Of(a, digits, 0, known);
     }
 
-    private static char[] Names(string letters) => [.. letters.Prepend('x').Distinct()];
+    // A letter that is equal to a term gets no number of its own.
+    private static char[] Names(string letters, Condition[] conditions) => [.. letters.Prepend('x').Distinct().Where(name => !conditions.Any(condition => condition.Relation == "=" && condition.Left == Term.Letter(name)))];
+
+    // Conditions such as 2 < x and x < 3 need other numbers. Nothing depends on them, as each condition is checked at each point.
+    private static IEnumerable<Rational[]> Points(char[] names, Condition[] conditions)
+    {
+        if (conditions.Length == 0) return Points(names);
+        var ends = names.Select(name => Ends(name, conditions)).ToArray();
+        return Points(names).Select(point => point.Select((value, k) => Between(value, ends[k].Low, ends[k].High)).ToArray());
+    }
+
+    // The largest number that the letter has to be above, and the smallest that it has to be below, or numbers close to these.
+    private static (Rational? Low, Rational? High) Ends(char name, Condition[] conditions)
+    {
+        var (low, high) = ((Rational?)null, (Rational?)null);
+        foreach (var condition in conditions)
+        {
+            if (condition.Relation is not (['<', ..] or ['>', ..])) continue;
+            var (less, more) = condition.Relation[0] == '<' ? (condition.Left, condition.Right) : (condition.Right, condition.Left);
+            if (more == Term.Letter(name) && Enclosure.Of(less, 16)?.High is { } a && !((a - low)?.Sign <= 0)) low = a;
+            if (less == Term.Letter(name) && Enclosure.Of(more, 16)?.Low is { } b && !((b - high)?.Sign >= 0)) high = b;
+        }
+        return (low, high);
+    }
+
+    // The value, if it is from low to high. If not, one that is between them.
+    private static Rational Between(Rational value, Rational? low, Rational? high)
+    {
+        if (!((value - low)?.Sign < 0 || (high - value)?.Sign < 0)) return value;
+        var size = new Rational(2, 3) * value.Sign * value;
+        return (low, high) switch
+        {
+            ({ } a, { } b) => a + (b - a) / (2 + size),
+            ({ } a, null) => a + size,
+            (_, { } b) => b - size,
+            _ => value
+        };
+    }
 
     private static IEnumerable<Rational[]> Points(char[] names)
         => names.Length == 1 ? Examples.Select(x => new[] { x })
@@ -104,11 +143,13 @@ public static class ForEveryX
     private static string Text(char[] names, Rational[] point) => string.Join(", ", point.Select((value, k) => $"{names[k]} = {value}"));
 
     // The claim is about those x only for which this other term has a value too. So its parts, and those of a derivative, tell signs as well as those of the two sides.
-    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, Rational? example = null)
+    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, Condition[] conditions, Rational? example = null)
     {
         var difference = left - right;
-        var names = Names(letters);
-        var points = Points(names);
+        var names = Names(letters, conditions);
+        var points = Points(names, conditions);
+        var where = Condition.AllHold(conditions);
+        if (conditions.Length > 0) other += where;
         if (example is { } given) points = points.Append([given]);
         var hasValue = new List<Rational[]>();
         foreach (var point in points)
@@ -116,7 +157,9 @@ public static class ForEveryX
                 if (Refuted(number, point) is { } refuted) return refuted;
                 else hasValue.Add(point);
         var none = names.Length == 1 ? "no x was found" : "no numbers for the letters were found";
-        if (hasValue.Count == 0) return new Finding.Unknown($"{none} for which all of it has a value");
+        if (hasValue.Count == 0) return new Finding.Unknown(conditions.Length == 0 ? $"{none} for which all of it has a value"
+            : points.Any(point => At(names, point, where, 64) is not null) ? $"{none} for which the conditions hold and all of it has a value"
+            : $"{none} for which the conditions hold, so the claim may be about nothing");
         // The first is for two sides without x.
         if (Decide.SignOf(difference) == Sign.Zero || Algebra.ShowsZero(difference, other)) return new Finding.Proved();
         // For a difference as small as 10^-300, which takes longer.
