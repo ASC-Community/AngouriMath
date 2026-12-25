@@ -62,6 +62,42 @@ public sealed class PolynomialInNames
     /// <summary>The letters in this polynomial, in the order of the alphabet.</summary>
     public IEnumerable<char> Letters => terms.Keys.SelectMany(letters => letters).Distinct().Order();
 
+    /// <summary>A number times a product of letters, written as "aax" for a^2 x.</summary>
+    internal static PolynomialInNames Term(string letters, Rational c) => new([new(letters, c)]);
+
+    /// <summary>What this power of the letter is multiplied by: 2b for a^1 in 3 a^2 + 2 a b + c.</summary>
+    internal PolynomialInNames Coefficient(char letter, int power)
+        => new(terms.Where(term => term.Key.Count(one => one == letter) == power).Select(term => KeyValuePair.Create(term.Key.Replace($"{letter}", ""), term.Value)));
+
+    /// <summary>This with the value in the place of the letter.</summary>
+    internal PolynomialInNames With(char letter, PolynomialInNames value, Work work)
+        => terms.Keys.Select(letters => letters.Count(one => one == letter)).Distinct().Aggregate((PolynomialInNames)0, (sum, power) => work.Plus(sum, Enumerable.Repeat(value, power).Aggregate(Coefficient(letter, power), work.Times)));
+
+    /// <summary>The polynomial q for which this is q times the other, by long division. Null if there is none, and also if the work is too much.</summary>
+    /// <remarks>
+    /// The first term is the one with the most letters a. If there are several, it is the one among them with the most b, and so on. So the first term of a product is the
+    /// product of the first terms, and if there is a q, its first term is found by dividing first terms. That q times the other is this is seen at the end, as nothing remains.
+    /// </remarks>
+    internal PolynomialInNames? DividedBy(PolynomialInNames other, Work work)
+    {
+        if (other.IsZero) return null;
+        var ((first, c), quotient, rest) = (other.FirstTerm, (PolynomialInNames)0, this);
+        while (!rest.IsZero)
+        {
+            var (letters, d) = rest.FirstTerm;
+            foreach (var letter in first)
+                if (letters.IndexOf(letter) is >= 0 and var at) letters = letters.Remove(at, 1);
+                else return null;
+            var next = Term(letters, d / c);
+            (quotient, rest) = (work.Plus(quotient, next), work.Plus(rest, work.Times(-1 * next, other)));
+        }
+        return work.TooMuch ? null : quotient;
+    }
+
+    // '~' comes after all letters.
+    private KeyValuePair<string, Rational> FirstTerm => firstTerm ??= terms.MinBy(term => term.Key + '~', StringComparer.Ordinal);
+    private KeyValuePair<string, Rational>? firstTerm;
+
     /// <summary>What the highest power of x is multiplied by: a for a x^2 + b x + c. It is 0 for the polynomial 0.</summary>
     public PolynomialInNames HighestCoefficient()
     {
