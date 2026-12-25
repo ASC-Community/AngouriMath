@@ -307,6 +307,7 @@ namespace AngouriMath.Tests.Core
 
         // Each was True, or False for the last three: the equation was solved for a general value of the other
         // name, a x = 0 as { 0 }, and at a = 0 it holds for every x.
+        // https://github.com/asc-community/AngouriMath/issues/3186
         [Theory]
         [InlineData("exists! x in RR : a x = 0", "not a = 0")]
         [InlineData("exists! x in RR : a (x - 1) = 0", "not a = 0")]

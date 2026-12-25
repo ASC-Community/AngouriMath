@@ -14,6 +14,7 @@ namespace AngouriMath.Tests.Algebra
     /// <summary>
     /// Over the reals, a base of modulus 1 to a real power runs round the unit circle, so an equation in it has a family
     /// of real roots, where one root or none was answered: <c>(-1)^x = 1</c> was <c>{ 0 }</c>.
+    /// https://github.com/asc-community/AngouriMath/issues/3189
     /// </summary>
     [Trait("Area", "Algebra")]
     public sealed class TheRealRootsOfAPowerOfModulusOneTest

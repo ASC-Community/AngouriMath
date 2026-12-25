@@ -13,6 +13,7 @@ namespace AngouriMath.Tests.Algebra
     /// <summary>
     /// A point where an equation has no value is no root of it: 0 / 0 is <c>NaN</c>, and <c>x / x = 1</c> was solved by
     /// every number, as <c>x ((x + a) / x) = a</c> was by 0.
+    /// https://github.com/asc-community/AngouriMath/issues/3187
     /// </summary>
     [Trait("Area", "Algebra")]
     public sealed class ARootIsNoPoleOfItsEquationTest

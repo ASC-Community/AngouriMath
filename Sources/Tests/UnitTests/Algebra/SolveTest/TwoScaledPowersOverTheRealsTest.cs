@@ -15,6 +15,7 @@ namespace AngouriMath.Tests.Algebra
     /// <c>c a^x = d b^x</c> has the one real root <c>ln(d/c) / ln(a/b)</c>. It was looked for numerically in <c>t = e^x</c>,
     /// where a root past the search's reach was answered with the empty set: <c>e^(2x) = 8 * 4^x</c>, whose root is 3.39,
     /// had none.
+    /// https://github.com/asc-community/AngouriMath/issues/3190
     /// </summary>
     [Trait("Area", "Algebra")]
     public sealed class TwoScaledPowersOverTheRealsTest

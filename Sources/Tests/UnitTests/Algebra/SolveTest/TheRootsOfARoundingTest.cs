@@ -14,6 +14,7 @@ namespace AngouriMath.Tests.Algebra
     /// <summary>
     /// round takes a half to the even neighbour, so round(3/2) and round(5/2) are 2, and the roots of round(x) = 2 are
     /// [3/2; 5/2] with both ends, which were left out. Those of round(x) = 3 are (5/2; 7/2) without them.
+    /// https://github.com/asc-community/AngouriMath/issues/3188
     /// </summary>
     [Trait("Area", "Algebra")]
     public sealed class TheRootsOfARoundingTest

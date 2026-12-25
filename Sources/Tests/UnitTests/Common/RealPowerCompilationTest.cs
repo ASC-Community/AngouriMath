@@ -58,6 +58,7 @@ namespace AngouriMath.Tests.Common
 
         // The first four were 1, 1, 0 and 0, where the exponent or the base has no value; the next three 0, where 0 to a
         // power has none, which it has for a power of positive real part only.
+        // https://github.com/asc-community/AngouriMath/issues/3194
         [Theory]
         [InlineData("(x / x)^0", "0")]
         [InlineData("(1 / x)^0", "0")]

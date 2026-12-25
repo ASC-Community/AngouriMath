@@ -61,6 +61,7 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("sum(y ^ k, k, a, n)", "y = 0, a = -1, n = -2", "0")]
         [InlineData("sum(y ^ k, k, a, n)", "y = 2, a = 1, n = 3", "14")]
         // Each had no value: the two powers of the closed form are y^0 there.
+        // https://github.com/asc-community/AngouriMath/issues/3193
         [InlineData("sum(y ^ (k - 1), k, 1, n)", "y = 0, n = 0", "0")]
         [InlineData("sum(y ^ k, k, 0, n)", "y = 0, n = -1", "0")]
         [InlineData("sum((1 - y) ^ k, k, 0, n)", "y = 1, n = -1", "0")]

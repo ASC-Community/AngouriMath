@@ -51,6 +51,7 @@ namespace AngouriMath.Tests.Calculus
 
         // Each was NaN at every point: the condition that the two sides of a maximum differ held nowhere, and that the
         // dividend of a remainder is off the multiples of the divisor nowhere either.
+        // https://github.com/asc-community/AngouriMath/issues/3192
         [Theory]
         [InlineData("max(2 * x - x, x)", "3", "1")]
         [InlineData("min(x, x * 3 / 3)", "3", "1")]
