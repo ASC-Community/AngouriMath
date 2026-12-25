@@ -60,7 +60,7 @@ public static class RootSet
 
     private static string? WhyNotOneRoot(Polynomial p, Interval one)
     {
-        if ((one.To - one.From).Sign < 0) return $"{one.From} is above {one.To}";
+        if (one.From > one.To) return $"{one.From} is above {one.To}";
         if (one.From == one.To) return p.At(one.From).IsZero ? null : $"{one} is not a root";
         // Sturm's theorem needs ends that are not roots. The ends are not in the interval, so roots there may be divided out.
         var count = p.WithoutRoot(one.From).WithoutRoot(one.To).CountDifferentRealRoots(one.From, one.To);

@@ -172,7 +172,7 @@ public sealed class RootSetTest
     private static Interval Around(QuadraticNumber x)
     {
         if (x.Radicand.IsZero) return new(x.Center, x.Center);
-        var approximation = (double)x.Center.Numerator / (double)x.Center.Denominator + (x.Minus ? -1 : 1) * Math.Sqrt((double)x.Radicand.Numerator / (double)x.Radicand.Denominator);
+        var approximation = (double)x.Center.Numerator / (double)x.Center.Denominator + (x.HasMinus ? -1 : 1) * Math.Sqrt((double)x.Radicand.Numerator / (double)x.Radicand.Denominator);
         var below = new System.Numerics.BigInteger(Math.Floor(approximation * 1000));
         return new(new(below, 1000), new(below + 1, 1000));
     }

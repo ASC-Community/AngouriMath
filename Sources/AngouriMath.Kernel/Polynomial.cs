@@ -91,22 +91,25 @@ public sealed class Polynomial
     public int CountDifferentRoots() => Degree - GreatestCommonDivisor(this, Derivative()).Degree;
 
     /// <summary>The number of different real roots of a polynomial that is not 0.</summary>
-    /// <remarks>Sturm's theorem, with a so far to the left and b so far to the right that every sign is that of the highest term.</remarks>
+    /// <remarks>
+    /// Sturm's theorem. At a point, write down the signs of the polynomials of <see cref="SturmSequence"/>, leave out the zeros, and count
+    /// how often neighbours differ. That count at a, minus that count at b, is the number of different roots between a and b, if a is below b
+    /// and neither is a root. Repeated roots count once: with them, all polynomials of the sequence share the factor gcd(p, p'), and dividing
+    /// it out changes all signs at a point or none.
+    /// Far enough to the left and to the right each polynomial has the sign of its highest term, so no points have to be chosen here.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">This is the zero polynomial.</exception>
     public int CountDifferentRealRoots()
     {
         var sequence = SturmSequence();
-        return SignChanges(sequence.Select(q => q.coefficients[^1].Sign * (q.Degree % 2 == 0 ? 1 : -1))) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
+        return SignChanges(sequence.Select(q => (q.Degree % 2 == 0 ? 1 : -1) * q.coefficients[^1].Sign)) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
     }
 
-    /// <summary>The number of different real roots between a and b, for a below b, where neither is a root.</summary>
-    /// <remarks>
-    /// Sturm's theorem. Write down the signs of the polynomials of the sequence at a point, leave out the zeros, and count how often
-    /// the sign changes. That count at a, less that count at b, is the number of different roots between a and b.
-    /// </remarks>
+    /// <summary>The same between a and b, for a below b, where neither is a root.</summary>
     /// <exception cref="ArgumentException">A hypothesis does not hold.</exception>
     public int CountDifferentRealRoots(Rational a, Rational b)
     {
-        if ((b - a).Sign <= 0 || At(a).IsZero || At(b).IsZero) throw new ArgumentException("a has to be below b, and neither may be a root.");
+        if (a >= b || At(a).IsZero || At(b).IsZero) throw new ArgumentException("a has to be below b, and neither may be a root.");
         var sequence = SturmSequence();
         return SignChanges(sequence.Select(q => q.At(a).Sign)) - SignChanges(sequence.Select(q => q.At(b).Sign));
     }
@@ -136,12 +139,12 @@ public sealed class Polynomial
     {
         if (sturmSequence is not null) return sturmSequence;
         var sequence = new List<Polynomial> { this };
-        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).Opposite()) sequence.Add(next);
+        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).NegatedAndScaled()) sequence.Add(next);
         return sturmSequence = sequence;
     }
 
-    /// <summary>This times a number below 0. Which one makes no difference to a sign, and this one keeps the numbers short.</summary>
-    private Polynomial Opposite() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
+    /// <summary>-p divided by a number above 0. That has the signs of -p, and short numbers.</summary>
+    private Polynomial NegatedAndScaled() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
 
     private static int SignChanges(IEnumerable<int> signs)
     {
