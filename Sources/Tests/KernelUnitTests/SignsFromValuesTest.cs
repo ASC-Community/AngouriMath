@@ -18,7 +18,7 @@ public class SignsFromValuesTest
 {
     private static string? Ask(string first, string a, string second, string b)
     {
-        var request = new JsonObject { [first] = a, [second] = b, ["for all"] = "x" };
+        var request = new JsonObject { [first] = a, [second] = b, ["for_all"] = "x" };
         if (first == "left") request["relation"] = "=";
         return (string?)JsonNode.Parse(Claims.Check(request.ToJsonString()))!["status"];
     }
@@ -30,12 +30,12 @@ public class SignsFromValuesTest
 
     [Fact] public void TheLogarithm() => Assert.Equal(
         """{"status":"proved","claim":"for every real x for which both sides have a value: exp(ln(x)) = x"}""",
-        Claims.Check("""{"left": "exp(ln(x))", "relation": "=", "right": "x", "for all": "x"}"""));
+        Claims.Check("""{"left": "exp(ln(x))", "relation": "=", "right": "x", "for_all": "x"}"""));
 
     // The logarithm is in the claim only since x^(1/3) is read as e^((ln x)/3).
     [Fact] public void TheLogarithmInAPower() => Assert.Equal(
         """{"status":"proved","claim":"for every real x for which both sides have a value: exp(1/3*ln(x)) + sqrt(x*x) = exp(1/3*ln(x)) + x. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""",
-        Claims.Check("""{"left": "x^(1/3) + sqrt(x^2)", "relation": "=", "right": "x^(1/3) + x", "for all": "x"}"""));
+        Claims.Check("""{"left": "x^(1/3) + sqrt(x^2)", "relation": "=", "right": "x^(1/3) + x", "for_all": "x"}"""));
 
     // ---- true for every x for which both sides have a value
 

@@ -20,26 +20,26 @@ public class LettersTest
 
     private static JsonArray Names(string letters) => new([.. letters.Prepend('x').Select(letter => (JsonNode)letter.ToString())]);
     private static JsonNode Equal(string letters, string left, string right)
-        => JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = "=", ["right"] = right, ["for all"] = Names(letters) }.ToJsonString()))!;
+        => JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = left, ["relation"] = "=", ["right"] = right, ["for_all"] = Names(letters) }.ToJsonString()))!;
     private static JsonNode Antiderivative(string letters, string F, string f)
-        => JsonNode.Parse(Claims.Check(new JsonObject { ["antiderivative"] = F, ["of"] = f, ["for all"] = Names(letters) }.ToJsonString()))!;
+        => JsonNode.Parse(Claims.Check(new JsonObject { ["antiderivative"] = F, ["of"] = f, ["for_all"] = Names(letters) }.ToJsonString()))!;
     private static string? Status(JsonNode answer) => (string?)answer["status"];
 
     // ---- whole requests
 
     [Theory]
-    [InlineData("""{"left": "x^2 - a^2", "relation": "=", "right": "(x - a)*(x + a)", "for all": ["x", "a"]}""",
+    [InlineData("""{"left": "x^2 - a^2", "relation": "=", "right": "(x - a)*(x + a)", "for_all": ["x", "a"]}""",
         """{"status":"proved","claim":"for every real x, a for which both sides have a value: x*x - a*a = (x - a)*(x + a)"}""")]
-    [InlineData("""{"antiderivative": "arctan(x/a)/a", "of": "1/(a^2 + x^2)", "for all": ["x", "a"]}""",
+    [InlineData("""{"antiderivative": "arctan(x/a)/a", "of": "1/(a^2 + x^2)", "for_all": ["x", "a"]}""",
         """{"status":"proved","claim":"for every real x, a for which F = arctan(x/a)/a, its derivative F' with respect to x by the rules and f = 1/(a*a + x*x) have a value: F' = f"}""")]
-    [InlineData("""{"left": "sqrt(a^2*x)", "relation": "=", "right": "a*sqrt(x)", "for all": ["x", "a"]}""",
+    [InlineData("""{"left": "sqrt(a^2*x)", "relation": "=", "right": "a*sqrt(x)", "for_all": ["x", "a"]}""",
         """{"status":"refuted","reason":"for x = 2, a = -1 the left side is larger","claim":"for every real x, a for which both sides have a value: sqrt(a*a*x) = a*sqrt(x)"}""")]
-    [InlineData("""{"antiderivative": "a*x^2", "of": "a*x", "for all": ["x", "a"]}""",
+    [InlineData("""{"antiderivative": "a*x^2", "of": "a*x", "for_all": ["x", "a"]}""",
         """{"status":"refuted","reason":"for x = 2, a = 2 F' is larger","claim":"for every real x, a for which F = a*(x*x), its derivative F' with respect to x by the rules and f = a*x have a value: F' = f"}""")]
-    [InlineData("""{"left": "ln(-a^2)*x", "relation": "=", "right": "0", "for all": ["x", "a"]}""",
+    [InlineData("""{"left": "ln(-a^2)*x", "relation": "=", "right": "0", "for_all": ["x", "a"]}""",
         """{"status":"unknown","reason":"no numbers for the letters were found for which all of it has a value","claim":"for every real x, a for which both sides have a value: ln(-a*a)*x = 0"}""")]
     // The words for a power are others here, as a and b can be letters of the claim.
-    [InlineData("""{"antiderivative": "x^(n + 1)/(n + 1)", "of": "x^n", "for all": ["x", "n"]}""",
+    [InlineData("""{"antiderivative": "x^(n + 1)/(n + 1)", "of": "x^n", "for_all": ["x", "n"]}""",
         """{"status":"proved","claim":"for every real x, n for which F = exp((n + 1)*ln(x))/(n + 1), its derivative F' with respect to x by the rules and f = exp(n*ln(x)) have a value: F' = f. Here base^exponent is exp(exponent*ln(base)) where exponent is not a whole number that is written out, so base has to be above 0"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
@@ -49,27 +49,27 @@ public class LettersTest
     [InlineData("\"left\": \"sqrt(x^4)\", \"relation\": \"=\", \"right\": \"x^2\"")]
     [InlineData("\"left\": \"y\", \"relation\": \"=\", \"right\": \"x\"")]
     [InlineData("\"antiderivative\": \"x*ln(x)\", \"of\": \"ln(x)\"")]
-    public void AListOfXAloneIsX(string claim) => Assert.Equal(Claims.Check($$"""{{{claim}}, "for all": "x"}"""), Claims.Check($$"""{{{claim}}, "for all": ["x"]}"""));
+    public void AListOfXAloneIsX(string claim) => Assert.Equal(Claims.Check($$"""{{{claim}}, "for_all": "x"}"""), Claims.Check($$"""{{{claim}}, "for_all": ["x"]}"""));
 
     [Theory]
-    [InlineData("""[]""", "a list for \"for all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
-    [InlineData("""["a"]""", "a list for \"for all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
-    [InlineData("""["a", "x"]""", "a list for \"for all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
+    [InlineData("""[]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
+    [InlineData("""["a"]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
+    [InlineData("""["a", "x"]""", "a list for \"for_all\" has to begin with \"x\", as in [\"x\", \"a\", \"b\"]")]
     [InlineData("""["x", 1]""", "a letter has to be a text")]
     [InlineData("""["x", null]""", "a letter has to be a text")]
-    [InlineData("""["x", "a", "b", "a"]""", "a letter is twice in \"for all\"")]
-    [InlineData("\"x, a\"", "\"for all\" has to be \"x\"")]
+    [InlineData("""["x", "a", "b", "a"]""", "a letter is twice in \"for_all\"")]
+    [InlineData("\"x, a\"", "\"for_all\" has to be \"x\"")]
     [InlineData("""{"x": "a"}""", "for all has to be a text")]
     public void NotRead(string names, string reason)
         => Assert.Equal(("declined", reason), (Status(JsonNode.Parse(Read(names))!), (string?)JsonNode.Parse(Read(names))!["reason"]));
-    private static string Read(string names) => Claims.Check($$"""{"left": "x", "relation": "=", "right": "x", "for all": {{names}}}""");
+    private static string Read(string names) => Claims.Check($$"""{"left": "x", "relation": "=", "right": "x", "for_all": {{names}}}""");
 
     [Theory]
     [InlineData("x")] [InlineData("e")] [InlineData("i")] [InlineData("X")] [InlineData("E")] [InlineData("I")] [InlineData("")] [InlineData("ab")] [InlineData("pi")] [InlineData("a ")]
     [InlineData("1")] [InlineData("+")] [InlineData(" ")] [InlineData("\0")] [InlineData("{")] [InlineData("[")] [InlineData("\u007f")] [InlineData("\u0080")] [InlineData("\u00e9")] [InlineData("\u0430")] [InlineData("\u1000")] [InlineData("\uffff")]
     public void NoLetter(string name)
     {
-        var answer = JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = "x", ["relation"] = "=", ["right"] = "x", ["for all"] = new JsonArray("x", name) }.ToJsonString()))!;
+        var answer = JsonNode.Parse(Claims.Check(new JsonObject { ["left"] = "x", ["relation"] = "=", ["right"] = "x", ["for_all"] = new JsonArray("x", name) }.ToJsonString()))!;
         Assert.Equal(("declined", $"'{name}' cannot be a letter here: one is a letter from a to z or A to Z, but not e or i, which are numbers, nor X, E or I. x is the first"), (Status(answer), (string?)answer["reason"]));
     }
 
@@ -83,11 +83,11 @@ public class LettersTest
 
     // Without the list nothing changes, and an integral from a to b has no other letters yet.
     [Theory]
-    [InlineData("""{"left": "a", "relation": "=", "right": "a", "for all": "x"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"left": "a", "relation": "=", "right": "a", "for_all": "x"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "a", "relation": "=", "right": "a"}""", "'a' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "a", "is": "a^2/2", "antiderivative": "x^2/2"}""", "'a' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
-    [InlineData("""{"integral of": "x", "from": "0", "to": "1", "is": "1/2", "for all": ["x", "a"]}""", "'for all' is not known: an integral has \"integral of\", \"from\", \"to\", \"is\" and \"antiderivative\"")]
+    [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2"}""", "'a' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "a", "is": "a^2/2", "antiderivative": "x^2/2"}""", "'a' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "for_all": ["x", "a"]}""", "'for all' is not known: an integral has \"integral_of\", \"from\", \"to\", \"is\" and \"antiderivative\"")]
     public void WhereThereAreNone(string request, string reason) => Assert.Equal(("declined", reason), (Status(JsonNode.Parse(Claims.Check(request))!), (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
     // ---- true wherever both sides have a value
