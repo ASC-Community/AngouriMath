@@ -154,6 +154,17 @@ pole among its roots.
 | `x * ((x + a) / x) = a` | `{ 0 }` | `{ }` |
 | `x * (x + a) * ((x + a) / (a x)) = a` | `{ 0, -2a }` | `{ -2a }` |
 
+### `ToSympyCode` rounds the imaginary part of an argument too
+
+**Silent.** `round` takes the two parts apart, and the SymPy form moved the real one only.
+
+| `ToSympyCode("round(x)")`, run at | Was (2.11.2) | Now, and evaluated |
+|---|---|---|
+| `x = sqrt(-7/2)`, 1.87 i | `i` | `2 i` |
+| `x = 5/2 + 3/2 i` | `3 + i` | `2 + 2 i` |
+
+An argument that is a real number is written as before.
+
 ---
 
 ## 2.11.2 — since 2.11.1
