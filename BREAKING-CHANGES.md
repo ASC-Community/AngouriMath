@@ -57,6 +57,19 @@ decided by that, though every `x` solves it at `a = 0`. A closed statement could
 | `exists x in RR : a x = 0 and x > 0` | `False` | `a = 0` |
 | `forall x in RR : a x^2 + b x = 0 implies x = 0 or x = -b/a` | `True` | unevaluated |
 
+### The derivative of `max(u, v)` and `min(u, v)` has a value where `u` and `v` are equal throughout
+
+**Silent.** It was taken under the condition that `u` and `v` differ, which holds nowhere where they are one function written
+in two ways. The derivative of a remainder whose dividend does not vary had the like condition, that the dividend is no
+multiple of the divisor.
+
+| Derivative of | Was (2.11.2) | Now |
+|---|---|---|
+| `max(2 x - x, x)` | `NaN` at every `x` | `1` |
+| `max(sin(x)^2 + cos(x)^2, 1)` | `NaN` | `0` |
+| `(x - x) mod 2` | `NaN` | `0` |
+| `floor(x) mod 2`, at 5/2 | `NaN` | `0` |
+
 ---
 
 ## 2.11.2 — since 2.11.1
