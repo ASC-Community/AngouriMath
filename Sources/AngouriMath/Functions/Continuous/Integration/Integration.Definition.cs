@@ -831,10 +831,12 @@ namespace AngouriMath
         {
             var (lowest, highest) = lower < upper ? (lower, upper) : (upper, lower);
             var points = new List<Number.Real> { lowest };
-            var first = (lowest.EDecimal.Multiply(2).ToEInteger() + 1).ToInt64Checked();
-            var last = highest.EDecimal.Multiply(2).ToEInteger().ToInt64Checked();
+            // Integers of any size: the integral of Im(sqrt(x)) over [-10^20, 10^20] threw an OverflowException here.
+            // https://github.com/asc-community/AngouriMath/issues/3214
+            var first = lowest.EDecimal.Multiply(2).ToEInteger() + 1;
+            var last = highest.EDecimal.Multiply(2).ToEInteger();
             if (last - first < 64)
-                for (var k = first; k <= last; k++)
+                for (var k = first; k.CompareTo(last) <= 0; k += 1)
                     if (Number.Rational.Create(k, 2) is var point && point > lowest && point < highest)
                         points.Add(point);
             points.Add(highest);

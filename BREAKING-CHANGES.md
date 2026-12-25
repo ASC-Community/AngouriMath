@@ -380,6 +380,20 @@ takes the power of each member, and `Simplify` read `a - a` as 0. Where the oper
 
 [#3213](https://github.com/asc-community/AngouriMath/issues/3213)
 
+### A number whose power of ten is past an `int` no longer throws
+
+An `OverflowException` came out of a power of a power where the number was past about `10^(2 * 10^9)` on the way, and out of
+the integral of a real or an imaginary part with a bound past about `4.6 * 10^18`.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `((e^e^27)^(3/2))^(1/3)` | `OverflowException` | `+oo`, as `(e^e^27)^(1/3)` is |
+| `((e^e^27)^(-3/2))^(1/3)` | `OverflowException` | 0 |
+| `(ln(e^e^27) + 1)^(-3/2)` | `OverflowException` | 2.5767…e-18 |
+| `integral(im(sqrt(x)), x, -10^20, 10^20)` | `OverflowException` | `2/3 * 10^30` |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
