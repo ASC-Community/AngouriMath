@@ -55,6 +55,8 @@ public class SignsFromValuesTest
     [InlineData("e^ln(x^2)", "x^2")]
     [InlineData("(x^2)^(1/3)*(x^2)^(1/3)*(x^2)^(1/3)", "x^2")]
     [InlineData("(x^2)^(-4/3)", "(x^2)^(2/3)/x^4")]
+    // The rules write the cosine as 1/sqrt(1 + x). That root is not in the claim, and 1 + x is 4 + 4x over 4.
+    [InlineData("cos(arctan(sqrt(x)))*sqrt(4 + 4x) + 0*sqrt(1 + cos(arctan(sqrt(x))))", "2")]
     // Numbers taken out of a root.
     [InlineData("sqrt(4x)", "2sqrt(x)")]
     [InlineData("sqrt(8x)", "2sqrt(2)*sqrt(x)")]
