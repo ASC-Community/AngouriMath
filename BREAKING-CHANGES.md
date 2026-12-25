@@ -409,6 +409,19 @@ of the decimals, worked out `e` to that number in full and did not end. They hav
 
 [#3214](https://github.com/asc-community/AngouriMath/issues/3214)
 
+### `erf` of an argument past about `10^50` is 1, not 0
+
+**Silent.** The value was dropped as a rounding error against the size of the argument.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `erf(10^200)` | 0 | 1 |
+| `erf(-10^200)` | 0 | -1 |
+| `erf(e^(10^6))` | 0 | 1 |
+| `erfi(i * 10^70)` | 0 | `i` |
+
+[#3216](https://github.com/asc-community/AngouriMath/issues/3216)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
