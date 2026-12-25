@@ -20,7 +20,7 @@ public sealed class PolynomialInNames
     private PolynomialInNames(IEnumerable<KeyValuePair<string, Rational>> sum)
     {
         foreach (var (letters, c) in sum)
-            if ((terms[letters] = terms.GetValueOrDefault(letters) + c).IsZero) terms.Remove(letters);
+            if ((terms[letters] = terms.TryGetValue(letters, out var before) ? before + c : c).IsZero) terms.Remove(letters);
     }
 
     /// <summary>A fraction.</summary>
@@ -42,8 +42,22 @@ public sealed class PolynomialInNames
     /// <summary>Whether this is the polynomial 0. Two polynomials are equal if their difference is.</summary>
     public bool IsZero => terms.Count == 0;
 
+    /// <inheritdoc/>
+    public override bool Equals(object? other) => ReferenceEquals(this, other) || other is PolynomialInNames { terms: var others } && terms.Count == others.Count && terms.All(term => others.TryGetValue(term.Key, out var c) && c == term.Value);
+    /// <inheritdoc/>
+    public override int GetHashCode() => hash ??= terms.Aggregate(0, (all, term) => all ^ HashCode.Combine(term.Key, term.Value));
+
+    private int? hash;
+
+    /// <summary>One of the coefficients, always at the same product of letters, or 1 for the polynomial 0. Divided by it, multiples by numbers become equal.</summary>
+    internal Rational OneCoefficient => IsZero ? 1 : terms.MinBy(term => term.Key, StringComparer.Ordinal).Value;
+
     /// <summary>The coefficient of each product of letters: "aax" for a^2 x.</summary>
     public IReadOnlyDictionary<string, Rational> Terms => terms.AsReadOnly();
+
+    /// <summary>How long its numbers are.</summary>
+    internal long Length => length ??= Work.Length(terms.Values);
+    private long? length;
 
     /// <summary>The letters in this polynomial, in the order of the alphabet.</summary>
     public IEnumerable<char> Letters => terms.Keys.SelectMany(letters => letters).Distinct().Order();
@@ -60,14 +74,14 @@ public sealed class PolynomialInNames
     /// <summary>The number k for which this is k times the other, which is not 0. Null if there is none.</summary>
     public Rational? Over(PolynomialInNames other)
     {
+        if (!IsZero && terms.Count != other.terms.Count) return null;
         var (letters, c) = other.terms.First();
         var k = terms.GetValueOrDefault(letters) / c;
         return (this - k * other).IsZero ? k : null;
     }
 
     /// <summary>What this is with a polynomial in one unknown, or a number, in the place of each letter.</summary>
-    public Polynomial At(Func<char, Polynomial> values)
-        => terms.Aggregate(new Polynomial(), (sum, term) => sum + term.Key.Aggregate(new Polynomial(term.Value), (product, letter) => product * values(letter)));
+    public Polynomial At(Func<char, Polynomial> values) => new Values(values, new Work(double.PositiveInfinity)).Of(this);
 
     /// <summary>Such as "a*x^2 - 1/2*b*x + 5", the highest power of x first.</summary>
     public override string ToString()
@@ -81,5 +95,24 @@ public sealed class PolynomialInNames
             text += string.Join("*", size == 1 && letters != "" ? factors : factors.Prepend($"{size}"));
         }
         return text == "" ? "0" : text;
+    }
+}
+
+/// <summary>What polynomials in names are with these values in the place of the letters. Each is worked out once.</summary>
+internal sealed class Values(Func<char, Polynomial> letters, Work work)
+{
+    private readonly Dictionary<string, Polynomial> products = new() { [""] = new(1) };
+    private readonly Dictionary<PolynomialInNames, Polynomial> known = [];
+
+    public Polynomial Of(PolynomialInNames p) => known.TryGetValue(p, out var value) ? value
+        : known[p] = p.Terms.Aggregate(new Polynomial(), (sum, term) => work.Plus(sum, work.Times(Product(term.Key), new(term.Value))));
+
+    private Polynomial Product(string all)
+    {
+        if (products.TryGetValue(all, out var value)) return value;
+        value = products[""];
+        for (var k = 1; k <= all.Length; k++)
+            value = products.TryGetValue(all[..k], out var before) ? before : products[all[..k]] = work.Times(value, letters(all[k - 1]));
+        return value;
     }
 }

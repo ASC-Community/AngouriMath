@@ -25,6 +25,7 @@ public sealed class RootSetWithNamesTest
     private static void Proved(PolynomialInNames p, PolynomialInNames[] notZero, params RootWithNames[] claimed) => Assert.IsType<Finding.Proved>(RootSetWithNames.Check(p, notZero, claimed));
     private static void Refuted(string reason, PolynomialInNames p, PolynomialInNames[] notZero, params RootWithNames[] claimed) => Assert.Equal(new Finding.Refuted(reason), RootSetWithNames.Check(p, notZero, claimed));
     private static void Unknown(PolynomialInNames p, PolynomialInNames[] notZero, params RootWithNames[] claimed) => Assert.IsType<Finding.Unknown>(RootSetWithNames.Check(p, notZero, claimed));
+    private const string NotFound = "no proof was found, and no numbers for the names that show it to be false", Stopped = "the work was stopped before a proof was found, or numbers for the names that show it to be false";
 
     // ---- by hand
 
@@ -110,7 +111,7 @@ public sealed class RootSetWithNamesTest
     [Fact] public void AConditionThatIsNever0() => Proved(x - a, [5, 0], Is(a));
     [Fact] public void ASum() => Refuted("for a = 1, b = -1: every number is a root of the zero polynomial", (a + b) * (x - 1), [a, b], Is(1));
     // True, as a b is not 0 only where a is not. But a is not a product of the conditions.
-    [Fact] public void AFactorOfAConditionIsUnknown() => Unknown(a * x - 1, [a * b], Is(1, a));
+    [Fact] public void AFactorOfAConditionIsUnknown() => Assert.Equal(new Finding.Unknown(NotFound), RootSetWithNames.Check(a * x - 1, [a * b], [Is(1, a)]));
     // a^2 + b^2 + 1 is never 0 for real numbers. For b = 0 and a = i it is, and the examples are whole numbers.
     [Fact] public void ZeroForComplexNumbersOnlyIsUnknown() => Unknown((a * a + b * b + 1) * (x - 1), [], Is(1));
 
@@ -147,15 +148,28 @@ public sealed class RootSetWithNamesTest
     [Fact] public void ManyExamplesAreTried() => Refuted("for a = 60: every number is a root of the zero polynomial", (a - 60) * x, [], Is(0));
     // False for a = 200 only.
     [Fact] public void NotAllNumbersAreTried() => Unknown((a - 200) * x, [], Is(0));
+    // The root 1, 40 times as (k g)/(k g). Then each time with another g of 171 terms, and last 1 and -1 as g sqrt(1)/g and -g sqrt(1)/g.
+    // The last two are true, but not proved, as a^2 + 1 may be 0.
+    [Fact] public void ManyEqualRoots() => Proved(x - 1, [Sum(0)], [.. Enumerable.Range(1, 40).Select(k => Is(k * Sum(0), k * Sum(0)))]);
+    [Fact] public void ManyDifferentRoots() => Stops((a * a + 1) * (x - 1), g => [Is(g, g)]);
+    [Fact] public void ManyDifferentPairs() => Stops((a * a + 1) * (x * x - 1), g => [Sqrt(1, g, below: g), Sqrt(1, -1 * g, below: g)]);
+    private static void Stops(PolynomialInNames p, Func<PolynomialInNames, RootWithNames[]> roots)
+    {
+        var sums = Enumerable.Range(0, 40).Select(Sum).ToList();
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(new Finding.Unknown(Stopped), RootSetWithNames.Check(p, sums, [.. sums.SelectMany(roots)]));
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{time.Elapsed}");
+    }
+    private static PolynomialInNames Sum(int k) => Enumerable.Repeat(a + new Rational(1, k + 3) * b + 1, 17).Aggregate((PolynomialInNames)1, (product, f) => product * f);
     [Fact] public void WithoutNamesThereIsOneExample() => Unknown(x * x - 1, [], [Is(1), Is(-1), .. Both(1)]);
 
-    // (x - 1) (x - 2) ... (x - 36) (a - last)/below is false for a = last only. With a high degree or long numbers fewer examples are tried.
-    [Theory, InlineData(1, 0, true), InlineData(10, 0, false), InlineData(1, 600, false)]
+    // The roots of (x - 1/below) (x - 2/below) ... (x - 36/below) (a - last) are 1/below, ..., 36/below. That is false for a = last only. With a high degree or long numbers fewer examples are tried.
+    [Theory, InlineData(1, 0, true), InlineData(10, 0, false), InlineData(1, 60, false)]
     public void ALongSearchStops(int last, int powerBelow, bool refuted)
     {
-        PolynomialInNames p = (a - last) * new Rational(1, System.Numerics.BigInteger.Pow(7, powerBelow));
-        for (var k = 1; k <= 36; k++) p *= x - k;
-        Assert.Equal(refuted ? typeof(Finding.Refuted) : typeof(Finding.Unknown), RootSetWithNames.Check(p, [], [.. Enumerable.Range(1, 36).Select(k => Is(k))]).GetType());
+        var roots = Enumerable.Range(1, 36).Select(k => new Rational(k, System.Numerics.BigInteger.Pow(7, powerBelow))).ToList();
+        var p = roots.Aggregate(a - last, (product, root) => product * (x - root));
+        Assert.Equal(refuted ? typeof(Finding.Refuted) : typeof(Finding.Unknown), RootSetWithNames.Check(p, [], [.. roots.Select(root => Is(root))]).GetType());
     }
 
     // ---- x is not a name
