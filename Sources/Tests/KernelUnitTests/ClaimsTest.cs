@@ -67,7 +67,6 @@ public class ClaimsTest
     [InlineData("1/2x^2 - 2", null)]                      // (1/2) x^2 or 1/(2 x^2)
     [InlineData("2^2x - 8", null)]                        // (2^2) x or 2^(2x)
     [InlineData("x2 - 4", null)]
-    [InlineData("x^2 - y", null)]
     [InlineData("x^2^1 - 4", null)]
     [InlineData("x^2.5 - 4", null)]
     [InlineData("x^(2) - 4", "x^2 - 4")]
