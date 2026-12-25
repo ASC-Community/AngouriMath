@@ -127,6 +127,21 @@ a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
 
 [#3178](https://github.com/asc-community/AngouriMath/issues/3178)
 
+### `phi(p^k)` is `p^(k - 1) (p - 1)` only where `k` is known to be a whole number from 1 on
+
+**Silent.** The rule was used for every exponent, and `phi(2^0)` is 1.
+
+| Input, simplified | Was (2.11.2) | Now | At |
+|---|---|---|---|
+| `phi(2^x)` | `2 ^ (x - 1)` | `phi(2 ^ x)` | x = 0: was `1/2`, is 1 |
+| `phi(3^n)` | `2 * 3 ^ (n - 1)` | `phi(3 ^ n)` | n = 0: was `2/3`, is 1 |
+| `phi(7^n) * 2` | `12 * 7 ^ (n - 1)` | `2 * phi(7 ^ n)` | n = 0: was `12/7`, is 2 |
+| `phi(3^(n + 1))` | `2 * 3 ^ n` | `phi(3 ^ (1 + n))` | n = -1: was `2/3`, is 1 |
+| `phi(2^x) / 2^x` | `1/2` | `phi(2 ^ x) / 2 ^ x` | x = 0: was `1/2`, is 1 |
+
+Under a quantifier that says what `k` is, the rule is still used: `forall n in ZZ+: phi(2^n) = 2^(n - 1)` is `True`.
+[#3179](https://github.com/asc-community/AngouriMath/issues/3179)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`
