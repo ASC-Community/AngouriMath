@@ -59,7 +59,7 @@ public class ForEveryXTest
     [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for_all": "x"}""", "a power is above 100")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for_all has to be a text")]
-    [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for_all": "x"}""", "for all x, \"relation\" has to be =")]
+    [InlineData("""{"left": "x^2 + a^2", "relation": ">=", "right": "0", "for_all": ["x", "a"]}""", "with other letters than x, \"relation\" has to be = for now")]
     [InlineData("""{"left": "x", "right": "x", "for_all": "x"}""", "relation has to be a text")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
     [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for_all": "x"}""", "'y' is not known here: a number is written with fractions, x, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]

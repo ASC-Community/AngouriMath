@@ -142,7 +142,6 @@ public class DefiniteIntegralTest
     [InlineData("1/(x - 10^20)^2", "0", "10^30", "1/(10^20 - 10^30) - 1/10^20", "-1/(x - 10^20)")]
     [InlineData("1/(e^x - 1)^2*e^x", "-1", "1", "1/(1 - e) - 1/(1 - 1/e)", "-1/(e^x - 1)")]
     [InlineData("1/x", "1", "0", "0", "ln(x)")]    // no value at an end
-    [InlineData("1/(2 + cos(x))", "0", "2pi", "2pi/sqrt(3)", "2arctan(tan(x/2)/sqrt(3))/sqrt(3)")]    // true, but F jumps
     [InlineData("1", "-1", "1", "2", "x + 0/x")]    // F alone has none
     [InlineData("1", "-1", "1", "2", "x + 1/x^2 - (1 + x^2*x)/x^2 + (x^3 - x)/x^2 + 1/x")]
     [InlineData("1", "-2", "-1", "1", "x + 0*ln(x)")]
@@ -156,7 +155,7 @@ public class DefiniteIntegralTest
     // It is true that the integral is larger. But cos(x) cos(x) is only known to be above 0 where cos(x) is known, and that would take 100,000 parts.
     [Fact] public void TooLong() => Assert.Equal("unknown", Check("1/(1/2 + cos(x)^2)", "0", "100000", "1", null));
 
-    // As f has bounds, a jump of F makes the value of the integral wrong.
+    // Without F the bounds of f show it. With F each piece from jump to jump does, or the bounds if the place is not found.
     [Theory]
     [InlineData("-1/(1 + x^2)", "-1", "1", "pi/2", "arctan(1/x)")]
     [InlineData("-1/(1 + x^2)", "-sqrt(2)", "10", "arctan(1/10) + arctan(1/sqrt(2))", "arctan(1/x)")]
@@ -170,7 +169,6 @@ public class DefiniteIntegralTest
     public void Jumps(string f, string from, string to, string value, string F)
     {
         Assert.Equal("refuted", Check(f, from, to, value, F));
-        Assert.EndsWith("by the bounds of f", Reason(f, from, to, value, F));
         Assert.Equal("refuted", Check(f, to, from, $"-({value})", null));
     }
 

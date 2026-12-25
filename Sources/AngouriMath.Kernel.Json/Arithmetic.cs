@@ -99,6 +99,9 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
     private const int DeepestTerm = 200;
     private readonly Dictionary<Term, Term> seen = [];
 
+    /// <summary>The letters that a condition such as c = 0 gives a value, which is read in their place. Null for a letter that cannot be used now.</summary>
+    public Dictionary<string, CountedTerm?> Given { get; } = [];
+
     private Term Once(Term term) => seen.TryGetValue(term, out var same) ? same : seen[term] = term;
 
     /// <summary>Whether some a^b was read as e^(b ln a) where a is not known to be above 0. The claim says so, as it says nothing about x where a is below 0.</summary>
@@ -114,6 +117,7 @@ internal sealed class TermArithmetic(bool withX = false, string letters = "") : 
 
     public CountedTerm Name(string name, CountedTerm? argument) => (name, argument) switch
     {
+        (_, null) when Given.TryGetValue(name, out var value) => value ?? throw new NotReadException($"'{name}' cannot be in the value that a condition gives a letter, as {(name == "x" ? "the derivative is by x" : "it is given a value itself")}"),
         ("x", null) when withX => new(Term.X, 1, 1),
         (var one, _) when one.Length == 1 && letters.Contains(one) => argument is null ? new(Term.Letter(one[0]), 1, 1) : throw new NotReadException($"a multiplication sign is missing after {one}"),
         // |a| is the root of a^2, that is at least 0.
