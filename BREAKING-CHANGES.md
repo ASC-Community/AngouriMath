@@ -55,6 +55,22 @@ has a pole there. It is the library's own definite integral now, which sees both
 
 [#3173](https://github.com/asc-community/AngouriMath/issues/3173)
 
+### Two set builders with different bound names keep their own names
+
+**Silent.** A union, an intersection and a difference of two set builders, and their equality, are read in one bound name.
+It was that of the first also where the second has it as a free name, so `y < x` was read as `x < x`. A name that neither
+of them has is taken there now. `Set.Filter` with a condition on the bound name of the set builder does the same.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{ x : x > y } /\ { y : y < x }` | `{  }` | `{ x_1 : x_1 < x and x_1 > y }` |
+| `0 in ({ x : x > y } \/ { y : y < x })`, then x = 5 and y = 1 | `False` | `True` |
+| `3 in ({ x : x > y } \ { y : y < x })`, then x = 5 and y = 1 | `True` | `False` |
+| `{ x : x > x } = { y : x > y }` | `True` | `{  } = { y : x > y }` |
+| `{ x : x = x } = { y : x = y }` | `True` | `{ x : True } = { y : x = y }` |
+
+[#3175](https://github.com/asc-community/AngouriMath/issues/3175)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

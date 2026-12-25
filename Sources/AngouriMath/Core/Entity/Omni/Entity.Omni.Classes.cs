@@ -754,7 +754,17 @@ namespace AngouriMath
                     => Predicate.Substitute(Var, universalVoidConstant).GetHashCode();
 
                 /// <inheritdoc/>
-                public override Set Filter(Entity predicate, Variable over) => new ConditionalSet(Var, Predicate & predicate.Substitute(over, Var));
+                public override Set Filter(Entity predicate, Variable over)
+                    => over != Var && predicate.ContainsNode(Var)
+                        ? WithFreshName(predicate + over).Filter(predicate, over)
+                        : new ConditionalSet(Var, Predicate & predicate.Substitute(over, Var));
+
+                /// <summary>This set with a bound name that neither its predicate nor <paramref name="other"/> has.</summary>
+                internal ConditionalSet WithFreshName(Entity other)
+                {
+                    var fresh = Variable.CreateUnique(Predicate + Var + other, Var is Variable { Name: var name } ? name : "t");
+                    return (ConditionalSet)New(fresh, Predicate.Substitute(Var, fresh));
+                }
             }
             #endregion
 
