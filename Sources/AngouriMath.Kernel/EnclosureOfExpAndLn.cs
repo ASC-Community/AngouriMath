@@ -45,9 +45,15 @@ public readonly partial record struct Enclosure
             sum += term;
         }
         if (up) sum += term;
-        var power = new Rational(sum, one);
-        for (; s > 0; s--) power = up ? -RoundedDown(-power * power, work) : RoundedDown(power * power, work);
-        return power;
+        // The power is sum 2^k. Without its zeros at the end, sum has at most as many digits as the work, also where the power is as large as e^16384.
+        var k = -work;
+        for (; s > 0; s--)
+        {
+            sum *= sum;
+            var rest = Math.Max(0, (int)sum.GetBitLength() - work);
+            (sum, k) = (up ? -(-sum >> rest) : sum >> rest, 2 * k + rest);
+        }
+        return sum * PowerOf2(k);
     }
 
     /// <summary>An enclosure of ln x for x above 0, or null if none is found.</summary>

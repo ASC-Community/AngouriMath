@@ -25,7 +25,7 @@ public static class DefiniteIntegral
     /// The integral up to infinity is the limit of F(v) - F(u) for v that goes to infinity. With v = 1/h that is a limit for h that goes to 0, see <see cref="Ways"/>.
     /// F is only a help for the proof. If it is not given or does not help, the bounds of f can still show that the value is wrong.
     /// </remarks>
-    public static Finding Is(Term f, End a, End b, Term value, Term? F = null)
+    public static Finding Is(Term f, IntegralEnd a, IntegralEnd b, Term value, Term? F = null)
     {
         if (a.Infinite * b.Infinite == 1) return new Finding.Unknown("both ends are the same infinity");
         // One x that may be between the ends.
@@ -66,7 +66,7 @@ public static class DefiniteIntegral
     private readonly record struct Way(Term X, Term From, Term To);
 
     /// <summary>The line from a to b. With x = 1/h, the x from 5 to infinity are h from 1/5 to 0, and "x goes to infinity" is "h goes to 0". For -infinity it is x = -1/h.</summary>
-    private static Way[] Ways(End a, End b)
+    private static Way[] Ways(IntegralEnd a, IntegralEnd b)
     {
         return (a.Number, b.Number) switch
         {
@@ -82,7 +82,7 @@ public static class DefiniteIntegral
     }
 
     /// <summary>F(b) - F(a), with a limit in the place of a value if there is none. Null if it is not shown that the theorem holds.</summary>
-    private static Term? Difference(Term F, Term f, End a, End b, out string? near, out string how)
+    private static Term? Difference(Term F, Term f, IntegralEnd a, IntegralEnd b, out string? near, out string how)
     {
         var (sum, places, cuts, hasLimits, slope) = ((Term?)null, new List<Term>(), "", false, Derivative.Of(F)!);
         (near, how) = (null, "");
@@ -93,7 +93,7 @@ public static class DefiniteIntegral
             var difference = isX ? Difference(F, slope, f, way.From, way.To, out var place, places, out var limits) : Difference(F.At(way.X), slope.At(way.X), f.At(way.X), way.From, way.To, out place, places, out limits);
             if (difference is null)
             {
-                near = isX || place is null ? $"{place}" : place.Value.Sign <= 0 ? $"{(way.X is Term.Quotient(Term.Constant { Value.Sign: 1 }, _) ? End.Infinity : End.MinusInfinity)}" : $"{way.X.At(place.Value)}";
+                near = isX || place is null ? $"{place}" : place.Value.Sign <= 0 ? $"{(way.X is Term.Quotient(Term.Constant { Value.Sign: 1 }, _) ? IntegralEnd.Infinity : IntegralEnd.MinusInfinity)}" : $"{way.X.At(place.Value)}";
                 return null;
             }
             sum = sum is null ? difference : sum + difference;
@@ -144,7 +144,7 @@ public static class DefiniteIntegral
                 var way = Decide.SignOf(d - c) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
                 var ((atC, limitC), (atD, limitD)) = (AtEnd(c, way), AtEnd(d, -way));
                 if (!Enclosure.ForAllParts(c, d, 0, asksForSigns, ref work, IsShown, out near, out stuck, mostCuts, mostWork)) return null;
-                limits |= (limitC ?? limitD) is not null;
+                limits |= (limitC ?? limitD) is not null && HasX();
                 return atD - atC;
 
                 bool IsShown(Part part, Rational start, Rational width)
@@ -161,14 +161,17 @@ public static class DefiniteIntegral
             {
                 var value = F.At(c, out var steps);
                 work += 100 + steps;
-                // No enclosure of a part has more digits than this.
-                if (side == 0 || Enclosure.Of(value, 320) is not null) return (value, null);
+                // No enclosure of a part has more digits than this. If F has no x in it, f may still need a limit: 0/(1/h) has no value for h = 0.
+                if (side == 0 || Enclosure.Of(value, 320) is not null && HasX()) return (value, null);
                 var limit = new OneSidedLimit(c, side);
                 var number = limit.SizeOf(F)?.Limit;
                 work += limit.Work;
                 return number is null ? (value, null) : (number.At(c), limit);
             }
         }
+
+        // A term with x in it has no enclosure if no x is given.
+        bool HasX() => Enclosure.Of(F, 64) is null;
 
         // F and f have a value for all x of the part but the end, and so has the derivative of F.
         bool HasSlopes(PartWithoutEnd part) => part.HasSlope(F) && part.HasSlope(f);

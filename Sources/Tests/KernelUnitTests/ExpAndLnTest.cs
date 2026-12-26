@@ -68,6 +68,20 @@ public class ExpAndLnTest
         Assert.Equal(1 + 2 * x, Enclosure.ExpOfPositive(x, 10, up: true));
     }
 
+    // e^16000 is a number of 64 digits with 23,000 zeros at the end. With these zeros in each step it takes more than five times as long, and twice the memory. Only the memory does not depend on the computer.
+    [Fact] public void ZerosAreLeftOutOnTheWay()
+    {
+        foreach (var up in new[] { false, true })
+        {
+            _ = Enclosure.ExpOfPositive(16_000, 64, up);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var power = Enclosure.ExpOfPositive(16_000, 64, up);
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Equal(23_084, power.Numerator.GetBitLength());
+            Assert.True(bytes < 14_000, $"{bytes} bytes");
+        }
+    }
+
     [Fact] public void LnFromPoorGuesses()
     {
         foreach (var x in new Rational[] { 2, 10, new(1, 3), new(11, 10) })

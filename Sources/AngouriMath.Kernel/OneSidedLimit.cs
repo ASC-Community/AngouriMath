@@ -80,7 +80,8 @@ internal sealed class OneSidedLimit(Term c, int side)
             Term.SquareRoot(var a) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Sqrt(p.Factor), p.Power / 2, p.LogPower / 2, Times(new(1, 2), p.Exponent), turns) : null,
             // This is a^k.
             Term.Exponential(Term.Product(Term.Constant(var k), Term.Logarithm(var a))) => Of(a) is { Sign: Sign.Positive } p ? New(Term.Exp(k * Term.Ln(p.Factor)), k * p.Power, k * p.LogPower, Times(k, p.Exponent), turns) : null,
-            Term.Exponential(var a) => New(1, 0, 0, a, turns),
+            // If a goes to -infinity, e^a goes to 0. As slowly as a power of L does, that is all that is known.
+            Term.Exponential(var a) => Of(a) is { Order: > 0, Power.IsZero: true, Grows: 0, Sign: Sign.Negative } ? New(0, 0, 0) : New(1, 0, 0, a, turns),
             // For a close to K h^p L^q e^E, ln a is close to ln K - p L + q ln L + E. And L/E and (ln L)/L go to 0.
             Term.Logarithm(var a) => Of(a) is not { Sign: Sign.Positive } p ? null : p.Exponent is { } exponent ? Of(exponent) : p.Order == 0 ? New(Term.Ln(p.Factor), 0, 0) : New(-p.Power, 0, 1),
             // They are from -1 to 1, so divided by L they go to 0, also where a has no limit.
@@ -104,9 +105,8 @@ internal sealed class OneSidedLimit(Term c, int side)
         if (SizeOf(exponent, turns) is not { } e) return null;
         if (e.Limit is { } limit) return New(factor * Term.Exp(limit), power, logPower);
         if (e.Sign is not (Sign.Positive or Sign.Negative)) return ShowsZero(exponent) ? New(factor, power, logPower) : null;
-        if (e.Grows == 0 && e.Power.IsZero)
-            // The exponent goes to infinity as slowly as L does, so nothing is known next to a power of h.
-            return e.Sign == Sign.Negative && power.IsZero && logPower.IsZero ? New(0, 0, 0) : null;
+        // The exponent goes to infinity or -infinity as slowly as a power of L does, so nothing is known next to a power of h.
+        if (e.Grows == 0 && e.Power.IsZero) return null;
         return New(factor, power, logPower) with { Exponent = exponent, Grows = e.Sign == Sign.Positive ? 1 : -1 };
     }
 

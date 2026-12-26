@@ -147,10 +147,10 @@ public static class Claims
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
 
-        End End(string part) => Text(json[part], part).Trim().ToLowerInvariant() switch
+        IntegralEnd End(string part) => Text(json[part], part).Trim().ToLowerInvariant() switch
         {
-            "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => Kernel.End.Infinity,
-            "-infinity" or "-inf" or "-oo" or "-\u221e" => Kernel.End.MinusInfinity,
+            "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => IntegralEnd.Infinity,
+            "-infinity" or "-inf" or "-oo" or "-\u221e" => IntegralEnd.MinusInfinity,
             _ => Read(part, numbers)
         };
     }

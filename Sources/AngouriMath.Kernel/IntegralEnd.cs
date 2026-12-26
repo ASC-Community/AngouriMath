@@ -7,24 +7,26 @@
 namespace AngouriMath.Kernel;
 
 /// <summary>An end of an integral: a number, or infinity, or -infinity.</summary>
-public readonly record struct End
+public sealed record IntegralEnd
 {
+    private IntegralEnd(Term? number, int infinite) => (Number, Infinite) = (number, infinite);
+
     /// <summary>The number, without x, or null for infinity and -infinity.</summary>
-    public Term? Number { get; private init; }
+    public Term? Number { get; }
     /// <summary>1 for infinity, -1 for -infinity, and 0 for a number.</summary>
-    public int Infinite { get; private init; }
+    public int Infinite { get; }
 
     /// <summary>infinity, larger than each number.</summary>
-    public static End Infinity { get; } = new() { Infinite = 1 };
+    public static IntegralEnd Infinity { get; } = new(null, 1);
     /// <summary>-infinity, smaller than each number.</summary>
-    public static End MinusInfinity { get; } = new() { Infinite = -1 };
+    public static IntegralEnd MinusInfinity { get; } = new(null, -1);
 
     /// <summary>A number.</summary>
-    public static implicit operator End(Term number) => new() { Number = number };
+    public static implicit operator IntegralEnd(Term number) => new(number ?? throw new ArgumentNullException(nameof(number)), 0);
     /// <summary>A fraction.</summary>
-    public static implicit operator End(Rational number) => new() { Number = number };
+    public static implicit operator IntegralEnd(Rational number) => (Term)number;
     /// <summary>A whole number.</summary>
-    public static implicit operator End(int number) => new() { Number = number };
+    public static implicit operator IntegralEnd(int number) => (Term)number;
 
     /// <summary>Such as "pi/2" or "-infinity".</summary>
     public override string ToString() => Number?.ToString() ?? (Infinite < 0 ? "-infinity" : "infinity");

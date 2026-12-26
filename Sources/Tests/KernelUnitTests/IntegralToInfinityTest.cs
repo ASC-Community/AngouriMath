@@ -173,6 +173,27 @@ public class IntegralToInfinityTest
     [InlineData("-1/(1 + (x + 3)^2) - 1/(1 + (x + 4)^2)", "-infinity", "-1", "0", "arctan(1/(x + 3)) + arctan(1/(x + 4))", "the integral is F(b) - F(a) for each piece of the line, cut at x = -4, -3, with a limit")]
     public void Reason(string f, string from, string to, string value, string F, string near) => Assert.StartsWith(near, (string?)Answer(f, from, to, value, F)["reason"]);
 
+    // F has no x in it, so it has a value for h = 0, and f has none.
+    [Theory]
+    [InlineData("0/(x + 1)", "0", "infinity", "0", "5", "proved")]
+    [InlineData("0/(x^2 + 1)", "infinity", "-infinity", "0", "sqrt(2)*pi", "proved")]
+    [InlineData("0/(x + 1)", "0", "infinity", "5", "5", "refuted")]
+    [InlineData("0/x", "0", "1", "0", "5", "proved")]
+    [InlineData("0/(x - 10^30)", "0", "infinity", "0", "5", "proved")]
+    [InlineData("0*ln(x - 10)", "0", "infinity", "0", "5", "unknown")]
+    [InlineData("0", "0", "infinity", "0", "ln(-1)", "unknown")]
+    public void FWithoutX(string f, string from, string to, string value, string F, string status) => Assert.Equal(status, Check(f, from, to, value, F));
+
+    [Fact] public void AnEndIsANumberOrInfinite()
+    {
+        Assert.Null(default(IntegralEnd));
+        Assert.Throws<ArgumentNullException>(() => (IntegralEnd)(Term)null!);
+        Assert.Empty(typeof(IntegralEnd).GetConstructors());
+        Assert.Equal(((Term?)Pi, 0, "pi"), (((IntegralEnd)Pi).Number, ((IntegralEnd)Pi).Infinite, $"{(IntegralEnd)Pi}"));
+        Assert.Equal((null, 1, "infinity"), (IntegralEnd.Infinity.Number, IntegralEnd.Infinity.Infinite, $"{IntegralEnd.Infinity}"));
+        Assert.Equal((null, -1, "-infinity"), (IntegralEnd.MinusInfinity.Number, IntegralEnd.MinusInfinity.Infinite, $"{IntegralEnd.MinusInfinity}"));
+    }
+
     // The limit is another number than a careless proof would take. Next to each is that number.
     [Theory]
     [InlineData("1/(1 + x^2)", "0", "infinity", "0", "arctan(x)")]    // 0
@@ -225,6 +246,8 @@ public class IntegralToInfinityTest
             (Exp(u) * Exp(-1 * u), "1; 0; 0; ; 0"), (Exp(u + 1) / Exp(u), "1*exp(1); 0; 0; ; 0"), (Exp(u) - Exp(u), "0; 1; 0; ; -1"), (Exp(u) + u, "1; 0; 0; 1/x; 1"), (u + Exp(-1 * u), "1; -1; 0; ; 1"), (Exp(-1 * u) + X, "1; 1; 0; ; -1"),
             (Exp(u) + Exp(2 * u), "1; 0; 0; 2*(1/x); 1"), (Exp(2 * u) + Exp(u), "1; 0; 0; 2*(1/x); 1"), (Exp(u) + 3 * Exp(u + 1), "1*(1*exp(-1)) + 3; 0; 0; 1/x + 1; 1"), (Ln(Exp(u) + 1), "1; -1; 0; ; 1"), (Ln(X * Exp(-1 * u)), "-1; -1; 0; ; 1"), (Ln(-1 * Exp(u)), null),
             (Exp(Ln(X) * 3), "0; 0; 0; ; 0"), (Exp(-3 * Ln(X) + 1), null), (X * Exp(Ln(X) * 3), "0; 1; 0; ; -1"), (Exp(new Rational(1, 3) * Ln(Exp(u))), "1; 0; 0; 1/3*(1/x); 1"), (1 - (1 + X * X * X * Exp(-1 * u)), "0; 1; 0; ; -1"), (Sin(X * X * X * Exp(-1 * u)), "0; 0; 0; ; 0"), (Exp(Sqrt(u)), "1; 0; 0; sqrt(1/x); 1"), (Exp(Exp(u)), "1; 0; 0; exp(1/x); 1"), (Exp(-1 * Exp(u)) * Exp(u), "1; 0; 0; -exp(1/x) + 1/x; -1"),
+            // As slowly as a power of L
+            (Exp(-1 * Sqrt(-1 * Ln(X))), "0; 0; 0; ; 0"), (Exp(-1 * Ln(X) * Ln(X)), "0; 0; 0; ; 0"), (Exp(Sqrt(-1 * Ln(X))), null), (Exp(Ln(X) * Ln(X)), null), (u * Exp(-1 * Ln(X) * Ln(X)), "0; -1; 0; ; 1"), (Exp(u - Sqrt(-1 * Ln(X))) * Exp(-1 * u), null), (Exp(-1 * u - Ln(X) * Ln(X)) * Exp(u) * X, null),
             (Arctan(Exp(u)), "pi/2; 0; 0; ; 0"), (Arctan(-1 * Exp(u)), "(-pi)/2; 0; 0; ; 0"), (Sin(Exp(u)), "0; 0; 1; ; 1"), (Exp(u * hidden0), null), (Exp(u - u), "1; 0; 0; ; 0"), (Exp(u * u - u * u + u), "1; 0; 0; 1/x*(1/x) - 1/x*(1/x) + 1/x; 1"), (hidden0 * Exp(u), "(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))*1; 0; 0; 1/x; 1"),
             (u + 1 - u, "1; 0; 0; ; 0"), (u - (u + X), "-1; 1; 0; ; -1"), (Ln(X) - Ln(3 * X), "0 - ln(3); 0; 0; ; 0"), (2 * Ln(X) - Ln(X * X + X * X * X), "0; 0; 0; ; 0"), (Ln(X) / 2 - Ln(Sqrt(5 * X)), "0 - ln(sqrt(5)); 0; 0; ; 0"), (Ln(2 * X) * 3 - 3 * Ln(X), "ln(2)*3 + 0; 0; 0; ; 0"), (Ln(2 * X) / 3 - Ln(X) / 3, "ln(2)/3 + 0; 0; 0; ; 0"), (u - Ln(2 * Exp(u) + 1), "0 - ln(2); 0; 0; ; 0"),
             (u + X - 2 * u, "-1; -1; 0; ; 1"), (Ln(X) - Ln(3 * X) + u - u, "0 - ln(3) + 0 + 0; 0; 0; ; 0"), (Ln(Ln(u)) - Ln(3 * Ln(u)), "0; 0; 1; ; 1"), (u * u + u - u * u, "0; -2; 0; ; 1"), (Sin(u) * Ln(X) - Sin(u) * Ln(X), "0; 1; 0; ; -1")
@@ -275,7 +298,7 @@ public class IntegralToInfinityTest
         var (t, u, v) = (X, X, Exp(X));
         for (var k = 0; k < 20_000; k++) (t, u, v) = (Exp(-1 * X) * t, X - u, Ln(v) + X);
         Finding?[] found = [];
-        var thread = new Thread(() => found = [DefiniteIntegral.Is(1, 1, End.Infinity, 1, t), DefiniteIntegral.Is(1, End.MinusInfinity, End.Infinity, 1, u), DefiniteIntegral.Is(v, 1, End.Infinity, 1, X)], size);
+        var thread = new Thread(() => found = [DefiniteIntegral.Is(1, 1, IntegralEnd.Infinity, 1, t), DefiniteIntegral.Is(1, IntegralEnd.MinusInfinity, IntegralEnd.Infinity, 1, u), DefiniteIntegral.Is(v, 1, IntegralEnd.Infinity, 1, X)], size);
         thread.Start();
         thread.Join();
         Assert.All(found, finding => Assert.IsNotType<Finding.Proved>(finding));
