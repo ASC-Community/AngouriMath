@@ -115,6 +115,8 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("sqrt(x) * sqrt(x - 1) = -sqrt(2)", "{ }", "for x = -1 the kernel has no value")]
     // The interval has three of them.
     [InlineData("(x - 1) * (x - 1 - 10^(-12)) * (x - 1 + 10^(-12))/x = 0", "{ 1.00000000000000001 }", "whether there are other solutions: 999999999999/1000000000000 is too close to another number that can be one")]
+    // 0, but the kernel does not see that. So it is not asked which side of 0 it is on.
+    [InlineData("sqrt(x - 1) = 1", "{ 2, arcsin(sin(1/2)) - 1/2 }", "whether 2*arctan(")]
     // The same number twice, but the kernel does not see it.
     [InlineData("ln(x) = 1", "{ e, e + (10^(-90))^20 }", "whether exp(1) + ")]
     public void ProvedInPart(string equation, string answer, string leftOut)
