@@ -143,6 +143,18 @@ public class IntegralThatGrowsTest
         Assert.Equal("unknown", Check(f, point, point, pole: point));
     }
 
+    // The point that is named is the wrong one, and the integral grows at an end.
+    [Theory]
+    [InlineData("1/x", "1", "infinity", "5")]
+    [InlineData("1/sqrt(x)", "1", "infinity", "0")]
+    [InlineData("x^(-3/2)", "0", "1", "1")]
+    [InlineData("1/abs(x)^(3/2)", "-1", "1", "1/2")]
+    public void WrongPoint(string f, string from, string to, string point)
+    {
+        Assert.Equal("proved", Check(f, from, to, pole: point));
+        Assert.Equal("refuted", Check(f, to, from, pole: point, value: "3"));
+    }
+
     // ---- claims that are false, or true and not shown
 
     [Theory]
@@ -235,6 +247,37 @@ public class IntegralThatGrowsTest
         Term[] others = [Sqrt(Sqrt(X * X) - X), Sqrt((X - X) * (X - X)), Sqrt(0), Arctan(1 / (1 + Sqrt(1 - X / X))), Sqrt(1 - X / Sqrt(X * X))];
         foreach (var t in others)
             Assert.Equal(new Finding.Unknown("at no place that is shown to be from a to b it is shown that F goes to infinity or to -infinity"), At(1, 0, 1, 0, 1 / X + t));
+    }
+
+    [Fact] public void Sides()
+    {
+        var (minus, plus, zero, none) = (IntegralEnd.MinusInfinity, IntegralEnd.Infinity, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), Ln(-1));
+        Check([1], 0, 1, 0);
+        Check([-1], 0, 1, 1);
+        Check([-1, 1], 0, 1, 1 / Pi);
+        Check([-1, 1], minus, plus, Pi);
+        Check([1], 2, plus, 2);
+        Check([1], 2, plus, plus);
+        Check([1], minus, 2, minus);
+        Check([], 0, 1, 2);
+        Check([], 0, 1, -1);
+        Check([], 1, 1, 1);
+        Check([], 0, 1, plus);
+        Check([], minus, 1, plus);
+        Check([], plus, plus, plus);
+        // it is not shown that the third number is 0
+        Check([], zero, 1, 0);
+        Check([], 0, 1, zero);
+        // no value
+        Check([], none, 1, 1);
+        Check([], none, plus, plus);
+        Check([], minus, plus, none);
+
+        static void Check(int[] sides, IntegralEnd from, IntegralEnd to, IntegralEnd place)
+        {
+            Assert.Equal(sides, new IntegralPlace(from, to, place).Sides.Order());
+            Assert.Equal(sides, new IntegralPlace(to, from, place).Sides.Order());
+        }
     }
 
     [Fact] public void ThePlace()

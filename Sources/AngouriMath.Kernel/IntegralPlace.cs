@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 namespace AngouriMath.Kernel;
+
 /// <summary>A place that is claimed to be a or b, or a number between them, for an integral from a to b. An infinite one has to be an end.</summary>
 /// <param name="from">The start, a.</param><param name="to">The end, b.</param><param name="place">The place. It need not be trusted.</param>
 public sealed class IntegralPlace(IntegralEnd from, IntegralEnd to, IntegralEnd place)

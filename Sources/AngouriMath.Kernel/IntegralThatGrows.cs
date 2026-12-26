@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 namespace AngouriMath.Kernel;
+
 /// <summary>Checks the claim that f has no integral from a to b, because it grows without limit at one end of a piece of the line.</summary>
 public static class IntegralThatGrows
 {
