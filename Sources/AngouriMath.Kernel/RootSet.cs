@@ -62,11 +62,11 @@ public static class RootSet
         foreach (var one in different)
             foreach (var other in different)
                 if (one != other && one.Overlaps(other)) return new Finding.Refuted($"{one} and {other} overlap");
+        foreach (var one in different)
+            if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
         foreach (var x in exact)
             foreach (var one in different)
                 if (one.Contains(x)) return new Finding.Refuted($"{x} is in {one}, so a root is given twice");
-        foreach (var one in different)
-            if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
 
         var (count, given) = (p.CountDifferentRealRoots(), different.Count + exact.Count);
         return given == count ? new Finding.Proved() : new Finding.Refuted($"there are {count} different real roots, and {given} are given");
