@@ -38,6 +38,9 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <summary>Notes that a list of roots that is not shown to be all of them is about to be answered.</summary>
         internal static void Note() => mayLackRoots = hasSearched = true;
 
+        /// <summary>Forgets what is noted, for an equation that is solved again.</summary>
+        internal static void StartAnew() => mayLackRoots = false;
+
         /// <summary>Whether a search was made since a statement was asked, whatever its answer rests on.</summary>
         [ThreadStatic] private static bool hasSearched;
 
@@ -65,7 +68,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             mayLackRoots = false;
             try
             {
-                var answer = solve(expression, x);
+                var answer = CompletedRoots.OrWithout(expression, x, solve);
                 if (mayLackRoots && answer is { } && IsEmpty(answer))
                 {
                     if (MathS.Settings.Codomain.Value != Core.Domain.Real || !HasNoRealRoot(expression, x) && !HasNoRootBetweenTwoRadicals(expression, x))
@@ -104,7 +107,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 (searched, searchedUnder) = (new(), SettingsState.Snapshot());
             var (remembered, under) = (searched, searchedUnder);
             var question = (solve, statement, x);
-            if (remembered.TryGetValue(question, out var known))
+            if (CompletedRoots.AreAsked && remembered.TryGetValue(question, out var known))
             {
                 mayLackSolutions = known.MayLackSolutions;
                 hasSearched = true;
@@ -117,7 +120,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 var answer = solve(statement, x);
                 mayLackSolutions = mayLackRoots;
                 // With another name in it, a statement is answered by what is known of the name where it is asked.
-                if (hasSearched && statement.Vars.All(name => name == x) && SettingsState.StillHolds(under))
+                if (hasSearched && CompletedRoots.AreAsked && statement.Vars.All(name => name == x) && SettingsState.StillHolds(under))
                 {
                     if (remembered.Count >= MostSearchesRemembered)
                         remembered.Clear();

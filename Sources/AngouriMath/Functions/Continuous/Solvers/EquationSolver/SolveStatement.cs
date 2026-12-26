@@ -99,6 +99,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         case RootVerdict.ShownNotARoot:
                             return Unsolved(equation, x);
                         case RootVerdict.Spurious:
+                            NumericalSolving.CompletedRoots.NoteLeftOut();
                             survivors ??= finite.Take(index).ToList();
                             failed = true;
                             failedARealCandidate |= IsARealNumber(root);

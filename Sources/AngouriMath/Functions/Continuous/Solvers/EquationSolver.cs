@@ -68,6 +68,8 @@ namespace AngouriMath.Functions.Algebra
             {
                 var finite = finiteSet.Select(simplifier)
                     .Where(elem => elem.IsFinite && factorizer(equation.Substitute(x, elem)).IsFinite).ToSet();
+                if (finite is not FiniteSet kept || kept.Count < finiteSet.Count)
+                    NumericalSolving.CompletedRoots.NoteLeftOut();
                 // An equation written out as expr = 0 has had its answers checked against it
                 // since the extraneous root of ln(x) + ln(x+1) = 0 was fixed, but the same
                 // equation written as the bare expr came through here instead and was only

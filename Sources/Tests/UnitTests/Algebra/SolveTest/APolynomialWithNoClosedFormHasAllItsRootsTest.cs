@@ -206,6 +206,91 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
+        /// The root 0 of a polynomial that has x as a factor, written nested or multiplied out. The iteration came to
+        /// 2.7 10^-1313 for it, at which every term is as small as the next, and that was read as no root.
+        /// </summary>
+        [Theory]
+        [InlineData(Domain.Complex, "((((4 - x)^2 - x)^2 - x)^2 - x)^2 * x - x", 17)]
+        [InlineData(Domain.Complex, "x * ((((4 - x)^2 - x)^2 - x)^2 - x)^2 + x", 17)]
+        [InlineData(Domain.Complex, "x^2 * ((((4 - x)^2 - x)^2 - x)^2 - x)^2 - 3 * x^2", 17)]
+        [InlineData(Domain.Complex, "x * ((((4 - x)^2 - x)^2 - x)^2 - x)^2 - 3 * x * (x - 1)", 17)]
+        [InlineData(Domain.Complex, "((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x) * x + pi * x)", 17)]
+        [InlineData(Domain.Complex, "x * (((x^2 + 1/2 * x + 3)^2 + (1 + i) * x)^5 - e * x) + sqrt(2) * x", 21)]
+        [InlineData(Domain.Complex, "x * (((x^2 + pi * x + pi)^2 + i * x)^2 + (1 + i) * x)^3 - 2 * x * (x - i)", 25)]
+        [InlineData(Domain.Complex, "(x - 1) * (x - 2) * (x - 3) * (x - 4) * (x + 1) * (x + 2) * (x + 3) * (x + 4) * (x + 5) * (x + 6) * x * (x^5 - 2/9) - 8/5 * x", 16)]
+        [InlineData(Domain.Complex, "((((x^2 - 2x)^2 - 2x)^2 - 2x)^2 - 2x)^2 - 2x", 32)]
+        [InlineData(Domain.Real, "((((4 - x)^2 - x)^2 - x)^2 - x)^2 * x - x", 17)]
+        [InlineData(Domain.Real, "(((x^2 + sqrt(2))^2 + x)^2 + x)^3 * x + x", 1)]
+        [InlineData(Domain.Real, "(((x^2 + sqrt(2) * x + 3)^2 + x)^2 + x)^3 * x + x", 1)]
+        [InlineData(Domain.Real, "(((x^2 + pi * x + 3)^2 + x)^2 + x)^3 * x + x", 3)]
+        [InlineData(Domain.Real, "(((x^2 + pi * x + 5)^2 + x)^2 + 1)^3 * x + x", 1)]
+        [InlineData(Domain.Real, "x * (((x^2 + pi * x + 5)^2 + x)^2 + x)^3 + x", 1)]
+        [InlineData(Domain.Real, "(((x^2 + pi * x + 5)^2 + x)^2 + x)^2 * x + x", 1)]
+        [InlineData(Domain.Real, "((x^2 + pi * x + 5)^2 + x)^5 * x + x", 1)]
+        [InlineData(Domain.Real, "((((x^2 + 2)^2 + x)^2 + x)^2 + x)^2 * x + x", 1)]
+        [InlineData(Domain.Real, "(((x^2 + x + 3)^2 + x)^2 + x)^3 * x + x", 1)]
+        [InlineData(Domain.Real, "x * ((((3 - x)^2 + x)^2 + x)^2 + x)^2 + x", 1)]
+        [InlineData(Domain.Real, "((x^2 + sqrt(2) * x + pi)^4 + x)^3 * x + x", 1)]
+        [InlineData(Domain.Real, "x * ((((sqrt(2) - x)^2 - x)^2 - x)^2 - x)^2 - x", 11)]
+        public void ThePolynomialHasTheRootZeroExactly(Domain domain, string polynomial, int distinct)
+        {
+            var roots = RootsOver(domain, polynomial);
+            AreRoots(polynomial, distinct, roots);
+            Assert.Contains(roots, root => root is Integer { IsZero: true });
+        }
+
+        /// <summary>And in a statement with another condition beside the equation.</summary>
+        [Theory]
+        [InlineData("((((x^2 + 2)^2 + x)^2 + x)^2 + x)^2 * x + x = 0 and x < 1", "{ 0 }")]
+        [InlineData("((((x^2 + 2)^2 + x)^2 + x)^2 + x)^2 * x + x = 0 or x = 7", "{ 0, 7 }")]
+        [InlineData("(((x^2 + x + 3)^2 + x)^2 + x)^3 * x + x = 0 and x >= 0", "{ 0 }")]
+        public void TheRootZeroIsThereBesideAnotherCondition(string statement, string roots)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Equal(roots.ToEntity(), statement.ToEntity().Solve("x").InnerSimplified);
+        }
+
+        /// <summary>0 is a root of the Chebyshev and of the logistic map iterated, and not one where it is left out.</summary>
+        [Theory]
+        [InlineData("((((((((x - 2)^2 - 4) - 2)^2 - 4) - 2)^2 - 4) - 2)^2 - 4) - x = 0 and not x = 0", 15)]
+        [InlineData("1 - (1 - 2 * (1 - (1 - 2 * (1 - (1 - 2 * (1 - (1 - 2x)^2))^2))^2))^2 - x = 0 and not x = 0", 15)]
+        [InlineData("1 - (1 - 2 * (1 - (1 - 2 * (1 - (1 - 2 * (1 - (1 - 2x)^2))^2))^2))^2 - x = 0 and x >= 0", 16)]
+        public void ARootThatIsZeroIsNotANumberCloseToZero(string statement, int distinct)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Equal(distinct, Assert.IsType<Set.FiniteSet>(statement.ToEntity().Solve("x").InnerSimplified).Count);
+        }
+
+        /// <summary>
+        /// (x - 1 - 10^-24) (x - 5) (x + 3 - i) (x + 1 - sqrt(2) i) (x - 2 - pi i) multiplied out, with fewer digits than the
+        /// distance of a root from 1 asks for.
+        /// </summary>
+        [Theory]
+        [InlineData(16)]
+        [InlineData(20)]
+        public void WithFewDigitsTheRootsAreStillThere(int digits)
+        {
+            using var _ = MathS.Settings.DecimalPrecisionContext.Set(new EContext(digits, ERounding.HalfUp, -100, 1000, false));
+            Entity product = 1;
+            foreach (var root in new[] { "1 + 1/10^24", "5", "-3 + i", "-1 + sqrt(2) * i", "2 + pi * i" })
+                product *= "x".ToEntity() - root.ToEntity();
+            Assert.Equal(5, Assert.IsType<Set.FiniteSet>(product.Expand().InnerSimplified.Equalizes(0).Solve("x")).Count);
+        }
+
+        /// <summary>
+        /// Past degree 40 or a bound on the work, the iteration is not carried on, and an equation is answered, or left
+        /// unsolved, as fast as it was. The iterations it makes are counted, and no clock is read, so this asks only for the answer.
+        /// </summary>
+        [Theory]
+        [InlineData(48)]
+        [InlineData(56)]
+        public void ManyCloseRootsAreLeftUnsolved(int degree)
+        {
+            var product = string.Join(" * ", Enumerable.Range(1, degree).Select(k => $"(x - {k}/20)"));
+            Assert.IsType<Set.ConditionalSet>($"{product} + 1/20^{degree} = 0".ToEntity().Solve("x"));
+        }
+
+        /// <summary>
         /// The highest power written cancels: <c>(6 - x)^2 - x^2</c> is <c>36 - 12 x</c>. Its coefficient, 0, was taken for
         /// the leading one and divided by, and the solver threw an <see cref="System.ArgumentException"/>.
         /// </summary>

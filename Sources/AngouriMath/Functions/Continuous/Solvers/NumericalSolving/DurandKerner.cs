@@ -34,31 +34,10 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
     /// </para>
     /// <a href="https://github.com/asc-community/AngouriMath/issues/1285">#1285</a>
     /// </remarks>
-    internal static class DurandKerner
+    internal static partial class DurandKerner
     {
         /// <summary>Digits carried beyond the working precision, and dropped at the end.</summary>
         private const int GuardDigits = 10;
-
-        /// <summary>
-        /// The most digits carried beyond the working precision, where the steps come to rest above the tolerance
-        /// with <see cref="GuardDigits"/>.
-        /// </summary>
-        /// <remarks>
-        /// A step is <c>p(z) / prod (z - z_j)</c>, and near a root <c>p(z)</c> is what is left of terms that cancel, so it
-        /// is known to the digits carried less those that cancel, and is then divided by a product of distances that is
-        /// small where roots are close together. For <c>((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x</c>, of degree 16 with
-        /// sixteen real roots between 2 and 7.3, the steps came to rest at <c>1.7 10^-99</c> with ten digits beyond the
-        /// hundred, above the <c>1.7 10^-102</c> asked for, and the thousand sweeps ended with no answer.
-        /// </remarks>
-        private const int MostGuardDigits = 640;
-
-        /// <summary>
-        /// How many sweeps in a row may leave the largest step no smaller than it has been, once it is below
-        /// <c>10^-20</c> of the radius, or <c>10^(-digits / 4)</c> where that is more, before the steps are taken to
-        /// have come to rest. Close to simple roots the step is squared at every sweep, and near a repeated root it is
-        /// still a fixed part smaller, so a step that does not shrink there is the rounding of the values it is made of.
-        /// </summary>
-        private const int SweepsAtRest = 3;
 
         /// <summary>
         /// The highest degree <see cref="RootsOf(Entity, Entity.Variable, EContext)"/> takes. Each
@@ -88,7 +67,18 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 coefficients[i] = EDecimal.FromEInteger(squareFree[i]);
             // Distinct to half the working precision, which a square-free polynomial's roots are
             // unless the iteration has not separated two of them.
-            return Roots(_ => (coefficients, null), context, context.Precision.ToInt32Checked() / 2, exact: true, out _);
+            var separationDigits = context.Precision.ToInt32Checked() / 2;
+            // What a root is written as depends on these settings.
+            var key = $"whole;{MathS.Settings.DowncastingEnabled.Value};{MathS.Settings.FloatToRationalIterCount.Value};{MathS.Settings.PrecisionErrorCommon.Value};{MathS.Settings.PrecisionErrorZeroRange.Value};"
+                + Key(context, coefficients, null);
+            if (!TryRecall(key, out var roots, out _))
+            {
+                roots = Completed(_ => (coefficients, null), context, separationDigits, exact: true, out var clustered, out var completed);
+                if (roots is null && !clustered)
+                    roots = Roots(coefficients, context, separationDigits);
+                Remember(key, roots, clustered: false, completed);
+            }
+            return roots;
         }
 
         /// <summary>
@@ -118,10 +108,6 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// The approximations were held <c>10^(-digits / (2 n))</c> apart for a polynomial of degree
         /// <c>n</c> before, as though every root could be of multiplicity <c>n</c>, which at degree 32
         /// asked for a tenth, more than two roots on the unit circle are often apart.
-        /// </para>
-        /// <para>
-        /// Where the steps come to rest above the tolerance, they are made with more digits, and so are the
-        /// coefficients: see <see cref="MostGuardDigits"/>.
         /// </para>
         /// <para>
         /// A polynomial whose coefficients are complex numbers with rational parts is asked of the
@@ -157,38 +143,39 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             if (Coefficients(monomials, digits, zeroExcluded) is not var (real, imaginary, exact)
                 || exact && imaginary is null && real.Length - 1 <= IntegerPolynomial.MaxDegree)
                 return null;
-            // The coefficients to that many digits, where they are of the same polynomial still.
-            (EDecimal[] Real, EDecimal[]? Imaginary)? To(int precision)
-            {
-                using var _ = MathS.Settings.DecimalPrecisionContext.Set(context.WithPrecision(precision));
-                return Coefficients(monomials, precision, zeroExcluded) is var (re, im, _)
-                    && re.Length == real.Length && (im is null) == (imaginary is null) ? (re, im) : null;
-            }
-            if (To(2 * digits) is not var (realRefined, imaginaryRefined))
+            var finer = context.WithPrecision(2 * digits);
+            (EDecimal[] Real, EDecimal[]? Imaginary, bool Exact)? refined;
+            using (MathS.Settings.DecimalPrecisionContext.Set(finer))
+                refined = Coefficients(monomials, 2 * digits, zeroExcluded);
+            if (refined is not var (realRefined, imaginaryRefined, _) || realRefined.Length != real.Length
+                || (imaginaryRefined is null) != (imaginary is null))
                 return null;
             // The solver asks the same polynomial of each of its spellings, and a polynomial the
             // iteration does not settle cost a quarter of a second each time: sin(3x) + cos(x/2 + pi/4) = 0,
             // with a double root in t = e^(i x/2), asked it some seventy times. What it answers depends on
             // the coefficients and the precision alone.
             var key = Key(context, realRefined, imaginaryRefined);
-            var asked = answered ??= new Dictionary<string, (IReadOnlyList<Complex>?, bool)>();
-            if (asked.TryGetValue(key, out var earlier))
+            if (TryRecall(key, out var roots, out clustered))
+                return roots;
+            // The coefficients to that many digits, where they are of the same polynomial still.
+            (EDecimal[] Real, EDecimal[]? Imaginary)? To(int precision)
             {
-                clustered = earlier.Clustered && !asWritten;
-                return earlier.Roots;
+                if (precision == digits)
+                    return (real, imaginary);
+                if (precision == 2 * digits)
+                    return (realRefined, imaginaryRefined);
+                using var _ = MathS.Settings.DecimalPrecisionContext.Set(context.WithPrecision(precision));
+                return Coefficients(monomials, precision, zeroExcluded) is var (re, im, _)
+                    && re.Length == real.Length && (im is null) == (imaginary is null) ? (re, im) : null;
             }
-            var roots = Roots(precision => precision == digits ? (real, imaginary) : precision == 2 * digits ? (realRefined, imaginaryRefined) : To(precision),
-                context, digits / 4, exact: false, out clustered);
-            if (asked.Count >= AnsweredKept)
-            {
-                asked.Clear();
-                anyClustered = false;
-            }
-            asked[key] = (roots, clustered);
-            if (clustered)
-                anyClustered = true;
-            // The caller leaves a cluster unsolved. One read as it is written was not read before, and the search can find its roots.
-            clustered &= !asWritten;
+            var completed = false;
+            if (!HoldsAZeroNotShownToBeOne(monomials))
+                roots = Completed(To, context, digits / 4, exact: false, out clustered, out completed);
+            if (asWritten)
+                (clustered, completed) = (false, roots is not null);
+            else if (roots is null && !clustered)
+                roots = Roots(real, imaginary, context, digits / 4, (realRefined, imaginaryRefined, finer), ref clustered);
+            Remember(key, roots, clustered, completed);
             return roots;
         }
 
@@ -211,13 +198,39 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                    && asked.TryGetValue(Key(context, real, imaginary), out var earlier) && earlier.Clustered;
         }
 
-        /// <summary>The key of <see cref="answered"/> for these coefficients to twice the precision of <paramref name="context"/>.</summary>
+        /// <summary>The key of <see cref="answered"/> for these coefficients, those that are not whole to twice the precision of <paramref name="context"/>.</summary>
         private static string Key(EContext context, EDecimal[] real, EDecimal[]? imaginary)
         {
-            var key = new System.Text.StringBuilder().Append(context.Precision).Append(';').Append(context.EMin).Append(';').Append(context.EMax);
+            var key = new System.Text.StringBuilder(CompletedRoots.AreAsked ? "" : "without;").Append(context.Precision).Append(';').Append(context.EMin).Append(';').Append(context.EMax);
             for (var i = 0; i < real.Length; i++)
                 key.Append(';').Append(real[i]).Append(',').Append(imaginary?[i]);
             return key.ToString();
+        }
+
+        /// <summary>What was answered for <paramref name="key"/>, if it was asked on this thread.</summary>
+        private static bool TryRecall(string key, out IReadOnlyList<Complex>? roots, out bool clustered)
+        {
+            (roots, clustered) = (null, false);
+            if (answered is not { } asked || !asked.TryGetValue(key, out var earlier))
+                return false;
+            (roots, clustered) = (earlier.Roots, earlier.Clustered);
+            if (earlier.Completed)
+                CompletedRoots.NoteGiven();
+            return true;
+        }
+
+        private static void Remember(string key, IReadOnlyList<Complex>? roots, bool clustered, bool completed)
+        {
+            var asked = answered ??= new Dictionary<string, (IReadOnlyList<Complex>?, bool, bool)>();
+            if (asked.Count >= AnsweredKept)
+            {
+                asked.Clear();
+                anyClustered = false;
+            }
+            asked[key] = (roots, clustered, completed);
+            anyClustered |= clustered;
+            if (completed)
+                CompletedRoots.NoteGiven();
         }
 
         /// <summary>Whether any of <see cref="answered"/> on this thread is a cluster.</summary>
@@ -230,7 +243,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// What <see cref="RootsOf(Entity, Entity.Variable, EContext, out bool)"/> answered on this
         /// thread, by the precision and the coefficients to twice it.
         /// </summary>
-        [ThreadStatic] private static Dictionary<string, (IReadOnlyList<Complex>? Roots, bool Clustered)>? answered;
+        [ThreadStatic] private static Dictionary<string, (IReadOnlyList<Complex>? Roots, bool Clustered, bool Completed)>? answered;
 
         /// <summary>
         /// The monomials of <paramref name="polynomial"/> in <paramref name="w"/>, by power. Where
@@ -254,81 +267,6 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             }
             return false;
         }
-
-        /// <summary>
-        /// The monomials of <paramref name="polynomial"/> in <paramref name="w"/>, by power, multiplied out over the
-        /// rationals with each other constant in it as a name, so that like terms are gathered at each step;
-        /// <see langword="null"/> where it is not written with sums, products, whole powers and finite constants alone, or is
-        /// past what a <see cref="Functions.MultivariatePolynomial"/> holds.
-        /// </summary>
-        /// <remarks>
-        /// For one with more terms than an expansion may have: that of <c>((((sqrt(2) - x)^2 - x)^2 - x)^2 - x)^2 - x</c> is
-        /// refused before like terms are gathered, though gathered they are seventeen, and Newton's method answered 14 of its
-        /// 16 roots.
-        /// </remarks>
-        internal static Dictionary<EInteger, Entity>? MonomialsAsWritten(Entity polynomial, Entity.Variable w)
-        {
-            var names = new Dictionary<Entity, Entity.Variable>();
-            // Asked first, since a constant is evaluated to be named.
-            if (!IsWrittenAsAPolynomial(polynomial, w) || Named(polynomial) is not { } named)
-                return null;
-            var indices = new Dictionary<Entity.Variable, int> { [w] = 0 };
-            foreach (var name in names.Values)
-                indices[name] = indices.Count;
-            if (Functions.MultivariatePolynomial.TryParse(named, indices, Functions.MultivariatePolynomial.MaxVariables,
-                    Functions.MultivariatePolynomial.MaxIntermediateTerms) is not { } read)
-                return null;
-            var variables = indices.OrderBy(pair => pair.Value).Select(pair => pair.Key).ToList();
-            var monomials = new Dictionary<EInteger, Entity>();
-            foreach (var coefficient in read.CoefficientsIn(0))
-            {
-                var written = coefficient.Value.ToEntity(variables);
-                foreach (var name in names)
-                    written = written.Substitute(name.Value, name.Key);
-                monomials[EInteger.FromInt32(coefficient.Key)] = written;
-            }
-            return monomials.Count == 0 ? null : monomials;
-
-            Entity? Named(Entity node)
-            {
-                if (node is Rational || node == w)
-                    return node;
-                if (!node.ContainsNode(w))
-                {
-                    if (node.Vars.Count > 0 || node.Evaled is not Complex { IsFinite: true })
-                        return null;
-                    if (!names.TryGetValue(node, out var name))
-                        names[node] = name = Entity.Variable.CreateTemp(names.Values.Append(w));
-                    return name;
-                }
-                return node switch
-                {
-                    Entity.Sumf(var left, var right) => Named(left) is { } a && Named(right) is { } b ? a + b : null,
-                    Entity.Minusf(var left, var right) => Named(left) is { } a && Named(right) is { } b ? a - b : null,
-                    Entity.Mulf(var left, var right) => Named(left) is { } a && Named(right) is { } b ? a * b : null,
-                    Entity.Divf(var dividend, Rational divisor) => !divisor.IsZero && Named(dividend) is { } a ? a / divisor : null,
-                    Entity.Divf(var dividend, var divisor) => !divisor.ContainsNode(w) && Named(dividend) is { } a && Named(1 / divisor) is { } b ? a * b : null,
-                    Entity.Powf(var @base, Integer { EInteger.Sign: > 0 } exponent) => Named(@base) is { } a ? a.Pow(exponent) : null,
-                    _ => null
-                };
-            }
-        }
-
-        /// <summary>
-        /// Whether <paramref name="expression"/> is written as a polynomial in <paramref name="w"/>, with sums, products and
-        /// whole powers of it and quotients by what it is not in, whatever its degree and its coefficients.
-        /// </summary>
-        private static bool IsWrittenAsAPolynomial(Entity expression, Entity.Variable w)
-            => !expression.ContainsNode(w) || expression switch
-            {
-                Entity.Variable => true,
-                Entity.Sumf(var left, var right) => IsWrittenAsAPolynomial(left, w) && IsWrittenAsAPolynomial(right, w),
-                Entity.Minusf(var left, var right) => IsWrittenAsAPolynomial(left, w) && IsWrittenAsAPolynomial(right, w),
-                Entity.Mulf(var left, var right) => IsWrittenAsAPolynomial(left, w) && IsWrittenAsAPolynomial(right, w),
-                Entity.Divf(var dividend, var divisor) => !divisor.ContainsNode(w) && IsWrittenAsAPolynomial(dividend, w),
-                Entity.Powf(var @base, Integer { EInteger.Sign: > 0 }) => IsWrittenAsAPolynomial(@base, w),
-                _ => false
-            };
 
         /// <summary>
         /// The coefficients of the polynomial with the <paramref name="monomials"/>, evaluated at
@@ -391,13 +329,10 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         private static EDecimal Size(EDecimal re, EDecimal im) => re.Abs().Add(im.Abs());
 
         /// <summary>
-        /// The roots of the polynomial whose coefficients, lowest power first, <paramref name="coefficients"/> gives to a
-        /// number of digits, the parts of them and the imaginary ones <see langword="null"/> where they are real, at the
-        /// precision of <paramref name="context"/>, each approximation at least <c>10^-separationDigits</c> of the size of
-        /// the roots from the others; <see langword="null"/> where they are not settled, or not that far apart, which is
-        /// <paramref name="clustered"/>. Where the coefficients are not <paramref name="exact"/>, the roots are settled with
-        /// them to twice the precision as well, started from where they settled, and answered as they are there; and where one
-        /// moved by more than half the working digits it is one of a cluster too.
+        /// The roots of the polynomial with real <paramref name="coefficients"/>, lowest power first,
+        /// at the precision of <paramref name="context"/>, each approximation at least
+        /// <c>10^-separationDigits</c> of the size of the roots from the others;
+        /// <see langword="null"/> where they are not settled or not that far apart.
         /// </summary>
         /// <remarks>
         /// Solved for <c>w = z / 10^e</c>, with <c>10^e</c> the size of the roots, so that the
@@ -410,15 +345,28 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <c>(1 + i) + 2x - 3x^2 + x|3 - x| = 0</c> with x written as <c>10^12 x</c> kept one root
         /// of its two. The scaling is by a power of ten, which is exact.
         /// </remarks>
-        private static IReadOnlyList<Complex>? Roots(Func<int, (EDecimal[] Real, EDecimal[]? Imaginary)?> coefficients, EContext context,
-            int separationDigits, bool exact, out bool clustered)
+        private static IReadOnlyList<Complex>? Roots(EDecimal[] coefficients, EContext context, int separationDigits)
         {
-            clustered = false;
-            if (coefficients(context.Precision.ToInt32Checked()) is not var (real, imaginary))
-                return null;
+            var clustered = false;
+            return Roots(coefficients, null, context, separationDigits, null, ref clustered);
+        }
+
+        /// <summary>
+        /// <see cref="Roots(EDecimal[], EContext, int)"/> of the polynomial with the coefficients
+        /// <paramref name="real"/> + i <paramref name="imaginary"/>, real where
+        /// <paramref name="imaginary"/> is <see langword="null"/>. With <paramref name="refined"/>,
+        /// the same coefficients to the finer precision given there: the roots are settled with
+        /// those as well, started from where they settled, and answered at that precision, and
+        /// <see langword="null"/> where one moved by more than half the working digits. Where two
+        /// approximations come within the separation, or one moves that far, it is
+        /// <see langword="null"/> and <paramref name="clustered"/>.
+        /// </summary>
+        private static IReadOnlyList<Complex>? Roots(EDecimal[] real, EDecimal[]? imaginary, EContext context, int separationDigits,
+            (EDecimal[] Real, EDecimal[]? Imaginary, EContext Context)? refined, ref bool clustered)
+        {
             var exponent = ExponentOfTheRoots(real, imaginary);
             if (exponent == 0)
-                return RootsOfUnitSize(coefficients, context, separationDigits, exact, out clustered);
+                return RootsOfUnitSize(real, imaginary, context, separationDigits, refined, ref clustered);
             // p(10^e w) has the coefficients c_k 10^(e k).
             EDecimal[]? Scaled(EDecimal[]? coefficients)
             {
@@ -429,8 +377,8 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     scaled[k] = coefficients[k].ScaleByPowerOfTen(EInteger.FromInt64(exponent * k));
                 return scaled;
             }
-            if (RootsOfUnitSize(precision => coefficients(precision) is var (re, im) ? (Scaled(re)!, Scaled(im)) : null,
-                    context, separationDigits, exact, out clustered) is not { } roots)
+            if (RootsOfUnitSize(Scaled(real)!, Scaled(imaginary), context, separationDigits,
+                    refined is var (finerReal, finerImaginary, finer) ? (Scaled(finerReal)!, Scaled(finerImaginary), finer) : null, ref clustered) is not { } roots)
                 return null;
             var power = EInteger.FromInt64(exponent);
             var back = new List<Complex>(roots.Count);
@@ -504,17 +452,14 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         }
 
         /// <summary>
-        /// <see cref="Roots(Func{int, ValueTuple{EDecimal[], EDecimal[]}?}, EContext, int, bool, out bool)"/>, for roots of
-        /// about unit size.
+        /// <see cref="Roots(EDecimal[], EDecimal[], EContext, int, ValueTuple{EDecimal[], EDecimal[], EContext}?, ref bool)"/>,
+        /// for roots of about unit size.
         /// </summary>
-        private static IReadOnlyList<Complex>? RootsOfUnitSize(Func<int, (EDecimal[] Real, EDecimal[]? Imaginary)?> coefficients, EContext context,
-            int separationDigits, bool exact, out bool clustered)
+        private static IReadOnlyList<Complex>? RootsOfUnitSize(EDecimal[] real, EDecimal[]? imaginary, EContext context, int separationDigits,
+            (EDecimal[] Real, EDecimal[]? Imaginary, EContext Context)? refined, ref bool clustered)
         {
-            clustered = false;
-            var digits = context.Precision.ToInt32Checked();
-            if (coefficients(digits) is not var (real, imaginary))
-                return null;
             var degree = real.Length - 1;
+            var digits = context.Precision.ToInt32Checked();
             var work = context.WithPrecision(digits + GuardDigits);
             var (monic, monicIm) = Monic(real, imaginary, work);
 
@@ -526,133 +471,71 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             for (var i = 0; i < degree; i++)
                 radius = EDecimal.Max(radius, EDecimal.One.Add(Size(monic[i], monicIm?[i] ?? EDecimal.Zero), work));
             var r = radius.ToDouble();
-            // Far outside the roots a step takes a degree-th of the way in, so a circle of radius r is some n ln(r) sweeps
-            // from them, and Cauchy's bound grows with the coefficients: those of a polynomial of degree 64 with its roots
-            // near 1 reach 10^18, which is past the sweeps there are. Fujiwara's bound is within a factor of 2 n of the
-            // farthest root, so its circle is the one where the other was not enough, or cannot be.
-            var closer = Math.Min(r, Math.Pow(10, Log10OfTheBound(real, imaginary)));
             var re = new EDecimal[degree];
             var im = new EDecimal[degree];
-            void StartFrom(double circle)
+            for (var i = 0; i < degree; i++)
             {
-                for (var i = 0; i < degree; i++)
-                {
-                    var angle = 2 * Math.PI * i / degree + 0.4;
-                    re[i] = EDecimal.FromDouble(circle * Math.Cos(angle));
-                    im[i] = EDecimal.FromDouble(circle * Math.Sin(angle));
-                }
+                var angle = 2 * Math.PI * i / degree + 0.4;
+                re[i] = EDecimal.FromDouble(r * Math.Cos(angle));
+                im[i] = EDecimal.FromDouble(r * Math.Sin(angle));
             }
             // Started where the iteration settles in doubles, the sweeps at the working precision are
             // a few, each doubling the digits, where from the circle they were some fifty at degree 30.
-            if ((SettledInDoubles(monic, monicIm, r, evenAtRest: false) ?? SettledInDoubles(monic, monicIm, closer, evenAtRest: true)) is { } start)
+            if (SettledInDoubles(monic, monicIm, r) is { } start)
                 for (var i = 0; i < degree; i++)
                     (re[i], im[i]) = (EDecimal.FromDouble(start[i].Real), EDecimal.FromDouble(start[i].Imaginary));
-            else
-                StartFrom(degree * Math.Log(r) > MaxSweeps / 2 ? closer : r);
 
             // Two approximations that come within the separation are taken apart no further: the
             // answer would be refused for them, and those of a repeated root only crawl, a sweep a
             // digit, so that the iteration spent its thousand sweeps on them before it stopped.
             var separation = EDecimal.Create(EInteger.One, EInteger.FromInt32(-separationDigits));
-            var near = radius.ScaleByPowerOfTen(-Math.Min(20, digits / 4));
-            for (var guard = GuardDigits; ;)
+            switch (Settle(monic, monicIm, re, im, EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits + 2))).Multiply(radius, work), separation, work))
             {
-                var ended = Settle(monic, monicIm, re, im, Tolerance(digits), separation, near, work, out var rest);
-                if (ended is Settling.Settled && !exact)
-                {
-                    if (coefficients(guard == GuardDigits ? 2 * digits : 2 * digits + guard) is not var (finerReal, finerImaginary))
-                        return null;
-                    // Settled again from where they are with the coefficients to the finer precision,
-                    // each approximation goes on to the root it is nearest; a simple root's moves by
-                    // about the error of the coarser coefficients, and one of a cluster's by far more.
-                    var finerWork = context.WithPrecision(2 * digits + guard);
-                    var (finerMonic, finerMonicIm) = Monic(finerReal, finerImaginary, finerWork);
-                    var finerRe = (EDecimal[])re.Clone();
-                    var finerIm = (EDecimal[])im.Clone();
-                    ended = Settle(finerMonic, finerMonicIm, finerRe, finerIm, Tolerance(2 * digits), separation, near, finerWork, out rest);
-                    if (ended is Settling.Settled)
-                    {
-                        var moved = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2))).Multiply(radius, work);
-                        for (var i = 0; i < degree; i++)
-                            if (finerRe[i].Subtract(re[i], finerWork).Abs().Add(finerIm[i].Subtract(im[i], finerWork).Abs(), finerWork).CompareTo(moved) > 0)
-                            {
-                                clustered = true;
-                                return null;
-                            }
-                        (re, im) = (finerRe, finerIm);
-                    }
-                    else if (rest is not null)
-                        rest = rest.Multiply(EDecimal.Create(EInteger.One, EInteger.FromInt32(digits)), work);
-                }
-                if (ended is Settling.Settled)
-                    break;
-                clustered = ended is Settling.Clustered;
-                if (clustered || guard >= MostGuardDigits)
+                case Settling.Clustered:
+                    clustered = true;
                     return null;
-                // As many digits more as the steps came to rest above the tolerance, from where they did.
-                if (rest is not null)
-                    guard = (int)Math.Min(MostGuardDigits, guard + GuardDigits + Math.Ceiling(Log10OfModulus(rest) - Log10OfModulus(Tolerance(digits))));
-                else
-                {
-                    guard = Math.Min(MostGuardDigits, 4 * guard);
-                    StartFrom(closer);
-                }
-                if (coefficients(digits + guard) is not var (carried, carriedImaginary))
+                case Settling.NotSettled:
                     return null;
-                work = context.WithPrecision(digits + guard);
-                (monic, monicIm) = Monic(carried, carriedImaginary, work);
             }
 
-            // Below which a step is one of rounding, to that many digits.
-            EDecimal Tolerance(int digits) => EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits + 2))).Multiply(radius, work);
+            if (refined is var (finerReal, finerImaginary, finer))
+            {
+                // Settled again from where they are with the coefficients to the finer precision,
+                // each approximation goes on to the root it is nearest; a simple root's moves by
+                // about the error of the coarser coefficients, and one of a cluster's by far more.
+                var finerDigits = finer.Precision.ToInt32Checked();
+                var finerWork = finer.WithPrecision(finerDigits + GuardDigits);
+                var (finerMonic, finerMonicIm) = Monic(finerReal, finerImaginary, finerWork);
+                var finerRe = (EDecimal[])re.Clone();
+                var finerIm = (EDecimal[])im.Clone();
+                switch (Settle(finerMonic, finerMonicIm, finerRe, finerIm,
+                        EDecimal.Create(EInteger.One, EInteger.FromInt32(-(finerDigits + 2))).Multiply(radius, finerWork), separation, finerWork))
+                {
+                    case Settling.Clustered:
+                        clustered = true;
+                        return null;
+                    case Settling.NotSettled:
+                        return null;
+                }
+                var moved = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2))).Multiply(radius, work);
+                for (var i = 0; i < degree; i++)
+                    if (finerRe[i].Subtract(re[i], finerWork).Abs().Add(finerIm[i].Subtract(im[i], finerWork).Abs(), finerWork).CompareTo(moved) > 0)
+                    {
+                        clustered = true;
+                        return null;
+                    }
+                (re, im) = (finerRe, finerIm);
+            }
 
             var half = separation.Divide(EDecimal.FromInt32(2), work);
             var roots = new List<Complex>(degree);
-            (EDecimal[] Real, EDecimal[]? Imaginary)? finest = null;
             for (var i = 0; i < degree; i++)
             {
                 // Only real coefficients pair a non-real root with its conjugate.
-                var (rootRe, rootIm) = (re[i], imaginary is null && im[i].Abs().CompareTo(half) < 0 ? EDecimal.Zero : im[i]);
-                if (IsFarBelow(rootRe, rootIm) || IsFarBelow(rootIm, rootRe))
-                    (rootRe, rootIm) = OnAnAxis(rootRe, rootIm);
-                roots.Add(AsARoot(rootRe.RoundToPrecision(context), rootIm.RoundToPrecision(context)));
+                var imaginaryPart = imaginary is null && im[i].Abs().CompareTo(half) < 0 ? EDecimal.Zero : im[i].RoundToPrecision(context);
+                roots.Add(AsARoot(re[i].RoundToPrecision(context), imaginaryPart));
             }
             return roots;
-
-            bool IsFarBelow(EDecimal part, EDecimal other)
-                => !part.IsZero && part.Abs().CompareTo(other.Abs().ScaleByPowerOfTen(-(digits / 2))) < 0;
-
-            // A root of which one part is far below the other, with that part 0 where it is less than the error of the root when
-            // the coefficients are known to four times the digits: 1 + 1.2 10^-220 i, which is 1, was no root over the reals. The
-            // error is that of p(z), 10^-precision of the size of its terms, over p'(z). One that is not, as of 1 + 10^-40 i, stays.
-            (EDecimal, EDecimal) OnAnAxis(EDecimal a, EDecimal b)
-            {
-                if ((finest ??= coefficients(4 * digits)) is not var (finestReal, finestImaginary))
-                    return (a, b);
-                var precise = context.WithPrecision(4 * digits);
-                var (zRe, zIm) = (a, b);
-                for (var step = 0; step < 10; step++)
-                {
-                    var (pRe, pIm, dRe, dIm, size) = (EDecimal.Zero, EDecimal.Zero, EDecimal.Zero, EDecimal.Zero, EDecimal.Zero);
-                    var modulus = Size(zRe, zIm).RoundToPrecision(EContext.ForPrecision(20));
-                    for (var k = degree; k >= 0; k--)
-                    {
-                        (dRe, dIm) = Times(dRe, dIm, zRe, zIm, precise);
-                        (dRe, dIm) = (dRe.Add(pRe, precise), dIm.Add(pIm, precise));
-                        (pRe, pIm) = Times(pRe, pIm, zRe, zIm, precise);
-                        (pRe, pIm) = (pRe.Add(finestReal[k], precise), pIm.Add(finestImaginary?[k] ?? EDecimal.Zero, precise));
-                        size = size.Multiply(modulus, precise).Add(Size(finestReal[k], finestImaginary?[k] ?? EDecimal.Zero), precise);
-                    }
-                    if (dRe.IsZero && dIm.IsZero)
-                        return (a, b);
-                    var (stepRe, stepIm) = Over(pRe, pIm, dRe, dIm, precise);
-                    (zRe, zIm) = (zRe.Subtract(stepRe, precise), zIm.Subtract(stepIm, precise));
-                    var error = size.Divide(EDecimal.Max(dRe.Abs(), dIm.Abs()), precise).ScaleByPowerOfTen(3 - 4 * digits);
-                    if (Size(stepRe, stepIm).CompareTo(error) <= 0)
-                        return (zRe.Abs().CompareTo(error) <= 0 ? EDecimal.Zero : zRe, zIm.Abs().CompareTo(error) <= 0 ? EDecimal.Zero : zIm);
-                }
-                return (a, b);
-            }
         }
 
         /// <summary>
@@ -663,7 +546,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <paramref name="evenAtRest"/>, those as well where the steps come to rest above what doubles tell apart: they are
         /// nearer the roots than the circle is, and the iteration from them is what settles the roots.
         /// </summary>
-        private static System.Numerics.Complex[]? SettledInDoubles(EDecimal[] monic, EDecimal[]? monicIm, double radius, bool evenAtRest)
+        private static System.Numerics.Complex[]? SettledInDoubles(EDecimal[] monic, EDecimal[]? monicIm, double radius, bool evenAtRest = false)
         {
             var degree = monic.Length;
             if (double.IsNaN(radius) || double.IsInfinity(radius))
@@ -752,20 +635,20 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// Durand–Kerner step on the monic polynomial with the lower coefficients
         /// <paramref name="monic"/> + i <paramref name="monicIm"/> until no step is larger than
         /// <paramref name="tolerance"/>, within <see cref="MaxSweeps"/>; or until two of them are
-        /// within <paramref name="separation"/> of each other, after a sweep; or until the steps, below
-        /// <paramref name="near"/>, have come to rest above the tolerance, <paramref name="rest"/> being the least of them,
-        /// and otherwise <see langword="null"/>.
+        /// within <paramref name="separation"/> of each other, after a sweep; or, with an <paramref name="effort"/>, until the
+        /// steps have come to rest above the tolerance or it is spent.
         /// </summary>
-        private static Settling Settle(EDecimal[] monic, EDecimal[]? monicIm, EDecimal[] re, EDecimal[] im, EDecimal tolerance, EDecimal separation, EDecimal near, EContext work,
-            out EDecimal? rest)
+        private static Settling Settle(EDecimal[] monic, EDecimal[]? monicIm, EDecimal[] re, EDecimal[] im, EDecimal tolerance, EDecimal separation, EContext work,
+            Effort? effort = null)
         {
-            rest = null;
             var degree = monic.Length;
-            var least = near;
+            var least = effort?.Near;
             var atRest = 0;
             for (var sweep = 0; sweep < MaxSweeps; sweep++)
             {
                 MultithreadingFunctional.ExitIfCancelled();
+                if (effort is not null && !effort.Spend((long)degree * degree * work.Precision.ToInt32Checked()))
+                    return Settling.NotSettled;
                 var largest = EDecimal.Zero;
                 for (var i = 0; i < degree; i++)
                 {
@@ -796,11 +679,13 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     return Closest(re, im, work).CompareTo(separation) <= 0 ? Settling.Clustered : Settling.Settled;
                 if (Closest(re, im, work).CompareTo(separation) <= 0)
                     return Settling.Clustered;
-                if (largest.CompareTo(least) < 0)
+                if (effort is null)
+                    continue;
+                if (largest.CompareTo(least!) < 0)
                     (least, atRest) = (largest, 0);
-                else if (least.CompareTo(near) < 0 && ++atRest >= SweepsAtRest)
+                else if (least!.CompareTo(effort.Near) < 0 && ++atRest >= SweepsAtRest)
                 {
-                    rest = least;
+                    effort.Rest = least;
                     return Settling.NotSettled;
                 }
             }

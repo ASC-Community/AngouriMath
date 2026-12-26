@@ -44,7 +44,7 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ### More polynomial equations of high degree have all their roots
 
-**Silent.** Some equations that are a polynomial of degree up to 64, written nested, were answered with a part of their roots
+**Silent.** Some equations that are a polynomial of degree up to 40, written nested, were answered with a part of their roots
 as if they were all. The iteration that finds all the roots at once stopped a little above its tolerance and gave none, or was
 not asked, because the polynomial is too long to expand. A search that finds some of the roots was asked instead. The iteration
 takes more digits now where it needs them, and the polynomial is read as it is written. The counts are of the distinct roots
@@ -60,12 +60,22 @@ over the complex numbers.
 | `(((2 - x)^3 - x - 4)^4 - x)^2 - x + 1/x = 0` | 5 roots | 25 |
 | `(((2 - x^2)^3 - x^2 - 4)^4 - x^2)^2 - x^2 = 0` | 8 roots | 48 |
 | `(((2 - e^x)^3 - e^x - 4)^4 - e^x)^2 - e^x = 0` | 4 families of roots | 24 |
-| `((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 13 roots | 64 |
 
-Past degree 64 the search still answers with the roots it finds, as before:
-`(((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` has 128 roots and is answered with 9, and
+Past degree 40, and where the iteration would take too much work, the search still answers with the roots it finds, as before:
+`((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` has 64 roots and is answered with 13, and
 `x^35 + sqrt(x) = 3`, which is of degree 70 in `sqrt(x)`, has 35 and is answered with 3. The roots of an equation can be listed
 in another order than before.
+
+### A polynomial with x as a factor has the root 0
+
+**Silent.** The iteration came close to that root, to `-1.05 10^-8783`, and not to 0. The equation was then answered without 0,
+with a number that is not a root in its place, or not solved.
+
+| Input | Was (2.11.4) | Now |
+|---|---|---|
+| `(x-1)*(x-2)*(x-3)*(x-4)*(x+1)*(x+2)*(x+3)*(x+4)*(x+5)*(x+6)*x*(x^5-2/9) - 8/5*x = 0` | 15 roots, without 0 | 16 |
+| `1-(1-2*(1-(1-2*(1-(1-2*(1-(1-2x)^2))^2))^2))^2 - x = 0 and not x = 0`, over the reals | 16 roots, one of them `-1.05 10^-8783` | 15 |
+| `(((x^2 + sqrt(2))^2 + x)^2 + x)^3 * x + x = 0`, over the reals | not solved | `{ 0 }` |
 
 ### A real root of a polynomial that is not real is real, and an imaginary one has no real part
 

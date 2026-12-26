@@ -822,7 +822,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 && (SumOverSet.NumericRoots(expr, x)
                     ?? RootsOfAPolynomialWithNonRealCoefficients(expr, x)
                     ?? Algebra.NumericalSolving.DurandKerner.RootsOf(expr, x, MathS.Settings.DecimalPrecisionContext.Value, out clustered)) is { Count: > 0 } numeric)
-                return numeric.Select(ent => TryDowncast(expr, x, ent)).ToSet();
+            {
+                var all = numeric.Select(ent => TryDowncast(expr, x, ent)).ToSet();
+                // Two that are one when written as rationals are not known to be the roots they are.
+                if (all is not FiniteSet each || each.Count < numeric.Count)
+                    NumericalSolving.CompletedRoots.NoteLeftOut();
+                return all;
+            }
 
             // An identity is satisfied by every x, and not by the points a numerical search
             // starts from: `sqrt(x)^2 - x` is zero wherever it is evaluated, so every start of
@@ -1311,6 +1317,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 roots = numeric;
             else
                 return null;
+            if (!expands)
+                NumericalSolving.CompletedRoots.NoteGiven();
             var digits = MathS.Settings.DecimalPrecisionContext.Value.Precision.ToInt32Checked();
             var tolerance = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2)));
             var kept = new List<Entity>();
@@ -1330,6 +1338,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 if (!atAPole)
                     kept.Add(root);
+                else
+                    NumericalSolving.CompletedRoots.NoteLeftOut();
             }
             return kept.ToSet();
         }
