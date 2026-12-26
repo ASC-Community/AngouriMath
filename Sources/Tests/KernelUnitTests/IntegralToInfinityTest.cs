@@ -33,6 +33,8 @@ public class IntegralToInfinityTest
         """{"status":"refuted","reason":"the integral is F(b) - F(a) for each piece of the line, cut at x = 0, with a limit where F has no value, and that is smaller","claim":"the integral of -1/(1 + x*x) from -infinity to infinity is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     [InlineData("""{"integral_of": "0", "from": "infinity", "to": "inf", "is": "0", "antiderivative": "1"}""",
         """{"status":"unknown","reason":"both ends are the same infinity","claim":"the integral of 0 from infinity to infinity is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
+    [InlineData("""{"integral_of": "0/(x + 1)", "from": "0", "to": "infinity", "is": "5", "antiderivative": "5"}""",
+        """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is smaller","claim":"the integral of 0/(x + 1) from 0 to infinity is 5. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     [Theory]
