@@ -90,7 +90,10 @@ internal sealed class Translation
     };
 
     /// <summary>The names of all variables, in entities that can be read.</summary>
-    internal static HashSet<string> NamesIn(params Entity[] all) => [.. Levels(all).SelectMany(level => level).OfType<Variable>().Where(v => v is not Constant).Select(v => v.Name)];
+    internal static HashSet<string> NamesIn(params Entity[] all) => [.. PartsOf(all).OfType<Variable>().Where(v => v is not Constant).Select(v => v.Name)];
+
+    /// <summary>The entities and all of their parts. One object that occurs often in a level comes once: an entity can have more parts than any computer can count.</summary>
+    internal static IEnumerable<Entity> PartsOf(params Entity[] all) => Levels(all).SelectMany(level => level);
 
     // The entities, their parts, the parts of those, and so on.
     private static IEnumerable<IReadOnlyCollection<Entity>> Levels(Entity[] all)

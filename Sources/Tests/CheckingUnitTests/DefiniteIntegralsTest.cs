@@ -1,0 +1,272 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using AngouriMath.Core;
+using AngouriMath.Extensions;
+using AngouriMath.Kernel;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace AngouriMath.Checking.Tests;
+
+/// <summary>Claims about integrals from a to b, from the entity to the status.</summary>
+public class DefiniteIntegralsTest(ITestOutputHelper output)
+{
+    private const string Improper = ". It is meant as an improper integral: a limit at infinity, and at each x where there is no value";
+
+    private static Checked Check(string f, string from, string to, string value, string? F = null) => AnswerCheck.IsDefiniteIntegral(f, "x", from, to, value, F?.ToEntity());
+
+    /// <summary>What the engine answers over the real numbers.</summary>
+    [Theory]
+    [InlineData("ln(x)", "1", "e", "the integral of ln(x) from 1 to exp(1) is exp(1)*ln(exp(1)) - exp(1) - (1*ln(1) - 1)")]
+    [InlineData("1/sqrt(x)", "0", "1", "the integral of 1/sqrt(x) from 0 to 1 is 2*sqrt(1) - 2*sqrt(0)" + Improper)]
+    [InlineData("sqrt(1 - x^2)", "0", "1", null)]
+    [InlineData("1/(1 + x^2)", "-oo", "+oo", "the integral of 1/(1 + x*x) from -infinity to infinity is 2*(pi/2)/2 - 2*((-pi)/2)/2" + Improper)]
+    [InlineData("e^(-x)", "0", "+oo", "the integral of exp(-x) from 0 to infinity is 1" + Improper)]
+    // The other way round, and with a jump of the antiderivative at pi.
+    [InlineData("e^(-x)", "+oo", "0", "the integral of exp(-x) from infinity to 0 is -1" + Improper)]
+    [InlineData("x", "3", "1", "the integral of x from 3 to 1 is -4")]
+    [InlineData("1/(2 + cos(x))", "0", "2 * pi", null)]
+    [InlineData("1/x", "2", "2", "the integral of 1/x from 2 to 2 is ln(sqrt(4)) - ln(sqrt(4))")]
+    // For a few x there is no value, and that changes no integral.
+    [InlineData("(x^2 - 1)/(x - 1)", "0", "2", "the integral of (x*x - 1)/(x - 1) from 0 to 2 is 4" + Improper)]
+    [InlineData("sgn(x)", "-1", "2", null)]
+    // The engine has no antiderivative of these, but one if the sign of what is in |...| is a letter.
+    [InlineData("abs(x^2 - 1)", "-2", "2", "the integral of sqrt((x*x - 1)*(x*x - 1)) from -2 to 2 is 4")]
+    [InlineData("e^(-abs(x))", "-oo", "+oo", "the integral of exp(-sqrt(x*x)) from -infinity to infinity is 2" + Improper)]
+    [InlineData("abs(x) * abs(x - 1)/(1 + abs(x))", "-2", "2", null)]
+    [InlineData("1/x", "-1", "1", "1/x has no integral from -1 to 1, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
+    [InlineData("tan(x)", "0", "pi", "sin(x)/cos(x) has no integral from 0 to pi, also no improper one, as the integrand is at least k/|x - pi/2| in size near x = pi/2, for some k > 0")]
+    [InlineData("1/(x^2 - 2)", "0", "+oo", "1/(x*x - 2) has no integral from 0 to infinity, also no improper one, as the integrand is at least k/|x - sqrt(2)| in size near x = sqrt(2), for some k > 0")]
+    public void TheEngineIsRight(string f, string from, string to, string? claim)
+    {
+        using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
+        var result = AnswerCheck.IsDefiniteIntegral(f, "x", from, to, f.ToEntity().Integrate("x", from, to));
+        output.WriteLine($"{result}");
+        Assert.Equal((CheckStatus.Proved, ""), (result.Status, result.Reason));
+        Assert.Empty(result.LeftOut);
+        if (claim is not null) Assert.Equal(claim, result.Claim);
+    }
+
+    [Theory]
+    // Only the principal value is 0. And F(1) - F(-1) = -2 for F = -1/x.
+    [InlineData("1/x", "-1", "1", "0", "there is no integral, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
+    [InlineData("1/x^2", "-1", "1", "-2", "there is no integral, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
+    // The value has more than 10 digits and stands for an interval, or is no real number.
+    [InlineData("1/x^2", "-1", "1", "0.69314718056", "near x = 0")]
+    [InlineData("1/x^2", "-1", "1", "arcsin(2)", "near x = 0")]
+    [InlineData("1/(x * ln(x))", "1/2", "2", "0", "near x = 1")]
+    [InlineData("log(x, 2)", "1/2", "2", "0", "near x = 1")]
+    [InlineData("x^(-1)", "0", "1", "3", "near x = 0")]
+    [InlineData("sec(x)", "3 * pi", "4 * pi", "3", "near x = 7/2*pi,")]
+    [InlineData("cot(x)", "-4", "-2", "3", "near x = -pi,")]
+    [InlineData("csc(x)", "2", "4", "3", "near x = pi,")]
+    [InlineData("1/(x - 1)", "0", "1", "2.5", "near x = 1")]
+    [InlineData("x^2", "0", "1", "1/3 + 10^(-40)", "the integral is F(b) - F(a), and that is smaller")]
+    [InlineData("x^2", "1", "0", "1/3", "the integral is F(b) - F(a), and that is smaller")]
+    [InlineData("e^(-x)", "0", "+oo", "1 - 10^(-40)", "the integral is F(b) - F(a), with a limit where F has no value, and that is larger")]
+    // The engine has no antiderivative with a term, and the bounds of f are enough.
+    [InlineData("e^(-x^2)", "0", "1", "1", "the integral is smaller, by the bounds of f")]
+    [InlineData("e^(-x^2)", "0", "1", "1/2", "the integral is larger, by the bounds of f")]
+    [InlineData("e^(-x^2)", "0", "1", "0.5", "the integral is larger, by the bounds of f")]
+    // Not infinite, and not without a value.
+    [InlineData("1/sqrt(x)", "0", "1", "+oo", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
+    [InlineData("x", "-1", "0", "NaN", "there is one: the integral is F(b) - F(a), and that is smaller than 0")]
+    [InlineData("x", "-1", "1", "-oo", "there is one: it is 0")]
+    public void Refuted(string f, string from, string to, string value, string reason)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.Contains(reason, result.Reason);
+        Assert.Empty(result.LeftOut);
+    }
+
+    [Theory]
+    [InlineData("1/x^2", "-1", "1", "+oo", "infinity")]
+    [InlineData("-1/x", "0", "1", "-oo", "-infinity")]
+    [InlineData("1/x^2", "0", "1", "1/0^2", "NaN")]
+    // The engine does not find this zero. It is an end, or the kernel says that it finds no value next to it.
+    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "99", "+oo", "+oo", "infinity")]
+    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "98 + 1/2", "99 + 1/2", "NaN", "NaN")]
+    [InlineData("1/x^2", "0", "1", "+oo - 1", "infinity")]
+    public void AnInfiniteIntegralIsProvedInPart(string f, string from, string to, string value, string what)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(what == "NaN" ? CheckStatus.Proved : CheckStatus.ProvedInPart, result.Status);
+        Assert.Contains(what == "NaN" ? "has no integral" : $" is {what}, as the integrand is at least k/", result.Claim);
+        Assert.Equal(what == "NaN" ? [] : ["whether it is infinite, or has no value at all"], result.LeftOut);
+    }
+
+    /// <summary>Some of these answers are right.</summary>
+    [Theory]
+    [InlineData("e^(-x^2)", "0", "1", "integral(e^(-x^2), x, 0, 1)", "the answer is still an integral")]
+    [InlineData("e^(-x^2)", "0", "1", "1 - integral(e^(-x^2), x, 0, 1)", "the answer is still an integral")]
+    [InlineData("a * x", "0", "1", "a/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
+    [InlineData("x", "a", "b", "b^2/2 - a^2/2", "next to the variable of the integral there are a, b, and the kernel knows integrals without other letters only")]
+    [InlineData("a * x", "0", "1", "1/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
+    [InlineData("x", "a", "1", "1/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
+    [InlineData("x", "0", "1", "a", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
+    // This x is not the one of f.
+    [InlineData("x", "0", "x", "x^2/2", "next to the variable of the integral there is x, and the kernel knows integrals without other letters only")]
+    [InlineData("e^(-x^2)", "0", "1", "sqrt(pi)/2 * erf(1)", "Erff has no counterpart in the kernel")]
+    [InlineData("sqrt(x)", "-1", "0", "2/3 * i", "2/3 * i is not a real number that can be written exactly")]
+    // No real values, or only the engine has them. For the second one this is right.
+    [InlineData("sqrt(x)", "-1", "0", "2/3", "it is not shown that F has a value")]
+    [InlineData("x^(1/3)", "-1", "1", "0", "it is not shown that F has a value")]
+    // For x below 0 the integrand is not real, and the kernel can only say that it is not this one.
+    [InlineData("(2 + sqrt(x))/x", "-1", "0", "5", "it is not shown that F has a value")]
+    [InlineData("(2 + sqrt(x))/x", "-1", "0", "NaN", "no pole was found that shows it")]
+    [InlineData("1/x", "1", "+oo", "+oo", "no pole was found that shows it")]
+    [InlineData("1/x", "0", "0", "NaN", "no pole was found that shows it")]
+    [InlineData("domain(x^2, ZZ)", "0", "1", "1/3", "a part of the kind Powf has the codomain Integer, which may change its value")]
+    [InlineData("x", "0", "domain(1/2, ZZ)", "1/8", "which may change its value")]
+    [InlineData("x", "0", "1/2", "domain(1/8, ZZ)", "which may change its value")]
+    [InlineData("x", "0", "1", "domain(1/2 provided 1 = 1, ZZ)", "which may change its value")]
+    [InlineData("x mod 1", "0", "1", "1/2", "Modf has no counterpart in the kernel")]
+    [InlineData("x", "ln(0) / ln(0)", "1", "1/2", "it is not shown that both ends have a value")]
+    [InlineData("x", "+oo", "+oo", "0", "both ends are the same infinity")]
+    [InlineData("x", "NaN", "1", "0", "NaN is not a real number that can be written exactly")]
+    public void NotChecked(string f, string from, string to, string value, string reason)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(CheckStatus.NotChecked, result.Status);
+        Assert.Contains(reason, result.Reason);
+    }
+
+    /// <summary>A rounded number stands for an interval, and is never said to be the integral.</summary>
+    [Theory]
+    [InlineData("1/x", "1", "2", "0.69314718056", CheckStatus.Proved, "is between 0.6931471804906 and 0.6931471806294")]
+    [InlineData("1/x", "2", "1", "-0.69314718056", CheckStatus.Proved, "is between -0.6931471806294 and -0.6931471804906")]
+    [InlineData("1/x", "1", "2", "0.6931471804", CheckStatus.Refuted, "is between 0.6931471803306 and 0.6931471804694")]
+    [InlineData("1/x", "1", "2", "0.6931471807", CheckStatus.Refuted, "is between 0.6931471806306 and 0.6931471807694")]
+    // The engine reads a short one as a fraction.
+    [InlineData("1/x", "1", "2", "0.69315", CheckStatus.Refuted, "is 13863/20000")]
+    [InlineData("e^(-x^2)", "0", "1", "0.746824132812427", CheckStatus.NotChecked, "is between")]
+    public void ARoundedNumberIsAnInterval(string f, string from, string to, string value, CheckStatus status, string claim)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(status, result.Status);
+        Assert.Contains(claim, result.Claim);
+    }
+
+    /// <summary>These are equal, and the algebra of the kernel does not know it: cos(pi/7) - cos(2 pi/7) + cos(3 pi/7) = 1/2.</summary>
+    [Theory]
+    [InlineData("0", CheckStatus.CheckedByNumbers)]
+    [InlineData("10^(-29)", CheckStatus.Refuted)]
+    [InlineData("10^(-40)", CheckStatus.Refuted)]
+    public void EqualInAllDigits(string error, CheckStatus status)
+    {
+        var result = Check("1", "0", "cos(pi/7) - cos(2pi/7) + cos(3pi/7)", $"1/2 + {error}");
+        output.WriteLine($"{result}");
+        Assert.Equal(status, result.Status);
+    }
+
+    /// <summary>It has 2^60 parts, and is written with 61 objects.</summary>
+    [Fact]
+    public void AnAnswerWithEqualPartsEnds()
+    {
+        Entity value = "sin(1)";
+        for (var k = 0; k < 60; k++) value = value + value;
+        foreach (var result in new[] { AnswerCheck.IsDefiniteIntegral("x", "x", 0, 1, value), AnswerCheck.IsDefiniteIntegral("x", "x", 0, value, 1), AnswerCheck.IsDefiniteIntegral("x", "x", 0, 1, 1, value * "x") })
+        {
+            output.WriteLine($"{result}");
+            Assert.NotEqual(CheckStatus.Proved, result.Status);
+        }
+    }
+
+    /// <summary>F is only a help. With a wrong one nothing wrong is said.</summary>
+    [Theory]
+    [InlineData("x^2", "0", "1", "1/3", "x^3/3", CheckStatus.Proved)]
+    [InlineData("x^2", "0", "1", "1/3", "x^3/3 + C", CheckStatus.Proved)]
+    // One |...| in the other, and none is given: the engine is asked with a letter for each sign.
+    [InlineData("abs(abs(x) + 2)", "-1", "1", "5", null, CheckStatus.Proved)]
+    [InlineData("abs(abs(x) + 2)", "-1", "1", "5 + 10^(-40)", null, CheckStatus.Refuted)]
+    [InlineData("x^2", "0", "1", "1/3", "x^3/3 provided x > 5", CheckStatus.Proved)]
+    [InlineData("x^2", "0", "1", "1/3", "piecewise(x provided x > 5, x^3/3 provided x < 5)", CheckStatus.Proved)]
+    [InlineData("x^2", "0", "1", "1/2", "x^2/2", CheckStatus.Refuted)]
+    [InlineData("e^(-x^2)", "0", "1", "0.746824132812427", "x", CheckStatus.NotChecked)]
+    [InlineData("x^2", "0", "1", "1/3", "a", CheckStatus.NotChecked)]
+    // F' and f are the same at many points. That is no comparison of the integral with its value.
+    [InlineData("cos(x)", "0", "1", "sin(1)", "2sin(x) * (cos(pi/7) - cos(2pi/7) + cos(3pi/7))", CheckStatus.NotChecked)]
+    [InlineData("x^2", "0", "1", "1/3", "domain(x^3/3, RR)", CheckStatus.NotChecked)]
+    public void TheHelpNeedNotBeRight(string f, string from, string to, string value, string? F, CheckStatus status)
+    {
+        var result = Check(f, from, to, value, F);
+        output.WriteLine($"{result}");
+        Assert.Equal(status, result.Status);
+    }
+
+    [Theory]
+    [InlineData("1/2 provided 1 = 1", CheckStatus.ProvedInPart, "whether the condition 1 = 1 is right", "")]
+    [InlineData("1/3 provided 1 = 2", CheckStatus.NotChecked, "", "without the condition 1 = 2 it is false: the integral is F(b) - F(a), and that is larger")]
+    [InlineData("(1 provided not 2 = 1) - 1/2", CheckStatus.Proved, "", "")]
+    public void AConditionIsNotChecked(string value, CheckStatus status, string leftOut, string reason)
+    {
+        var result = Check("x", "0", "1", value);
+        output.WriteLine($"{result}");
+        Assert.Equal((status, leftOut, reason), (result.Status, string.Join("; ", result.LeftOut), result.Reason));
+    }
+
+    /// <summary>The engine has 1/2 for the integral of e over e. As a number, e has another one.</summary>
+    [Fact]
+    public void ANumberIsNoVariable() => Assert.Equal("e is a number, and not a variable", AnswerCheck.IsDefiniteIntegral("e", "e", 0, 1, "1/2").Reason);
+
+    /// <summary>Between two whole numbers there is no other one, and the integral is over all real numbers.</summary>
+    [Fact]
+    public void TheVariableIsAnyRealNumber()
+        => Assert.Contains("which may change its value", AnswerCheck.IsDefiniteIntegral("x", (Entity.Variable)MathS.Var("x").WithCodomain(Domain.Integer), 0, 1, "1/2").Reason);
+
+    [Fact]
+    public void AnotherNameIsSaidInTheClaim()
+        => Assert.Equal("the integral of x from 0 to 1 is 1/2. Here x stands for t", AnswerCheck.IsDefiniteIntegral("t", "t", 0, 1, "1/2").Claim);
+
+    // Each has a value and a derivative for every real x, and the engine has the same values. So F(b) - F(a) is the integral of F'.
+    private static readonly string[] Everywhere = ["x", "x^2", "x^3 - 2x", "sin(x)", "cos(2x)", "arctan(x)", "e^(-x)", "e^x", "sqrt(1 + x^2)", "ln(1 + x^2)", "1/(1 + x^2)", "x * e^x", "sin(x)^2", "1/(2 + sin(x))", "arctan(x/2)", "x/(4 + x^2)", "ln(2 + cos(x))"];
+    private static readonly string[] Ends = ["-3", "-2", "-1", "-1/2", "0", "1/2", "1", "2", "3", "pi", "-pi/2", "sqrt(2)", "e"];
+
+    // More of them, or others, with these two variables.
+    private static int Setting(string name, int otherwise) => int.TryParse(Environment.GetEnvironmentVariable(name), out var value) ? value : otherwise;
+
+    /// <summary>Half of the answers are wrong by a little. No wrong one is proved, and no right one is refuted.</summary>
+    [Fact]
+    public void RightAndWrongValues()
+    {
+        var (random, broken, statuses) = (new Random(Setting("CHECKING_SEED", 1)), new List<string>(), new Dictionary<(bool, CheckStatus), int>());
+        for (var k = 0; k < Setting("CHECKING_INTEGRALS", 60); k++)
+        {
+            Entity u = Everywhere[random.Next(Everywhere.Length)], v = Everywhere[random.Next(Everywhere.Length)], a = Ends[random.Next(Ends.Length)], b = Ends[random.Next(Ends.Length)];
+            var F = random.Next(3) switch { 0 => u + v, 1 => u * v, _ => u - 2 * v };
+            // Such as "provided not 2 + cos(x) = 0", which is always so.
+            var (f, value, isRight) = (F.Differentiate("x").Replace(part => part is Entity.Providedf(var bare, _) ? bare : part), F.Substitute("x", b) - F.Substitute("x", a), k % 2 == 0);
+            if (!isRight) value += $"{(random.Next(2) == 0 ? "" : "-")}10^(-{random.Next(1, 40)})".ToEntity();
+            var result = AnswerCheck.IsDefiniteIntegral(f, "x", a, b, value, random.Next(2) == 0 ? F : F + 1);
+            var key = (isRight, result.Status);
+            if (result.Status == CheckStatus.NotChecked) output.WriteLine($"{f} from {a} to {b}: {result.Reason}");
+            statuses[key] = statuses.GetValueOrDefault(key) + 1;
+            if (result.Status == (isRight ? CheckStatus.Refuted : CheckStatus.Proved) || result.Status == CheckStatus.ProvedInPart) broken.Add($"{f} from {a} to {b}, {value}: {result}");
+        }
+        output.WriteLine(string.Join("; ", statuses));
+        Assert.Empty(broken);
+        Assert.True(statuses.GetValueOrDefault((true, CheckStatus.Proved)) >= Setting("CHECKING_INTEGRALS", 60) / 3);
+        Assert.True(statuses.GetValueOrDefault((false, CheckStatus.Refuted)) >= Setting("CHECKING_INTEGRALS", 60) / 3);
+    }
+
+    /// <summary>The kernel says on which side the integral is in words only, and these are read.</summary>
+    [Fact]
+    public void TheWordsOfTheKernel()
+    {
+        foreach (var F in new[] { Term.X * Term.X / 2, null })
+        {
+            Assert.Contains("larger", Assert.IsType<Finding.Refuted>(DefiniteIntegral.Is(Term.X, 0, 1, 0, F)).Reason);
+            Assert.Contains("smaller", Assert.IsType<Finding.Refuted>(DefiniteIntegral.Is(Term.X, 0, 1, 1, F)).Reason);
+        }
+    }
+}

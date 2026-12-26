@@ -19,14 +19,14 @@ using KnownRoots;
 namespace KernelCheck
 {
     /// <summary>
-    /// Asks the engine for the integrals, the simplifications and the solutions of CasBench, for the roots of RootCheck's products, and for
+    /// Asks the engine for the integrals, the simplifications and the solutions of CasBench, for the integrals from a to b of the unit tests, for the roots of RootCheck's products, and for
     /// some with letters, over the real numbers, and lets the proof kernel check the answers. The equations are asked over the complex numbers too. A refuted answer fails the run. What is proved is a list, and a change of it
     /// fails the run too: https://github.com/asc-community/AngouriMath/issues/2766
     /// </summary>
     static class Program
     {
         private static readonly TimeSpan Budget = TimeSpan.FromSeconds(60);
-        private const string Product = "product of known factors";
+        private const string Product = "product of known factors", Definite = "integral from a to b";
 
         private static IEnumerable<(Problem Problem, Domain Domain)> Questions()
             => Problems().Select(problem => (problem, Domain.Real)).Concat(Problems().Where(problem => problem.Op == Op.Solve).Select(problem => (problem, Domain.Complex)));
@@ -34,6 +34,8 @@ namespace KernelCheck
         private static IEnumerable<Problem> Problems() =>
         [
             .. Corpus.All.Where(problem => problem.Op is Op.Integrate or Op.Simplify or Op.Solve),
+            // The first ones are those of the plan, some with a pole, and other special cases. All others are from the unit tests, but for the slowest.
+            .. File.ReadLines(Path.Combine(AppContext.BaseDirectory, "definite-integrals.tsv")).Select(line => line.Split('\t')).Select(parts => new Problem(Definite, Op.Integrate, $"integral({parts[0]}, x, {parts[1]}, {parts[2]})")),
             .. WithLetters.Select(equation => new Problem("letters", Op.Solve, equation)),
             .. WithOtherRoots.Select(equation => new Problem("other roots", Op.Solve, equation)),
             // As a product, and written out: the solver has to find the factors then.
@@ -53,7 +55,7 @@ namespace KernelCheck
 
         private sealed record Row(Problem Problem, Domain Domain, string Answer, Checked Result, long EngineMs, long KernelMs)
         {
-            public string Question => $"{Problem.Op switch { Op.Integrate => "integral", Op.Simplify => "simplify", _ => Solve(Domain) }}\t{Baseline.Field(Problem.Input)}";
+            public string Question => $"{Problem.Op switch { Op.Integrate => Problem.Category == Definite ? Definite : "integral", Op.Simplify => "simplify", _ => Solve(Domain) }}\t{Baseline.Field(Problem.Input)}";
             // What is left out names parts of the answer, and is in the report only: the list is not about how an answer is written.
             public string Finding => $"{Question}\t{Result.Status}\t{Baseline.Field(Result.Reason)}";
         }
@@ -75,8 +77,9 @@ namespace KernelCheck
             var refuted = rows.Where(row => row.Result.Status == CheckStatus.Refuted).ToList();
             foreach (var row in refuted) Console.WriteLine($"REFUTED  {row.Problem.Input}  =>  {row.Answer}: {row.Result.Reason}");
             var list = Baseline.Check("kernelcheck-baseline.tsv", "What the kernel says about the engine's answers: the problem, the status, and why it is not proved.",
-                // Of the many products only those that are not proved, and how many are.
-                rows.Where(row => row.Problem.Category != Product || row.Result.Status != CheckStatus.Proved).Select(row => row.Finding)
+                // Of the many products and integrals from a to b only those that are not proved, and how many are.
+                rows.Where(row => row.Problem.Category is not (Product or Definite) || row.Result.Status != CheckStatus.Proved).Select(row => row.Finding)
+                    .Append($"{Definite}\t{CheckStatus.Proved}\t{rows.Count(row => row.Problem.Category == Definite && row.Result.Status == CheckStatus.Proved)}")
                     .Concat(new[] { Domain.Real, Domain.Complex }.Select(domain => $"{Solve(domain)}\t{Product}\t{CheckStatus.Proved}\t{rows.Count(row => row.Domain == domain && row.Problem.Category == Product && row.Result.Status == CheckStatus.Proved)}")), line => unmeasured.Any(question => line.StartsWith(question + "\t", StringComparison.Ordinal)));
             return refuted.Count > 0 ? 1 : list;
         }
@@ -95,6 +98,7 @@ namespace KernelCheck
             // The claims of the kernel are about real numbers, but for those about the roots of polynomials.
             using var over = MathS.Settings.Codomain.Set(domain);
             var question = problem.Input.ToEntity();
+            if (question is Entity.Integralf { Expression: var f, Range: var (from, to) }) return AskDefinite(problem, f, from, to);
             var clock = Stopwatch.StartNew();
             var answer = problem.Op switch { Op.Integrate => question.Integrate(problem.Variable), Op.Simplify => question.Simplify(), _ => question.Solve(problem.Variable) };
             var engine = clock.ElapsedMilliseconds;
@@ -109,12 +113,22 @@ namespace KernelCheck
             return new Row(problem, domain, answer.Stringize(), result, engine, clock.ElapsedMilliseconds);
         }
 
+        private static Row AskDefinite(Problem problem, Entity f, Entity from, Entity to)
+        {
+            var clock = Stopwatch.StartNew();
+            var answer = f.Integrate(problem.Variable, from, to);
+            var engine = clock.ElapsedMilliseconds;
+            clock.Restart();
+            var result = AnswerCheck.IsDefiniteIntegral(f, problem.Variable, from, to, answer);
+            return new Row(problem, Domain.Real, answer.Stringize(), result, engine, clock.ElapsedMilliseconds);
+        }
+
         private static void Report(List<Row> rows, List<string> unmeasured)
         {
             var text = new StringBuilder($"# The engine's answers, checked by the kernel\n\nMeasured against {Harness.Measured.Commit()}.\n\n");
-            foreach (var kind in rows.GroupBy(row => (row.Problem.Op, row.Domain)))
+            foreach (var kind in rows.GroupBy(row => (row.Problem.Op, row.Domain, IsDefinite: row.Problem.Category == Definite)))
             {
-                text.Append($"## {kind.Key.Op}, over {(kind.Key.Domain == Domain.Real ? "the real numbers" : "the complex numbers")}: {kind.Count()} answers\n\n");
+                text.Append($"## {kind.Key.Op}{(kind.Key.IsDefinite ? " from a to b" : "")}, over {(kind.Key.Domain == Domain.Real ? "the real numbers" : "the complex numbers")}: {kind.Count()} answers\n\n");
                 foreach (var status in kind.GroupBy(row => row.Result.Status).OrderByDescending(status => status.Key)) text.Append($"- {status.Key}: {status.Count()}\n");
                 text.Append($"\nEngine {kind.Sum(row => row.EngineMs)} ms, kernel {kind.Sum(row => row.KernelMs)} ms.\n\n");
                 foreach (var row in kind)

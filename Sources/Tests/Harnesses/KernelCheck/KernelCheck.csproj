@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="definite-integrals.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../../AngouriMath.Checking/AngouriMath.Checking.csproj" />
   </ItemGroup>
 </Project>
