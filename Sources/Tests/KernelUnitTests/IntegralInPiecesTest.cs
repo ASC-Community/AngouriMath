@@ -25,7 +25,7 @@ public class IntegralInPiecesTest
     [InlineData("""{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "pi/2", "antiderivative": "arctan(1/x)"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a) for each piece of the line, cut at x = 0, with a limit where F has no value, and that is smaller","claim":"the integral of -1/(1 + x*x) from -1 to 1 is pi/2"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""",
-        """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from -1 to 1 is 0"}""")]
+        """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value","claim":"the integral of 1/x from -1 to 1 is 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     // The place that is found is 0, where the line begins. That is no cut.
     [InlineData("""{"integral_of": "(x + 3x^2)/sqrt(x^2 + 2x^3)", "from": "0", "to": "-1/3", "is": "1", "antiderivative": "sqrt(x^2 + 2x^3)"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a), and that is smaller","claim":"the integral of (x + 3*(x*x))/sqrt(x*x + 2*(x*x*x)) from 0 to -1/3 is 1. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
@@ -61,14 +61,8 @@ public class IntegralInPiecesTest
 
     // There is no integral, or it is not shown that there is one. The value is what a careless proof would find.
     [Theory]
-    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]    // both sides cancel each other
-    [InlineData("1/x", "-1", "2", "ln(2)", "ln(abs(x))")]
-    [InlineData("1/x^3", "-1", "1", "0", "-1/(2x^2)")]
-    [InlineData("1/x^2", "-1", "1", "-2", "-1/x")]
     [InlineData("tan(x)", "0", "pi", "0", "-ln(abs(cos(x)))")]
     [InlineData("1/(x - 1/3) + ln(abs(x))", "-1", "1", "-2 + ln(1/2)", "ln(abs(x - 1/3)) + x*ln(abs(x)) - x")]    // after a cut that is right
-    [InlineData("-e^(1/x)/x^2", "-1", "1", "e - 1/e", "e^(1/x)")]    // a limit from the left only
-    [InlineData("e^(-1/x)/x^2", "-1", "1", "1/e - e", "e^(-1/x)")]    // from the right only
     [InlineData("-cos(1/x)/x^2", "-1", "1", "2sin(1)", "sin(1/x)")]    // up and down for ever
     [InlineData("-sin(ln(abs(x)))/x", "-1", "1", "0", "cos(ln(abs(x)))")]
     [InlineData("ln(x)", "-1", "1", "-2", "x*ln(x) - x")]    // no value on the left
@@ -84,6 +78,20 @@ public class IntegralInPiecesTest
     {
         Assert.Equal("unknown", Check(f, from, to, value, F));
         Assert.Equal("unknown", Check(f, to, from, $"-({value})", F));
+    }
+
+    // Such integrals have no value: f grows too fast at 0 or at an end.
+    [Theory]
+    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]    // both sides cancel each other
+    [InlineData("1/x", "-1", "2", "ln(2)", "ln(abs(x))")]
+    [InlineData("1/x^3", "-1", "1", "0", "-1/(2x^2)")]
+    [InlineData("1/x^2", "-1", "1", "-2", "-1/x")]
+    [InlineData("-e^(1/x)/x^2", "-1", "1", "e - 1/e", "e^(1/x)")]    // a limit from the left only
+    [InlineData("e^(-1/x)/x^2", "-1", "1", "1/e - e", "e^(-1/x)")]    // from the right only
+    public void NoValue(string f, string from, string to, string value, string F)
+    {
+        Assert.Equal("refuted", Check(f, from, to, value, F));
+        Assert.Equal("refuted", Check(f, to, from, $"-({value})", F));
     }
 
     // True. The place is no short number, or there are too many of them.
