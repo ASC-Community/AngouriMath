@@ -33,7 +33,7 @@ internal static class Rules
         if (translation.Of(translated) is not { } term) { counts.Refused++; return null; }
         var letters = translation.Letters.Prepend('x').ToList();
         var names = translation.Meaning.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(pair => pair.Split(" stands for ")).ToDictionary(pair => pair[0][0], pair => pair[1]);
-        var there = LeftOut.With(term, letters.ToDictionary(letter => letter, letter => point.TryGetValue(names.GetValueOrDefault(letter, letter.ToString()), out var number) ? number : 0), []);
+        var there = LeftOut.With(term, letter => point.TryGetValue(names.GetValueOrDefault(letter, letter.ToString()), out var number) ? number : 0, []);
         var expected = new RealValues(translation, point.ToDictionary(pair => pair.Key, pair => pair.Value.Sign < 0 ? Sort.Negative : pair.Value.IsZero ? Sort.Zero : Sort.Positive)).Of(translated);
 
         var at = point.Aggregate(e, (all, pair) => all.Substitute(pair.Key, Rational.Create(PeterO.Numbers.ERational.FromString(pair.Value.ToString()))));

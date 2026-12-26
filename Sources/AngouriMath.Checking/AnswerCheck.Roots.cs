@@ -17,8 +17,9 @@ namespace AngouriMath.Checking;
 
 public static partial class AnswerCheck
 {
-    /// <summary>Checks that an answer lists all real solutions x of an equation between two polynomials, and nothing else. Other variables are real numbers too.</summary>
+    /// <summary>Checks that an answer lists all real solutions x of an equation, and nothing else. Other variables are real numbers too, and with those both sides have to be polynomials.</summary>
     /// <remarks>
+    /// This is about an equation between two polynomials. For all others, such as ln(x) = 1, see <see cref="Solutions"/>.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the other variables. Then the numbers in the answer are the real solutions of the equation.
     /// "a provided c" is in the answer where c holds. A rounded number is not said to be a solution. It stands for one: there is exactly one between the two fractions of the claim,
     /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. So an answer that the engine worked out
@@ -39,8 +40,9 @@ public static partial class AnswerCheck
         var translation = new Translation(x.Name, equation, answer);
         if (translation.WhyNot is { } tooMany) return NotChecked(tooMany);
         var polynomial = new RootTranslation(translation);
-        if (polynomial.Polynomial(left - right) is not var (p, q)) return NotChecked(polynomial.WhyNot!);
         var all = elements.ToList();
+        if (polynomial.Polynomial(left - right) is not var (p, q))
+            return isComplex || translation.Letters != "" ? NotChecked(polynomial.WhyNot!) : InLetters(new Solutions(left, right, x, translation).Check(all), translation);
         if (translation.Letters != "" || all.Any(e => e is Providedf)) return InLetters(new RootsWithLetters(p, q, translation, isComplex).Check(all), translation);
         var withoutLetters = p.At(_ => new(0, 1));
         if (!withoutLetters.IsZero && (long)withoutLetters.Degree * withoutLetters.Degree * withoutLetters.Coefficients.Max(Translation.LengthOf) > 100_000) return NotChecked("the degree is too high for numbers of this length");

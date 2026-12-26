@@ -79,7 +79,7 @@ internal static class LeftOut
     // Null if neither is sure: that no number is found does not say that there is none.
     private static bool? HasValue(Term term, Dictionary<char, Fraction> at, bool withDerivative)
     {
-        var there = With(term, at, []);
+        var there = With(term, name => at[name], []);
         var roots = withDerivative ? Parts(there).OfType<Term.SquareRoot>().Select(root => Enclosure.Of(root, 1024)).ToList() : [];
         if ((Enclosure.Of(there, 64) ?? Enclosure.Of(there, 1024)) is not null && roots.All(root => root?.Low.Sign > 0)) return true;
         return HasNoValue(there) || roots.Any(root => root is { Low.IsZero: true, High.IsZero: true }) ? false : null;
@@ -135,14 +135,14 @@ internal static class LeftOut
         _ => []
     };
 
-    /// <summary>The term with numbers in the place of the letters.</summary>
-    internal static Term With(Term term, IReadOnlyDictionary<char, Fraction> at, Dictionary<Term, Term> known)
+    /// <summary>The term with numbers in the place of the letters. Each new part can be written in another way.</summary>
+    internal static Term With(Term term, Func<char, Term> at, Dictionary<Term, Term> known, Func<Term, Term>? written = null)
     {
         if (known.TryGetValue(term, out var before)) return before;
-        var inside = Inside(term).Select(part => With(part, at, known)).ToArray();
-        return known[term] = term switch
+        var inside = Inside(term).Select(part => With(part, at, known, written)).ToArray();
+        Term there = term switch
         {
-            Term.Variable(var name) => at[name],
+            Term.Variable(var name) => at(name),
             Term.Sum => inside[0] + inside[1],
             Term.Product => inside[0] * inside[1],
             Term.Quotient => inside[0] / inside[1],
@@ -154,5 +154,6 @@ internal static class LeftOut
             Term.Arctangent => Term.Arctan(inside[0]),
             _ => term
         };
+        return known[term] = written is null ? there : written(there);
     }
 }

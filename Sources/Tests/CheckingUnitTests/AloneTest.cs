@@ -64,7 +64,8 @@ public sealed class AloneTest
     {
         foreach (var (F, f) in new (Entity, Entity)[] { ("x^3/3", "x^2"), ("ln(abs(x))", "1/x"), ("0.33333333 * x^3", "x^2"), ("x^2 * ln(x)", "2 * x * ln(x)") }) yield return () => Text(AnswerCheck.IsAntiderivative(F, f, "x"));
         foreach (var (a, b) in new (Entity, Entity)[] { ("(x + 1)^2", "x^2 + 2x + 1"), ("0.333333333333 * x", "x/3"), ("arccot(x)", "arctan(1/x)") }) yield return () => Text(AnswerCheck.AreEqual(a, b));
-        foreach (var (equation, answer) in new (Entity, Entity)[] { ("x^2 = 2", "{ sqrt(2), -sqrt(2) }"), ("x^5 - x - 1 = 0", "{ 1.16730397826141868425604589985 }"), ("x^3 = -2", "{ (-2)^(1/3) }"), ("a * x = b", "{ b / a }") })
+        foreach (var (equation, answer) in new (Entity, Entity)[] { ("x^2 = 2", "{ sqrt(2), -sqrt(2) }"), ("x^5 - x - 1 = 0", "{ 1.16730397826141868425604589985 }"), ("x^3 = -2", "{ (-2)^(1/3) }"), ("a * x = b", "{ b / a }"),
+            ("ln(x) = 1", "{ e }"), ("sqrt(x + 1) = x - 1", "{ 3, 0 }"), ("1/x^5 = 1 + 1/x", "{ 0.856674883854502874852324815311 }"), ("x * e^x = 1", "{ lambertw(1) }"), ("ln(x) + ln(x + 1) = 0", "{ (-1 + sqrt(5))/2 }") })
             yield return () => Text(AnswerCheck.AreAllRealRoots(equation, "x", answer));
         foreach (var (equation, answer) in new (Entity, Entity)[] { ("x^4 = -4", "{ 1 + i, 1 - i, -1 + i, -1 - i }"), ("x^4 = -1", "{ (-1)^(1/4), i * (-1)^(1/4), -(-1)^(1/4), -i * (-1)^(1/4) }") })
             yield return () => Text(AnswerCheck.AreAllComplexRoots(equation, "x", answer));
@@ -83,6 +84,7 @@ public sealed class AloneTest
         yield return () => Text(AnswerCheck.AreEqual(ofX, "x"));
         // Not in the answer: the engine works out each element of a list when that is made.
         yield return () => Text(AnswerCheck.AreAllRealRoots(MathS.Equality("x", number), "x", MathS.Sets.Finite(2)));
+        yield return () => Text(AnswerCheck.AreAllRealRoots(MathS.Equality(ofX, 1), "x", MathS.Sets.Finite(2)));
         yield return () => Text(AnswerCheck.AreAllComplexRoots(MathS.Equality("x", number), "x", MathS.Sets.Finite(2)));
         foreach (var value in new[] { number, number + 1 / MathS.Ln(0) }) yield return () => Text(AnswerCheck.IsDefiniteIntegral("x", "x", 0, 1, value));
         yield return () => Text(AnswerCheck.IsDefiniteIntegral(ofX, "x", 0, 1, 1));
