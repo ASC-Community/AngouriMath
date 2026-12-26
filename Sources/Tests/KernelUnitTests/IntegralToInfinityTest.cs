@@ -324,7 +324,9 @@ public class IntegralToInfinityTest
     {
         var u = 1 / X;
         var wrong = new List<string>();
-        Term hidden0 = Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3);
+        // This is 0, and the kernel does not show it.
+        Term hidden0 = Arctan(1) * Arctan(1) - Pi * Pi / 16;
+        Assert.Equal(Sign.Unknown, Decide.SignOf(hidden0));
         foreach (var (t, size) in new (Term, string?)[]
         {
             (Exp(u), "1; 0; 0; 1/x; 1"), (Exp(-1 * u), "1; 0; 0; -1/x; -1"), (u * Exp(-1 * u), "1; -1; 0; -1/x; -1"), (X / Exp(u), "1; 1; 0; -1/x; -1"), (Sqrt(4 * Exp(u)), "2; 0; 0; 1/2*(1/x); 1"),
@@ -333,7 +335,7 @@ public class IntegralToInfinityTest
             (Exp(Ln(X) * 3), "0; 0; 0; ; 0"), (Exp(-3 * Ln(X) + 1), null), (X * Exp(Ln(X) * 3), "0; 1; 0; ; -1"), (Exp(new Rational(1, 3) * Ln(Exp(u))), "1; 0; 0; 1/3*(1/x); 1"), (1 - (1 + X * X * X * Exp(-1 * u)), "0; 1; 0; ; -1"), (Sin(X * X * X * Exp(-1 * u)), "0; 0; 0; ; 0"), (Exp(Sqrt(u)), "1; 0; 0; sqrt(1/x); 1"), (Exp(Exp(u)), "1; 0; 0; exp(1/x); 1"), (Exp(-1 * Exp(u)) * Exp(u), "1; 0; 0; -exp(1/x) + 1/x; -1"),
             // As slowly as a power of L
             (Exp(-1 * Sqrt(-1 * Ln(X))), "0; 0; 0; ; 0"), (Exp(-1 * Ln(X) * Ln(X)), "0; 0; 0; ; 0"), (Exp(Sqrt(-1 * Ln(X))), null), (Exp(Ln(X) * Ln(X)), null), (u * Exp(-1 * Ln(X) * Ln(X)), "0; -1; 0; ; 1"), (Exp(u - Sqrt(-1 * Ln(X))) * Exp(-1 * u), null), (Exp(-1 * u - Ln(X) * Ln(X)) * Exp(u) * X, null),
-            (Arctan(Exp(u)), "pi/2; 0; 0; ; 0"), (Arctan(-1 * Exp(u)), "(-pi)/2; 0; 0; ; 0"), (Sin(Exp(u)), "0; 0; 1; ; 1"), (Exp(u * hidden0), null), (Exp(u - u), "1; 0; 0; ; 0"), (Exp(u * u - u * u + u), "1; 0; 0; 1/x*(1/x) - 1/x*(1/x) + 1/x; 1"), (hidden0 * Exp(u), "(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))*1; 0; 0; 1/x; 1"),
+            (Arctan(Exp(u)), "pi/2; 0; 0; ; 0"), (Arctan(-1 * Exp(u)), "(-pi)/2; 0; 0; ; 0"), (Sin(Exp(u)), "0; 0; 1; ; 1"), (Exp(u * hidden0), null), (Exp(u - u), "1; 0; 0; ; 0"), (Exp(u * u - u * u + u), "1; 0; 0; 1/x*(1/x) - 1/x*(1/x) + 1/x; 1"), (hidden0 * Exp(u), "(arctan(1)*arctan(1) - pi*pi/16)*1; 0; 0; 1/x; 1"),
             (u + 1 - u, "1; 0; 0; ; 0"), (u - (u + X), "-1; 1; 0; ; -1"), (Ln(X) - Ln(3 * X), "0 - ln(3); 0; 0; ; 0"), (2 * Ln(X) - Ln(X * X + X * X * X), "0; 0; 0; ; 0"), (Ln(X) / 2 - Ln(Sqrt(5 * X)), "0 - ln(sqrt(5)); 0; 0; ; 0"), (Ln(2 * X) * 3 - 3 * Ln(X), "ln(2)*3 + 0; 0; 0; ; 0"), (Ln(2 * X) / 3 - Ln(X) / 3, "ln(2)/3 + 0; 0; 0; ; 0"), (u - Ln(2 * Exp(u) + 1), "0 - ln(2); 0; 0; ; 0"),
             (u + X - 2 * u, "-1; -1; 0; ; 1"), (Ln(X) - Ln(3 * X) + u - u, "0 - ln(3) + 0 + 0; 0; 0; ; 0"), (Ln(Ln(u)) - Ln(3 * Ln(u)), "0; 0; 1; ; 1"), (u * u + u - u * u, "0; -2; 0; ; 1"), (Sin(u) * Ln(X) - Sin(u) * Ln(X), "0; 1; 0; ; -1")
         })

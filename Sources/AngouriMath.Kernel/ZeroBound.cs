@@ -22,15 +22,10 @@ internal sealed class ZeroBound
 {
     /// <summary>A whole number b such that the term's value is 0 if it is between -2^-b and 2^-b. Null if b would be above the limit.</summary>
     /// <remarks>The term has to have a value.</remarks>
-    public static int? Digits(Term term, int limit) => Digits(term, limit, out _);
-
-    /// <summary>The same, and how many different parts the term has.</summary>
-    public static int? Digits(Term term, int limit, out int parts)
+    public static int? Digits(Term term, int limit)
     {
         var all = new ZeroBound(limit);
-        var bounds = all.Of(term, 0);
-        parts = all.known.Count;
-        if (bounds is not var (u, l, _) || all.roots.Count > 20) return null;
+        if (all.Of(term, 0) is not var (u, l, _) || all.roots.Count > 20) return null;
         var bits = ((1L << all.roots.Count) - 1) * u.GetBitLength() + l.GetBitLength();
         return bits <= limit ? (int)bits : null;
     }

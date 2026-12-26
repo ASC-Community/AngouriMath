@@ -24,6 +24,9 @@ public class IntegralThatGrowsTest
     }
     private static string? Check(string f, string from, string to, string? F = null, string value = "none", string? pole = null) => (string?)Answer(f, from, to, F, value, pole)["status"];
 
+    // This is 0, and the kernel does not show it.
+    private static readonly Term Hidden0 = Arctan(1) * Arctan(1) - Pi * Pi / 16;
+
     private static Finding At(Term f, IntegralEnd from, IntegralEnd to, IntegralEnd place, Term? F = null)
     {
         var finding = IntegralThatGrows.HasNoIntegral(f, [new(from, to, place)], out var where, F);
@@ -212,14 +215,17 @@ public class IntegralThatGrowsTest
         Assert.Equal("unknown", Check(f, to, from));
     }
 
-    // A coefficient is 0, and that is not shown. So the sign of the largest part is not known, and there is an integral.
+    // A coefficient is 0, and that is not shown. So the sign of the largest part is not known, and there is an integral. For sqrt(3) arctan(sqrt(3)) it is shown.
     [Theory]
     [InlineData("(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x", "1", "infinity", "0", null)]
-    [InlineData("(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x^2", "0", "1", "0", null)]
     [InlineData("1/(1 + x^2) + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "0", "infinity", "pi/2", "arctan(x) + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))*x")]
-    [InlineData("2x + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x^2", "0", "1", "1", "x^2 - (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x")]
+    [InlineData("(arctan(1)^2 - pi^2/16)/x", "1", "infinity", "0", null)]
+    [InlineData("(arctan(1)^2 - pi^2/16)/x^2", "0", "1", "0", null)]
+    [InlineData("1/(1 + x^2) + (arctan(1)^2 - pi^2/16)", "0", "infinity", "pi/2", "arctan(x) + (arctan(1)^2 - pi^2/16)*x")]
+    [InlineData("2x + (arctan(1)^2 - pi^2/16)/x^2", "0", "1", "1", "x^2 - (arctan(1)^2 - pi^2/16)/x")]
     public void NumberThatIs0(string f, string from, string to, string value, string? F)
     {
+        Assert.Equal(Sign.Unknown, Decide.SignOf(Hidden0));
         Assert.Equal("unknown", Check(f, from, to, F));
         Assert.Equal("unknown", Check(f, to, from, F));
         Assert.NotEqual("refuted", Check(f, from, to, F, value));
@@ -251,7 +257,8 @@ public class IntegralThatGrowsTest
 
     [Fact] public void Sides()
     {
-        var (minus, plus, zero, none) = (IntegralEnd.MinusInfinity, IntegralEnd.Infinity, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), Ln(-1));
+        var (minus, plus, zero, none) = (IntegralEnd.MinusInfinity, IntegralEnd.Infinity, Hidden0, Ln(-1));
+        Assert.Equal(Sign.Unknown, Decide.SignOf(Hidden0));
         Check([1], 0, 1, 0);
         Check([-1], 0, 1, 1);
         Check([-1, 1], 0, 1, 1 / Pi);
@@ -291,7 +298,7 @@ public class IntegralThatGrowsTest
         // no value at the place
         Assert.Equal(notShown, At(1 / (X - none), IntegralEnd.MinusInfinity, IntegralEnd.Infinity, none));
         // the start is 0, and that is not shown
-        Assert.Equal(notShown, At(f, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), 1, 0));
+        Assert.Equal(notShown, At(f, Hidden0, 1, 0));
     }
 
     // It is proved that there is an integral. So it can not be proved that there is none, also not with this F.
