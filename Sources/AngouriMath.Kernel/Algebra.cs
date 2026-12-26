@@ -42,6 +42,7 @@ internal sealed class Algebra
     private readonly Dictionary<Term, Fraction?> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Term, Fraction?> knownLogarithms = new(ReferenceEqualityComparer.Instance);
     private readonly List<(Term Function, Fraction Argument, Fraction Value)> functions = [];
+    private readonly Dictionary<Term, Enclosure?> enclosures = new(ReferenceEqualityComparer.Instance);
     private readonly List<Fraction> exponents = [];
     private readonly Dictionary<char, (Fraction Factor, Fraction Remaining)?> knownPowersTakenOut = [];
     private readonly Dictionary<string, string?> knownPairs = [];
@@ -53,7 +54,7 @@ internal sealed class Algebra
     private readonly Dictionary<char, Fraction> rootsWithSimplerForm = [];
     private readonly List<(char Letter, Term A, Fraction Ln)> above0 = [];
     private readonly Dictionary<(int, int), (Fraction Cos, Fraction Sin)?> knownOfArctan = [];
-    // Most steps of work take some 0.001 milliseconds, and one with long numbers or many letters up to some 0.05. Beyond this nothing is shown. As a new letter is compared with all others, it also means that there are never more than 400.
+    // Beyond this nothing is shown. Most requests with as many steps take some 0.005 milliseconds for each, and the slowest ones that are known some 0.03. As a new letter is compared with all others, it also means that there are never more than 400.
     private const int MostWork = 80_000;
     private int work;
     private bool sumsOfArctan;
@@ -104,25 +105,12 @@ internal sealed class Algebra
             case Term.Logarithm(var a): return Ln(a);
             case Term.Exponential(var a) when Read(a) is { } exponent: return Exp(exponent);
             case Term.SquareRoot(var a) when Read(a) is { Size.IsZero: true } zero: return zero;
-            case Term.SquareRoot(var a) when AsSumOfRoots(a) is { } sum: return Read(sum);
-            // The root of a is 1 over the root of 1/a. The enclosure in AsSumOfRoots shows that 1/a has a value.
-            case Term.SquareRoot(var a) when AsSumOfRoots(1 / a) is { } sum: return Read(1 / sum);
             // The root of a is e^((ln a)/2), if a is above 0.
             case Term.SquareRoot(var a) when SignOf(a) > 0 && Ln(a) is { } ln && Times(new Rational(1, 2), ln) is { } half: return Exp(half);
             case Term.Sine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(false, angle));
             case Term.Cosine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(true, angle));
             default: return AsLetter(term);
         }
-    }
-
-    // Let a = p + q for fractions p, q^2 and r with r^2 = p^2 - q^2, p above 0 and r at least 0, such as 5 + 2 sqrt(6) with r = 1.
-    // Then sqrt(a) = sqrt((p + r)/2) + sqrt((p - r)/2), with - in place of + if q is below 0: the square of the right side is p + 2 sqrt((p^2 - r^2)/4) = p + |q|, or p - |q|.
-    // As r is at most p, both roots have a value, and the first is the larger one. So neither side is below 0.
-    private Term? AsSumOfRoots(Term a)
-    {
-        if (Read(a) is not { Factors: [(var polynomial, 1)] } f || polynomial.Count != 2 || !polynomial.TryGetValue("", out var c) || c * f.Size is not { Sign: > 0 } p) return null;
-        return SignOf(a - p) is var sign && sign != 0 && Difference(f, new(p, [])) is { } q && Times(q, q) is { } square && Reduced(square) is { Factors: [], Size: var s } && Read(Term.Sqrt(p * p - s)) is { Factors: [], Size: var r }
-            ? Term.Sqrt((p + r) / 2) + sign * Term.Sqrt((p - r) / 2) : null;
     }
 
     // ---- signs that follow from having a value
@@ -576,8 +564,17 @@ internal sealed class Algebra
         return Of(n.Sign < 0 ? 1 / size : size, x.Factors.Select(factor => (factor.Polynomial, factor.Power * (int)n)));
     }
 
-    // 1, -1, or 0 if this does not show the sign.
-    private static int SignOf(Term x) => Enclosure.Of(x, 64) is { } number ? number.Low.Sign > 0 ? 1 : number.High.Sign < 0 ? -1 : 0 : 0;
+    // 1, -1, or 0 if this does not show the sign. Another answer than 0 also shows that x has a value.
+    private int SignOf(Term x) => Enclosed(x) is { } number ? number.Low.Sign > 0 ? 1 : number.High.Sign < 0 ? -1 : 0 : 0;
+
+    // Each part is worked out once, however often it is asked for, and that counts as 20 steps.
+    private Enclosure? Enclosed(Term x)
+    {
+        var before = enclosures.Count;
+        var number = Enclosure.Of(x, 64, 0, enclosures);
+        work += 20 * (enclosures.Count - before);
+        return number;
+    }
 
     // ---- sums of arctangents
 
@@ -639,11 +636,8 @@ internal sealed class Algebra
             var number = isPi ? 12 * c : c;
             (above, below) = (BigInteger.GreatestCommonDivisor(above, number.Numerator), below / BigInteger.GreatestCommonDivisor(below, number.Denominator) * number.Denominator);
         }
-        // An enclosure works out each function in the sum, also those in the arguments of others, and each of these has a letter. That is up to some 20 steps for each.
-        work += 4 * sum.Count + 20 * letters.Count;
-        if (TooMuch) return false;
         var whole = new Rational(2 * below, above);
-        if (Enclosure.Of(whole * value, 64) is not { } t || (t.Low + 3).Sign <= 0 || (3 - t.High).Sign <= 0 || t.Low.Sign * t.High.Sign > 0) return false;
+        if (TooMuch || Enclosed(whole * value) is not { } t || (t.Low + 3).Sign <= 0 || (3 - t.High).Sign <= 0 || t.Low.Sign * t.High.Sign > 0) return false;
         // This one does not look at sums of arctangents, so it ends.
         var other = new Algebra { work = work };
         var isZero = other.Shows(Term.Sin(whole * value), 0);
@@ -694,8 +688,7 @@ internal sealed class Algebra
                 case Term.SquareRoot(var a): return Ln(a) is { } r ? Times(new Rational(1, 2), r) : null;
                 // ln e^a = a
                 case Term.Exponential(var a): return Read(a);
-                default:
-                    return Read(x) is { } number ? OfEqual(Term.Ln(x), number, () => LnOf(number)) : AsLetter(Term.Ln(x));
+                default: return Read(x) is { } number ? OfEqual(Term.Ln(x), number, () => LnOfRoots(x) ?? LnOf(number)) : AsLetter(Term.Ln(x));
             }
         }
 
@@ -708,6 +701,28 @@ internal sealed class Algebra
                 sum = sum is { } before && Ln(TermOf(polynomial)) is { } one && Times(power, one) is { } part ? Sum(before, part) : null;
             return sum;
         }
+    }
+
+    /// <summary>ln |p + q| for two products p and q whose squares are fractions, such as 3 and -sqrt(5). Null if it stays a letter, as ln(sqrt(3) + 1) does.</summary>
+    /// <remarks>
+    /// Let P and Q be the squares, with P above Q above 0. The sign s of p q is that of (p + q)^2 - P - Q = 2 p q. An enclosure shows it, so p + q has a value, and there is no x in it.
+    /// Then |p + q| = |p| + s |q|. If t = sqrt(1 - Q/P) is a fraction, this is sqrt(P) (sqrt((1 + t)/2) + s sqrt((1 - t)/2))^2, as that square is 1 + s sqrt(1 - t^2) = 1 + s sqrt(Q/P).
+    /// Else let c = sqrt(P/Q). It is sqrt(Q) (c + 1) for s = 1, and sqrt(Q) (c - 1) = (P - Q)/sqrt(Q)/(c + 1) for s = -1.
+    /// This ends. If t is no fraction, it is none for c + 1 either, as c + 1 has the same P/Q. So ln(c + 1) stays a letter.
+    /// If it is one, the next Q/P is (1 - t)/(1 + t). Let the t for that be a/b, in lowest terms. Then t = a^2/(2 b^2 - a^2). So the denominator of t is at least b^2 - a^2/2, and that is above b. It gets smaller each time.
+    /// </remarks>
+    private Fraction? LnOfRoots(Term x)
+    {
+        if (Read(x) is not { } number || Above(number) is not { Count: 2 } polynomial) return null;
+        var squares = polynomial.Select(part => Product(part.Key, part.Value) is var p && Times(p, p) is { } square && Reduced(square) is { Factors: [], Size: var size } ? size : 0).ToArray();
+        var (larger, smaller) = squares[0] > squares[1] ? (squares[0], squares[1]) : (squares[1], squares[0]);
+        if (smaller.IsZero || larger == smaller || SignOf(x * x - larger - smaller) is var sign && sign == 0) return null;
+        var root = (1 - smaller / larger).ExactSquareRoot();
+        if (root is null && sign > 0 && smaller == 1) return null;
+        var (first, second, power) = root is { } t
+            ? (Term.Sqrt(larger), Term.Sqrt((1 + t) / 2) + sign * Term.Sqrt((1 - t) / 2), 2)
+            : ((sign > 0 ? smaller : larger - smaller) / Term.Sqrt(smaller), Term.Sqrt(larger / smaller) + 1, sign);
+        return Ln(first) is { } one && Ln(second) is { } other && Times(power, other) is { } two ? Sum(one, two) : null;
     }
 
     // For n above 0: ln(2^3 5 k) = 3 ln 2 + ln 5 + ln k, for what is left after dividing by 2, 3, 4, ... as often as possible. For k = r^2 it is 2 ln r.

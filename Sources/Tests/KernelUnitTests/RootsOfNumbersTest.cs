@@ -74,7 +74,7 @@ public class RootsOfNumbersTest
     [InlineData("xabcdu", "(ln((1+1/2*(b*d-2*a*u+(2*c*d-b*u)*x)/(sqrt(c*d^2-b*d*u+a*u^2)*sqrt(a+b*x+c*x^2)))/(1-(1/2*(b*d-2*a*u+(2*c*d-b*u)*x)/(sqrt(c*d^2-b*d*u+a*u^2)*sqrt(a+b*x+c*x^2)))))/2)/sqrt(c*d^2-b*d*u+a*u^2)", "1/((d+u*x)*sqrt(a+b*x+c*x^2))")]
     public void LongAntiderivatives(string letters, string antiderivative, string of) => Assert.Equal("proved", Ask("antiderivative", antiderivative, "of", of, letters));
 
-    // sqrt(5 + 2 sqrt(6)) = sqrt(3) + sqrt(2), as 5^2 - 24 is the square of 1.
+    // sqrt(5 + 2 sqrt(6)) = sqrt(3) + sqrt(2), as 5^2 - 24 is the square of 1. And (sqrt(2) + 1) (sqrt(2) - 1) = 2 - 1.
     [Theory]
     [InlineData("sqrt(5+2*sqrt(6))", "sqrt(3)+sqrt(2)", "sqrt(3)-sqrt(2)")]
     [InlineData("sqrt(5-2*sqrt(6))", "sqrt(3)-sqrt(2)", "sqrt(2)-sqrt(3)")]
@@ -83,6 +83,19 @@ public class RootsOfNumbersTest
     [InlineData("sqrt(sqrt(5)+3)", "(sqrt(10)+sqrt(2))/2", "(sqrt(10)-sqrt(2))/2")]
     [InlineData("sqrt(2/(3+sqrt(5)))", "(sqrt(5)-1)/2", "(sqrt(5)+1)/2")]
     [InlineData("sqrt(1/5*(9-4*sqrt(5)))", "1-2/sqrt(5)", "2/sqrt(5)-1")]
+    [InlineData("sqrt(sqrt(17+12*sqrt(2)))", "1+sqrt(2)", "2-sqrt(2)")]
+    [InlineData("sqrt(sqrt(2)-1)*sqrt(sqrt(2)+1)", "1", "-1")]
+    [InlineData("sqrt(3+sqrt(7))*sqrt(3-sqrt(7))", "sqrt(2)", "-sqrt(2)")]
+    [InlineData("sqrt(3+sqrt(3))", "3^(1/4)*sqrt(1+sqrt(3))", "3^(1/4)*sqrt(sqrt(3)-1)")]
+    [InlineData("1/sqrt((1+sqrt(5))/2)", "sqrt((sqrt(5)-1)/2)", "sqrt((sqrt(5)+1)/2)")]
+    [InlineData("ln((3-sqrt(5))/2)", "2*ln((sqrt(5)-1)/2)", "2*ln((sqrt(5)+1)/2)")]
+    // sqrt(4/3) + 1 = (2 + sqrt(3))/sqrt(3), and 2 + sqrt(3) is the square of sqrt(3/2) + sqrt(1/2).
+    [InlineData("ln(sqrt(4/3)+1)", "2*ln(1+sqrt(3))-ln(12)/2", "2*ln(sqrt(3)-1)-ln(12)/2")]
+    // Equal numbers have the same logarithm, also where the first is split into ln(10 + 6 sqrt(2)) - 2 ln(1 + sqrt(2)).
+    [InlineData("sqrt(1/(1+sqrt(2))^2+3)", "sqrt((sqrt(2)-1)^2+3)", "sqrt((sqrt(2)+1)^2+3)")]
+    // The left side is read as sqrt(10) (sqrt(7)/7 + 1).
+    [InlineData("ln(sqrt(10)/sqrt(7)+sqrt(10))", "ln(sqrt(10/7)+sqrt(10))", "ln(sqrt(10)-sqrt(10/7))")]
+    [InlineData("ln(sqrt(6)-sqrt(2))", "ln(2)*3/2-ln(1+sqrt(3))", "ln(2)*3/2+ln(1+sqrt(3))")]
     public void RootsInRoots(string left, string right, string other)
     {
         Assert.Equal("proved", Ask("left", $"x*{left}", "right", $"x*({right})"));
@@ -92,12 +105,21 @@ public class RootsOfNumbersTest
     }
 
     [Theory]
-    // True, but there is no fraction r: r^2 would be 9 - 7 = 2, and 4 - 5 = -1.
-    [InlineData("x*sqrt(3+sqrt(7))*sqrt(3-sqrt(7))", "x*sqrt(2)")]
-    [InlineData("x*sqrt(sqrt(5)+2)*sqrt(sqrt(5)-2)", "x")]
     // The sign of the second part is that of x.
     [InlineData("1+10^(-99)*10^(-99)*sqrt(5+2*sqrt(6)*abs(x)/x)", "1+10^(-99)*10^(-99)*(sqrt(3)+sqrt(2))")]
+    // Let t = 10^(-60). The second part is so small that no enclosure shows its sign. Its square is 1 - (1 - t)^2, and without the sign the root would be sqrt((1 + (1 - t))/2).
+    [InlineData("1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*sqrt(1+sqrt(2*10^(-60)-10^(-60)*10^(-60)))", "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*sqrt(1-10^(-60)/2)")]
+    [InlineData("1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*sqrt(1-sqrt(2*10^(-60)-10^(-60)*10^(-60)))", "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*sqrt(1-10^(-60)/2)")]
+    // The rule for p + q is not for three parts.
+    [InlineData("1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(2)+sqrt(3)+sqrt(5))", "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(2)+sqrt(3))")]
+    [InlineData("1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(2)+sqrt(3)+sqrt(5))", "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(2)+sqrt(5))")]
+    [InlineData("1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(2)+sqrt(3)+sqrt(5))", "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*ln(sqrt(3)+sqrt(5))")]
     public void OtherRootsInRoots(string left, string right) => Assert.Equal("unknown", Ask("left", left, "right", right));
+
+    [Theory]
+    [InlineData("sqrt(2*sqrt(2)+2)*ln((x^2+sqrt(2*sqrt(2)-2)*x+sqrt(2))/(x^2-sqrt(2*sqrt(2)-2)*x+sqrt(2)))/(8*sqrt(2))+sqrt(2*sqrt(2)-2)*arctan(sqrt(2*sqrt(2)+2)*x/(sqrt(2)-x^2))/(4*sqrt(2))", "1/(x^4+2*x^2+2)")]
+    [InlineData("sqrt(2*sqrt(2)+2)*ln((x^2+sqrt(2*sqrt(2)-2)*x+sqrt(2))/(x^2-sqrt(2*sqrt(2)-2)*x+sqrt(2)))/(8*sqrt(2))+sqrt(2*sqrt(2)-2)*(arctan((2*x+sqrt(2*sqrt(2)-2))/sqrt(2*sqrt(2)+2))+arctan((2*x-sqrt(2*sqrt(2)-2))/sqrt(2*sqrt(2)+2)))/(4*sqrt(2))", "1/(x^4+2*x^2+2)")]
+    public void AntiderivativesWithTheseRoots(string antiderivative, string of) => Assert.Equal("proved", Ask("antiderivative", antiderivative, "of", of));
 
     // Without letters the bound for numbers with roots decides, and it needs no rule for them.
     [Theory]
@@ -136,14 +158,12 @@ public class RootsOfNumbersTest
         Assert.Equal("unknown", Ask("left", Left, "right", Right + "(1/ln(2))"));
     }
 
-    // The sine of an angle is looked at by an algebra of its own, and its steps go on from those until then.
+    // An enclosure shows that the second angle is not 0. For the first one, the sine is looked at too, by an algebra of its own, and its steps count.
     [Fact] public void TheStepsForAnAngleAreCounted()
     {
-        var (left, right) = (Power(X + Sqrt(2), 40), Power(X * X + 2 * Sqrt(2) * X + 2, 20));
-        Assert.True(Algebra.ShowsZero(left - right, null, out var without));
-        Assert.True(Algebra.ShowsZero(left - right + Arctan(Sqrt(3)) - Pi / 3, null, out var with));
-        Assert.True(without > 1000 && with > without, $"{without} and {with}");
+        var angle = 44 * Arctan(new Rational(1, 57)) + 7 * Arctan(new Rational(1, 239)) - 12 * Arctan(new Rational(1, 682)) + 24 * Arctan(new Rational(1, 12943)) - Pi / 4;
+        Assert.True(Algebra.ShowsZero(angle, null, out var steps));
+        Assert.False(Algebra.ShowsZero(angle + new Rational(1, 1000), null, out var without));
+        Assert.True(steps > without + 1000, $"{steps} and {without}");
     }
-
-    private static Term Power(Term x, int n) => Enumerable.Repeat(x, n).Aggregate((a, b) => a * b);
 }
