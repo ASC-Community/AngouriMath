@@ -56,7 +56,7 @@ public static partial class AnswerCheck
                 var (size, sameSign) = (Term.Sqrt(term * term), direction * (none.IsNegative ? -1 : 1) * term);
                 if (integral.WhyNone(size - sameSign) is { } other) return Said(new Finding.Refuted($"a part of it goes to {(none.IsNegative ? "infinity" : "-infinity")}, {other}"), claim);
                 if (integral.WhyNone(size + sameSign) is { } same)
-                    return Said(new Finding.Proved(), $"{claim}, {same}", DefiniteIntegral.Is(size - sameSign, a, b, 0, 0) is Finding.Proved ? [] : ["whether the rest of it goes to the other infinity or has no limit: then it has no value at all"]);
+                    return Said(new Finding.Proved(), $"{claim}, {same}", DefiniteIntegral.Is(size - sameSign, a, b, 0, 0) is Finding.Proved ? [] : ["whether the rest of it has a real value or goes to this infinity too: if not, this answer is wrong"]);
             }
             // What is larger or smaller than 0 is an integral that there is. The kernel could refute 0 for another reason.
             return Said(integral.Is(0) switch

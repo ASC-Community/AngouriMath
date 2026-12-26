@@ -105,6 +105,8 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1/(x * ln(x))", "2", "+oo", "+oo", "infinity", false)]
     [InlineData("e^x", "-oo", "+oo", "+oo", "infinity", false)]
     [InlineData("x^2", "-oo", "+oo", "+oo", "infinity", false)]
+    // For x below 0 the kernel has no value, and the engine has one that goes to -infinity. So the answer is wrong, and what is left out says why.
+    [InlineData("x^(1/3)", "-oo", "+oo", "+oo", "infinity", false)]
     // The engine does not find this zero. It is an end, or the kernel says that it finds no value next to it.
     [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "99", "+oo", "-oo", "-infinity", false)]
     public void AnInfiniteIntegral(string f, string from, string to, string value, string what, bool isAllOfIt)
@@ -113,7 +115,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         output.WriteLine($"{result}");
         Assert.Equal(isAllOfIt ? CheckStatus.Proved : CheckStatus.ProvedInPart, result.Status);
         Assert.Contains($" is {what}, as it grows without limit ", result.Claim);
-        Assert.Equal(isAllOfIt ? [] : ["whether the rest of it goes to the other infinity or has no limit: then it has no value at all"], result.LeftOut);
+        Assert.Equal(isAllOfIt ? [] : ["whether the rest of it has a real value or goes to this infinity too: if not, this answer is wrong"], result.LeftOut);
     }
 
     [Theory]
