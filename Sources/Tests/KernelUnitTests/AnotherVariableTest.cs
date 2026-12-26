@@ -36,6 +36,7 @@ public class AnotherVariableTest
     [InlineData("t", """{"antiderivative": "sqrt(t^2)", "of": "1", "for_all": ["t"], "if": ["t < 0"]}""", """{"antiderivative": "sqrt(x^2)", "of": "1", "for_all": ["x"], "if": ["x < 0"]}""", "refuted")]
     [InlineData("t", """{"antiderivative": "5", "of": "0", "for_all": ["t"], "if": ["t > 0", 7]}""", """{"antiderivative": "5", "of": "0", "for_all": ["x"], "if": ["x > 0", 7]}""", "declined")]
     [InlineData("a", """{"left": "a^4 + 1", "relation": ">", "right": "a", "for_all": ["a"]}""", """{"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": ["x"]}""", "proved")]
+    [InlineData("t", """{"integral_of": "exp(-t)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-exp(-t)"}""", """{"integral_of": "exp(-x)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-exp(-x)"}""", "proved")]
     [InlineData("t", """{"left": "t^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}""", """{"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}""", "proved")]
     [InlineData("t", """{"left": "2", "relation": "=", "right": "t", "solution": ["3"]}""", """{"left": "2", "relation": "=", "right": "x", "solution": ["3"]}""", "refuted")]
     [InlineData("t", """{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "t"}""", """{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x"}""", "proved")]

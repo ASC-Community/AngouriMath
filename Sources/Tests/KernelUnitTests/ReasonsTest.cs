@@ -12,7 +12,7 @@ using Xunit;
 
 namespace AngouriMath.KernelTests;
 
-/// <summary>What a declined request says about brackets, and about letters that the list lacks.</summary>
+/// <summary>What a declined request says about brackets, infinity, and letters that the list lacks.</summary>
 public class ReasonsTest
 {
     private static string? Reason(string request)
@@ -58,6 +58,25 @@ public class ReasonsTest
         Assert.Equal("' (1' ends too early", Reason("""{"left": "x", "relation": "=", "right": "x", "for_all": ["x"], "if": ["x > (1"]}"""));
         Assert.StartsWith("\"left\" has a ')' at position 2 ", Reason("""{"left": "x)", "relation": ">", "right": "1", "solution": ["(1, infinity)"]}"""));
     }
+
+    private static string Integral(string from, string to, string more) => $$"""{"integral_of": "1/x^2", "from": "{{from}}", "to": "{{to}}", {{more}}}""";
+
+    [Theory]
+    [InlineData("1", @"\\infty", "\"to\" is '\\infty'")] [InlineData("1", "sp.oo", "\"to\" is 'sp.oo'")] [InlineData("1", "float('inf')", "\"to\" is 'float('inf')'")] [InlineData("1", "2*infinity", "\"to\" is '2*infinity'")]
+    [InlineData("1", "∞/2", "\"to\" is '∞/2'")] [InlineData("- infinity", "-1", "\"from\" is '- infinity'")] [InlineData("-INFTY", "math.inf", "\"from\" is '-INFTY'")] [InlineData("-infinity", "math.inf", "\"to\" is 'math.inf'")]
+    public void InfinityIsWrittenInAnotherWay(string from, string to, string reason)
+        => Assert.Equal(reason + ": write \"infinity\" or \"-infinity\", with nothing next to it", Reason(Integral(from, to, "\"is\": \"1\", \"antiderivative\": \"-1/x\"")));
+
+    [Theory]
+    [InlineData("\"is\": \"infinity\"", "\"is\" has to be a number or \"none\". If")] [InlineData("\"is\": \"-oo\", \"antiderivative\": \"-1/x\"", "\"is\" has to be a number or \"none\". If")]
+    [InlineData("\"is\": \"none\", \"pole\": \"infinity\"", "\"pole\" has to be a number. If")]
+    public void InfinityIsNoNumber(string more, string reason)
+        => Assert.Equal(reason + " f has a pole at 0, \"is\": \"none\" with \"pole\": \"0\" claims that there is no integral. That there is none because of infinity cannot be proved", Reason(Integral("0", "infinity", more)));
+
+    /// <summary>Infinity is written as it should be, and the reason is about something else.</summary>
+    [Theory]
+    [InlineData("1", "infinity", "\"is\": \"y\"")] [InlineData("-oo", "-1", "\"is\": \"1\", \"antiderivative\": \"-1/y\"")] [InlineData("y", "2*infinity", "\"is\": \"1\"")] [InlineData("1", "infinity", "\"is\": 1")] [InlineData("1", "foo", "\"is\": \"1\"")]
+    public void InfinityIsNotTheReason(string from, string to, string more) => Assert.Equal(Claims.Check(Integral(from, to, more)), Reasons.Check(Integral(from, to, more), Claims.Check));
 
     /// <summary>The reason of the kernel says it better, or it is about something else.</summary>
     [Theory]

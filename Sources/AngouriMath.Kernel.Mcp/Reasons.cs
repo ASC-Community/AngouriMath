@@ -6,10 +6,11 @@
 //
 
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace AngouriMath.Kernel.Mcp;
 
-/// <summary>Says more about why a request is declined: which bracket has no partner, and all the letters that are missing in "for_all".</summary>
+/// <summary>Says more about why a request is declined: which bracket has no partner, how infinity is written, and all the letters that are missing in "for_all".</summary>
 /// <remarks>The verdict stays "declined". The kernel stops at the first thing that it cannot read, and then repeats the whole text, which can be 2,000 characters.</remarks>
 internal static class Reasons
 {
@@ -21,7 +22,7 @@ internal static class Reasons
         var text = check(request);
         if (CommandLine.Status(text) != "declined" || Requests.Read(request) is not { } json) return text;
         var answer = JsonNode.Parse(text)!;
-        if ((Bracket(json, (string)answer["reason"]!) ?? Letters(json, check)) is not { } reason) return text;
+        if ((Bracket(json, (string)answer["reason"]!) ?? Infinity(json, (string)answer["reason"]!, check) ?? Letters(json, check)) is not { } reason) return text;
         answer["reason"] = reason;
         return answer.ToJsonString(Requests.Plain);
     }
@@ -41,6 +42,24 @@ internal static class Reasons
                         return reason.Contains($" at position {at + 1} of ") ? $"\"{key}\" has a ')' at position {at + 1} that no '(' belongs to: '{Until(text, at)}'" : null;
                 return endsEarly && open.Count > 0 ? $"\"{key}\" lacks {(open.Count == 1 ? "a ')'" : $"{open.Count} ')'")}: the '(' at position {open.Peek() + 1} is not closed: '{From(text, open.Peek())}'" : null;
             }
+        return null;
+    }
+
+    private static readonly Regex Infinite = new(@"inf|∞|(?<![a-z])oo(?![a-z])", RegexOptions.IgnoreCase);
+
+    /// <summary>How infinity is written in a claim about an integral, and where. The kernel only says that it does not know the word.</summary>
+    private static string? Infinity(JsonObject json, string reason, Func<string, string> check)
+    {
+        foreach (var key in new[] { "from", "to", "is", "pole" })
+        {
+            if (Requests.Text(json[key]) is not { } text || !Infinite.IsMatch(text)) continue;
+            var withNumber = (JsonObject)json.DeepClone();
+            withNumber[key] = "1";
+            // If a number does not help, the reason is about something else.
+            if ((string?)JsonNode.Parse(check(withNumber.ToJsonString()))!["reason"] == reason) continue;
+            return key is "from" or "to" ? $"\"{key}\" is '{Until(text, text.Length - 1)}': write \"infinity\" or \"-infinity\", with nothing next to it"
+                : $"\"{key}\" has to be a number{(key == "is" ? " or \"none\"" : "")}. If f has a pole at 0, \"is\": \"none\" with \"pole\": \"0\" claims that there is no integral. That there is none because of infinity cannot be proved";
+        }
         return null;
     }
 
