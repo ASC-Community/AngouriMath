@@ -23,7 +23,15 @@ public class IntegralWithPoleTest
         return JsonNode.Parse(Claims.Check(request.ToJsonString()))!;
     }
     private static string? Check(string f, string from, string to, string? pole, string value = "none", string? F = null) => (string?)Answer(f, from, to, pole, value, F)["status"];
-    private static string? Reason(string f, string from, string to, string? pole) => (string?)Answer(f, from, to, pole)["reason"];
+    // Only the theorem about a pole. IntegralThatGrows would show more.
+    internal static Finding Pole(string f, string from, string to, string pole)
+    {
+        return IntegralWithPole.HasNoIntegral(Read(f), new(End(from), End(to), Read(pole)));
+
+        static IntegralEnd End(string text) => text switch { "infinity" => IntegralEnd.Infinity, "-infinity" => IntegralEnd.MinusInfinity, _ => Read(text) };
+        static Term Read(string text) => new Reader<CountedTerm>(text, new TermArithmetic(withX: true)).Read().Term;
+    }
+    private static string? Reason(string f, string from, string to, string pole) => (Pole(f, from, to, pole) as Finding.Unknown)?.Reason;
 
     // ---- whole requests
 
@@ -35,11 +43,11 @@ public class IntegralWithPoleTest
     [InlineData("""{"integral_of": "x^(1/3)/(x - 1)", "from": "0", "to": "2", "is": "none", "pole": "1"}""",
         """{"status":"proved","claim":"f = exp(1/3*ln(x))/(x - 1) has no integral from 0 to 2, also no improper one, as |f| is at least k/|x - 1| near x = 1 for some k > 0, wherever f has a value. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "none", "pole": "0"}""",
-        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that p and the derivative of q have a value at the pole","claim":"f = 1/sqrt(x) has no integral from 0 to 1, also no improper one"}""")]
+        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that p and the derivative of q have a value at the pole. It is also not shown that the integral grows without limit at this point, at an end or at 0","claim":"f = 1/sqrt(x) has no integral from 0 to 1, also no improper one"}""")]
     [InlineData("""{"integral_of": "x^(1/3)", "from": "0", "to": "1", "is": "none"}""",
-        """{"status":"unknown","reason":"name a point from a to b where f has a pole, such as \"pole\": \"0\"","claim":"f = exp(1/3*ln(x)) has no integral from 0 to 1, also no improper one. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = exp(1/3*ln(x)) has no integral from 0 to 1, also no improper one. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/(x - 1/2)", "from": "0", "to": "1", "is": "none"}""",
-        """{"status":"unknown","reason":"name a point from a to b where f has a pole, such as \"pole\": \"0\"","claim":"f = 1/(x - 1/2) has no integral from 0 to 1, also no improper one"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = 1/(x - 1/2) has no integral from 0 to 1, also no improper one"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "pole": "0", "antiderivative": "-1/x"}""",
         """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
@@ -93,6 +101,8 @@ public class IntegralWithPoleTest
     {
         Assert.Equal("proved", Check(f, from, to, pole));
         Assert.Equal("proved", Check(f, to, from, pole));
+        Assert.IsType<Finding.Proved>(Pole(f, from, to, pole));
+        Assert.IsType<Finding.Proved>(Pole(f, to, from, pole));
         Assert.Equal("proved", Check(f, pole, to, pole));
         Assert.Equal("proved", Check(f, from, pole, pole));
         Assert.Equal("proved", Check(f, pole, to, null));    // the ends are tried without being named
@@ -100,19 +110,21 @@ public class IntegralWithPoleTest
         Assert.Equal("refuted", Check(f, from, to, pole, "0"));
         Assert.Equal("refuted", Check(f, from, to, pole, "17"));
         Assert.Equal("unknown", Check(f, pole, pole, pole));
+        Assert.IsType<Finding.Unknown>(Pole(f, $"{pole} + 10^(-40)", to, pole));
+        Assert.IsType<Finding.Unknown>(Pole(f, from, $"{pole} - 10^(-40)", pole));
+        Assert.IsType<Finding.Unknown>(Pole(f, to, $"{pole} + 10^(-40)", pole));
+        if (f.Contains("- x")) return;
         Assert.Equal("unknown", Check(f, $"{pole} + 10^(-40)", to, pole));
         Assert.Equal("unknown", Check(f, from, $"{pole} - 10^(-40)", pole));
-        Assert.Equal("unknown", Check(f, to, $"{pole} + 10^(-40)", pole));
-        if (f.Contains("- x")) return;
-        Assert.Equal("unknown", Check(f, from, to, $"{pole} + 10^(-40)"));
-        Assert.Equal("unknown", Check(f, from, to, $"{pole} - 10^(-40)"));
+        Assert.IsType<Finding.Unknown>(Pole(f, from, to, $"{pole} + 10^(-40)"));
+        Assert.IsType<Finding.Unknown>(Pole(f, from, to, $"{pole} - 10^(-40)"));
     }
 
     // Next to an end that is the pole, f has to have a value on one side only.
     [Theory]
     [InlineData("cos(sqrt(x))/x", "0", "1", "0")]
     [InlineData("cos(sqrt(-x))/x", "-1", "0", "0")]
-    public void OnOneSide(string f, string from, string to, string pole) => Assert.Equal("proved", Check(f, from, to, pole));
+    public void OnOneSide(string f, string from, string to, string pole) => Assert.IsType<Finding.Proved>(Pole(f, from, to, pole));
 
     // Zero is tried too, if no pole is named.
     [Fact] public void TriesZero()
@@ -189,7 +201,7 @@ public class IntegralWithPoleTest
     [InlineData("x^20/x^21", "-1", "1", "0")]
     [InlineData("1/(x + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "-1", "1", "0")]    // q is 0 there, and that is not shown
     [InlineData("1/(x - 1)", "1 + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "2", "1")]    // the pole is at the end, and that is not shown
-    public void TooHard(string f, string from, string to, string pole) => Assert.Equal("unknown", Check(f, from, to, pole));
+    public void TooHard(string f, string from, string to, string pole) => Assert.IsType<Finding.Unknown>(Pole(f, from, to, pole));
 
     // It is proved that there is an integral. So it can not be proved that there is none.
     [Theory]
@@ -203,13 +215,15 @@ public class IntegralWithPoleTest
         Assert.Contains("the integral is F(b) - F(a)", (string?)Answer(f, from, to, pole, value + " + 1", F)["reason"]);
     }
 
-    // A value for an integral over a pole is refuted only if the pole is named. Else the answer is what it was.
+    // A value for an integral over a pole is refuted. The ends and 0 are tried without being named, and if the point that is named is no pole.
     [Fact] public void WithAValue()
     {
         Assert.Equal("refuted", Check("1/x", "-1", "1", "0", "0", "ln(abs(x))"));
-        Assert.Equal("unknown", Check("1/x", "-1", "1", null, "0", "ln(abs(x))"));
-        Assert.Equal("unknown", Check("1/x", "-1", "1", "1", "0", "ln(abs(x))"));
-        Assert.Equal("unknown", Check("1/x", "-1", "1", "10^(-40)", "0", "ln(abs(x))"));
+        Assert.Equal("refuted", Check("1/x", "-1", "1", null, "0", "ln(abs(x))"));
+        Assert.Equal("refuted", Check("1/x", "-1", "1", "1", "0", "ln(abs(x))"));
+        Assert.Equal("refuted", Check("1/x", "-1", "1", "10^(-40)", "0", "ln(abs(x))"));
+        Assert.Equal("unknown", Check("1/(x - 1/2)", "0", "1", null, "0", "ln(abs(x - 1/2))"));
+        Assert.Equal("refuted", Check("1/(x - 1/2)", "0", "1", "1/2", "0", "ln(abs(x - 1/2))"));
         Assert.Equal("proved", Check("1/x", "1", "e", "0", "1", "ln(x)"));
     }
 
@@ -228,12 +242,12 @@ public class IntegralWithPoleTest
         // As trees these have 2^200 parts. The last one is about sin(x)/x.
         var (t, u, v) = (1 / X, X, Sin(X) / X);
         for (var k = 0; k < 200; k++) (t, u, v) = (t * t, u + u, v * v);
-        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(t, -1, 1, 0));
-        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(1 / u, -1, 1, 0));
-        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(v, -1, 1, 0));
+        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(t, new(-1, 1, 0)));
+        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(1 / u, new(-1, 1, 0)));
+        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(v, new(-1, 1, 0)));
         Term deep = X;
         for (var k = 0; k < 100_000; k++) deep += 1;
-        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(1 / deep, -1, 1, 0));
+        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(1 / deep, new(-1, 1, 0)));
     }
 
     // Each question to the algebra can take a second. The second claim is as true as the first, but is not shown with the work that is allowed.
