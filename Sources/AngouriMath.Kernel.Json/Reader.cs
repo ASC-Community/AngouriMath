@@ -30,7 +30,7 @@ internal interface IArithmetic<T>
 /// <summary>The text is not in the language of claims. It never leaves this assembly: the answer is then "declined".</summary>
 internal sealed class NotReadException(string reason) : Exception(reason);
 
-/// <summary>Reads + - * / ^ and brackets, with the usual order: ^ first, then * and /, then + and -. So -x^2 is -(x^2).</summary>
+/// <summary>Reads + - * / ^ and brackets, with the usual order: ^ first, then * and /, then + and -. So -x^2 is -(x^2). ** is another way to write ^.</summary>
 /// <remarks>There is no multiplication without a sign, except of a number and what follows it: 2x is 2*x, and 1/2x is not read.</remarks>
 internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T : class
 {
@@ -74,15 +74,16 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
     private T Power(int depth, out bool isNumber)
     {
         var value = Atom(depth, out isNumber);
-        if (!Take('^')) return value;
+        if (!IsPower()) return value;
+        at += text[at] == '^' ? 1 : 2;
         isNumber = false;
         if (WholePower.Match(text, at) is not { Success: true } whole)
         {
             var exponent = Atom(depth + 1, out _);
-            return Peek() == '^' ? throw PowerOfPower() : Short(arithmetic.Power(value, exponent));
+            return IsPower() ? throw PowerOfPower() : Short(arithmetic.Power(value, exponent));
         }
         at += whole.Length;
-        if (Peek() == '^') throw PowerOfPower();
+        if (IsPower()) throw PowerOfPower();
         var power = BigInteger.Parse(whole.Groups["n"].Value);
         if (power > HighestPower) throw new NotReadException($"a power is above {HighestPower}");
         var result = arithmetic.SpecialPower(value, (int)power);
@@ -158,6 +159,8 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         while (at < text.Length && text[at] == ' ') at++;
         return at < text.Length ? text[at] : '\0';
     }
+
+    private bool IsPower() => Peek() == '^' || text.AsSpan(at).StartsWith("**");
 
     private bool Take(char expected)
     {

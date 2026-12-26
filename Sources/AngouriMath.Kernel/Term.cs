@@ -22,8 +22,8 @@ public abstract record Term
     /// </remarks>
     internal Term At(Term b) => At(b, out _);
 
-    /// <summary>The same, with the steps of work that the algebra took.</summary>
-    internal Term At(Term b, out int steps)
+    /// <summary>The same, with the steps of work that the algebra took. After the most steps it is not asked again.</summary>
+    internal Term At(Term b, out int steps, int most = int.MaxValue)
     {
         // A part that occurs more than once becomes one object again, and its enclosure is worked out once.
         var known = new Dictionary<Term, Term>(ReferenceEqualityComparer.Instance);
@@ -45,7 +45,7 @@ public abstract record Term
             if (number.Low == number.High) return number.Low;
             var half = new Rational(Enclosure.Floor(2 * number.High), 2);
             // Asking the algebra can take a second, so not too often in vain.
-            if ((half - number.Low).Sign < 0 || notShown == 3) return null;
+            if ((half - number.Low).Sign < 0 || notShown == 3 || work > most) return null;
             var shown = Algebra.ShowsZero(term - half, null, out var taken);
             work += taken;
             if (shown) return half;
@@ -78,6 +78,8 @@ public abstract record Term
     // How tightly it holds together: 0 for a sum, 1 for a product, 2 for what needs no brackets.
     private string Text(int needed)
     {
+        // An exception can be caught, and a full stack ends the program.
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         var (holds, text) = this switch
         {
             Constant(var value) => (value.Sign < 0 ? 0 : value.Denominator.IsOne ? 2 : 1, value.ToString()),

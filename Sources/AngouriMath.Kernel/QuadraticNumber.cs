@@ -44,6 +44,18 @@ public readonly record struct QuadraticNumber
     /// <summary>A whole number.</summary>
     public static implicit operator QuadraticNumber(int value) => new(value, 0, false);
 
+    /// <summary>Whether this number, which has to be real, is above a fraction q.</summary>
+    /// <remarks>
+    /// Let d = q - c and s = sqrt(r), which is at least 0. Then c + s is above q if d is below s: d is below 0, or d^2 is below s^2 = r.
+    /// And c - s is above q if -d is above s: d is below 0, and d^2 is above r.
+    /// If d^2 = r, then r is the square of a fraction, and so it is 0 here. Then d is 0 too, this number is q, and the answer is no.
+    /// </remarks>
+    public bool IsAbove(Rational q)
+    {
+        var d = q - Center;
+        return HasMinus ? d.Sign < 0 && d * d > Radicand : d.Sign < 0 || d * d < Radicand;
+    }
+
     /// <summary>Such as "1/2 - sqrt(5/4)".</summary>
     public override string ToString() => Radicand.IsZero ? Center.ToString() : $"{Center} {(HasMinus ? "-" : "+")} sqrt({Radicand})";
 }

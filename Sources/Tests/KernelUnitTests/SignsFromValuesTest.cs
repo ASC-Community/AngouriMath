@@ -70,6 +70,7 @@ public class SignsFromValuesTest
     [InlineData("sqrt(x)*sqrt(x^2 + x)", "x*sqrt(x + 1)")]
     [InlineData("sqrt(1 - x)*sqrt(1 + x)", "sqrt(1 - x^2)")]
     [InlineData("sqrt(x/(x + 1))", "sqrt(x)/sqrt(x + 1)")]
+    [InlineData("sqrt(1/x)", "1/sqrt(x)")]
     [InlineData("sqrt((x - 1)*(x - 2))", "sqrt(x - 1)*sqrt(x - 2)")]    // for x at least 2
     [InlineData("sqrt((x - 1)*(x - 2))", "sqrt(1 - x)*sqrt(2 - x)")]    // for x at most 1
     [InlineData("(1 + 1/x)^(2/3)*sqrt(1/(x + 3))*((1 + 1/x)^(2/3)*sqrt(1/(x + 3)))", "(x + 1)/x*(1 + 1/x)^(1/3)/(x + 3)")]    // x + 3 comes below first, and x after that
@@ -81,6 +82,7 @@ public class SignsFromValuesTest
     [InlineData("sqrt(x^2) + sqrt(-x)", "sqrt(-x) - x")]
     [InlineData("sqrt(x^2)/ln(3x)", "x/ln(3x)")]
     [InlineData("arctan(sqrt(x^2)*x^(1/3))", "arctan(x^(4/3))")]
+    [InlineData("ln(1 + arctan(sqrt(x^2)*x^(1/3)))", "ln(1 + arctan(x^(4/3)))")]
     [InlineData("ln((x - 1)*(x - 2))", "ln(x - 1) + ln(x - 2)")]
     [InlineData("sin(sqrt(4x))", "2sin(sqrt(x))*cos(sqrt(x))")]
     public void Proved(string left, string right)
@@ -219,11 +221,9 @@ public class SignsFromValuesTest
     [Theory]
     [InlineData("sqrt(x^4)", "x^2")]
     [InlineData("sqrt(x^3)", "x*sqrt(x)")]
-    [InlineData("sqrt(1/x)", "1/sqrt(x)")]
     [InlineData("sqrt(x^2) + ln(x - 5)", "x + ln(x - 5)")]
     [InlineData("e^(3ln(x^2)/2)", "x^2*abs(x)")]
     [InlineData("ln(x^2 - 1)", "ln(x + 1) + ln(x - 1)")]
-    [InlineData("ln(1 + arctan(sqrt(x^2)*x^(1/3)))", "ln(1 + arctan(x^(4/3)))")]
     public void WhereTheRulesEnd(string left, string right) => Assert.Equal("unknown", Check(left, right));
 
     // ---- it ends
