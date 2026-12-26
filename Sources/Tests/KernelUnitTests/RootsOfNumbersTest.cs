@@ -121,7 +121,20 @@ public class RootsOfNumbersTest
     [InlineData("ln(e^(cos(x))+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "cos(x)+ln(x^2)")]
     [InlineData("ln(e^(1/x)+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "1/x+ln(x^2)")]
     [InlineData("ln(e^(e^(cos(x)))+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "e^(cos(x))+ln(x^2)")]
+    // The exponent has no denominator itself, but the one in it has.
+    [InlineData("ln(e^(e^(1/x))+(arctan(2)+arctan(1/2)-pi/2))+ln(x^2)", "e^(1/x)+ln(x^2)")]
     public void OtherPowersBesideArctangents(string left, string right) => Assert.Equal("unknown", Ask("left", left, "right", right));
+
+    // arctan(tan 2) = 2 - pi. A power of e is made a number again there, and e^(1/ln 2) is not e^(ln 2) = 2.
+    [Fact] public void ADenominatorInAnExponent()
+    {
+        var two = Arctan(Sin(2) / Cos(2)) + Pi;
+        Assert.True(Algebra.ShowsZero(two - Exp(Ln(2))));
+        Assert.False(Algebra.ShowsZero(two - Exp(1 / Ln(2))));
+        const string Tiny = "1+10^(-99)*10^(-99)*10^(-99)*10^(-99)*x*", Left = $"{Tiny}(arctan(tan(2))+pi)", Right = $"{Tiny}e^";
+        Assert.Equal("proved", Ask("left", Left, "right", Right + "ln(2)"));
+        Assert.Equal("unknown", Ask("left", Left, "right", Right + "(1/ln(2))"));
+    }
 
     // The sine of an angle is looked at by an algebra of its own, and its steps go on from those until then.
     [Fact] public void TheStepsForAnAngleAreCounted()
