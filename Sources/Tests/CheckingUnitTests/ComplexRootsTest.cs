@@ -408,6 +408,8 @@ public class ComplexRootsTest(ITestOutputHelper output)
         Assert.Equal((CheckStatus.Refuted, "there are 4 such roots, and 5 are given"), (tooMany.Status, tooMany.Reason));
         // With a number that is not written out the same is not called refuted, as only the engine says that it is not real.
         Assert.Equal(CheckStatus.NotChecked, Of([.. roots[1..], 2 * roots[1]]).Status);
+        // It is known that the claim about the real ones is false. So it is not named as one that is not known.
+        Assert.Equal("NotChecked: there are 1 different real roots, and 0 are given", $"{Of([.. roots[1..], 2 * roots[1]])}");
         // In the 9th digit.
         var wrong = Of([.. roots[..4], Rounded("-0.76488443460058472602982319", "-0.35247154603172624931794709")]);
         Assert.Equal(CheckStatus.NotChecked, wrong.Status);

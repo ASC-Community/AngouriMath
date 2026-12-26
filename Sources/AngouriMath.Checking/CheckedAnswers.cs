@@ -23,11 +23,16 @@ public sealed record CheckedAnswer(Entity Answer, Checked Check)
 /// <remarks>
 /// The engine is asked over the real numbers, as the claims of the kernel are about those. So an answer can be another one than that of the method without a check: x^2 + 1 = 0 has the solutions i and -i there, and none here.
 ///
-/// All other settings of the caller are those of the engine, as for the methods without a check. They can change the answer, and they never change the check. With a <see cref="MathS.Settings.DecimalPrecisionContext"/> of 20 digits a rounded
+/// All other settings of the caller are those of the engine, as for the methods without a check. They can change the answer, and how the question is read. The check does not use them. With a <see cref="MathS.Settings.DecimalPrecisionContext"/> of 20 digits a rounded
 /// solution has 20 digits, and it is checked like any other. With fewer than 11 digits it can be <see cref="CheckStatus.NotChecked"/>, and the reason says how many it has.
+/// If the caller sets few digits, the engine can give a number with more digits than are right. That one is refuted.
+/// The engine still has one thing of a caller with other digits: its table of sines. So a later check can prove less, and never something false. https://github.com/asc-community/AngouriMath/pull/3228 changes that.
 ///
 /// If the token is cancelled, the method returns at once. If the engine has no answer by then, there is an <see cref="OperationCanceledException"/>. If it has one, that is returned, and it is <see cref="CheckStatus.NotChecked"/>.
 /// The work stops a little later: the engine looks at the token from time to time, and the kernel does not. An exception of the engine is not caught.
+/// A token that is given here is used in place of one that was set with <see cref="MathS.Multithreading"/>. Without one here, the engine still looks at that one, and the check does not.
+///
+/// The engine works in another thread, which gets the settings with the caller's <see cref="ExecutionContext"/>. If its flow is suppressed, the engine has the usual settings.
 ///
 /// In a browser .NET has one thread only. There nobody can cancel the token while the method works.
 /// </remarks>

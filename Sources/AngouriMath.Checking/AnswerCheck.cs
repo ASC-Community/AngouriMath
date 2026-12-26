@@ -114,7 +114,7 @@ public static partial class AnswerCheck
     {
         var conditions = allConditions.OfType<Entity>().Select(translation.TextOf).Distinct().ToList();
         if (finding is Finding.Refuted(var why))
-            return conditions.Count == 0 ? new(CheckStatus.Refuted, claim, [], why) : new(CheckStatus.NotChecked, claim, [], $"without the condition {string.Join(" and ", conditions)} it is false: {why}");
+            return string.Join(" and ", conditions) is not "" and var condition ? new(CheckStatus.NotChecked, $"{claim}, if {condition}", [], $"without the condition {condition} it is false: {why}") : new(CheckStatus.Refuted, claim, [], why);
         var missing = leftOut();
         missing.AddRange(conditions.Select(condition => $"whether the condition {condition} is right"));
         return finding switch

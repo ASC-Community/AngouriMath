@@ -43,7 +43,7 @@ public static partial class AnswerCheck
     /// </remarks>
     private sealed class Solutions(Entity left, Entity right, Variable x, Translation translation)
     {
-        private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null, bool HasFewDigits = false);
+        private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null, bool HasFewDigits = false, Interval? ByItsDigits = null);
 
         private Term l = 0, r = 0;
         // All numbers together may take some seconds. The work is counted and no clock is read, so the result is the same on each computer. After it, no sign and no value for an interval is shown any more.
@@ -66,12 +66,12 @@ public static partial class AnswerCheck
                 else if (e is Real { IsFinite: true } rounded and not Rational)
                 {
                     if (FractionOf(rounded) is not { } number) return NotChecked($"{Near.TextOf(e)} is too large or too small");
-                    var near = Around(number, number, 10);
-                    numbers.Add(new(OneIn(near), near, In(near), NotShown($"it is not shown whether a solution is close to {Near.TextOf(e)}"), IsRounded: true));
-                    if (numbers[^1].Is != Is.NoSolution) continue;
-                    // If a solution can agree with all digits that the number has, the number is not called wrong.
-                    if (FewDigits.Of(rounded) is { } few && few.Around(number) is var wide && In(wide) != Is.NoSolution) numbers[^1] = new(Near.TextOf(e), wide, Is.NotShown, few.Why, IsRounded: true, HasFewDigits: true);
-                    else numbers[^1] = numbers[^1] with { Why = $"{Near.TextOf(e)} is not close to a solution{(FewDigits.Of(rounded) is null ? "" : ", also if it stands for all numbers with the same digits")}" };
+                    var (near, few) = (Around(number, number, 10), FewDigits.Of(rounded));
+                    var (what, wide) = (In(near), few?.Around(number));
+                    // If a solution can agree with all digits that the number has, the number is not called wrong. And that solution is not called missing, so the number stands for all that agrees with it.
+                    if (what != Is.Solution && wide is { } all && In(all) != Is.NoSolution) numbers.Add(new(Near.TextOf(e), all, Is.NotShown, few!.Why, IsRounded: true, HasFewDigits: true));
+                    else numbers.Add(new(OneIn(near), near, what, what == Is.NoSolution ? $"{Near.TextOf(e)} is not close to a solution{(few is null ? "" : ", also if it stands for all numbers with the same digits")}"
+                        : NotShown($"it is not shown whether a solution is close to {Near.TextOf(e)}"), IsRounded: true, ByItsDigits: wide));
                 }
                 // An own translation, as one that has refused something refuses all that follows.
                 else if (new Translation(x.Name, e) is var its && (its.Of(e) is not { } term || Enclosure.Of(term, 256) is not { } near))
@@ -132,6 +132,8 @@ public static partial class AnswerCheck
                 switch (what)
                 {
                     case Is.NoSolution: break;
+                    // Two solutions can have the same digits.
+                    case Is.Solution when near.Count == 0 && numbers.Exists(number => number.ByItsDigits?.Overlaps(one.Near) == true): whyNot ??= $"{name} is one, and a number of the answer has so few digits that it can stand for this one too"; break;
                     case Is.Solution when near.Count == 0: return (name, null, []);
                     case Is.Solution: whyNot ??= $"{name} is too close to another number that can be one"; break;
                     // The claim is about the values that the kernel has. If all of that part of the line is named, that is enough.

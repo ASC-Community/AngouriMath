@@ -64,7 +64,7 @@ public static partial class AnswerCheck
         return said.Status switch
         {
             CheckStatus.NotChecked => said,
-            CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Reason = $"{said.Reason}. But only the engine says that {isWhat}" },
+            CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Claim = isWhat, Reason = $"{said.Reason}. But only the engine says that {isWhat}" },
             _ => said with { Status = said.Status == CheckStatus.Proved ? CheckStatus.ProvedInPart : said.Status, LeftOut = [.. said.LeftOut, $"whether {isWhat}: only the engine says so"] }
         };
 

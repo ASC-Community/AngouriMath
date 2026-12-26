@@ -134,6 +134,7 @@ public class AnswerCheckTest
         var result = Antiderivative("x provided a = 0", "e^(a * x)");
         Assert.Equal(CheckStatus.NotChecked, result.Status);
         Assert.StartsWith("without the condition a = 0 it is false", result.Reason);
+        Assert.EndsWith(" have a value: F' = f, if a = 0", result.Claim);
     }
 
     [Fact]

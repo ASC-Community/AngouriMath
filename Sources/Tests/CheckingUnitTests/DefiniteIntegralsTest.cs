@@ -324,11 +324,11 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal(status == CheckStatus.Refuted, result.Claim.EndsWith(", as the answer has no value"));
     }
 
-    /// <summary>What only the engine says is named for each status, and it is no refutation.</summary>
+    /// <summary>What only the engine says is named for each status, and it is no refutation. The integral of 5 is known not to be 1/2. Not known is whether that is the answer.</summary>
     [Theory]
-    [InlineData("0", "0 * (+oo) + 1", CheckStatus.NotChecked, "0 has no integral from 0 to 1, also no improper one (an infinite one counts as none)", "", "But only the engine says that 0 * +oo + 1 is NaN")]
+    [InlineData("0", "0 * (+oo) + 1", CheckStatus.NotChecked, "0 * +oo + 1 is NaN", "", "But only the engine says that 0 * +oo + 1 is NaN")]
     [InlineData("1/x", "cos(+oo)", CheckStatus.ProvedInPart, "1/x has no integral from 0 to 1, also no improper one (an infinite one counts as none), as it grows", "whether cos(+oo) is NaN: only the engine says so", "")]
-    [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "the integral of 5 from 0 to 1 is 1/2", "", "But only the engine says that erf(+oo) / 2 is 1/2")]
+    [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "erf(+oo) / 2 is 1/2", "", "But only the engine says that erf(+oo) / 2 is 1/2")]
     [InlineData("1/2", "erf(+oo) / 2", CheckStatus.ProvedInPart, "the integral of 1/2 from 0 to 1 is 1/2", "whether erf(+oo) / 2 is 1/2: only the engine says so", "")]
     [InlineData("1/x", "(+oo)^(+oo)", CheckStatus.ProvedInPart, "the integral of 1/x from 0 to 1 is infinity, as it grows", "whether the rest of it has a real value or goes to this infinity too: if not, this answer is wrong; whether +oo ^ +oo is +oo: only the engine says so", "")]
     public void WhatTheEngineSaysIsNamed(string f, string value, CheckStatus status, string claim, string leftOut, string reason)

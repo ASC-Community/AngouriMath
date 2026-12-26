@@ -37,6 +37,8 @@ public sealed class FewDigitsTest
     [InlineData("x^5 - x - 1 = 0", "~1.1", "NotChecked: 1.1 has only 2 digits, and 11 are needed")]
     [InlineData("x^5 - x - 1 = 0", "~1.3", "Refuted: 1.3 has only 2 digits, and even so no solution is close enough")]
     [InlineData("x^5 - x - 1 = 0", "~1.0", "Refuted: 1.0 has only 2 digits, and even so no solution is close enough")]
+    // The solution is 1.195, and that is a little more than one in the last place away.
+    [InlineData("200*x = 239", "~1.3", "Refuted: 1.3 has only 2 digits, and even so no solution is close enough")]
     [InlineData("x^5 - x - 1 = 0", "1.2", "Refuted: 6/5 is not a root")]
     // 10 digits are too few, as the solution is 2.6 10^(-10) away from this one. 11 are always enough.
     [InlineData("x^5 - x - 1 = 0", "~1.167303978", "NotChecked: 1.167303978 has only 10 digits, and 11 are needed")]
@@ -48,6 +50,12 @@ public sealed class FewDigitsTest
     [InlineData("x = 1/70000", "~0.000014", "NotChecked: 0.000014 has only 2 digits, and 11 are needed")]
     [InlineData("x = 1/70000", "~0.000016", "Refuted: 0.000016 has only 2 digits, and even so no solution is close enough")]
     [InlineData("3*x = 1", "~0.3", "NotChecked: 0.3 has only 1 digit, and 11 are needed")]
+    // One in the last place is just 10^(-10) times the number, so it has enough digits. The solution is 1.5 places away.
+    [InlineData("10^11*x = 10^11 + 15", "~1.0000000000", "Refuted: (9999999999/10000000000, 10000000001/10000000000) holds 0 different roots")]
+    // One in the last place is a little more than that, 10^(-9) for 9.5 10^(-10). The solution is between these two.
+    [InlineData("10^11*x = 950000000098", "~9.500000000", "NotChecked: 9.500000000 has only 10 digits, and 11 are needed")]
+    // Each number is a solution, so none can be the only one.
+    [InlineData("0*x = 0", "~1.2", "Refuted: every real number is a root of the zero polynomial")]
     // A fraction can be right with few digits.
     [InlineData("2*x = 3", "~1.5", "Proved: ")]
     // Next to it something else is wrong.
@@ -74,18 +82,37 @@ public sealed class FewDigitsTest
     [InlineData("ln(x)^2 = 1", "~2.718", "Refuted: exp(-1) is a solution too")]
     [InlineData("ln(x)^2 = 1", "~2.718, e^(-1)", "ProvedInPart: ")]
     [InlineData("ln(x)^2 = 1", "~2.718, 1/3", "Refuted: for x = 1/3 the left side is larger")]
+    // These solutions are double ones: the two sides are equal there, and their difference has the same sign on both sides of it. So it is not shown that a solution is close, and that one is not missing either.
+    [InlineData("ln(x)^2 - 2*ln(x) + 1 = 0", "~2.71828183", "NotChecked: 2.71828183 has only 9 digits, and 11 are needed")]
+    [InlineData("x^2 - 2*x*sqrt(2) + 2 = 0", "~1.41421356", "NotChecked: 1.41421356 has only 9 digits, and 11 are needed")]
+    [InlineData("e^(2*x) - 4*e^x + 4 = 0", "~0.69314718", "NotChecked: 0.69314718 has only 8 digits, and 11 are needed")]
+    [InlineData("294 + 28*ln(x) - 88*ln(x)^2 + 16*ln(x)^3 = 0", "~0.2231301601485, ~33.115451", "ProvedInPart: ")]
+    [InlineData("ln(x)^2 - 2*ln(x) + 1 = 0", "~2.9", "Refuted: 2.9 is not close to a solution, also if it stands for all numbers with the same digits")]
+    // With enough digits, cut and rounded. The solution is between the two ends, so it is not missing.
+    [InlineData("ln(x)^2 - 2*ln(x) + 1 = 0", "~2.7182818284", "NotChecked: it is not shown whether a solution is close to 2.7182818284")]
+    [InlineData("ln(x)^2 - 2*ln(x) + 1 = 0", "~2.7182818285", "NotChecked: it is not shown whether a solution is close to 2.7182818285")]
+    [InlineData("ln(x)^2 - 2*ln(x) + 1 = 0", "~2.7182818290", "Refuted: exp(1) is a solution too")]
+    // The solution is e^(-20), about 2 10^(-9). At 0 there is no logarithm.
+    [InlineData("ln(x) = -20", "~0.00", "NotChecked: 0.00 has only 1 digit, and 11 are needed")]
+    // 1 is a solution, and e^(1/5) = 1.22... is one that has the same digit.
+    [InlineData("5*ln(x)^2 - ln(x) = 0", "~1", "ProvedInPart: ")]
+    [InlineData("5*ln(x)^2 - ln(x) = 0", "~1.0", "Refuted: exp(1/5) is a solution too")]
     public void Real(string equation, string answer, string text)
     {
         var result = AnswerCheck.AreAllRealRoots(equation, "x", Numbers(answer));
         Assert.Equal(text, $"{result.Status}: {result.Reason}");
         // The claim for 10 digits is known to be false, so it is not named as one that is not known.
-        if (result.Status == CheckStatus.NotChecked) Assert.Equal("", result.Claim);
+        if (result.Reason.EndsWith(" are needed")) Assert.Equal("", result.Claim);
     }
 
     /// <summary>The number is named, and nothing is said about it.</summary>
     [Fact]
     public void NextToASolution()
         => Assert.Equal("whether 2.718 is a solution: 2.718 has only 4 digits, and 11 are needed", AnswerCheck.AreAllRealRoots("ln(x)^2 = 1", "x", Numbers("~2.718, e^(-1)")).LeftOut[0]);
+
+    [Fact]
+    public void TwoSolutionsWithTheSameDigits()
+        => Assert.Equal("whether there are other solutions: exp(1/5) is one, and a number of the answer has so few digits that it can stand for this one too", Assert.Single(AnswerCheck.AreAllRealRoots("5*ln(x)^2 - ln(x) = 0", "x", Numbers("~1")).LeftOut));
 
     [Theory]
     // The solutions are -1/2 + 0.866... i and -1/2 - 0.866... i.
@@ -96,6 +123,12 @@ public sealed class FewDigitsTest
     [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87, ~-0.50 0.86, ~-0.50 -0.87", "NotChecked: -0.50 + 0.87i has only 2 digits, and 11 are needed")]
     [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87", "NotChecked: -0.50 + 0.87i has only 2 digits, and 11 are needed")]
     [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87, ~-0.50 -0.87, ~2.5 2.5", "Refuted: there are 2 such roots, and 3 are given")]
+    // The solutions are 0.5099 + 0.8001 i and 0.5099 - 0.8001 i. The first two numbers are the first one: each part is less than 0.01 away. So these two can be nearly 0.02 apart in both parts.
+    [InlineData("(10000*x - 5099)^2 + 8001^2 = 0", "~0.50 0.7902, ~0.5198 0.81, ~0.51 -0.80", "NotChecked: 0.50 + 0.7902i has only 2 digits, and 11 are needed")]
+    // 0.01 apart in one part and 0.03 in the other. No solution is less than 0.01 away from both.
+    [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87, ~-0.49 0.84, ~-0.50 -0.87", "Refuted: there are 2 such roots, and 3 are given")]
+    // The real number can stand for both real solutions. The other two are all that are not real.
+    [InlineData("(100*x - 121)*(100*x - 122)*(x^2 + 1) = 0", "~1.2, i, -i", "NotChecked: 1.2 has only 2 digits, and 11 are needed")]
     // One solution is real: 1.2599... The other two are not.
     [InlineData("x^3 = 2", "~1.26, ~-0.63 1.09, ~-0.63 -1.09", "NotChecked: 1.26 has only 3 digits, and 11 are needed")]
     [InlineData("x^3 = 2", "~1.28, ~-0.63 1.09, ~-0.63 -1.09", "Refuted: 1.28 has only 3 digits, and even so no solution is close enough")]
@@ -109,6 +142,14 @@ public sealed class FewDigitsTest
         var result = AnswerCheck.AreAllComplexRoots(equation, "x", Numbers(answer));
         Assert.Equal(text, $"{result.Status}: {result.Reason}");
     }
+
+    /// <summary>What is said to be false or not known is not what the kernel has proved, such as how many solutions there are.</summary>
+    [Theory]
+    [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87, ~-0.50 -0.87", "not known: whether the complex roots of x^2 + x + 1 = 0 that are not real are exactly those close to: -0.50 + 0.87i; -0.50 - 0.87i")]
+    [InlineData("x^2 + x + 1 = 0", "~-0.50 0.87, ~-0.50 -0.87, ~2.5 2.5", "what is false: the complex roots of x^2 + x + 1 = 0 that are not real are exactly those close to: -0.50 + 0.87i; -0.50 - 0.87i; 2.5 + 2.5i")]
+    [InlineData("(x^2 + x + 1)*(x^2 + 1) = 0", "~-0.50 0.87, ~-0.50 -0.87, i, -i", "not known: whether the complex roots of x^4 + x^3 + 2*x^2 + x + 1 = 0 that are not real are exactly those close to: 0 + sqrt(-1); 0 - sqrt(-1); -0.50 + 0.87i; -0.50 - 0.87i")]
+    public void TheClaimIsWhatIsNotProved(string equation, string answer, string text)
+        => Assert.EndsWith($"\n  {text}", $"{AnswerCheck.AreAllComplexRoots(equation, "x", Numbers(answer))}");
 
     /// <summary>From 1 to 2 the integral of 1/x is ln(2) = 0.693147180559...</summary>
     [Theory]

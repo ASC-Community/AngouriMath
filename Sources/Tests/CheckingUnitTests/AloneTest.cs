@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 using PeterO.Numbers;
 using Xunit;
@@ -42,6 +43,18 @@ public sealed class AloneTest
         MathS.Multithreading.SetLocalCancellationToken(cancelled.Token);
         try { Assert.Equal(usual, questions.Select(ask => ask())); }
         finally { MathS.Multithreading.SetLocalCancellationToken(default); }
+    }
+
+    /// <summary>The way with a thread. A program can end while a check still works. And texts are written as everywhere else, with a point in 1.5.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheThread(bool withSettingsOfTheCaller)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nl-NL");
+        try { Assert.Equal("True 1.5", Alone.Do(() => $"{Thread.CurrentThread.IsBackground} {1.5}", Timeout.InfiniteTimeSpan, default, withSettingsOfTheCaller)); }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 
     /// <summary>In 256 KB the engine would use up the stack, and that ends the process. All of these are as deep as <see cref="Translation.WhyNotRead"/> allows, or nearly.</summary>

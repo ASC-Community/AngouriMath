@@ -66,30 +66,33 @@ public static partial class AnswerCheck
             foreach (var e in real)
                 if (Near.Of(e) is { } number) near.Add(number);
                 else return NotChecked($"no number was found for {Translation.Text(e)}");
-            return ByNumbers([.. exact], count, exact.Count == 0 ? howMany : $"{howMany}; and among them {(exact.Count == 1 ? "is" : "are")}: {string.Join("; ", exact)}", [], exact.Count > 0);
+            return ByNumbers([.. exact], count, exact.Count == 0 ? howMany : $"{howMany}; and among them {(exact.Count == 1 ? "is" : "are")}: {string.Join("; ", exact)}", [], exact.Count > 0, $"the complex roots of {p} = 0");
         }
         // The real ones by themselves. If one is missing there, the engine may call it not real by mistake. So that refutes only answers in which each number is written out.
         var ofReal = RealRootsWithoutLetters(p, [.. numbers.Where(one => one.Exact?.IsReal ?? real.Contains(one.Entity)).Select(one => one.Entity)], translation);
         if (ofReal.Status == CheckStatus.Refuted && near.All(one => one.IsWritten)) return ofReal;
-        if (ofReal.Status < CheckStatus.ProvedInPart) return ofReal with { Status = CheckStatus.NotChecked };
+        // Without its claim, as that is known to be false. Not known is which numbers are real.
+        if (ofReal.Status == CheckStatus.Refuted) return NotChecked(ofReal.Reason);
+        if (ofReal.Status == CheckStatus.NotChecked) return ofReal;
         var proved = $"{howMany}; and {ofReal.Claim}{(notReal.Count == 0 ? "" : $"; and roots that are not real are: {string.Join("; ", notReal)}")}";
         // The real ones are as many as p has, and each is there once. So at least count - countReal are not real, and each of those is a root.
         if (near.Count == 0) return ofReal with { Claim = proved };
-        return ByNumbers(notReal, count - countReal, proved, ofReal.LeftOut, real.Count + exact.Count > 0);
+        return ByNumbers(notReal, count - countReal, proved, ofReal.LeftOut, real.Count + exact.Count > 0, $"the complex roots of {p} = 0 that are not real");
 
         static Checked Refuted(string claim, string why) => new(CheckStatus.Refuted, claim, [], why);
 
-        // Whether those in near and these together are so many different roots. The claim names those that are proved, if there are any.
-        Checked ByNumbers(List<QuadraticNumber> known, int count, string claim, IReadOnlyList<string> leftOut, bool isInPart)
+        // Whether those in near and these together are so many different roots. The claim names those that are proved, if there are any. If it comes to nothing, what is not known is whether these are all of "the roots".
+        Checked ByNumbers(List<QuadraticNumber> known, int count, string claim, IReadOnlyList<string> leftOut, bool isInPart, string theRoots)
         {
+            var notProved = $"{theRoots} are exactly those close to: {string.Join("; ", known.Select(one => $"{one}").Concat(near.Select(one => one.Text)))}";
             if (known.Select(Near.Of).ToList() is var others && others.Contains(null)) return NotChecked("a number is too large");
-            if (TwoThatAreClose(near) is var (one, other)) return new(CheckStatus.NotChecked, claim, [], $"{one.Text} and {other.Text} are too close to each other");
+            if (TwoThatAreClose(near) is var (one, other)) return new(CheckStatus.NotChecked, notProved, [], $"{one.Text} and {other.Text} are too close to each other");
             // A number with few digits can stand for two roots, and two such numbers for the same one.
             if (near.Count + known.Count != count && near.Find(one => one.Few is not null) is { Few: var few }
                 && (near.Count + known.Count < count || TwoThatAreClose([.. near.Select(one => one.ByItsDigits)]) is not null)) return NotChecked(few!.Why);
             if (near.Count + known.Count != count)
-                return new(near.All(one => one.IsWritten) ? CheckStatus.Refuted : CheckStatus.NotChecked, $"{claim}; and each number of the answer stands for another one", [], $"there are {count} such roots, and {near.Count + known.Count} are given");
-            if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, claim, [], $"{far.Text} is not close to a root, by numbers{far.WhyNotClose}");
+                return new(near.All(one => one.IsWritten) ? CheckStatus.Refuted : CheckStatus.NotChecked, notProved, [], $"there are {count} such roots, and {near.Count + known.Count} are given");
+            if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, notProved, [], $"{far.Text} is not close to a root, by numbers{far.WhyNotClose}");
             return new(isInPart ? CheckStatus.ProvedInPart : CheckStatus.CheckedByNumbers, claim,
                 [.. leftOut, $"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is" : "are")} the {(isInPart ? "other " : "")}root{(near.Count == 1 ? "" : "s")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one{(near.All(one => one.IsWritten) ? "" : ", as the engine works out its value")}"],
                 isInPart ? "" : "numbers of the answer are only compared with the equation");
@@ -112,8 +115,8 @@ public static partial class AnswerCheck
     /// <param name="Few">If it is written with too few digits.</param>
     private sealed record Near(string Text, bool IsWritten, Fraction U, Fraction V, Fraction D, FewDigits? Few = null)
     {
-        /// <summary>This number with the distance that its digits say. Both parts can be off by one in the last place.</summary>
-        public Near ByItsDigits => Few is null ? this : this with { D = 2 * Few.LastPlace };
+        /// <summary>This number with the distance that its digits say. Both parts can be off by one in the last place, and the square root of 1 + 1 is below 3/2.</summary>
+        public Near ByItsDigits => Few is null ? this : this with { D = 3 * Few.LastPlace / 2 };
 
         public string WhyNotClose => Few is null ? "" : $"; {Few.Why}";
 
