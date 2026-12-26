@@ -2681,6 +2681,68 @@ namespace AngouriMath.Tests.Common
             Assert.Equal(0, ((above ? solved.Left : solved.Right) - end.ToEntity()).Simplify());
         }
 
+        // https://github.com/asc-community/AngouriMath/issues/3226
+        // Newton's search starts on a grid over [-10, 10]^2 and found roots off the real line alone, which were taken out
+        // over the reals: { }, that there are none. The first has 21.54...
+        [Theory]
+        [InlineData("sin(x) = ln(x - 20)", true)]
+        [InlineData("cos(x) = ln(x / 30)", true)]
+        [InlineData("sin(x^2) = ln(x^2 - 20)", true)]
+        [InlineData("sin(x) = ln(x - 20) and x > 5", true)]
+        [InlineData("sin(x) = ln(x - 20) and x > 5", false)]
+        [InlineData("sin(x) = ln(x - 20) and x in RR", true)]
+        [InlineData("sin(x) = ln(x - 20) and x in RR", false)]
+        [InlineData("sin(x) = ln(x - 20) provided x > 3", true)]
+        [InlineData("sin(x) = ln(x - 20) provided x > 3", false)]
+        public void Issue3226_ASearchThatFoundNoRealRootDoesNotSayThereIsNone(string statement, bool overTheReals)
+        {
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? AngouriMath.Core.Domain.Real : AngouriMath.Core.Domain.Complex);
+            var solved = statement.ToEntity().Solve("x");
+            Assert.False(solved.IsSetEmpty, solved.Stringize());
+            Assert.False(((Entity)solved).Simplify() is Entity.Set.FiniteSet { Count: 0 });
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3226
+        [Fact] public void Issue3226_TheEquationSolverSaysTheSame()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            Assert.False("sin(x) - ln(x - 20)".ToEntity().SolveEquation("x").IsSetEmpty);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3226
+        // A statement about all the roots, read off a list that may lack some: the first was False, the second True.
+        [Theory]
+        [InlineData("exists x in RR : sin(x) = ln(x - 20)", "False")]
+        [InlineData("forall x in RR : not sin(x) = ln(x - 20)", "True")]
+        [InlineData("exists! x in RR : sin(x) = ln(x - 20)", "False")]
+        [InlineData("{ x : x in RR and sin(x) - ln(x - 20) = 0 } subset {1}", "True")]
+        public void Issue3226_NoStatementIsDecidedByAListThatMayLackRoots(string statement, string wrong)
+            => Assert.NotEqual(wrong.ToEntity(), statement.ToEntity().Simplify());
+
+        // https://github.com/asc-community/AngouriMath/issues/3226
+        // { } stays where it is known: exact roots that are all off the line, all the roots of a polynomial found, or an
+        // expression with one sign on the line.
+        [Theory]
+        [InlineData("sin(x) = 2")]
+        [InlineData("x^2 + 1 = 0")]
+        [InlineData("x^6 + x + 1 = 0")]
+        [InlineData("x^2 + e^x = -2")]
+        [InlineData("sin(x) = ln(x - 20) and x^2 = -3")]
+        public void Issue3226_AnEquationKnownToHaveNoRealRootHasNone(string statement)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            Assert.True(statement.ToEntity().Solve("x").IsSetEmpty);
+        }
+
+        // https://github.com/asc-community/AngouriMath/issues/3226
+        [Theory]
+        [InlineData("exists x in RR : x^2 + e^x = -2", "False")]
+        [InlineData("exists x in RR : x^6 + x + 1 = 0", "False")]
+        [InlineData("exists x in RR : cos(x) = x", "True")]
+        [InlineData("exists! x in RR : cos(x) = x", "True")]
+        public void Issue3226_AStatementThatIsSettledStaysSo(string statement, string expected)
+            => Assert.Equal(expected.ToEntity(), statement.ToEntity().Simplify());
+
         private static readonly PeterO.Numbers.EContext Unfloored = new(100, PeterO.Numbers.ERounding.HalfUp, -100000, 100000, false);
 
         // Real parts, evaluated without the exponent floor, of roots each checked to be real.

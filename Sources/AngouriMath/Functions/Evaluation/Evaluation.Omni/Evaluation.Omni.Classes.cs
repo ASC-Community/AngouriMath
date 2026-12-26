@@ -303,9 +303,12 @@ namespace AngouriMath
                     // An inequality the solver cannot read -- sin(x) > 0 -- leaves the set as
                     // written: the solver declines it, and an evaluation does not throw for a set
                     // it cannot list.
-                    if (Functions.Algebra.AnalyticalSolving.StatementSolver.Solve(membership, x) is not { } solved || solved is ConditionalSet)
+                    if (Functions.Algebra.NumericalSolving.SearchedRoots.Solving(membership, x, out var mayLackSolutions) is not { } solved || solved is ConditionalSet)
                         return null;
-                    return declared.Intersect(solved).InnerSimplified(isExact);
+                    var met = declared.Intersect(solved).InnerSimplified(isExact);
+                    // Nor is it empty where none of the solutions a search found is in A.
+                    // https://github.com/asc-community/AngouriMath/issues/3226
+                    return mayLackSolutions && met is Set { IsSetEmpty: true } ? null : met;
                 }
             }
 

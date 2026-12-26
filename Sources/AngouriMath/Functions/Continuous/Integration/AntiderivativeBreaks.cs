@@ -56,10 +56,16 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// The points strictly between <paramref name="lower"/> and <paramref name="upper"/>,
         /// ascending, where <paramref name="antiderivative"/> may break, or
-        /// <see langword="null"/> where one of them cannot be listed.
+        /// <see langword="null"/> where one of them cannot be listed; with <paramref name="overTheReals"/>, those alone where
+        /// something real is zero.
         /// </summary>
-        internal static List<(Entity At, Real Value)>? Inside(Entity antiderivative, Variable x, Real lower, Real upper)
+        internal static List<(Entity At, Real Value)>? Inside(Entity antiderivative, Variable x, Real lower, Real upper, bool overTheReals = false)
         {
+            // Over the complex numbers whatever the codomain, since the point is real where what is zero there need not be
+            // built of real parts: sqrt(x) = i at -1. Over the reals that equation has no root, the pole of sqrt(x)/(x + 1)
+            // was not among the breaks of its antiderivative, and the integral over [-2, 0] was 3.1416 - 1.0657i, where it
+            // diverges. https://github.com/asc-community/AngouriMath/issues/3227
+            using var _ = MathS.Settings.Codomain.Set(overTheReals ? Domain.Real : Domain.Complex);
             var breaks = new List<(Entity At, Real Value)>();
             // A sum over the roots of a polynomial, sum(c(r) ln(x - r)), breaks where x is one of its real roots,
             // which are the zeros of the polynomial in x. Its terms are read no further: ln(x - r) has the bound r in
@@ -629,6 +635,8 @@ namespace AngouriMath.Functions.Algebra
             {
                 if (!read.Add(node))
                     continue;
+                if (node is SumOverSetf sum && CrossesACutInATerm(sum, x, lower, upper))
+                    return null;
                 if (!node.DirectChildren.Any(child => child.ContainsNode(x) && OffTheRealLine(child)))
                 {
                     if (!SampledCrossings(antiderivative, node, x, lower, upper, crossings))
@@ -676,6 +684,38 @@ namespace AngouriMath.Functions.Algebra
                 }
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Whether a term of <paramref name="sum"/>, <c>sum(c(r) ln(u - r))</c> over the roots of a polynomial, crosses the
+        /// logarithm's cut in the range, or is not shown to cross none.
+        /// </summary>
+        /// <remarks>
+        /// For a real <c>u</c> the imaginary part of <c>u - r</c> is that of <c>-r</c> all along the range, and no term
+        /// crosses. A <c>u</c> that leaves the real line can pass left of a root: the antiderivative of
+        /// <c>1/(x^2 + 1 + sqrt(x))</c> holds <c>ln(sqrt(x) - r)</c> over the roots of <c>r^4 + r + 1</c>, and over
+        /// <c>[-1, 0]</c>, where <c>sqrt(x)</c> goes down the imaginary axis, the term of <c>r = 0.7271 + 0.9341i</c>
+        /// moves by <c>2 pi i</c>. The integral was -1.9157 + 0.1629i, where it is 0.6379 - 0.2958i.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </remarks>
+        private static bool CrossesACutInATerm(SumOverSetf sum, Variable x, Real? lower, Real? upper)
+        {
+            if (!sum.ContainsNode(x) || lower is null || upper is null
+                || ArgumentOfTheRoots(sum, x) is not { } argument || argument == x || TreeAnalyzer.IsRealValued(argument, x))
+                return false;
+            if (sum.Var is not Variable root || RootPolynomial(sum, x) is not { } polynomial || SumOverSet.NumericRoots(polynomial, x) is not { } roots)
+                return true;
+            foreach (var member in roots)
+            {
+                var term = sum.Expression.Substitute(root, member);
+                foreach (var node in term.Nodes.Where(node => node.ContainsNode(x)).Distinct())
+                {
+                    var crossings = new List<(Entity Node, Entity At, Real Value, Entity Unit)>();
+                    if (!SampledCrossings(term, node, x, lower, upper, crossings) || crossings.Count > 0)
+                        return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>Whether <paramref name="expression"/> holds a constant that is not real.</summary>

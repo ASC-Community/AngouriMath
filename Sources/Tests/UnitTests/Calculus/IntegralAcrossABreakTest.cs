@@ -412,5 +412,124 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3074_AcrossAPoleThereIsNoValue(string integrand, string from, string to, string value)
             => HasNoFiniteValue(Definite(integrand, from, to).Substitute("a", value.ToEntity()),
                 $"the integral of {integrand} from {from} to {to} at a = {value}");
+
+        /// <summary>
+        /// An integrand that leaves the real line inside the range, in either codomain: right, or left as written, and never
+        /// the difference across a crossing. The first moves a term of a sum over the roots of <c>r^4 + r + 1</c> across the
+        /// logarithm's cut. The values are mpmath's quadrature.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Theory]
+        [InlineData("1/(x^2 + 1 + sqrt(x))", "-1", "0", 0.637940912553572, -0.295782867849562)]
+        [InlineData("1/(x^2 + 1 + sqrt(x))", "-2", "3", 1.79839984254664, -0.40558001347494)]
+        [InlineData("1/(x^3 + sqrt(x) + 5)", "-1", "4", 0.548521430013371, -0.0300725643273394)]
+        [InlineData("1/(x^2 + 1 + (x + 1)^(3/2))", "-2", "1/2", 1.10183170255506, 0.0276785132676965)]
+        public void Issue3227_ATermOfASumOverRootsIsNotTakenAcrossItsCut(string integrand, string from, string to, double real, double imaginary)
+        {
+            foreach (var domain in new[] { AngouriMath.Core.Domain.Real, AngouriMath.Core.Domain.Complex })
+            {
+                using var _ = MathS.Settings.Codomain.Set(domain);
+                var got = Definite(integrand, from, to);
+                if (!got.Nodes.Any(node => node is Entity.Integralf))
+                    AgreesWithin(got, real, imaginary, $"the integral of {integrand} from {from} to {to}");
+            }
+        }
+
+        /// <summary>
+        /// The same sums where no term crosses keep their value.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Theory]
+        [InlineData("1/(x^2 + 1 + sqrt(x))", "0", "1", 0.537195928262582, 0)]
+        [InlineData("1/(x^3 + sqrt(x) + 5)", "0", "4", 0.342280837972232, 0)]
+        public void Issue3227_ASumOverRootsThatCrossesNoCutKeepsItsValue(string integrand, string from, string to, double real, double imaginary)
+            => AgreesWithin(Definite(integrand, from, to), real, imaginary, $"the integral of {integrand} from {from} to {to}");
+
+        /// <summary>
+        /// A pole where a root on the way is <c>i</c> is one over the reals too, where <c>sqrt(x) = i</c> has no root: these
+        /// were <c>3.1416 - 1.0657i</c>, 0, <c>2.4836 - 1.2490i</c> and <c>-1.0986i</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x)/(x + 1)", "-2", "0")]
+        [InlineData("1/(x*sqrt(x^2 - 4))", "-1", "1")]
+        [InlineData("sqrt(x - 2)/(2*x + 1)", "-3", "1/2")]
+        [InlineData("1/(x*sqrt(x - 1))", "-3", "+oo")]
+        public void Issue3227_APoleWhereARootIsImaginaryIsOneOverTheRealsToo(string integrand, string from, string to)
+        {
+            foreach (var domain in new[] { AngouriMath.Core.Domain.Real, AngouriMath.Core.Domain.Complex })
+            {
+                using var _ = MathS.Settings.Codomain.Set(domain);
+                HasNoFiniteValue(Definite(integrand, from, to), $"the integral of {integrand} from {from} to {to}");
+            }
+        }
+
+        /// <summary>
+        /// Where the integral converges across such a point, it keeps its value over the reals.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Fact]
+        public void Issue3227_AcrossAnIntegrableOneItKeepsItsValue()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            AgreesWithin(Definite("arctan(sqrt(-2 - x))", "-2", "0"), 1.5707963267949, 2.29558714939264, "the integral of arctan(sqrt(-2 - x)) from -2 to 0");
+        }
+
+        /// <summary>
+        /// The imaginary part beside a divergent real one, where the logarithm's argument is negative on the way to the pole:
+        /// it was <c>pi</c> less in the first and the second, 0 in the third, and <c>pi/4</c> less in the next two.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Theory]
+        [InlineData("sqrt(x)/(x - 1)", "-1", "1", false, -0.429203673205103)]
+        [InlineData("1/(x*sqrt(x + 1))", "-2", "0", false, 1.5707963267949)]
+        [InlineData("1/sqrt(x^2 + x)", "-oo", "0", true, -3.14159265358979)]
+        [InlineData("1/((2*x - 2)*(sqrt(x) - 1))", "-2", "1", true, 0.241956048666739)]
+        [InlineData("1/((2*x - 2)*(sqrt(x) - 1))", "-2", "4", true, 0.241956048666739)]
+        [InlineData("sqrt(x)/(x - 1)", "0", "1", false, 0)]
+        public void Issue3227_AnInfinityKeepsTheImaginaryPartBesideIt(string integrand, string from, string to, bool positive, double imaginary)
+        {
+            var value = Assert.IsAssignableFrom<Entity.Number.Complex>(Definite(integrand, from, to).Evaled);
+            Assert.Equal(positive ? Entity.Number.Real.PositiveInfinity : Entity.Number.Real.NegativeInfinity, value.RealPart);
+            Assert.True(System.Math.Abs((double)value.ImaginaryPart - imaginary) < 1e-12, value.Stringize());
+        }
+
+        /// <summary>
+        /// <c>1/ln(1/x)</c> goes to 0 from below the real line along the negative axis, and its integral from <c>-oo</c> to
+        /// <c>-oo</c>: it was <c>+oo</c>. And that of <c>arcsin(x)</c> up to <c>+oo</c> has both parts infinite, the
+        /// imaginary one faster: no finite real part is beside it, where -1 was. The last is real nowhere on <c>[-1, 0]</c>, and
+        /// had the real part <c>-pi</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Fact]
+        public void Issue3227_AnInfinityHasTheDirectionOfTheIntegral()
+        {
+            foreach (var (from, to) in new[] { ("-oo", "0"), ("-oo", "-1") })
+                Assert.False(Definite("1/ln(1/x)", from, to).Evaled is Entity.Number.Complex { RealPart: { IsFinite: false, IsNegative: false } });
+            Assert.Equal("-oo * i".ToEntity().Evaled, Definite("arcsin(x)", "0", "+oo").Evaled);
+            Assert.Equal("+oo * i".ToEntity().Evaled, Definite("1/(x sqrt(x - 1))", "-1", "0").Evaled);
+        }
+
+        /// <summary>
+        /// <c>sqrt(x^2 + x)</c> is off the real line on <c>[-1, 0]</c> alone, between the points that were asked: over the reals
+        /// the integral across it was <c>+oo</c>, without the <c>-i pi</c> of that interval.
+        /// https://github.com/asc-community/AngouriMath/issues/3227
+        /// </summary>
+        [Fact]
+        public void Issue3227_AShortIntervalOffTheRealLineIsSeen()
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            Assert.NotEqual(Entity.Number.Real.PositiveInfinity, Definite("1/sqrt(x^2 + x)", "-oo", "2").Evaled);
+            Assert.Equal(Entity.Number.Real.PositiveInfinity, Definite("1/sqrt(x^2 + x)", "-oo", "-1").Evaled);
+        }
+
+        // As close as the quadrature is given to.
+        private static void AgreesWithin(Entity got, double real, double imaginary, string what)
+        {
+            Assert.DoesNotContain(got.Nodes, node => node is Entity.Integralf);
+            var value = got.EvalNumerical();
+            Assert.True(System.Math.Abs((double)value.RealPart - real) + System.Math.Abs((double)value.ImaginaryPart - imaginary) < 1e-10,
+                $"{what} is {got} = {value}, where it is {real} + {imaginary}i");
+        }
     }
 }

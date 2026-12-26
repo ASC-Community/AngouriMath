@@ -30,13 +30,13 @@ namespace AngouriMath.Functions.Algebra
         /// the roots that are not real. See <see cref="StatementSolver.InTheCodomain"/>.
         /// </summary>
         internal static Set SolveInTheCodomain(Entity equation, Variable x)
-            => StatementSolver.InTheCodomain(
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, static (equation, x) => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
                         StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
                             SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
                             question.equation, question.x), question.equation, question.x))),
-                equation is Equalsf(var left, var right) ? left - right : equation, x);
+                equation is Equalsf(var left, var right) ? left - right : equation, x))!;
 
         /// <summary>
         /// Solves one equation, with a parameter a family of roots brings left free: the
@@ -44,6 +44,10 @@ namespace AngouriMath.Functions.Algebra
         /// substitutes for and a system's row carries.
         /// </summary>
         internal static Set Solve(Entity equation, Variable x)
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, SolveAsWritten)!;
+
+        /// <summary><see cref="Solve"/>, with the empty set where nothing is left of what a search found.</summary>
+        private static Set SolveAsWritten(Entity equation, Variable x)
         {
             // An equality `a = b` is `a - b = 0`, as a statement's own solve reads it: passed on as it
             // stood, `MathS.SolveEquation("x + 1 = 3", x)` was `{ x : x + 1 = 3 and 3 = 0 }`, which is

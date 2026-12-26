@@ -84,6 +84,55 @@ takes no digits. With 18 to 100 digits set from the start, the values are those 
 
 [#3225](https://github.com/asc-community/AngouriMath/issues/3225)
 
+### An equation is left unsolved over the reals where a search found roots off the line alone
+
+**Silent.** An equation no rule solves is searched for roots with Newton's method, from a grid of points near 0. Where it found
+complex roots alone, and those were left out by the codomain or by a condition, the answer was `{ }`, that there is no root. It
+is the equation as written now, as it is where the search finds nothing at all. The last four rows are so over the complex
+numbers as well.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `sin(x) = ln(x - 20)`, over the reals | `{ }` | `{ x : sin(x) - ln(x - 20) = 0 }` |
+| `cos(x) = ln(x / 30)`, over the reals | `{ }` | `{ x : cos(x) - ln(x / 30) = 0 }` |
+| `sin(x) = ln(x - 20) and x > 5` | `{ }` | the set of `x` with that property |
+| `exists x in RR : sin(x) = ln(x - 20)` | `False` | unevaluated |
+| `forall x in RR : not sin(x) = ln(x - 20)` | `True` | unevaluated |
+| `{ x in RR : sin(x) = ln(x - 20) } subset { 1 }` | `True` | unevaluated |
+
+`sin(x) = ln(x - 20)` has the root 21.5427…. Some equations with no real root were answered `{ }` by the same search, by
+chance, and are unsolved now: `cos(x) ln(x/3 - 3) = 20`. `{ }` is still the answer where it is known: exact roots that are all off
+the line (`sin(x) = 2`), all the roots of a polynomial (`x^6 + x + 1 = 0`), or sides that differ by something of one sign
+(`x^2 + e^x = -2`).
+
+[#3226](https://github.com/asc-community/AngouriMath/issues/3226)
+
+### A definite integral of a function that is not real all over the range
+
+**Silent.** The integral is the difference of an antiderivative between its breaks, and four things were read as they are for a
+real integrand. A term of a sum over the roots of a polynomial, `ln(sqrt(x) - r)`, was not looked at for the cut it can cross.
+A pole where a root on the way is `i` or `-i` was not found over the reals, where `sqrt(x) = i` has no root. And a limit that is
+an infinity kept no finite part beside it, nor the sign that part decides under another function. And a short interval that a
+root is off the real line on was missed, where the antiderivative is one for a real integrand.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `1/(x^2 + 1 + sqrt(x))` from -1 to 0 | -1.9157 + 0.1629i | unevaluated (0.6379 - 0.2958i) |
+| `sqrt(x)/(x + 1)` from -2 to 0, over the reals | 3.1416 - 1.0657i | `NaN` |
+| `1/(x sqrt(x^2 - 4))` from -1 to 1, over the reals | 0 | `NaN` |
+| `sqrt(x)/(x - 1)` from -1 to 1 | -oo - 3.5708i | -oo - 0.4292i |
+| `1/(x sqrt(x + 1))` from -2 to 0 | -oo - 1.5708i | -oo + 1.5708i |
+| `1/sqrt(x^2 + x)` from `-oo` to 0 | `+oo` | `+oo - i pi` |
+| `1/sqrt(x^2 + x)` from `-oo` to 2, over the reals | `+oo` | unevaluated (it is `+oo - i pi`) |
+| `1/(x sqrt(x - 1))` from -1 to 0 | `+ooi - pi` | `+ooi` |
+| `1/ln(1/x)` from `-oo` to 0 | `+oo + i pi` | unevaluated (its real part goes to `-oo`) |
+| `arcsin(x)` from 0 to `+oo` | `-1 - +ooi` | `-ooi` |
+
+The last has an infinite real part as well, which grows slower. An infinity stands for its direction here, as in a limit, and has
+no finite part beside it where that part is not finite.
+
+[#3227](https://github.com/asc-community/AngouriMath/issues/3227)
+
 ---
 
 ## 2.11.3 — since 2.11.2
