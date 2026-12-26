@@ -53,7 +53,12 @@ public static partial class AnswerCheck
         var (count, countReal, notReal) = (p.CountDifferentRoots(), p.CountDifferentRealRoots(), exact.Where(one => !one.IsReal).ToList());
         var howMany = $"{p} = 0 has {count} different complex roots, {countReal} of them real";
         // Two that are written differently can be equal, so there can be fewer different ones, and not more.
-        if (exact.Count + others.Count < count) return Refuted($"{p} = 0 has at most {exact.Count + others.Count} different complex roots", $"there are {count}");
+        if (exact.Count + others.Count < count)
+        {
+            if (!others.OfType<Complex>().Any(e => FewDigits.Of(e) is not null)) return Refuted($"{p} = 0 has at most {exact.Count + others.Count} different complex roots", $"there are {count}");
+            // A number with few digits can stand for two roots. But a real number stands for real roots only.
+            if (notReal.Count + near.Count is var given && given < count - countReal && near.All(one => one.Few is null)) return Refuted($"{p} = 0 has at most {given} different roots that are not real", $"there are {count - countReal}");
+        }
 
         if (near.Any(one => !one.IsNotReal))
         {
@@ -78,14 +83,23 @@ public static partial class AnswerCheck
         Checked ByNumbers(List<QuadraticNumber> known, int count, string claim, IReadOnlyList<string> leftOut, bool isInPart)
         {
             if (known.Select(Near.Of).ToList() is var others && others.Contains(null)) return NotChecked("a number is too large");
-            for (var k = 0; k < near.Count; k++)
-                if (near.Skip(k + 1).Concat(others).FirstOrDefault(other => near[k].IsCloseTo(other!)) is { } other) return new(CheckStatus.NotChecked, claim, [], $"{near[k].Text} and {other.Text} are too close to each other");
+            if (TwoThatAreClose(near) is var (one, other)) return new(CheckStatus.NotChecked, claim, [], $"{one.Text} and {other.Text} are too close to each other");
+            // A number with few digits can stand for two roots, and two such numbers for the same one.
+            if (near.Count + known.Count != count && near.Find(one => one.Few is not null) is { Few: var few }
+                && (near.Count + known.Count < count || TwoThatAreClose([.. near.Select(one => one.ByItsDigits)]) is not null)) return NotChecked(few!.Why);
             if (near.Count + known.Count != count)
                 return new(near.All(one => one.IsWritten) ? CheckStatus.Refuted : CheckStatus.NotChecked, $"{claim}; and each number of the answer stands for another one", [], $"there are {count} such roots, and {near.Count + known.Count} are given");
-            if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, claim, [], $"{far.Text} is not close to a root, by numbers");
+            if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, claim, [], $"{far.Text} is not close to a root, by numbers{far.WhyNotClose}");
             return new(isInPart ? CheckStatus.ProvedInPart : CheckStatus.CheckedByNumbers, claim,
                 [.. leftOut, $"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is" : "are")} the {(isInPart ? "other " : "")}root{(near.Count == 1 ? "" : "s")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one{(near.All(one => one.IsWritten) ? "" : ", as the engine works out its value")}"],
                 isInPart ? "" : "numbers of the answer are only compared with the equation");
+
+            (Near, Near)? TwoThatAreClose(List<Near> all)
+            {
+                for (var k = 0; k < all.Count; k++)
+                    if (all.Skip(k + 1).Concat(others).FirstOrDefault(other => all[k].IsCloseTo(other!)) is { } other) return (all[k], other);
+                return null;
+            }
         }
     }
 
@@ -95,8 +109,14 @@ public static partial class AnswerCheck
     /// <param name="U">The real part.</param>
     /// <param name="V">The imaginary part, without i.</param>
     /// <param name="D">The distance.</param>
-    private sealed record Near(string Text, bool IsWritten, Fraction U, Fraction V, Fraction D)
+    /// <param name="Few">If it is written with too few digits.</param>
+    private sealed record Near(string Text, bool IsWritten, Fraction U, Fraction V, Fraction D, FewDigits? Few = null)
     {
+        /// <summary>This number with the distance that its digits say. Both parts can be off by one in the last place.</summary>
+        public Near ByItsDigits => Few is null ? this : this with { D = 2 * Few.LastPlace };
+
+        public string WhyNotClose => Few is null ? "" : $"; {Few.Why}";
+
         /// <summary>Whether no real number is as close as d.</summary>
         public bool IsNotReal => Size(V) > D;
 
@@ -104,7 +124,7 @@ public static partial class AnswerCheck
         {
             // A number that is written is read as it is.
             if ((e as Complex ?? Engine.Value(e)) is not { IsFinite: true } value || FractionOf(value.RealPart) is not { } u || FractionOf(value.ImaginaryPart) is not { } v) return null;
-            return new(TextOf(e), e is Complex, u, v, (Size(u) > Size(v) ? Size(u) : Size(v)) / Ten(10));
+            return new(TextOf(e), e is Complex, u, v, (Size(u) > Size(v) ? Size(u) : Size(v)) / Ten(10), e is Complex written ? FewDigits.Of(written) : null);
         }
 
         /// <summary>The number as it is written, or 12 digits of its value if that is long: the first part of a long text can be that of another number too.</summary>

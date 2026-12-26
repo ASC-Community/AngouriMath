@@ -33,7 +33,7 @@ public static partial class AnswerCheck
     /// <remarks>
     /// A solution is a real number for which both sides have a real value, and these are equal.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, the numbers in the answer are the solutions. If it is <see cref="CheckStatus.ProvedInPart"/>, the claim holds, and <see cref="Checked.LeftOut"/> says what else is not shown.
-    /// If it is <see cref="CheckStatus.Refuted"/>, a number of the answer is not a solution, or a solution is missing. A rounded number stands for a solution within 10^(-10) times its size, as for polynomials.
+    /// If it is <see cref="CheckStatus.Refuted"/>, a number of the answer is not a solution, or a solution is missing. A rounded number stands for a solution within 10^(-10) times its size, as for polynomials. With too few digits it is only refuted if no solution agrees with these, see <see cref="FewDigits"/>.
     /// Proof. Let l and r be the terms of the sides. By rule 1 of <see cref="Translation"/> the engine has the same values where the terms have values.
     /// - Each number. The kernel shows that l and r have equal values there. For a rounded number it shows two things: l - r has a value for all x between the two ends, and it changes its sign from one end to the other.
     ///   Terms are made of continuous functions, so it is 0 somewhere between the ends.
@@ -43,7 +43,7 @@ public static partial class AnswerCheck
     /// </remarks>
     private sealed class Solutions(Entity left, Entity right, Variable x, Translation translation)
     {
-        private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null);
+        private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null, bool HasFewDigits = false);
 
         private Term l = 0, r = 0;
         // All numbers together may take some seconds. The work is counted and no clock is read, so the result is the same on each computer. After it, no sign and no value for an interval is shown any more.
@@ -68,7 +68,10 @@ public static partial class AnswerCheck
                     if (FractionOf(rounded) is not { } number) return NotChecked($"{Near.TextOf(e)} is too large or too small");
                     var near = Around(number, number, 10);
                     numbers.Add(new(OneIn(near), near, In(near), NotShown($"it is not shown whether a solution is close to {Near.TextOf(e)}"), IsRounded: true));
-                    if (numbers[^1].Is == Is.NoSolution) numbers[^1] = numbers[^1] with { Why = $"{Near.TextOf(e)} is not close to a solution{FewDigits(rounded, "a solution")}" };
+                    if (numbers[^1].Is != Is.NoSolution) continue;
+                    // If a solution can agree with all digits that the number has, the number is not called wrong.
+                    if (FewDigits.Of(rounded) is { } few && few.Around(number) is var wide && In(wide) != Is.NoSolution) numbers[^1] = new(Near.TextOf(e), wide, Is.NotShown, few.Why, IsRounded: true, HasFewDigits: true);
+                    else numbers[^1] = numbers[^1] with { Why = $"{Near.TextOf(e)} is not close to a solution{(FewDigits.Of(rounded) is null ? "" : ", also if it stands for all numbers with the same digits")}" };
                 }
                 // An own translation, as one that has refused something refuses all that follows.
                 else if (new Translation(x.Name, e) is var its && (its.Of(e) is not { } term || Enclosure.Of(term, 256) is not { } near))
@@ -96,6 +99,7 @@ public static partial class AnswerCheck
             var (missing, whyNotAll, leftOut) = Others(numbers);
             var byNumbers = numbers.Where(number => number.OnlyTheEngine is not null).ToList();
             if (missing is not null) return new(byNumbers.Count == 0 ? CheckStatus.Refuted : CheckStatus.NotChecked, exactly, [], $"{missing} is a solution too");
+            if (numbers.Find(number => number.HasFewDigits) is { } hasFew && !numbers.Exists(number => number.Is == Is.Solution)) return NotChecked(hasFew.Why);
             var shown = numbers.Where(number => number.Is == Is.Solution).Select(number => number.Text).Distinct().ToList();
             if (shown.Count == 0 && (numbers.Count > 0 || whyNotAll is not null)) return new(CheckStatus.NotChecked, exactly, [], numbers.FirstOrDefault()?.Why ?? whyNotAll!);
             var claim = exactly;

@@ -22,8 +22,8 @@ public sealed class CheckedAnswersTest
 {
     private static readonly Entity Quintic = "x^5 - x - 1 = 0";
 
-    // The engine makes its table of sines when it is asked for the first one in it, with as many digits as the caller has then. With 20 of them sin(2/3*pi) is not sqrt(3)/2 any more, for all callers and until the process ends.
-    // So other tests would see it if a test with 20 digits were the first. This is for the usual digits to come first.
+    // Until this branch has https://github.com/asc-community/AngouriMath/pull/3228: before it, the engine's table of sines keeps the digits of the first caller, and here that can be a test with 20 of them.
+    // With that change this constructor can go.
     static CheckedAnswersTest() => "sin(pi/3)".ToEntity().Simplify();
 
     /// <summary>The five examples of the readme. The text here is the text there.</summary>
@@ -254,14 +254,12 @@ public sealed class CheckedAnswersTest
         Assert.Equal(checks[0].Claim, checks[1].Claim);
     }
 
-    /// <summary>10 digits are claimed of a rounded number. The caller can ask for fewer, and then the reason says so.</summary>
+    /// <summary>The caller can ask for fewer digits than the check needs. That is no reason to call the answer wrong. See <see cref="FewDigitsTest"/>.</summary>
     [Fact]
     public void FewDigits()
     {
         using var _ = MathS.Settings.DecimalPrecisionContext.Set(new EContext(8, ERounding.HalfUp, -10000, 10000, false));
-        var (_, check) = Quintic.SolveChecked("x");
-        Assert.Equal(CheckStatus.Refuted, check.Status);
-        Assert.Contains("has only 8 digits", check.Reason);
+        Assert.Equal("{ 1.1673040 }\nNotChecked: 1.1673040 has only 8 digits, and 11 are needed", $"{Quintic.SolveChecked("x")}");
     }
 
     /// <summary>With 256 KB the engine would use up the stack here, and that ends the process.</summary>

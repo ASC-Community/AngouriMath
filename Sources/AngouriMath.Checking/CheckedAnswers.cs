@@ -24,7 +24,7 @@ public sealed record CheckedAnswer(Entity Answer, Checked Check)
 /// The engine is asked over the real numbers, as the claims of the kernel are about those. So an answer can be another one than that of the method without a check: x^2 + 1 = 0 has the solutions i and -i there, and none here.
 ///
 /// All other settings of the caller are those of the engine, as for the methods without a check. They can change the answer, and they never change the check. With a <see cref="MathS.Settings.DecimalPrecisionContext"/> of 20 digits a rounded
-/// solution has 20 digits, and it is checked like any other. With fewer than 10 digits it can be refuted, and the reason says how many it has.
+/// solution has 20 digits, and it is checked like any other. With fewer than 11 digits it can be <see cref="CheckStatus.NotChecked"/>, and the reason says how many it has.
 ///
 /// If the token is cancelled, the method returns at once. If the engine has no answer by then, there is an <see cref="OperationCanceledException"/>. If it has one, that is returned, and it is <see cref="CheckStatus.NotChecked"/>.
 /// The work stops a little later: the engine looks at the token from time to time, and the kernel does not. An exception of the engine is not caught.

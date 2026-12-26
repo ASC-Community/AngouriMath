@@ -263,17 +263,6 @@ public class SolutionsTest(ITestOutputHelper output)
         Assert.Equal(CheckStatus.NotChecked, Check("1/x = 2", "{ lambertw(1) }").Status);
     }
 
-    /// <summary>With few digits it is said that this can be the reason.</summary>
-    [Fact]
-    public void FewDigits()
-    {
-        Entity rounded;
-        using (MathS.Settings.DowncastingEnabled.Set(false)) rounded = Entity.Number.Real.Create(PeterO.Numbers.EDecimal.FromString("2.7182818"));
-        var result = AnswerCheck.AreAllRealRoots("ln(x) = 1", "x", new Entity.Set.FiniteSet(rounded));
-        Assert.Equal(CheckStatus.Refuted, result.Status);
-        Assert.Contains("2.7182818 has only 8 digits", result.Reason);
-    }
-
     [Theory]
     [InlineData("ln(x) = 1", "{ e }", "the real solutions of ln(x) = 1 are exactly: exp(1)")]
     [InlineData("sqrt(x + 1) = -3", "{ }", "sqrt(x + 1) = -3 has no real solutions")]

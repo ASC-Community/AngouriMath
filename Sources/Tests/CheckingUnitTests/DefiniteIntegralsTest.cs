@@ -497,16 +497,6 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [Fact]
     public void ANumberWithTooManyDigits() => Assert.Equal("1.5E+100000 is too large or too small", Check("x", "0", "1", "1.5E+100000").Reason);
 
-    /// <summary>All 8 digits are right. This is refuted for what the number stands for, and that is said.</summary>
-    [Fact]
-    public void ANumberWithFewDigits()
-    {
-        var result = Check("1/x", "1", "2", "0.69314718");
-        Assert.Equal(CheckStatus.Refuted, result.Status);
-        Assert.StartsWith("the integral of 1/x from 1 to 2 is between 0.6931471799306 and 0.6931471800694", result.Claim);
-        Assert.Equal("the integral is F(b) - F(a), and that is larger; 0.69314718 has only 8 digits, and it is right here only if the integral is within 10^(-10) times its size", result.Reason);
-    }
-
     /// <summary>The engine has 1/2 for the integral of e over e. As a number, e has another one.</summary>
     [Fact]
     public void ANumberIsNoVariable() => Assert.Equal("e is a number, and not a variable", AnswerCheck.IsDefiniteIntegral("e", "e", 0, 1, "1/2").Reason);

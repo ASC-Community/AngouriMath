@@ -22,13 +22,14 @@ public static partial class AnswerCheck
     /// This is about an equation between two polynomials. For all others, such as ln(x) = 1, see <see cref="Solutions"/>.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the other variables. Then the numbers in the answer are the real solutions of the equation.
     /// "a provided c" is in the answer where c holds. A rounded number is not said to be a solution. It stands for one: there is exactly one between the two fractions of the claim,
-    /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. So an answer that the engine worked out
-    /// with a <see cref="MathS.Settings.DecimalPrecisionContext"/> of 5 digits is refuted: no solution is that close to such a number. The reason says then how many digits it has.
+    /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. If it has too few for that, and this is all that is against
+    /// the answer, the status is <see cref="CheckStatus.NotChecked"/>, see <see cref="FewDigits"/>.
     /// Proof. No codomain changes a value, by <see cref="Translation.WhyNotRead"/>. So by rule 3 of <see cref="RootTranslation"/> the polynomial and the numbers of the claim
     /// have the values that the engine has, and so does each side of each condition. The claim is proved about those.
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, the answer is wrong, for the numbers that the reason names if there are other variables. One of these is shown:
     /// a number of the answer has a value that is not a solution, no solution is as close to a rounded number as it says, or the answer has fewer numbers than there are solutions.
+    /// For rounded numbers with too few digits the last two are: no solution agrees with the digits, or there is one that agrees with no number of the answer.
     /// None of this depends on a number of the answer that is not shown to have a value.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer, CancellationToken cancellationToken = default)
@@ -55,14 +56,14 @@ public static partial class AnswerCheck
     private static Checked RealRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {
         var numbers = new List<(string Text, QuadraticNumber? Exact, Fraction Low, Fraction High)>();
-        var (leftOut, coarse) = (new List<string>(), "");
+        var (leftOut, few) = (new List<string>(), new Dictionary<int, (FewDigits Number, Interval Wide)>());
         Finding.Refuted? wrong = null;
         foreach (var e in answer)
         {
             if (e is Real { IsFinite: true } rounded and not Rational)
             {
                 if (FractionOf(rounded) is not { } value) return NotChecked($"{Near.TextOf(e)} is too large or too small");
-                coarse += FewDigits(rounded, "a solution");
+                if (FewDigits.Of(rounded) is { } hasFew) few[numbers.Count] = (hasFew, hasFew.Around(value));
                 numbers.Add(("", null, value, value));
             }
             else if (new RootTranslation(translation).Of(e) is { } root)
@@ -91,7 +92,7 @@ public static partial class AnswerCheck
             return finding switch
             {
                 Finding.Proved => new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, claim, leftOut, ""),
-                Finding.Refuted(var why) => new(CheckStatus.Refuted, claim, [], why + coarse),
+                Finding.Refuted(var why) => new(CheckStatus.Refuted, claim, [], why),
                 Finding.Unknown(var why) => new(CheckStatus.NotChecked, claim, [], why),
                 _ => throw new InvalidOperationException($"A finding of an unknown kind: {finding}.")
             };
@@ -109,6 +110,9 @@ public static partial class AnswerCheck
             if (wrong is not null || p.IsZero || !AreTooWide(intervals))
             {
                 var finding = wrong ?? RootSet.CheckRealIntervals(p, intervals);
+                if (finding is Finding.Refuted && wrong is null && !p.IsZero && few.Count > 0)
+                    if (WhyWrongByTheDigits(p, intervals, few) is { } why) finding = new Finding.Refuted(why);
+                    else return NotChecked(few.First().Value.Number.Why);
                 return Result(finding is Finding.Refuted && digits > 10 ? new Finding.Unknown(tooClose) : finding,
                     string.Join("; ", numbers.Zip(intervals, (number, interval) => number.Text != "" ? number.Text : OneIn(interval))));
             }
@@ -117,6 +121,34 @@ public static partial class AnswerCheck
 
         bool AreTooWide(List<Interval> all) => FirstOverlap(all) is not null
             || all.Any(one => one.From < one.To && (p.At(one.From).IsZero || p.At(one.To).IsZero || p.CountDifferentRealRoots(one.From, one.To) > 1));
+    }
+
+    /// <summary>What is against an answer in which some numbers have few digits, if each of those stands for all numbers that agree with its digits. Null if nothing is.</summary>
+    /// <remarks>
+    /// Each number has to stand for a root, and each root has to be in one of the intervals. It is not asked how many are in it, as two roots can have the same digits.
+    /// The kernel counts the roots. Each of the intervals that are given holds one at most.
+    /// </remarks>
+    private static string? WhyWrongByTheDigits(Polynomial p, List<Interval> intervals, Dictionary<int, (FewDigits Number, Interval Wide)> few)
+    {
+        var wide = new List<Interval>();
+        for (var k = 0; k < intervals.Count; k++)
+        {
+            var hasFew = few.TryGetValue(k, out var number);
+            var one = hasFew ? number.Wide : intervals[k];
+            // Roots are counted between two numbers that are none. With a little more on both sides, less is refuted.
+            while (hasFew && (p.At(one.From).IsZero || p.At(one.To).IsZero)) one = new(one.From - (one.To - one.From) / 100, one.To + (one.To - one.From) / 100);
+            if (RootsIn(one) == 0) return hasFew ? $"{number.Number.HasOnly}, and even so no solution is close enough" : $"{one} holds 0 different roots";
+            wide.Add(one);
+        }
+        var parts = new List<Interval>();
+        wide.Sort((one, other) => (one.From - other.From).Sign);
+        foreach (var one in wide)
+            if (parts.Count > 0 && parts[^1].Overlaps(one)) parts[^1] = new(parts[^1].From, one.To > parts[^1].To ? one.To : parts[^1].To);
+            else parts.Add(one);
+        var (count, found) = (p.CountDifferentRealRoots(), parts.Sum(RootsIn));
+        return found < count ? $"there are {count} different real roots, and the numbers of the answer agree with {found} of them" : null;
+
+        int RootsIn(Interval one) => one.From < one.To ? p.CountDifferentRealRoots(one.From, one.To) : p.At(one.From).IsZero ? 1 : 0;
     }
 
     private static bool AreTooLong(Polynomial p, List<Interval> intervals)
@@ -149,7 +181,7 @@ public static partial class AnswerCheck
         if (AreTooLong(p, intervals)) return NotChecked("the degree is too high for numbers of this length");
         if (FirstOverlap(intervals) is var (one, other)) return NotChecked($"{why}, and by numbers {all[one].Text} and {all[other].Text} are too close to each other");
         if (RootSet.CheckRealIntervals(p, intervals) is Finding.Refuted)
-            return NotChecked($"{why}, and by numbers {(others.Find(number => !number.IsCloseToARootOf(p)) is { } far ? $"{far.Text} is not close to a root" : $"these are not the {p.CountDifferentRealRoots()} different real roots")}");
+            return NotChecked($"{why}, and by numbers {(others.Find(number => !number.IsCloseToARootOf(p)) is { } far ? $"{far.Text} is not close to a root{far.WhyNotClose}" : $"these are not the {p.CountDifferentRealRoots()} different real roots")}");
         var numbers = string.Join("; ", others.Select(number => number.Text));
         return new(exact.Count == 0 ? CheckStatus.CheckedByNumbers : CheckStatus.ProvedInPart,
             $"the real roots of {p} = 0 are exactly: {string.Join("; ", exact.Select(number => $"{number}").Concat(intervals.Skip(exact.Count).Select(OneIn)))}",
@@ -162,10 +194,6 @@ public static partial class AnswerCheck
         var (c, m, s) = (Over(root.Center, root.Below), Over(root.Factor, root.Below), Over(root.Radicand, root.Under));
         return m.Sign < 0 ? QuadraticNumber.Minus(c, m * m * s) : QuadraticNumber.Plus(c, m * m * s);
     }
-
-    // With few digits a number can be refuted though all of them are right.
-    private static string FewDigits(Real rounded, string what)
-        => rounded.EDecimal.Precision() is var digits && digits.CompareTo(10) > 0 ? "" : $"; {Near.TextOf(rounded)} has only {digits} digits, and it is right here only if {what} is within 10^(-10) times its size";
 
     /// <summary>The digits of a number as a fraction. Null if there are too many.</summary>
     private static Fraction? FractionOf(Real rounded)

@@ -409,23 +409,6 @@ public class RootsTest(ITestOutputHelper output)
         Assert.Contains(claim == "" ? "1.5E+100000 is too large or too small" : "digits", result.Reason);
     }
 
-    /// <summary>What the engine gives for x^5 - x - 1 = 0 with a DecimalPrecisionContext of so many digits. With 10 or less no solution is within 10^(-10) times the number, and the reason says what is the matter.</summary>
-    [Theory]
-    [InlineData("1.1673", CheckStatus.Refuted, "holds 0 different roots; 1.1673 has only 5 digits, and it is right here only if a solution is within 10^(-10) times its size")]
-    [InlineData("1.167303978", CheckStatus.Refuted, "holds 0 different roots; 1.167303978 has only 10 digits, and it is right here only if a solution is within 10^(-10) times its size")]
-    [InlineData("1.1673039783", CheckStatus.Proved, "")]
-    // The last digit is wrong.
-    [InlineData("1.1673039785", CheckStatus.Refuted, "holds 0 different roots")]
-    public void AnAnswerWithFewDigits(string number, CheckStatus status, string reason)
-    {
-        // Not with the setting itself: the engine keeps some numbers for as long as the process runs, and other tests would get them.
-        Entity rounded;
-        using (MathS.Settings.DowncastingEnabled.Set(false)) rounded = Entity.Number.Real.Create(PeterO.Numbers.EDecimal.FromString(number));
-        var result = AnswerCheck.AreAllRealRoots("x^5 - x - 1 = 0", "x", new Set.FiniteSet(rounded));
-        Assert.Equal(status, result.Status);
-        Assert.EndsWith(reason, result.Reason);
-    }
-
     /// <summary>A number that is not a solution, but too close to one for the kernel to see it.</summary>
     [Fact]
     public void AlmostARoot()

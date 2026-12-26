@@ -43,9 +43,9 @@ There are also `SimplifyChecked()`, and `IntegrateChecked("x", 0, 1)` for an int
 | `ProvedInPart` | the claim is proved, and "not covered" says what it does not say |
 | `CheckedByNumbers` | only compared by numbers. This is not a proof |
 | `NotChecked` | nothing is known |
-| `Refuted` | the claim is proved to be false. The answer is still there. Please report it, unless you have set fewer than 10 digits |
+| `Refuted` | the claim is proved to be false. The answer is still there. Please report it |
 
 - **Real numbers.** The question is asked over the real numbers, so x² + 1 = 0 has no solution here. `SolveChecked("x", Domain.Complex)` asks over the complex numbers, and then only equations between polynomials are checked.
-- **Your settings**, such as the number of digits, are those of the answer. They do not change the check. A rounded number needs 10 digits or more.
+- **Your settings**, such as the number of digits, are those of the answer. They do not change the check. A rounded number needs 11 digits. With fewer it can be `NotChecked`, and it is only `Refuted` if no solution agrees with the digits that it has.
 - **Time.** A check can take some seconds. All methods take a `CancellationToken`. If it is cancelled before there is an answer, there is an `OperationCanceledException`. After that the answer comes without a check.
 - **In a browser** .NET has one thread, so nothing can cancel a call that has begun.

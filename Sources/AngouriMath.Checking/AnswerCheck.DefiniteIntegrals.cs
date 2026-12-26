@@ -27,7 +27,7 @@ public static partial class AnswerCheck
     /// - No number is the integral, and the answer has a value that is one.
     /// - The answer is an infinity, and a piece goes to the other one.
     /// So an answer that is not shown to have a value is not refuted: it can have none, or be infinite, and that can be right.
-    /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those.
+    /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those. With too few digits it is only refuted if it does not agree with these, see <see cref="FewDigits"/>.
     /// Proof. The claim is proved about the terms. By rule 1 of <see cref="Translation"/> the engine has the same values as the terms wherever those have one. The kernel shows that f has one for all x but finitely many,
     /// and what the engine has there changes no integral. If there is no integral, that is shown next to one place, a number or infinity, by the size of f there, see <see cref="IntegralThatGrows"/>.
     /// Where the size of a term is known, the term has a value for all x close enough to the place on that side. So there is no x there for which only the engine has a value.
@@ -105,7 +105,9 @@ public static partial class AnswerCheck
             if (FractionOf(rounded) is not { } number) return NotChecked($"{Near.TextOf(bare)} is too large or too small");
             var near = Around(number, number, 10);
             var finding = integral.OrNone(integral.IsIn(near));
-            return AboutANumber(finding is Finding.Refuted(var whyNot) ? new Finding.Refuted(whyNot + FewDigits(rounded, "the integral")) : finding, $"is between {Decimal(near.From)} and {Decimal(near.To)}");
+            // If the integral agrees with all digits that the number has, that is no reason to call it wrong.
+            if (finding is Finding.Refuted && FewDigits.Of(rounded) is { } few && integral.OrNone(integral.IsIn(few.Around(number))) is not Finding.Refuted) return NotChecked(few.Why);
+            return AboutANumber(finding, $"is between {Decimal(near.From)} and {Decimal(near.To)}");
         }
         if (translation.Of(bare) is not { } claimed) return NotChecked(translation.WhyNot!);
         if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(new Finding.Unknown("no value is shown for the answer"), $"is {claimed}");
