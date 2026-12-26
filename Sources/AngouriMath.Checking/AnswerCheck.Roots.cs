@@ -28,7 +28,7 @@ public static partial class AnswerCheck
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false);
+        => Alone.Do(() => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false));
 
     private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
@@ -56,8 +56,8 @@ public static partial class AnswerCheck
         {
             if (e is Real { IsFinite: true } rounded and not Rational)
             {
-                if (FractionOf(rounded) is not { } value) return NotChecked($"{e} is too large or too small");
-                if (rounded.EDecimal.Precision().CompareTo(10) <= 0) coarse += $"; {e} has only {rounded.EDecimal.Precision()} digits";
+                if (FractionOf(rounded) is not { } value) return NotChecked($"{Near.TextOf(e)} is too large or too small");
+                coarse += FewDigits(rounded, "a solution");
                 numbers.Add(("", null, value, value));
             }
             else if (new RootTranslation(translation).Of(e) is { } root)
@@ -158,6 +158,10 @@ public static partial class AnswerCheck
         return m.Sign < 0 ? QuadraticNumber.Minus(c, m * m * s) : QuadraticNumber.Plus(c, m * m * s);
     }
 
+    // With few digits a number can be refuted though all of them are right.
+    private static string FewDigits(Real rounded, string what)
+        => rounded.EDecimal.Precision() is var digits && digits.CompareTo(10) > 0 ? "" : $"; {Near.TextOf(rounded)} has only {digits} digits, and it is right here only if {what} is within 10^(-10) times its size";
+
     /// <summary>The digits of a number as a fraction. Null if there are too many.</summary>
     private static Fraction? FractionOf(Real rounded)
         => rounded.EDecimal.Exponent.Abs().CompareTo(Translation.LongestNumber / 4) > 0 ? null : Translation.FractionOf(PeterO.Numbers.ERational.FromEDecimal(rounded.EDecimal));
@@ -168,10 +172,11 @@ public static partial class AnswerCheck
         var size = Size(low) > Size(high) ? Size(low) : Size(high);
         if (size.IsZero) return new(0, 0);
         var d = size / Ten(digits);
-        // Enough of them for 10^places d >= 100.
-        var places = 0;
-        while (d * Ten(places) < 100) places++;
-        return new(Down((low - d) * Ten(places)) / Ten(places), -Down(-(high + d) * Ten(places)) / Ten(places));
+        // The last digit that is kept is that of one, for d of 100 and more, or it is behind the point.
+        var unit = (Fraction)1;
+        while (d / unit < 100) unit /= 10;
+        while (d / unit >= 1000) unit *= 10;
+        return new(Down((low - d) / unit) * unit, -Down(-(high + d) / unit) * unit);
 
         static Fraction Down(Fraction q) => new(BigInteger.Divide(q.Numerator - (q.Sign < 0 ? q.Denominator - 1 : 0), q.Denominator), 1);
     }
@@ -180,12 +185,15 @@ public static partial class AnswerCheck
 
     private static Fraction Ten(int power) => new(BigInteger.Pow(10, power), 1);
 
-    // The fraction is a whole number divided by a power of 10.
+    // The fraction is a whole number divided by a power of 10. If that has many digits, it is written as 1.5E+300.
     private static string Decimal(Fraction q)
     {
         var places = 0;
         while (!(q * new Fraction(BigInteger.Pow(10, places), 1)).Denominator.IsOne) places++;
         var text = BigInteger.Abs((q * new Fraction(BigInteger.Pow(10, places), 1)).Numerator).ToString(CultureInfo.InvariantCulture).PadLeft(places + 1, '0');
+        var digits = text.Trim('0');
+        if (text.Length > 60 && digits.Length < 30)
+            return $"{(q.Sign < 0 ? "-" : "")}{digits[..1]}{(digits.Length > 1 ? "." : "")}{digits[1..]}E{text.TrimStart('0').Length - 1 - places:+0;-0}";
         return $"{(q.Sign < 0 ? "-" : "")}{text[..^places]}{(places > 0 ? "." : "")}{text[^places..]}";
     }
 }

@@ -171,7 +171,7 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("(x^2 - 2) * (x^3 - x - 1) = 0", "{ sqrt(2), -sqrt(2), 1.3247179572447460259609 }", "the real roots of x^5 - 3*x^3 - x^2 + 2*x + 2 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one between 1.324717957112 and 1.324717957378")]
     [InlineData("x^2 = 2 * 10^20", "{ 14142135623.730950488, -14142135623.730950488 }", "the real roots of x^2 - 200000000000000000000 = 0 are exactly: one between 14142135622.31 and 14142135625.15; one between -14142135625.15 and -14142135622.31")]
     [InlineData("x^3 = 2 * 10^(-30)", "{ 0.000000000125992104989487316476721 }", "the real roots of x^3 - 1/500000000000000000000000000000 = 0 are exactly: one between 0.0000000001259921049768 and 0.0000000001259921050021")]
-    [InlineData("x^2 = 2 * 10^40", "{ 141421356237309504880.16887242096980785, -141421356237309504880.16887242096980785 }", "the real roots of x^2 - 20000000000000000000000000000000000000000 = 0 are exactly: one between 141421356223167369256 and 141421356251451640504; one between -141421356251451640504 and -141421356223167369256")]
+    [InlineData("x^2 = 2 * 10^40", "{ 141421356237309504880.16887242096980785, -141421356237309504880.16887242096980785 }", "the real roots of x^2 - 20000000000000000000000000000000000000000 = 0 are exactly: one between 141421356223100000000 and 141421356251500000000; one between -141421356251500000000 and -141421356223100000000")]
     [InlineData("x^3 - x^2 = 0", "{ 0 * 2^(1/3), 1 }", "the real roots of x^3 - x^2 = 0 are exactly: 0*exp(1/3*ln(2)); 1")]
     // These codomains change nothing for real numbers.
     [InlineData("domain(x, RR) = domain(a + 1, CC)", "{ domain(domain(a, RR) + 1, Any) }", "for all real a, the real roots of x - a - 1 = 0 are exactly: a + 1")]
@@ -389,10 +389,24 @@ public class RootsTest(ITestOutputHelper output)
         Assert.Equal(CheckStatus.NotChecked, AnswerCheck.AreAllComplexRoots("x^2 = 2", (Variable)x.WithCodomain(Domain.Real), "{ sqrt(2), -sqrt(2) }").Status);
     }
 
+    /// <summary>All of its digits would be a text of thousands of them.</summary>
+    [Theory]
+    [InlineData("1.2E+2400", "one between 1.19999999988E+2400 and 1.20000000012E+2400")]
+    [InlineData("-1.2E-2400", "one between -1.20000000012E-2400 and -1.19999999988E-2400")]
+    [InlineData("1.5E+100000", "")]
+    public void AVeryLargeOrSmallNumberIsShort(string number, string claim)
+    {
+        Entity rounded;
+        using (MathS.Settings.DowncastingEnabled.Set(false)) rounded = Entity.Number.Real.Create(PeterO.Numbers.EDecimal.FromString(number));
+        var result = AnswerCheck.AreAllRealRoots("x = 1", "x", new Set.FiniteSet(rounded));
+        Assert.Equal((claim == "" ? CheckStatus.NotChecked : CheckStatus.Refuted, claim == "" ? "" : $"the real roots of x - 1 = 0 are exactly: {claim}"), (result.Status, result.Claim));
+        Assert.Contains(claim == "" ? "1.5E+100000 is too large or too small" : "digits", result.Reason);
+    }
+
     /// <summary>What the engine gives for x^5 - x - 1 = 0 with a DecimalPrecisionContext of so many digits. With 10 or less no solution is within 10^(-10) times the number, and the reason says what is the matter.</summary>
     [Theory]
-    [InlineData("1.1673", CheckStatus.Refuted, "holds 0 different roots; 1.1673 has only 5 digits")]
-    [InlineData("1.167303978", CheckStatus.Refuted, "holds 0 different roots; 1.167303978 has only 10 digits")]
+    [InlineData("1.1673", CheckStatus.Refuted, "holds 0 different roots; 1.1673 has only 5 digits, and it is right here only if a solution is within 10^(-10) times its size")]
+    [InlineData("1.167303978", CheckStatus.Refuted, "holds 0 different roots; 1.167303978 has only 10 digits, and it is right here only if a solution is within 10^(-10) times its size")]
     [InlineData("1.1673039783", CheckStatus.Proved, "")]
     // The last digit is wrong.
     [InlineData("1.1673039785", CheckStatus.Refuted, "holds 0 different roots")]

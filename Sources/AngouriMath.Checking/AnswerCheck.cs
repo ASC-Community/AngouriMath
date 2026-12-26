@@ -43,7 +43,9 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 public static partial class AnswerCheck
 {
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
-    public static Checked IsAntiderivative(Entity F, Entity f, Variable x)
+    public static Checked IsAntiderivative(Entity F, Entity f, Variable x) => Alone.Do(() => CheckAntiderivative(F, f, x));
+
+    private static Checked CheckAntiderivative(Entity F, Entity f, Variable x)
     {
         if ((WhyNoVariable(x) ?? Translation.WhyNotRead(F, f)) is { } why) return NotChecked(why);
         // The constant of integration has the derivative 0, and is one letter less.
@@ -58,7 +60,9 @@ public static partial class AnswerCheck
     }
 
     /// <summary>Checks that left = right.</summary>
-    public static Checked AreEqual(Entity left, Entity right)
+    public static Checked AreEqual(Entity left, Entity right) => Alone.Do(() => CheckEqual(left, right));
+
+    private static Checked CheckEqual(Entity left, Entity right)
     {
         if (Translation.WhyNotRead(left, right) is { } why) return NotChecked(why);
         var ((a, one), (b, other)) = (WithoutCondition(left), WithoutCondition(right));

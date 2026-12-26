@@ -26,7 +26,7 @@ public static partial class AnswerCheck
     /// the claim is about the real solutions, and says how many others there are. If only the engine knows that a number is real, it says how many there are, and which numbers of the answer are among them.
     /// </remarks>
     public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true);
+        => Alone.Do(() => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true));
 
     private static Checked ComplexRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {
@@ -83,7 +83,7 @@ public static partial class AnswerCheck
                 return new(near.All(one => one.IsWritten) ? CheckStatus.Refuted : CheckStatus.NotChecked, $"{claim}; and each number of the answer stands for another one", [], $"there are {count} such roots, and {near.Count + known.Count} are given");
             if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, claim, [], $"{far.Text} is not close to a root, by numbers");
             return new(isInPart ? CheckStatus.ProvedInPart : CheckStatus.CheckedByNumbers, claim,
-                [.. leftOut, $"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is" : "are")} the {(isInPart ? "other " : "")}root{(near.Count == 1 ? "" : "s")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one"],
+                [.. leftOut, $"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is" : "are")} the {(isInPart ? "other " : "")}root{(near.Count == 1 ? "" : "s")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one{(near.All(one => one.IsWritten) ? "" : ", as the engine works out its value")}"],
                 isInPart ? "" : "numbers of the answer are only compared with the equation");
         }
     }
@@ -101,14 +101,15 @@ public static partial class AnswerCheck
 
         public static Near? Of(Entity e)
         {
-            if (e.Evaled is not Complex { IsFinite: true } value || FractionOf(value.RealPart) is not { } u || FractionOf(value.ImaginaryPart) is not { } v) return null;
+            // A number that is written is read as it is.
+            if ((e as Complex ?? Engine.Value(e)) is not { IsFinite: true } value || FractionOf(value.RealPart) is not { } u || FractionOf(value.ImaginaryPart) is not { } v) return null;
             return new(TextOf(e), e is Complex, u, v, (Size(u) > Size(v) ? Size(u) : Size(v)) / Ten(10));
         }
 
         /// <summary>The number as it is written, or 12 digits of its value if that is long: the first part of a long text can be that of another number too.</summary>
         public static string TextOf(Entity e)
         {
-            if (e is not Complex or Entity.Number.Rational && Translation.Text(e) is { Length: <= 60 } text || e.Evaled is not Complex { IsFinite: true } value) return Translation.Text(e);
+            if (e is not Complex or Entity.Number.Rational && Translation.Text(e) is { Length: <= 60 } text || (e as Complex ?? Engine.Value(e)) is not { IsFinite: true } value) return Translation.Text(e);
             var (u, v) = (Short(value.RealPart), Short(value.ImaginaryPart));
             // Not as an entity: the engine takes a number for 0 if it is small enough.
             return v.IsZero ? $"{u}" : u.IsZero ? $"{v}i" : $"{u} {(v.IsNegative ? "-" : "+")} {v.Abs()}i";
