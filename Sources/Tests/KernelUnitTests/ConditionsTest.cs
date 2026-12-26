@@ -122,6 +122,8 @@ public class ConditionsTest
     [InlineData("0*sqrt(0*x*(x+17)) + 0*sqrt(0*x)")]
     [InlineData("0*sqrt(0*x*(x+17)) + 0*sqrt(x*(x+17)^2)", "x + 17 >= 0")]
     [InlineData("0*sqrt(0*x*(x+17)) + 0*sqrt(x*(x+17)^2)", "0 >= 0")]
+    [InlineData("0*sqrt(sqrt(0)*x*(x+17)) + 0*sqrt(x*(x+17)^2)")]
+    [InlineData("0*sqrt(sqrt(sin(x)^2+cos(x)^2-1)*x*(x+17)) + 0*sqrt(x*(x+17)^2)")]
     public void Terms0SayNothing(string term, string condition = "x*(x+17)^2 >= 0") => Assert.Equal("unknown", Status(Equal($"{term} + abs(x)", "x", condition)));
 
     // ---- the algebra by itself, as a false claim is nearly always refuted before the algebra is asked

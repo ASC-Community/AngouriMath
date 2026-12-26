@@ -117,7 +117,7 @@ public class IntegralWithLimitsTest
     [InlineData("ln(1 - x)", "0", "1", "-1", "-(1 - x)*ln(1 - x) + (1 - x) + 0/(e^(-1/(1 - x))*(1 - x - 10/13) + 10^(-60)*(1/2 - x))")]
     // from 0 to 0 the integral is 0, and the limits from both sides are not equal. For the second 0 the kernel does not show that it is one
     [InlineData("-1/(1 + x^2)", "0", "0", "-pi", "arctan(1/x)")]
-    [InlineData("-1/(1 + x^2)", "0", "sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "-pi", "arctan(1/x)")]
+    [InlineData("-1/(1 + x^2)", "0", "arctan(1)^2 - pi^2/16", "-pi", "arctan(1/x)")]
     // F has its limits at the ends, and jumps or has a pole between them
     [InlineData("ln(x) - 1/(1 + (x - 1/2)^2)", "0", "1", "-1 + 2arctan(2)", "x*ln(x) - x + arctan(1/(x - 1/2))")]
     [InlineData("ln(x) - 1/(x - 1/2)^2", "0", "1", "3", "x*ln(x) - x + 1/(x - 1/2)")]
@@ -139,7 +139,8 @@ public class IntegralWithLimitsTest
     [Theory, InlineData("0"), InlineData("1")]
     public void NotProvedWithAHidden0(string limit)
     {
-        const string zero = "(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))";
+        const string zero = "(arctan(1)^2 - pi^2/16)";
+        Assert.Equal(Sign.Unknown, Decide.SignOf(Arctan(1) * Arctan(1) - Pi * Pi / 16));
         Assert.Equal("unknown", Check($"{zero}/({zero} + x)^2", "0", "1", $"1/({zero} + 1) - {limit}", $"x/({zero} + x)"));
     }
 
@@ -164,7 +165,8 @@ public class IntegralWithLimitsTest
         Rational half = new(1, 2);
         var wrong = new List<string>();
         // This is 0, and the kernel does not show it.
-        var hidden0 = Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3);
+        var hidden0 = Arctan(1) * Arctan(1) - Pi * Pi / 16;
+        Assert.Equal(Sign.Unknown, Decide.SignOf(hidden0));
         foreach (var (t, c, side, size) in new (Term, Term, int, string?)[]
         {
             (X, 0, 1, "1; 1; 0"), (X, 0, -1, "-1; 1; 0"), (X, 2, 1, "2; 0; 0"), (7, 0, 1, "7; 0; 0"), (0, 0, 1, "0; 0; 0"), (2 - X, 2, 1, "-1; 1; 0"), (2 - X, 2, -1, "1; 1; 0"),
@@ -237,7 +239,8 @@ public class IntegralWithLimitsTest
     // Each part of the sum is a question to the algebra. After some of them no more are asked, and that does not show that the number is 0.
     [Fact] public void AsksTheAlgebraNotTooOften()
     {
-        var hidden0 = Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3);
+        var hidden0 = Arctan(1) * Arctan(1) - Pi * Pi / 16;
+        Assert.Equal(Sign.Unknown, Decide.SignOf(hidden0));
         Term t = new Rational(1, System.Numerics.BigInteger.One << 500);
         for (var k = 1; k < 200; k++) t += Sin(k) * hidden0;
         Assert.Equal(Sign.Unknown, new OneSidedLimit(0, 1).SizeOf(t)!.Sign);
