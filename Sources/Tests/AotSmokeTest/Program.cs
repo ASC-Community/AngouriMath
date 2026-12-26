@@ -11,6 +11,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using AngouriMath;
+using AngouriMath.Checking;
 using AngouriMath.Core.Compilation.IntoLinq;
 using AngouriMath.Extensions;
 using GenericTensor.Core;
@@ -40,6 +41,7 @@ namespace AngouriMath.AotSmokeTest
             Integration();
             Limits();
             Compilation();
+            CheckedAnswers();
 
             Console.WriteLine();
             Console.WriteLine($"passed: {passed}, failed: {failed}");
@@ -400,5 +402,24 @@ namespace AngouriMath.AotSmokeTest
                 norm.Length == 2 && Math.Abs(norm[0] - 5 * Math.Sin(3)) < 1e-12 && Math.Abs(norm[1] - 5 * Math.Sin(-4)) < 1e-12,
                 string.Join(", ", norm));
         }
+
+        // An answer and what the proof kernel says about it, as text: in no runtime may one of them be another one.
+        // https://github.com/asc-community/AngouriMath/issues/2766
+        private static void CheckedAnswers()
+        {
+            Section("Checked answers");
+
+            CheckText("a x = b", "a*x = b".ToEntity().SolveChecked("x"),
+                "{ b / a }\nProvedInPart: for all real a, b with a != 0, the real roots of a*x - b = 0 are exactly: b/a\n  not covered: a = 0: a is the highest coefficient of a*x - b");
+            CheckText("x^2 + 1 = 0 over C", "x^2 + 1 = 0".ToEntity().SolveChecked("x", Core.Domain.Complex),
+                "{ i, -i }\nProved: the complex roots of x^2 + 1 = 0 are exactly: 0 + sqrt(-1); 0 - sqrt(-1)");
+            CheckText("the antiderivative of 1/x", "1/x".ToEntity().IntegrateChecked("x"),
+                "ln(abs(x)) + C\nProved: for every real x for which F = ln(sqrt(x*x)), its derivative F' by the rules and f = 1/x have a value: F' = f");
+            CheckText("the integral of ln(x) from 1 to e", AnswerCheck.IsDefiniteIntegral("ln(x)", "x", 1, "e", 1), "Proved: the integral of ln(x) from 1 to exp(1) is 1");
+            CheckText("ln(e^x)", "ln(e^x)".ToEntity().SimplifyChecked(), "x\nProved: for every real x for which both sides have a value: ln(exp(x)) = x");
+            CheckText("a wrong solution", AnswerCheck.AreAllRealRoots("x^2 = 2", "x", "{ 3/2, -3/2 }"), "REFUTED, do not use this answer: 3/2 is not a root\n  what is false: the real roots of x^2 - 2 = 0 are exactly: 3/2; -3/2");
+        }
+
+        private static void CheckText(string what, object actual, string expected) => Check(what, $"{actual}" == expected, $"{actual}");
     }
 }

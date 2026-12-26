@@ -45,6 +45,9 @@ some number of calls later. Publishing proves nothing about that; running does.
 The smoke test covers parse, `Simplify`, `Solve`, `Differentiate`, `Integrate`, `Limit` and
 `Compile`, asserts values rather than printed forms, and returns non-zero on any mismatch.
 
+It also asks a few questions of `AngouriMath.Checking`, and there it does compare the text: an answer and the claim that the
+proof kernel makes about it have to be the same in every runtime. Both assemblies make the same promise, `IsAotCompatible`.
+
 ## What breaks a trimmed build
 
 Anything that names a member at run time.

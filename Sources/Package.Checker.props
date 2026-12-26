@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+
+  <!--
+  What the packages of the kernel and of the checked methods have in common, next to what all packages
+  have in common. https://github.com/asc-community/AngouriMath/issues/2766
+  -->
+
+  <Import Project="Package.Build.props" />
+
+  <PropertyGroup>
+    <!--
+    A version of their own: these are previews, and the library has releases in the meantime. The release
+    workflow passes the version of the tag, and so it replaces this one, as in the other packages.
+    -->
+    <Version>3.0.0-preview.1</Version>
+    <FileVersion>3.0.0.0</FileVersion>
+
+    <!-- One for the whole of 3.x, for the reason that is given in Package.Build.props for 2.x. -->
+    <AssemblyVersion>3.0.0.0</AssemblyVersion>
+
+    <PackageReleaseNotes>A preview. The names of its types can still change.</PackageReleaseNotes>
+
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)AngouriMath/key.snk</AssemblyOriginatorKeyFile>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+
+    <!-- The trimmer may remove code in these assemblies. Tests/AotSmokeTest and Tests/WasmSmokeTest check that. -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The icon of the library, and not one more copy of it. -->
+    <None Remove="icon.png" />
+    <None Include="$(MSBuildThisFileDirectory)icon.png" Pack="True" PackagePath="" Visible="false" />
+  </ItemGroup>
+
+</Project>

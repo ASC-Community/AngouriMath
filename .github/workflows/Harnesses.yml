@@ -15,8 +15,10 @@ on:
       - 'Sources/AngouriMath/**'
       - 'Sources/AngouriMath.Checking/**'
       - 'Sources/AngouriMath.Kernel/**'
+      - 'Sources/Package.*.props'
       - 'Sources/Wrappers/AngouriMath.FSharp/**'
       - 'Sources/Tests/CheckingUnitTests/**'
+      - 'Sources/Tests/PackageTest/**'
       - 'Sources/Tests/Harnesses/**'
       - '.github/workflows/Harnesses.yml'
   pull_request:
@@ -24,8 +26,10 @@ on:
       - 'Sources/AngouriMath/**'
       - 'Sources/AngouriMath.Checking/**'
       - 'Sources/AngouriMath.Kernel/**'
+      - 'Sources/Package.*.props'
       - 'Sources/Wrappers/AngouriMath.FSharp/**'
       - 'Sources/Tests/CheckingUnitTests/**'
+      - 'Sources/Tests/PackageTest/**'
       - 'Sources/Tests/Harnesses/**'
       - '.github/workflows/Harnesses.yml'
   workflow_dispatch:
@@ -102,6 +106,12 @@ jobs:
     - name: The translation for KernelCheck
       if: success() || failure()
       run: dotnet test -c Release Sources/Tests/CheckingUnitTests
+
+    # Packs the kernel and the checked methods, and runs the examples of their readmes in new projects that
+    # install both. Nothing is published.
+    - name: The packages of the kernel and of the checked methods
+      if: success() || failure()
+      run: python3 Sources/Tests/PackageTest/run.py
 
     - name: KernelCheck
       if: success() || failure()

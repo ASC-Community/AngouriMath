@@ -64,6 +64,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../AngouriMath/AngouriMath.csproj" />
+    <ProjectReference Include="../../AngouriMath.Checking/AngouriMath.Checking.csproj" />
   </ItemGroup>
 
 </Project>
