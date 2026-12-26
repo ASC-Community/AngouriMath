@@ -28,7 +28,7 @@ public static partial class AnswerCheck
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
     {
-        if (Translation.WhyNotRead(equation, answer) is { } why) return NotChecked(why);
+        if ((WhyNoVariable(x) ?? Translation.WhyNotRead(equation, answer)) is { } why) return NotChecked(why);
         if (equation is not Equalsf(var left, var right)) return NotChecked($"{equation} is not an equation");
         if (answer is not Set.FiniteSet { Elements: var elements }) return NotChecked("the answer is not a list of numbers");
         if (Translation.NamesIn(answer).Contains(x.Name)) return NotChecked($"the answer has {x} in it");

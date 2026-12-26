@@ -45,7 +45,7 @@ public static partial class AnswerCheck
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
     public static Checked IsAntiderivative(Entity F, Entity f, Variable x)
     {
-        if (Translation.WhyNotRead(F, f) is { } why) return NotChecked(why);
+        if ((WhyNoVariable(x) ?? Translation.WhyNotRead(F, f)) is { } why) return NotChecked(why);
         // The constant of integration has the derivative 0, and is one letter less.
         if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f).Contains(c.Name)) F = before;
         var (bare, condition) = WithoutCondition(F);
@@ -71,6 +71,9 @@ public static partial class AnswerCheck
             names.Count > 0 ? $"for every real {string.Join(", ", translation.Letters.Prepend('x'))} for which both sides have a value: {s} = {t}" : $"{s} = {t}", translation, [one, other],
             () => LeftOut.Of(translation, x, (a, s, "the left side"), (b, t, "the right side"), isAntiderivative: false));
     }
+
+    // The engine integrates over e too, and can solve for pi. In what it gives, that name is the variable, and here it is a number.
+    private static string? WhyNoVariable(Variable x) => x is Variable.Constant ? $"{x} is a number, and not a variable" : null;
 
     internal static Checked NotChecked(string why) => new(CheckStatus.NotChecked, "", [], why);
 
