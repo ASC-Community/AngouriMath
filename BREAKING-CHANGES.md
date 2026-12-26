@@ -65,6 +65,32 @@ the line (`sin(x) = 2`), all the roots of a polynomial (`x^6 + x + 1 = 0`), or s
 
 [#3226](https://github.com/asc-community/AngouriMath/issues/3226)
 
+### A definite integral of a function that is not real all over the range
+
+**Silent.** The integral is the difference of an antiderivative between its breaks, and four things were read as they are for a
+real integrand. A term of a sum over the roots of a polynomial, `ln(sqrt(x) - r)`, was not looked at for the cut it can cross.
+A pole where a root on the way is `i` or `-i` was not found over the reals, where `sqrt(x) = i` has no root. And a limit that is
+an infinity kept no finite part beside it, nor the sign that part decides under another function. And a short interval that a
+root is off the real line on was missed, where the antiderivative is one for a real integrand.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `1/(x^2 + 1 + sqrt(x))` from -1 to 0 | -1.9157 + 0.1629i | unevaluated (0.6379 - 0.2958i) |
+| `sqrt(x)/(x + 1)` from -2 to 0, over the reals | 3.1416 - 1.0657i | `NaN` |
+| `1/(x sqrt(x^2 - 4))` from -1 to 1, over the reals | 0 | `NaN` |
+| `sqrt(x)/(x - 1)` from -1 to 1 | -oo - 3.5708i | -oo - 0.4292i |
+| `1/(x sqrt(x + 1))` from -2 to 0 | -oo - 1.5708i | -oo + 1.5708i |
+| `1/sqrt(x^2 + x)` from `-oo` to 0 | `+oo` | `+oo - i pi` |
+| `1/sqrt(x^2 + x)` from `-oo` to 2, over the reals | `+oo` | unevaluated (it is `+oo - i pi`) |
+| `1/(x sqrt(x - 1))` from -1 to 0 | `+ooi - pi` | `+ooi` |
+| `1/ln(1/x)` from `-oo` to 0 | `+oo + i pi` | unevaluated (its real part goes to `-oo`) |
+| `arcsin(x)` from 0 to `+oo` | `-1 - +ooi` | `-ooi` |
+
+The last has an infinite real part as well, which grows slower. An infinity stands for its direction here, as in a limit, and has
+no finite part beside it where that part is not finite.
+
+[#3227](https://github.com/asc-community/AngouriMath/issues/3227)
+
 ## 2.11.3 — since 2.11.2
 
 ### The MCP server's `am_integrate` gives the integral between two limits, not a difference
