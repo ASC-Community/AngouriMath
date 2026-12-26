@@ -26,7 +26,9 @@ public static partial class AnswerCheck
     /// have the values that the engine has, and so does each side of each condition. The claim is proved about those.
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// </remarks>
-    public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
+    public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer) => Alone.Do(() => CheckAllRealRoots(equation, x, answer));
+
+    private static Checked CheckAllRealRoots(Entity equation, Variable x, Entity answer)
     {
         if ((WhyNoVariable(x) ?? Translation.WhyNotRead(equation, answer)) is { } why) return NotChecked(why);
         if (equation is not Equalsf(var left, var right)) return NotChecked($"{equation} is not an equation");

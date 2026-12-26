@@ -1,0 +1,81 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Text.RegularExpressions;
+using PeterO.Numbers;
+using Xunit;
+
+namespace AngouriMath.Checking.Tests;
+
+/// <summary>A check does not depend on who asks: not on the settings of the engine, and not on how much stack is left.</summary>
+public sealed class AloneTest
+{
+    /// <summary>Nothing that the engine works out may be a part of a claim without being named. So only one file may ask it, and that says what for.</summary>
+    [Fact]
+    public void OnlyOneFileAsksTheEngine()
+    {
+        var folder = Path.Combine(ThisFolder(), "..", "..", "AngouriMath.Checking");
+        var asks = new Regex(@"\.(InnerSimplified|Evaled|Simplify|EvalNumerical|EvalBoolean|Integrate|Differentiate|Solve|SolveEquation|Limit|Expand|Factorize|EvaluableNumerical|Compile)\b");
+        var found = Directory.GetFiles(folder, "*.cs").SelectMany(file => File.ReadLines(file).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && asks.IsMatch(line)).Select(_ => Path.GetFileName(file))).Distinct();
+        Assert.Empty(found.Except(["Engine.cs"]));
+        Assert.True(File.Exists(Path.Combine(folder, "AnswerCheck.cs")));
+
+        static string ThisFolder([System.Runtime.CompilerServices.CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+    }
+
+    [Fact]
+    public void TheCallersSettingsChangeNothing()
+    {
+        var questions = Questions().ToList();
+        var usual = questions.Select(ask => ask()).ToList();
+        using var zero = MathS.Settings.PrecisionErrorZeroRange.Set(EDecimal.FromString("0.0001"));
+        using var digits = MathS.Settings.DecimalPrecisionContext.Set(new EContext(8, ERounding.HalfUp, -10000, 10000, false));
+        using var downcasting = MathS.Settings.DowncastingEnabled.Set(false);
+        using var codomain = MathS.Settings.Codomain.Set(Core.Domain.Real);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        MathS.Multithreading.SetLocalCancellationToken(cancelled.Token);
+        try { Assert.Equal(usual, questions.Select(ask => ask())); }
+        finally { MathS.Multithreading.SetLocalCancellationToken(default); }
+    }
+
+    /// <summary>In 256 KB the engine would use up the stack, and that ends the process. All of these are as deep as <see cref="Translation.WhyNotRead"/> allows, or nearly.</summary>
+    [Fact]
+    public void ALittleStackIsEnough()
+    {
+        var questions = Kinds.SelectMany(kind => Deep(195, kind)).ToList();
+        var usual = questions.Select(ask => ask()).ToList();
+        var there = new List<string>();
+        var thread = new Thread(() => there.AddRange(questions.Select(ask => ask())), 256 << 10);
+        thread.Start();
+        thread.Join();
+        Assert.Equal(usual, there);
+    }
+
+    private static string Text(Checked result) => $"{result.Status} | {result.Claim} | {string.Join("; ", result.LeftOut)} | {result.Reason}";
+
+    private static IEnumerable<Func<string>> Questions()
+    {
+        foreach (var (F, f) in new (Entity, Entity)[] { ("x^3/3", "x^2"), ("ln(abs(x))", "1/x"), ("0.33333333 * x^3", "x^2"), ("x^2 * ln(x)", "2 * x * ln(x)") }) yield return () => Text(AnswerCheck.IsAntiderivative(F, f, "x"));
+        foreach (var (a, b) in new (Entity, Entity)[] { ("(x + 1)^2", "x^2 + 2x + 1"), ("0.333333333333 * x", "x/3"), ("arccot(x)", "arctan(1/x)") }) yield return () => Text(AnswerCheck.AreEqual(a, b));
+        foreach (var (equation, answer) in new (Entity, Entity)[] { ("x^2 = 2", "{ sqrt(2), -sqrt(2) }"), ("x^5 - x - 1 = 0", "{ 1.16730397826141868425604589985 }"), ("x^3 = -2", "{ (-2)^(1/3) }"), ("a * x = b", "{ b / a }") })
+            yield return () => Text(AnswerCheck.AreAllRealRoots(equation, "x", answer));
+    }
+
+    private static readonly Func<Entity, Entity>[] Kinds =
+        [MathS.Sin, MathS.Arctan, MathS.Abs, MathS.Sqrt, MathS.Ln, e => 1 / (1 + e), e => MathS.Pow(MathS.e, e), e => -e, e => e + 1, e => MathS.Pow(e, 2)];
+
+    private static IEnumerable<Func<string>> Deep(int depth, Func<Entity, Entity> kind)
+    {
+        Entity Nested(Entity inside) => Enumerable.Range(0, depth).Aggregate(inside, (e, _) => kind(e));
+        var (ofX, number) = (Nested("x"), Nested(2));
+        yield return () => Text(AnswerCheck.IsAntiderivative(ofX, "x", "x"));
+        yield return () => Text(AnswerCheck.AreEqual(ofX, "x"));
+        // Not in the answer: the engine works out each element of a list when that is made.
+        yield return () => Text(AnswerCheck.AreAllRealRoots(MathS.Equality("x", number), "x", MathS.Sets.Finite(2)));
+    }
+}
