@@ -519,6 +519,16 @@ namespace AngouriMath
         [ConstantField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EContext, EContext> unboundedExponents = new();
 
         /// <summary>
+        /// <paramref name="context"/> with the exponent range of the default settings, one per context instance for the reason
+        /// <see cref="WithGuardDigits"/> gives, and <paramref name="context"/> itself where it has that range.
+        /// </summary>
+        internal static EContext WithTheDefaultExponents(EContext context)
+            => context.HasExponentRange && context.EMin.CompareTo(-DefaultExponent) == 0 && context.EMax.CompareTo(DefaultExponent) == 0
+                ? context : defaultExponents.GetValue(context, static c => c.WithExponentRange(-DefaultExponent, DefaultExponent));
+        private const int DefaultExponent = 100000;
+        [ConstantField] private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EContext, EContext> defaultExponents = new();
+
+        /// <summary>
         /// The sine and the cosine of <paramref name="x"/> together, each to the precision of
         /// <paramref name="context"/>: the argument reduced to <c>[-pi, pi]</c> and then halved
         /// until it is below a twentieth, two Taylor series of a dozen terms there, and the

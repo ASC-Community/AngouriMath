@@ -46,8 +46,10 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 **Silent.** Squaring adds the roots of the equation with the other sign of a square root, and raising to another power those of
 its other branches. Each root found is put back into the equation, and one worked out in decimals was dropped only where what it
-leaves is over a hundredth of the largest term. Beside large terms an added root is near a true one and leaves less. It is
-dropped now where every number that agrees with it to a quarter of its digits leaves as much. So is a row of a system.
+leaves is over a hundredth of the largest term. Beside large terms an added root is near a true one and leaves less. A decimal is
+dropped now as well where another number in the answer is the root it is near: the equation runs evenly to 0 from the one to the
+other, and does not jump beside the first. Numbers written exactly, and equations with another letter in them, are answered as
+before.
 
 | Input | Was (2.11.4) | Now |
 |---|---|---|
@@ -55,8 +57,7 @@ dropped now where every number that agrees with it to a quarter of its digits le
 | the same over the reals | `8` and 7.99970701… | `{ 8 }` |
 | `((x-1)/x)^(-1/2) - (x^6 - 1/(x+1)) = (9/8)^(-1/2) - (8^6 + 1/7)` | fourteen numbers, with -7.99999040… | seven, with `-8` |
 | `x^2 - 200x + 9985 - (x + 7)^(1/3) = 0` | six numbers, with 103.59531267… ± 0.57752952…i | two: 104.45111190…, 95.56368172… |
-| `x * sqrt(x + pi^2) - 10^9 * x^2 = pi` | four numbers | two: 1.57079632… 10^-9 ± 0.00005604…i |
-| `a * (sqrt(x + 1) - x^5 - 3 + 8^5) = 0` | ten numbers | the five of the first row |
+| `x + 1/10^12 * cbrt(x + 1) = 0.123456789` | three numbers | one: 0.12345678899896… |
 | `sqrt(x + 1) - y = 3 - 8^5`, `y = x^5` | ten rows | five |
 
 ## 2.11.4 — since 2.11.3
