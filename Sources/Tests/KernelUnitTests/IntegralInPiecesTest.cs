@@ -4,6 +4,7 @@
 // Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
 // Website: https://am.angouri.org.
 //
+using System.Numerics;
 using System.Text.Json.Nodes;
 using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
@@ -107,5 +108,17 @@ public class IntegralInPiecesTest
         Assert.Empty(PlaceToCut.In(new(new Rational(271, 100), new Rational(272, 100))));
         // The place is precise, but the number that is meant may be a short one next to it.
         Assert.Equal(["1/8192", "0"], PlaceToCut.In(new(new(1, 8192), new Rational(1, 8192) + new Rational(1, 1 << 30) * new Rational(1, 1 << 30))).Select(number => number.ToString()));
+    }
+
+    // From a to a, the place is known exactly. As a fraction times pi it has some 200 steps, and this one some 2000.
+    [Fact] public void AnExactPlaceOnASmallStack()
+    {
+        Term[] found = [];
+        var place = new Rational(BigInteger.Pow(7, 1000), BigInteger.Pow(10, 1000));
+        var thread = new Thread(() => found = [.. PlaceToCut.In(new(place, place))], 256 * 1024);
+        thread.Start();
+        thread.Join();
+        // It is 10^-155, so 0 is close to it.
+        Assert.Equal([0], found);
     }
 }

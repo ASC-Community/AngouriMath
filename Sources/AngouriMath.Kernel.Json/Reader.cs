@@ -23,14 +23,14 @@ internal interface IArithmetic<T>
     T? SpecialPower(T value, int power);
     /// <summary>The value to a power that is not written as a whole number.</summary>
     T Power(T value, T exponent) => throw new NotReadException("a power has to be a whole number");
-    /// <summary>The binary digits of its longest number, or another measure of how long it is.</summary>
+    /// <summary>The bits of its longest number, or another measure of how long it is.</summary>
     long Size(T value);
 }
 
 /// <summary>The text is not in the language of claims. It never leaves this assembly: the answer is then "declined".</summary>
 internal sealed class NotReadException(string reason) : Exception(reason);
 
-/// <summary>Reads + - * / ^ and brackets, with the usual order: ^ first, then * and /, then + and -. So -x^2 is -(x^2).</summary>
+/// <summary>Reads + - * / ^ and brackets, with the usual order: ^ first, then * and /, then + and -. So -x^2 is -(x^2). ** is another way to write ^.</summary>
 /// <remarks>There is no multiplication without a sign, except of a number and what follows it: 2x is 2*x, and 1/2x is not read.</remarks>
 internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T : class
 {
@@ -74,15 +74,16 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
     private T Power(int depth, out bool isNumber)
     {
         var value = Atom(depth, out isNumber);
-        if (!Take('^')) return value;
+        if (!IsPower()) return value;
+        at += text[at] == '^' ? 1 : 2;
         isNumber = false;
         if (WholePower.Match(text, at) is not { Success: true } whole)
         {
             var exponent = Atom(depth + 1, out _);
-            return Peek() == '^' ? throw PowerOfPower() : Short(arithmetic.Power(value, exponent));
+            return IsPower() ? throw PowerOfPower() : Short(arithmetic.Power(value, exponent));
         }
         at += whole.Length;
-        if (Peek() == '^') throw PowerOfPower();
+        if (IsPower()) throw PowerOfPower();
         var power = BigInteger.Parse(whole.Groups["n"].Value);
         if (power > HighestPower) throw new NotReadException($"a power is above {HighestPower}");
         var result = arithmetic.SpecialPower(value, (int)power);
@@ -94,7 +95,7 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         return Short(whole.Groups["minus"].Length > 0 ? arithmetic.Divide(arithmetic.Number(1), result) : result);
     }
 
-    /// <summary>A whole number, or one in brackets, which may be below 0: 3^2, 3^(2) and 10^(-2).</summary>
+    /// <summary>A whole number, or one in brackets, which may be below 0. It matches 2, (2) and ( -2 ), but not -2, 2.5, (1/2) or (1 + 1).</summary>
     private static readonly Regex WholePower = new(@"\G *(?:(?>(?<n>[0-9]+))(?![.])|\( *(?<minus>-?) *(?>(?<n>[0-9]+)) *\))");
 
     private static readonly Regex PowerOfTen = new(@"\G[eE][+-]?[0-9]");
@@ -108,8 +109,9 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         {
             var from = at;
             var number = arithmetic.Number(Decimal());
-            // 1e-3 is 1/1000 to many programs and e - 3 by the rules here, and 0.3(3) is 1/3 to some readers. Neither is guessed.
+            // 1e-3 is 1/1000 to many programs and e - 3 by the rules here.
             if (PowerOfTen.IsMatch(text, at)) throw new NotReadException($"'{text[from..at]}{text[at]}' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...");
+            // 0.3(3) is 1/3 to some readers, and 0.3 times 3 to others.
             if (at < text.Length && text[at] == '(' && text.AsSpan(from, at - from).Contains('.')) throw new NotReadException("a multiplication sign is missing after a decimal");
             return number;
         }
@@ -157,6 +159,8 @@ internal sealed class Reader<T>(string text, IArithmetic<T> arithmetic) where T 
         while (at < text.Length && text[at] == ' ') at++;
         return at < text.Length ? text[at] : '\0';
     }
+
+    private bool IsPower() => Peek() == '^' || text.AsSpan(at).StartsWith("**");
 
     private bool Take(char expected)
     {

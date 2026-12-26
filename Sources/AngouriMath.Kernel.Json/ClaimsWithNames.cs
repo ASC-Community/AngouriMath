@@ -39,30 +39,39 @@ internal static class ClaimsWithNames
         var work = new Work(MostWork);
         var p = Polynomial(Claims.Text(json["polynomial"], "polynomial"), work);
         var texts = List("roots", "a root");
-        if (Claims.Text(json["over"], "over") != "complex") throw new NotReadException("with names or conditions \"over\" has to be \"complex\" for now: which roots are real can depend on the names");
-        if (texts.Any(Claims.IsInterval)) throw new NotReadException("an interval holds real roots only, and with names all complex roots are asked for");
+        var real = Claims.Text(json["over"], "over") switch { "real" => true, "complex" => false, _ => throw new NotReadException("\"over\" has to be \"real\" or \"complex\"") };
+        if (!real && json.ContainsKey("factors")) throw new NotReadException("\"factors\" are a help for claims about real roots only");
+        if (texts.Any(Claims.IsInterval)) throw new NotReadException(real ? "with names or conditions a root cannot be an interval" : "an interval holds real roots only, and with names all complex roots are asked for");
         var ifs = json.ContainsKey("if") ? List("if", "a condition") : [];
         if (texts.Count > MostRoots || ifs.Count > MostConditions) throw new NotReadException($"with names there may be up to {MostRoots} roots and {MostConditions} conditions");
-        var conditions = ifs.Select(text => Condition(text, work)).Distinct().ToList();
+        var conditions = ifs.Select(text => ReadCondition(text, real, work)).Distinct().ToList();
         // A root that is written twice is one root, and the claim says it once.
         var roots = texts.Select(root => new Reader<RootWithNames>(root, new RootWithNamesArithmetic(work)).Read()).Distinct().ToList();
 
-        var names = roots.SelectMany(root => root.Parts).Concat(conditions).Append(p).SelectMany(part => part.Letters).Where(letter => letter != PolynomialInNames.X).Distinct().Order().ToList();
-        var claim = (names.Count == 0 ? "" : $"for all complex {string.Join(", ", names)}{(conditions.Count == 0 ? "" : $" with {string.Join(" and ", conditions.Select(g => $"{g} != 0"))}")}, ")
-            + (roots.Count == 0 ? $"{p} = 0 has no complex roots" : $"the complex roots of {p} = 0 are exactly: {string.Join("; ", roots)}");
-        return Claims.Answer(RootSetWithNames.Check(p, conditions, roots), claim);
+        var factors = json.ContainsKey("factors") ? List("factors", "a factor") : [];
+        if (factors.Count > MostRoots) throw new NotReadException($"there may be up to {MostRoots} factors");
+
+        var names = roots.SelectMany(root => root.Parts).Concat(conditions.Select(one => one.Condition.Polynomial)).Append(p).SelectMany(part => part.Letters).Where(letter => letter != PolynomialInNames.X).Distinct().Order().ToList();
+        var kind = real ? "real" : "complex";
+        var claim = (names.Count == 0 ? "" : $"for all {kind} {string.Join(", ", names)}{(conditions.Count == 0 ? "" : $" with {string.Join(" and ", conditions.Select(one => $"{one.Condition.Polynomial} {one.Relation} 0"))}")}, ")
+            + (roots.Count == 0 ? $"{p} = 0 has no {kind} roots" : $"the {kind} roots of {p} = 0 are exactly: {string.Join("; ", roots)}");
+        return Claims.Answer(real ? RootSetWithNames.CheckReal(p, [.. conditions.Select(one => one.Condition)], roots, [.. factors.Select(factor => Polynomial(factor, work))]) : RootSetWithNames.Check(p, [.. conditions.Select(one => one.Condition.Polynomial)], roots), claim);
 
         List<string> List(string key, string what) => (json[key] as JsonArray ?? throw new NotReadException($"\"{key}\" has to be a list")).Select(one => Claims.Text(one, what)).ToList();
     }
 
-    /// <summary>g for "g != 0", and g - h for "g != h".</summary>
-    private static PolynomialInNames Condition(string text, Work work)
+    /// <summary>g != 0 for "g != 0", and g - h != 0 for "g != h". Real numbers can also be above and below: "g > h" is g - h > 0.</summary>
+    private static (Condition Condition, string Relation) ReadCondition(string text, bool real, Work work)
     {
-        if (text.Split("!=") is not [var left, var right]) throw new NotReadException($"'{text}' is not a condition: write a != 0");
+        var relation = real ? Relation.Match(text).Value : "!=";
+        if (relation == "" || text.Split(relation) is not [var left, var right]) throw new NotReadException($"'{text}' is not a condition: write a != 0{(real ? ", a < 0, a > 0, a <= 0 or a >= 0" : "")}");
+        var signs = relation switch { "!=" => Signs.NotZero, "<" => Signs.Negative, ">" => Signs.Positive, "<=" => Signs.AtMostZero, _ => Signs.AtLeastZero };
         var g = Polynomial(left, work) - Polynomial(right, work);
         return g.Letters.Contains(PolynomialInNames.X) ? throw new NotReadException($"'{text}' has the unknown x: a condition is about the names")
-             : g.Letters.Any() ? g : throw new NotReadException($"'{text}' is not about a name");
+             : g.Letters.Any() ? (new(g, signs), relation) : throw new NotReadException($"'{text}' is not about a name");
     }
+
+    private static readonly Regex Relation = new("!=|[<>]=?");
 
     private static PolynomialInNames Polynomial(string text, Work work) => new Reader<PolynomialInNames>(text, new PolynomialInNamesArithmetic(work)).Read();
 }

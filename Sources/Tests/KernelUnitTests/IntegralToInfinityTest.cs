@@ -233,6 +233,50 @@ public class IntegralToInfinityTest
     [InlineData("1/(1 + x^2)", "ln(-1)", "infinity", "pi/2", "arctan(x)")]
     public void NotShown(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
 
+    // ---- a pole at or between the ends
+
+    private static JsonNode None(string f, string from, string to, string? pole, string value = "none")
+    {
+        var request = new JsonObject { ["integral_of"] = f, ["from"] = from, ["to"] = to, ["is"] = value };
+        if (pole is not null) request["pole"] = pole;
+        return JsonNode.Parse(Claims.Check(request.ToJsonString()))!;
+    }
+
+    [Fact] public void NoIntegral() => Assert.Equal(
+        """{"status":"proved","claim":"f = 1/x has no integral from -infinity to infinity, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value"}""",
+        None("1/x", "-infinity", "infinity", "0").ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+
+    // Each also the other way around, and with a number as the value.
+    [Theory]
+    [InlineData("1/x", "-infinity", "infinity", null)]
+    [InlineData("1/x^2", "0", "infinity", null)]
+    [InlineData("1/(x + 1)", "-infinity", "-1", null)]
+    [InlineData("1/(x - pi)^2", "3", "infinity", "pi")]
+    [InlineData("1/(x - pi)", "-infinity", "4", "pi")]
+    [InlineData("cos(x)/x", "-infinity", "0", "0")]
+    [InlineData("1/(x - 10^30)", "10^30", "infinity", "10^30")]
+    public void NoIntegralTo(string f, string from, string to, string? pole)
+    {
+        Assert.Equal("proved", (string?)None(f, from, to, pole)["status"]);
+        Assert.Equal("proved", (string?)None(f, to, from, pole)["status"]);
+        if (pole is not null) Assert.Equal("refuted", (string?)None(f, from, to, pole, "0")["status"]);
+    }
+
+    // The pole is not between the ends, or both ends are the same, or it is no pole, or f goes to 0 too slowly, which is no pole.
+    [Theory]
+    [InlineData("1/x", "1", "infinity", "0")]
+    [InlineData("1/x", "-infinity", "-1/10^20", "0")]
+    [InlineData("1/x", "infinity", "1", "0")]
+    [InlineData("1/x", "infinity", "infinity", "0")]
+    [InlineData("1/x", "-infinity", "-infinity", "0")]
+    [InlineData("sin(x)/x", "0", "infinity", "0")]
+    [InlineData("1/x", "1", "infinity", "1")]
+    [InlineData("1/x", "1", "infinity", null)]
+    [InlineData("1/x", "1", "infinity", "ln(-1)")]
+    public void APoleIsNotShown(string f, string from, string to, string? pole) => Assert.Equal("unknown", (string?)None(f, from, to, pole)["status"]);
+
+    [Fact] public void InfinityIsNoPole() => Assert.Equal("declined", (string?)None("1/x", "1", "infinity", "infinity")["status"]);
+
     // ---- sizes with a power of e. x is h here, so 1/x goes to infinity
 
     private static string? SizeOf(Term t) => new OneSidedLimit(0, 1).SizeOf(t) is { } s ? $"{s.Factor.At(X)}; {s.Power}; {s.LogPower}; {s.Exponent}; {s.Order}" : null;

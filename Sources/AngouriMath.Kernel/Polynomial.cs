@@ -47,7 +47,7 @@ public sealed class Polynomial
     }
 
     /// <summary>The derivative: k c x^(k - 1) for each term c x^k.</summary>
-    public Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
+    private Polynomial Derivative() => new(coefficients.Select((c, k) => c * k).Skip(1));
 
     /// <summary>What is left of this polynomial after division by another that is not 0: of lower degree, or 0. If the work is too much, it is no result.</summary>
     internal Polynomial Remainder(Polynomial divisor, Work? work = null)
@@ -64,7 +64,7 @@ public sealed class Polynomial
     }
 
     /// <summary>The greatest common divisor, up to a constant factor, by Euclid's algorithm.</summary>
-    public static Polynomial GreatestCommonDivisor(Polynomial a, Polynomial b)
+    private static Polynomial GreatestCommonDivisor(Polynomial a, Polynomial b)
     {
         while (!b.IsZero)
         {
@@ -77,12 +77,12 @@ public sealed class Polynomial
 
     /// <summary>Whether the polynomial is 0 at x.</summary>
     /// <remarks>
-    /// With s = sqrt(r), every value is u + v s for fractions u and v, since s^2 = r. If r is 0 the value is u. Otherwise s is
-    /// irrational, and u + v s = 0 only for u = v = 0: with v not 0, s would be the fraction -u/v.
+    /// If r is 0, x is a fraction and v below stays 0. Otherwise s = sqrt(r) is not a fraction, and the value is u + v s with fractions
+    /// u and v, since s^2 = r. If v were not 0 and the value 0, s would be the fraction -u/v. So the value is 0 only for u = v = 0.
     /// </remarks>
     public bool IsZeroAt(QuadraticNumber x)
     {
-        Rational u = 0, v = 0, c = x.Center, d = x.Radicand.IsZero ? 0 : x.Minus ? -1 : 1;
+        Rational u = 0, v = 0, c = x.Center, d = x.Radicand.IsZero ? 0 : x.HasMinus ? -1 : 1;
         // Horner's scheme: value := value * (c + d s) + the next coefficient.
         foreach (var coefficient in coefficients.Reverse())
             (u, v) = (u * c + v * d * x.Radicand + coefficient, u * d + v * c);
@@ -98,22 +98,25 @@ public sealed class Polynomial
     public int CountDifferentRoots() => Degree - GreatestCommonDivisor(this, Derivative()).Degree;
 
     /// <summary>The number of different real roots of a polynomial that is not 0.</summary>
-    /// <remarks>Sturm's theorem, with a so far to the left and b so far to the right that every sign is that of the highest term.</remarks>
+    /// <remarks>
+    /// Sturm's theorem. At a point, write down the signs of the polynomials of <see cref="SturmSequence"/>, leave out the zeros, and count
+    /// how often neighbours differ. That count at a, minus that count at b, is the number of different roots between a and b, if a is below b
+    /// and neither is a root. Repeated roots count once: with them, all polynomials of the sequence share the factor gcd(p, p'), and dividing
+    /// it out changes all signs at a point or none.
+    /// Far enough to the left and to the right each polynomial has the sign of its highest term, so no points have to be chosen here.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">This is the zero polynomial.</exception>
     public int CountDifferentRealRoots()
     {
         var sequence = SturmSequence();
-        return SignChanges(sequence.Select(q => q.coefficients[^1].Sign * (q.Degree % 2 == 0 ? 1 : -1))) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
+        return SignChanges(sequence.Select(q => (q.Degree % 2 == 0 ? 1 : -1) * q.coefficients[^1].Sign)) - SignChanges(sequence.Select(q => q.coefficients[^1].Sign));
     }
 
-    /// <summary>The number of different real roots between a and b, for a below b, where neither is a root.</summary>
-    /// <remarks>
-    /// Sturm's theorem. Write down the signs of the polynomials of the sequence at a point, leave out the zeros, and count how often
-    /// the sign changes. That count at a, less that count at b, is the number of different roots between a and b.
-    /// </remarks>
+    /// <summary>The same between a and b, for a below b, where neither is a root.</summary>
     /// <exception cref="ArgumentException">A hypothesis does not hold.</exception>
     public int CountDifferentRealRoots(Rational a, Rational b)
     {
-        if ((b - a).Sign <= 0 || At(a).IsZero || At(b).IsZero) throw new ArgumentException("a has to be below b, and neither may be a root.");
+        if (a >= b || At(a).IsZero || At(b).IsZero) throw new ArgumentException("a has to be below b, and neither may be a root.");
         var sequence = SturmSequence();
         return SignChanges(sequence.Select(q => q.At(a).Sign)) - SignChanges(sequence.Select(q => q.At(b).Sign));
     }
@@ -136,6 +139,24 @@ public sealed class Polynomial
         return p;
     }
 
+    /// <summary>A polynomial with the same roots, each of them once. This polynomial is not 0.</summary>
+    /// <remarks>
+    /// With p = a (x - z1)^m1 ... (x - zk)^mk, the greatest common divisor of p and p' has the factor (x - zi) exactly mi - 1 times, as at
+    /// <see cref="CountDifferentRoots"/>, and no others. So p divided by it is a constant times (x - z1) ... (x - zk).
+    /// </remarks>
+    internal Polynomial WithSimpleRoots()
+    {
+        var divisor = GreatestCommonDivisor(this, Derivative());
+        var (rest, quotient) = (coefficients.ToArray(), new Rational[Degree - divisor.Degree + 1]);
+        for (var k = quotient.Length - 1; k >= 0; k--)
+        {
+            // Subtract the multiple of the divisor that takes away the highest term.
+            quotient[k] = rest[k + divisor.Degree] / divisor.coefficients[^1];
+            for (var j = 0; j <= divisor.Degree; j++) rest[k + j] -= quotient[k] * divisor.coefficients[j];
+        }
+        return new(quotient);
+    }
+
     private List<Polynomial>? sturmSequence;
 
     /// <summary>p, p', and then each time minus the remainder of the two before, until that is 0.</summary>
@@ -143,12 +164,12 @@ public sealed class Polynomial
     {
         if (sturmSequence is not null) return sturmSequence;
         var sequence = new List<Polynomial> { this };
-        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).Opposite()) sequence.Add(next);
+        for (var next = Derivative(); !next.IsZero; next = sequence[^2].Remainder(sequence[^1]).NegatedAndScaled()) sequence.Add(next);
         return sturmSequence = sequence;
     }
 
-    /// <summary>This times a number below 0. Which one makes no difference to a sign, and this one keeps the numbers short.</summary>
-    private Polynomial Opposite() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
+    /// <summary>-p divided by a number above 0. That has the signs of -p, and short numbers.</summary>
+    private Polynomial NegatedAndScaled() => new(coefficients.Select(c => c / (coefficients[^1] * -coefficients[^1].Sign)));
 
     private static int SignChanges(IEnumerable<int> signs)
     {

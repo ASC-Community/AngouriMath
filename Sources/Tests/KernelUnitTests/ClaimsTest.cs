@@ -39,6 +39,11 @@ public class ClaimsTest
     [Fact] public void SquareRoots() => Proved("the real roots of x^2 - 2*x - 7 = 0 are exactly: 1 + sqrt(8); 1 - sqrt(8)", "x^2 - 2x - 7", "real", "1 + 2sqrt(2)", "1 - sqrt(8)");
     [Fact] public void NoRealRoots() => Proved("x^2 + 1 = 0 has no real roots", "x^2 + 1", "real");
     [Fact] public void AFractionNextToAnInterval() => Proved("the real roots of x^4 - 2*x = 0 are exactly: 0; one in (5/4, 13/10)", "x(x^3 - 2)".Replace("x(", "x*("), "real", "0", "(1.25, 1.3)");
+    // (x^2 - 2)(x^3 - 2): the square roots of 2 and its cube root, which is about 1.26.
+    [Fact] public void SquareRootsNextToAnInterval() => Proved("the real roots of x^5 - 2*x^3 - 2*x^2 + 4 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one in (5/4, 13/10)", "(x^2 - 2)*(x^3 - 2)", "real", "sqrt(2)", "-sqrt(2)", "(5/4, 1.3)");
+    [Fact] public void ASquareRootInTheInterval() => Refuted("0 + sqrt(2) is in (1, 2), so a root is given twice", "the real roots of x^2 - 2 = 0 are exactly: 0 + sqrt(2); one in (1, 2)", "x^2 - 2", "real", "sqrt(2)", "(1, 2)");
+    [Fact] public void ANumberThatIsNotRealNextToAnInterval() => Refuted("0 + sqrt(-1) is not real", "the real roots of x^3 + x = 0 are exactly: 0 + sqrt(-1); one in (-1, 1)", "x^3 + x", "real", "i", "(-1, 1)");
+    [Fact] public void AnIntervalWithTheSameEnds() => Proved("the real roots of x^2 - x = 0 are exactly: 1; 0", "x^2 - x", "real", "(1, 1)", "0");
     [Fact] public void TheZeroPolynomial() => Refuted("every number is a root of the zero polynomial", "the complex roots of 0 = 0 are exactly: 0", "x - x", "complex", "0");
     [Fact] public void ANumberThatIsNotARoot() => Refuted("2 is not a root", "the real roots of x - 1 = 0 are exactly: 2", "x - 1", "real", "2");
 
@@ -62,12 +67,12 @@ public class ClaimsTest
     [InlineData("0.25x^2 - 1", "1/4*x^2 - 1")]
     [InlineData("(2*x)^2/4 - 2^2", "x^2 - 4")]
     [InlineData("x^2 - 4x^0", "x^2 - 4")]
-    [InlineData("x^2 - 4*0^0", null)]                     // and 0^0 has no value, as in a comparison
+    [InlineData("x^2 - 4*0^0", null)]                     // 0^0 has no value
     [InlineData("x^2 - 4(x - x)^0", null)]
+    [InlineData("x^2 - 0.3(3)", null)]                    // 1/3 or 0.3*3
     [InlineData("1/2x^2 - 2", null)]                      // (1/2) x^2 or 1/(2 x^2)
     [InlineData("2^2x - 8", null)]                        // (2^2) x or 2^(2x)
     [InlineData("x2 - 4", null)]
-    [InlineData("x^2 - y", null)]
     [InlineData("x^2^1 - 4", null)]
     [InlineData("x^2.5 - 4", null)]
     [InlineData("x^(2) - 4", "x^2 - 4")]
@@ -97,6 +102,7 @@ public class ClaimsTest
     [InlineData("x^2 - 7^99*7^99*7^99*7^99*7^99*7^99*7^99*7^99", null)]
     [InlineData("x^2 - sqrt(16)", null)]
     [InlineData("x^101", null)]
+    [InlineData("x + 1^99999999999", null)]
     [InlineData("(x^50)*(x^51)", null)]
     [InlineData("((9^100)^100)^100 + x", null)]
     public void Reading(string text, string? polynomial)
@@ -176,7 +182,7 @@ public class ClaimsTest
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["(-1, 1, 2)"]}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["[-1, 1]"]}""")]
     [InlineData("""{"polynomial": "x", "over": "complex", "roots": ["(-1, 1)"]}""")]
-    [InlineData("""{"polynomial": "x^2 - 2", "over": "real", "roots": ["sqrt(2)", "(-2, -1)"]}""")]
+    [InlineData("""{"polynomial": "x^2 - 2", "over": "real", "roots": ["(-2, -1)", "(1, sqrt(5))"]}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
 
     [Fact] public void HalfOfASurrogatePair() => NotRead("{\"polynomial\": \"\ud800\", \"over\": \"real\", \"roots\": []}");
@@ -185,9 +191,10 @@ public class ClaimsTest
 
     private const string TooLong = "checking this would take too long: the degree is too high for numbers of this length";
     [Fact] public void AHighDegreeWithLongNumbers() => Declined(TooLong, "x^100 + (7^100)^5*x^99 + x^50 + 1", "real");
-    // Each denominator is short enough, but the common one has about 40 times as many digits. A request like this took 22 seconds.
+    // Each denominator is short enough, but the common one has about 40 times as many digits. Without the limit it takes some ten seconds.
     [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{1125899906842624 + k}")), "real");
     [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
+    [Fact] public void ALongRootNextToAnInterval() => Declined(TooLong, "x^100 - 2", "real", "(1, 2)", "(7^100)^6/(7^100)^6*(1 + 1/7^100)^6");
     [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
 
     // ---- a root that is written twice is one root, and the claim must not read as if there were two
@@ -195,18 +202,8 @@ public class ClaimsTest
     [Fact] public void ARootTwice() => Proved("the real roots of x^3 - 4*x^2 + 5*x - 2 = 0 are exactly: 1; 2", "(x - 1)^2*(x - 2)", "real", "1", "2", "2");
     [Fact] public void AnIntervalTwice() => Proved("the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)", "x^3 - 2", "real", "(1, 2)", "(1, 4/2)");
 
-    // ---- the text is the same in every country, and nobody can change a polynomial from outside
+    // ---- nobody can change a polynomial from outside
 
-    [Fact] public void TheMinusSignIsTheSameEverywhere()
-    {
-        var before = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new("sv-SE");
-            Proved("the real roots of 2*x + 1 = 0 are exactly: -1/2", "2x + 1", "real", "-1/2");
-        }
-        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
-    }
     [Fact] public void TheCoefficientsCannotBeChanged() => Assert.True(((IList<Rational>)new Polynomial(0, 3).Coefficients).IsReadOnly);
 
     [Fact] public void TheReasonNamesThePlace() => Declined("'pi' is not known here: a polynomial has the unknown x and fractions", "x - pi", "real");

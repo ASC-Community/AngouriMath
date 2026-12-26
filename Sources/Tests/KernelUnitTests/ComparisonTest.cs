@@ -6,6 +6,7 @@
 //
 
 using System.Text.Json.Nodes;
+using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
 using Xunit;
 
@@ -78,7 +79,7 @@ public class ComparisonTest
     [InlineData("2^3^2", "a power of a power needs brackets")]
     [InlineData("2^pi^2", "a power of a power needs brackets")]
     [InlineData("2^(3)^2", "a power of a power needs brackets")]
-    [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("sin 1", "'sin' is not known here: a number is written with fractions, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("1e-3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
     [InlineData("sqrt(6.02E+23)", "'6.02E' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
     [InlineData("1e3", "'1e' followed by a power is not read: write 5*10^(-3) for 5e-3, and 5*e - 3 for e = 2.718...")]
@@ -101,6 +102,10 @@ public class ComparisonTest
             Assert.True(time.Elapsed < TimeSpan.FromSeconds(20), $"{text}: {time.Elapsed}");
         }
     }
+    // tan(x) is sin(x)/cos(x), so forty of them in each other hold x 2^40 times.
+    [Fact] public void TanManyTimesInItself() => Declined("a number gets too long", string.Concat(Enumerable.Repeat("tan(", 40)) + "1/9" + new string(')', 40));
+    [Fact] public void TheReasonOfUnknownNamesTheLimitsToo()
+        => Assert.Equal("neither the claim nor its opposite is proved: the sides may be equal or too close to tell, one may have no value, or a number is beyond the limits", (string?)Check("sin(10^100)", "<", "2")["reason"]);
     [Fact] public void OnASmallStack()
     {
         var text = string.Join("+", Enumerable.Repeat("pi", 199));
@@ -110,6 +115,23 @@ public class ComparisonTest
         thread.Join();
         Assert.True(status is "proved" or "unknown", status);
     }
+    // The text of the claim takes more of the stack than all else.
+    [Theory]
+    [InlineData("+")]
+    [InlineData("-")]
+    [InlineData("*")]
+    [InlineData("/")]
+    public void OnAStackThatIsTooSmall(string sign)
+    {
+        JsonNode? answer = null;
+        var thread = new Thread(() => answer = Check(string.Join(sign, Enumerable.Repeat("pi", 190)), "=", "1"), 160 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Equal("declined", (string?)answer!["status"]);
+        Assert.Equal("the stack is too small for a number that is nested this deeply", (string?)answer["reason"]);
+    }
+    [Fact] public void TheTextOfATermThatIsNestedTooDeeply()
+        => Assert.Throws<InsufficientExecutionStackException>(() => Enumerable.Repeat(Term.Pi, 100_000).Aggregate((a, b) => a + b).ToString());
     [Fact] public void ManyFunctions() => Declined("checking this would take too long: it has more than 50 different functions and roots", string.Join("+", Enumerable.Range(2, 51).Select(n => $"ln({n})")));
     [Fact] public void OtherRequests()
     {
