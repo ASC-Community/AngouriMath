@@ -126,8 +126,8 @@ public static partial class AnswerCheck
                     case Is.NoSolution: break;
                     case Is.Solution when near.Count == 0: return (name, null, []);
                     case Is.Solution: whyNot ??= $"{name} is too close to another number that can be one"; break;
-                    // The claim is about the values that the kernel has. If all of that part of the line is named for the same reason, that is enough.
-                    case Is.OnlyForTheEngine: if (!leftOut.Exists(part => why.EndsWith(part[(part.IndexOf(": ", StringComparison.Ordinal) + 2)..], StringComparison.Ordinal))) leftOut.Add(why); break;
+                    // The claim is about the values that the kernel has. If all of that part of the line is named, that is enough.
+                    case Is.OnlyForTheEngine: if (!leftOut.Exists(part => part.StartsWith(one.Near.To.Sign < 0 ? "x < 0:" : one.Near.From.Sign > 0 ? "x > 0:" : "x = 0:", StringComparison.Ordinal))) leftOut.Add(why); break;
                     default: whyNot ??= why; break;
                 }
             }

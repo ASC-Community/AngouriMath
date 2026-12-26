@@ -103,7 +103,7 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("2/3 * ln(1/2 - x)^2 + 3 * ln(1/2 - x) + 3 = 0", "{ (e^(-3) - 1/2)/(-1), (e^(-3/2) - 1/2)/(-1) }", "x > 0: ln(1/2 - x) ^ 2 can be a real number")]
     [InlineData("log(10, 2 - 3 * x)^2 + log(10, 2 - 3 * x) = 2", "{ 199/300, -8/3 }", "x > 0: log(10, 2 - 3 * x) ^ 2 can be a real number")]
     // -3 is a solution for the engine: |1 + i sqrt(3)| is 2.
-    [InlineData("abs(sqrt(x) + 1) = 2", "{ 1 }", "x < 0: abs(sqrt(x) + 1) can be a real number though a part of it is not real")]
+    [InlineData("abs(sqrt(x) + 1) - 2 = 0", "{ 1 }", "x < 0: abs(sqrt(x) + 1) can be a real number though a part of it is not real")]
     // 1/ln(0) is 0 there.
     [InlineData("1/ln(x) = 0", "{ }", "x = 0: 1 / ln(x) can be a real number though a part of it is infinite")]
     // -8 is a solution, as the engine has 4 for (-8)^(2/3).
@@ -198,6 +198,15 @@ public class SolutionsTest(ITestOutputHelper output)
         var result = Check(equation, answer);
         Assert.Equal(CheckStatus.NotChecked, result.Status);
         Assert.StartsWith(reason, result.Reason);
+    }
+
+    /// <summary>1 is a solution for the engine: (2i)^2 * 2 is -8. That the part of the line below 0 is left out for the same reason does not say so.</summary>
+    [Fact]
+    public void ASolutionForTheEngineIsNamedOnItsSideOfZero()
+    {
+        var result = Check("sqrt(x - 5) * sqrt(x - 5) * abs(sqrt(x) + 1) = -8", "{ }");
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.Collection(result.LeftOut, part => Assert.StartsWith("x < 0: ", part), part => Assert.StartsWith("for x = 1 ", part));
     }
 
     /// <summary>The number that solves it is known to the engine only.</summary>
