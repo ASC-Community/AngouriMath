@@ -193,10 +193,14 @@ public class IntegralThatGrowsTest
     [InlineData("e^x*(3 + sin(x))", "0", "infinity", "3e^x + e^x*(sin(x) - cos(x))/2")]    // true, and not shown
     public void NotProvedByAnAntiderivative(string f, string from, string to, string F) => Assert.Equal("unknown", Check(f, from, to, F));
 
-    // For x above 0 F is 1/x and goes to infinity. But the root there is that of 0, so F' has no value, and F' = f says nothing about f there.
-    // The root has no size either, so F has none. That F' has a value is asked all the same, as the theorem needs it.
+    // For x above 0 each F is 1/x plus a number, and goes to infinity. But F' has no value there, as a root is that of 0. So F' = f says nothing about f above 0.
+    // A root of 0 has no size, so these F have none. That is what refuses them today.
     [Fact] public void TheDerivativeNeedsAValue()
-        => Assert.Equal(new Finding.Unknown("it is not shown that F goes to infinity or to -infinity"), IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, 1 / X + Sqrt(Sqrt(X * X) - X)));
+    {
+        Term[] others = [Sqrt(Sqrt(X * X) - X), Sqrt((X - X) * (X - X)), Sqrt(0), Arctan(1 / (1 + Sqrt(1 - X / X))), Sqrt(1 - X / Sqrt(X * X))];
+        foreach (var t in others)
+            Assert.Equal(new Finding.Unknown("it is not shown that F goes to infinity or to -infinity"), IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, 1 / X + t));
+    }
 
     [Fact] public void ThePlace()
     {
