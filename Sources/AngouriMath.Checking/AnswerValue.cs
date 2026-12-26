@@ -9,7 +9,6 @@ using AngouriMath.Core;
 using AngouriMath.Kernel;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
-using Rational = AngouriMath.Entity.Number.Rational;
 
 namespace AngouriMath.Checking;
 
@@ -17,7 +16,7 @@ namespace AngouriMath.Checking;
 /// <remarks>
 /// A part that has a term with an enclosure stays as it is. For the others there are these rules. a is a real number, n a whole one above 0, and oo is infinity:
 /// - a + oo = oo, oo + oo = oo, and oo - oo has no value. a * oo and oo/a are oo or -oo by the sign of a, for a that is not 0. a/oo = 0.
-/// - a/0, oo/0, oo/oo and 0^(-n) have no value.
+/// - a/0, oo/0, oo/oo and 0^(-q) have no value, and 0^q = 0, for a fraction q above 0. The kernel has no term for 0^(4/3).
 /// - ln(0) = -oo, ln(oo) = oo, and log(b, a) = ln(a)/ln(b). a^oo is oo for a above 1, and 0 for a from 0 to 1. a^(-oo) is the other one. oo^n = oo, and oo^(-n) = 0. For -oo it is the same with the sign of (-1)^n.
 /// - arctan(oo) = pi/2, |oo| = oo, sgn(oo) = 1, and for -oo in the same way. Ei(0) = Ci(0) = li(1) = -oo.
 /// - |a| is a, 0 or -a, and sgn(a) is 1, 0 or -1.
@@ -102,9 +101,10 @@ internal sealed class AnswerValue(string x)
     {
         // ln(a) has a value for a above 0 only, and its sign says whether a is above 1.
         if (Infinite(b) != 0) return Sign(MathS.Ln(a)) is { } sign and not 0 ? sign == Infinite(b) ? Infinity : 0 : MathS.Pow(a, b);
-        if (b is not Rational q || q.IsZero || q is not Integer && Infinite(a) != 1) return MathS.Pow(a, b);
-        if (Infinite(a) != 0) return q.IsNegative ? 0 : Infinite(a) == 1 || q is Integer { EInteger.IsEven: true } ? Infinity : MinusInfinity;
-        return q.IsNegative && Sign(a) == 0 ? None : MathS.Pow(a, b);
+        // -2/3 is a quotient when it is written, and its term is the fraction.
+        if (Infinite(a) == 0 && Sign(a) != 0 || new Translation(x, b).Exponent(b) is not { } q || q.IsZero) return MathS.Pow(a, b);
+        if (Infinite(a) == -1) return !q.Denominator.IsOne ? MathS.Pow(a, b) : q.Sign < 0 ? 0 : q.Numerator.IsEven ? Infinity : MinusInfinity;
+        return q.Sign > 0 ? a : Infinite(a) == 1 ? 0 : None;
     }
 
     private Entity? LnOfEnd(Entity a) => Infinite(a) == 1 ? Infinity : Infinite(a) == 0 && Sign(a) == 0 ? MinusInfinity : null;
