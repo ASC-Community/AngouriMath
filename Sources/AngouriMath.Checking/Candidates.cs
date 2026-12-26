@@ -81,8 +81,11 @@ public static partial class AnswerCheck
                 case Term.Product(var a, var b) when a == b: return All([Where(a, Term.Sqrt(c)), Where(a, -1 * Term.Sqrt(c))]);
                 case Term.Quotient(var a, var k) when !HasX(k): return Where(a, c * k);
                 case Term.Quotient(var k, var a) when !HasX(k) && IsNot0(k, work): return Where(a, k / c);
+                // Whether k is 0 was not asked.
+                case Term.Product(var a, var b) when work.TooMuch && !(HasX(a) && HasX(b)): return No(UsedUp);
+                case Term.Quotient(var k, _) when work.TooMuch && !HasX(k): return No(UsedUp);
                 default:
-                    return No(work.TooMuch ? UsedUp : inOne.IsTooMuch ? "it is too much work to see whether it is a polynomial equation for one function of x" : "it is not a polynomial equation for one function of x");
+                    return No(inOne.IsTooMuch ? "it is too much work to see whether it is a polynomial equation for one function of x" : "it is not a polynomial equation for one function of x");
             }
         }
 
@@ -150,7 +153,7 @@ public static partial class AnswerCheck
     // Counts the microseconds that this takes, roughly. A sign that is not found takes much longer.
     private static Sign Asked(Sign sign, Term number, Work work)
     {
-        work.Allows(StepsFor(number) * (sign == Sign.Unknown ? 4000 : 40), 0);
+        work.Allows(StepsFor(number) * (sign == Sign.Unknown ? 8000 : 40), 0);
         return sign;
     }
 
@@ -217,7 +220,7 @@ public static partial class AnswerCheck
                     if ((unit * factor).Denominator > MostUnit) return TooMuch();
                     else unit *= (int)(unit * factor).Denominator;
             }
-            if (!CanBeRead(c) || Read(T - c) is not var (n, _) || t is null) return work.TooMuch ? TooMuch() : null;
+            if (!CanBeRead(c) || Read(T - c) is not var (n, _) || t is null) return null;
             foreach (var (letter, above, below) in Enumerable.Reverse(roots)) n = Without(letter, above, below, n);
             return work.TooMuch ? TooMuch() : (n.At(_ => new(0, 1)), t);
         }

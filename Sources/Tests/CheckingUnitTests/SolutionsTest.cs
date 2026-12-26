@@ -209,17 +209,36 @@ public class SolutionsTest(ITestOutputHelper output)
     }
 
     /// <summary>Next to a multiple of 2 pi nothing is shown here, and that takes long. All numbers together have one limit, and after it nothing is refuted.</summary>
-    [Fact]
-    public void TheWorkForAllNumbersHasALimit()
+    [Theory]
+    [InlineData("arccos(cos(x)) * (ln(x) - 1) = 0", "it is not a polynomial equation for one function of x")]
+    // The rule for k a = c needs that ln(2) is not 0.
+    [InlineData("ln(2) * (arccos(cos(x)) * (ln(x) - 1)) = 0", "the work for one check is used up")]
+    [InlineData("ln(2)/(arccos(cos(x)) * (ln(x) - 1) + ln(2)) = 1", "the work for one check is used up")]
+    public void TheWorkForAllNumbersHasALimit(string equation, string others)
     {
-        const string Equation = "arccos(cos(x)) * (ln(x) - 1) = 0", Solution = "2.71828182845904523536028747135", Wrong = "9.5";
+        const string Solution = "2.71828182845904523536028747135", Wrong = "9.51234567890123456789012345";
         var multiples = string.Join(", ", Enumerable.Range(1, 39).Select(k => (k * 6.283185307179586476925286767m).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-        Assert.Equal(CheckStatus.Refuted, Check(Equation, $"{{ {Solution}, {Wrong} }}").Status);
-        var result = Check(Equation, $"{{ {Solution}, {multiples}, {Wrong} }}");
+        foreach (var wrong in new[] { Wrong, "19/2" }) Assert.Equal(CheckStatus.Refuted, Check(equation, $"{{ {Solution}, {wrong} }}").Status);
+        var result = Check(equation, $"{{ {Solution}, {multiples}, {Wrong}, 19/2 }}");
         Assert.Equal(CheckStatus.ProvedInPart, result.Status);
         Assert.StartsWith("a real solution of", result.Claim);
         Assert.Contains("one between 2.718281828", result.Claim);
         Assert.Contains(result.LeftOut, part => part.EndsWith("it is not shown whether a solution is close to 6.28318530718", StringComparison.Ordinal));
+        Assert.Contains(result.LeftOut, part => part.EndsWith("it is not shown whether a solution is close to 9.51234567890, and the work for one check is used up", StringComparison.Ordinal));
+        Assert.Contains("whether 19/2 is a solution: for x = 19/2 it is not shown whether the two sides are equal, and the work for one check is used up", result.LeftOut);
+        Assert.Equal($"whether there are other solutions: {others}", result.LeftOut[^1]);
+    }
+
+    /// <summary>The same for numbers that the kernel can write, if it does not see whether they are solutions.</summary>
+    [Fact]
+    public void TheWorkForAllSignsHasALimit()
+    {
+        var numbers = string.Join(", ", Enumerable.Range(2, 40).Select(k => $"{k} * pi + (10^(-90))^20"));
+        Assert.Equal(CheckStatus.Refuted, Check("sin(x) = 0", "{ pi, 19/2 }").Status);
+        var result = Check("sin(x) = 0", $"{{ pi, {numbers}, 19/2 }}");
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.Equal("a real solution of sin(x) = 0 is: pi", result.Claim);
+        Assert.EndsWith(" are equal", result.LeftOut[0]);
         Assert.Contains("whether 19/2 is a solution: for x = 19/2 it is not shown whether the two sides are equal, and the work for one check is used up", result.LeftOut);
     }
 
