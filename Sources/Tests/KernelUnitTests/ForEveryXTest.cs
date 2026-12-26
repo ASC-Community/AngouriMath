@@ -67,11 +67,11 @@ public class ForEveryXTest
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for_all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
     public void NotRead(string request, string reason) => Assert.Equal(("declined", reason), ((string?)JsonNode.Parse(Claims.Check(request))!["status"], (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));
 
-    // This number is above 0 and below 2^(-64), so the first enclosure does not show its sign. The answer without x stays what it was.
+    // This number is above 0 and below 2^(-64), so the first enclosure does not show its sign. A finer one shows that the root has a value.
     [Fact] public void ARootWithoutX()
     {
         const string Tiny = "(pi - 3.14159265358979323846264338327950288419716939937510)";
-        Assert.Equal("unknown", (string?)JsonNode.Parse(Claims.Check($$"""{"left": "sqrt({{Tiny}})^2", "relation": "=", "right": "{{Tiny}}"}"""))!["status"]);
+        Assert.Equal("proved", (string?)JsonNode.Parse(Claims.Check($$"""{"left": "sqrt({{Tiny}})^2", "relation": "=", "right": "{{Tiny}}"}"""))!["status"]);
     }
 
     [Fact] public void MoreThanFiftyFunctions()
