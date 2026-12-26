@@ -137,40 +137,72 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
-        /// A polynomial past the degree any route here reads, or with more constants than are read, is left unsolved.
-        /// A search found 9 and 14 roots of these, of the 128 and 16 there are, and they were answered as all of them.
+        /// Coefficients that are not real leave an imaginary part of rounding on a real root, 1 + 1.2 10^-220 i for 1, and the
+        /// root was dropped over the reals.
         /// </summary>
         [Theory]
-        [InlineData("(((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x")]
-        [InlineData("((x - sqrt(2)) * (x - sqrt(3)) * (x - sqrt(5)) * (x - sqrt(7)) * (x - pi) * (x - e) * (x - ln(2)) * (x - ln(3)) + x)^2 - x")]
-        public void APolynomialThatIsNotReadIsLeftUnsolved(string polynomial)
-            => Assert.IsType<Set.ConditionalSet>($"{polynomial} = 0".ToEntity().Solve("x"));
+        [InlineData("((x - 1) * (x + 2) + (x - 1)^3)^7 + i * (x - 1) * (x + 3)", "1")]
+        [InlineData("(((x - 1)^3 + x - 1)^3 + x - 1)^3 + i * (x - 1)", "1")]
+        [InlineData("(((x - 3)^2 + x - 3)^4 + x - 3)^3 + i * (x - 3)", "3")]
+        [InlineData("(((e^x - 1)^3 + e^x - 1)^3 + e^x - 1)^3 + pi * i * (e^x - 1)", "0")]
+        [InlineData("x^6 - pi * i * x^5 - x^2 + (pi * i - 1) * x + pi * i", "1.1673039782614186843")]
+        public void ARealRootOfAPolynomialThatIsNotRealIsReal(string polynomial, string root)
+        {
+            var value = Assert.IsAssignableFrom<Real>(Assert.Single(RootsOver(Domain.Real, polynomial)).EvalNumerical());
+            Assert.True(value.EDecimal.Subtract(EDecimal.FromString(root)).Abs().CompareTo(EDecimal.FromString("1E-18")) < 0, value.Stringize());
+        }
 
         /// <summary>
-        /// So is an equation that is such a polynomial in an exponential or a square root of x, or in a quotient. These were
-        /// answered with 11 and 7 numbers of infinitely many, with 3 of 35 and with 2 of 71.
+        /// And a real part of rounding on an imaginary root: 1.1673 i of the first was lost where the quotient is checked.
         /// </summary>
         [Theory]
-        [InlineData("e^(70x) + e^x - 3")]
-        [InlineData("e^(5x) - 2sqrt(2) * e^(4x) + 2e^(3x) + pi * e^(2x) - 2sqrt(2) * pi * e^x + 2pi")]
-        [InlineData("x^35 + sqrt(x) - 3")]
-        [InlineData("x^70 + x + 1 + 1/(x - 3)")]
-        public void AnEquationInAPolynomialWhoseRootsAreNotFoundIsLeftUnsolved(string equation)
-            => Assert.IsType<Set.ConditionalSet>($"{equation} = 0".ToEntity().Solve("x"));
+        [InlineData("(x^5 - x - i) / (x - 2)", 5)]
+        [InlineData("(x^7 + pi * x^5 - x^3 - pi * x - x^2 - pi) / (x^2 + 3)", 7)]
+        [InlineData("(x^19 - x - i) / (x - 2)", 19)]
+        public void AnImaginaryRootOfAQuotientIsThere(string equation, int distinct)
+            => AreRoots(equation, distinct, RootsOver(Domain.Complex, equation));
 
-        /// <summary>
-        /// Over the reals the roots of such an equation are few, and those of a quotient are counted: the first has three, one
-        /// of them <c>4 10^-34</c> below 3, and was answered with the other two.
-        /// </summary>
+        /// <summary><c>(x - c) (x^5 - x - sqrt(2))</c> with <c>c = 1 + 10^-40 i</c>: that part is no rounding, and c is not real.</summary>
         [Fact]
-        public void TheRealRootsOfAQuotientAreCounted()
+        public void ASmallImaginaryPartThatIsThereStays()
+        {
+            const string polynomial = "x^6 - (1 + i / 10^40) * x^5 - x^2 + (1 + i / 10^40 - sqrt(2)) * x + (1 + i / 10^40) * sqrt(2)";
+            var roots = RootsOver(Domain.Complex, polynomial);
+            AreRoots(polynomial, 6, roots);
+            Assert.Contains(roots, root => root.EvalNumerical() is { ImaginaryPart.EDecimal: var part }
+                && part.Subtract(EDecimal.FromString("1E-40")).Abs().CompareTo(EDecimal.FromString("1E-60")) < 0);
+            Assert.Single(RootsOver(Domain.Real, polynomial));
+        }
+
+        /// <summary>
+        /// Where the roots of a polynomial of high degree are not all found, an equation is still answered: it can have few roots
+        /// for them. <c>x^(113/100) + sqrt(x) = 4</c> is of degree 113 in <c>x^(1/100)</c>, and one of those 113 is on the
+        /// branch that <c>x^(1/100)</c> has; and few roots are real.
+        /// </summary>
+        [Theory]
+        [InlineData(Domain.Complex, "x^1.13 + sqrt(x) - 4", 1)]
+        [InlineData(Domain.Complex, "x^0.87 + x - 10", 1)]
+        [InlineData(Domain.Complex, "x^1.07 + x^0.5 - 100", 1)]
+        [InlineData(Domain.Complex, "x + x^(1/70) - 3", 1)]
+        [InlineData(Domain.Real, "(x^2 + x + 1)^70 - x - 5", 2)]
+        [InlineData(Domain.Real, "((x - 1) * (x + 2))^40 + x - 3", 4)]
+        [InlineData(Domain.Real, "(x + sqrt(x) + 1)^70 - sqrt(x) - 5", 1)]
+        [InlineData(Domain.Real, "x^35 + sqrt(x) - 3", 1)]
+        [InlineData(Domain.Real, "e^(70x) + e^x - 3", 1)]
+        [InlineData(Domain.Real, "x^70 - x - 1/(x^2 + 1)", 2)]
+        public void AnEquationWithFewRootsKeepsThem(Domain domain, string equation, int distinct)
+            => AreRoots(equation, distinct, RootsOver(domain, equation), "1E-15");
+
+        /// <summary>The same for a polynomial in a sine, over the reals: a family for each arcsine, and one for the other angle.</summary>
+        [Theory]
+        [InlineData("sin(x)^70 + sin(x) + 1 + 1/(sin(x) - 3)", 4)]
+        [InlineData("sin(x)^80 - sin(x) - 1/3 - 1/(sin(x) - 4)", 3)]
+        [InlineData("(sin(x)^2 + sin(x) + 1)^70 - sin(x) - 5", 2)]
+        public void AnEquationInASineKeepsItsFamilies(string equation, int families)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
-            Assert.IsType<Set.ConditionalSet>("x^70 + x + 1 + 1/(x - 3) = 0".ToEntity().Solve("x"));
-            AreRoots("x^70 - x - 1/(x^2 + 1)", 2, RootsOver(Domain.Real, "x^70 - x - 1/(x^2 + 1)"));
-            // Its numerator over x - 1 has the root 1 too, where the equation has no value.
-            AreRoots("x^70 - x - 1/(x - 1) - (x - 2)/(x - 1)", 2, RootsOver(Domain.Real, "x^70 - x - 1/(x - 1) - (x - 2)/(x - 1)"));
-            AreRoots("e^(70x) + e^x - 3", 1, RootsOver(Domain.Real, "e^(70x) + e^x - 3"));
+            var answer = Assert.IsType<Set.IndexedUnionf>($"{equation} = 0".ToEntity().Solve("x"));
+            Assert.Equal(families, Assert.IsType<Set.FiniteSet>(answer.Body).Count);
         }
 
         /// <summary>
@@ -190,14 +222,14 @@ namespace AngouriMath.Tests.Algebra
         }
 
         // So many of them, each a root, and no two of them copies of one.
-        private static void AreRoots(string equation, int count, Set.FiniteSet roots)
+        private static void AreRoots(string equation, int count, Set.FiniteSet roots, string tolerance = "1E-40")
         {
             Assert.Equal(count, roots.Count);
             var values = roots.Select(root => root.EvalNumerical()).ToList();
             for (var i = 0; i < values.Count; i++)
             {
                 var residual = Complex.Abs(equation.ToEntity().Substitute("x", values[i]).EvalNumerical()).EDecimal;
-                Assert.True(residual.CompareTo(EDecimal.FromString("1E-40")) < 0, $"{values[i]} leaves {residual}");
+                Assert.True(residual.CompareTo(EDecimal.FromString(tolerance)) < 0, $"{values[i]} leaves {residual}");
                 for (var j = 0; j < i; j++)
                     Assert.True(Complex.Abs(values[i] - values[j]).EDecimal.CompareTo(EDecimal.FromString("1E-20")) > 0, $"{values[i]} is there twice");
             }

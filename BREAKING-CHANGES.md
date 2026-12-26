@@ -42,13 +42,13 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.5 — since 2.11.4
 
-### A polynomial equation has all its roots, or is left unsolved
+### More polynomial equations of high degree have all their roots
 
-**Silent.** Some equations that are a polynomial of high degree, written nested, were answered with a part of their roots as
-if they were all. The iteration that finds all the roots at once stopped a little above its tolerance and gave none. A search
-that finds some of the roots was asked instead, and the polynomial was too long to expand, so that its degree was not known
-and nothing showed that roots were missing. The iteration takes more digits now where it needs them, and the polynomial is
-read as it is written. The counts are of the distinct roots over the complex numbers.
+**Silent.** Some equations that are a polynomial of degree up to 64, written nested, were answered with a part of their roots
+as if they were all. The iteration that finds all the roots at once stopped a little above its tolerance and gave none, or was
+not asked, because the polynomial is too long to expand. A search that finds some of the roots was asked instead. The iteration
+takes more digits now where it needs them, and the polynomial is read as it is written. The counts are of the distinct roots
+over the complex numbers.
 
 | Input | Was (2.11.4) | Now |
 |---|---|---|
@@ -62,18 +62,21 @@ read as it is written. The counts are of the distinct roots over the complex num
 | `(((2 - e^x)^3 - e^x - 4)^4 - e^x)^2 - e^x = 0` | 4 families of roots | 24 |
 | `((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 13 roots | 64 |
 
-Where the roots are not found, the equation is left as it is written. That is mostly so past degree 64, and with a
-repeated root in an exponential whose polynomial has irrational coefficients:
+Past degree 64 the search still answers with the roots it finds, as before:
+`(((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` has 128 roots and is answered with 9, and
+`x^35 + sqrt(x) = 3`, which is of degree 70 in `sqrt(x)`, has 35 and is answered with 3. The roots of an equation can be listed
+in another order than before.
+
+### A real root of a polynomial that is not real is real, and an imaginary one has no real part
+
+**Silent.** The iteration left a part of rounding on such a root, `1.1673… + 10^-220 i`. Over the reals the root was dropped for
+it, and in a quotient a root on the imaginary axis was. That part is 0 now where it is less than the error of the root.
 
 | Input | Was (2.11.4) | Now |
 |---|---|---|
-| `(((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0`, which has 128 | 9 roots | unsolved |
-| `x^70 + x + 1 + 1/(x - 3) = 0`, which has 71, and 3 real ones | 2 roots | unsolved |
-| `x^35 + sqrt(x) - 3 = 0`, which has 35 | 3 roots | unsolved |
-| `e^(70x) + e^x - 3 = 0`, which has infinitely many | 11 roots | unsolved |
-
-Over the reals the last two are answered with their one real root, as before. The roots of an equation can be listed in
-another order than before.
+| `x^6 - pi*i*x^5 - x^2 + (pi*i - 1)*x + pi*i = 0`, over the reals | `{ }` | `{ 1.1673… }` |
+| `(x^5 - x - i)/(x - 2) = 0` | 4 roots | 5, with `1.1673… i` |
+| `(x^7 + pi*x^5 - x^3 - pi*x - x^2 - pi)/(x^2 + 3) = 0` | 5 roots | 7 |
 
 ### A polynomial whose highest power cancels is solved
 

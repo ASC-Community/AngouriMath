@@ -54,14 +54,11 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
 
         /// <summary>
         /// How many sweeps in a row may leave the largest step no smaller than it has been, once it is below
-        /// <see cref="NearTheRoots"/> of the radius, before the steps are taken to have come to rest. Close to simple
-        /// roots the step is squared at every sweep, and near a repeated root it is still a fixed part smaller, so a
-        /// step that does not shrink there is the rounding of the values it is made of.
+        /// <c>10^-20</c> of the radius, or <c>10^(-digits / 4)</c> where that is more, before the steps are taken to
+        /// have come to rest. Close to simple roots the step is squared at every sweep, and near a repeated root it is
+        /// still a fixed part smaller, so a step that does not shrink there is the rounding of the values it is made of.
         /// </summary>
-        private const int SweepsAtRest = 8;
-
-        /// <summary>The part of the radius of the starting circle below which a step is one near the roots.</summary>
-        [AngouriMath.Core.ConstantField] private static readonly EDecimal NearTheRoots = EDecimal.Create(EInteger.One, EInteger.FromInt32(-20));
+        private const int SweepsAtRest = 3;
 
         /// <summary>
         /// The highest degree <see cref="RootsOf(Entity, Entity.Variable, EContext)"/> takes. Each
@@ -149,7 +146,10 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         internal static IReadOnlyList<Complex>? RootsOf(Entity polynomial, Entity.Variable w, EContext context, out bool clustered)
         {
             clustered = false;
-            if (!TryGetMonomials(polynomial, w, out var monomials, out var zeroExcluded))
+            var asWritten = !TryGetMonomials(polynomial, w, out var monomials, out var zeroExcluded);
+            if (asWritten)
+                monomials = MonomialsAsWritten(polynomial, w);
+            if (monomials is null)
                 return null;
             var digits = context.Precision.ToInt32Checked();
             // Rational coefficients are the exact route's, up to the degree it takes: x^41 + 6x + 1 = 0
@@ -174,7 +174,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             var asked = answered ??= new Dictionary<string, (IReadOnlyList<Complex>?, bool)>();
             if (asked.TryGetValue(key, out var earlier))
             {
-                clustered = earlier.Clustered;
+                clustered = earlier.Clustered && !asWritten;
                 return earlier.Roots;
             }
             var roots = Roots(precision => precision == digits ? (real, imaginary) : precision == 2 * digits ? (realRefined, imaginaryRefined) : To(precision),
@@ -187,6 +187,8 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             asked[key] = (roots, clustered);
             if (clustered)
                 anyClustered = true;
+            // The caller leaves a cluster unsolved. One read as it is written was not read before, and the search can find its roots.
+            clustered &= !asWritten;
             return roots;
         }
 
@@ -237,11 +239,6 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <paramref name="zeroExcluded"/> says that 0 is no root whatever they say:
         /// <c>t^17 (t^17 e^(-2i) + t^(-17) e^(2i)) + 1</c> is read so, where it was not read at all.
         /// </summary>
-        /// <remarks>
-        /// One with more terms than an expansion may have is read as <see cref="MonomialsAsWritten"/> says. The expansion of
-        /// <c>((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x</c> is refused for its terms before they are gathered, though
-        /// gathered they are seventeen, and unread it was not known to have sixteen roots: Newton's method answered 14.
-        /// </remarks>
         internal static bool TryGetMonomials(Entity polynomial, Entity.Variable w,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Dictionary<EInteger, Entity>? monomials, out bool zeroExcluded)
         {
@@ -255,7 +252,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 zeroExcluded = true;
                 return true;
             }
-            return (monomials = MonomialsAsWritten(polynomial, w)) is not null;
+            return false;
         }
 
         /// <summary>
@@ -264,7 +261,12 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// <see langword="null"/> where it is not written with sums, products, whole powers and finite constants alone, or is
         /// past what a <see cref="Functions.MultivariatePolynomial"/> holds.
         /// </summary>
-        private static Dictionary<EInteger, Entity>? MonomialsAsWritten(Entity polynomial, Entity.Variable w)
+        /// <remarks>
+        /// For one with more terms than an expansion may have: that of <c>((((sqrt(2) - x)^2 - x)^2 - x)^2 - x)^2 - x</c> is
+        /// refused before like terms are gathered, though gathered they are seventeen, and Newton's method answered 14 of its
+        /// 16 roots.
+        /// </remarks>
+        internal static Dictionary<EInteger, Entity>? MonomialsAsWritten(Entity polynomial, Entity.Variable w)
         {
             var names = new Dictionary<Entity, Entity.Variable>();
             // Asked first, since a constant is evaluated to be named.
@@ -316,7 +318,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         /// Whether <paramref name="expression"/> is written as a polynomial in <paramref name="w"/>, with sums, products and
         /// whole powers of it and quotients by what it is not in, whatever its degree and its coefficients.
         /// </summary>
-        internal static bool IsWrittenAsAPolynomial(Entity expression, Entity.Variable w)
+        private static bool IsWrittenAsAPolynomial(Entity expression, Entity.Variable w)
             => !expression.ContainsNode(w) || expression switch
             {
                 Entity.Variable => true,
@@ -552,7 +554,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             // answer would be refused for them, and those of a repeated root only crawl, a sweep a
             // digit, so that the iteration spent its thousand sweeps on them before it stopped.
             var separation = EDecimal.Create(EInteger.One, EInteger.FromInt32(-separationDigits));
-            var near = NearTheRoots.Multiply(radius, work);
+            var near = radius.ScaleByPowerOfTen(-Math.Min(20, digits / 4));
             for (var guard = GuardDigits; ;)
             {
                 var ended = Settle(monic, monicIm, re, im, Tolerance(digits), separation, near, work, out var rest);
@@ -606,13 +608,51 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
 
             var half = separation.Divide(EDecimal.FromInt32(2), work);
             var roots = new List<Complex>(degree);
+            (EDecimal[] Real, EDecimal[]? Imaginary)? finest = null;
             for (var i = 0; i < degree; i++)
             {
                 // Only real coefficients pair a non-real root with its conjugate.
-                var imaginaryPart = imaginary is null && im[i].Abs().CompareTo(half) < 0 ? EDecimal.Zero : im[i].RoundToPrecision(context);
-                roots.Add(AsARoot(re[i].RoundToPrecision(context), imaginaryPart));
+                var (rootRe, rootIm) = (re[i], imaginary is null && im[i].Abs().CompareTo(half) < 0 ? EDecimal.Zero : im[i]);
+                if (IsFarBelow(rootRe, rootIm) || IsFarBelow(rootIm, rootRe))
+                    (rootRe, rootIm) = OnAnAxis(rootRe, rootIm);
+                roots.Add(AsARoot(rootRe.RoundToPrecision(context), rootIm.RoundToPrecision(context)));
             }
             return roots;
+
+            bool IsFarBelow(EDecimal part, EDecimal other)
+                => !part.IsZero && part.Abs().CompareTo(other.Abs().ScaleByPowerOfTen(-(digits / 2))) < 0;
+
+            // A root of which one part is far below the other, with that part 0 where it is less than the error of the root when
+            // the coefficients are known to four times the digits: 1 + 1.2 10^-220 i, which is 1, was no root over the reals. The
+            // error is that of p(z), 10^-precision of the size of its terms, over p'(z). One that is not, as of 1 + 10^-40 i, stays.
+            (EDecimal, EDecimal) OnAnAxis(EDecimal a, EDecimal b)
+            {
+                if ((finest ??= coefficients(4 * digits)) is not var (finestReal, finestImaginary))
+                    return (a, b);
+                var precise = context.WithPrecision(4 * digits);
+                var (zRe, zIm) = (a, b);
+                for (var step = 0; step < 10; step++)
+                {
+                    var (pRe, pIm, dRe, dIm, size) = (EDecimal.Zero, EDecimal.Zero, EDecimal.Zero, EDecimal.Zero, EDecimal.Zero);
+                    var modulus = Size(zRe, zIm).RoundToPrecision(EContext.ForPrecision(20));
+                    for (var k = degree; k >= 0; k--)
+                    {
+                        (dRe, dIm) = Times(dRe, dIm, zRe, zIm, precise);
+                        (dRe, dIm) = (dRe.Add(pRe, precise), dIm.Add(pIm, precise));
+                        (pRe, pIm) = Times(pRe, pIm, zRe, zIm, precise);
+                        (pRe, pIm) = (pRe.Add(finestReal[k], precise), pIm.Add(finestImaginary?[k] ?? EDecimal.Zero, precise));
+                        size = size.Multiply(modulus, precise).Add(Size(finestReal[k], finestImaginary?[k] ?? EDecimal.Zero), precise);
+                    }
+                    if (dRe.IsZero && dIm.IsZero)
+                        return (a, b);
+                    var (stepRe, stepIm) = Over(pRe, pIm, dRe, dIm, precise);
+                    (zRe, zIm) = (zRe.Subtract(stepRe, precise), zIm.Subtract(stepIm, precise));
+                    var error = size.Divide(EDecimal.Max(dRe.Abs(), dIm.Abs()), precise).ScaleByPowerOfTen(3 - 4 * digits);
+                    if (Size(stepRe, stepIm).CompareTo(error) <= 0)
+                        return (zRe.Abs().CompareTo(error) <= 0 ? EDecimal.Zero : zRe, zIm.Abs().CompareTo(error) <= 0 ? EDecimal.Zero : zIm);
+                }
+                return (a, b);
+            }
         }
 
         /// <summary>

@@ -16,17 +16,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 {
     internal static class ExponentialSolver
     {
-        /// <summary>
-        /// The roots of <paramref name="expr"/>, an equation in exponentials of <paramref name="x"/> alone. With
-        /// <paramref name="hasRootsNotFound"/> it is one in a single exponential <c>t = e^(u x)</c> over the complex numbers and its
-        /// roots in <c>t</c> were not found: a root in <paramref name="x"/> is then one of infinitely many, <c>2 pi i / u</c>
-        /// apart, and a search finds finitely many.
-        /// </summary>
-        internal static Set? SolveLinear(Entity expr, Entity.Variable x, out bool hasRootsNotFound)
+        internal static Set? SolveLinear(Entity expr, Entity.Variable x)
         {
-            hasRootsNotFound = false;
             if (MathS.Settings.Codomain.Value != Core.Domain.Real)
-                return SolveLinearOverTheComplexNumbers(expr, x, out hasRootsNotFound);
+                return SolveLinearOverTheComplexNumbers(expr, x);
             // Over the reals, powers whose rates are all imaginary are a polynomial in t = e ^ (i r x),
             // which is on the unit circle at a real x and runs round it once for each 2 pi / r: each
             // root t is a family of real roots or none. Written through e ^ x below, e ^ (i x) is
@@ -36,7 +29,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // where the equation is answered. https://github.com/asc-community/AngouriMath/issues/3055
             if (HasOnlyImaginaryRates(expr, x))
                 using (MathS.Settings.Codomain.Set(Core.Domain.Complex))
-                    if (SolveLinearOverTheComplexNumbers(expr, x, out _) is { } families)
+                    if (SolveLinearOverTheComplexNumbers(expr, x) is { } families)
                         return families;
             var replacement = Variable.CreateTemp(expr.Vars);
             static Entity NonZeroPow(Entity @base, Entity exponent) => exponent == Integer.Zero ? Integer.One : MathS.Pow(@base, exponent);
@@ -139,9 +132,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>2 ^ x + 3 ^ x = 5</c>, are no polynomial in one exponential and are declined.
         /// https://github.com/asc-community/AngouriMath/issues/2319
         /// </remarks>
-        private static Set? SolveLinearOverTheComplexNumbers(Entity expr, Variable x, out bool hasRootsNotFound)
+        private static Set? SolveLinearOverTheComplexNumbers(Entity expr, Variable x)
         {
-            hasRootsNotFound = false;
             var powers = new List<(Powf Node, Entity Base, Entity Slope, Entity Rate)>();
             var declined = false;
             expr.Replace(e =>
@@ -216,12 +208,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return null;
 
             expr = expr.InnerSimplified;
-            if (AnalyticalEquationSolver.Solve(expr, replacement) is not FiniteSet els)
-            {
-                hasRootsNotFound = true;
-                return null;
-            }
-            return els.Any() ? substitution.InvertEach(els, x) : null;
+            if (AnalyticalEquationSolver.Solve(expr, replacement) is FiniteSet els && els.Any())
+                return substitution.InvertEach(els, x);
+            return null;
         }
 
         /// <summary>

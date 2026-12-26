@@ -82,12 +82,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>The inverse of the share of its own size a downcast guess may move a root by.</summary>
         [ConstantField] private static readonly EDecimal TenMillion = EDecimal.FromInt32(10_000_000);
 
-        /// <summary>
-        /// Whether the search last asked on this thread for the real roots of a quotient of polynomials found some and not all of
-        /// them, by their count.
-        /// </summary>
-        [System.ThreadStatic] private static bool searchMissedARealRoot;
-
         /// <summary>Equation solver</summary>
         /// <param name="compensateSolving">
         /// Compensate solving is needed when you formatted an equation to (something - const)
@@ -574,7 +568,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // If the replacement isn't one-variable one,
             // then solving over replacements is already useless,
             // so we skip this part and go to other solvers
-            var rootsOfAReplacementNotFound = false;
             if (!compensateSolving)
             {
                 var newVar = Variable.CreateTemp(expr.Vars);
@@ -632,11 +625,6 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // a t = a t. https://github.com/asc-community/AngouriMath/issues/3088
                     if (solutionsSet == MathS.Sets.C)
                         return MathS.Sets.C;
-                    // A polynomial or a quotient of them in the subtree that is left unsolved has roots that were not found, and
-                    // the search below would find some of the x for some of them.
-                    if (solutionsSet is ConditionalSet && MathS.Settings.AllowNewton && expr.Vars.Count == 1
-                        && HasRootsNotFound(alt.Substitute(minimumSubtree, newVar), newVar))
-                        rootsOfAReplacementNotFound = true;
                     if (solutionsSet is FiniteSet { IsSetEmpty: true })
                     {
                         // A real replacement with no real root settles it, and another spelling is not asked:
@@ -737,11 +725,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                                 Unionf(Set left, Set right) => MathS.Union(Within(left, condition), Within(right, condition)),
                                 _ => roots,
                             };
-                        searchMissedARealRoot = false;
                         var solutions = enums.Select(RootsOf).ToList().Unite().InnerSimplified;
-                        // Nor is another spelling asked where the search is known to have missed a root: it is no nearer to them there,
-                        // and (x^71 - 3x^70 + x^2 - 2x - 2)/(x - 3), one of x^70 + x + 1 + 1/(x - 3), takes it minutes.
-                        if (undecided || searchMissedARealRoot)
+                        if (undecided)
                             return Unsolved(expr, x);
                         if (solutions is FiniteSet els)
                             return els.Select(ent => TryDowncast(expr, x, ent)).ToSet();
@@ -805,7 +790,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // // //
 
             // if no exponential-multiplicative rules helped, try exponential-linear solver
-            if (ExponentialSolver.SolveLinear(expr, x, out var hasRootsNotFound) is { } expLin && expLin is FiniteSet elsExpLin)
+            if (ExponentialSolver.SolveLinear(expr, x) is { } expLin && expLin is FiniteSet elsExpLin)
                 return (Set)elsExpLin.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
             // // //
 
@@ -846,9 +831,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // analytical route has declined, since it is a whole simplification; and only an
             // unconditional zero, since `(x^2 - 1)/(x - 1) - x - 1` is zero for every x but 1.
             // https://github.com/asc-community/AngouriMath/issues/1420
-            // Nor is a quotient of polynomials asked whose numerator has a coefficient that is not 0:
-            // (x^71 - 3x^70 + x^2 - 2x - 2)/(x - 3), a spelling of x^70 + x + 1 + 1/(x - 3), does not simplify in a minute.
-            if (expr.Vars.Count == 1 && !IsAQuotientThatIsNotZero(expr, x) && expr.Simplify() is Integer { IsZero: true })
+            if (expr.Vars.Count == 1 && expr.Simplify() is Integer { IsZero: true })
                 return MathS.Sets.C;
 
             // An expression real for every complex x -- x only ever inside a modulus -- is one
@@ -880,8 +863,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // is, and that is decided exactly; Newton's method below crawls to a repeated root and
             // stops short of it, which no check can then tell from a root beside a pole.
             // https://github.com/asc-community/AngouriMath/issues/2853
-            Entity? unsettledNumerator = null;
-            if (expr.Vars.Count == 1 && RootsOfAQuotientOfPolynomials(expr, x, out unsettledNumerator) is { } ofTheQuotient)
+            if (expr.Vars.Count == 1 && RootsOfAQuotientOfPolynomials(expr, x) is { } ofTheQuotient)
                 return ofTheQuotient is FiniteSet quotientRoots
                     ? quotientRoots.Select(root => TryDowncast(expr, x, root)).ToSet()
                     : ofTheQuotient;
@@ -915,30 +897,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
             {
-                // How many roots a polynomial has is not known where it is not read, for its degree or its many constants,
-                // and the search finds some of them without a sign that there are more.
-                var most = DistinctRootsAtMost(expr, x);
-                if (most is null && Algebra.NumericalSolving.DurandKerner.IsWrittenAsAPolynomial(expr, x)
-                    || rootsOfAReplacementNotFound || hasRootsNotFound
-                    || InARootOf(expr, x) is var (inTheRoot, root) && HasRootsNotFound(inTheRoot, root))
-                    return Unsolved(expr, x);
-                // Nor those of a quotient, x^70 + x + 1 + 1/(x - 3) = 0 being of degree 71. Over the reals it has few, which the search
-                // can find: they are counted exactly where the coefficients are rational.
-                if (unsettledNumerator is not null && HasRootsNotFound(unsettledNumerator, x))
-                    return Unsolved(expr, x);
-                var realRoots = unsettledNumerator is not null && MathS.Settings.Codomain.Value == Core.Domain.Real
-                    ? RealRootsOfAQuotient(expr, x) : null;
                 if (NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is not { } roots
                     || WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is not FiniteSet { IsSetEmpty: false } found
                     || solvedByCases && !AreRealRootsEach(found, expr, x))
                     return Unsolved(expr, x);
-                if (most is { } count)
-                    return found.Count == count ? found : Unsolved(expr, x);
-                if (realRoots is { } real && found.Count(root => root.Evaled is Real) != real)
-                {
-                    searchMissedARealRoot = true;
-                    return Unsolved(expr, x);
-                }
+                if (DistinctRootsAtMost(expr, x) is { } most)
+                    return found.Count == most ? found : Unsolved(expr, x);
                 // Nor has one that found some, none of which is left once those off the real line, or where a condition
                 // fails, are dropped: sin(x) = ln(x - 20) was answered { } over the reals, where 21.54... is a root.
                 // https://github.com/asc-community/AngouriMath/issues/3226
@@ -1278,8 +1242,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// The roots of <paramref name="expr"/>, a rational function of <paramref name="x"/> with a denominator in it:
         /// the roots of its numerator over the least common denominator at which none of the denominators it was
         /// written with vanishes. Unsolved where that is not decided at a root, and <see langword="null"/> where
-        /// <paramref name="expr"/> is not such a quotient or its numerator's roots are not found as a finite set. That
-        /// numerator is <paramref name="unsettledNumerator"/>, but where it has a repeated root.
+        /// <paramref name="expr"/> is not such a quotient or its numerator's roots are not found as a finite set.
         /// </summary>
         /// <remarks>
         /// Asked before Newton's method, which answered these, and which converges to a repeated root slowly
@@ -1294,9 +1257,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// decided, and the equation is left unsolved rather than given to the search again.
         /// https://github.com/asc-community/AngouriMath/issues/2853
         /// </remarks>
-        private static Set? RootsOfAQuotientOfPolynomials(Entity expr, Variable x, out Entity? unsettledNumerator)
+        private static Set? RootsOfAQuotientOfPolynomials(Entity expr, Variable x)
         {
-            unsettledNumerator = null;
+            static bool IsRationalIn(Entity node, Variable x)
+                => !node.ContainsNode(x) || node switch
+                {
+                    Variable => true,
+                    Sumf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Minusf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Mulf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Divf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
+                    Powf(var @base, Integer) => IsRationalIn(@base, x),
+                    _ => false
+                };
             if (!IsRationalIn(expr, x))
                 return null;
             var carried = new List<Entity>();
@@ -1306,18 +1279,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 denominators.Add(denominator);
             if (denominators.Count == 0)
                 return null;
-            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(numerator, x, out var monomials, out _) || monomials.Count == 0)
-            {
-                if (Algebra.NumericalSolving.DurandKerner.IsWrittenAsAPolynomial(numerator, x))
-                    unsettledNumerator = numerator;
+            var expands = TreeAnalyzer.TryGetPolynomial(numerator, x, out var monomials);
+            if (!expands)
+                monomials = Algebra.NumericalSolving.DurandKerner.MonomialsAsWritten(numerator, x);
+            if (monomials is not { Count: > 0 })
                 return null;
-            }
             // Solved without Newton's method, which would bring the near-copies back. A polynomial the formulas
             // do not answer has its roots from the iterations that settle each square-free part, which meet a
             // repeated root as a simple one: those for rational and for Gaussian rational coefficients. With
-            // other coefficients a repeated root cannot be told from a cluster, as in the numerator of
-            // tan(x)^2 cot(x)^2 / sec(x) = sqrt(2)/2, and where the iteration ends for that the
-            // equation is the search's as before.
+            // other coefficients a repeated root cannot be told from a cluster -- Durand-Kerner spent seven
+            // seconds on the numerator of tan(x)^2 cot(x)^2 / sec(x) = sqrt(2)/2 and settled nothing -- and the
+            // equation is the search's as before. One that does not expand is asked as well: with no count of its roots,
+            // the search answers those it finds as though they were all.
             Set solved;
             using (MathS.Settings.AllowNewton.Set(false))
                 solved = (Set)Solve(numerator, x).InnerSimplified;
@@ -1327,20 +1300,17 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // degree 26, and Newton's method answered 8 of its roots.
             // https://github.com/asc-community/AngouriMath/issues/2882
             IEnumerable<Entity> roots;
-            var clustered = false;
             if (solved is FiniteSet exact)
                 roots = exact;
             else if (MathS.Settings.AllowNewton
                 && (SumOverSet.NumericRoots(numerator, x)
                     ?? RootsOfAPolynomialWithNonRealCoefficients(numerator, x)
-                    ?? Algebra.NumericalSolving.DurandKerner.RootsOf(numerator, x, MathS.Settings.DecimalPrecisionContext.Value, out clustered)) is { Count: > 0 } numeric)
+                    ?? (!expands || monomials.Values.All(coefficient => coefficient.InnerSimplified is Complex { RealPart: Rational, ImaginaryPart: Rational })
+                        ? Algebra.NumericalSolving.DurandKerner.RootsOf(numerator, x, MathS.Settings.DecimalPrecisionContext.Value)?.Select(root => (Entity)root).ToList()
+                        : null)) is { Count: > 0 } numeric)
                 roots = numeric;
             else
-            {
-                if (!clustered)
-                    unsettledNumerator = numerator;
                 return null;
-            }
             var digits = MathS.Settings.DecimalPrecisionContext.Value.Precision.ToInt32Checked();
             var tolerance = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2)));
             var kept = new List<Entity>();
@@ -1365,95 +1335,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Whether <paramref name="expr"/>, a polynomial in <paramref name="t"/> or a quotient of them with constants for
-        /// coefficients, has roots that no iteration finds, for its degree or for how it is written:
-        /// <c>t^70 + t - 3</c>, which <c>x^35 + sqrt(x) - 3</c> is in <c>t = sqrt(x)</c>, and which a search in x answered
-        /// with 3 numbers. Where one of its roots is repeated, only their count is in doubt, and the search can find them.
-        /// Over the reals it is asked where the polynomial is not read alone: an equation of high degree has few
-        /// real roots, <c>e^(70x) + e^x = 3</c> one, and the search finds those.
-        /// </summary>
-        private static bool HasRootsNotFound(Entity expr, Variable t)
-        {
-            if (expr.Vars.Any(name => name != t) || !IsRationalIn(expr, t))
-                return false;
-            var numerator = Functions.SingleQuotient.OverLeastCommonDenominator(expr, new List<Entity>()).Numerator;
-            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(numerator, t, out _, out _))
-                return Algebra.NumericalSolving.DurandKerner.IsWrittenAsAPolynomial(numerator, t);
-            return MathS.Settings.Codomain.Value != Core.Domain.Real
-                && SumOverSet.NumericRoots(numerator, t) is null
-                && RootsOfAPolynomialWithNonRealCoefficients(numerator, t) is null
-                && Algebra.NumericalSolving.DurandKerner.RootsOf(numerator, t, MathS.Settings.DecimalPrecisionContext.Value, out var clustered) is null
-                && !clustered;
-        }
-
-        /// <summary>
-        /// How many distinct real roots <paramref name="expr"/> has, a quotient of polynomials in <paramref name="x"/> with
-        /// rational coefficients: those of its numerator or of a denominator less those of a denominator, where it has no value.
-        /// <see langword="null"/> where they are not counted.
-        /// </summary>
-        private static int? RealRootsOfAQuotient(Entity expr, Variable x)
-        {
-            var carried = new List<Entity>();
-            var (numerator, denominator) = Functions.SingleQuotient.OverLeastCommonDenominator(expr, carried);
-            var poles = carried.Append(denominator).Where(factor => factor.ContainsNode(x)).Distinct().Aggregate((Entity)Integer.One, (left, right) => left * right);
-            return CountOf(numerator * poles) - (poles.ContainsNode(x) ? CountOf(poles) : 0);
-
-            int? CountOf(Entity polynomial) => StatementSolver.DistinctRealRootCount(polynomial, x, Functions.MultivariatePolynomial.MaxDegree);
-        }
-
-        /// <summary>
-        /// <paramref name="expr"/> in <c>t = x^(1/q)</c>, where <paramref name="x"/> is in it in whole and rational powers of
-        /// itself alone, <c>q</c> being the least that makes each a whole power of <c>t</c>; <see langword="null"/> where it
-        /// is not so written or is in whole powers. <c>x^(p/q)</c> is <c>(x^(1/q))^p</c> for each whole <c>p</c>.
-        /// </summary>
-        private static (Entity Expr, Variable T)? InARootOf(Entity expr, Variable x)
-        {
-            var q = EInteger.One;
-            foreach (var node in expr.Nodes)
-                if (node is Powf(var @base, Rational and not Integer) && @base != x && @base.ContainsNode(x))
-                    return null;
-                else if (node is Powf(Variable radicand, Rational and not Integer) && radicand == x)
-                {
-                    var denominator = ((Rational)((Powf)node).Exponent).ERational.Denominator;
-                    q = q.Divide(q.GreatestCommonDivisor(denominator)).Multiply(denominator);
-                }
-            if (q.Equals(EInteger.One) || q.CompareTo(Functions.MultivariatePolynomial.MaxDegree) > 0)
-                return null;
-            var t = Variable.CreateTemp(expr.Vars);
-            var written = expr.Replace(node => node is Powf(Variable radicand, Rational power) && radicand == x
-                ? t.Pow((Rational.Create(q) * power).InnerSimplified) : node).Substitute(x, t.Pow(Integer.Create(q)));
-            return IsRationalIn(written, t) ? (written, t) : null;
-        }
-
-        /// <summary>
-        /// Whether <paramref name="expr"/> is a quotient of polynomials in <paramref name="x"/> with a coefficient in its
-        /// numerator that is a number seen not to be 0.
-        /// </summary>
-        private static bool IsAQuotientThatIsNotZero(Entity expr, Variable x)
-            => IsRationalIn(expr, x)
-                && Algebra.NumericalSolving.DurandKerner.TryGetMonomials(Functions.SingleQuotient.OverLeastCommonDenominator(expr, new List<Entity>()).Numerator, x, out var monomials, out _)
-                && monomials.Values.Any(coefficient => coefficient.Evaled is Rational { IsZero: false });
-
-        /// <summary>Whether <paramref name="node"/> is written with sums, products, quotients and whole powers of <paramref name="x"/> alone.</summary>
-        private static bool IsRationalIn(Entity node, Variable x)
-            => !node.ContainsNode(x) || node switch
-            {
-                Variable => true,
-                Sumf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
-                Minusf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
-                Mulf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
-                Divf(var left, var right) => IsRationalIn(left, x) && IsRationalIn(right, x),
-                Powf(var @base, Integer) => IsRationalIn(@base, x),
-                _ => false
-            };
-
-        /// <summary>
         /// The sum of the moduli of the terms of <paramref name="polynomial"/> at <paramref name="point"/>, what a
         /// value there is small beside; 1 where it is not read as a polynomial in <paramref name="x"/>.
         /// </summary>
         private static EDecimal SizeOfTheTerms(Entity polynomial, Variable x, Complex point)
         {
-            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(polynomial, x, out var monomials, out _))
+            if (!TreeAnalyzer.TryGetPolynomial(polynomial, x, out var monomials))
                 return EDecimal.One;
             var size = EDecimal.Zero;
             var modulus = point.Abs().EDecimal;
@@ -1506,7 +1393,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         private static IReadOnlyList<Entity>? RootsOfAPolynomialWithNonRealCoefficients(Entity expr, Variable x)
         {
-            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(expr, x, out var monomials, out var zeroExcluded) || zeroExcluded || monomials.Count == 0)
+            if (!TreeAnalyzer.TryGetPolynomial(expr, x, out var monomials) || monomials.Count == 0)
                 return null;
             var degree = 0;
             foreach (var power in monomials.Keys)

@@ -2081,17 +2081,16 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
         /// <summary>
         /// How many distinct real roots <paramref name="equation"/> has, where it is a polynomial in
-        /// <paramref name="x"/> of degree at most <paramref name="mostDegree"/> with rational coefficients;
-        /// <see langword="null"/> otherwise.
+        /// <paramref name="x"/> with rational coefficients; <see langword="null"/> otherwise.
         /// </summary>
-        internal static int? DistinctRealRootCount(Entity equation, Variable x, int mostDegree = IntegerPolynomial.MaxDegree)
+        private static int? DistinctRealRootCount(Entity equation, Variable x)
         {
-            if (!Algebra.NumericalSolving.DurandKerner.TryGetMonomials(Functions.PartialFractions.Bare(equation), x, out var monomials, out var zeroExcluded) || zeroExcluded)
+            if (!TreeAnalyzer.TryGetPolynomial(Functions.PartialFractions.Bare(equation), x, out var monomials))
                 return null;
             var degree = 0;
             foreach (var power in monomials.Keys)
             {
-                if (power.Sign < 0 || power.CompareTo(mostDegree) > 0)
+                if (power.Sign < 0 || power.CompareTo(IntegerPolynomial.MaxDegree) > 0)
                     return null;
                 degree = System.Math.Max(degree, power.ToInt32Checked());
             }
