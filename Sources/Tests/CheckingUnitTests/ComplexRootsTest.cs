@@ -297,7 +297,7 @@ public class ComplexRootsTest(ITestOutputHelper output)
     [InlineData("(a^2 + 1) * x = b", "{ b / (a^2 + 1) }", "for all complex a, b with a^2 + 1 != 0, the complex roots of a^2*x + x - b = 0 are exactly: b/(a^2 + 1)", "a^2 + 1 = 0: a^2 + 1 is the highest coefficient of a^2*x + x - b")]
     [InlineData("x^3 = 2", "{ 2^(1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2^(1/3), (-1/2 - i * 1/2 * sqrt(3)) * 2^(1/3) }",
         "x^3 - 2 = 0 has 3 different complex roots, 1 of them real; and the real roots of x^3 - 2 = 0 are exactly: exp(1/3*ln(2))",
-        "whether (-1/2 + i * 1 / 2 * sqrt(3)) * 2 ^ (1/3); (-1/2 - i * 1 / 2 * sqrt(3)) * 2 ^ (1/3) are the other roots: by numbers, each is within 10^(-10) times its size of one")]
+        "whether (-1/2 + i * 1 / 2 * sqrt(3)) * 2 ^ (1/3); (-1/2 - i * 1 / 2 * sqrt(3)) * 2 ^ (1/3) are the other roots: by numbers, each is within 10^(-10) times its size of one, as the engine works out its value")]
     // That a^2 is 0 is not a condition that the kernel has. For a^2 != 0 the claim is proved.
     [InlineData("x^2 = a", "{ 0 provided a^2 = 0, sqrt(a) provided not a^2 = 0, -sqrt(a) provided not a^2 = 0 }", "for all complex a with a^2 != 0, the complex roots of x^2 - a = 0 are exactly: sqrt(a); -sqrt(a)", "a^2 = 0: it is not shown which roots there are")]
     public void ProvedInPart(string equation, string answer, string claim, string leftOut)
@@ -327,11 +327,11 @@ public class ComplexRootsTest(ITestOutputHelper output)
         // -sqrt(2) is proved, so it is named, and the others are the other ones.
         Assert.Equal((CheckStatus.ProvedInPart, "", "x^5 - 2*x^3 + 2*x^2 - 4 = 0 has 5 different complex roots, 3 of them real; and among them is: 0 - sqrt(2)"), (result.Status, result.Reason, result.Claim));
         Assert.StartsWith("whether (-2) ^ (1/3); ", Assert.Single(result.LeftOut));
-        Assert.EndsWith("; 1.41421356237 are the other roots: by numbers, each is within 10^(-10) times its size of one", result.LeftOut[0]);
+        Assert.EndsWith("; 1.41421356237 are the other roots: by numbers, each is within 10^(-10) times its size of one, as the engine works out its value", result.LeftOut[0]);
         // Nothing is proved about any of these.
         result = Roots("x^3 + 2 = 0", "{ (-2)^(1/3), (-1/2 + i * 1/2 * sqrt(3)) * (-2)^(1/3), (-1/2 - i * 1/2 * sqrt(3)) * (-2)^(1/3) }");
         Assert.Equal((CheckStatus.CheckedByNumbers, "x^3 + 2 = 0 has 3 different complex roots, 1 of them real"), (result.Status, result.Claim));
-        Assert.EndsWith(" are the roots: by numbers, each is within 10^(-10) times its size of one", Assert.Single(result.LeftOut));
+        Assert.EndsWith(" are the roots: by numbers, each is within 10^(-10) times its size of one, as the engine works out its value", Assert.Single(result.LeftOut));
     }
 
     /// <summary>A number of 10^(-60) is not named 0, as 0 is not close to a solution, by its size.</summary>
