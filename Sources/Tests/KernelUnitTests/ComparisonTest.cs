@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
@@ -121,12 +122,22 @@ public class ComparisonTest
     [InlineData("/")]
     public void OnAStackThatIsTooSmall(string sign)
     {
-        JsonNode? answer = null;
-        var thread = new Thread(() => answer = Check(string.Join(sign, Enumerable.Repeat("pi", 190)), "=", "1"), 160 * 1024);
+        var (text, answer) = (string.Join(sign, Enumerable.Repeat("pi", 190)), (JsonNode?)null);
+        var thread = new Thread(() => UseUp(), 256 * 1024);
         thread.Start();
         thread.Join();
         Assert.Equal("declined", (string?)answer!["status"]);
         Assert.Equal("the stack is too small for a number that is nested this deeply", (string?)answer["reason"]);
+
+        // A new thread can get the stack of one that has ended, and that can be larger than what is asked for. So all of it is used up, until only 32 KB more are left than .NET calls sufficient.
+        int UseUp()
+        {
+            Span<byte> used = stackalloc byte[4096];
+            used.Fill(1);
+            var above = RuntimeHelpers.TryEnsureSufficientExecutionStack() ? UseUp() + used[^1] : 0;
+            if (above == 8) answer = Check(text, "=", "1");
+            return above;
+        }
     }
     [Fact] public void TheTextOfATermThatIsNestedTooDeeply()
         => Assert.Throws<InsufficientExecutionStackException>(() => Enumerable.Repeat(Term.Pi, 100_000).Aggregate((a, b) => a + b).ToString());
