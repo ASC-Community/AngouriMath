@@ -62,6 +62,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1/(x * ln(x))", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
     [InlineData("log(x, 2)", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
     [InlineData("x^(-1)", "0", "1", "3", "it grows without limit next to x = 0: ")]
+    [InlineData("(x^2 - 2)^(-1)", "1", "2", "0", "it grows without limit next to x = sqrt(2): ")]
     [InlineData("sec(x)", "3 * pi", "4 * pi", "3", "it grows without limit next to x = 7/2*pi: ")]
     [InlineData("cot(x)", "-4", "-2", "3", "it grows without limit next to x = -pi: ")]
     [InlineData("csc(x)", "2", "4", "3", "it grows without limit next to x = pi: ")]
