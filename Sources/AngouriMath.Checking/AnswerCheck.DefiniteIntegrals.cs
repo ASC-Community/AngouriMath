@@ -18,11 +18,16 @@ public static partial class AnswerCheck
     /// <summary>Checks that the integral of f from one end to the other is the value. The ends can be infinite, and the first one can be the larger one.</summary>
     /// <remarks>
     /// The integral is that of <see cref="DefiniteIntegral"/>. f has a real value for all x between the ends but finitely many. Those cut the line into pieces. Each piece has its own integral, as a limit at both of its ends.
-    /// So 1/x has no integral from -1 to 1, though the two sides cancel each other. The value "NaN", and an infinite one, claim that there is no integral.
+    /// So 1/x has no integral from -1 to 1, though the two sides cancel each other. The value "NaN" claims that there is no integral.
+    /// The value infinity claims that a piece goes to infinity, and that each other one does too or has an integral. For -infinity it is the same with -f.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, the values that the engine has for f have this integral, and it is the value that the engine has for the answer.
     /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those.
     /// Proof. The claim is proved about the terms. By rule 1 of <see cref="Translation"/> the engine has the same values as the terms wherever those have one. The kernel shows that f has one for all x but finitely many,
-    /// and what the engine has there changes no integral. If there is no integral, that is shown by the values of f next to one number c, and there the term has a value for every other x.
+    /// and what the engine has there changes no integral. If there is no integral, that is shown next to one place, a number or infinity, by the size of f there, see <see cref="IntegralThatGrows"/>.
+    /// Where the size of a term is known, the term has a value for all x close enough to the place on that side. So there is no x there for which only the engine has a value.
+    /// The kernel can also show it by an F that grows. That is not used here: then it does not say that f has a value for these x, so the engine could have values that the kernel knows nothing about.
+    /// The sign of an infinite value, for a below b: |f| + f is 2f where f is above 0, and 0 elsewhere. If this is at least k/(h ln(1/h)) for all small h, it is not 0 there. So f is above 0 there and goes to infinity on that piece.
+    /// So the value -infinity is wrong. If the integral of |f| - f is 0 too, f is nowhere below 0, but for finitely many x. Then no piece goes to -infinity or has no limit, and the value infinity is right.
     /// </remarks>
     /// <param name="f">The integrand.</param><param name="x">Its variable.</param><param name="from">The first end.</param><param name="to">The other end.</param><param name="value">The answer.</param>
     /// <param name="F">An antiderivative of f. It is only a help for the proof, and need not be right. Without it, the engine is asked for one over the real numbers.</param>
@@ -44,24 +49,32 @@ public static partial class AnswerCheck
         if (bare is Real { IsFinite: false } none)
         {
             var claim = none.IsNaN ? $"{term} has no integral from {a} to {b}, also no improper one" : $"{about} is {(none.IsNegative ? "-infinity" : "infinity")}";
-            if (integral.Pole() is { } pole) return Said(new Finding.Proved(), $"{claim}, {pole}", none.IsNaN ? [] : ["whether it is infinite, or has no value at all"]);
+            if (none.IsNaN && integral.WhyNone(term) is { } grows) return Said(new Finding.Proved(), $"{claim}, {grows}");
+            if (!none.IsNaN && integral.Direction is var direction and not 0)
+            {
+                // The sign is changed twice at most: if the larger end is the first one, and if the value is -infinity.
+                var (size, sameSign) = (Term.Sqrt(term * term), direction * (none.IsNegative ? -1 : 1) * term);
+                if (integral.WhyNone(size - sameSign) is { } other) return Said(new Finding.Refuted($"a part of it goes to {(none.IsNegative ? "infinity" : "-infinity")}, {other}"), claim);
+                if (integral.WhyNone(size + sameSign) is { } same)
+                    return Said(new Finding.Proved(), $"{claim}, {same}", DefiniteIntegral.Is(size - sameSign, a, b, 0, 0) is Finding.Proved ? [] : ["whether the rest of it goes to the other infinity or has no limit: then it has no value at all"]);
+            }
             // What is larger or smaller than 0 is an integral that there is. The kernel could refute 0 for another reason.
             return Said(integral.Is(0) switch
             {
                 Finding.Proved => new Finding.Refuted("there is one: it is 0"),
                 Finding.Refuted(var reason) when reason.Contains("larger") || reason.Contains("smaller") => new Finding.Refuted($"there is one: {reason} than 0"),
-                _ => new Finding.Unknown("no pole was found that shows it")
+                _ => new Finding.Unknown("it is not shown that the integrand grows without limit anywhere")
             }, claim);
         }
         if (bare is Real { IsFinite: true } rounded and not Rational)
         {
             if (FractionOf(rounded) is not { } number) return NotChecked($"{Translation.Text(bare)} is too large or too small");
             var near = Around(number, number, 10);
-            return AboutANumber(integral.OrPole(integral.IsIn(near)), $"is between {Decimal(near.From)} and {Decimal(near.To)}");
+            return AboutANumber(integral.OrNone(integral.IsIn(near)), $"is between {Decimal(near.From)} and {Decimal(near.To)}");
         }
         if (translation.Of(bare) is not { } claimed) return NotChecked(translation.WhyNot!);
-        if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(integral.OrPole(new Finding.Unknown("no value is shown for the answer")), $"is {claimed}");
-        var equal = integral.OrPole(integral.Is(claimed));
+        if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(integral.OrNone(new Finding.Unknown("no value is shown for the answer")), $"is {claimed}");
+        var equal = integral.OrNone(integral.Is(claimed));
         var result = AboutANumber(equal, $"is {claimed}");
         return equal is Finding.Unknown && integral.IsIn(Around(known.Low, known.High, 30)) is Finding.Proved
             ? result with { Status = CheckStatus.CheckedByNumbers, Reason = "the two are equal in 30 digits, and it is not proved that they are equal" } : result;
@@ -81,6 +94,9 @@ public static partial class AnswerCheck
     private sealed class Integral(Entity f, Variable x, Term term, IntegralEnd a, IntegralEnd b, Entity? F)
     {
         private readonly List<Term> antiderivatives = [.. Antiderivatives(f, x, F)];
+
+        /// <summary>1 if a is below b, -1 if it is above, and 0 if that is not shown.</summary>
+        public int Direction => a.Infinite < b.Infinite ? 1 : a.Infinite > b.Infinite ? -1 : a.Number is { } from && b.Number is { } to ? Decide.SignOf(to - from) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 } : 0;
 
         /// <summary>Whether f is shown to have a value for all x, and there is no infinite end. Then the integral is an ordinary one.</summary>
         public bool HasValues() => a.Number is { } from && b.Number is { } to && DefiniteIntegral.HasValues(term, from, to, out _);
@@ -114,18 +130,20 @@ public static partial class AnswerCheck
             };
         }
 
-        /// <summary>If nothing is shown, a pole can still show that no number is the integral.</summary>
-        public Finding OrPole(Finding finding) => finding is Finding.Unknown && Pole() is { } pole ? new Finding.Refuted($"there is no integral, also no improper one, {pole}") : finding;
+        /// <summary>If nothing is shown, it can still be shown that no number is the integral.</summary>
+        public Finding OrNone(Finding finding) => finding is Finding.Unknown && WhyNone(term) is { } none ? new Finding.Refuted($"there is no integral, also no improper one, {none}") : finding;
 
-        /// <summary>Why there is no integral, if a pole is found that shows it.</summary>
-        public string? Pole()
-            => Places().FirstOrDefault(c => IntegralWithPole.HasNoIntegral(term, a, b, c) is Finding.Proved && HasValuesNextTo(term, c)) is { } pole
-                ? $"as the integrand is at least k/|{(pole is Term.Constant { Value.IsZero: true } ? Term.X : Term.X - pole)}| in size near x = {pole}, for some k > 0" : null;
+        /// <summary>Why there is no integral, if a place is found where |f| is too large for one.</summary>
+        public string? WhyNone(Term f)
+            => IntegralThatGrows.HasNoIntegral(f, Places().Select(place => new IntegralPlace(a, b, place)), out var where) is not Finding.Proved ? null
+                : where!.Place.Number is { } c ? $"as it grows without limit next to x = {c}: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |{(c is Term.Constant { Value.IsZero: true } ? Term.X : Term.X - c)}| and some k > 0"
+                : $"as it grows without limit for x that goes to {where.Place}: the integrand is at least k/(|x|*ln|x|) in size, for some k > 0";
 
-        // The ends, and the zeros of what f is divided by. The kernel checks what the engine finds.
-        private IEnumerable<Term> Places()
+        // The ends, also infinite ones, and the zeros of what f is divided by. The kernel checks what the engine finds.
+        private IEnumerable<IntegralEnd> Places()
         {
-            foreach (var end in new[] { a.Number, b.Number }.OfType<Term>()) yield return end;
+            yield return a;
+            yield return b;
             if (a.Number is { } from && b.Number is { } to && !DefiniteIntegral.HasValues(term, from, to, out var near) && near is { } place) yield return place;
             using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
             foreach (var below in Translation.PartsOf(f).Select(Below).OfType<Entity>().Distinct().Where(below => below.ContainsNode(x)))
@@ -147,17 +165,6 @@ public static partial class AnswerCheck
             Cosecantf(var angle) => MathS.Sin(angle),
             Logf(var below, _) => below - 1,
             _ => null
-        };
-
-        /// <summary>Whether it is shown that next to c the term has a value wherever it does not divide by 0.</summary>
-        /// <remarks>f is read as p/q, see <see cref="IntegralWithPole"/>. If all parts have a value that are not a quotient by themselves, f has none only where q is 0. There the engine divides by 0 too, and has none.
-        /// Without this, there may be only x next to c for which the engine has a value and the term has none, and nothing would be known about those.</remarks>
-        private static bool HasValuesNextTo(Term term, Term c) => term switch
-        {
-            Term.Sum(var s, var t) => HasValuesNextTo(s, c) && HasValuesNextTo(t, c),
-            Term.Product(var s, var t) => HasValuesNextTo(s, c) && HasValuesNextTo(t, c),
-            Term.Quotient(var s, var t) => HasValuesNextTo(s, c) && HasValuesNextTo(t, c),
-            _ => new[] { 10, 30, 100 }.Any(digits => DefiniteIntegral.HasValues(term, c - 1 / Ten(digits), c + 1 / Ten(digits), out _))
         };
     }
 

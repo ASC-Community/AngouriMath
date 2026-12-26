@@ -39,9 +39,9 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("abs(x^2 - 1)", "-2", "2", "the integral of sqrt((x*x - 1)*(x*x - 1)) from -2 to 2 is 4")]
     [InlineData("e^(-abs(x))", "-oo", "+oo", "the integral of exp(-sqrt(x*x)) from -infinity to infinity is 2" + Improper)]
     [InlineData("abs(x) * abs(x - 1)/(1 + abs(x))", "-2", "2", null)]
-    [InlineData("1/x", "-1", "1", "1/x has no integral from -1 to 1, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
-    [InlineData("tan(x)", "0", "pi", "sin(x)/cos(x) has no integral from 0 to pi, also no improper one, as the integrand is at least k/|x - pi/2| in size near x = pi/2, for some k > 0")]
-    [InlineData("1/(x^2 - 2)", "0", "+oo", "1/(x*x - 2) has no integral from 0 to infinity, also no improper one, as the integrand is at least k/|x - sqrt(2)| in size near x = sqrt(2), for some k > 0")]
+    [InlineData("1/x", "-1", "1", "1/x has no integral from -1 to 1, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
+    [InlineData("tan(x)", "0", "pi", "sin(x)/cos(x) has no integral from 0 to pi, also no improper one, as it grows without limit next to x = pi/2: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - pi/2| and some k > 0")]
+    [InlineData("1/(x^2 - 2)", "0", "+oo", "1/(x*x - 2) has no integral from 0 to infinity, also no improper one, as it grows without limit next to x = sqrt(2): on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - sqrt(2)| and some k > 0")]
     public void TheEngineIsRight(string f, string from, string to, string? claim)
     {
         using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
@@ -54,18 +54,18 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
 
     [Theory]
     // Only the principal value is 0. And F(1) - F(-1) = -2 for F = -1/x.
-    [InlineData("1/x", "-1", "1", "0", "there is no integral, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
-    [InlineData("1/x^2", "-1", "1", "-2", "there is no integral, also no improper one, as the integrand is at least k/|x| in size near x = 0, for some k > 0")]
+    [InlineData("1/x", "-1", "1", "0", "there is no integral, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
+    [InlineData("1/x^2", "-1", "1", "-2", "there is no integral, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
     // The value has more than 10 digits and stands for an interval, or is no real number.
-    [InlineData("1/x^2", "-1", "1", "0.69314718056", "near x = 0")]
-    [InlineData("1/x^2", "-1", "1", "arcsin(2)", "near x = 0")]
-    [InlineData("1/(x * ln(x))", "1/2", "2", "0", "near x = 1")]
-    [InlineData("log(x, 2)", "1/2", "2", "0", "near x = 1")]
-    [InlineData("x^(-1)", "0", "1", "3", "near x = 0")]
-    [InlineData("sec(x)", "3 * pi", "4 * pi", "3", "near x = 7/2*pi,")]
-    [InlineData("cot(x)", "-4", "-2", "3", "near x = -pi,")]
-    [InlineData("csc(x)", "2", "4", "3", "near x = pi,")]
-    [InlineData("1/(x - 1)", "0", "1", "2.5", "near x = 1")]
+    [InlineData("1/x^2", "-1", "1", "0.69314718056", "it grows without limit next to x = 0: ")]
+    [InlineData("1/x^2", "-1", "1", "arcsin(2)", "it grows without limit next to x = 0: ")]
+    [InlineData("1/(x * ln(x))", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
+    [InlineData("log(x, 2)", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
+    [InlineData("x^(-1)", "0", "1", "3", "it grows without limit next to x = 0: ")]
+    [InlineData("sec(x)", "3 * pi", "4 * pi", "3", "it grows without limit next to x = 7/2*pi: ")]
+    [InlineData("cot(x)", "-4", "-2", "3", "it grows without limit next to x = -pi: ")]
+    [InlineData("csc(x)", "2", "4", "3", "it grows without limit next to x = pi: ")]
+    [InlineData("1/(x - 1)", "0", "1", "2.5", "it grows without limit next to x = 1: ")]
     [InlineData("x^2", "0", "1", "1/3 + 10^(-40)", "the integral is F(b) - F(a), and that is smaller")]
     [InlineData("x^2", "1", "0", "1/3", "the integral is F(b) - F(a), and that is smaller")]
     [InlineData("e^(-x)", "0", "+oo", "1 - 10^(-40)", "the integral is F(b) - F(a), with a limit where F has no value, and that is larger")]
@@ -87,20 +87,67 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("1/x^2", "-1", "1", "+oo", "infinity")]
-    [InlineData("-1/x", "0", "1", "-oo", "-infinity")]
-    [InlineData("1/x^2", "0", "1", "1/0^2", "NaN")]
+    // f changes no sign, and the kernel sees it.
+    [InlineData("1/sqrt(x)", "1", "+oo", "+oo", "infinity", true)]
+    [InlineData("-1/sqrt(x)", "1", "+oo", "-oo", "-infinity", true)]
+    [InlineData("1/sqrt(x)", "+oo", "1", "-oo", "-infinity", true)]
+    [InlineData("abs(1/x)", "-1", "1", "+oo", "infinity", true)]
+    [InlineData("1/x^2", "-1", "1", "+oo", "infinity", false)]
+    [InlineData("1/x^2", "1", "-1", "-oo", "-infinity", false)]
+    [InlineData("-1/x", "0", "1", "-oo", "-infinity", false)]
+    [InlineData("1/x", "-1", "0", "-oo", "-infinity", false)]
+    [InlineData("1/x", "0", "-1", "+oo", "infinity", false)]
+    [InlineData("1/(x - 3)", "pi", "3", "-oo", "-infinity", false)]
+    [InlineData("1/x^2", "0", "1", "+oo - 1", "infinity", false)]
+    // There is no pole.
+    [InlineData("1/x", "1", "+oo", "+oo", "infinity", false)]
+    [InlineData("1/x", "-oo", "-1", "-oo", "-infinity", false)]
+    [InlineData("1/(x * ln(x))", "2", "+oo", "+oo", "infinity", false)]
+    [InlineData("e^x", "-oo", "+oo", "+oo", "infinity", false)]
+    [InlineData("x^2", "-oo", "+oo", "+oo", "infinity", false)]
     // The engine does not find this zero. It is an end, or the kernel says that it finds no value next to it.
-    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "99", "+oo", "+oo", "infinity")]
-    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "98 + 1/2", "99 + 1/2", "NaN", "NaN")]
-    [InlineData("1/x^2", "0", "1", "+oo - 1", "infinity")]
-    public void AnInfiniteIntegralIsProvedInPart(string f, string from, string to, string value, string what)
+    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "99", "+oo", "-oo", "-infinity", false)]
+    public void AnInfiniteIntegral(string f, string from, string to, string value, string what, bool isAllOfIt)
     {
         var result = Check(f, from, to, value);
         output.WriteLine($"{result}");
-        Assert.Equal(what == "NaN" ? CheckStatus.Proved : CheckStatus.ProvedInPart, result.Status);
-        Assert.Contains(what == "NaN" ? "has no integral" : $" is {what}, as the integrand is at least k/", result.Claim);
-        Assert.Equal(what == "NaN" ? [] : ["whether it is infinite, or has no value at all"], result.LeftOut);
+        Assert.Equal(isAllOfIt ? CheckStatus.Proved : CheckStatus.ProvedInPart, result.Status);
+        Assert.Contains($" is {what}, as it grows without limit ", result.Claim);
+        Assert.Equal(isAllOfIt ? [] : ["whether the rest of it goes to the other infinity or has no limit: then it has no value at all"], result.LeftOut);
+    }
+
+    [Theory]
+    [InlineData("1/x^2", "-1", "1", "-oo", "infinity", "next to x = 0: ")]
+    [InlineData("1/x", "-1", "0", "+oo", "-infinity", "next to x = 0: ")]
+    [InlineData("1/x^2", "1", "-1", "+oo", "-infinity", "next to x = 0: ")]
+    [InlineData("1/x", "1", "+oo", "-oo", "infinity", "for x that goes to infinity: ")]
+    [InlineData("1/x", "0", "-oo", "-oo", "infinity", "next to x = 0: ")]
+    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "99", "+oo", "+oo", "-infinity", "next to x = 99: ")]
+    // One part goes to infinity and one to -infinity, so both are wrong.
+    [InlineData("x", "-oo", "+oo", "+oo", "-infinity", "for x that goes to -infinity: ")]
+    [InlineData("x", "-oo", "+oo", "-oo", "infinity", "for x that goes to infinity: ")]
+    [InlineData("1/x", "-1", "1", "+oo", "-infinity", "next to x = 0: ")]
+    [InlineData("1/(x - 1)^2 - 1/x", "0", "2", "+oo", "-infinity", "next to x = 0: ")]
+    public void AWrongInfinityIsRefuted(string f, string from, string to, string value, string goesTo, string where)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.StartsWith($"a part of it goes to {goesTo}, as it grows without limit {where}", result.Reason);
+    }
+
+    [Theory]
+    [InlineData("1/x^2", "0", "1", "1/0^2")]
+    [InlineData("1/(cos(x - 99) - ln(x - 98) - 1)", "98 + 1/2", "99 + 1/2", "NaN")]
+    [InlineData("x", "-oo", "+oo", "NaN")]
+    [InlineData("x/(x^2 + 1)", "-oo", "+oo", "NaN")]
+    public void NoIntegralIsProved(string f, string from, string to, string value)
+    {
+        var result = Check(f, from, to, value);
+        output.WriteLine($"{result}");
+        Assert.Equal(CheckStatus.Proved, result.Status);
+        Assert.Contains(" has no integral from ", result.Claim);
+        Assert.Contains(", as it grows without limit ", result.Claim);
     }
 
     /// <summary>Some of these answers are right.</summary>
@@ -121,9 +168,9 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("x^(1/3)", "-1", "1", "0", "it is not shown that F has a value")]
     // For x below 0 the integrand is not real, and the kernel can only say that it is not this one.
     [InlineData("(2 + sqrt(x))/x", "-1", "0", "5", "it is not shown that F has a value")]
-    [InlineData("(2 + sqrt(x))/x", "-1", "0", "NaN", "no pole was found that shows it")]
-    [InlineData("1/x", "1", "+oo", "+oo", "no pole was found that shows it")]
-    [InlineData("1/x", "0", "0", "NaN", "no pole was found that shows it")]
+    [InlineData("(2 + sqrt(x))/x", "-1", "0", "NaN", "it is not shown that the integrand grows without limit anywhere")]
+    [InlineData("sin(x)", "0", "+oo", "NaN", "it is not shown that the integrand grows without limit anywhere")]
+    [InlineData("1/x", "0", "0", "NaN", "it is not shown that the integrand grows without limit anywhere")]
     [InlineData("domain(x^2, ZZ)", "0", "1", "1/3", "a part of the kind Powf has the codomain Integer, which may change its value")]
     [InlineData("x", "0", "domain(1/2, ZZ)", "1/8", "which may change its value")]
     [InlineData("x", "0", "1/2", "domain(1/8, ZZ)", "which may change its value")]

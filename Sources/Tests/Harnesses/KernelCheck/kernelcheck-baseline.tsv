@@ -60,7 +60,7 @@ integral	x ^ (1/2)	ProvedInPart
 integral	x ^ 2 * e ^ x	Proved	
 integral	x ^ 2 / (x ^ 4 + 1)	Proved	
 integral	x ^ 3	Proved	
-integral from a to b	Proved	117
+integral from a to b	Proved	119
 integral from a to b	integral((2x + 1)/(x^4 + 2x^3 + x^2 - x - 1), x, 1, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral((2x^2 + 2x - 2)/(x^4 + 2x^3 - 3x^2 - x - 3), x, 2, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral((3 - x) mod 1, x, 0, 3)	NotChecked	Modf has no counterpart in the kernel
@@ -84,7 +84,7 @@ integral from a to b	integral((x provided x > 1/2), x, 0, 1)	NotChecked	the answ
 integral from a to b	integral((x^2 + 1)/(x^2 + x), x, -1, 0)	NotChecked	the answer is still an integral
 integral from a to b	integral((x^2 + x - 1)/(x^5 - 2x^4 + x^3 - 2x^2 + x + 1), x, 2, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral((x^2 + x)/(x + 1) e^(-x), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral((x^3 + 2)/(x^4 - 2x^3 - 2x + 3), x, 3, +oo)	NotChecked	no pole was found that shows it
+integral from a to b	integral((x^3 + 2)/(x^4 - 2x^3 - 2x + 3), x, 3, +oo)	ProvedInPart	
 integral from a to b	integral(-1/x, x, -1, 0)	ProvedInPart	
 integral from a to b	integral(1 / (sqrt(x) + x^(1/3)), x, -2, -1)	NotChecked	the answer is still an integral
 integral from a to b	integral(1/(x * (x - 1)), x, 0, 1/2)	ProvedInPart	
@@ -109,10 +109,10 @@ integral from a to b	integral(1/sqrt(abs(x - 1)), x, 0, 2)	NotChecked	near x = 5
 integral from a to b	integral(1/sqrt(abs(x^2 - 1)), x, 0, 2)	NotChecked	without an antiderivative this can only be refuted
 integral from a to b	integral(1/sqrt(x) * sgn(ln(x)), x, -pi, pi)	NotChecked	the answer is still an integral
 integral from a to b	integral(1/x, x, -1, 0)	ProvedInPart	
-integral from a to b	integral(1/x, x, -oo, -1)	NotChecked	no pole was found that shows it
-integral from a to b	integral(1/x, x, 0, 0)	NotChecked	no pole was found that shows it
+integral from a to b	integral(1/x, x, -oo, -1)	ProvedInPart	
+integral from a to b	integral(1/x, x, 0, 0)	NotChecked	it is not shown that the integrand grows without limit anywhere
 integral from a to b	integral(1/x, x, 0, 1)	ProvedInPart	
-integral from a to b	integral(1/x, x, 1, +oo)	NotChecked	no pole was found that shows it
+integral from a to b	integral(1/x, x, 1, +oo)	ProvedInPart	
 integral from a to b	integral(1/x^2, x, -1, 1)	ProvedInPart	
 integral from a to b	integral(Chi(x), x, -1, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(Ci(sqrt(x)), x, -1, 1)	NotChecked	the answer is still an integral
@@ -183,7 +183,6 @@ integral from a to b	integral(ln(x)/(x^2 + 2x + 4), x, 0, +oo)	NotChecked	withou
 integral from a to b	integral(ln(x)/(x^2 + 3), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
 integral from a to b	integral(ln(x)/(x^2 + x + 1), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
 integral from a to b	integral(ln(x)/(x^2 - 3x + 1), x, 0, +oo)	NotChecked	the answer is still an integral
-integral from a to b	integral(ln(x)/x, x, 0, +oo)	NotChecked	no pole was found that shows it
 integral from a to b	integral(ln(x)^2, x, -2, -1)	NotChecked	no value is shown for the answer
 integral from a to b	integral(log(10, x), x, -2, -1)	NotChecked	no value is shown for the answer
 integral from a to b	integral(piecewise(x provided x < sqrt(2), 1), x, 0, 2)	NotChecked	Piecewise has no counterpart in the kernel
@@ -201,7 +200,7 @@ integral from a to b	integral(sgn(sqrt(x) - 1), x, -1, 4)	NotChecked	the answer 
 integral from a to b	integral(sgn(sqrt(x))^2, x, -2, -1)	NotChecked	near x = -2 it is not shown that F has a value, and F' and f for all x but finitely many
 integral from a to b	integral(sgn(x + i), x, 0, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(sin(x mod 1), x, 0, 3)	NotChecked	Modf has no counterpart in the kernel
-integral from a to b	integral(sin(x), x, 0, +oo)	NotChecked	no pole was found that shows it
+integral from a to b	integral(sin(x), x, 0, +oo)	NotChecked	it is not shown that the integrand grows without limit anywhere
 integral from a to b	integral(sin(x)/x, x, -1, 1)	NotChecked	Sif has no counterpart in the kernel
 integral from a to b	integral(sinh(x)/x, x, -1, 2)	NotChecked	Shif has no counterpart in the kernel
 integral from a to b	integral(sqrt((1 + x^(1/3)) * x), x, -3, -2)	NotChecked	it has more than 2000 parts
@@ -228,7 +227,6 @@ integral from a to b	integral(x mod 1, x, 0, 3)	NotChecked	Modf has no counterpa
 integral from a to b	integral(x mod pi, x, 0, 10)	NotChecked	Modf has no counterpart in the kernel
 integral from a to b	integral(x sgn(sqrt(2 x + 1)), x, -3, -1/2)	NotChecked	-35/8 * i is not a real number that can be written exactly
 integral from a to b	integral(x sgn(sqrt(x - 1)), x, -2, -1)	NotChecked	-3/2 * i is not a real number that can be written exactly
-integral from a to b	integral(x, x, -oo, +oo)	NotChecked	no pole was found that shows it
 integral from a to b	integral(x/(x^2 - 1), x, 0, 1)	ProvedInPart	
 integral from a to b	integral(x/(x^3 + x + 1), x, 0, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral(x^(1/3), x, -1, 1)	NotChecked	near x = -1 it is not shown that F has a value, and F' and f for all x but finitely many
@@ -236,9 +234,9 @@ integral from a to b	integral(x^2 * artanh(1 - x), x, 3, +oo)	NotChecked	-oo + +
 integral from a to b	integral(x^2 * artanh(x + 1), x, -oo, -2)	NotChecked	the answer is still an integral
 integral from a to b	integral(x^2 * sqrt(x), x, -oo, +oo)	NotChecked	the answer is still an integral
 integral from a to b	integral(x^2/((x + 2)(x - 3)), x, -2, 2)	NotChecked	the answer is still an integral
-integral from a to b	integral(x^2/(x^3 + x + 1), x, 0, +oo)	NotChecked	no pole was found that shows it
+integral from a to b	integral(x^2/(x^3 + x + 1), x, 0, +oo)	ProvedInPart	
 integral from a to b	integral(x^2/(x^4 + x + 1), x, -oo, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
-integral from a to b	integral(x^4/(x^5 + 1), x, 0, +oo)	NotChecked	no pole was found that shows it
+integral from a to b	integral(x^4/(x^5 + 1), x, 0, +oo)	ProvedInPart	
 simplify	(sin(2 * x) * csc(x)) ^ 2 / 4 - cos(2 * x) - sin(x) ^ 2	ProvedInPart	
 simplify	(x + 1) ^ 2 - x ^ 2 - 2 * x - 1	Proved	
 simplify	(x ^ 2 + 2 * x * y + y ^ 2) / (x ^ 2 - y ^ 2)	ProvedInPart	
