@@ -92,16 +92,22 @@ internal static class Separation
         return (Enclosure.Floor(a), -Enclosure.Floor(-b));
     }
 
-    // The fraction between a and b with the smallest denominator.
+    // The fraction between a and b with the smallest denominator. It is a loop, as there can be hundreds of steps: too many calls for a small stack.
     private static Rational Simplest(Rational a, Rational b)
     {
         if (a.Sign < 0 && b.Sign > 0) return 0;
         if (a.Sign < 0) return -Simplest(-b, -a);
-        var whole = Enclosure.Floor(a);
-        if ((b - whole - 1).Sign > 0) return whole + 1;
-        // All of them are above the whole number and at most 1 above it, so they are whole + 1/y with a larger y for a smaller one.
-        var least = 1 / (b - whole);
-        return whole + 1 / ((a - whole).IsZero ? Enclosure.Floor(least) + 1 : Simplest(least, 1 / (a - whole)));
+        var wholes = new Stack<BigInteger>();
+        while (true)
+        {
+            var whole = Enclosure.Floor(a);
+            // All of them are above the whole number. If they are at most 1 above it, they are whole + 1/y with a larger y for a smaller one.
+            if ((b - whole - 1).Sign > 0) return wholes.Aggregate((Rational)(whole + 1), (x, before) => before + 1 / x);
+            wholes.Push(whole);
+            var least = 1 / (b - whole);
+            // If a is the whole number, there is no largest y, and the first whole number above the least is wanted.
+            (a, b) = (least, a == whole ? Enclosure.Floor(least) + 2 : 1 / (a - whole));
+        }
     }
 
     private static int Size(Rational x) => (int)(x.Numerator.GetBitLength() - x.Denominator.GetBitLength());
