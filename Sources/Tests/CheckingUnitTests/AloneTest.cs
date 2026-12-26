@@ -54,6 +54,8 @@ public sealed class AloneTest
         thread.Start();
         thread.Join();
         Assert.Equal(usual, there);
+        // And the check has enough of it for these.
+        Assert.All(Deep(195, e => e + 1), ask => Assert.DoesNotContain("too deeply", ask()));
     }
 
     private static string Text(Checked result) => $"{result.Status} | {result.Claim} | {string.Join("; ", result.LeftOut)} | {result.Reason}";
