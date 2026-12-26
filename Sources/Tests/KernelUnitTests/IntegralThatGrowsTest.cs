@@ -140,7 +140,9 @@ public class IntegralThatGrowsTest
     [InlineData("1/(x*ln(x)^2)", "0", "1/2")]
     [InlineData("ln(x)", "0", "1")]
     [InlineData("e^(1/x)", "-1", "0")]
+    [InlineData("e^(1/x)/x^2", "-infinity", "0")]
     [InlineData("e^(-1/x)", "0", "1")]
+    [InlineData("e^(-1/x)/x^2", "0", "infinity")]
     [InlineData("0", "0", "infinity")]
     [InlineData("0*x", "-infinity", "infinity")]
     // what grows cancels
@@ -191,13 +193,23 @@ public class IntegralThatGrowsTest
     [InlineData("e^x*(3 + sin(x))", "0", "infinity", "3e^x + e^x*(sin(x) - cos(x))/2")]    // true, and not shown
     public void NotProvedByAnAntiderivative(string f, string from, string to, string F) => Assert.Equal("unknown", Check(f, from, to, F));
 
-    // F goes to infinity at 0 from above. For the x above 0, F' has no value, as the root there is that of 0. So F' = f says nothing about them, and f could be anything there.
+    // For x above 0 F is 1/x and goes to infinity. But the root there is that of 0, so F' has no value, and F' = f says nothing about f there.
+    // The root has no size either, so F has none. That F' has a value is asked all the same, as the theorem needs it.
     [Fact] public void TheDerivativeNeedsAValue()
+        => Assert.Equal(new Finding.Unknown("it is not shown that F goes to infinity or to -infinity"), IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, 1 / X + Sqrt(Sqrt(X * X) - X)));
+
+    [Fact] public void ThePlace()
     {
-        var F = 1 / X + Sqrt(Sqrt(X * X) - X);
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(2 + Sin(1 / X), 0, 1, 0, F));
-        Assert.Equal("it is not shown that F goes to infinity or to -infinity", (IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, F) as Finding.Unknown)?.Reason);
-        Assert.Equal("it is not shown that F goes to infinity or to -infinity", (IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, X) as Finding.Unknown)?.Reason);
+        var (none, f) = (Ln(-1), 1 / (Sqrt(X * X) * Sqrt(Sqrt(X * X))));
+        var notShown = new Finding.Unknown("it is not shown that the place is from a to b, and that a and b differ");
+        Assert.IsType<Finding.Proved>(IntegralThatGrows.HasNoIntegral(f, IntegralEnd.MinusInfinity, IntegralEnd.Infinity, 0));
+        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 1, 2, 0));
+        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 0, 0, 0));
+        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 0, none, 0));
+        // no value at the place
+        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(1 / (X - none), IntegralEnd.MinusInfinity, IntegralEnd.Infinity, none));
+        // the start is 0, and that is not shown
+        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), 1, 0));
     }
 
     // It is proved that there is an integral. So it can not be proved that there is none, also not with this F.
