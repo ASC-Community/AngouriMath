@@ -266,7 +266,6 @@ public static partial class AnswerCheck
                     return Read(a) is var (f, g) && Read(b) is var (h, i) ? (work.Times(f, i), work.Times(g, h)) : null;
                 case Term.SquareRoot(var a) when CanBeRead(a):
                     if (Read(a) is not var (above, below)) return null;
-                    if (above.Over(1) is { } x && below.Over(1) is { IsZero: false } y && (x / y).ExactSquareRoot() is { } root) return (root, 1);
                     if (roots.Count == MostRoots) return null;
                     roots.Add(((char)('A' + roots.Count), above, below));
                     return (PolynomialInNames.Letter(roots[^1].Letter), 1);

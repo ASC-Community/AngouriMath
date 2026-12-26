@@ -100,6 +100,10 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("ln(x) + ln(x + 1) = 0", "{ (-1 + sqrt(5))/2 }", "x < 0: ln(x) + ln(x + 1) can be a real number though a part of it is not real")]
     [InlineData("abs(ln(x)) = 1", "{ e, 1/e }", "x < 0: abs(ln(x)) can be a real number though a part of it is not real")]
     [InlineData("x^sqrt(2) = 3", "{ 3^(1/sqrt(2)) }", "x < 0: x ^ sqrt(2) can have a value for a base that is not above 0")]
+    [InlineData("2/3 * ln(1/2 - x)^2 + 3 * ln(1/2 - x) + 3 = 0", "{ (e^(-3) - 1/2)/(-1), (e^(-3/2) - 1/2)/(-1) }", "x > 0: ln(1/2 - x) ^ 2 can be a real number")]
+    [InlineData("log(10, 2 - 3 * x)^2 + log(10, 2 - 3 * x) = 2", "{ 199/300, -8/3 }", "x > 0: log(10, 2 - 3 * x) ^ 2 can be a real number")]
+    // -3 is a solution for the engine: |1 + i sqrt(3)| is 2.
+    [InlineData("abs(sqrt(x) + 1) = 2", "{ 1 }", "x < 0: abs(sqrt(x) + 1) can be a real number though a part of it is not real")]
     // 1/ln(0) is 0 there.
     [InlineData("1/ln(x) = 0", "{ }", "x = 0: 1 / ln(x) can be a real number though a part of it is infinite")]
     // -8 is a solution, as the engine has 4 for (-8)^(2/3).
