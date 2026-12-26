@@ -57,10 +57,13 @@ public static class RootSet
         foreach (var x in exact)
             if (!x.IsReal || !p.IsZeroAt(x)) return new Finding.Refuted($"{x} is not {(x.IsReal ? "a root" : "real")}");
         foreach (var one in different)
-            if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
+            if (one.From > one.To) return new Finding.Refuted($"{one.From} is above {one.To}");
+        // Counting takes longest where an end is a root. If no two overlap, there are few of those, so this comes before the counting.
         foreach (var one in different)
             foreach (var other in different)
                 if (one != other && one.Overlaps(other)) return new Finding.Refuted($"{one} and {other} overlap");
+        foreach (var one in different)
+            if (WhyNotOneRoot(p, one) is { } reason) return new Finding.Refuted(reason);
         foreach (var x in exact)
             foreach (var one in different)
                 if (one.Contains(x)) return new Finding.Refuted($"{x} is in {one}, so a root is given twice");
@@ -71,7 +74,6 @@ public static class RootSet
 
     private static string? WhyNotOneRoot(Polynomial p, Interval one)
     {
-        if (one.From > one.To) return $"{one.From} is above {one.To}";
         if (one.From == one.To) return p.At(one.From).IsZero ? null : $"{one} is not a root";
         // Sturm's theorem needs ends that are not roots. The ends are not in the interval, so roots there may be divided out.
         var count = p.WithoutRoot(one.From).WithoutRoot(one.To).CountDifferentRealRoots(one.From, one.To);

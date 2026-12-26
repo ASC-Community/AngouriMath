@@ -5,7 +5,9 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using AngouriMath.Kernel;
 using AngouriMath.Kernel.Json;
 using Xunit;
 
@@ -114,6 +116,33 @@ public class ComparisonTest
         thread.Join();
         Assert.True(status is "proved" or "unknown", status);
     }
+    // The text of the claim takes more of the stack than all else.
+    [Theory]
+    [InlineData("+")]
+    [InlineData("-")]
+    [InlineData("*")]
+    [InlineData("/")]
+    public void OnAStackThatIsTooSmall(string sign)
+    {
+        var (text, answer) = (string.Join(sign, Enumerable.Repeat("pi", 190)), (JsonNode?)null);
+        var thread = new Thread(() => UseUp(), 256 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Equal("declined", (string?)answer!["status"]);
+        Assert.Equal("the stack is too small for a number that is nested this deeply", (string?)answer["reason"]);
+
+        // A new thread can get the stack of one that has ended, and that can be larger than what is asked for. So all of it is used up, until only 32 KB more are left than .NET calls sufficient.
+        int UseUp()
+        {
+            Span<byte> used = stackalloc byte[4096];
+            used.Fill(1);
+            var above = RuntimeHelpers.TryEnsureSufficientExecutionStack() ? UseUp() + used[^1] : 0;
+            if (above == 8) answer = Check(text, "=", "1");
+            return above;
+        }
+    }
+    [Fact] public void TheTextOfATermThatIsNestedTooDeeply()
+        => Assert.Throws<InsufficientExecutionStackException>(() => Enumerable.Repeat(Term.Pi, 100_000).Aggregate((a, b) => a + b).ToString());
     [Fact] public void ManyFunctions() => Declined("checking this would take too long: it has more than 50 different functions and roots", string.Join("+", Enumerable.Range(2, 51).Select(n => $"ln({n})")));
     [Fact] public void OtherRequests()
     {

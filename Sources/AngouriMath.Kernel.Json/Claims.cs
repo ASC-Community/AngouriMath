@@ -24,7 +24,7 @@ namespace AngouriMath.Kernel.Json;
 /// Next to intervals there can be single numbers, and an end without a formula is written as the interval that it is in: "((1, 2), infinity)" for x^3 > 2.
 /// And {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"} claims that the derivative of the first by x is the second. Here the list begins with x.
 /// This one and an equality for all x may have conditions, as in "if": ["a > 0", "x != 1", "c = 0"]. Then they are about the numbers for which all of these hold.
-/// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof.
+/// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof. "from" and "to" can also be "infinity" and "-infinity".
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
@@ -61,6 +61,7 @@ public static class Claims
             };
         }
         catch (NotReadException notRead) { return Answer("declined", notRead.Message, null); }
+        catch (InsufficientExecutionStackException) { return Answer("declined", "the stack is too small for a number that is nested this deeply", null); }
     }
 
     /// <summary>Every relation is one about the sign of left - right.</summary>
@@ -154,7 +155,7 @@ public static class Claims
         var f = Read("integral_of", withX);
         // The claim is not about F, so a power in F is not part of it.
         var note = withX.HasPowerForAbove0Only ? PowerNote("a", "b") : "";
-        var (a, b) = (Read("from", numbers), Read("to", numbers));
+        var (a, b) = (End("from"), End("to"));
         var value = Text(json["is"], "is") == "none" ? null : Read("is", numbers);
         var pole = json.ContainsKey("pole") ? Read("pole", numbers) : null;
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
@@ -164,19 +165,27 @@ public static class Claims
             var none = $"f = {f} has no integral from {a} to {b}, also no improper one";
             Finding found = new Finding.Unknown("name a point from a to b where f has a pole, such as \"pole\": \"0\"");
             // The ends and 0 are tried without being named.
-            foreach (var c in pole is null ? [a, b, 0] : new[] { pole })
+            foreach (var c in (pole is null ? new[] { a.Number, b.Number, 0 } : [pole]).OfType<Term>())
                 if (IntegralWithPole.HasNoIntegral(f, a, b, c) is var shown && shown is Finding.Proved) return Answer(shown, $"{none}, {Near(c)}{note}");
                 else if (pole is not null) found = shown;
             return Answer(found, none + note);
         }
         // Where there is no integral, each value is wrong.
         var finding = pole is not null && IntegralWithPole.HasNoIntegral(f, a, b, pole) is Finding.Proved ? new Finding.Refuted($"f has no integral, also no improper one, {Near(pole)}") : DefiniteIntegral.Is(f, a, b, value, F);
-        if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, a, b, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
+        if (a.Number is not { } from || b.Number is not { } to) note += ". It is meant as an improper integral: a limit at infinity, and at each x where f has no value";
+        else if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, from, to, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
 
         static string Near(Term c) => $"as |f| is at least k/|{Term.X - c}| near x = {c} for some k > 0, wherever f has a value";
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
+
+        IntegralEnd End(string part) => Text(json[part], part).Trim().ToLowerInvariant() switch
+        {
+            "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => IntegralEnd.Infinity,
+            "-infinity" or "-inf" or "-oo" or "-\u221e" => IntegralEnd.MinusInfinity,
+            _ => Read(part, numbers)
+        };
     }
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)

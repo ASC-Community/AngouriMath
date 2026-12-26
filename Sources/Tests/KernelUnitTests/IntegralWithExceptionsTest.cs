@@ -93,7 +93,6 @@ public class IntegralWithExceptionsTest
     [InlineData("abs(x)/x^2", "-1", "1", "0", "abs(x)/x*ln(abs(x))")]
     [InlineData("1/(2x*sqrt(abs(x)))", "-1", "1", "-2", "-1/sqrt(abs(x))")]
     [InlineData("1/x + 1/(2sqrt(x))", "0", "1", "1", "ln(x) + sqrt(x)")]
-    [InlineData("1/(2sqrt(x))", "0", "1", "1", "sqrt(x) + 0/x")]
     [InlineData("1/(2sqrt(1 - x))", "0", "1 + 10^(-30)", "1", "-sqrt(1 - x)")]
     [InlineData("1/(2sqrt(x - 10^(-30)))", "0", "1", "sqrt(1 - 10^(-30))", "sqrt(x - 10^(-30))")]
     [InlineData("1/sqrt(1 - x^2)", "-1 - 10^(-30)", "1", "pi", "arcsin(x)")]

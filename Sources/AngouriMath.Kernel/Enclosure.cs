@@ -61,6 +61,8 @@ public readonly partial record struct Enclosure
         switch (term)
         {
             case Term.Constant(var value): return OfConstant(value, bits + 1024);
+            // Two fractions are added before the sum is rounded. So c - c is 0, and 1 + 10^-5000 - 1 is above 0.
+            case Term.Sum(var a, var b) when Fraction(a) + Fraction(b) is { } sum: return OfConstant(sum, bits + 1024);
             case Term.Sum(var a, var b): return Of(a, bits, depth + 1, known) is { } x && Of(b, bits, depth + 1, known) is { } y ? Sum(x, y, bits) : null;
             case Term.Product(var a, var b): return Of(a, bits, depth + 1, known) is { } p && Of(b, bits, depth + 1, known) is { } q ? Product(p, q, bits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
@@ -87,6 +89,9 @@ public readonly partial record struct Enclosure
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
     }
+
+    // A difference a - b is written as a + -1 b.
+    private static Rational? Fraction(Term term) => term is Term.Constant(var value) ? value : term is Term.Product(Term.Constant(var a), Term.Constant(var b)) ? a * b : null;
 
     /// <summary>The number itself, or an enclosure of it if it has more bits than this.</summary>
     /// <remarks>

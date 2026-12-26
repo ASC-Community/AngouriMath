@@ -157,11 +157,12 @@ public class IntegralWithLimitsTest
 
     // ---- the size of terms close to a number
 
-    private static string? SizeOf(Term t, Term c, int side) => new OneSidedLimit(c, side).SizeOf(t) is { } size ? $"{size.Factor.At(X)}; {size.Power}; {size.LogPower}" : null;
+    private static string? SizeOf(Term t, Term c, int side) => new OneSidedLimit(c, side).SizeOf(t) is { } size ? $"{size.Factor.At(X)}; {size.Power}; {size.LogPower}{(size.Exponent is { } exponent ? $"; exp({exponent})" : "")}" : null;
 
     [Fact] public void Size()
     {
         Rational half = new(1, 2);
+        var wrong = new List<string>();
         // This is 0, and the kernel does not show it.
         var hidden0 = Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3);
         foreach (var (t, c, side, size) in new (Term, Term, int, string?)[]
@@ -172,11 +173,12 @@ public class IntegralWithLimitsTest
             (X + X * X, 0, 1, "1; 1; 0"), (X * X + X, 0, 1, "1; 1; 0"), (Ln(X) + X, 0, 1, "-1; 0; 1"), (X + Ln(X), 0, 1, "-1; 0; 1"), (X * Ln(X) + X, 0, 1, "-1; 1; 1"), (X + X * Ln(X), 0, 1, "-1; 1; 1"), (1 / X + Ln(X), 0, 1, "1; -1; 0"),
             (X - X, 0, 1, "0; 2; 0"), (Sin(X), 0, 1, "1; 1; 0"), (1 - Cos(X), 0, -1, "1/2; 2; 0"), (Sin(X) / X, 0, -1, "1; 0; 0"), (X - Sin(X), 0, 1, "0; 2; 0"), (Sqrt(X) + 1 - 1, 0, 1, "1; 1/2; 0"), (X * Ln(X) + 1 - 1, 0, 1, "-1; 1; 1"), (Sin(X), Pi, 1, "-1; 1; 0"), (Cos(X), Pi / 2, -1, "1; 1; 0"),
             (Sqrt(X), 0, 1, "1; 1/2; 0"), (Sqrt(X), 0, -1, null), (Sqrt(1 - X * X), 1, -1, "sqrt(2); 1/2; 0"), (Sqrt(X - X), 0, 1, null), (Ln(X - X), 0, 1, null), (1 / (X - X), 0, 1, null), (1 / (X + hidden0), 0, 1, null), (Sqrt(X + hidden0), 0, 1, null), (Ln(X + hidden0), 0, 1, null), (Exp((X + hidden0) / (X * X)), 0, 1, null), (Arctan((X + hidden0) / (X * X)), 0, 1, null), (1 / X, 0, -1, "-1; -1; 0"),
-            (Exp(X), 0, 1, "1; 0; 0"), (Exp(1 / X), 0, 1, null), (Exp(1 / X), 0, -1, "0; 0; 0"), (Exp(-1 / X), 0, 1, "0; 0; 0"), (Exp(half * Ln(X)), 0, 1, "1; 1/2; 0"), (Exp(-half * Ln(4 * X)), 0, 1, "1/2; -1/2; 0"), (Exp(half * Ln(X)), 0, -1, null), (Exp(2 * Ln(-1 * Ln(X))), 0, 1, "1; 0; 2"),
-            (Exp(Ln(X) - Ln(2 * X)), 0, 1, null), (Exp(1 / X + 1 / X), 0, -1, "0; 0; 0"), (Arctan(1 / X), 0, 1, "pi/2; 0; 0"), (Arctan(1 / X), 0, -1, "(-pi)/2; 0; 0"), (Arctan(X), 1, 1, "arctan(1); 0; 0"), (Arctan(X), 0, 1, "1; 1; 0"), (Arctan(Ln(X)), 0, 1, "(-pi)/2; 0; 0"), (Arctan(Ln(X) - Ln(2 * X)), 0, 1, null),
+            (Exp(X), 0, 1, "1; 0; 0"), (Exp(1 / X), 0, 1, "1; 0; 0; exp(1/x)"), (Exp(1 / X), 0, -1, "1; 0; 0; exp(1/x)"), (Exp(-1 / X), 0, 1, "1; 0; 0; exp((-1)/x)"), (Exp(half * Ln(X)), 0, 1, "1; 1/2; 0"), (Exp(-half * Ln(4 * X)), 0, 1, "1/2; -1/2; 0"), (Exp(half * Ln(X)), 0, -1, null), (Exp(2 * Ln(-1 * Ln(X))), 0, 1, "1; 0; 2"),
+            (Exp(Ln(X) - Ln(2 * X)), 0, 1, "1/2; 0; 0"), (Exp(1 / X + 1 / X), 0, -1, "1; 0; 0; exp(1/x + 1/x)"), (Arctan(1 / X), 0, 1, "pi/2; 0; 0"), (Arctan(1 / X), 0, -1, "(-pi)/2; 0; 0"), (Arctan(X), 1, 1, "arctan(1); 0; 0"), (Arctan(X), 0, 1, "1; 1; 0"), (Arctan(Ln(X)), 0, 1, "(-pi)/2; 0; 0"), (Arctan(Ln(X) - Ln(2 * X)), 0, 1, "arctan(0 - ln(2)); 0; 0"),
             (Sin(1 / X), 0, 1, "0; 0; 1"), (Cos(1 / X), 0, 1, "0; 0; 1"), (Sin(Ln(-1 * X)), 0, 1, null), (Cos(Ln(-1 * X)), 0, 1, null), (Sin(1 / X) * Ln(X), 0, 1, "0; 0; 2"), (Sin(1 / X) / Ln(X), 0, 1, "0; 0; 0"), (Sin(1 / X) + X - X, 0, 1, "0; 0; 1"), (Cos(X), 0, 1, "1; 0; 0"), (X * Sin(1 / X), 0, 1, "0; 1; 1"), (Letter('a'), 0, 1, null), (Pi, 0, 1, "pi; 0; 0"), (Ln(-1), 0, 1, null), (0 * Ln(-1), 0, 1, null)
         })
-            Assert.True(SizeOf(t, c, side) == size, $"{t} at {c}, side {side}: {SizeOf(t, c, side)}, and not {size}");
+            if (SizeOf(t, c, side) != size) wrong.Add($"{t} at {c}, side {side}: {SizeOf(t, c, side)}, and not {size}");
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 
     // ---- all x of a part but one end

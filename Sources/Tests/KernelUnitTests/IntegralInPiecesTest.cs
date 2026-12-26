@@ -97,25 +97,28 @@ public class IntegralInPiecesTest
         foreach (var number in new Term[] { 0, 1, -1, 2, new Rational(1, 3), new Rational(-7, 3), new Rational(1001, 1000), Pi, -1 * Pi, new Rational(7, 2) * Pi, Sqrt(2), -1 * Sqrt(new Rational(2, 3)) })
         {
             var y = Enclosure.Of(number, 100)!.Value;
-            var found = PlaceToCut.In(new(y.Low - new Rational(1, 1 << 30) * new Rational(1, 1 << 30), y.High + new Rational(1, 1 << 30) * new Rational(1, 1 << 30)));
-            Assert.Equal(Sign.Zero, Decide.SignOf(number - found!));
+            var found = PlaceToCut.In(new(y.Low - new Rational(1, 1 << 30) * new Rational(1, 1 << 30), y.High + new Rational(1, 1 << 30) * new Rational(1, 1 << 30))).First();
+            Assert.Equal(Sign.Zero, Decide.SignOf(number - found));
         }
         var e = Enclosure.Of(Exp(1), 100)!.Value;
-        Assert.Null(PlaceToCut.In(e));
+        Assert.Empty(PlaceToCut.In(e));
         // Known to 1/100 or so only. With 1/32 less, the first one begins at 1.
         foreach (var (low, high, number) in new (Rational, Rational, Term)[] { (new(33, 32), new(34, 32), 1), (new(157, 50), new(63, 20), Pi), (new(-101, 200), new(-1, 2), new Rational(-1, 2)), (new(1, 100), new(1, 50), 0) })
-            Assert.Equal(Sign.Zero, Decide.SignOf(number - PlaceToCut.In(new(low, high))!));
-        Assert.Null(PlaceToCut.In(new(new Rational(271, 100), new Rational(272, 100))));
+            Assert.Equal(Sign.Zero, Decide.SignOf(number - PlaceToCut.In(new(low, high)).First()));
+        Assert.Empty(PlaceToCut.In(new(new Rational(271, 100), new Rational(272, 100))));
+        // The place is precise, but the number that is meant may be a short one next to it.
+        Assert.Equal(["1/8192", "0"], PlaceToCut.In(new(new(1, 8192), new Rational(1, 8192) + new Rational(1, 1 << 30) * new Rational(1, 1 << 30))).Select(number => number.ToString()));
     }
 
     // From a to a, the place is known exactly. As a fraction times pi it has some 200 steps, and this one some 2000.
     [Fact] public void AnExactPlaceOnASmallStack()
     {
-        Term? found = 1;
+        Term[] found = [];
         var place = new Rational(BigInteger.Pow(7, 1000), BigInteger.Pow(10, 1000));
-        var thread = new Thread(() => found = PlaceToCut.In(new(place, place)), 256 * 1024);
+        var thread = new Thread(() => found = [.. PlaceToCut.In(new(place, place))], 256 * 1024);
         thread.Start();
         thread.Join();
-        Assert.Null(found);
+        // It is 10^-155, so 0 is close to it.
+        Assert.Equal([0], found);
     }
 }

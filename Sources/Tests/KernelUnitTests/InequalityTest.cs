@@ -364,4 +364,30 @@ public class InequalityTest
         Assert.Equal((root, root), Separation.Near(-1000, 1001, new Polynomial(-root, 1)));
         Assert.Equal((root, root), Separation.Near(root - 1, root + new Rational(1, 1000), new Polynomial(-root, 1)));
     }
+
+    // The fraction with the smallest denominator, by asking each denominator.
+    [Fact] public void TheSimplestFractionIsFound()
+    {
+        for (var (d, k) = (1, 0); k < 2000; k++, d = k % 40 + 1)
+        {
+            Rational a = new(k * 7919 % 1009 - 500, d), b = a + new Rational(1, k * 31 % 97 + 1);
+            var least = Enumerable.Range(1, 200).Select(q => new Rational(Enclosure.Floor(a * q) + 1, q)).First(x => (b - x).Sign > 0);
+            var root = Separation.Near(a, b, new Polynomial(-least, 1));
+            Assert.Equal((least, least), root);
+        }
+    }
+
+    // The three roots are fractions next to the golden ratio. To find a short fraction between them takes 600 steps.
+    [Fact] public void OnASmallStack()
+    {
+        var x = new BigInteger[604];
+        (x[0], x[1]) = (1, 1);
+        for (var k = 2; k < x.Length; k++) x[k] = x[k - 1] + x[k - 2];
+        string Root(int k) => $"{x[k + 1]}/{x[k]}";
+        var status = "";
+        var thread = new Thread(() => status = Status($"(x - {Root(600)})*(x - {Root(601)})*(x - {Root(602)}) = 0", Root(600), Root(601)), 1 << 18);
+        thread.Start();
+        thread.Join();
+        Assert.Equal("refuted", status);
+    }
 }
