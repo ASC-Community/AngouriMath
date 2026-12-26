@@ -39,6 +39,8 @@ public class IntegralThatGrowsTest
         """{"status":"unknown","reason":"it is not shown that f or F grows without limit at an end or at 0, and there may be an integral. What can help is a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
     [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "infinity", "is": "none", "antiderivative": "x/2 + sin(2x)/4"}""",
         """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, as for x = 2 f is larger, and it is not shown that f grows without limit at an end or at 0","claim":"f = sin(x)*sin(x) has no integral from 0 to infinity, also no improper one"}""")]
+    [InlineData("""{"integral_of": "1", "from": "0", "to": "1", "is": "none", "antiderivative": "1/x + arcsin(1)"}""",
+        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, and it is not shown that f grows without limit at an end or at 0","claim":"f = 1 has no integral from 0 to 1, also no improper one"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     // ---- no integral, by the size of f. Each also the other way around, and with a value in the place of "none".
