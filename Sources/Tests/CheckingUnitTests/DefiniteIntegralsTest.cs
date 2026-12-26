@@ -330,6 +330,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1/x", "cos(+oo)", CheckStatus.ProvedInPart, "1/x has no integral from 0 to 1, also no improper one (an infinite one counts as none), as it grows", "whether cos(+oo) is NaN: only the engine says so", "")]
     [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "the integral of 5 from 0 to 1 is 1/2", "", "But only the engine says that erf(+oo) / 2 is 1/2")]
     [InlineData("1/2", "erf(+oo) / 2", CheckStatus.ProvedInPart, "the integral of 1/2 from 0 to 1 is 1/2", "whether erf(+oo) / 2 is 1/2: only the engine says so", "")]
+    [InlineData("1/x", "(+oo)^(+oo)", CheckStatus.ProvedInPart, "the integral of 1/x from 0 to 1 is infinity, as it grows", "whether the rest of it has a real value or goes to this infinity too: if not, this answer is wrong; whether +oo ^ +oo is +oo: only the engine says so", "")]
     public void WhatTheEngineSaysIsNamed(string f, string value, CheckStatus status, string claim, string leftOut, string reason)
     {
         var result = Check(f, "0", "1", value);
@@ -385,6 +386,8 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("0^(sqrt(2)^2 - 2)", "?")]
     [InlineData("0^(-2)", "NaN")]
     [InlineData("0^erf(20)", "?")]
+    // It is not known whether the base is 0.
+    [InlineData("Ei(1)^(-1)", "?")]
     [InlineData("0^(ln(-1))", "?")]
     [InlineData("(+oo)^(1 - pi)", "0")]
     [InlineData("(+oo)^(pi - 3)", "+oo")]
