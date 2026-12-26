@@ -3891,12 +3891,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <a href="https://github.com/asc-community/AngouriMath/issues/1036">#1036</a>
         /// </remarks>
         private static Set Conjunction(Set left, Set right, Entity statement, Variable x)
-            => (left, right) switch
+        {
+            NumericalSolving.SearchedRoots.NoteAConjunction(left, right);
+            return (left, right) switch
             {
                 (ConditionalSet condition, FiniteSet listed) => Filtered(listed, condition, statement, x),
                 (FiniteSet listed, ConditionalSet condition) => Filtered(listed, condition, statement, x),
                 _ => (Set)MathS.Intersection(left, right),
             };
+        }
 
         /// <summary>
         /// The members of a listed solution set at which the other side's condition is
@@ -4321,8 +4324,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 ? (Set)MathS.Union(TheRealOnesOf(left, equation, x), TheRealOnesOf(right, equation, x))
                 : InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(roots, equation, x), equation, x), equation, x), equation, x);
 
-        /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
+        /// <summary>
+        /// The solution set, or <see langword="null"/> where a part of the statement is declined. Not the empty set where
+        /// the roots left out were searched for; see <see cref="NumericalSolving.SearchedRoots"/>.
+        /// </summary>
         internal static Set? Solve(Entity expr, Variable x)
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(expr, x, SolveAsWritten);
+
+        /// <summary><see cref="Solve"/>, with the empty set where nothing is left of what a search found.</summary>
+        private static Set? SolveAsWritten(Entity expr, Variable x)
             => expr switch
             {
                 // A statement equal to a truth value is the statement or its negation, and two

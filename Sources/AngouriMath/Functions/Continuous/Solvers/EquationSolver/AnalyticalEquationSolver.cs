@@ -896,11 +896,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && TrigonometricSolver.IsPeriodicInRealLinearArguments(expr, x))
                 return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
-                return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
-                       && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
-                       && (!solvedByCases || AreRealRootsEach(found, expr, x))
-                       && !(DistinctRootsAtMost(expr, x) is { } most && found.Count != most)
-                    ? found : Unsolved(expr, x);
+            {
+                if (NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is not { } roots
+                    || WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is not FiniteSet { IsSetEmpty: false } found
+                    || solvedByCases && !AreRealRootsEach(found, expr, x))
+                    return Unsolved(expr, x);
+                if (DistinctRootsAtMost(expr, x) is { } most)
+                    return found.Count == most ? found : Unsolved(expr, x);
+                // Nor has one that found some, none of which is left once those off the real line, or where a condition
+                // fails, are dropped: sin(x) = ln(x - 20) was answered { } over the reals, where 21.54... is a root.
+                // https://github.com/asc-community/AngouriMath/issues/3226
+                NumericalSolving.SearchedRoots.Note();
+                return found;
+            }
 
             return Unsolved(expr, x);
         }

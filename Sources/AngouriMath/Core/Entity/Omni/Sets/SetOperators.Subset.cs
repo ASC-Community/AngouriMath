@@ -168,7 +168,10 @@ namespace AngouriMath.Core.Sets
                 return null;
             if (!Quantifiers.Equational(rest) || !Quantifiers.SolverReads(rest, x))
                 return null;
-            if (Functions.Algebra.AnalyticalSolving.StatementSolver.Solved(rest, x) is not FiniteSet solutions || !solutions.All(static s => s.Evaled is Number))
+            // Not where the solver searched for them, as it lists those it found: { x in RR : sin(x) = ln(x - 20) } was a subset
+            // of { 1 }, and has 21.54... in it. https://github.com/asc-community/AngouriMath/issues/3226
+            if (Functions.Algebra.NumericalSolving.SearchedRoots.Solved(rest, x, out var mayLackSolutions) is not FiniteSet solutions || mayLackSolutions
+                || !solutions.All(static s => s.Evaled is Number))
                 return null;
             var members = new List<Entity>();
             foreach (var solution in solutions)

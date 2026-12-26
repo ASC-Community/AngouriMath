@@ -40,6 +40,31 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.4 — since 2.11.3
+
+### An equation is left unsolved over the reals where a search found roots off the line alone
+
+**Silent.** An equation no rule solves is searched for roots with Newton's method, from a grid of points near 0. Where it found
+complex roots alone, and those were left out by the codomain or by a condition, the answer was `{ }`, that there is no root. It
+is the equation as written now, as it is where the search finds nothing at all. The last four rows are so over the complex
+numbers as well.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `sin(x) = ln(x - 20)`, over the reals | `{ }` | `{ x : sin(x) - ln(x - 20) = 0 }` |
+| `cos(x) = ln(x / 30)`, over the reals | `{ }` | `{ x : cos(x) - ln(x / 30) = 0 }` |
+| `sin(x) = ln(x - 20) and x > 5` | `{ }` | the set of `x` with that property |
+| `exists x in RR : sin(x) = ln(x - 20)` | `False` | unevaluated |
+| `forall x in RR : not sin(x) = ln(x - 20)` | `True` | unevaluated |
+| `{ x in RR : sin(x) = ln(x - 20) } subset { 1 }` | `True` | unevaluated |
+
+`sin(x) = ln(x - 20)` has the root 21.5427…. Some equations with no real root were answered `{ }` by the same search, by
+chance, and are unsolved now: `cos(x) ln(x/3 - 3) = 20`. `{ }` is still the answer where it is known: exact roots that are all off
+the line (`sin(x) = 2`), all the roots of a polynomial (`x^6 + x + 1 = 0`), or sides that differ by something of one sign
+(`x^2 + e^x = -2`).
+
+[#3226](https://github.com/asc-community/AngouriMath/issues/3226)
+
 ## 2.11.3 — since 2.11.2
 
 ### The MCP server's `am_integrate` gives the integral between two limits, not a difference

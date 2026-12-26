@@ -1284,7 +1284,7 @@ namespace AngouriMath.Functions.Boolean
             var claim = kind == Kind.All
                 ? others.Count == 0 ? conclusion! : others.Aggregate(static (a, b) => a & b).Implies(conclusion!)
                 : others.Count == 0 ? Entity.Boolean.True : others.Aggregate(static (a, b) => a & b);
-            if (Algebra.AnalyticalSolving.StatementSolver.Solved(condition, x) is not { } solved)
+            if (Algebra.NumericalSolving.SearchedRoots.Solved(condition, x, out var mayLackMembers) is not { } solved || mayLackMembers)
                 return null;
             return new Intersectionf(set, solved).InnerSimplified(isExact) switch
             {
@@ -2030,25 +2030,29 @@ namespace AngouriMath.Functions.Boolean
             if (!SolverReads(body, x) || !(WithinReals(set) || Equational(body)))
                 return null;
             // The solver declines an inequality it cannot read, and the statement is then not
-            // decided this way.
+            // decided this way. Nor is it by there being no member among solutions that were
+            // searched for from finitely many points: exists x in RR : sin(x) = ln(x - 20) was False,
+            // and 21.54... is one. https://github.com/asc-community/AngouriMath/issues/3226
+            bool mayLackSolutions;
             switch (kind)
             {
                 case Kind.Some:
-                    return Algebra.AnalyticalSolving.StatementSolver.Solved(body, x) is { } solved ? Meets(solved, set) switch
+                    return Algebra.NumericalSolving.SearchedRoots.Solved(body, x, out mayLackSolutions) is { } solved ? Meets(solved, set) switch
                     {
                         true => Entity.Boolean.True,
+                        _ when mayLackSolutions && !(WithinReals(set) && Algebra.NumericalSolving.SearchedRoots.HasNoRealRoot(body, x)) => null,
                         false => Entity.Boolean.False,
                         null => OneOfTheListedIsIn(solved, set),
                     } : null;
                 case Kind.All:
-                    return Algebra.AnalyticalSolving.StatementSolver.Solved(Negated(body), x) is { } solvedNot ? Meets(solvedNot, set) switch
+                    return Algebra.NumericalSolving.SearchedRoots.Solved(Negated(body), x, out mayLackSolutions) is { } solvedNot ? Meets(solvedNot, set) switch
                     {
                         true => Entity.Boolean.False,
-                        false => Entity.Boolean.True,
-                        null => null,
+                        false when !mayLackSolutions || WithinReals(set) && Algebra.NumericalSolving.SearchedRoots.HasNoRealRoot(Negated(body), x) => Entity.Boolean.True,
+                        _ => null,
                     } : null;
                 case Kind.Unique:
-                    if (Algebra.AnalyticalSolving.StatementSolver.Solved(body, x) is not { } solutions)
+                    if (Algebra.NumericalSolving.SearchedRoots.Solved(body, x, out mayLackSolutions) is not { } solutions)
                         return null;
                     // Counted only where the solutions are numbers as written: a root the
                     // solver writes in radicals may be a whole number it cannot see, and a
@@ -2063,9 +2067,11 @@ namespace AngouriMath.Functions.Boolean
                             if (contains)
                                 inside++;
                         }
+                        if (mayLackSolutions && inside == 0)
+                            return null;
                         return inside == 1 ? Entity.Boolean.True : Entity.Boolean.False;
                     }
-                    return Meets(solutions, set) == false ? Entity.Boolean.False : null;
+                    return !mayLackSolutions && Meets(solutions, set) == false ? Entity.Boolean.False : null;
             }
             return null;
         }
