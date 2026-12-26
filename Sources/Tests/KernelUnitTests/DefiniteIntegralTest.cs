@@ -42,7 +42,7 @@ public class DefiniteIntegralTest
     [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "pi", "is": "pi/2"}""",
         """{"status":"unknown","reason":"without an antiderivative this can only be refuted","claim":"the integral of sin(x)*sin(x) from 0 to pi is pi/2"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""",
-        """{"status":"unknown","reason":"near x = 0 it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/(x*x) from -1 to 1 is -2"}""")]
+        """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
         """{"status":"unknown","reason":"F' = f is false for the antiderivative F that was given: for x = 2 F' is larger","claim":"the integral of x from 0 to 1 is 1/2"}""")]
     [InlineData("""{"integral_of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
@@ -127,10 +127,6 @@ public class DefiniteIntegralTest
     // ---- what a careless proof would prove: F(b) - F(a) is the value in each of these, and F' = f wherever they have a value
 
     [Theory]
-    [InlineData("1/x^2", "-1", "1", "-2", "-1/x")]
-    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]
-    [InlineData("1/x", "-1", "2", "ln(2)", "ln(x^2)/2")]
-    [InlineData("1/x^3", "-1", "2", "3/8", "-1/(2x^2)")]
     [InlineData("1/cos(x)^2", "0", "pi", "0", "tan(x)")]
     [InlineData("tan(x)", "0", "pi", "0", "-ln(abs(cos(x)))")]
     [InlineData("1/(x - 1/3)^2", "0", "1", "-9/2", "-1/(x - 1/3)")]
@@ -140,12 +136,24 @@ public class DefiniteIntegralTest
     [InlineData("1/(x - 1)^2", "0", "1 + 10^(-30)", "-1 - 10^30", "-1/(x - 1)")]
     [InlineData("1/(x - pi)^2", "3", "4", "1/(pi - 4) + 1/(3 - pi)", "-1/(x - pi)")]
     [InlineData("1/(x - 10^20)^2", "0", "10^30", "1/(10^20 - 10^30) - 1/10^20", "-1/(x - 10^20)")]
-    [InlineData("1/(e^x - 1)^2*e^x", "-1", "1", "1/(1 - e) - 1/(1 - 1/e)", "-1/(e^x - 1)")]
-    [InlineData("1/x", "1", "0", "0", "ln(x)")]    // no value at an end
     [InlineData("1", "-2", "-1", "1", "x + 0*ln(x)")]
-    [InlineData("1/x", "-1", "1", "0", "ln(sqrt(x^2))")]
     [InlineData("1/x", "0", "0", "0", "ln(abs(x))")]
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
+
+    // Such integrals have no value: f grows too fast at 0 or at an end.
+    [Theory]
+    [InlineData("1/x^2", "-1", "1", "-2", "-1/x")]
+    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]
+    [InlineData("1/x", "-1", "2", "ln(2)", "ln(x^2)/2")]
+    [InlineData("1/x^3", "-1", "2", "3/8", "-1/(2x^2)")]
+    [InlineData("1/(e^x - 1)^2*e^x", "-1", "1", "1/(1 - e) - 1/(1 - 1/e)", "-1/(e^x - 1)")]
+    [InlineData("1/x", "1", "0", "0", "ln(x)")]    // no value at an end
+    [InlineData("1/x", "-1", "1", "0", "ln(sqrt(x^2))")]
+    public void NoValue(string f, string from, string to, string value, string F)
+    {
+        Assert.Equal("refuted", Check(f, from, to, value, F));
+        Assert.Equal("refuted", Check(f, to, from, $"-({value})", F));
+    }
 
     // The cosine is from -1 to 1 for any x, so f is at least 2/5. No part has to be cut for that.
     [Fact] public void LongButBounded() => Assert.Equal("refuted", Check("1/(3/2 + cos(x))", "0", "100000", "1", null));

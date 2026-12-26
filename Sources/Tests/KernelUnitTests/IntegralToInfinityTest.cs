@@ -26,7 +26,9 @@ public class IntegralToInfinityTest
     [InlineData("""{"integral_of": "exp(-x)", "from": "0", "to": "oo", "is": "2", "antiderivative": "-exp(-x)"}""",
         """{"status":"refuted","reason":"the integral is F(b) - F(a), with a limit where F has no value, and that is smaller","claim":"the integral of exp(-x) from 0 to infinity is 2. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "-oo", "to": "-1", "is": "0", "antiderivative": "ln(-x)"}""",
-        """{"status":"unknown","reason":"near x = -infinity it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of 1/x from -infinity to -1 is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
+        """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/(|x|*ln|x|) near x = -infinity for some k > 0","claim":"the integral of 1/x from -infinity to -1 is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
+    [InlineData("""{"integral_of": "sin(x)", "from": "-oo", "to": "-1", "is": "0", "antiderivative": "-cos(x)"}""",
+        """{"status":"unknown","reason":"near x = -infinity it is not shown that F has a value, and F' and f for all x but finitely many","claim":"the integral of sin(x) from -infinity to -1 is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "1", "to": "infinity", "is": "2"}""",
         """{"status":"unknown","reason":"without an antiderivative this can only be refuted","claim":"the integral of 1/(x*x) from 1 to infinity is 2. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     [InlineData("""{"integral_of": "-1/(1 + x^2)", "from": "-infinity", "to": "infinity", "is": "0", "antiderivative": "arctan(1/x)"}""",
@@ -128,28 +130,13 @@ public class IntegralToInfinityTest
     // There is no integral, or it is not shown that there is one. The value is what a careless proof would find.
     [Theory]
     // F goes to infinity
-    [InlineData("1/x", "1", "infinity", "0", "ln(x)")]
-    [InlineData("1", "0", "infinity", "0", "x")]
-    [InlineData("e^x", "0", "infinity", "-1", "e^x")]
-    [InlineData("1/sqrt(x)", "1", "infinity", "-2", "2sqrt(x)")]
-    [InlineData("1/(x*ln(x))", "2", "infinity", "-ln(ln(2))", "ln(ln(x))")]
-    [InlineData("e^(-x)", "-infinity", "infinity", "0", "-e^(-x)")]    // on one side only
-    [InlineData("10^(-40)/x", "1", "infinity", "0", "10^(-40)*ln(x)")]
-    [InlineData("(x*e^x - e^x)/x^2", "1", "infinity", "-e", "e^x/x")]
-    [InlineData("e^x - 1", "0", "infinity", "-1", "e^x - x")]
-    [InlineData("1 - e^x/(1 + e^x)^2*0 - 2e^(2x)/(1 + e^(2x))", "0", "infinity", "ln(2)", "x - ln(1 + e^(2x))")]    // x - 2x
     // both sides cancel each other
-    [InlineData("x", "-infinity", "infinity", "0", "x^2/2")]
-    [InlineData("x/(1 + x^2)", "-infinity", "infinity", "0", "ln(1 + x^2)/2")]
-    [InlineData("1", "-infinity", "infinity", "0", "x")]
     // F goes up and down
     [InlineData("sin(x)", "0", "infinity", "1", "-cos(x)")]
     [InlineData("cos(x)", "0", "infinity", "0", "sin(x)")]
     [InlineData("x*sin(x)", "0", "infinity", "0", "sin(x) - x*cos(x)")]
     [InlineData("cos(ln(x))/x", "1", "infinity", "0", "sin(ln(x))")]
     // no limit at an x between the ends
-    [InlineData("1/x^2", "-infinity", "infinity", "0", "-1/x")]
-    [InlineData("1/x^2", "0", "infinity", "0", "-1/x")]
     [InlineData("1/(x^2 - 1)", "0", "infinity", "0", "ln(abs((x - 1)/(x + 1)))/2")]
     [InlineData("1/(x - 3)^2", "2", "infinity", "-1", "-1/(x - 3)")]
     [InlineData("1/x^2", "1", "infinity", "1", "-1/x + 0*abs(abs(x - 2) + abs(x - 3) - 1)")]    // F' has no value from 2 to 3
@@ -165,6 +152,29 @@ public class IntegralToInfinityTest
     {
         Assert.Equal("unknown", Check(f, from, to, value, F));
         Assert.Equal("unknown", Check(f, to, from, $"-({value})", F));
+    }
+
+    // Such integrals have no value: f grows too fast at 0 or at an end.
+    [Theory]
+    [InlineData("1/x", "1", "infinity", "0", "ln(x)")]
+    [InlineData("1", "0", "infinity", "0", "x")]
+    [InlineData("e^x", "0", "infinity", "-1", "e^x")]
+    [InlineData("1/sqrt(x)", "1", "infinity", "-2", "2sqrt(x)")]
+    [InlineData("1/(x*ln(x))", "2", "infinity", "-ln(ln(2))", "ln(ln(x))")]
+    [InlineData("e^(-x)", "-infinity", "infinity", "0", "-e^(-x)")]    // on one side only
+    [InlineData("10^(-40)/x", "1", "infinity", "0", "10^(-40)*ln(x)")]
+    [InlineData("(x*e^x - e^x)/x^2", "1", "infinity", "-e", "e^x/x")]
+    [InlineData("e^x - 1", "0", "infinity", "-1", "e^x - x")]
+    [InlineData("1 - e^x/(1 + e^x)^2*0 - 2e^(2x)/(1 + e^(2x))", "0", "infinity", "ln(2)", "x - ln(1 + e^(2x))")]    // x - 2x
+    [InlineData("x", "-infinity", "infinity", "0", "x^2/2")]
+    [InlineData("x/(1 + x^2)", "-infinity", "infinity", "0", "ln(1 + x^2)/2")]
+    [InlineData("1", "-infinity", "infinity", "0", "x")]
+    [InlineData("1/x^2", "-infinity", "infinity", "0", "-1/x")]
+    [InlineData("1/x^2", "0", "infinity", "0", "-1/x")]
+    public void NoValue(string f, string from, string to, string value, string F)
+    {
+        Assert.Equal("refuted", Check(f, from, to, value, F));
+        Assert.Equal("refuted", Check(f, to, from, $"-({value})", F));
     }
 
     [Theory]
@@ -271,9 +281,8 @@ public class IntegralToInfinityTest
     [InlineData("1/x", "-infinity", "-infinity", "0")]
     [InlineData("sin(x)/x", "0", "infinity", "0")]
     [InlineData("1/x", "1", "infinity", "1")]
-    [InlineData("1/x", "1", "infinity", null)]
     [InlineData("1/x", "1", "infinity", "ln(-1)")]
-    public void APoleIsNotShown(string f, string from, string to, string? pole) => Assert.Equal("unknown", (string?)None(f, from, to, pole)["status"]);
+    public void APoleIsNotShown(string f, string from, string to, string pole) => Assert.IsType<Finding.Unknown>(IntegralWithPoleTest.Pole(f, from, to, pole));
 
     [Fact] public void InfinityIsNoPole() => Assert.Equal("declined", (string?)None("1/x", "1", "infinity", "infinity")["status"]);
 
