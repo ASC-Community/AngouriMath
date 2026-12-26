@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../AngouriMath.Kernel/AngouriMath.Kernel.csproj" />
+    <InternalsVisibleTo Include="KernelUnitTests" />
   </ItemGroup>
 
 </Project>

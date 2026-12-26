@@ -27,6 +27,7 @@ namespace AngouriMath.Kernel.Json;
 /// {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"} is about a definite integral. The last one is a help for the proof. "from" and "to" can also be "infinity" and "-infinity".
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
+/// {"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"} is the same claim for an integral that grows without limit at an end. An "antiderivative" that does so can help.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -160,23 +161,43 @@ public static class Claims
         var pole = json.ContainsKey("pole") ? Read("pole", numbers) : null;
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        // The ends and 0 are tried without being named.
+        IntegralPlace? named = pole is null ? null : new(a, b, pole);
+        IntegralPlace[] places = [new(a, b, a), new(a, b, b), new(a, b, 0)];
+        var atPole = new Dictionary<IntegralPlace, Finding>();
         if (value is null)
         {
             var none = $"f = {f} has no integral from {a} to {b}, also no improper one";
-            Finding found = new Finding.Unknown("name a point from a to b where f has a pole, such as \"pole\": \"0\"");
-            // The ends and 0 are tried without being named.
-            foreach (var c in (pole is null ? new[] { a.Number, b.Number, 0 } : [pole]).OfType<Term>())
-                if (IntegralWithPole.HasNoIntegral(f, a, b, c) is var shown && shown is Finding.Proved) return Answer(shown, $"{none}, {Near(c)}{note}");
-                else if (pole is not null) found = shown;
-            return Answer(found, none + note);
+            return WhyNone(named is null ? places : [named, .. places]) is { } why ? Answer(new Finding.Proved(), $"{none}, {why}{note}") : Answer(new Finding.Unknown(NothingGrows()), none + note);
         }
         // Where there is no integral, each value is wrong.
-        var finding = pole is not null && IntegralWithPole.HasNoIntegral(f, a, b, pole) is Finding.Proved ? new Finding.Refuted($"f has no integral, also no improper one, {Near(pole)}") : DefiniteIntegral.Is(f, a, b, value, F);
+        var reason = named is null ? null : WhyNone([named]);
+        var finding = reason is null ? DefiniteIntegral.Is(f, a, b, value, F) : new Finding.Unknown("");
+        if (finding is Finding.Unknown && (reason ?? WhyNone(places)) is { } noValue) finding = new Finding.Refuted($"f has no integral, also no improper one, {noValue}");
         if (a.Number is not { } from || b.Number is not { } to) note += ". It is meant as an improper integral: a limit at infinity, and at each x where f has no value";
         else if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, from, to, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
 
-        static string Near(Term c) => $"as |f| is at least k/|{Term.X - c}| near x = {c} for some k > 0, wherever f has a value";
+        string? WhyNone(IntegralPlace[] places)
+        {
+            if (places.FirstOrDefault(place => AtPole(place) is Finding.Proved)?.Place is { } p) return $"as |f| is at least k/|{Term.X - p.Number!}| near x = {p} for some k > 0, wherever f has a value";
+            if (IntegralThatGrows.HasNoIntegral(f, places, out var where) is Finding.Proved)
+                return where!.Place.Number is { } c ? $"as |f| is at least k/(h*ln(1/h)) for h = |{Term.X - c}| near x = {c}, on one side of it, for some k > 0" : $"as |f| is at least k/(|x|*ln|x|) near x = {where.Place} for some k > 0";
+            if (F is not null && IntegralThatGrows.HasNoIntegral(f, places, out where, F) is Finding.Proved)
+                return $"as an antiderivative of f goes to infinity or -infinity for x that go to {where!.Place}{(where.Place.Number is null ? "" : " from one side")}, wherever f has a value";
+            return null;
+        }
+
+        Finding AtPole(IntegralPlace place) => atPole.TryGetValue(place, out var known) ? known : atPole[place] = IntegralWithPole.HasNoIntegral(f, place);
+
+        string NothingGrows()
+        {
+            const string NotShown = "not shown that the integral grows without limit at", NotProved = "F' = f is not proved for the antiderivative F that was given";
+            var wrong = F is null ? null : ForEveryX.IsAntiderivative(F, f) switch { Finding.Proved => null, Finding.Refuted(var example) => $"{NotProved}, as {example}", _ => NotProved };
+            if (named is not null) return $"{((Finding.Unknown)AtPole(named)).Reason}. It is also {NotShown} this point, at an end or at 0{(wrong is null ? "" : $". {wrong}")}";
+            return wrong is not null ? $"{wrong}, and it is {NotShown} an end or at 0"
+                : $"it is {NotShown} an end or at 0, and there may be one. {(F is null ? "An \"antiderivative\" can help, and so can" : "What can help is")} a point from a to b where f has a pole, such as \"pole\": \"pi/2\"";
+        }
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
 
