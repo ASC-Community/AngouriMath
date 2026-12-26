@@ -423,9 +423,11 @@ namespace AngouriMath.Functions
             var whole = coefficients.Select(c => c.Numerator * scale.Divide(c.Denominator)).ToArray();
 
             var constant = whole[0].Abs();
-            var leading = whole[whole.Length - 1].Abs();
             if (constant.IsZero)
                 return Enumerable.Empty<ERational>();
+            // The terms of the highest power written can cancel, as those of x^16 do in (((6 - x)^2 - x^2)^4 - x)^2 - x + 2,
+            // where (6 - x)^2 - x^2 is 36 - 12 x. The coefficient there is 0, and the leading one is of a lower power.
+            var leading = whole.Last(static coefficient => !coefficient.IsZero).Abs();
             if (constant > MaxCoefficientToFactor || leading > MaxCoefficientToFactor)
                 return NumericalCandidates(whole, leading);
             var ofConstant = Divisors(constant);

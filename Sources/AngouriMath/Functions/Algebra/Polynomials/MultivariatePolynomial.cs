@@ -586,17 +586,17 @@ namespace AngouriMath.Functions
         /// <summary>
         /// <see cref="TryParse(Entity, IReadOnlyDictionary{Variable, int})"/>, in up to
         /// <paramref name="mostVariables"/> variables, which may be as many as
-        /// <see cref="Monomial.Capacity"/>.
+        /// <see cref="Monomial.Capacity"/>, and up to <paramref name="maxTerms"/> terms at each step.
         /// </summary>
-        internal static MultivariatePolynomial? TryParse(Entity expr, IReadOnlyDictionary<Variable, int> variables, int mostVariables)
+        internal static MultivariatePolynomial? TryParse(Entity expr, IReadOnlyDictionary<Variable, int> variables, int mostVariables, int maxTerms = MaxTerms)
             // A variable past the capacity has no byte of the packed monomial to live in, and
             // the shift that would address it wraps round to another variable's byte. So it
             // would not fail, it would silently be that variable, and x_1 - x_17 would read as
             // the zero polynomial. Refused here rather than guarded at each caller, since the
             // packing is this type's.
-            => variables.Count > System.Math.Min(mostVariables, Functions.Monomial.Capacity) ? null : Parse(expr, variables);
+            => variables.Count > System.Math.Min(mostVariables, Functions.Monomial.Capacity) ? null : Parse(expr, variables, maxTerms);
 
-        private static MultivariatePolynomial? Parse(Entity expr, IReadOnlyDictionary<Variable, int> variables)
+        private static MultivariatePolynomial? Parse(Entity expr, IReadOnlyDictionary<Variable, int> variables, int maxTerms)
             => expr switch
             {
                 // Integer is a Rational, so this arm takes both.
@@ -605,34 +605,34 @@ namespace AngouriMath.Functions
                     ? Monomial(variables.Count, index)
                     : null,
                 Sumf(var augend, var addend) =>
-                    Parse(augend, variables) is { } left && Parse(addend, variables) is { } right
+                    Parse(augend, variables, maxTerms) is { } left && Parse(addend, variables, maxTerms) is { } right
                     ? left.Add(right) : null,
                 Minusf(var subtrahend, var minuend) =>
-                    Parse(subtrahend, variables) is { } left && Parse(minuend, variables) is { } right
+                    Parse(subtrahend, variables, maxTerms) is { } left && Parse(minuend, variables, maxTerms) is { } right
                     ? left.Subtract(right) : null,
                 Mulf(var multiplier, var multiplicand) =>
-                    Parse(multiplier, variables) is { } left && Parse(multiplicand, variables) is { } right
-                    ? left.Multiply(right) : null,
+                    Parse(multiplier, variables, maxTerms) is { } left && Parse(multiplicand, variables, maxTerms) is { } right
+                    ? left.Multiply(right, maxTerms) : null,
                 Divf(var dividend, var divisor) =>
-                    Parse(divisor, variables) is { IsConstant: true, IsZero: false } bottom
-                    && Parse(dividend, variables) is { } top
+                    Parse(divisor, variables, maxTerms) is { IsConstant: true, IsZero: false } bottom
+                    && Parse(dividend, variables, maxTerms) is { } top
                     ? top.ScaleBy(ERational.One.Divide(bottom.ConstantValue)) : null,
-                Powf(var @base, Integer exponent) => ParsePower(@base, exponent, variables),
+                Powf(var @base, Integer exponent) => ParsePower(@base, exponent, variables, maxTerms),
                 _ => null
             };
 
         private static MultivariatePolynomial? ParsePower(
-            Entity @base, Integer exponent, IReadOnlyDictionary<Variable, int> variables)
+            Entity @base, Integer exponent, IReadOnlyDictionary<Variable, int> variables, int maxTerms)
         {
             if (!exponent.EInteger.CanFitInInt32())
                 return null;
             var power = exponent.EInteger.ToInt32Checked();
             if (power > MaxDegree || power < -MaxDegree)
                 return null;
-            if (Parse(@base, variables) is not { } parsed)
+            if (Parse(@base, variables, maxTerms) is not { } parsed)
                 return null;
             if (power >= 0)
-                return parsed.Power(power);
+                return parsed.Power(power, maxTerms);
             // A negative power is only a polynomial when what it inverts is a nonzero
             // number; a genuine 1/x is not one and is refused.
             if (!parsed.IsConstant || parsed.IsZero)

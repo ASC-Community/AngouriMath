@@ -40,6 +40,51 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.5 — since 2.11.4
+
+### A polynomial equation has all its roots, or is left unsolved
+
+**Silent.** Some equations that are a polynomial of high degree, written nested, were answered with a part of their roots as
+if they were all. The iteration that finds all the roots at once stopped a little above its tolerance and gave none. A search
+that finds some of the roots was asked instead, and the polynomial was too long to expand, so that its degree was not known
+and nothing showed that roots were missing. The iteration takes more digits now where it needs them, and the polynomial is
+read as it is written. The counts are of the distinct roots over the complex numbers.
+
+| Input | Was (2.11.4) | Now |
+|---|---|---|
+| `((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 14 roots | 16 |
+| `((((3 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 12 roots | 16 |
+| `((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0 and x > 6` | 4 roots | 5 |
+| `((((sqrt(2) - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 14 roots | 16 |
+| `(((-5 - x)^3 - x)^4 - x + 4)^2 - x = 0` | 2 roots | 24 |
+| `(((2 - x)^3 - x - 4)^4 - x)^2 - x + 1/x = 0` | 5 roots | 25 |
+| `(((2 - x^2)^3 - x^2 - 4)^4 - x^2)^2 - x^2 = 0` | 8 roots | 48 |
+| `(((2 - e^x)^3 - e^x - 4)^4 - e^x)^2 - e^x = 0` | 4 families of roots | 24 |
+| `((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 13 roots | 64 |
+
+Where the roots are not found, the equation is left as it is written. That is mostly so past degree 64, and with a
+repeated root in an exponential whose polynomial has irrational coefficients:
+
+| Input | Was (2.11.4) | Now |
+|---|---|---|
+| `(((((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0`, which has 128 | 9 roots | unsolved |
+| `x^70 + x + 1 + 1/(x - 3) = 0`, which has 71, and 3 real ones | 2 roots | unsolved |
+| `x^35 + sqrt(x) - 3 = 0`, which has 35 | 3 roots | unsolved |
+| `e^(70x) + e^x - 3 = 0`, which has infinitely many | 11 roots | unsolved |
+
+Over the reals the last two are answered with their one real root, as before. The roots of an equation can be listed in
+another order than before.
+
+### A polynomial whose highest power cancels is solved
+
+`Solve` threw an `ArgumentException`, that a denominator is zero, where the terms of the highest power written add up to 0.
+
+| Input | Was (2.11.4) | Now |
+|---|---|---|
+| `(((6 - x)^2 - x^2)^3 - x)^2 - x + 2 = 0` | `ArgumentException` | 6 roots |
+
+---
+
 ## 2.11.4 — since 2.11.3
 
 ### A finite set is asked with the digits set now
