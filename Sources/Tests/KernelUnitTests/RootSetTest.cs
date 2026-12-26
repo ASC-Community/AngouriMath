@@ -96,6 +96,9 @@ public sealed class RootSetTest
     // The same root of x^2 - 2 twice, in two ways: this must not count as both roots.
     [Fact] public void OneRootInTwoIntervals() => RefutedIn("(1, 2) and (5/4, 3) overlap", new(-2, 0, 1), In(1, 2), In(new(5, 4), 3));
     [Fact] public void OneRootInAnIntervalInsideAnother() => RefutedIn("(5/4, 2) and (1, 3) overlap", new(-2, 0, 1), In(new(5, 4), 2), In(1, 3));
+    // Three things are wrong here. Whether two overlap is asked before any roots are counted: with hundreds of intervals from the root 0 on, counting took half a minute.
+    [Fact] public void OverlapsComeBeforeCounts() => RefutedIn("(0, 2) and (0, 3) overlap", new(0, 2, -3, 1), In(5, 6), In(0, 2), In(0, 3));
+    [Fact] public void AnIntervalTheWrongWayRoundNextToAnother() => RefutedIn("2 is above 1", new(-2, 0, 1), In(0, 5), In(2, 1));
     [Fact] public void OneRootAsANumberAndInAnInterval() => RefutedIn("1 and (0, 2) overlap", new(-1, 0, 1), In(1, 1), In(0, 2));
     [Fact] public void TwoIntervalsWithTheSameStart() => Assert.IsType<Finding.Refuted>(RootSet.CheckRealIntervals(new(-2, 0, 1), [In(1, 2), In(1, 3)]));
     [Fact] public void AnIntervalGivenTwiceIsOneRoot() => RefutedIn("there are 2 different real roots, and 1 are given", new(-2, 0, 1), In(1, 2), In(1, 2));
