@@ -45,25 +45,23 @@ public static partial class AnswerCheck
             return NotChecked($"next to the variable of the integral there {(names.Count == 1 ? "is" : "are")} {string.Join(", ", names.Order(StringComparer.Ordinal))}, and the kernel knows integrals without other letters only");
         var answer = new AnswerValue(x.Name);
         var bare = answer.Of(value);
-        // This has no value. But it is an answer about another case, and not the claim that there is no integral.
+        // Such an answer has no value. But it is one about another case, and not the claim that there is no integral.
         if (answer.False is { } isFalse)
-            return CheckWith(bare, answer.Conditions) is { Status: CheckStatus.Refuted } wrong ? wrong : NotChecked($"the condition {Translation.Text(isFalse)} of the answer does not hold, so it has no value");
+            return CheckWith(MathS.NaN, answer, hasNoValue: true) is { Status: CheckStatus.Refuted } wrong ? wrong : NotChecked($"the condition {Translation.Text(isFalse)} of the answer does not hold, so it has no value");
         if (Translation.PartsOf(bare).Any(part => part is Integralf)) return NotChecked("the answer is still an integral");
         // If there is no rule for an infinity in it, the engine is asked, and what follows from that is not called proved or refuted.
-        if (!answer.IsStuck) return CheckWith(bare, answer.Conditions);
+        if (!answer.IsStuck) return CheckWith(bare, answer, hasNoValue: bare == MathS.NaN && value != MathS.NaN);
         if (Engine.WorkedOut(bare) is not { } worked) return NotChecked(TooLate);
-        var again = new AnswerValue(x.Name);
-        var number = again.Of(worked);
-        var said = CheckWith(number, [.. answer.Conditions, .. again.Conditions]);
-        var text = Translation.Text(number);
+        var number = answer.Of(worked);
+        var (said, text) = (CheckWith(number, answer), Translation.Text(number));
         return said.Status switch
         {
+            CheckStatus.NotChecked => said,
             CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Reason = $"{said.Reason}. But only the engine says that the answer is {text}" },
-            CheckStatus.Proved or CheckStatus.ProvedInPart => said with { Status = CheckStatus.ProvedInPart, LeftOut = [.. said.LeftOut, $"whether the answer is {text}: only the engine says so"] },
-            _ => said
+            _ => said with { Status = said.Status == CheckStatus.Proved ? CheckStatus.ProvedInPart : said.Status, LeftOut = [.. said.LeftOut, $"whether the answer is {text}: only the engine says so"] }
         };
 
-        Checked CheckWith(Entity bare, List<Entity> conditions) => CheckIntegralIs(f, x, from, to, bare, conditions, F, hasNoValue: bare == MathS.NaN && value != MathS.NaN);
+        Checked CheckWith(Entity bare, AnswerValue answer, bool hasNoValue = false) => CheckIntegralIs(f, x, from, to, bare, answer.Conditions, F, hasNoValue);
     }
 
     private const string TooLate = "the engine took too long to help";

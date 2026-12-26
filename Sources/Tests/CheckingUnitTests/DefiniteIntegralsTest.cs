@@ -284,6 +284,22 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal(reason == "", result.Reason == "");
     }
 
+    /// <summary>What only the engine says is named for each status, and it is no refutation.</summary>
+    [Theory]
+    [InlineData("0", "0 * (+oo) + 1", CheckStatus.NotChecked, "0 has no integral from 0 to 1, also no improper one", "", "But only the engine says that the answer is NaN")]
+    [InlineData("1/x", "cos(+oo)", CheckStatus.ProvedInPart, "1/x has no integral from 0 to 1, also no improper one, as it grows", "whether the answer is NaN: only the engine says so", "")]
+    [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "the integral of 5 from 0 to 1 is 1/2", "", "But only the engine says that the answer is 1/2")]
+    [InlineData("1/2", "erf(+oo) / 2", CheckStatus.ProvedInPart, "the integral of 1/2 from 0 to 1 is 1/2", "whether the answer is 1/2: only the engine says so", "")]
+    public void WhatTheEngineSaysIsNamed(string f, string value, CheckStatus status, string claim, string leftOut, string reason)
+    {
+        var result = Check(f, "0", "1", value);
+        output.WriteLine($"{result} {string.Join("; ", result.LeftOut)}");
+        Assert.Equal(status, result.Status);
+        Assert.StartsWith(claim, result.Claim);
+        Assert.Equal(leftOut, string.Join("; ", result.LeftOut));
+        Assert.EndsWith(reason, result.Reason);
+    }
+
     /// <summary>erf(20) and 1 - 10^(-101) are below 1, and 1 + 10^(-101) is above it. The engine rounds all of them to 1. So what it works out is no part of a claim.</summary>
     [Theory]
     [InlineData("limit(erf(20)^t, t, +oo)")]
