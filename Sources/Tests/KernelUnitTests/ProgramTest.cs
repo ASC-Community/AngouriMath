@@ -91,7 +91,7 @@ public class ProgramTest
         var (code, output, _) = Ran("", "--help");
         Assert.Equal(0, code);
         var examples = output.Split('\'').Where(part => part.StartsWith('{')).ToList();
-        Assert.Equal(13, examples.Count);
+        Assert.Equal(14, examples.Count);
         foreach (var example in examples) Assert.StartsWith(Proved, Claims.Check(example));
     }
 
@@ -342,12 +342,12 @@ public class ProgramTest
     }
 
     /// <summary>The other example, of an integral that there is not.</summary>
-    [Fact] public void TheExampleWithAPole()
+    [Fact] public void TheExampleWithoutAnIntegral()
     {
         var description = (string)Tool("check_integral")["description"]!;
         var example = description[description.LastIndexOf('{')..(description.LastIndexOf('}') + 1)];
         Assert.StartsWith(" is proved.", description[(description.LastIndexOf('}') + 1)..]);
-        Assert.StartsWith("""{"status":"proved","claim":"f = 1/x has no integral from -1 to 1, """, Claims.Check(example));
+        Assert.StartsWith("""{"status":"proved","claim":"f = 1/x has no integral from 1 to infinity, """, Claims.Check(example));
     }
 
     [Fact] public void EachToolSaysWhatTheAnswerMeans()
@@ -359,7 +359,7 @@ public class ProgramTest
     }
 
     /// <summary>A model reads it in every conversation. These are 3,179 input tokens for Claude Haiku 5.5, measured with 5,776 characters.</summary>
-    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 6_710);
+    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 6_700);
 
     /// <summary>The API of Claude refuses other names, and a client leaves out a tool that has one.</summary>
     [Fact] public void TheNamesInTheSchemasAreTakenByClients()
@@ -408,7 +408,7 @@ public class ProgramTest
     [Theory]
     [InlineData("refuted", """{"antiderivative": "ln(-x)", "of": "-1/x", "for_all": "x"}""")]
     [InlineData("unknown", """{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1"}""")]
-    [InlineData("unknown", """{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""")]
+    [InlineData("refuted", """{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "antiderivative": "-1/x"}""")]
     [InlineData("proved", """{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "-pi/2", "antiderivative": "arctan(1/x)"}""")]
     [InlineData("refuted", """{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "pi/2", "antiderivative": "arctan(1/x)"}""")]
     [InlineData("unknown", """{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "none", "pole": "0"}""")]
@@ -420,7 +420,7 @@ public class ProgramTest
     [InlineData("declined", """{"left": "log(100)", "relation": "=", "right": "2"}""")]
     [InlineData("declined", """{"left": "arccot(-1)", "relation": "<", "right": "0"}""")]
     [InlineData("declined", """{"left": "arcsec(2) + arccsc(2)", "relation": "=", "right": "pi/2"}""")]
-    [InlineData("unknown", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""")]
+    [InlineData("refuted", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""")]
     [InlineData("proved", """{"integral_of": "1/(2 + cos(x))", "from": "0", "to": "2pi", "is": "2pi/sqrt(3)", "antiderivative": "2arctan(tan(x/2)/sqrt(3))/sqrt(3)"}""")]
     [InlineData("refuted", """{"integral_of": "1/(2 + cos(x))", "from": "0", "to": "2pi", "is": "0", "antiderivative": "2arctan(tan(x/2)/sqrt(3))/sqrt(3)"}""")]
     [InlineData("declined", """{"antiderivative": "x + C", "of": "1", "for_all": "x"}""")]
@@ -432,8 +432,14 @@ public class ProgramTest
     [InlineData("declined", """{"from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""")]
     [InlineData("proved", """{"integral_of": "e^(-x)", "from": "0", "to": "infinity", "is": "1", "antiderivative": "-e^(-x)"}""")]
     [InlineData("proved", """{"integral_of": "1/x^2", "from": "-infinity", "to": "-1", "is": "1", "antiderivative": "-1/x"}""")]
-    [InlineData("unknown", """{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"}""")]
-    [InlineData("unknown", """{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none", "pole": "0"}""")]
+    [InlineData("proved", """{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"}""")]
+    [InlineData("refuted", """{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "0", "antiderivative": "ln(x)"}""")]
+    [InlineData("proved", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "none"}""")]
+    [InlineData("unknown", """{"integral_of": "tan(x)", "from": "0", "to": "pi", "is": "none"}""")]
+    [InlineData("proved", """{"integral_of": "tan(x)", "from": "0", "to": "pi", "is": "none", "pole": "pi/2"}""")]
+    [InlineData("unknown", """{"integral_of": "2 + sin(x)", "from": "0", "to": "infinity", "is": "none"}""")]
+    [InlineData("proved", """{"integral_of": "2 + sin(x)", "from": "0", "to": "infinity", "is": "none", "antiderivative": "2x - cos(x)"}""")]
+    [InlineData("unknown", """{"integral_of": "sin(x)", "from": "0", "to": "infinity", "is": "none", "antiderivative": "-cos(x)"}""")]
     [InlineData("declined", """{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none", "pole": "infinity"}""")]
     [InlineData("proved", """{"integral_of": "1/x", "from": "0", "to": "infinity", "is": "none", "pole": "0"}""")]
     [InlineData("refuted", """{"polynomial": "x^2 - a", "over": "real", "roots": ["sqrt(a)", "-sqrt(a)"]}""")]

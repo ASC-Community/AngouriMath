@@ -72,8 +72,8 @@ internal static class Tools
         $$"""
         Check a definite integral over x. This is proved: {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}
 
-        "antiderivative" is a help, not part of the claim; without it no value is proved. Does it jump or have no value between the ends, as arctan(1/x) at 0? Then F(b) - F(a) may be wrong: add up the pieces, with limits from inside. An end can be "infinity" or "-infinity", with the limit of F there.
-        With a pole there may be no integral. To check that, give no antiderivative: {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} is proved. "pole" is the x, a number: that 1/x has no integral from 1 to infinity stays unknown.
+        "antiderivative" F is a help, not part of the claim; without it no value is proved. If it jumps or has no value between the ends, as arctan(1/x) at 0, F(b) - F(a) may be wrong: add up the pieces, with limits from inside. An end can be "infinity" or "-infinity", with the limit of F there.
+        "is": "none" claims that there is no integral, as it grows without limit: {"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"} is proved. It is tried at the ends and 0; for another x give "pole", as "pi/2" for tan(x). F can help.
         Use {{Functions}}. No variable but x.
         """;
 

@@ -68,14 +68,22 @@ public class ReasonsTest
         => Assert.Equal(reason + ": write \"infinity\" or \"-infinity\", with nothing next to it", Reason(Integral(from, to, "\"is\": \"1\", \"antiderivative\": \"-1/x\"")));
 
     [Theory]
-    [InlineData("\"is\": \"infinity\"", "\"is\" has to be a number or \"none\". If")] [InlineData("\"is\": \"-oo\", \"antiderivative\": \"-1/x\"", "\"is\" has to be a number or \"none\". If")]
-    [InlineData("\"is\": \"none\", \"pole\": \"infinity\"", "\"pole\" has to be a number. If")]
-    public void InfinityIsNoNumber(string more, string reason)
-        => Assert.Equal(reason + " f has a pole at 0, \"is\": \"none\" with \"pole\": \"0\" claims that there is no integral. That there is none because of infinity cannot be proved", Reason(Integral("0", "infinity", more)));
+    [InlineData("infinity")] [InlineData("-oo")] [InlineData("divergent")] [InlineData("Diverges")] [InlineData("diverges to infinity")] [InlineData("undefined")] [InlineData("DNE")] [InlineData("nan")]
+    [InlineData("does not exist")] [InlineData("doesn't exist")] [InlineData("no integral")] [InlineData("None")]
+    public void ThereIsNoIntegral(string value)
+    {
+        const string reason = "\"is\" has to be a number, or \"none\": that claims that there is no integral, and does not say whether it is infinite";
+        Assert.Equal(reason, Reason(Integral("0", "infinity", $"\"is\": \"{value}\"")));
+        Assert.Equal(reason, Reason(Integral("0", "1", $"\"is\": \"{value}\", \"antiderivative\": \"-1/x\"")));
+    }
+
+    [Fact] public void APoleIsNotInfinite()
+        => Assert.Equal("\"pole\" has to be a number. An infinite end is tried without it", Reason(Integral("1", "infinity", "\"is\": \"none\", \"pole\": \"infinity\"")));
 
     /// <summary>Infinity is written as it should be, and the reason is about something else.</summary>
     [Theory]
     [InlineData("1", "infinity", "\"is\": \"y\"")] [InlineData("-oo", "-1", "\"is\": \"1\", \"antiderivative\": \"-1/y\"")] [InlineData("y", "2*infinity", "\"is\": \"1\"")] [InlineData("1", "infinity", "\"is\": 1")] [InlineData("1", "foo", "\"is\": \"1\"")]
+    [InlineData("1", "undefined", "\"is\": \"1\"")] [InlineData("1", "2", "\"is\": \"none\", \"pole\": \"none\"")] [InlineData("1", "2", "\"is\": \"nantes\"")]
     public void InfinityIsNotTheReason(string from, string to, string more) => Assert.Equal(Claims.Check(Integral(from, to, more)), Reasons.Check(Integral(from, to, more), Claims.Check));
 
     /// <summary>The reason of the kernel says it better, or it is about something else.</summary>

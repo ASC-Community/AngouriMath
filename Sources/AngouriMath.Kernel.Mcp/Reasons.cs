@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 
 namespace AngouriMath.Kernel.Mcp;
 
-/// <summary>Says more about why a request is declined: which bracket has no partner, how infinity is written, and all the letters that are missing in "for_all".</summary>
+/// <summary>Says more about why a request is declined: which bracket has no partner, how infinity is written and that there is no integral, and all the letters that are missing in "for_all".</summary>
 /// <remarks>The verdict stays "declined". The kernel stops at the first thing that it cannot read, and then repeats the whole text, which can be 2,000 characters.</remarks>
 internal static class Reasons
 {
@@ -46,19 +46,21 @@ internal static class Reasons
     }
 
     private static readonly Regex Infinite = new(@"inf|∞|(?<![a-z])oo(?![a-z])", RegexOptions.IgnoreCase);
+    private static readonly Regex NoValue = new("diverg|undefined|not |n't |none|no integral|^(DNE|NaN)$", RegexOptions.IgnoreCase);
 
-    /// <summary>How infinity is written in a claim about an integral, and where. The kernel only says that it does not know the word.</summary>
+    /// <summary>How infinity is written in a claim about an integral, and where, and how to claim that there is none. The kernel only says that it does not know the word.</summary>
     private static string? Infinity(JsonObject json, string reason, Func<string, string> check)
     {
         foreach (var key in new[] { "from", "to", "is", "pole" })
         {
-            if (Requests.Text(json[key]) is not { } text || !Infinite.IsMatch(text)) continue;
+            if (Requests.Text(json[key]) is not { } text || !Infinite.IsMatch(text) && !(key == "is" && NoValue.IsMatch(text))) continue;
             var withNumber = (JsonObject)json.DeepClone();
             withNumber[key] = "1";
             // If a number does not help, the reason is about something else.
             if ((string?)JsonNode.Parse(check(withNumber.ToJsonString()))!["reason"] == reason) continue;
             return key is "from" or "to" ? $"\"{key}\" is '{Until(text, text.Length - 1)}': write \"infinity\" or \"-infinity\", with nothing next to it"
-                : $"\"{key}\" has to be a number{(key == "is" ? " or \"none\"" : "")}. If f has a pole at 0, \"is\": \"none\" with \"pole\": \"0\" claims that there is no integral. That there is none because of infinity cannot be proved";
+                : key == "is" ? "\"is\" has to be a number, or \"none\": that claims that there is no integral, and does not say whether it is infinite"
+                : "\"pole\" has to be a number. An infinite end is tried without it";
         }
         return null;
     }

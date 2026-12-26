@@ -26,7 +26,8 @@ const string Help = """
       amcheck '{"antiderivative": "arcsin(x/a)", "of": "1/sqrt(a^2 - x^2)", "for_all": ["x", "a"], "if": ["a > 0"]}'
       amcheck '{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}'
       amcheck '{"integral_of": "1/(1 + x^2)", "from": "-infinity", "to": "infinity", "is": "pi", "antiderivative": "arctan(x)"}'
-      amcheck '{"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"}'
+      amcheck '{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"}'
+      amcheck '{"integral_of": "tan(x)", "from": "0", "to": "pi", "is": "none", "pole": "pi/2"}'
       amcheck < claims.txt    one request on each line, one answer on each line; empty lines are left out
       amcheck mcp             serves AI agents over the Model Context Protocol, on standard input and output
 
