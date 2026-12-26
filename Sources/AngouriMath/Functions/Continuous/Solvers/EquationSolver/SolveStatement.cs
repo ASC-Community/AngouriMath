@@ -109,7 +109,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     }
                 index++;
             }
-            if (WithoutNumbersBesideARoot(survivors ?? (IReadOnlyCollection<Entity>)finite, equation, x) is { } apart)
+            if ((survivors?.Count ?? finite.Count) > 1 && !HasAnotherName(equation, x)
+                && WithoutNumbersBesideARoot(survivors ?? (IReadOnlyCollection<Entity>)finite, equation, x) is { } apart)
                 survivors = apart;
             if (survivors is null)
                 return roots;
@@ -129,8 +130,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return survivors.ToSet();
         }
 
+        /// <summary>Whether <paramref name="equation"/> has a name in it other than <paramref name="x"/>. Every solve asks it, so it allocates nothing.</summary>
+        private static bool HasAnotherName(Entity equation, Variable x)
+        {
+            var names = equation.Vars;
+            for (var i = 0; i < names.Count; i++)
+                if (names[i] != x)
+                    return true;
+            return false;
+        }
+
         /// <summary>
-        /// <paramref name="roots"/> without the decimals that are none and lie beside one that is; <see langword="null"/>
+        /// <paramref name="roots"/>, of an equation with no other name in it, without the decimals that are none and lie beside one that is; <see langword="null"/>
         /// where there is no such decimal.
         /// </summary>
         /// <remarks>
@@ -149,7 +160,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         private static List<Entity>? WithoutNumbersBesideARoot(IReadOnlyCollection<Entity> roots, Entity equation, Variable x)
         {
             // Nothing is added to the roots of a polynomial, and two of them can be as near as one likes.
-            if (roots.Count < 2 || roots.All(IsExact) || equation.Vars.Any(name => name != x) || IsPolynomialArithmetic(equation, x))
+            if (roots.All(IsExact) || IsPolynomialArithmetic(equation, x))
                 return null;
             var context = MathS.Settings.DecimalPrecisionContext.Value;
             if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
