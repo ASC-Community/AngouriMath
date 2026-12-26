@@ -277,21 +277,21 @@ public class IntegralToInfinityTest
 
     [Fact] public void InfinityIsNoPole() => Assert.Equal("declined", (string?)None("1/x", "1", "infinity", "infinity")["status"]);
 
-    // ---- a jump and a pole at c. With more than 1024 bits c is rounded for an enclosure, so there less is shown. Next to c, the ends are 10^-(n + 50) away from it.
+    // ---- a jump and a pole at c. With more than 1024 bits c is rounded for an enclosure, but c - c is still 0. Next to c, the ends are 10^-(n + 50) away from it.
 
     private static string OneOver10To(int n) => $"1/1{new string('0', n)}";
 
     [Theory]
-    [InlineData("", "-1", 280, "proved"), InlineData("1/3 + ", "0", 280, "proved"), InlineData("-", "-1", 280, "proved")]
-    [InlineData("", "-1", 400, "unknown"), InlineData("1/3 + ", "0", 400, "unknown"), InlineData("-", "-1", 400, "unknown")]
-    public void AtALongNumber(string before, string below, int n, string shown)
+    [InlineData("", "-1", 280), InlineData("1/3 + ", "0", 280), InlineData("-", "-1", 280)]
+    [InlineData("", "-1", 400), InlineData("1/3 + ", "0", 400), InlineData("-", "-1", 400)]
+    public void AtALongNumber(string before, string below, int n)
     {
         var (c, tiny) = ($"({before}{OneOver10To(n)})", OneOver10To(n + 50));
         string f = $"-1/(1 + (x - {c})^2)", F = $"arctan(1/(x - {c}))", f2 = $"-1/(x - {c})^2", F2 = $"1/(x - {c})";
         // F goes from 0 to -pi/2, and from pi/2 to 0.
         Assert.NotEqual("refuted", Check(f, "-infinity", "infinity", "-pi", F));
         Assert.NotEqual("proved", Check(f, "-infinity", "infinity", "0", F));
-        Assert.Equal(shown, Check(f, c, "infinity", "-pi/2", F));
+        Assert.Equal("proved", Check(f, c, "infinity", "-pi/2", F));
         Assert.NotEqual("proved", Check(f, c, "infinity", "pi/2", F));
         // The first end is below the jump, and the second above it.
         Assert.NotEqual("refuted", Check(f, $"{c} - {tiny}", "infinity", $"-pi/2 - arctan({tiny})", F));
