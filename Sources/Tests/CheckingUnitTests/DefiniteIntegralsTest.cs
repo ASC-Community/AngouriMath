@@ -26,9 +26,9 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1/sqrt(x)", "0", "1", "the integral of 1/sqrt(x) from 0 to 1 is 2*sqrt(1) - 2*sqrt(0)" + Improper)]
     [InlineData("sqrt(1 - x^2)", "0", "1", null)]
     [InlineData("1/(1 + x^2)", "-oo", "+oo", "the integral of 1/(1 + x*x) from -infinity to infinity is 2*(pi/2)/2 - 2*((-pi)/2)/2" + Improper)]
-    [InlineData("e^(-x)", "0", "+oo", "the integral of exp(-x) from 0 to infinity is 1" + Improper)]
+    [InlineData("e^(-x)", "0", "+oo", "the integral of exp(-x) from 0 to infinity is 0 - (-exp(0))" + Improper)]
     // The other way round, and with a jump of the antiderivative at pi.
-    [InlineData("e^(-x)", "+oo", "0", "the integral of exp(-x) from infinity to 0 is -1" + Improper)]
+    [InlineData("e^(-x)", "+oo", "0", "the integral of exp(-x) from infinity to 0 is -exp(0)" + Improper)]
     [InlineData("x", "3", "1", "the integral of x from 3 to 1 is -4")]
     [InlineData("1/(2 + cos(x))", "0", "2 * pi", null)]
     [InlineData("1/x", "2", "2", "the integral of 1/x from 2 to 2 is ln(sqrt(4)) - ln(sqrt(4))")]
@@ -165,7 +165,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     // This x is not the one of f.
     [InlineData("x", "0", "x", "x^2/2", "next to the variable of the integral there is x, and the kernel knows integrals without other letters only")]
     [InlineData("e^(-x^2)", "0", "1", "sqrt(pi)/2 * erf(1)", "Erff has no counterpart in the kernel")]
-    [InlineData("sqrt(x)", "-1", "0", "2/3 * i", "2/3 * i is not a real number that can be written exactly")]
+    [InlineData("sqrt(x)", "-1", "0", "2/3 * i", "i is not a real number that can be written exactly")]
     // No real values, or only the engine has them. For the second one this is right.
     [InlineData("sqrt(x)", "-1", "0", "2/3", "it is not shown that F has a value")]
     [InlineData("x^(1/3)", "-1", "1", "0", "it is not shown that F has a value")]
@@ -232,7 +232,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         }
     }
 
-    /// <summary>F is only a help. With a wrong one nothing wrong is said.</summary>
+    /// <summary>F is only a help. With a wrong one nothing wrong is said. If it does not help, the engine is asked for its own.</summary>
     [Theory]
     [InlineData("x^2", "0", "1", "1/3", "x^3/3", CheckStatus.Proved)]
     [InlineData("x^2", "0", "1", "1/3", "x^3/3 + C", CheckStatus.Proved)]
@@ -243,10 +243,11 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("x^2", "0", "1", "1/3", "piecewise(x provided x > 5, x^3/3 provided x < 5)", CheckStatus.Proved)]
     [InlineData("x^2", "0", "1", "1/2", "x^2/2", CheckStatus.Refuted)]
     [InlineData("e^(-x^2)", "0", "1", "0.746824132812427", "x", CheckStatus.NotChecked)]
-    [InlineData("x^2", "0", "1", "1/3", "a", CheckStatus.NotChecked)]
+    [InlineData("x^2", "0", "1", "1/3", "a", CheckStatus.Proved)]
+    [InlineData("e^(-x^2)", "0", "1", "0.746824132812427", "a", CheckStatus.NotChecked)]
     // F' and f are the same at many points. That is no comparison of the integral with its value.
-    [InlineData("cos(x)", "0", "1", "sin(1)", "2sin(x) * (cos(pi/7) - cos(2pi/7) + cos(3pi/7))", CheckStatus.NotChecked)]
-    [InlineData("x^2", "0", "1", "1/3", "domain(x^3/3, RR)", CheckStatus.NotChecked)]
+    [InlineData("cos(x)", "0", "1", "sin(1)", "2sin(x) * (cos(pi/7) - cos(2pi/7) + cos(3pi/7))", CheckStatus.Proved)]
+    [InlineData("x^2", "0", "1", "1/3", "domain(x^3/3, RR)", CheckStatus.Proved)]
     public void TheHelpNeedNotBeRight(string f, string from, string to, string value, string? F, CheckStatus status)
     {
         var result = Check(f, from, to, value, F);
@@ -254,15 +255,153 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal(status, result.Status);
     }
 
+    /// <summary>A false condition is never proved, and one that is not decided is named. e + pi is irrational, as far as anyone knows. erf(20) is less than 1, and the engine rounds it to 1.</summary>
     [Theory]
-    [InlineData("1/2 provided 1 = 1", CheckStatus.ProvedInPart, "whether the condition 1 = 1 is right", "")]
-    [InlineData("1/3 provided 1 = 2", CheckStatus.NotChecked, "", "without the condition 1 = 2 it is false: the integral is F(b) - F(a), and that is larger")]
-    [InlineData("(1 provided not 2 = 1) - 1/2", CheckStatus.Proved, "", "")]
-    public void AConditionIsNotChecked(string value, CheckStatus status, string leftOut, string reason)
+    [InlineData("x", "1/2 provided 1 = 1", CheckStatus.Proved, "", "")]
+    [InlineData("x", "(1 provided not 2 = 1) - 1/2", CheckStatus.Proved, "", "")]
+    [InlineData("x", "1/2 provided pi > 3 and (e = 2 or not 1 <= 0)", CheckStatus.Proved, "", "")]
+    [InlineData("x", "1/2 provided 1 = 2", CheckStatus.Refuted, "", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
+    [InlineData("x", "1/2 provided pi > 3 and e >= 3", CheckStatus.Refuted, "", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
+    [InlineData("1/x", "5 provided 1 = 2", CheckStatus.NotChecked, "", "the condition 1 = 2 of the answer does not hold, so it has no value")]
+    [InlineData("1/x", "+oo provided 1 = 2", CheckStatus.NotChecked, "", "the condition 1 = 2 of the answer does not hold, so it has no value")]
+    [InlineData("x", "1/2 provided erf(20) in {1}", CheckStatus.ProvedInPart, "whether the condition erf(20) in { 1 } is right", "")]
+    [InlineData("x", "1/3 provided erf(20) = 1", CheckStatus.NotChecked, "", "without the condition erf(20) = 1 it is false: the integral is F(b) - F(a), and that is larger")]
+    [InlineData("x", "1/2 provided 1 = 1 or erf(20) = 1", CheckStatus.ProvedInPart, "whether the condition 1 = 1 or erf(20) = 1 is right", "")]
+    [InlineData("x", "1/2 provided 1 / 0 = 1 / 0", CheckStatus.ProvedInPart, "whether the condition 1 / 0 = 1 / 0 is right", "")]
+    [InlineData("x", "(1 provided erf(20) = 1) - (1/2 provided pi in QQ)", CheckStatus.ProvedInPart, "whether the condition erf(20) = 1 is right; whether the condition pi in QQ is right", "")]
+    // With a division by 0 in it, the engine was asked before, and the condition was lost.
+    [InlineData("x^2", "1/3 + 1/ln(0) provided not (e + pi in QQ)", CheckStatus.ProvedInPart, "whether the condition not e + pi in QQ is right", "")]
+    [InlineData("x^2", "1/3 + 1/ln(0) provided erf(20) in {1}", CheckStatus.ProvedInPart, "whether the condition erf(20) in { 1 } is right", "")]
+    [InlineData("x^2", "1/3 + 1/ln(0) provided not (erf(20) in {1})", CheckStatus.ProvedInPart, "whether the condition not erf(20) in { 1 } is right", "")]
+    [InlineData("1/x", "-ln(0) provided erf(20) in {1}", CheckStatus.ProvedInPart, "whether the rest of it has a real value or goes to this infinity too: if not, this answer is wrong; whether the condition erf(20) in { 1 } is right", "")]
+    [InlineData("1/x", "ln(0) provided erf(20) in {1}", CheckStatus.NotChecked, "", "without the condition erf(20) in { 1 } it is false: a part of it goes to infinity, as it grows")]
+    public void AConditionIsProvedOrNamed(string f, string value, CheckStatus status, string leftOut, string reason)
     {
-        var result = Check("x", "0", "1", value);
+        var result = Check(f, "0", "1", value);
         output.WriteLine($"{result}");
-        Assert.Equal((status, leftOut, reason), (result.Status, string.Join("; ", result.LeftOut), result.Reason));
+        Assert.Equal((status, leftOut), (result.Status, string.Join("; ", result.LeftOut)));
+        Assert.StartsWith(reason, result.Reason);
+        Assert.Equal(reason == "", result.Reason == "");
+    }
+
+    /// <summary>erf(20) and 1 - 10^(-101) are below 1, and 1 + 10^(-101) is above it. The engine rounds all of them to 1. So what it works out is no part of a claim.</summary>
+    [Theory]
+    [InlineData("limit(erf(20)^t, t, +oo)")]
+    [InlineData("limit((1 + 10^(-101))^t, t, +oo)")]
+    [InlineData("limit(e^(-10^20) * t, t, +oo)")]
+    [InlineData("(10^(-101))!")]
+    [InlineData("piecewise(5 provided erf(20) in {1}, 7)")]
+    [InlineData("sum(erf(20), k, 1, 1)")]
+    [InlineData("erf(20)^(+oo)")]
+    [InlineData("derivative(erf(20) * t, t)")]
+    public void WhatOnlyTheEngineKnowsIsNotProved(string value)
+    {
+        foreach (var f in new[] { "0", "1", "5", "7", "1/x", "-1/x" })
+            foreach (var answer in new[] { value, $"{value} + 1/ln(0)", $"{value} - ln(0)" })
+            {
+                var result = Check(f, "0", "1", answer);
+                output.WriteLine($"{f}, {answer}: {result}");
+                Assert.True(result.Status == CheckStatus.NotChecked || result.Status == CheckStatus.ProvedInPart && result.LeftOut.Any(text => text.EndsWith(": only the engine says so")), $"{f}, {answer}: {result}");
+            }
+    }
+
+    /// <summary>What the rules of <see cref="AnswerValue"/> give. NaN is no value, and "?" is what they cannot work out.</summary>
+    [Theory]
+    [InlineData("+oo + 1", "+oo")]
+    [InlineData("1 - (+oo)", "-oo")]
+    [InlineData("+oo - (+oo)", "NaN")]
+    [InlineData("+oo + (+oo)", "+oo")]
+    [InlineData("+oo - (-oo)", "+oo")]
+    [InlineData("(e - 3) * (+oo)", "-oo")]
+    [InlineData("(sqrt(2)^2 - 2) * (+oo)", "?")]
+    [InlineData("0 * (+oo)", "?")]
+    [InlineData("(-oo) * (-oo)", "+oo")]
+    [InlineData("5 / (-oo)", "0")]
+    [InlineData("(+oo) / (2 - e)", "-oo")]
+    [InlineData("(+oo) / (+oo)", "NaN")]
+    [InlineData("(+oo) / 0", "NaN")]
+    [InlineData("1 / (1 - 1)", "NaN")]
+    [InlineData("1 / (pi - 22/7)^(+oo)", "?")]
+    [InlineData("0^(-1)", "NaN")]
+    [InlineData("0^(-2/3)", "?")]
+    [InlineData("(-oo)^3", "-oo")]
+    [InlineData("(-oo)^4", "+oo")]
+    [InlineData("(-oo)^(-3)", "0")]
+    [InlineData("(+oo)^(1/2)", "+oo")]
+    [InlineData("(-oo)^(1/2)", "?")]
+    [InlineData("(-oo)^(1/3)", "?")]
+    [InlineData("(+oo)^0", "?")]
+    [InlineData("2^(+oo)", "+oo")]
+    [InlineData("(1/2)^(+oo)", "0")]
+    [InlineData("(1/2)^(-oo)", "+oo")]
+    [InlineData("1^(+oo)", "?")]
+    [InlineData("(-2)^(+oo)", "?")]
+    [InlineData("0^(+oo)", "?")]
+    [InlineData("ln(0)", "-oo")]
+    [InlineData("ln(+oo)", "+oo")]
+    [InlineData("ln(-oo)", "?")]
+    [InlineData("log(1/2, 0)", "+oo")]
+    [InlineData("log(1, 0)", "NaN")]
+    [InlineData("log(2, +oo)", "+oo")]
+    [InlineData("arctan(-oo) * 2/pi", "-1")]
+    [InlineData("abs(-oo)", "+oo")]
+    [InlineData("abs(1 - 1)", "0")]
+    [InlineData("sgn(-oo)", "-1")]
+    [InlineData("Ei(0)", "-oo")]
+    [InlineData("Ci(0)", "-oo")]
+    [InlineData("li(1)", "-oo")]
+    [InlineData("Ei(1) + (+oo)", "?")]
+    [InlineData("sin(1/0)", "NaN")]
+    [InlineData("cos(+oo)", "?")]
+    [InlineData("1 / 0 * 0", "NaN")]
+    [InlineData("-(-oo) * 10^(-1000)", "+oo")]
+    [InlineData("0 * limit(t, t, +oo)", "?")]
+    public void TheRulesForInfinity(string answer, string value)
+    {
+        var worked = new AnswerValue("x").Of(answer);
+        output.WriteLine($"{worked}");
+        if (worked is Entity.Number.Real { IsFinite: false }) Assert.Equal(value, $"{worked}");
+        else if (new Translation("x", worked).Of(worked) is { } term && Enclosure.Of(term, 256) is { } known) Assert.True(known.Low <= int.Parse(value) && known.High >= int.Parse(value), $"{term}");
+        else Assert.Equal("?", value);
+    }
+
+    /// <summary>Which F it is about is said, and that is not the one of the engine if one was given.</summary>
+    [Theory]
+    [InlineData("e^(-x^2)", null, "the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted")]
+    [InlineData("e^(-x^2)", "erf(x)", "neither the antiderivative that was given nor one of the engine is one that the kernel can read, and without an antiderivative this can only be refuted")]
+    [InlineData("e^(-x^2)", "x", "F' = f is false for the antiderivative F that was given: ")]
+    public void ItIsSaidWhichFIsMeant(string f, string? F, string reason) => Assert.StartsWith(reason, Check(f, "0", "1", "0.746824132812427", F).Reason);
+
+    /// <summary>The engine has a time for its help. Without it, what the kernel can do alone is still done.</summary>
+    [Theory]
+    [InlineData("x^2", "1/3", null, CheckStatus.NotChecked, "the engine took too long to help: the engine finds no antiderivative")]
+    [InlineData("x^2", "1/3 + 1/ln(0) * cos(+oo)", null, CheckStatus.NotChecked, "the engine took too long to help")]
+    [InlineData("x^2", "1/3", "x^3/3", CheckStatus.Proved, "")]
+    [InlineData("x^2", "2", null, CheckStatus.Refuted, "the integral is smaller, by the bounds of f")]
+    public void TheEngineHasNoTime(string f, string value, string? F, CheckStatus status, string reason)
+    {
+        var result = AnswerCheck.IsDefiniteIntegral(f, "x", 0, 1, value, F is null ? null : (Entity)F, TimeSpan.Zero);
+        output.WriteLine($"{result}");
+        Assert.Equal(status, result.Status);
+        Assert.StartsWith(reason, result.Reason);
+    }
+
+    /// <summary>The engine needs most of a minute for an antiderivative of this one, and it is stopped.</summary>
+    [Fact]
+    public void TheEngineIsStopped()
+        => Assert.StartsWith("the engine took too long to help", AnswerCheck.IsDefiniteIntegral("sin(x)^3 * cos(2x)^4 * e^x * ln(1 + x^2)", "x", 0, 1, "0.0022924712526222", null, TimeSpan.FromSeconds(1)).Reason);
+
+    [Fact]
+    public void ANumberWithTooManyDigits() => Assert.Equal("1.5E+100000 is too large or too small", Check("x", "0", "1", "1.5E+100000").Reason);
+
+    /// <summary>All 8 digits are right. This is refuted for what the number stands for, and that is said.</summary>
+    [Fact]
+    public void ANumberWithFewDigits()
+    {
+        var result = Check("1/x", "1", "2", "0.69314718");
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.StartsWith("the integral of 1/x from 1 to 2 is between 0.6931471799306 and 0.6931471800694", result.Claim);
+        Assert.Equal("the integral is F(b) - F(a), and that is larger; 0.69314718 has only 8 digits, and it is right here only if the integral is within 10^(-10) times its size", result.Reason);
     }
 
     /// <summary>The engine has 1/2 for the integral of e over e. As a number, e has another one.</summary>

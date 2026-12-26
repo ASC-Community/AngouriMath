@@ -83,7 +83,7 @@ integral from a to b	integral((x mod 5) * e^x, x, 0, 2)	NotChecked	Modf has no c
 integral from a to b	integral((x provided x > 1/2), x, 0, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral((x^2 + 1)/(x^2 + x), x, -1, 0)	NotChecked	the answer is still an integral
 integral from a to b	integral((x^2 + x - 1)/(x^5 - 2x^4 + x^3 - 2x^2 + x + 1), x, 2, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
-integral from a to b	integral((x^2 + x)/(x + 1) e^(-x), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
+integral from a to b	integral((x^2 + x)/(x + 1) e^(-x), x, 0, +oo)	NotChecked	Eif has no counterpart in the kernel
 integral from a to b	integral((x^3 + 2)/(x^4 - 2x^3 - 2x + 3), x, 3, +oo)	ProvedInPart	
 integral from a to b	integral(-1/x, x, -1, 0)	ProvedInPart	
 integral from a to b	integral(1 / (sqrt(x) + x^(1/3)), x, -2, -1)	NotChecked	the answer is still an integral
@@ -106,7 +106,7 @@ integral from a to b	integral(1/(x^5 + x + 1), x, 0, +oo)	NotChecked	SumOverSetf
 integral from a to b	integral(1/(x^5 + x + 1), x, 1, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral(1/cos(x)^2, x, 0, pi)	ProvedInPart	
 integral from a to b	integral(1/sqrt(abs(x - 1)), x, 0, 2)	NotChecked	near x = 507/512 it is not shown that F has a value, and F' and f for all x but finitely many
-integral from a to b	integral(1/sqrt(abs(x^2 - 1)), x, 0, 2)	NotChecked	without an antiderivative this can only be refuted
+integral from a to b	integral(1/sqrt(abs(x^2 - 1)), x, 0, 2)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
 integral from a to b	integral(1/sqrt(x) * sgn(ln(x)), x, -pi, pi)	NotChecked	the answer is still an integral
 integral from a to b	integral(1/x, x, -1, 0)	ProvedInPart	
 integral from a to b	integral(1/x, x, -oo, -1)	ProvedInPart	
@@ -136,7 +136,7 @@ integral from a to b	integral(conj(ln(x) + i), x, -2, -1)	NotChecked	Conjugatef 
 integral from a to b	integral(conj(ln(x)), x, -1, 1)	NotChecked	Conjugatef has no counterpart in the kernel
 integral from a to b	integral(conj(x * sqrt(x)), x, -1, 0)	NotChecked	Conjugatef has no counterpart in the kernel
 integral from a to b	integral(cos(x)/x, x, 0, 1)	ProvedInPart	
-integral from a to b	integral(e^(-x^2), x, -oo, +oo)	NotChecked	without an antiderivative this can only be refuted
+integral from a to b	integral(e^(-x^2), x, -oo, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
 integral from a to b	integral(e^e^e^x, x, 0, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(e^x arg(1 - x), x, 0, 3)	NotChecked	Argf has no counterpart in the kernel
 integral from a to b	integral(e^x arg(x - 1), x, 0, 3)	NotChecked	Argf has no counterpart in the kernel
@@ -169,19 +169,19 @@ integral from a to b	integral(ln(1 + 2x)/(1 + x)^2, x, 0, +oo)	NotChecked	the an
 integral from a to b	integral(ln(1 + 3x)/(1 + x)^2, x, 0, +oo)	NotChecked	the answer is still an integral
 integral from a to b	integral(ln(ln(x)), x, 0, 2)	NotChecked	the answer is still an integral
 integral from a to b	integral(ln(x - 3), x, 0, 1)	NotChecked	no value is shown for the answer
-integral from a to b	integral(ln(x) (1 + x^2)/(1 + x^4), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x) (1 + x^2)/(1 + x^4), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
 integral from a to b	integral(ln(x) * li(2x), x, -1, -1/2)	NotChecked	Lif has no counterpart in the kernel
 integral from a to b	integral(ln(x) * li(2x), x, -pi, -1)	NotChecked	Lif has no counterpart in the kernel
 integral from a to b	integral(ln(x) arg(x^2 - 2), x, 1, 3)	NotChecked	Argf has no counterpart in the kernel
 integral from a to b	integral(ln(x) x/(x^2 + 1), x, 0, +oo)	NotChecked	the answer is still an integral
 integral from a to b	integral(ln(x), x, -1, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(ln(x), x, -2, -1)	NotChecked	no value is shown for the answer
-integral from a to b	integral(ln(x)/(1 + x^2), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral(ln(x)/(4 + x^2), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral(ln(x)/(9 + x^2), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral(ln(x)/(x^2 + 2x + 4), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral(ln(x)/(x^2 + 3), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
-integral from a to b	integral(ln(x)/(x^2 + x + 1), x, 0, +oo)	NotChecked	without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(1 + x^2), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(4 + x^2), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(9 + x^2), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(x^2 + 2x + 4), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(x^2 + 3), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
+integral from a to b	integral(ln(x)/(x^2 + x + 1), x, 0, +oo)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
 integral from a to b	integral(ln(x)/(x^2 - 3x + 1), x, 0, +oo)	NotChecked	the answer is still an integral
 integral from a to b	integral(ln(x)^2, x, -2, -1)	NotChecked	no value is shown for the answer
 integral from a to b	integral(log(10, x), x, -2, -1)	NotChecked	no value is shown for the answer
@@ -209,14 +209,14 @@ integral from a to b	integral(sqrt(-x) / ln(-x), x, -4, -2)	NotChecked	Eif has n
 integral from a to b	integral(sqrt(x * (1 + x^(1/3))^2), x, -3, -2)	NotChecked	no value is shown for the answer
 integral from a to b	integral(sqrt(x) * sqrt(1 + x^(1/3)), x, -3, -2)	NotChecked	it has more than 2000 parts
 integral from a to b	integral(sqrt(x) / (1 + x^(1/3)), x, -3, -2)	NotChecked	no value is shown for the answer
-integral from a to b	integral(sqrt(x), x, -1, 1)	NotChecked	2/3 + 2/3 * i is not a real number that can be written exactly
+integral from a to b	integral(sqrt(x), x, -1, 1)	NotChecked	no value is shown for the answer
 integral from a to b	integral(sqrt(x), x, -oo, +oo)	NotChecked	the answer is still an integral
 integral from a to b	integral(tan(x), x, pi/2, 3 pi/4)	ProvedInPart	
 integral from a to b	integral(x * Ci(sqrt(x)), x, -1, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(x * li(sqrt(x)), x, -2, 2)	NotChecked	the answer is still an integral
 integral from a to b	integral(x * li(sqrt(x)), x, 0, 2)	NotChecked	Lif has no counterpart in the kernel
 integral from a to b	integral(x * ln(x), x, -2, -1)	NotChecked	no value is shown for the answer
-integral from a to b	integral(x * sgn(sqrt(x - 1)), x, -2, -1)	NotChecked	-3/2 * i is not a real number that can be written exactly
+integral from a to b	integral(x * sgn(sqrt(x - 1)), x, -2, -1)	NotChecked	i is not a real number that can be written exactly
 integral from a to b	integral(x * sgn(x^2 + i), x, 0, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(x + i * x^2, x, -oo, +oo)	NotChecked	i is not a real number that can be written exactly
 integral from a to b	integral(x abs(ln(x)), x, -2, -1)	NotChecked	the answer is still an integral
@@ -225,11 +225,11 @@ integral from a to b	integral(x ln(x), x, -1, 0)	NotChecked	the answer is still 
 integral from a to b	integral(x ln(x)/(1 + x^2)^2, x, 0, +oo)	NotChecked	near x = infinity it is not shown that F has a value, and F' and f for all x but finitely many
 integral from a to b	integral(x mod 1, x, 0, 3)	NotChecked	Modf has no counterpart in the kernel
 integral from a to b	integral(x mod pi, x, 0, 10)	NotChecked	Modf has no counterpart in the kernel
-integral from a to b	integral(x sgn(sqrt(2 x + 1)), x, -3, -1/2)	NotChecked	-35/8 * i is not a real number that can be written exactly
-integral from a to b	integral(x sgn(sqrt(x - 1)), x, -2, -1)	NotChecked	-3/2 * i is not a real number that can be written exactly
+integral from a to b	integral(x sgn(sqrt(2 x + 1)), x, -3, -1/2)	NotChecked	i is not a real number that can be written exactly
+integral from a to b	integral(x sgn(sqrt(x - 1)), x, -2, -1)	NotChecked	i is not a real number that can be written exactly
 integral from a to b	integral(x/(x^2 - 1), x, 0, 1)	ProvedInPart	
 integral from a to b	integral(x/(x^3 + x + 1), x, 0, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
-integral from a to b	integral(x^(1/3), x, -1, 1)	NotChecked	near x = -1 it is not shown that F has a value, and F' and f for all x but finitely many
+integral from a to b	integral(x^(1/3), x, -1, 1)	NotChecked	no value is shown for the answer
 integral from a to b	integral(x^2 * artanh(1 - x), x, 3, +oo)	NotChecked	-oo + +ooi is not a real number that can be written exactly
 integral from a to b	integral(x^2 * artanh(x + 1), x, -oo, -2)	NotChecked	the answer is still an integral
 integral from a to b	integral(x^2 * sqrt(x), x, -oo, +oo)	NotChecked	the answer is still an integral

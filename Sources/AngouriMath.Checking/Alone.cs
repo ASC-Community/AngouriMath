@@ -21,18 +21,21 @@ internal static class Alone
     // Entities are nested up to 200 deep. 1 MB is enough for most of what is done with those.
     private const int BytesOfStack = 64 << 20;
 
-    public static Checked Do(Func<Checked> check)
+    public static Checked Do(Func<Checked> check) => Do(check, Timeout.InfiniteTimeSpan)!;
+
+    /// <summary>The same for any question. If there is no answer in time, this is null, and the thread goes on until it comes to its end.</summary>
+    public static T? Do<T>(Func<T?> question, TimeSpan most) where T : class
     {
-        Checked? result = null;
+        T? result = null;
         ExceptionDispatchInfo? error = null;
         var thread = new Thread(() =>
         {
-            try { result = check(); }
+            try { result = question(); }
             catch (Exception e) { error = ExceptionDispatchInfo.Capture(e); }
         }, BytesOfStack) { IsBackground = true, CurrentCulture = CultureInfo.InvariantCulture };
         thread.UnsafeStart();
-        thread.Join();
+        if (!thread.Join(most)) return null;
         error?.Throw();
-        return result!;
+        return result;
     }
 }

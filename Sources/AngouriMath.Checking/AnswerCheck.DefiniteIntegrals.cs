@@ -20,7 +20,8 @@ public static partial class AnswerCheck
     /// The integral is that of <see cref="DefiniteIntegral"/>. f has a real value for all x between the ends but finitely many. Those cut the line into pieces. Each piece has its own integral, as a limit at both of its ends.
     /// So 1/x has no integral from -1 to 1, though the two sides cancel each other. The value "NaN" claims that there is no integral.
     /// The value infinity claims that a piece goes to infinity, and that each other one does too or has an integral. For -infinity it is the same with -f.
-    /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, the values that the engine has for f have this integral, and it is the value that the engine has for the answer.
+    /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, the values that the engine has for f have this integral, and it is the value of the answer: that of its term, or what the rules of <see cref="AnswerValue"/> give.
+    /// Conditions of the answer are decided by the kernel. One that is not is named in <see cref="Checked.LeftOut"/>, and so is what only the engine says. Then the status is <see cref="CheckStatus.ProvedInPart"/> at most, and nothing is refuted.
     /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those.
     /// Proof. The claim is proved about the terms. By rule 1 of <see cref="Translation"/> the engine has the same values as the terms wherever those have one. The kernel shows that f has one for all x but finitely many,
     /// and what the engine has there changes no integral. If there is no integral, that is shown next to one place, a number or infinity, by the size of f there, see <see cref="IntegralThatGrows"/>.
@@ -31,16 +32,44 @@ public static partial class AnswerCheck
     /// </remarks>
     /// <param name="f">The integrand.</param><param name="x">Its variable.</param><param name="from">The first end.</param><param name="to">The other end.</param><param name="value">The answer.</param>
     /// <param name="F">An antiderivative of f. It is only a help for the proof, and need not be right. Without it, the engine is asked for one over the real numbers.</param>
-    public static Checked IsDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F = null)
+    /// <param name="limit">How long the engine may take to help. Without it, 10 s.</param>
+    public static Checked IsDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F = null, TimeSpan? limit = null)
+        => Alone.Do(() => CheckDefiniteIntegral(f, x, from, to, value, F, limit));
+
+    private static Checked CheckDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F, TimeSpan? limit)
     {
+        if (limit is { } most) Engine.Most = most;
         if ((WhyNoVariable(x) ?? Translation.WhyNotRead(f, x, from, to, value)) is { } why) return NotChecked(why);
-        if (Translation.PartsOf(value).Any(part => part is Integralf)) return NotChecked("the answer is still an integral");
         // An x in one of the ends is another one than the x of f. And r in a sum over the roots r of a polynomial is none of these.
         if (new[] { from, to, value }.SelectMany(e => e.FreeVariables).Concat(f.FreeVariables.Where(v => v.Name != x.Name)).Where(v => v is not Constant).Select(v => v.Name).ToHashSet() is { Count: > 0 } names)
             return NotChecked($"next to the variable of the integral there {(names.Count == 1 ? "is" : "are")} {string.Join(", ", names.Order(StringComparer.Ordinal))}, and the kernel knows integrals without other letters only");
-        // Such as "+oo - 1", or a sum of values with conditions: the engine works out what is meant.
-        var (bare, condition) = WithoutCondition(value);
-        if (bare is not Number && (new Translation(x.Name, bare).Of(bare) is not { } written || Enclosure.Of(written, 256) is null)) (bare, condition) = WithoutCondition(value.InnerSimplified);
+        var answer = new AnswerValue(x.Name);
+        var bare = answer.Of(value);
+        // This has no value. But it is an answer about another case, and not the claim that there is no integral.
+        if (answer.False is { } isFalse)
+            return CheckWith(bare, answer.Conditions) is { Status: CheckStatus.Refuted } wrong ? wrong : NotChecked($"the condition {Translation.Text(isFalse)} of the answer does not hold, so it has no value");
+        if (Translation.PartsOf(bare).Any(part => part is Integralf)) return NotChecked("the answer is still an integral");
+        // If there is no rule for an infinity in it, the engine is asked, and what follows from that is not called proved or refuted.
+        if (!answer.IsStuck) return CheckWith(bare, answer.Conditions);
+        if (Engine.WorkedOut(bare) is not { } worked) return NotChecked(TooLate);
+        var again = new AnswerValue(x.Name);
+        var number = again.Of(worked);
+        var said = CheckWith(number, [.. answer.Conditions, .. again.Conditions]);
+        var text = Translation.Text(number);
+        return said.Status switch
+        {
+            CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Reason = $"{said.Reason}. But only the engine says that the answer is {text}" },
+            CheckStatus.Proved or CheckStatus.ProvedInPart => said with { Status = CheckStatus.ProvedInPart, LeftOut = [.. said.LeftOut, $"whether the answer is {text}: only the engine says so"] },
+            _ => said
+        };
+
+        Checked CheckWith(Entity bare, List<Entity> conditions) => CheckIntegralIs(f, x, from, to, bare, conditions, F, hasNoValue: bare == MathS.NaN && value != MathS.NaN);
+    }
+
+    private const string TooLate = "the engine took too long to help";
+
+    private static Checked CheckIntegralIs(Entity f, Variable x, Entity from, Entity to, Entity bare, List<Entity> conditions, Entity? F, bool hasNoValue)
+    {
         var translation = new Translation(x.Name, f, from, to, bare);
         if (translation.Of(f) is not { } term || EndOf(from, translation) is not { } a || EndOf(to, translation) is not { } b) return NotChecked(translation.WhyNot!);
         var integral = new Integral(f, x, term, a, b, F);
@@ -48,7 +77,7 @@ public static partial class AnswerCheck
 
         if (bare is Real { IsFinite: false } none)
         {
-            var claim = none.IsNaN ? $"{term} has no integral from {a} to {b}, also no improper one" : $"{about} is {(none.IsNegative ? "-infinity" : "infinity")}";
+            var claim = none.IsNaN ? $"{term} has no integral from {a} to {b}, also no improper one{(hasNoValue ? ", as the answer has no value" : "")}" : $"{about} is {(none.IsNegative ? "-infinity" : "infinity")}";
             if (none.IsNaN && integral.WhyNone(term) is { } grows) return Said(new Finding.Proved(), $"{claim}, {grows}");
             if (!none.IsNaN && integral.Direction is var direction and not 0)
             {
@@ -68,9 +97,10 @@ public static partial class AnswerCheck
         }
         if (bare is Real { IsFinite: true } rounded and not Rational)
         {
-            if (FractionOf(rounded) is not { } number) return NotChecked($"{Translation.Text(bare)} is too large or too small");
+            if (FractionOf(rounded) is not { } number) return NotChecked($"{Near.TextOf(bare)} is too large or too small");
             var near = Around(number, number, 10);
-            return AboutANumber(integral.OrNone(integral.IsIn(near)), $"is between {Decimal(near.From)} and {Decimal(near.To)}");
+            var finding = integral.OrNone(integral.IsIn(near));
+            return AboutANumber(finding is Finding.Refuted(var whyNot) ? new Finding.Refuted(whyNot + FewDigits(rounded, "the integral")) : finding, $"is between {Decimal(near.From)} and {Decimal(near.To)}");
         }
         if (translation.Of(bare) is not { } claimed) return NotChecked(translation.WhyNot!);
         if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(integral.OrNone(new Finding.Unknown("no value is shown for the answer")), $"is {claimed}");
@@ -84,7 +114,7 @@ public static partial class AnswerCheck
 
         // What is said of points in a reason is about F here, and not about the claim.
         Checked Said(Finding finding, string claim, params string[] leftOut)
-            => Result(finding, claim, translation, [condition], () => [.. leftOut]) is var said && finding is Finding.Unknown ? said with { Status = CheckStatus.NotChecked } : said;
+            => Result(finding, claim, translation, [.. conditions], () => [.. leftOut]) is var said && finding is Finding.Unknown ? said with { Status = CheckStatus.NotChecked, Reason = Engine.IsLate ? $"{TooLate}: {said.Reason}" : said.Reason } : said;
     }
 
     private static IntegralEnd? EndOf(Entity e, Translation translation)
@@ -93,7 +123,18 @@ public static partial class AnswerCheck
     /// <summary>What the kernel says about the integral of one f from a to b.</summary>
     private sealed class Integral(Entity f, Variable x, Term term, IntegralEnd a, IntegralEnd b, Entity? F)
     {
-        private readonly List<Term> antiderivatives = [.. Antiderivatives(f, x, F)];
+        // The words of the kernel. It does not know who gave the F.
+        private const string WasGiven = "the antiderivative F that was given", WithoutF = "without an antiderivative this can only be refuted";
+
+        private readonly List<Term> given = F is null ? [] : [.. Terms(F, x)];
+        // The engine is asked only if it is needed.
+        private readonly Lazy<List<Term>> found = new(() => [.. FromTheEngine(f, x)]);
+
+        private IEnumerable<(Term F, bool IsGiven)> Antiderivatives()
+        {
+            foreach (var F in given) yield return (F, true);
+            foreach (var F in found.Value) yield return (F, false);
+        }
 
         /// <summary>1 if a is below b, -1 if it is above, and 0 if that is not shown.</summary>
         public int Direction => a.Infinite < b.Infinite ? 1 : a.Infinite > b.Infinite ? -1 : a.Number is { } from && b.Number is { } to ? Decide.SignOf(to - from) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 } : 0;
@@ -104,14 +145,16 @@ public static partial class AnswerCheck
         /// <summary>Whether the integral is this number.</summary>
         public Finding Is(Term value)
         {
-            Finding? unknown = null;
-            foreach (var F in antiderivatives)
+            string? why = null;
+            foreach (var (F, isGiven) in Antiderivatives())
             {
                 var finding = DefiniteIntegral.Is(term, a, b, value, F);
-                if (finding is not Finding.Unknown) return finding;
-                unknown ??= finding;
+                if (finding is not Finding.Unknown(var reason)) return finding;
+                why ??= isGiven ? reason : reason.Replace(WasGiven, "the antiderivative F that the engine found");
             }
-            return unknown ?? DefiniteIntegral.Is(term, a, b, value);
+            if (why is not null) return new Finding.Unknown(why);
+            var bounds = DefiniteIntegral.Is(term, a, b, value);
+            return bounds is Finding.Unknown(WithoutF) ? new Finding.Unknown($"{(F is null ? "the engine finds no antiderivative" : "neither the antiderivative that was given nor one of the engine is one")} that the kernel can read, and {WithoutF}") : bounds;
         }
 
         /// <summary>Whether it is one of these numbers.</summary>
@@ -145,15 +188,10 @@ public static partial class AnswerCheck
             yield return a;
             yield return b;
             if (a.Number is { } from && b.Number is { } to && !DefiniteIntegral.HasValues(term, from, to, out var near) && near is { } place) yield return place;
-            using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
             foreach (var below in Translation.PartsOf(f).Select(Below).OfType<Entity>().Distinct().Where(below => below.ContainsNode(x)))
-                foreach (var zero in Translation.PartsOf(below.SolveEquation(x)).OfType<Set.FiniteSet>().SelectMany(set => set.Elements).SelectMany(OfEachPeriod))
+                foreach (var zero in Engine.Zeros(below, x))
                     if (Translation.WhyNotRead(zero) is null && Translation.NamesIn(zero).Count == 0 && new Translation(x.Name, zero).Of(zero) is { } c) yield return c;
         }
-
-        // Such as 2 pi n, for a whole number n. The ones closest to 0 come first.
-        private static IEnumerable<Entity> OfEachPeriod(Entity zero)
-            => Translation.NamesIn(zero).ToList() is [var n] ? Enumerable.Range(0, 41).Select(k => zero.Substitute(n, k % 2 == 0 ? k / 2 : -(k + 1) / 2).Simplify()) : [zero];
 
         private static Entity? Below(Entity part) => part switch
         {
@@ -168,11 +206,12 @@ public static partial class AnswerCheck
         };
     }
 
-    private static IEnumerable<Term> Antiderivatives(Entity f, Variable x, Entity? F)
+    private static IEnumerable<Term> FromTheEngine(Entity f, Variable x)
+        => (Engine.Antiderivative(f, x) is { } found and not Integralf ? found : WithSigns(f, x)) is { } F ? Terms(F, x) : [];
+
+    /// <summary>The terms that an antiderivative gives, without the constant and without conditions. None if it has no term.</summary>
+    private static IEnumerable<Term> Terms(Entity F, Variable x)
     {
-        using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
-        F ??= f.Integrate(x) is var found and not Integralf ? found : WithSigns(f, x);
-        if (F is null) yield break;
         // Each case of a piecewise can be the one that helps, and no condition is of interest.
         foreach (var one in F is Piecewise { Cases: var cases } ? cases.Select(part => part.Expression) : [F is Sumf(var before, Variable c) && c.Name != x.Name ? before : F])
         {
@@ -192,6 +231,6 @@ public static partial class AnswerCheck
             return signs[known].S * u;
         });
         // The u of a later one can have earlier letters in it.
-        return signs.Count == 0 ? null : Enumerable.Reverse(signs).Aggregate(withLetters.Integrate(x), (F, sign) => F.Substitute(sign.S, MathS.Signum(sign.U)));
+        return signs.Count == 0 ? null : Enumerable.Reverse(signs).Aggregate(Engine.Antiderivative(withLetters, x), (F, sign) => F?.Substitute(sign.S, MathS.Signum(sign.U)));
     }
 }

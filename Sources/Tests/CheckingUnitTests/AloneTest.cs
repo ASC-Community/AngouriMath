@@ -66,6 +66,8 @@ public sealed class AloneTest
             yield return () => Text(AnswerCheck.AreAllRealRoots(equation, "x", answer));
         foreach (var (equation, answer) in new (Entity, Entity)[] { ("x^4 = -4", "{ 1 + i, 1 - i, -1 + i, -1 - i }"), ("x^4 = -1", "{ (-1)^(1/4), i * (-1)^(1/4), -(-1)^(1/4), -i * (-1)^(1/4) }") })
             yield return () => Text(AnswerCheck.AreAllComplexRoots(equation, "x", answer));
+        foreach (var (f, value) in new (Entity, Entity)[] { ("x^2", "1/3"), ("x^2", "0.333334123451234 * 1"), ("x^2", "1/3 + 0.00005"), ("1/(1 + x)", "0.693147180559945"), ("1/sqrt(x)", "2 + 1/ln(0)"), ("1/sqrt(x)", "2 + erf(+oo) - 1"), ("x", "1/2 provided erf(20) in {1}") })
+            yield return () => Text(AnswerCheck.IsDefiniteIntegral(f, "x", 0, 1, value));
     }
 
     private static readonly Func<Entity, Entity>[] Kinds =
@@ -80,5 +82,12 @@ public sealed class AloneTest
         // Not in the answer: the engine works out each element of a list when that is made.
         yield return () => Text(AnswerCheck.AreAllRealRoots(MathS.Equality("x", number), "x", MathS.Sets.Finite(2)));
         yield return () => Text(AnswerCheck.AreAllComplexRoots(MathS.Equality("x", number), "x", MathS.Sets.Finite(2)));
+        foreach (var value in new[] { number, number + 1 / MathS.Ln(0) }) yield return () => Text(AnswerCheck.IsDefiniteIntegral("x", "x", 0, 1, value));
+        yield return () => Text(AnswerCheck.IsDefiniteIntegral(ofX, "x", 0, 1, 1));
+        // Here the engine is asked for an antiderivative, and for the value of the answer. Others take it too long.
+        if (kind != MathS.Sqrt && kind != MathS.Sin) yield break;
+        var less = Enumerable.Range(0, 40).Aggregate((Entity)"x", (e, _) => kind(e));
+        yield return () => Text(AnswerCheck.IsDefiniteIntegral(less, "x", 0, 1, 2));
+        yield return () => Text(AnswerCheck.IsDefiniteIntegral("x", "x", 0, 1, less.Substitute("x", 2) + MathS.Cos(Entity.Number.Real.PositiveInfinity)));
     }
 }
