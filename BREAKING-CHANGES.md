@@ -42,6 +42,27 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.4 — since 2.11.3
 
+### An exact value does not depend on the digits of `DecimalPrecisionContext`, nor on the digits set before
+
+**Silent.** The sines, cosines and tangents that have an exact value were looked up by a decimal, to all but ten of the
+working digits. With twelve digits or fewer the wrong row of the table was read. The rows were worked out once, with the
+digits set at the first use, and no other setting matched them well. They are read by the fraction of the circle now, which
+takes no digits. With 18 to 100 digits set from the start, the values are those of before.
+
+| Input | Digits | Was (2.11.3) | Now |
+|---|---|---|---|
+| `sin(pi/2)` | 10 | `sqrt(3) / 2` | `1` |
+| `tan(pi/4)` | 10 | `sqrt(3)` | `1` |
+| `cos(2 pi/3)` | 10 | `-1` | `-1/2` |
+| `cotan(pi/2)` | 16 | `NaN` | `0` |
+| `sin(pi/3)` | 6 | `sqrt(10 + 2 * sqrt(5)) / 4` | `sqrt(3) / 2` |
+| `integral(sin(x), x, 0, pi)` | 10 | `0` | `2` |
+| `limit(cos(x), x, pi/2)` | 10 | `-1/2` | `0` |
+| `x^2 = 2` | 10 | `{ sqrt(cos(0) * 2) }` | `{ sqrt(2), -sqrt(2) }` |
+| `arccos(x) = pi` | 100, after 50 | `{ }` | `{ -1 }` |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
 ### An equation is left unsolved over the reals where a search found roots off the line alone
 
 **Silent.** An equation no rule solves is searched for roots with Newton's method, from a grid of points near 0. Where it found
@@ -90,6 +111,8 @@ The last has an infinite real part as well, which grows slower. An infinity stan
 no finite part beside it where that part is not finite.
 
 [#3227](https://github.com/asc-community/AngouriMath/issues/3227)
+
+---
 
 ## 2.11.3 — since 2.11.2
 

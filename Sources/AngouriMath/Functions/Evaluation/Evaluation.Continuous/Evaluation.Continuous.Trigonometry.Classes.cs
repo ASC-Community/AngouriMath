@@ -40,25 +40,16 @@ namespace AngouriMath
     
     partial record Entity
     {
-        /// <summary>A lookup in <see cref="TrigonometryTableValues"/>: the value of a function at a real angle.</summary>
-        private delegate bool TableLookup(Complex angle, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? value);
-
-        /// <summary>
-        /// The largest denominator of a number of half turns any table angle has. The tables hold <c>2pi/n</c> for
-        /// <c>n</c> up to 24, a denominator of at most 24 in half turns, and the lookups reach their negations, their
-        /// differences from a half turn and half of each of them, which doubles it.
-        /// </summary>
-        private const int LargestTableDenominator = 48;
+        /// <summary>A lookup in <see cref="TrigonometryTableValues"/>: the value of a function at a part of the circle.</summary>
+        private delegate bool TableLookup(TrigonometryTableValues.PartOfACircle angle, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? value);
 
         /// <summary>
         /// The value at <paramref name="argument"/> of the function <paramref name="function"/>, read off a table by
-        /// <paramref name="lookup"/>. The tables are read by a decimal, which agrees with a table angle to the working
-        /// digits for an angle as near it as that, and for any angle whose decimal has no digits left to reduce by the
-        /// period. An argument that is a rational number of half turns is therefore read through that number: reduced by
-        /// the period exactly, refused where its denominator is one no table angle has, and otherwise looked up at the
-        /// decimal of the reduced angle, which no other table angle is within the working digits of. Read through the
-        /// decimal, <c>sin(pi / 10^100)</c> was 0, <c>cos(pi / 10^100)</c> was 1, and <c>sin(10^100 pi + pi/6)</c> was
-        /// <c>sin(pi/10)</c>. https://github.com/asc-community/AngouriMath/issues/3039
+        /// <paramref name="lookup"/>. A decimal agrees with a table angle to the working digits for an angle as near it
+        /// as that, and for any angle whose decimal has no digits left to reduce by the period. An argument that is a
+        /// rational number of half turns is therefore read through that number: reduced by the period exactly, and refused
+        /// where its denominator is one no table angle has. Read through the decimal, <c>sin(pi / 10^100)</c> was 0,
+        /// <c>cos(pi / 10^100)</c> was 1, and <c>sin(10^100 pi + pi/6)</c> was <c>sin(pi/10)</c>. https://github.com/asc-community/AngouriMath/issues/3039
         /// Any other argument is held to an enclosure, since one nearer a table angle than the working digits reach was
         /// read as it: <c>sin(1/10^99)</c> and <c>sin(pi + 1/10^150)</c> were 0.
         /// https://github.com/asc-community/AngouriMath/issues/2775
@@ -74,21 +65,21 @@ namespace AngouriMath
                 if (reduced.IsNegative)
                     reduced = reduced.Add(two);
                 reduced = reduced.InLowestTerms();
-                if (reduced.Denominator.CompareTo(LargestTableDenominator) > 0)
+                if (reduced.Denominator.CompareTo(TrigonometryTableValues.LargestDenominator / 2) > 0)
                 {
                     value = null;
                     return false;
                 }
-                var angle = Number.CtxMultiply(reduced.ToEDecimal(MathS.Settings.DecimalPrecisionContext), MathS.DecimalConst.pi);
-                return lookup(Real.Create(angle), out value);
+                return lookup(new(reduced.Numerator.ToInt32Checked(), 2 * reduced.Denominator.ToInt32Checked()), out value);
             }
             // A table angle is a rational multiple of pi, which no nonzero algebraic number is.
-            if (IsRationalArithmetic(argument) && argument.Evaled is not Integer { IsZero: true })
+            if (IsRationalArithmetic(argument) && argument.Evaled is not Integer { IsZero: true }
+                || evaluated is not Real { EDecimal: var angle } || TrigonometryTableValues.Nearest(angle) is not { } nearest)
             {
                 value = null;
                 return false;
             }
-            return lookup(evaluated, out value) && IsNotShownApart(function(argument), value);
+            return lookup(nearest, out value) && IsNotShownApart(function(argument), value);
         }
 
         /// <summary>
@@ -239,7 +230,7 @@ namespace AngouriMath
                     {
                         { Evaled: Complex n } when !isExact || !RestsOnARounding(a) =>
                             isExact
-                            ? TableValue(TrigonometryTableValues.PullTan, static x => new Tanf(x), a, n, out var res) ? (1 / res).InnerSimplified : null
+                            ? TableValue(TrigonometryTableValues.PullCotan, static x => new Cotanf(x), a, n, out var res) ? res : null
                             : Number.Cotan(n),
                         _ when Functions.Boolean.QuantifierFacts.WithoutWholePeriods(a, 1, static x => new Cotanf(x), "Complex.tan_add_int_mul_pi") is { } reduced => reduced.InnerSimplified(isExact),
                         _ => null

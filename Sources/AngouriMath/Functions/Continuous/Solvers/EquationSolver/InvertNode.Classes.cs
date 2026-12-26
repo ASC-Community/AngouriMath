@@ -1181,7 +1181,14 @@ namespace AngouriMath
                         return q.CompareTo(At(Low)) is var low && (low < 0 || low == 0 && !LowIn)
                             || q.CompareTo(At(High)) is var high && (high > 0 || high == 0 && !HighIn)
                             || Except is { } except && q.CompareTo(At(except)) == 0;
-                    return angle.Evaled is Complex value && OutsideTheEnds(value);
+                    // Near an end a decimal of the working digits does not tell on which side of it a real angle is.
+                    // https://github.com/asc-community/AngouriMath/issues/3225
+                    return angle.Evaled switch
+                    {
+                        Real when angle.IsConstant => Core.Sets.SetOperators.Order(angle, End(Low)) is -1 || Core.Sets.SetOperators.Order(angle, End(High)) is 1,
+                        Complex value => OutsideTheEnds(value),
+                        _ => false
+                    };
                 }
 
                 /// <summary>
@@ -1624,38 +1631,32 @@ namespace AngouriMath
 
         partial record Arcsinf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // [-pi/2; pi/2]: arcsin(-1) = -pi/2, arcsin(0) = 0, arcsin(1) = pi/2. Off the real line
             // above it at -pi/2 and below it at pi/2: arcsin(-2) = -pi/2 + 1.317i, arcsin(2) = pi/2 - 1.317i.
             [ConstantField] private static readonly PrincipalRange Values = new(-1, true, 1, true, null, 2, true);
             // arcsin(x) = value => x = sin(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Sin, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Sin(value), x)
                     : InvertOntoTheRange(Values, MathS.Sin, value, x));
         }
 
         partial record Arccosf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(0, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi, Real.PositiveInfinity.EDecimal);
             // [0; pi]: arccos(1) = 0, arccos(0) = pi/2, arccos(-1) = pi. Off the real line above it at 0
             // and below it at pi: arccos(2) = 1.317i, arccos(-2) = pi - 1.317i.
             [ConstantField] private static readonly PrincipalRange Values = new(0, true, 1, true, null, 1, true);
             // arccos(x) = value => x = cos(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Cos, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Cos(value), x)
                     : InvertOntoTheRange(Values, MathS.Cos, value, x));
         }
         
         partial record Arctanf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // (-pi/2; pi/2): arctan(-2) = -1.107, arctan(0) = 0, arctan(2) = 1.107. Off the real line
             // below it at -pi/2 and above it at pi/2: arctan(tan(pi/2 + i)) = pi/2 + i, and
             // arctan(tan(pi/2 - i)) = -pi/2 - i.
@@ -1663,15 +1664,13 @@ namespace AngouriMath
             // arctan(x) = value => x = tan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Tan, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Tan(value), x)
                     : InvertOntoTheRange(Values, MathS.Tan, value, x));
         }
 
         partial record Arccotanf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // (-pi/2; pi/2] without 0: arccotan(-2) = -0.464, arccotan(0) = pi/2, arccotan(2) = 0.464.
             // Off the real line as arctan: arccotan(cotan(pi/2 + i)) = pi/2 + i, arccotan(cotan(pi/2 - i))
             // = -pi/2 - i; and only the point 0 is left out, arccotan(cotan(i)) being i.
@@ -1679,7 +1678,7 @@ namespace AngouriMath
             // arccotan(x) = value => x = cotan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Cotan, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Cotan(value), x)
                     : InvertOntoTheRange(Values, MathS.Cotan, value, x));
         }
