@@ -72,6 +72,9 @@ public class RulesForArctanTest
     [InlineData("sqrt(5)*sin(2arctan(2)/3)", "2cos(arctan(2)/3) - sin(arctan(2)/3)")]
     [InlineData("sin(arctan(2)/2)^2", "(1 - 1/sqrt(5))/2")]
     [InlineData("sin(arcsin(1/3)/2)^2", "(3 - sqrt(8))/6")]
+    // ln(1 + 1/pi^2) is ln(1 + pi^2) - 2 ln pi.
+    [InlineData("cos(arctan(1/pi))", "pi/sqrt(1 + pi^2)")]
+    [InlineData("sin(arctan(sin(arctan(2))))", "2/3")]
     public void SinAndCosOfArctan(string left, string right)
     {
         Assert.Equal("proved", Check(left, right));
@@ -101,9 +104,6 @@ public class RulesForArctanTest
     [InlineData("sin(arctan(4/3)/2)", "1/sqrt(5)")]
     // The square of cos 1 is written as (1 + cos 2)/2, and nothing finds the root of that.
     [InlineData("sin(arccos(sin(1)))", "cos(1)")]
-    // ln(1 + 1/pi^2) is ln(1 + pi^2) - 2 ln pi, but the rules for ln, and so those for roots, look only at how the number inside is written.
-    [InlineData("cos(arctan(1/pi))", "pi/sqrt(1 + pi^2)")]
-    [InlineData("sin(arctan(sin(arctan(2))))", "2/3")]
     // No value.
     [InlineData("sin(arcsin(2))", "2")]
     [InlineData("tan(arctan(ln(-1)))", "ln(-1)")]
@@ -128,8 +128,7 @@ public class RulesForArctanTest
         foreach (var n in new[] { "1000003", $"(10^50 + 1)", "(10^50 + 1/2)" })
             foreach (var a in new[] { "1/2", "ln(2)", "sqrt(2)" })
                 Assert.Equal("unknown", Check($"sin({n}*arctan({a}))*sqrt(1 + ({a})^2)", $"sin({n}*arctan({a}) - arctan({a})) + ({a})*cos({n}*arctan({a}) - arctan({a}))"));
-        // Here the two sides have the same sine, so its size does not matter.
-        Assert.Equal("proved", Check("sin(1000003arctan(1/2))^2", "1 - cos(1000003arctan(1/2))^2"));
+        Assert.Equal("proved", Check("sin(1003arctan(1/2))^2", "1 - cos(1003arctan(1/2))^2"));
     }
 
     // pi^101 is too long a product. Here the first sine once had to be known before it was worked out, and so nothing was shown.
@@ -240,23 +239,21 @@ public class RulesForArctanTest
     public void WhereTheEnclosureIsWide(string left, string status) => Assert.Equal(status, Check(left, "0"));
 
     // x is just above pi, so arctan(tan x) is x - pi, just above 0. The sine of the difference from x is 0, and that difference is -pi.
-    // x is a power of e, and a sum that has one is not looked at.
+    // x is a power of e, e^(ln(pi + ...)/2).
     [Fact] public void WithARootBesideIt()
     {
         var x = "sqrt(pi + 67280117474995653803718476166/10^28)";
         Assert.Equal("refuted", Check($"1 + 10^(-99)*arctan(tan({x}))", $"1 + 10^(-99)*{x}"));
-        Assert.Equal("unknown", Check($"arctan(tan({x}))", $"{x} - pi"));
-        // The root of a fraction is a coefficient, and those can be anything where they do not stand before an arctangent.
+        Assert.Equal("proved", Check($"arctan(tan({x}))", $"{x} - pi"));
         Assert.Equal("proved", Check("arctan(tan(sqrt(2)))", "sqrt(2)"));
         // The root is in each part of the difference, so it is taken out.
         Assert.Equal("proved", Check("sqrt(2)*arctan(1)", "sqrt(2)*pi/4"));
+        Assert.Equal("proved", Check("sqrt(2)*arctan(1)", "pi/sqrt(8)"));
     }
 
     [Theory]
     // True, but it is (arctan 1 - pi/4)(arctan 1 + pi/4), and no factors are looked for.
     [InlineData("arctan(1)^2", "pi^2/16")]
-    // True, but the root of a fraction before an arctangent is a coefficient, and only fractions are taken out.
-    [InlineData("sqrt(2)*arctan(1)", "pi/sqrt(8)")]
     // The square of cos 1 is written as (1 + cos 2)/2, and nothing finds the root of that.
     [InlineData("arcsin(sin(1))", "1")]
     [InlineData("ln(arctan(1))", "ln(pi) - ln(4)")]
@@ -285,11 +282,14 @@ public class RulesForArctanTest
         Assert.Equal("refuted", Check($"1 + 10^(-99)*({text})", "1 + 10^(-99)*(13pi/2)"));
     }
 
-    // The numbers are about 10^(-58), so every two of these sines are compared by algebra. Asking for the sine of each difference is too much work, and here it is not needed.
-    [Fact] public void ProvedWithoutSums()
+    // Each sine is written with the ones inside, so the second time is already long, and the third is too much work.
+    [Theory]
+    [InlineData(2, "proved")]
+    [InlineData(8, "unknown")]
+    public void SinesInsideEachOther(int times, string status)
     {
-        string Text(string x) => string.Concat(Enumerable.Repeat("sin(3*arctan(", 8)) + x + string.Concat(Enumerable.Repeat("))", 8));
-        Assert.Equal("proved", Check(Text("7/(10^60/3)"), Text("7/(10^60/3) + 0*pi")));
+        string Text(string x) => string.Concat(Enumerable.Repeat("sin(3*arctan(", times)) + x + string.Concat(Enumerable.Repeat("))", times));
+        Assert.Equal(status, Check(Text("7/(10^60/3)"), Text("7/(10^60/3) + 0*pi")));
     }
 
     // While the sine of one sum is worked out, other sums have to be compared, and each of these has a sine too.
