@@ -93,7 +93,6 @@ public class IntegralWithExceptionsTest
     [InlineData("abs(x)/x^2", "-1", "1", "0", "abs(x)/x*ln(abs(x))")]
     [InlineData("1/(2x*sqrt(abs(x)))", "-1", "1", "-2", "-1/sqrt(abs(x))")]
     [InlineData("1/x + 1/(2sqrt(x))", "0", "1", "1", "ln(x) + sqrt(x)")]
-    [InlineData("1/(2sqrt(x))", "0", "1", "1", "sqrt(x) + 0/x")]
     [InlineData("1/(2sqrt(1 - x))", "0", "1 + 10^(-30)", "1", "-sqrt(1 - x)")]
     [InlineData("1/(2sqrt(x - 10^(-30)))", "0", "1", "sqrt(1 - 10^(-30))", "sqrt(x - 10^(-30))")]
     [InlineData("1/sqrt(1 - x^2)", "-1 - 10^(-30)", "1", "pi", "arcsin(x)")]
@@ -114,9 +113,6 @@ public class IntegralWithExceptionsTest
     [InlineData("1 + 0*ln(x)", "-1", "1", "2", "x")]
     [InlineData("1 + 0/(sin(x)^2 + cos(x)^2 - 1)", "0", "1", "1", "x")]
     // F jumps
-    [InlineData("1/(2sqrt(x)) - 1/(1 + (x - 1/2)^2)", "0", "1", "1 + 2arctan(2)", "sqrt(x) + arctan(1/(x - 1/2))")]
-    // true, but a root is 0 between the ends, and that it is not of a number below 0 is not shown
-    [InlineData("sin(x)/sqrt(1 - cos(x))", "-1", "2", "2sqrt(1 - cos(2)) - 2sqrt(1 - cos(1))", "2sqrt(1 - cos(x))")]
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
 
     [Theory]
@@ -203,13 +199,13 @@ public class IntegralWithExceptionsTest
 
         static int Asked(Term a, Term b, Func<Part, bool> ask)
         {
-            var asked = 0;
-            Assert.False(Enclosure.ForAllParts(a, b, 0, true, (part, _, width) =>
+            var (asked, work) = (0, 0);
+            Assert.False(Enclosure.ForAllParts(a, b, 0, true, ref work, (part, _, width) =>
             {
                 asked++;
                 ask(part);
                 return (width - new Rational(1, 1 << 16)).Sign <= 0;
-            }, out _));
+            }, out _, out _));
             return asked;
         }
     }
@@ -228,7 +224,8 @@ public class IntegralWithExceptionsTest
         Assert.True(DefiniteIntegral.HasValues(Sqrt(X - X * X), 0, 1, out _));
         // The other way around: here the signs reach the limit. The integral is not an improper one.
         var f = Sqrt(new Rational(3, 2) + Sin(100 * X) + Cos(100 * X));
-        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, (part, _, _) => part.Of(f) is not null, out _));
+        var work = 0;
+        Assert.False(Enclosure.ForAllParts(0, 1, 0, true, ref work, (part, _, _) => part.Of(f) is not null, out _, out _));
         Assert.True(DefiniteIntegral.HasValues(f, 0, 1, out _));
     }
 

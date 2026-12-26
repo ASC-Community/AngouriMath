@@ -39,6 +39,11 @@ public class ClaimsTest
     [Fact] public void SquareRoots() => Proved("the real roots of x^2 - 2*x - 7 = 0 are exactly: 1 + sqrt(8); 1 - sqrt(8)", "x^2 - 2x - 7", "real", "1 + 2sqrt(2)", "1 - sqrt(8)");
     [Fact] public void NoRealRoots() => Proved("x^2 + 1 = 0 has no real roots", "x^2 + 1", "real");
     [Fact] public void AFractionNextToAnInterval() => Proved("the real roots of x^4 - 2*x = 0 are exactly: 0; one in (5/4, 13/10)", "x(x^3 - 2)".Replace("x(", "x*("), "real", "0", "(1.25, 1.3)");
+    // (x^2 - 2)(x^3 - 2): the square roots of 2 and its cube root, which is about 1.26.
+    [Fact] public void SquareRootsNextToAnInterval() => Proved("the real roots of x^5 - 2*x^3 - 2*x^2 + 4 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one in (5/4, 13/10)", "(x^2 - 2)*(x^3 - 2)", "real", "sqrt(2)", "-sqrt(2)", "(5/4, 1.3)");
+    [Fact] public void ASquareRootInTheInterval() => Refuted("0 + sqrt(2) is in (1, 2), so a root is given twice", "the real roots of x^2 - 2 = 0 are exactly: 0 + sqrt(2); one in (1, 2)", "x^2 - 2", "real", "sqrt(2)", "(1, 2)");
+    [Fact] public void ANumberThatIsNotRealNextToAnInterval() => Refuted("0 + sqrt(-1) is not real", "the real roots of x^3 + x = 0 are exactly: 0 + sqrt(-1); one in (-1, 1)", "x^3 + x", "real", "i", "(-1, 1)");
+    [Fact] public void AnIntervalWithTheSameEnds() => Proved("the real roots of x^2 - x = 0 are exactly: 1; 0", "x^2 - x", "real", "(1, 1)", "0");
     [Fact] public void TheZeroPolynomial() => Refuted("every number is a root of the zero polynomial", "the complex roots of 0 = 0 are exactly: 0", "x - x", "complex", "0");
     [Fact] public void ANumberThatIsNotARoot() => Refuted("2 is not a root", "the real roots of x - 1 = 0 are exactly: 2", "x - 1", "real", "2");
 
@@ -177,7 +182,7 @@ public class ClaimsTest
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["(-1, 1, 2)"]}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["[-1, 1]"]}""")]
     [InlineData("""{"polynomial": "x", "over": "complex", "roots": ["(-1, 1)"]}""")]
-    [InlineData("""{"polynomial": "x^2 - 2", "over": "real", "roots": ["sqrt(2)", "(-2, -1)"]}""")]
+    [InlineData("""{"polynomial": "x^2 - 2", "over": "real", "roots": ["(-2, -1)", "(1, sqrt(5))"]}""")]
     public void NotRead(string request) => Assert.Equal("declined", (string?)JsonNode.Parse(Claims.Check(request))!["status"]);
 
     [Fact] public void HalfOfASurrogatePair() => NotRead("{\"polynomial\": \"\ud800\", \"over\": \"real\", \"roots\": []}");
@@ -189,6 +194,7 @@ public class ClaimsTest
     // Each denominator is short enough, but the common one has about 40 times as many digits. Without the limit it takes some ten seconds.
     [Fact] public void AHighDegreeWithManyDenominators() => Declined(TooLong, string.Join(" + ", Enumerable.Range(1, 40).Select(k => $"x^{k}/{1125899906842624 + k}")), "real");
     [Fact] public void ARootWithLongNumbers() => Declined(TooLong, "x^100 - 2", "real", "(1, (7^100)^6/(7^100)^6*(1 + 1/7^100)^6)");
+    [Fact] public void ALongRootNextToAnInterval() => Declined(TooLong, "x^100 - 2", "real", "(1, 2)", "(7^100)^6/(7^100)^6*(1 + 1/7^100)^6");
     [Fact] public void AHighDegreeWithShortNumbers() => Proved("the real roots of x^100 - 2 = 0 are exactly: one in (-2, -1); one in (1, 2)", "x^100 - 2", "real", "(-2, -1)", "(1, 2)");
 
     // ---- a root that is written twice is one root, and the claim must not read as if there were two

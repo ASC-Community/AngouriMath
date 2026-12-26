@@ -55,15 +55,14 @@ public class ForEveryXTest
 
     [Theory]
     [InlineData("""{"left": "x", "relation": "=", "right": "x"}""", "'x' is not known here, as this has to be a number. An equation for every x also has \"for_all\": \"x\"")]
-    [InlineData("""{"left": "abs(2)", "relation": "=", "right": "2"}""", "'abs' is not known here: a number is written with fractions, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
     [InlineData("""{"left": "x(x + 1)", "relation": "=", "right": "x", "for_all": "x"}""", "a multiplication sign is missing after x")]
     [InlineData("""{"left": "x^(202/2)", "relation": "=", "right": "x", "for_all": "x"}""", "a power is above 100")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "y"}""", "\"for_all\" has to be \"x\", or a list of letters as in [\"x\", \"a\"]")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": 1}""", "for_all has to be a text")]
-    [InlineData("""{"left": "x^2", "relation": ">=", "right": "0", "for_all": "x"}""", "for all x, \"relation\" has to be =")]
+    [InlineData("""{"left": "x^2 + a^2", "relation": ">=", "right": "0", "for_all": ["x", "a"]}""", "with other letters than x, \"relation\" has to be = for now")]
     [InlineData("""{"left": "x", "right": "x", "for_all": "x"}""", "relation has to be a text")]
     [InlineData("""{"left": "x", "relation": "=", "right": "x", "for_all": "x", "where": "x > 0"}""", "'where' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
-    [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for_all": "x"}""", "'y' is not known here: a number is written with fractions, x, abs, pi, e, sqrt, exp, ln, sin, cos, tan, arctan, arcsin and arccos")]
+    [InlineData("""{"left": "x + y", "relation": "=", "right": "y + x", "for_all": "x"}""", "'y' is not known here: a number is written with fractions, x, pi, e, abs, sqrt, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh and arctanh")]
     [InlineData("""{"left": "x/0", "relation": "=", "right": "1", "for_all": "x"}""", "a division by 0")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0"], "for_all": "x"}""", "'polynomial' is not known: a claim for all x has \"left\", \"relation\" and \"right\", or \"antiderivative\" and \"of\"")]
     public void NotRead(string request, string reason) => Assert.Equal(("declined", reason), ((string?)JsonNode.Parse(Claims.Check(request))!["status"], (string?)JsonNode.Parse(Claims.Check(request))!["reason"]));

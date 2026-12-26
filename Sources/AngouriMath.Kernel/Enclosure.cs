@@ -60,7 +60,9 @@ public readonly partial record struct Enclosure
     {
         switch (term)
         {
-            case Term.Constant(var value): return new(value, value);
+            case Term.Constant(var value): return OfConstant(value, bits + 1024);
+            // Two fractions are added before the sum is rounded. So c - c is 0, and 1 + 10^-5000 - 1 is above 0.
+            case Term.Sum(var a, var b) when Fraction(a) + Fraction(b) is { } sum: return OfConstant(sum, bits + 1024);
             case Term.Sum(var a, var b): return Of(a, bits, depth + 1, known) is { } x && Of(b, bits, depth + 1, known) is { } y ? Sum(x, y, bits) : null;
             case Term.Product(var a, var b): return Of(a, bits, depth + 1, known) is { } p && Of(b, bits, depth + 1, known) is { } q ? Product(p, q, bits) : null;
             // a/b = a (1/b). If b is in [l, h], both above 0 or both below 0, then 1/b is in [1/h, 1/l].
@@ -86,6 +88,26 @@ public readonly partial record struct Enclosure
                 return Of(a, bits, depth + 1, known) is { } z && Arctan(z.Low, bits) is { } first && Arctan(z.High, bits) is { } last ? new(first.Low, last.High) : null;
             default: throw new InvalidOperationException($"A term of an unknown kind: {term}.");
         }
+    }
+
+    // A difference a - b is written as a + -1 b.
+    private static Rational? Fraction(Term term) => term is Term.Constant(var value) ? value : term is Term.Product(Term.Constant(var a), Term.Constant(var b)) ? a * b : null;
+
+    /// <summary>The number itself, or an enclosure of it if it has more bits than this.</summary>
+    /// <remarks>
+    /// The numerator n is from N 2^i to (N + 1) 2^i, where N is n without its last i bits, and N = n >> i for n below 0 too. The denominator is from D 2^j to (D + 1) 2^j in the same way, and D is above 0.
+    /// So n/d is between quotients of these numbers. Without this, one logarithm of a number with 30,000 digits takes as long as a hundred others, and it is worked out again at each point.
+    /// </remarks>
+    private static Enclosure OfConstant(Rational x, int bits)
+    {
+        var (i, j) = (Rest(x.Numerator), Rest(x.Denominator));
+        if (i == 0 && j == 0) return new(x, x);
+        var (n, d) = (First(x.Numerator, i), First(x.Denominator, j));
+        var size = PowerOf2(i - j);
+        return Product(new(n.Low * size, n.High * size), new(1 / d.High, 1 / d.Low), bits);
+
+        int Rest(BigInteger whole) => (int)Math.Max(0, whole.GetBitLength() - bits);
+        static Enclosure First(BigInteger whole, int rest) => new(whole >> rest, (whole >> rest) + (rest == 0 ? 0 : 1));
     }
 
     private static Enclosure Sum(Enclosure a, Enclosure b, int bits) => Rounded(a.Low + b.Low, a.High + b.High, bits);
