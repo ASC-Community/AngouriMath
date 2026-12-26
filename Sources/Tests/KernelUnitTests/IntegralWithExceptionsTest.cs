@@ -89,10 +89,6 @@ public class IntegralWithExceptionsTest
 
     [Theory]
     // F has no value for some x
-    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]
-    [InlineData("abs(x)/x^2", "-1", "1", "0", "abs(x)/x*ln(abs(x))")]
-    [InlineData("1/(2x*sqrt(abs(x)))", "-1", "1", "-2", "-1/sqrt(abs(x))")]
-    [InlineData("1/x + 1/(2sqrt(x))", "0", "1", "1", "ln(x) + sqrt(x)")]
     [InlineData("1/(2sqrt(1 - x))", "0", "1 + 10^(-30)", "1", "-sqrt(1 - x)")]
     [InlineData("1/(2sqrt(x - 10^(-30)))", "0", "1", "sqrt(1 - 10^(-30))", "sqrt(x - 10^(-30))")]
     [InlineData("1/sqrt(1 - x^2)", "-1 - 10^(-30)", "1", "pi", "arcsin(x)")]
@@ -114,6 +110,18 @@ public class IntegralWithExceptionsTest
     [InlineData("1 + 0/(sin(x)^2 + cos(x)^2 - 1)", "0", "1", "1", "x")]
     // F jumps
     public void NotProved(string f, string from, string to, string value, string F) => Assert.Equal("unknown", Check(f, from, to, value, F));
+
+    // Such integrals have no value: f grows too fast at 0 or at an end.
+    [Theory]
+    [InlineData("1/x", "-1", "1", "0", "ln(abs(x))")]
+    [InlineData("abs(x)/x^2", "-1", "1", "0", "abs(x)/x*ln(abs(x))")]
+    [InlineData("1/(2x*sqrt(abs(x)))", "-1", "1", "-2", "-1/sqrt(abs(x))")]
+    [InlineData("1/x + 1/(2sqrt(x))", "0", "1", "1", "ln(x) + sqrt(x)")]
+    public void NoValue(string f, string from, string to, string value, string F)
+    {
+        Assert.Equal("refuted", Check(f, from, to, value, F));
+        Assert.Equal("refuted", Check(f, to, from, $"-({value})", F));
+    }
 
     [Theory]
     [InlineData("1/sqrt(x)", "0", "1", "ln(-1)", "2sqrt(x)")]
