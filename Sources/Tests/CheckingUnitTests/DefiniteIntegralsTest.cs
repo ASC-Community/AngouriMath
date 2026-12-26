@@ -386,6 +386,8 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("(+oo)^(+oo)", "?")]
     [InlineData("(1/ln(0))^2", "0")]
     [InlineData("0^(4/3) + 1", "1")]
+    [InlineData("(1/ln(0) + 2)^3", "8")]
+    [InlineData("abs(sin(pi)) + sgn(sin(pi))", "0")]
     [InlineData("(1 - 1)^(1/3)", "0")]
     [InlineData("abs(1/ln(0) - 2)", "2")]
     [InlineData("abs(1/ln(0)) + sgn(1/ln(0))", "0")]
