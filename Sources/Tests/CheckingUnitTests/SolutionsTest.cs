@@ -119,6 +119,7 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("sqrt(x - 1) = 1", "{ 2, arcsin(sin(1/2)) - 1/2 }", "whether 2*arctan(")]
     // The same number twice, but the kernel does not see it.
     [InlineData("ln(x) = 1", "{ e, e + (10^(-90))^20 }", "whether exp(1) + ")]
+    [InlineData("abs(x) + abs(x-1) + abs(x-2) + abs(x-3) + abs(x-4) + abs(x-5) + abs(x-6) = 30", "{ 51/7, -9/7 }", "whether there are other solutions: it is too much work to see whether")]
     public void ProvedInPart(string equation, string answer, string leftOut)
     {
         var result = Check(equation, answer);
@@ -195,11 +196,31 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("ln(x) = 1", "{ e, 2.71828182845904523536028747135 }", "one between 2.718281828187 and 2.718281828731 and exp(1) are too close to each other")]
     [InlineData("(x - 1) * (x - 1 - 10^(-12))/x = 0", "{ 1.00000000000000001 }", "it is not shown whether a solution is close to 1.00000000000")]
     [InlineData("a/x = 1", "{ a }", "a / x - 1 has x below a line")]
+    // These are polynomial equations for one function of x, with too many roots or too high powers.
+    [InlineData("(sqrt(x) + sqrt(x + 1) + sqrt(x + 2))^40 = 1", "{ }", "it is too much work to see whether it is a polynomial equation for one function of x")]
+    [InlineData("sqrt(x) + sqrt(x+1) + sqrt(x+2) + sqrt(x+3) + sqrt(x+4) + sqrt(x+5) + sqrt(x+6) + sqrt(x+7) + sqrt(x+8) = 30", "{ }", "it is too much work to see whether")]
+    [InlineData("e^(x/101) + e^x = 3", "{ }", "it is too much work to see whether")]
+    [InlineData("e^(101 * x) + e^x = 3", "{ }", "it is too much work to see whether")]
     public void NotChecked(string equation, string answer, string reason)
     {
         var result = Check(equation, answer);
         Assert.Equal(CheckStatus.NotChecked, result.Status);
         Assert.StartsWith(reason, result.Reason);
+    }
+
+    /// <summary>Next to a multiple of 2 pi nothing is shown here, and that takes long. All numbers together have one limit, and after it nothing is refuted.</summary>
+    [Fact]
+    public void TheWorkForAllNumbersHasALimit()
+    {
+        const string Equation = "arccos(cos(x)) * (ln(x) - 1) = 0", Solution = "2.71828182845904523536028747135", Wrong = "9.5";
+        var multiples = string.Join(", ", Enumerable.Range(1, 39).Select(k => (k * 6.283185307179586476925286767m).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(CheckStatus.Refuted, Check(Equation, $"{{ {Solution}, {Wrong} }}").Status);
+        var result = Check(Equation, $"{{ {Solution}, {multiples}, {Wrong} }}");
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.StartsWith("a real solution of", result.Claim);
+        Assert.Contains("one between 2.718281828", result.Claim);
+        Assert.Contains(result.LeftOut, part => part.EndsWith("it is not shown whether a solution is close to 6.28318530718", StringComparison.Ordinal));
+        Assert.Contains("whether 19/2 is a solution: for x = 19/2 it is not shown whether the two sides are equal, and the work for one check is used up", result.LeftOut);
     }
 
     /// <summary>1 is a solution for the engine: (2i)^2 * 2 is -8. That the part of the line below 0 is left out for the same reason does not say so.</summary>

@@ -46,6 +46,10 @@ public static partial class AnswerCheck
         private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null);
 
         private Term l = 0, r = 0;
+        // All numbers together may take some seconds. The work is counted and no clock is read, so the result is the same on each computer. After it, no sign and no value for an interval is shown any more.
+        private readonly Work work = new(4_000_000);
+
+        private string NotShown(string why) => work.TooMuch ? $"{why}, and {UsedUp}" : why;
 
         public Checked Check(List<Entity> answer)
         {
@@ -63,7 +67,7 @@ public static partial class AnswerCheck
                 {
                     if (FractionOf(rounded) is not { } number) return NotChecked($"{Near.TextOf(e)} is too large or too small");
                     var near = Around(number, number, 10);
-                    numbers.Add(new(OneIn(near), near, In(near), $"it is not shown whether a solution is close to {Near.TextOf(e)}", IsRounded: true));
+                    numbers.Add(new(OneIn(near), near, In(near), NotShown($"it is not shown whether a solution is close to {Near.TextOf(e)}"), IsRounded: true));
                     if (numbers[^1].Is == Is.NoSolution) numbers[^1] = numbers[^1] with { Why = $"{Near.TextOf(e)} is not close to a solution{FewDigits(rounded, "a solution")}" };
                 }
                 // An own translation, as one that has refused something refuses all that follows.
@@ -73,7 +77,7 @@ public static partial class AnswerCheck
                     if (Near.Of(e) is not { IsNotReal: false } value) { withoutValue = whyNot; continue; }
                     // Only the engine says where it is, so it is not refuted.
                     var around = Around(value.U, value.U, 10);
-                    numbers.Add(In(around) == Is.Solution ? new(OneIn(around), around, Is.Solution, whyNot, IsRounded: true, value.Text) : new(value.Text, around, Is.NotShown, $"{whyNot}, and by numbers it is not shown that it is close to a solution", IsRounded: true, value.Text));
+                    numbers.Add(In(around) == Is.Solution ? new(OneIn(around), around, Is.Solution, whyNot, IsRounded: true, value.Text) : new(value.Text, around, Is.NotShown, NotShown($"{whyNot}, and by numbers it is not shown that it is close to a solution"), IsRounded: true, value.Text));
                 }
                 else
                 {
@@ -110,7 +114,7 @@ public static partial class AnswerCheck
         /// <summary>A solution that is not among the numbers, or why it is not shown that there is none, or what is left out if it is.</summary>
         private (string? Missing, string? WhyNotAll, List<string> LeftOut) Others(List<Given> numbers)
         {
-            var candidates = new Candidates();
+            var candidates = new Candidates(work);
             if (candidates.Of(l, r) is not { } all) return (null, candidates.WhyNot, []);
             string? whyNot = null;
             var leftOut = WhereOnlyTheEngineHasValues(candidates.AreRootsForX).ToList();
@@ -120,7 +124,7 @@ public static partial class AnswerCheck
                 var near = numbers.Where(number => number.Near.Overlaps(one.Near)).ToList();
                 if (near.Any(number => all.All(other => other == one || !other.Near.Overlaps(number.Near)))) continue;
                 var name = one.Exact is { } term ? $"{term}" : OneIn(one.Near);
-                var (what, why) = one.Exact is { } exact ? At(exact) : (In(one.Near), $"it is not shown whether {name} is a solution");
+                var (what, why) = one.Exact is { } exact ? At(exact) : (In(one.Near), NotShown($"it is not shown whether {name} is a solution"));
                 switch (what)
                 {
                     case Is.NoSolution: break;
@@ -137,13 +141,12 @@ public static partial class AnswerCheck
         private (Is, string Why) At(Term number)
         {
             var at = $"for x = {number}";
-            var NotShown = $"{at} it is not shown whether the two sides are equal";
             var (a, b) = (ValueOf(l), ValueOf(r));
-            var sign = SignOf(a - b);
+            var sign = SignOf(a - b, work);
             if (sign != Sign.Unknown) return sign == Sign.Zero ? (Is.Solution, "") : (Is.NoSolution, $"{at} the {(sign == Sign.Positive ? "left" : "right")} side is larger");
-            var (noA, noB) = (HasNoValue(a), HasNoValue(b));
-            var region = Decide.SignOf(number);
-            if (region == Sign.Unknown) return (Is.NotShown, NotShown);
+            var (noA, noB) = (HasNoValue(a, work), HasNoValue(b, work));
+            var region = SignOf(number, work);
+            if (region == Sign.Unknown) return Unknown();
             var values = new RealValues(translation, new Dictionary<string, Sort> { [x.Name] = region switch { Sign.Negative => Sort.Negative, Sign.Zero => Sort.Zero, _ => Sort.Positive } });
             var (ofA, ofB) = (values.Of(left), values.Of(right));
             if (noA && (ofA & Sort.OnlyEngine) != 0 || noB && (ofB & Sort.OnlyEngine) != 0) return (Is.OnlyForTheEngine, $"{at} the kernel has no value, and {values.Reasons[0]}");
@@ -151,20 +154,32 @@ public static partial class AnswerCheck
             const Sort NoNumber = Sort.NotReal | Sort.Infinite;
             if (noA && (Enclosure.Of(b, 256) is not null || (ofA & NoNumber) == 0)) return (Is.NoSolution, $"{at} the left side has no real value");
             if (noB && (Enclosure.Of(a, 256) is not null || (ofB & NoNumber) == 0)) return (Is.NoSolution, $"{at} the right side has no real value");
-            return noA && noB ? (Is.OnlyForTheEngine, $"{at} neither side has a real value") : (Is.NotShown, NotShown);
+            return noA && noB ? (Is.OnlyForTheEngine, $"{at} neither side has a real value") : Unknown();
 
-            Term ValueOf(Term side) => LeftOut.With(side, _ => number, [], Shorter);
+            (Is, string) Unknown() => (Is.NotShown, NotShown($"{at} it is not shown whether the two sides are equal"));
+            Term ValueOf(Term side) => LeftOut.With(side, _ => number, [], part => Shorter(part, work));
         }
 
         /// <summary>Whether there is a solution between the ends, or none.</summary>
         private Is In(Interval near)
         {
             var difference = l - r;
-            if (DefiniteIntegral.HasValues(difference, near.From, near.To, out _) && SignAt(near.From) * SignAt(near.To) < 0) return Is.Solution;
+            // Without these values the ones of 1/(l - r) are not shown either.
+            if (work.TooMuch || !HaveValues(difference)) return Is.NotShown;
+            if (SignAt(near.From) * SignAt(near.To) < 0) return Is.Solution;
             // It has a value only where the difference is not 0.
-            return DefiniteIntegral.HasValues(1 / difference, near.From, near.To, out _) ? Is.NoSolution : Is.NotShown;
+            return HaveValues(1 / difference) ? Is.NoSolution : Is.NotShown;
 
-            int SignAt(Fraction end) => Decide.SignOf(LeftOut.With(difference, _ => end, [])) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
+            int SignAt(Fraction end) => SignOf(LeftOut.With(difference, _ => end, []), work) switch { Sign.Positive => 1, Sign.Negative => -1, _ => 0 };
+
+            bool HaveValues(Term f)
+            {
+                var shown = DefiniteIntegral.HasValues(f, near.From, near.To, out _);
+                // Measured, in microseconds. If it is not shown, the interval was cut many times, and most often where there is a root such as sqrt(1 - cos(x)^2) next to 0.
+                var hasRootOfFunction = LeftOut.Parts(f).Any(part => part is Term.SquareRoot(var a) && HasX(a) && LeftOut.Parts(a).Any(IsFunction));
+                work.Allows(StepsFor(f) * (hasRootOfFunction ? 10 : 1) * (shown ? 40 : 2000), 0);
+                return shown;
+            }
         }
 
         /// <summary>The parts of the line where the engine can have real values for both sides, and the kernel has none for one of them.</summary>

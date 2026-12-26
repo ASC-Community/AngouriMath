@@ -27,7 +27,7 @@ public static partial class AnswerCheck
     /// - A polynomial equation for some t(x), such as x itself or e^x, see <see cref="InOneFunction"/>: then t(x) is one of its real roots. The kernel checks that the list of those is complete.
     /// In each rule the new number has a value if there is such an x. So if it is shown to have none, such as ln(-1), there is no such x.
     /// </remarks>
-    private sealed class Candidates
+    private sealed class Candidates(Work work)
     {
         private const int Most = 50;
         private int steps;
@@ -50,8 +50,8 @@ public static partial class AnswerCheck
         {
             if (++steps > Most) return No("there are too many numbers that can be solutions");
             if (!HasX(T)) return No("x is not in it");
-            c = Shorter(c);
-            if (HasNoValue(c)) return [];
+            c = Shorter(c, work);
+            if (HasNoValue(c, work)) return [];
             if (Enclosure.Of(c, 256) is not { } near) return No($"the kernel finds no number for {c}");
             switch (T)
             {
@@ -61,7 +61,8 @@ public static partial class AnswerCheck
                 case Term.Arctangent(var a): return Where(a, Term.Sin(c) / Term.Cos(c));
                 case Term.SquareRoot(var a): return Where(a, c * c);
             }
-            if (new InOneFunction().Equation(T, c) is var (p, t) && t != T)
+            var inOne = new InOneFunction();
+            if (inOne.Equation(T, c) is var (p, t) && t != T)
             {
                 AreRootsForX = steps == 1 && t is Term.Variable;
                 return p.IsZero ? No("each number can be a solution, as far as it is shown")
@@ -75,12 +76,13 @@ public static partial class AnswerCheck
             {
                 case Term.Sum(var a, var k) when !HasX(k): return Where(a, c - k);
                 case Term.Sum(var k, var a) when !HasX(k): return Where(a, c - k);
-                case Term.Product(var a, var k) when !HasX(k) && IsNot0(k): return Where(a, c / k);
-                case Term.Product(var k, var a) when !HasX(k) && IsNot0(k): return Where(a, c / k);
+                case Term.Product(var a, var k) when !HasX(k) && IsNot0(k, work): return Where(a, c / k);
+                case Term.Product(var k, var a) when !HasX(k) && IsNot0(k, work): return Where(a, c / k);
                 case Term.Product(var a, var b) when a == b: return All([Where(a, Term.Sqrt(c)), Where(a, -1 * Term.Sqrt(c))]);
                 case Term.Quotient(var a, var k) when !HasX(k): return Where(a, c * k);
-                case Term.Quotient(var k, var a) when !HasX(k) && IsNot0(k): return Where(a, k / c);
-                default: return No($"it is not a polynomial equation for one function of x");
+                case Term.Quotient(var k, var a) when !HasX(k) && IsNot0(k, work): return Where(a, k / c);
+                default:
+                    return No(work.TooMuch ? UsedUp : inOne.IsTooMuch ? "it is too much work to see whether it is a polynomial equation for one function of x" : "it is not a polynomial equation for one function of x");
             }
         }
 
@@ -100,7 +102,7 @@ public static partial class AnswerCheck
         private static string TextOf(Polynomial p) => $"{p}" is { Length: <= 200 } text ? text : $"a polynomial of degree {p.Degree}";
 
         /// <summary>All real roots of a polynomial. The engine finds them, and the kernel shows that these are all: each number is a root or has exactly one next to it, and there are no more. Null if it does not.</summary>
-        private static List<Candidate>? RootsOf(Polynomial p)
+        private List<Candidate>? RootsOf(Polynomial p)
         {
             if ((long)p.Degree * p.Degree * p.Coefficients.Max(Translation.LengthOf) > 100_000) return null;
             var (all, exact, others) = (new List<Candidate>(), new List<QuadraticNumber>(), new List<Interval>());
@@ -117,7 +119,7 @@ public static partial class AnswerCheck
                     exact.Add(known);
                     all.Add(new(term, Around(near.Low, near.High, 30)));
                 }
-                else if (new Translation("x").Of(root) is { } term && Enclosure.Of(term, 256) is { } near && Decide.SignOf(p.Coefficients.Reverse().Aggregate((Term)0, (value, c) => value * term + c)) == Sign.Zero) Add(term, near.Low, near.High);
+                else if (new Translation("x").Of(root) is { } term && Enclosure.Of(term, 256) is { } near && SignOf(p.Coefficients.Reverse().Aggregate((Term)0, (value, c) => value * term + c), work) == Sign.Zero) Add(term, near.Low, near.High);
                 else if (Near.Of(root) is { IsNotReal: false } value) Add(null, value.U, value.U);
             }
             return !AreTooLong(p, others) && RootSet.CheckRealIntervals(p, others, exact) is Finding.Proved ? all : null;
@@ -134,33 +136,48 @@ public static partial class AnswerCheck
 
     /// <summary>The sign of a term without x, as <see cref="Decide.SignOf"/>, with two more ways to show it.</summary>
     /// <remarks>If it has a value, it is 0 if it is 0 for each x for which it has one. The kernel has more rules for that claim. And ln u has the sign of u - 1, where often no logarithm is left.</remarks>
-    private static Sign SignOf(Term number)
+    private static Sign SignOf(Term number, Work work)
     {
+        if (work.TooMuch) return Sign.Unknown;
         var sign = Decide.SignOf(number);
-        if (sign != Sign.Unknown || Enclosure.Of(number, 256) is null) return sign;
-        if (ForEveryX.AreEqual(number, 0) is Finding.Proved) return Sign.Zero;
-        return Candidates.LogarithmOf(number) is { } u ? Decide.SignOf(u - 1) : Sign.Unknown;
+        if (sign != Sign.Unknown || Enclosure.Of(number, 256) is null) return Asked(sign, number, work);
+        if (ForEveryX.AreEqual(number, 0) is Finding.Proved) return Asked(Sign.Zero, number, work);
+        return Asked(Candidates.LogarithmOf(number) is { } u ? Decide.SignOf(u - 1) : Sign.Unknown, number, work);
     }
 
-    private static bool IsNot0(Term number) => Decide.SignOf(number) is Sign.Positive or Sign.Negative;
+    private const string UsedUp = "the work for one check is used up";
+
+    // Counts the microseconds that this takes, roughly. A sign that is not found takes much longer.
+    private static Sign Asked(Sign sign, Term number, Work work)
+    {
+        work.Allows(StepsFor(number) * (sign == Sign.Unknown ? 4000 : 40), 0);
+        return sign;
+    }
+
+    // As the kernel counts: a function is some ten steps.
+    private static double StepsFor(Term term) => LeftOut.Parts(term).Sum(part => IsFunction(part) ? 10 : 1);
+
+    private static bool IsFunction(Term part) => part is Term.Exponential or Term.Logarithm or Term.Sine or Term.Cosine or Term.Arctangent;
+
+    private static bool IsNot0(Term number, Work work) => SignOf(number, work) is Sign.Positive or Sign.Negative;
 
     /// <summary>Whether it is shown that a term without x has no value: it is divided by 0 somewhere, or has the root of a number below 0, or the logarithm of one that is not above 0.</summary>
-    private static bool HasNoValue(Term term) => Enclosure.Of(term, 256) is null && LeftOut.Parts(term).Any(part => part switch
+    private static bool HasNoValue(Term term, Work work) => Enclosure.Of(term, 256) is null && LeftOut.Parts(term).Any(part => part switch
     {
-        Term.Quotient(_, var b) => Decide.SignOf(b) == Sign.Zero,
-        Term.SquareRoot(var a) => Decide.SignOf(a) == Sign.Negative,
-        Term.Logarithm(var a) => Decide.SignOf(a) is Sign.Negative or Sign.Zero,
+        Term.Quotient(_, var b) => SignOf(b, work) == Sign.Zero,
+        Term.SquareRoot(var a) => SignOf(a, work) == Sign.Negative,
+        Term.Logarithm(var a) => SignOf(a, work) is Sign.Negative or Sign.Zero,
         _ => false
     });
 
     /// <summary>The same number as a fraction, if it is made of fractions, or if it is a multiple of 1/60 and the kernel shows that. The kernel shows more about those.</summary>
-    private static Term Shorter(Term number)
+    private static Term Shorter(Term number, Work work)
     {
         if (number is Term.Constant || Enclosure.Of(number, 256) is not { } near) return number;
         if (near.Low == near.High) return near.Low;
         var sixty = 60 * near.Low + new Fraction(1, 2);
         var guess = new Fraction(BigInteger.Divide(sixty.Numerator - (sixty.Sign < 0 ? sixty.Denominator - 1 : 0), sixty.Denominator), 60);
-        return Size(near.Low - guess) < 1 / Ten(30) && SignOf(number - guess) == Sign.Zero ? guess : number;
+        return Size(near.Low - guess) < 1 / Ten(30) && SignOf(number - guess, work) == Sign.Zero ? guess : number;
     }
 
     /// <summary>An equation T(x) = c as a polynomial equation P(t) = 0 for one function t of x, such as x itself, e^x or ln(x).</summary>
@@ -186,6 +203,9 @@ public static partial class AnswerCheck
         private Term? w;
         private int unit = 1;
 
+        /// <summary>Whether one of the limits was reached. Without them there may be an equation.</summary>
+        public bool IsTooMuch { get; private set; }
+
         /// <summary>P and t, or null if there are none. If P is 0, nothing is known about t.</summary>
         public (Polynomial P, Term T)? Equation(Term T, Term c)
         {
@@ -194,12 +214,18 @@ public static partial class AnswerCheck
             {
                 w = exponents[0].Other;
                 foreach (var (factor, _) in exponents.Where(one => one.Other == w))
-                    if ((unit * factor).Denominator > MostUnit) return null;
+                    if ((unit * factor).Denominator > MostUnit) return TooMuch();
                     else unit *= (int)(unit * factor).Denominator;
             }
-            if (!CanBeRead(c) || Read(T - c) is not var (n, _) || t is null) return null;
+            if (!CanBeRead(c) || Read(T - c) is not var (n, _) || t is null) return work.TooMuch ? TooMuch() : null;
             foreach (var (letter, above, below) in Enumerable.Reverse(roots)) n = Without(letter, above, below, n);
-            return work.TooMuch ? null : (n.At(_ => new(0, 1)), t);
+            return work.TooMuch ? TooMuch() : (n.At(_ => new(0, 1)), t);
+        }
+
+        private (Polynomial, Term)? TooMuch()
+        {
+            IsTooMuch = true;
+            return null;
         }
 
         private PolynomialInNames Without(char s, PolynomialInNames above, PolynomialInNames below, PolynomialInNames n)
@@ -266,10 +292,11 @@ public static partial class AnswerCheck
                     return Read(a) is var (f, g) && Read(b) is var (h, i) ? (work.Times(f, i), work.Times(g, h)) : null;
                 case Term.SquareRoot(var a) when CanBeRead(a):
                     if (Read(a) is not var (above, below)) return null;
-                    if (roots.Count == MostRoots) return null;
+                    if (roots.Count == MostRoots) { IsTooMuch = true; return null; }
                     roots.Add(((char)('A' + roots.Count), above, below));
                     return (PolynomialInNames.Letter(roots[^1].Letter), 1);
-                case Term.Exponential(var a) when Split(a) is var (factor, rest) && rest == w && (unit * factor).Denominator.IsOne && BigInteger.Abs((unit * factor).Numerator) <= Translation.HighestPower:
+                case Term.Exponential(var a) when Split(a) is var (factor, rest) && rest == w && (unit * factor).Denominator.IsOne:
+                    if (BigInteger.Abs((unit * factor).Numerator) > Translation.HighestPower) { IsTooMuch = true; return null; }
                     if (!IsT(Term.Exp(new Fraction(1, unit) * rest))) return null;
                     PolynomialInNames power = Enumerable.Repeat(PolynomialInNames.Letter('x'), (int)BigInteger.Abs((unit * factor).Numerator)).Aggregate((PolynomialInNames)1, work.Times);
                     return factor.Sign < 0 ? (1, power) : (power, 1);
