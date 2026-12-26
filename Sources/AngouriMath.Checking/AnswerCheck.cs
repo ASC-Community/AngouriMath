@@ -39,6 +39,9 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 /// wherever F' by the rules has one, that is the derivative of F, and it is f.
 /// Proof. Nothing is left out by <see cref="RealValues"/>. So where the engine has a real value, the term has one, and by rule 1 of <see cref="Translation"/>
 /// it is the same. And the claim is proved about the terms. What the engine only rounds counts as the number that is meant, such as 0 for e^(-10^6), or for a difference of two long numbers.
+/// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, the reason names real numbers for the variables, if there are any, for which the engine has a real value for both sides, and these are not equal.
+/// For an antiderivative, F has a value and a derivative there, and that is not f.
+/// Proof. The kernel shows that the terms have these values, and by rule 1 the engine has the same ones. So an answer that is not shown to have a value is not refuted.
 /// </remarks>
 public static partial class AnswerCheck
 {
