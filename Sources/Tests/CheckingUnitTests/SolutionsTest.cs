@@ -51,6 +51,8 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("log(10, x) = 3", "{ 1000 }")]
     [InlineData("3 * ln(2 * x - 1) + 1 = 7", "{ (e^2 + 1)/2 }")]
     [InlineData("ln(ln(x)) = 0", "{ e }")]
+    [InlineData("ln(x) + pi = 0", "{ e^(-pi) }")]
+    [InlineData("ln(x) = 2 * abs(ln(x)) - 1", "{ e, e^(-1/3) }")]
     [InlineData("arctan(x) = 1", "{ tan(1) }")]
     [InlineData("arctan(x) = 2", "{ }")]
     [InlineData("2/arctan(x) = 1", "{ }")]
@@ -59,11 +61,15 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("2^x = 8", "{ 3 }")]
     [InlineData("e^(2 * x) - 3 * e^x + 2 = 0", "{ 0, ln(2) }")]
     [InlineData("4^x - 2^x = 2", "{ 1 }")]
+    [InlineData("(1/2)^x - 2^x = 3/2", "{ -1 }")]
+    [InlineData("e^(x/2) + e^(x/3) = 2", "{ 0 }")]
+    [InlineData("e^(x/2) = 1 + 2 * e^(-x/2)", "{ 2 * ln(2) }")]
     [InlineData("2^x + 2^(-x) = 5/2", "{ 1, -1 }")]
     [InlineData("e^(x^2) = e", "{ 1, -1 }")]
     // Not with fractions
     [InlineData("x^2 = pi", "{ sqrt(pi), -sqrt(pi) }")]
     [InlineData("pi * x + 1 = e", "{ (e - 1)/pi }")]
+    [InlineData("x/pi = 2", "{ 2 * pi }")]
     // Only what holds counts, and the same number twice is one.
     [InlineData("ln(x) = 1", "{ e provided 1 > 0, 7 provided 1 < 0 }")]
     [InlineData("1/x = 2", "{ 1/2, sqrt(1/4) }")]
@@ -76,6 +82,11 @@ public class SolutionsTest(ITestOutputHelper output)
         Assert.Equal(("", CheckStatus.Proved), (result.Reason, result.Status));
         Assert.Empty(result.LeftOut);
         Assert.Contains(answer == "{ }" ? "has no real solutions" : "are exactly", result.Claim);
+        if (answer == "{ }") return;
+        // And without them there is one missing.
+        result = Check(equation, "{ }");
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.EndsWith("is a solution too", result.Reason);
     }
 
     [Theory]
@@ -88,12 +99,18 @@ public class SolutionsTest(ITestOutputHelper output)
     // The engine goes through complex numbers there, and can come back.
     [InlineData("ln(x) + ln(x + 1) = 0", "{ (-1 + sqrt(5))/2 }", "x < 0: ln(x) + ln(x + 1) can be a real number though a part of it is not real")]
     [InlineData("abs(ln(x)) = 1", "{ e, 1/e }", "x < 0: abs(ln(x)) can be a real number though a part of it is not real")]
+    [InlineData("x^sqrt(2) = 3", "{ 3^(1/sqrt(2)) }", "x < 0: x ^ sqrt(2) can have a value for a base that is not above 0")]
     // 1/ln(0) is 0 there.
     [InlineData("1/ln(x) = 0", "{ }", "x = 0: 1 / ln(x) can be a real number though a part of it is infinite")]
     // -8 is a solution, as the engine has 4 for (-8)^(2/3).
     [InlineData("x^(2/3) = 4", "{ 8, -8 }", "whether -8 is a solution: for x = -8 the kernel has no value, and x ^ (2/3) is 0 or a real root")]
     [InlineData("x^(1/3) = 2", "{ 8 }", "x < 0: x ^ (1/3) is 0 or a real root")]
     [InlineData("sgn(x) = 0", "{ }", "x = 0: sgn(x) is 0 for 0")]
+    // -pi and -1 are solutions for the engine.
+    [InlineData("sqrt(x)^2 = -pi", "{ }", "x < 0: (sqrt(x)) ^ 2 can be a real number though a part of it is not real")]
+    [InlineData("sqrt(x) * sqrt(x - 1) = -sqrt(2)", "{ }", "for x = -1 the kernel has no value")]
+    // The interval has three of them.
+    [InlineData("(x - 1) * (x - 1 - 10^(-12)) * (x - 1 + 10^(-12))/x = 0", "{ 1.00000000000000001 }", "whether there are other solutions: 999999999999/1000000000000 is too close to another number that can be one")]
     // The same number twice, but the kernel does not see it.
     [InlineData("ln(x) = 1", "{ e, e + (10^(-90))^20 }", "whether exp(1) + ")]
     public void ProvedInPart(string equation, string answer, string leftOut)
@@ -128,6 +145,10 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("x^2 = pi", "{ sqrt(pi) }", "is a solution too")]
     [InlineData("1/x^5 = 1 + 1/x", "{ }", "one between 0.8566748838545")]
     [InlineData("x^(2/3) = 4", "{ -8 }", "8 is a solution too")]
+    [InlineData("1/x + 1/(x + 1) = 1", "{ (1 + sqrt(5))/2 }", "1/2 - sqrt(5/4) is a solution too")]
+    [InlineData("ln(x) + ln(x + 1) = 0", "{ }", "-1/2 + sqrt(5/4) is a solution too")]
+    [InlineData("ln(x) - ln(x - 1) = ln(3)", "{ }", "3/2 is a solution too")]
+    [InlineData("e^(2 * x) = 1/e", "{ }", "-1/2 is a solution too")]
     // Rounded
     [InlineData("ln(x) = 1", "{ 2.71828183000000000000000000001 }", "2.71828183000 is not close to a solution")]
     [InlineData("x + ln(x) = 0", "{ 0.567143291409783872999968662210 }", "0.567143291410 is not close to a solution")]
@@ -146,6 +167,16 @@ public class SolutionsTest(ITestOutputHelper output)
     [InlineData("1/ln(x) = 0", "{ 0 }", "for x = 0 the kernel has no value, and 1 / ln(x) can be a real number though a part of it is infinite")]
     [InlineData("e^ln(x) = -2", "{ -2 }", "for x = -2 the kernel has no value")]
     [InlineData("sqrt(x) * sqrt(x - 1) = -sqrt(2)", "{ -1 }", "for x = -1 the kernel has no value")]
+    [InlineData("-2 = x^(1/3)", "{ -8 }", "for x = -8 the kernel has no value, and x ^ (1/3) is 0 or a real root")]
+    // There is a pole, and the sides change their order.
+    [InlineData("1/(x - sqrt(2)) = 0", "{ 1.4142135623730950488016887242 }", "it is not shown whether a solution is close to 1.41421356237")]
+    // Not all numbers that can be solutions are known, or not well enough.
+    [InlineData("x^100 + 1/x = 3", "{ }", "not all roots of x^101 - 3*x + 1 are found")]
+    [InlineData("e^(5 * x) - e^x = 1", "{ }", "a root of x^5 - x - 1 is not known exactly")]
+    [InlineData("(x * e^x)^2 = 1", "{ }", "it is not a polynomial equation for one function of x")]
+    [InlineData("(ln(2) - ln(2)) * ln(x) = 0", "{ }", "it is not a polynomial equation for one function of x")]
+    [InlineData("arctan(x) = pi/2 - (10^(-90))^2", "{ }", "the kernel finds no number for ")]
+    [InlineData("arctan(x) = arcsin(sin(1/2))/3", "{ }", "for x = sin(2*arctan(")]
     // Both sides are the same complex number.
     [InlineData("ln(x) = ln(x)", "{ -1 }", "for x = -1 neither side has a real value")]
     [InlineData("x + ln(x) = 0", "{ }", "it is not a polynomial equation for one function of x")]

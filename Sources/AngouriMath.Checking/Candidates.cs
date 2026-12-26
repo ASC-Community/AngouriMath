@@ -111,7 +111,8 @@ public static partial class AnswerCheck
                 if (new RootTranslation(new Translation("x")).Of(root) is { } number)
                 {
                     var known = WithoutLetters(number);
-                    var term = known.Radicand.IsZero ? known.Center : known.Center + (known.HasMinus ? -1 : 1) * Term.Sqrt(known.Radicand);
+                    var term = known.HasMinus ? -1 * Term.Sqrt(known.Radicand) : Term.Sqrt(known.Radicand);
+                    term = known.Radicand.IsZero ? known.Center : known.Center.IsZero ? term : known.Center + term;
                     if (Enclosure.Of(term, 256) is not { } near) continue;
                     exact.Add(known);
                     all.Add(new(term, Around(near.Low, near.High, 30)));
@@ -152,11 +153,11 @@ public static partial class AnswerCheck
         _ => false
     });
 
-    /// <summary>The same number as a fraction, if it is a multiple of 1/60 and the kernel shows that.</summary>
+    /// <summary>The same number as a fraction, if it is made of fractions, or if it is a multiple of 1/60 and the kernel shows that. The kernel shows more about those.</summary>
     private static Term Shorter(Term number)
     {
-        if (number is Term.Logarithm(Term.Exponential(var a))) return a;
         if (number is Term.Constant || Enclosure.Of(number, 256) is not { } near) return number;
+        if (near.Low == near.High) return near.Low;
         var sixty = 60 * near.Low + new Fraction(1, 2);
         var guess = new Fraction(BigInteger.Divide(sixty.Numerator - (sixty.Sign < 0 ? sixty.Denominator - 1 : 0), sixty.Denominator), 60);
         return Size(near.Low - guess) < 1 / Ten(30) && SignOf(number - guess) == Sign.Zero ? guess : number;

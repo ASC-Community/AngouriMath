@@ -116,9 +116,9 @@ public static partial class AnswerCheck
             var leftOut = WhereOnlyTheEngineHasValues(candidates.AreRootsForX).ToList();
             foreach (var one in all)
             {
-                // There is a solution in the interval of the number. It is a candidate, and if it can be no other one, it is this one.
+                // If the number is a solution, it is a candidate, and it can be no other one than this. If that is not shown, it is named already.
                 var near = numbers.Where(number => number.Near.Overlaps(one.Near)).ToList();
-                if (near.Any(number => number.Is == Is.Solution && all.All(other => other == one || !other.Near.Overlaps(number.Near)))) continue;
+                if (near.Any(number => all.All(other => other == one || !other.Near.Overlaps(number.Near)))) continue;
                 var name = one.Exact is { } term ? $"{term}" : OneIn(one.Near);
                 var (what, why) = one.Exact is { } exact ? At(exact) : (In(one.Near), $"it is not shown whether {name} is a solution");
                 switch (what)
@@ -137,11 +137,13 @@ public static partial class AnswerCheck
         private (Is, string Why) At(Term number)
         {
             var at = $"for x = {number}";
+            var NotShown = $"{at} it is not shown whether the two sides are equal";
             var (a, b) = (ValueOf(l), ValueOf(r));
             var sign = SignOf(a - b);
             if (sign != Sign.Unknown) return sign == Sign.Zero ? (Is.Solution, "") : (Is.NoSolution, $"{at} the {(sign == Sign.Positive ? "left" : "right")} side is larger");
             var (noA, noB) = (HasNoValue(a), HasNoValue(b));
-            if (!noA && !noB || Decide.SignOf(number) is var region && region == Sign.Unknown) return (Is.NotShown, $"{at} it is not shown whether the two sides are equal");
+            var region = Decide.SignOf(number);
+            if (region == Sign.Unknown) return (Is.NotShown, NotShown);
             var values = new RealValues(translation, new Dictionary<string, Sort> { [x.Name] = region switch { Sign.Negative => Sort.Negative, Sign.Zero => Sort.Zero, _ => Sort.Positive } });
             var (ofA, ofB) = (values.Of(left), values.Of(right));
             if (noA && (ofA & Sort.OnlyEngine) != 0 || noB && (ofB & Sort.OnlyEngine) != 0) return (Is.OnlyForTheEngine, $"{at} the kernel has no value, and {values.Reasons[0]}");
@@ -149,11 +151,9 @@ public static partial class AnswerCheck
             const Sort NoNumber = Sort.NotReal | Sort.Infinite;
             if (noA && (Enclosure.Of(b, 256) is not null || (ofA & NoNumber) == 0)) return (Is.NoSolution, $"{at} the left side has no real value");
             if (noB && (Enclosure.Of(a, 256) is not null || (ofB & NoNumber) == 0)) return (Is.NoSolution, $"{at} the right side has no real value");
-            return noA && noB ? (Is.OnlyForTheEngine, $"{at} neither side has a real value") : (Is.NotShown, $"{at} it is not shown whether both sides have a value");
+            return noA && noB ? (Is.OnlyForTheEngine, $"{at} neither side has a real value") : (Is.NotShown, NotShown);
 
-            // What is a fraction is written as one, as the kernel shows more about those.
-            Term ValueOf(Term side) => LeftOut.With(side, _ => number, [], part => part is Term.Sum(Term.Constant, Term.Constant) or Term.Product(Term.Constant, Term.Constant) or Term.Quotient(Term.Constant, Term.Constant)
-                ? Enclosure.Of(part, 256) is { } known && known.Low == known.High ? known.Low : part : part is Term.Sum or Term.Product or Term.Quotient ? part : Shorter(part));
+            Term ValueOf(Term side) => LeftOut.With(side, _ => number, [], Shorter);
         }
 
         /// <summary>Whether there is a solution between the ends, or none.</summary>
@@ -184,8 +184,8 @@ public static partial class AnswerCheck
 
                 bool HoldsForComplexNumbers(Entity e) => e switch
                 {
-                    Number or Variable or Sumf or Minusf or Mulf or Divf => true,
-                    Powf(_, var b) => translation.Exponent(b) is { } q && Translation.KindOf(q) != PowerKind.ByLogarithm,
+                    // With another power than the one of a square root, the candidates are no roots of a polynomial in x.
+                    Number or Variable or Sumf or Minusf or Mulf or Divf or Powf => true,
                     Absf(var u) => (values.Of(u) & ~Sort.InBoth) == 0,
                     _ => false
                 };
