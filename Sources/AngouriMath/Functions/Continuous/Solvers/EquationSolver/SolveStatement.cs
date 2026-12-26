@@ -109,6 +109,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     }
                 index++;
             }
+            if ((survivors?.Count ?? finite.Count) > 1 && !HasAnotherName(equation, x)
+                && WithoutNumbersBesideARoot(survivors ?? (IReadOnlyCollection<Entity>)finite, equation, x) is { } apart)
+                survivors = apart;
             if (survivors is null)
                 return roots;
             // An equation that is a polynomial as written has no root a rewrite could have added, so a
@@ -126,6 +129,112 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return Unsolved(equation, x);
             return survivors.ToSet();
         }
+
+        /// <summary>Whether <paramref name="equation"/> has a name in it other than <paramref name="x"/>. Every solve asks it, so it allocates nothing.</summary>
+        private static bool HasAnotherName(Entity equation, Variable x)
+        {
+            var names = equation.Vars;
+            for (var i = 0; i < names.Count; i++)
+                if (names[i] != x)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// <paramref name="roots"/>, of an equation with no other name in it, without the decimals that are none and lie beside one that is; <see langword="null"/>
+        /// where there is no such decimal.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Raising a radical to a power adds the roots of the equation with another branch of it, and where the other terms are
+        /// large those are near true ones: <c>sqrt(x + 1) - x^5 = 3 - 8^5</c> has the root 8, and 7.9997070121746799... has
+        /// <c>-sqrt(x + 1)</c> for the radical. It leaves 6 beside terms of 32768, under <see cref="RelativeResidualTolerance"/>.
+        /// </para>
+        /// <para>
+        /// What a number leaves does not say how far a root is from it, nor do its digits: a root the search gives to 14 digits
+        /// can be right to 7, and one worked out by a formula that cancels to 24 of a hundred. So a number is dropped only for
+        /// another in the answer, which is the root it is beside, and the answer keeps a number for each solution it had one for.
+        /// One that is no root and has none beside it in the answer is kept.
+        /// </para>
+        /// </remarks>
+        private static List<Entity>? WithoutNumbersBesideARoot(IReadOnlyCollection<Entity> roots, Entity equation, Variable x)
+        {
+            // Nothing is added to the roots of a polynomial, and two of them can be as near as one likes.
+            if (roots.All(IsExact) || IsPolynomialArithmetic(equation, x))
+                return null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                return null;
+            var written = roots.ToList();
+            var numbers = written.Select(static root => root.Vars.Any() ? null : root.Evaled as Complex is { IsFinite: true } number ? number : null).ToList();
+            var near = numbers.Select(static number => number is null ? default
+                : (Re: number.RealPart.EDecimal.ToDouble(), Im: number.ImaginaryPart.EDecimal.ToDouble())).ToList();
+            // What each number leaves, read as Verdict read it and with the settings of IsBesideTheRoot.
+            var (judged, left) = (new Entity?[written.Count], new Entity?[written.Count]);
+            HashSet<int>? dropped = null;
+            for (var i = 0; i < written.Count; i++)
+                if (numbers[i] is { } number && !IsExact(written[i]))
+                    for (var j = 0; j < written.Count; j++)
+                        if (j != i && numbers[j] is { } root && AreNear(near[i], near[j])
+                            && (judged[i] ??= MoreThanRounding(number)) is Complex { IsZero: false } asJudged && IsBesideTheRoot(number, root, asJudged, ref left[i], ref left[j]))
+                        {
+                            (dropped ??= new()).Add(i);
+                            break;
+                        }
+            return dropped is null ? null : written.Where((_, index) => !dropped.Contains(index)).ToList();
+
+            // To within a tenth. A number that leaves a hundredth of the terms or less is nearer than that to a root, or
+            // the terms cancel there.
+            static bool AreNear((double Re, double Im) one, (double Re, double Im) another)
+                => System.Math.Max(System.Math.Abs(one.Re - another.Re), System.Math.Abs(one.Im - another.Im))
+                   <= System.Math.Max(System.Math.Abs(another.Re), System.Math.Abs(another.Im)) / 10;
+
+            // Whether the equation runs evenly to 0 from the number to the root and has no jump beside the number, which is
+            // then none itself, and stands for no other root. The number is moved and the equation is not: its own decimals can be
+            // in the formula of the root, and moved with it would leave the same.
+            bool IsBesideTheRoot(Complex number, Complex root, Complex asJudged, ref Entity? leftByTheNumber, ref Entity? leftByTheRoot)
+            {
+                // A value downcasting takes for a rational near it would be read in place of what is left. The exponents are
+                // those of the default settings: with none to bound them e^(-10^10) is a number of that many digits, and under
+                // 10^-100 the terms of an equation in small numbers are gone.
+                using var _ = MathS.Settings.DowncastingEnabled.Set(false);
+                using var __ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithTheDefaultExponents(context));
+                leftByTheNumber ??= At(number);
+                leftByTheRoot ??= At(root);
+                if (leftByTheNumber is not Complex { IsFinite: true, IsZero: false } residual || leftByTheRoot is not Complex { IsFinite: true } ofTheRoot)
+                    return false;
+                var size = residual.Abs().EDecimal;
+                if (!IsWithin(ofTheRoot, size, 1000000) || !IsWithin(asJudged - residual, size, 10))
+                    return false;
+                // A tenth of the way there and as far back, a tenth of what is left goes and comes.
+                var step = (Complex)((root - number) * Tenth);
+                var part = (Complex)(residual * Tenth);
+                var aside = step * Complex.ImaginaryOne;
+                return Changes(step, -part, 40) && Changes(-step, part, 40) && Changes(aside, Integer.Zero, 4) && Changes(-aside, Integer.Zero, 4);
+
+                bool Changes(Complex by, Complex expected, int parts)
+                    => At(number + by) is Complex { IsFinite: true } moved && IsWithin(moved - residual - expected, size, parts);
+            }
+
+            Entity At(Complex value) => equation.Substitute(x, value).Evaled;
+
+            // What the number leaves, or 0 where that is under half the working digits beside the largest value in the equation,
+            // which can be rounding: see HasARootWithinItsRounding.
+            Entity MoreThanRounding(Complex number)
+            {
+                var substituted = equation.Substitute(x, number);
+                if (substituted.Evaled is not Complex { IsFinite: true, IsZero: false } residual)
+                    return Integer.Zero;
+                var share = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(context.Precision.ToInt32Unchecked() / 2)));
+                return residual.Abs().EDecimal.CompareTo(LargestValueIn(substituted).Multiply(share).Multiply(RoundingCushion)) > 0 ? residual : Integer.Zero;
+            }
+
+            // Whether value is no more than one of so many parts of size.
+            static bool IsWithin(Complex value, EDecimal size, int parts)
+                => value.Abs().EDecimal.Multiply(EDecimal.FromInt32(parts)).CompareTo(size) <= 0;
+        }
+
+        [ConstantField] private static readonly Rational Tenth = Rational.Create(1, 10);
 
         /// <summary>
         /// Whether <paramref name="root"/>, a number, is shown to be where <paramref name="equation"/>
