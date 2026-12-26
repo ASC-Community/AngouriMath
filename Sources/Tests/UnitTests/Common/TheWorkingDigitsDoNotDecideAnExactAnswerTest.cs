@@ -128,5 +128,24 @@ namespace AngouriMath.Tests.Common
                     Assert.Contains(found, one => Distance(one, root) < 1e-60);
             }
         }
+
+        [Fact]
+        public void ASetHoldsItsMembersUnderOtherDigits()
+        {
+            foreach (var made in new[] { 20, 30, 100 })
+            {
+                FiniteSet set;
+                using (Digits(made))
+                    set = Assert.IsType<FiniteSet>("{ sqrt(2), 5, sqrt(3) }".ToEntity().Simplify());
+                foreach (var asked in new[] { 20, 50, 100 })
+                    using (Digits(asked))
+                    {
+                        Assert.True(set.Contains("sqrt(2)"), $"made with {made} digits, asked with {asked}");
+                        Assert.True(set.Contains("sqrt(12)/2"), $"made with {made} digits, asked with {asked}");
+                        Assert.False(set.Contains("sqrt(5)"));
+                        Assert.Equal("{ sqrt(2), 5, sqrt(3) }".ToEntity().Simplify(), set);
+                    }
+            }
+        }
     }
 }

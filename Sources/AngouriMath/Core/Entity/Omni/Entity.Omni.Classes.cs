@@ -176,7 +176,11 @@ namespace AngouriMath
                 {
                     this.elements = BuildDictionaryFromElements(elements, noCheck);
                     Count = this.elements.Count;
+                    keyedWith = MathS.Settings.DecimalPrecisionContext.Value.Precision;
                 }
+
+                /// <summary>The digits the members were evaluated to for their keys.</summary>
+                private readonly PeterO.Numbers.EInteger keyedWith;
 
                 /// <summary>
                 /// Deconstructs as record
@@ -302,6 +306,11 @@ namespace AngouriMath
                 public override bool TryContains(Entity entity, out bool contains)
                 {
                     if (IsSetEmpty) { contains = false; return true; } // a in {} is unambiguously false
+                    // The keys are the members' evaluations under the digits the set was made with, and under others
+                    // sqrt(2) was not in { sqrt(2), 5 }. https://github.com/asc-community/AngouriMath/issues/3225
+                    if (!keyedWith.Equals(MathS.Settings.DecimalPrecisionContext.Value.Precision)
+                        && elements.Any(static pair => !ReferenceEquals(pair.Key, pair.Value)))
+                        return new FiniteSet(Elements, noCheck: true).TryContains(entity, out contains);
                     var key = KeyOf(entity);
                     contains = elements.TryGetValue(key, out var atTheKey)
                         && (atTheKey == entity || !MayBeTwoNumbersAt(key, atTheKey, entity)
@@ -357,6 +366,9 @@ namespace AngouriMath
                         return false;
                     if (other.Count != Count)
                         return false;
+                    if (!keyedWith.Equals(other.keyedWith))
+                        return new FiniteSet(Elements, noCheck: true) is var mine && new FiniteSet(other.Elements, noCheck: true) is var theirs
+                            && mine.Count == theirs.Count && mine.elements.Keys.All(theirs.elements.ContainsKey);
                     // Equality of entities compares the members' evaluations and proves nothing:
                     // it is not the membership, which can simplify to decide.
                     foreach (var pair in elements)

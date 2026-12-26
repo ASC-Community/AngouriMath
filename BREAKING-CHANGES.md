@@ -63,6 +63,17 @@ takes no digits. With 18 to 100 digits set from the start, the values are those 
 
 [#3225](https://github.com/asc-community/AngouriMath/issues/3225)
 
+### A finite set is asked with the digits set now
+
+**Silent.** `Set.Contains` and the equality of finite sets compared the decimals the members had when the set was made. They
+are worked out again where the digits are others.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `{ sqrt(2), 5, sqrt(3) }`, made with 8 digits, asked with 100 for `sqrt(2)` | `False` | `True` |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
 ---
 
 ## 2.11.3 — since 2.11.2
