@@ -39,9 +39,9 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("abs(x^2 - 1)", "-2", "2", "the integral of sqrt((x*x - 1)*(x*x - 1)) from -2 to 2 is 4")]
     [InlineData("e^(-abs(x))", "-oo", "+oo", "the integral of exp(-sqrt(x*x)) from -infinity to infinity is 2" + Improper)]
     [InlineData("abs(x) * abs(x - 1)/(1 + abs(x))", "-2", "2", null)]
-    [InlineData("1/x", "-1", "1", "1/x has no integral from -1 to 1, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
-    [InlineData("tan(x)", "0", "pi", "sin(x)/cos(x) has no integral from 0 to pi, also no improper one, as it grows without limit next to x = pi/2: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - pi/2| and some k > 0")]
-    [InlineData("1/(x^2 - 2)", "0", "+oo", "1/(x*x - 2) has no integral from 0 to infinity, also no improper one, as it grows without limit next to x = sqrt(2): on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - sqrt(2)| and some k > 0")]
+    [InlineData("1/x", "-1", "1", "1/x has no integral from -1 to 1, also no improper one (an infinite one counts as none), as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
+    [InlineData("tan(x)", "0", "pi", "sin(x)/cos(x) has no integral from 0 to pi, also no improper one (an infinite one counts as none), as it grows without limit next to x = pi/2: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - pi/2| and some k > 0")]
+    [InlineData("1/(x^2 - 2)", "0", "+oo", "1/(x*x - 2) has no integral from 0 to infinity, also no improper one (an infinite one counts as none), as it grows without limit next to x = sqrt(2): on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x - sqrt(2)| and some k > 0")]
     public void TheEngineIsRight(string f, string from, string to, string? claim)
     {
         using var overTheReals = MathS.Settings.Codomain.Set(Domain.Real);
@@ -56,9 +56,8 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     // Only the principal value is 0. And F(1) - F(-1) = -2 for F = -1/x.
     [InlineData("1/x", "-1", "1", "0", "there is no integral, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
     [InlineData("1/x^2", "-1", "1", "-2", "there is no integral, also no improper one, as it grows without limit next to x = 0: on one side the integrand is at least k/(h*ln(1/h)) in size, for h = |x| and some k > 0")]
-    // The value has more than 10 digits and stands for an interval, or is no real number.
+    // The value has more than 10 digits and stands for an interval.
     [InlineData("1/x^2", "-1", "1", "0.69314718056", "it grows without limit next to x = 0: ")]
-    [InlineData("1/x^2", "-1", "1", "arcsin(2)", "it grows without limit next to x = 0: ")]
     [InlineData("1/(x * ln(x))", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
     [InlineData("log(x, 2)", "1/2", "2", "0", "it grows without limit next to x = 1: ")]
     [InlineData("x^(-1)", "0", "1", "3", "it grows without limit next to x = 0: ")]
@@ -154,6 +153,40 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal(value != "NaN", result.Claim.Contains(", as the answer has no value"));
     }
 
+    /// <summary>There is no integral. That refutes an answer that is a number, and not one without a value: the engine has none for most of these, and then it is right. Two of them are not real numbers.</summary>
+    [Theory]
+    [InlineData("0^0")]
+    [InlineData("0^0 + 1")]
+    [InlineData("abs(0^0)")]
+    [InlineData("tan(pi/2)")]
+    [InlineData("log(1, 2)")]
+    [InlineData("1/((-8)^(1/3) + 2)")]
+    [InlineData("1/(cos(pi/7) - cos(2pi/7) + cos(3pi/7) - 1/2)")]
+    [InlineData("arcsin(2)")]
+    [InlineData("ln(-1)")]
+    public void AnAnswerWithoutAShownValueIsNotRefuted(string value)
+    {
+        foreach (var (f, from) in new[] { ("1/x", "0"), ("1/x", "-1"), ("1/x^2", "-1") })
+        {
+            var result = Check(f, from, "1", value);
+            output.WriteLine($"{result}");
+            Assert.Equal((CheckStatus.NotChecked, "no value is shown for the answer"), (result.Status, result.Reason));
+            Assert.Equal(CheckStatus.Refuted, Check(f, from, "1", "5").Status);
+        }
+    }
+
+    /// <summary>The integral is infinite, so no number is the integral. Both answers are right.</summary>
+    [Theory]
+    [InlineData("0^(-pi)", CheckStatus.Proved, "1/x has no integral from 0 to 1, also no improper one (an infinite one counts as none), as the answer has no value, as it grows without limit next to x = 0: ")]
+    [InlineData("-ln(0^pi)", CheckStatus.ProvedInPart, "the integral of 1/x from 0 to 1 is infinity, as it grows without limit next to x = 0: ")]
+    public void NaNAndInfinityCanBothBeRight(string value, CheckStatus status, string claim)
+    {
+        var result = Check("1/x", "0", "1", value);
+        output.WriteLine($"{result}");
+        Assert.Equal(status, result.Status);
+        Assert.StartsWith(claim, result.Claim);
+    }
+
     /// <summary>Some of these answers are right.</summary>
     [Theory]
     [InlineData("e^(-x^2)", "0", "1", "integral(e^(-x^2), x, 0, 1)", "the answer is still an integral")]
@@ -183,6 +216,8 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("x", "ln(0) / ln(0)", "1", "1/2", "it is not shown that both ends have a value")]
     [InlineData("x", "+oo", "+oo", "0", "both ends are the same infinity")]
     [InlineData("x", "NaN", "1", "0", "NaN is not a real number that can be written exactly")]
+    // What the engine makes of it has infinity in it.
+    [InlineData("1/x", "0", "1", "(1 + e^(-10^6))^(+oo)", "there is no rule for an infinity in the answer")]
     public void NotChecked(string f, string from, string to, string value, string reason)
     {
         var result = Check(f, from, to, value);
@@ -291,10 +326,10 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
 
     /// <summary>What only the engine says is named for each status, and it is no refutation.</summary>
     [Theory]
-    [InlineData("0", "0 * (+oo) + 1", CheckStatus.NotChecked, "0 has no integral from 0 to 1, also no improper one", "", "But only the engine says that the answer is NaN")]
-    [InlineData("1/x", "cos(+oo)", CheckStatus.ProvedInPart, "1/x has no integral from 0 to 1, also no improper one, as it grows", "whether the answer is NaN: only the engine says so", "")]
-    [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "the integral of 5 from 0 to 1 is 1/2", "", "But only the engine says that the answer is 1/2")]
-    [InlineData("1/2", "erf(+oo) / 2", CheckStatus.ProvedInPart, "the integral of 1/2 from 0 to 1 is 1/2", "whether the answer is 1/2: only the engine says so", "")]
+    [InlineData("0", "0 * (+oo) + 1", CheckStatus.NotChecked, "0 has no integral from 0 to 1, also no improper one (an infinite one counts as none)", "", "But only the engine says that 0 * +oo + 1 is NaN")]
+    [InlineData("1/x", "cos(+oo)", CheckStatus.ProvedInPart, "1/x has no integral from 0 to 1, also no improper one (an infinite one counts as none), as it grows", "whether cos(+oo) is NaN: only the engine says so", "")]
+    [InlineData("5", "erf(+oo) / 2", CheckStatus.NotChecked, "the integral of 5 from 0 to 1 is 1/2", "", "But only the engine says that erf(+oo) / 2 is 1/2")]
+    [InlineData("1/2", "erf(+oo) / 2", CheckStatus.ProvedInPart, "the integral of 1/2 from 0 to 1 is 1/2", "whether erf(+oo) / 2 is 1/2: only the engine says so", "")]
     public void WhatTheEngineSaysIsNamed(string f, string value, CheckStatus status, string claim, string leftOut, string reason)
     {
         var result = Check(f, "0", "1", value);
@@ -345,6 +380,19 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1 / (pi - 22/7)^(+oo)", "?")]
     [InlineData("0^(-1)", "NaN")]
     [InlineData("0^(-2/3)", "NaN")]
+    [InlineData("0^(-pi)", "NaN")]
+    [InlineData("0^pi + 1", "1")]
+    [InlineData("0^(sqrt(2)^2 - 2)", "?")]
+    [InlineData("0^(-2)", "NaN")]
+    [InlineData("0^erf(20)", "?")]
+    [InlineData("0^(ln(-1))", "?")]
+    [InlineData("(+oo)^(1 - pi)", "0")]
+    [InlineData("(+oo)^(pi - 3)", "+oo")]
+    [InlineData("(+oo)^(sin(pi))", "?")]
+    [InlineData("(-oo)^(6/3)", "+oo")]
+    [InlineData("(-oo)^(-7/2)", "?")]
+    [InlineData("(-oo)^pi", "?")]
+    [InlineData("(-oo)^(-pi)", "?")]
     [InlineData("(-oo)^3", "-oo")]
     [InlineData("(-oo)^4", "+oo")]
     [InlineData("(-oo)^(-3)", "0")]
@@ -421,6 +469,19 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         output.WriteLine($"{result}");
         Assert.Equal(status, result.Status);
         Assert.StartsWith(reason, result.Reason);
+    }
+
+    /// <summary>A thread can be waited for no longer than 24 days. For erf(+oo) the engine is asked, and with no time it is not.</summary>
+    [Fact]
+    public void AnyLimitIsRead()
+    {
+        foreach (var limit in new[] { TimeSpan.MaxValue, TimeSpan.FromDays(30), TimeSpan.FromDays(24), Timeout.InfiniteTimeSpan })
+        {
+            Assert.Equal(CheckStatus.Proved, AnswerCheck.IsDefiniteIntegral("x^2", "x", 0, 1, "1/3", null, limit).Status);
+            Assert.Equal(CheckStatus.ProvedInPart, AnswerCheck.IsDefiniteIntegral("1/2", "x", 0, 1, "erf(+oo) / 2", null, limit).Status);
+        }
+        foreach (var limit in new[] { TimeSpan.MinValue, TimeSpan.FromSeconds(-1), TimeSpan.Zero })
+            Assert.Equal("the engine took too long to help", AnswerCheck.IsDefiniteIntegral("1/2", "x", 0, 1, "erf(+oo) / 2", null, limit).Reason);
     }
 
     /// <summary>The engine needs most of a minute for an antiderivative of the first one, and is stopped. For the factorial it needs some seconds, and does not look whether it has to stop.</summary>

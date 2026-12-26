@@ -18,10 +18,15 @@ public static partial class AnswerCheck
     /// <summary>Checks that the integral of f from one end to the other is the value. The ends can be infinite, and the first one can be the larger one.</summary>
     /// <remarks>
     /// The integral is that of <see cref="DefiniteIntegral"/>. f has a real value for all x between the ends but finitely many. Those cut the line into pieces. Each piece has its own integral, as a limit at both of its ends.
-    /// So 1/x has no integral from -1 to 1, though the two sides cancel each other. The value "NaN" claims that there is no integral.
+    /// So 1/x has no integral from -1 to 1, though the two sides cancel each other. The value "NaN" claims that no number is the integral. This also holds where the integral is infinite, so there both NaN and that infinity can be proved.
     /// The value infinity claims that a piece goes to infinity, and that each other one does too or has an integral. For -infinity it is the same with -f.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, the values that the engine has for f have this integral, and it is the value of the answer: that of its term, or what the rules of <see cref="AnswerValue"/> give.
     /// Conditions of the answer are decided by the kernel. One that is not is named in <see cref="Checked.LeftOut"/>, and so is what only the engine says. Then the status is <see cref="CheckStatus.ProvedInPart"/> at most, and nothing is refuted.
+    /// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, the answer is wrong with every value that the engine can have for it. One of these is shown:
+    /// - The integral is a number, and the answer has a value that is another number, or is infinite, or has no value.
+    /// - No number is the integral, and the answer has a value that is one.
+    /// - The answer is an infinity, and a piece goes to the other one.
+    /// So an answer that is not shown to have a value is not refuted: it can have none, or be infinite, and that can be right.
     /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those.
     /// Proof. The claim is proved about the terms. By rule 1 of <see cref="Translation"/> the engine has the same values as the terms wherever those have one. The kernel shows that f has one for all x but finitely many,
     /// and what the engine has there changes no integral. If there is no integral, that is shown next to one place, a number or infinity, by the size of f there, see <see cref="IntegralThatGrows"/>.
@@ -32,7 +37,7 @@ public static partial class AnswerCheck
     /// </remarks>
     /// <param name="f">The integrand.</param><param name="x">Its variable.</param><param name="from">The first end.</param><param name="to">The other end.</param><param name="value">The answer.</param>
     /// <param name="F">An antiderivative of f. It is only a help for the proof, and need not be right. Without it, the engine is asked for one over the real numbers.</param>
-    /// <param name="limit">How long the engine may take to help. Without it, 10 s.</param>
+    /// <param name="limit">How long the engine may take to help. Without it, 10 s. With 0 or less it is not asked, and with <see cref="Timeout.InfiniteTimeSpan"/> there is no limit.</param>
     public static Checked IsDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F = null, TimeSpan? limit = null)
         => Alone.Do(() => CheckDefiniteIntegral(f, x, from, to, value, F, limit));
 
@@ -53,12 +58,13 @@ public static partial class AnswerCheck
         if (!answer.IsStuck) return CheckWith(bare, answer, hasNoValue: bare == MathS.NaN && value != MathS.NaN);
         if (Engine.WorkedOut(bare) is not { } worked) return NotChecked(TooLate);
         var number = answer.Of(worked);
-        var (said, text) = (CheckWith(number, answer), Translation.Text(number));
+        if (number is not Real && Translation.PartsOf(number).Any(part => part is Real { IsFinite: false, IsNaN: false })) return NotChecked("there is no rule for an infinity in the answer");
+        var (said, isWhat) = (CheckWith(number, answer), $"{Translation.Text(value)} is {Translation.Text(number)}");
         return said.Status switch
         {
             CheckStatus.NotChecked => said,
-            CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Reason = $"{said.Reason}. But only the engine says that the answer is {text}" },
-            _ => said with { Status = said.Status == CheckStatus.Proved ? CheckStatus.ProvedInPart : said.Status, LeftOut = [.. said.LeftOut, $"whether the answer is {text}: only the engine says so"] }
+            CheckStatus.Refuted => said with { Status = CheckStatus.NotChecked, Reason = $"{said.Reason}. But only the engine says that {isWhat}" },
+            _ => said with { Status = said.Status == CheckStatus.Proved ? CheckStatus.ProvedInPart : said.Status, LeftOut = [.. said.LeftOut, $"whether {isWhat}: only the engine says so"] }
         };
 
         Checked CheckWith(Entity bare, AnswerValue answer, bool hasNoValue = false) => CheckIntegralIs(f, x, from, to, bare, answer.Conditions, F, hasNoValue);
@@ -75,7 +81,7 @@ public static partial class AnswerCheck
 
         if (bare is Real { IsFinite: false } none)
         {
-            var claim = none.IsNaN ? $"{term} has no integral from {a} to {b}, also no improper one{(hasNoValue ? ", as the answer has no value" : "")}" : $"{about} is {(none.IsNegative ? "-infinity" : "infinity")}";
+            var claim = none.IsNaN ? $"{term} has no integral from {a} to {b}, also no improper one (an infinite one counts as none){(hasNoValue ? ", as the answer has no value" : "")}" : $"{about} is {(none.IsNegative ? "-infinity" : "infinity")}";
             if (none.IsNaN && integral.WhyNone(term) is { } grows) return Said(new Finding.Proved(), $"{claim}, {grows}");
             if (!none.IsNaN && integral.Direction is var direction and not 0)
             {
@@ -101,7 +107,7 @@ public static partial class AnswerCheck
             return AboutANumber(finding is Finding.Refuted(var whyNot) ? new Finding.Refuted(whyNot + FewDigits(rounded, "the integral")) : finding, $"is between {Decimal(near.From)} and {Decimal(near.To)}");
         }
         if (translation.Of(bare) is not { } claimed) return NotChecked(translation.WhyNot!);
-        if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(integral.OrNone(new Finding.Unknown("no value is shown for the answer")), $"is {claimed}");
+        if (Enclosure.Of(claimed, 256) is not { } known) return AboutANumber(new Finding.Unknown("no value is shown for the answer"), $"is {claimed}");
         var equal = integral.OrNone(integral.Is(claimed));
         var result = AboutANumber(equal, $"is {claimed}");
         return equal is Finding.Unknown && integral.IsIn(Around(known.Low, known.High, 30)) is Finding.Proved

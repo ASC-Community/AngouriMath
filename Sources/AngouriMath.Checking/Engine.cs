@@ -23,11 +23,14 @@ namespace AngouriMath.Checking;
 /// </remarks>
 internal static class Engine
 {
+    // A thread can be waited for no longer than this, which is 24 days.
+    private static readonly TimeSpan Longest = TimeSpan.FromMilliseconds(int.MaxValue - 1);
+
     [ThreadStatic] private static Stopwatch? clock;
     [ThreadStatic] private static TimeSpan? most;
 
-    /// <summary>How long the engine may take for one check. Each check has a thread of its own, so this is not the one of another check.</summary>
-    public static TimeSpan Most { get => most ?? TimeSpan.FromSeconds(10); set => most = value; }
+    /// <summary>How long the engine may take for one check. Each check has a thread of its own, so this is not the one of another check. With 0 or less it is not asked.</summary>
+    public static TimeSpan Most { get => most ?? TimeSpan.FromSeconds(10); set => most = value == Timeout.InfiniteTimeSpan || value > Longest ? Longest : value; }
 
     /// <summary>Whether a question had no answer, as there was no time left.</summary>
     public static bool IsLate => clock?.Elapsed >= Most;
