@@ -147,5 +147,15 @@ namespace AngouriMath.Tests.Common
                     }
             }
         }
+
+        [Fact]
+        public void AFamilyOverTheRationalsIsNotListedAtItsWholeIndices()
+        {
+            Assert.IsType<Entity.Set.Intersectionf>(@"union({ x }, x in QQ) /\ [0; 1]".ToEntity().Simplify());
+            Assert.Equal("{ 1, 2, 3 }".ToEntity(), @"union({ x }, x in ZZ+) /\ [0; 3]".ToEntity().Simplify());
+            foreach (var digits in new[] { 8, 16, 30, 100 })
+                using (Digits(digits))
+                    Assert.Equal(Entity.Boolean.True, "100 in image(9 c / 5 + 32, c in (0; 100))".ToEntity().Evaled);
+        }
     }
 }

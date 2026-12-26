@@ -42,6 +42,27 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.4 — since 2.11.3
 
+### A finite set is asked with the digits set now
+
+**Silent.** `Set.Contains` and the equality of finite sets compared the decimals the members had when the set was made. They
+are worked out again where the digits are others.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `{ sqrt(2), 5, sqrt(3) }`, made with 8 digits, asked with 100 for `sqrt(2)` | `False` | `True` |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
+### A family of sets is listed inside an interval only where its index is a whole number
+
+**Silent.** The members inside the interval were looked for at whole numbers only, whatever the index ranges over.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `union({ x }, x in QQ) /\ [0; 1]` | `{ 0, 1 }` | unevaluated |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
 ### An exact value does not depend on the digits of `DecimalPrecisionContext`, nor on the digits set before
 
 **Silent.** The sines, cosines and tangents that have an exact value were looked up by a decimal, to all but ten of the
@@ -60,17 +81,6 @@ takes no digits. With 18 to 100 digits set from the start, the values are those 
 | `limit(cos(x), x, pi/2)` | 10 | `-1/2` | `0` |
 | `x^2 = 2` | 10 | `{ sqrt(cos(0) * 2) }` | `{ sqrt(2), -sqrt(2) }` |
 | `arccos(x) = pi` | 100, after 50 | `{ }` | `{ -1 }` |
-
-[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
-
-### A finite set is asked with the digits set now
-
-**Silent.** `Set.Contains` and the equality of finite sets compared the decimals the members had when the set was made. They
-are worked out again where the digits are others.
-
-| Input | Was (2.11.3) | Now |
-|---|---|---|
-| `{ sqrt(2), 5, sqrt(3) }`, made with 8 digits, asked with 100 for `sqrt(2)` | `False` | `True` |
 
 [#3225](https://github.com/asc-community/AngouriMath/issues/3225)
 

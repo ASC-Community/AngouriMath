@@ -23,7 +23,7 @@ namespace AngouriMath.Core.Sets
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Each member is read as <c>c + k n</c> in the index <c>n</c>, with numbers <c>c</c> and
+        /// Each member is read as <c>c + k n</c> in the index <c>n</c>, a whole number, with numbers <c>c</c> and
         /// <c>k</c>, <c>k</c> not 0. Its imaginary part is <c>Im(c) + n Im(k)</c>. Where <c>k</c> is not
         /// real that is 0 at one <c>n</c> only, <c>n0 = -Im(c) / Im(k)</c>, so the family has one real
         /// member where <c>n0</c> is a whole number in the index set and none otherwise: every
@@ -52,6 +52,10 @@ namespace AngouriMath.Core.Sets
         internal static Set? RealMembers(IndexedUnionf family, Set real)
         {
             if (family.Var is not Variable n || family.Over is not Set over || family.Body is not FiniteSet body)
+                return null;
+            // Only whole numbers are put in for the index: union({ x }, x in QQ) /\ [0; 1] was { 0, 1 }.
+            // https://github.com/asc-community/AngouriMath/issues/3225
+            if (SubsetVerdict(over, MathS.Sets.Z, isExact: true) is not true)
                 return null;
             Real? from = null, to = null;
             switch (real)
