@@ -76,9 +76,9 @@ public static class DefiniteIntegral
             _ => [new(a.Infinite / Term.X, 0, 1), new(Term.X, a.Infinite, b.Infinite), new(b.Infinite / Term.X, 1, 0)]
         };
 
-        // Here 0 is not between c and infinity, or first the line goes from c to 1. For -infinity to -1.
+        // From c on if c is at least 1, or first from c to 1. For -infinity to -1. From 10^-300 on, 1/x would be up to 10^300, and that is too long a line to cut.
         static Way[] ToInfinity(Term c, int side)
-            => Decide.SignOf(side * c) == Sign.Positive ? [new(side / Term.X, (side / c).At(Term.X), 0)] : [new(Term.X, c, side), new(side / Term.X, 1, 0)];
+            => Decide.SignOf(side * c - 1) is Sign.Positive or Sign.Zero ? [new(side / Term.X, (side / c).At(Term.X), 0)] : [new(Term.X, c, side), new(side / Term.X, 1, 0)];
     }
 
     /// <summary>F(b) - F(a), with a limit in the place of a value if there is none. Null if it is not shown that the theorem holds.</summary>
