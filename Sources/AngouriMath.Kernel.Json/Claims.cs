@@ -161,35 +161,42 @@ public static class Claims
         var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
         if (withX.Functions + numbers.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
         // The ends and 0 are tried without being named.
-        IntegralEnd[] places = pole is null ? [a, b, 0] : [pole, a, b, 0];
+        IntegralPlace? named = pole is null ? null : new(a, b, pole);
+        IntegralPlace[] places = [new(a, b, a), new(a, b, b), new(a, b, 0)];
+        var atPole = new Dictionary<IntegralPlace, Finding>();
         if (value is null)
         {
             var none = $"f = {f} has no integral from {a} to {b}, also no improper one";
-            return WhyNone(places) is { } why ? Answer(new Finding.Proved(), $"{none}, {why}{note}")
-                : Answer(pole is null ? new Finding.Unknown(NothingGrows()) : IntegralWithPole.HasNoIntegral(f, a, b, pole), none + note);
+            return WhyNone(named is null ? places : [named, .. places]) is { } why ? Answer(new Finding.Proved(), $"{none}, {why}{note}") : Answer(new Finding.Unknown(NothingGrows()), none + note);
         }
         // Where there is no integral, each value is wrong.
-        var finding = pole is not null && WhyNone([pole]) is { } reason ? new Finding.Refuted($"f has no integral, also no improper one, {reason}") : DefiniteIntegral.Is(f, a, b, value, F);
-        if (finding is Finding.Unknown && WhyNone(places) is { } noValue) finding = new Finding.Refuted($"f has no integral, also no improper one, {noValue}");
+        var reason = named is null ? null : WhyNone([named]);
+        var finding = reason is null ? DefiniteIntegral.Is(f, a, b, value, F) : new Finding.Unknown("");
+        if (finding is Finding.Unknown && (reason ?? WhyNone(places)) is { } noValue) finding = new Finding.Refuted($"f has no integral, also no improper one, {noValue}");
         if (a.Number is not { } from || b.Number is not { } to) note += ". It is meant as an improper integral: a limit at infinity, and at each x where f has no value";
         else if (finding is not Finding.Unknown && !DefiniteIntegral.HasValues(f, from, to, out var near)) note += $". It is meant as an improper integral where f has no value. Near x = {near} no value is shown";
         return Answer(finding, $"the integral of {f} from {a} to {b} is {value}{note}");
 
-        string? WhyNone(IntegralEnd[] places)
+        string? WhyNone(IntegralPlace[] places)
         {
-            foreach (var place in places)
-                if (place.Number is { } c && IntegralWithPole.HasNoIntegral(f, a, b, c) is Finding.Proved) return $"as |f| is at least k/|{Term.X - c}| near x = {c} for some k > 0, wherever f has a value";
-            foreach (var place in places)
-                if (IntegralThatGrows.HasNoIntegral(f, a, b, place) is Finding.Proved)
-                    return place.Number is { } c ? $"as |f| is at least k/(h*ln(1/h)) for h = |{Term.X - c}| near x = {c}, on one side of it, for some k > 0" : $"as |f| is at least k/(|x|*ln|x|) near x = {place} for some k > 0";
-                else if (F is not null && IntegralThatGrows.HasNoIntegral(f, a, b, place, F) is Finding.Proved)
-                    return $"as an antiderivative of f goes to infinity or -infinity for x that go to {place}{(place.Number is null ? "" : " from one side")}";
+            if (places.FirstOrDefault(place => AtPole(place) is Finding.Proved)?.Place is { } p) return $"as |f| is at least k/|{Term.X - p.Number!}| near x = {p} for some k > 0, wherever f has a value";
+            if (IntegralThatGrows.HasNoIntegral(f, places, out var where) is Finding.Proved)
+                return where!.Place.Number is { } c ? $"as |f| is at least k/(h*ln(1/h)) for h = |{Term.X - c}| near x = {c}, on one side of it, for some k > 0" : $"as |f| is at least k/(|x|*ln|x|) near x = {where.Place} for some k > 0";
+            if (F is not null && IntegralThatGrows.HasNoIntegral(f, places, out where, F) is Finding.Proved)
+                return $"as an antiderivative of f goes to infinity or -infinity for x that go to {where!.Place}{(where.Place.Number is null ? "" : " from one side")}, wherever f has a value";
             return null;
         }
 
-        string NothingGrows() => F is not null && ForEveryX.IsAntiderivative(F, f) is not Finding.Proved and var wrong
-            ? $"F' = f is not proved for the antiderivative F that was given{(wrong is Finding.Refuted(var reason) ? $", as {reason}" : "")}, and it is not shown that f grows without limit at an end or at 0"
-            : $"it is not shown that f{(F is null ? "" : " or F")} grows without limit at an end or at 0, and there may be an integral. {(F is null ? "An \"antiderivative\" can help, and so can" : "What can help is")} a point from a to b where f has a pole, such as \"pole\": \"pi/2\"";
+        Finding AtPole(IntegralPlace place) => atPole.TryGetValue(place, out var known) ? known : atPole[place] = IntegralWithPole.HasNoIntegral(f, place);
+
+        string NothingGrows()
+        {
+            const string NotShown = "not shown that the integral grows without limit at", NotProved = "F' = f is not proved for the antiderivative F that was given";
+            var wrong = F is null ? null : ForEveryX.IsAntiderivative(F, f) switch { Finding.Proved => null, Finding.Refuted(var example) => $"{NotProved}, as {example}", _ => NotProved };
+            if (named is not null) return $"{((Finding.Unknown)AtPole(named)).Reason}. It is also {NotShown} this point, at an end or at 0{(wrong is null ? "" : $". {wrong}")}";
+            return wrong is not null ? $"{wrong}, and it is {NotShown} an end or at 0"
+                : $"it is {NotShown} an end or at 0, and there may be one. {(F is null ? "An \"antiderivative\" can help, and so can" : "What can help is")} a point from a to b where f has a pole, such as \"pole\": \"pi/2\"";
+        }
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
 

@@ -26,7 +26,7 @@ public class IntegralWithPoleTest
     // Only the theorem about a pole. IntegralThatGrows would show more.
     internal static Finding Pole(string f, string from, string to, string pole)
     {
-        return IntegralWithPole.HasNoIntegral(Read(f), End(from), End(to), Read(pole));
+        return IntegralWithPole.HasNoIntegral(Read(f), new(End(from), End(to), Read(pole)));
 
         static IntegralEnd End(string text) => text switch { "infinity" => IntegralEnd.Infinity, "-infinity" => IntegralEnd.MinusInfinity, _ => Read(text) };
         static Term Read(string text) => new Reader<CountedTerm>(text, new TermArithmetic(withX: true)).Read().Term;
@@ -43,11 +43,11 @@ public class IntegralWithPoleTest
     [InlineData("""{"integral_of": "x^(1/3)/(x - 1)", "from": "0", "to": "2", "is": "none", "pole": "1"}""",
         """{"status":"proved","claim":"f = exp(1/3*ln(x))/(x - 1) has no integral from 0 to 2, also no improper one, as |f| is at least k/|x - 1| near x = 1 for some k > 0, wherever f has a value. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "none", "pole": "0"}""",
-        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that p and the derivative of q have a value at the pole","claim":"f = 1/sqrt(x) has no integral from 0 to 1, also no improper one"}""")]
+        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that p and the derivative of q have a value at the pole. It is also not shown that the integral grows without limit at this point, at an end or at 0","claim":"f = 1/sqrt(x) has no integral from 0 to 1, also no improper one"}""")]
     [InlineData("""{"integral_of": "x^(1/3)", "from": "0", "to": "1", "is": "none"}""",
-        """{"status":"unknown","reason":"it is not shown that f grows without limit at an end or at 0, and there may be an integral. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = exp(1/3*ln(x)) has no integral from 0 to 1, also no improper one. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = exp(1/3*ln(x)) has no integral from 0 to 1, also no improper one. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "1/(x - 1/2)", "from": "0", "to": "1", "is": "none"}""",
-        """{"status":"unknown","reason":"it is not shown that f grows without limit at an end or at 0, and there may be an integral. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = 1/(x - 1/2) has no integral from 0 to 1, also no improper one"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = 1/(x - 1/2) has no integral from 0 to 1, also no improper one"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "-1", "to": "1", "is": "-2", "pole": "0", "antiderivative": "-1/x"}""",
         """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
@@ -242,12 +242,12 @@ public class IntegralWithPoleTest
         // As trees these have 2^200 parts. The last one is about sin(x)/x.
         var (t, u, v) = (1 / X, X, Sin(X) / X);
         for (var k = 0; k < 200; k++) (t, u, v) = (t * t, u + u, v * v);
-        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(t, -1, 1, 0));
-        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(1 / u, -1, 1, 0));
-        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(v, -1, 1, 0));
+        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(t, new(-1, 1, 0)));
+        Assert.IsType<Finding.Proved>(IntegralWithPole.HasNoIntegral(1 / u, new(-1, 1, 0)));
+        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(v, new(-1, 1, 0)));
         Term deep = X;
         for (var k = 0; k < 100_000; k++) deep += 1;
-        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(1 / deep, -1, 1, 0));
+        Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(1 / deep, new(-1, 1, 0)));
     }
 
     // Each question to the algebra can take a second. The second claim is as true as the first, but is not shown with the work that is allowed.

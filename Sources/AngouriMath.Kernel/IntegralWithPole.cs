@@ -24,14 +24,11 @@ public static class IntegralWithPole
     /// If f has no value for infinitely many x, there is no integral. If not, f has a value for each x from c to some d, but not for c, as q is 0 there. So c is the end of a piece.
     /// Between c and d f is continuous and not 0, so it keeps its sign. The integral from u to d is at least k ln(|d - c|/|u - c|) in size. If u goes to c, this has no limit.
     /// </remarks>
-    /// <param name="f">The term with x in it.</param><param name="from">The start, a.</param><param name="to">The end, b.</param><param name="c">The pole, without x.</param>
-    public static Finding HasNoIntegral(Term f, IntegralEnd from, IntegralEnd to, Term c)
+    /// <param name="f">The term with x in it.</param><param name="place">The pole, with a and b.</param>
+    public static Finding HasNoIntegral(Term f, IntegralPlace place)
     {
         const int MostParts = 1000, MostWork = 50_000;
-        // Any number beyond c can stand for infinity: c is the end of a piece all the same, and that is all that the proof needs.
-        var (a, b) = (from.Number ?? c + from.Infinite, to.Number ?? c + to.Infinite);
-        // The product is at least 0 exactly if c is between a and b, or one of them.
-        if (Decide.SignOf(b - a) is not (Sign.Positive or Sign.Negative) || Decide.SignOf((c - a) * (b - c)) is not (Sign.Positive or Sign.Zero))
+        if (place.Place.Number is not { } c || place.Sides.Length == 0)
             return new Finding.Unknown("it is not shown that the pole is from a to b, and that a and b differ");
         if (AsQuotient(f, new(ReferenceEqualityComparer.Instance)) is not var (p, q)) return new Finding.Unknown("f is nested too deeply");
         var (pole, derivatives, work) = (Enclosure.Of(c, 1024), new Dictionary<Term, Term?>(ReferenceEqualityComparer.Instance), 0);

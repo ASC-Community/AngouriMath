@@ -24,23 +24,40 @@ public class IntegralThatGrowsTest
     }
     private static string? Check(string f, string from, string to, string? F = null, string value = "none", string? pole = null) => (string?)Answer(f, from, to, F, value, pole)["status"];
 
+    private static Finding At(Term f, IntegralEnd from, IntegralEnd to, IntegralEnd place, Term? F = null)
+    {
+        var finding = IntegralThatGrows.HasNoIntegral(f, [new(from, to, place)], out var where, F);
+        if (finding is Finding.Proved) Assert.Same(place, where?.Place);
+        return finding;
+    }
+
     [Theory]
     [InlineData("""{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"}""",
         """{"status":"proved","claim":"f = 1/x has no integral from 1 to infinity, also no improper one, as |f| is at least k/(|x|*ln|x|) near x = infinity for some k > 0"}""")]
     [InlineData("""{"integral_of": "x^(-3/2)", "from": "0", "to": "1", "is": "none"}""",
         """{"status":"proved","claim":"f = 1/(sqrt(x)*sqrt(x)*sqrt(x)) has no integral from 0 to 1, also no improper one, as |f| is at least k/(h*ln(1/h)) for h = |x - 0| near x = 0, on one side of it, for some k > 0"}""")]
     [InlineData("""{"integral_of": "2 + sin(x)", "from": "0", "to": "infinity", "is": "none", "antiderivative": "2x - cos(x)"}""",
-        """{"status":"proved","claim":"f = 2 + sin(x) has no integral from 0 to infinity, also no improper one, as an antiderivative of f goes to infinity or -infinity for x that go to infinity"}""")]
+        """{"status":"proved","claim":"f = 2 + sin(x) has no integral from 0 to infinity, also no improper one, as an antiderivative of f goes to infinity or -infinity for x that go to infinity, wherever f has a value"}""")]
     [InlineData("""{"integral_of": "1/x", "from": "1", "to": "infinity", "is": "0", "antiderivative": "ln(x)"}""",
         """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/(|x|*ln|x|) near x = infinity for some k > 0","claim":"the integral of 1/x from 1 to infinity is 0. It is meant as an improper integral: a limit at infinity, and at each x where f has no value"}""")]
     [InlineData("""{"integral_of": "1/x^2", "from": "1", "to": "infinity", "is": "none"}""",
-        """{"status":"unknown","reason":"it is not shown that f grows without limit at an end or at 0, and there may be an integral. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = 1/(x*x) has no integral from 1 to infinity, also no improper one"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. An \"antiderivative\" can help, and so can a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = 1/(x*x) has no integral from 1 to infinity, also no improper one"}""")]
     [InlineData("""{"integral_of": "sin(x)", "from": "0", "to": "infinity", "is": "none", "antiderivative": "-cos(x)"}""",
-        """{"status":"unknown","reason":"it is not shown that f or F grows without limit at an end or at 0, and there may be an integral. What can help is a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
+        """{"status":"unknown","reason":"it is not shown that the integral grows without limit at an end or at 0, and there may be one. What can help is a point from a to b where f has a pole, such as \"pole\": \"pi/2\"","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
     [InlineData("""{"integral_of": "sin(x)^2", "from": "0", "to": "infinity", "is": "none", "antiderivative": "x/2 + sin(2x)/4"}""",
-        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, as for x = 2 f is larger, and it is not shown that f grows without limit at an end or at 0","claim":"f = sin(x)*sin(x) has no integral from 0 to infinity, also no improper one"}""")]
+        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, as for x = 2 f is larger, and it is not shown that the integral grows without limit at an end or at 0","claim":"f = sin(x)*sin(x) has no integral from 0 to infinity, also no improper one"}""")]
     [InlineData("""{"integral_of": "1", "from": "0", "to": "1", "is": "none", "antiderivative": "1/x + arcsin(1)"}""",
-        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, and it is not shown that f grows without limit at an end or at 0","claim":"f = 1 has no integral from 0 to 1, also no improper one"}""")]
+        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given, and it is not shown that the integral grows without limit at an end or at 0","claim":"f = 1 has no integral from 0 to 1, also no improper one"}""")]
+    [InlineData("""{"integral_of": "(2 + sin(1/x))/x^2", "from": "0", "to": "1", "is": "none", "antiderivative": "cos(1/x) - 2/x"}""",
+        """{"status":"proved","claim":"f = (2 + sin(1/x))/(x*x) has no integral from 0 to 1, also no improper one, as an antiderivative of f goes to infinity or -infinity for x that go to 0 from one side, wherever f has a value"}""")]
+    [InlineData("""{"integral_of": "(2 + sin(1/x))/x^2", "from": "-1", "to": "0", "is": "0", "antiderivative": "cos(1/x) - 2/x"}""",
+        """{"status":"refuted","reason":"f has no integral, also no improper one, as an antiderivative of f goes to infinity or -infinity for x that go to 0 from one side, wherever f has a value","claim":"the integral of (2 + sin(1/x))/(x*x) from -1 to 0 is 0. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
+    [InlineData("""{"integral_of": "sin(x)", "from": "0", "to": "infinity", "is": "none", "pole": "1"}""",
+        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that q is 0 at the pole. It is also not shown that the integral grows without limit at this point, at an end or at 0","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
+    [InlineData("""{"integral_of": "sin(x)", "from": "0", "to": "infinity", "is": "none", "pole": "1", "antiderivative": "cos(x)"}""",
+        """{"status":"unknown","reason":"f is read as p/q, and it is not shown that q is 0 at the pole. It is also not shown that the integral grows without limit at this point, at an end or at 0. F' = f is not proved for the antiderivative F that was given, as for x = 2 f is larger","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
+    [InlineData("""{"integral_of": "sin(x)", "from": "0", "to": "infinity", "is": "none", "pole": "-1", "antiderivative": "-cos(x)"}""",
+        """{"status":"unknown","reason":"it is not shown that the pole is from a to b, and that a and b differ. It is also not shown that the integral grows without limit at this point, at an end or at 0","claim":"f = sin(x) has no integral from 0 to infinity, also no improper one"}""")]
     public void Whole(string request, string answer) => Assert.Equal(answer, Claims.Check(request));
 
     // ---- no integral, by the size of f. Each also the other way around, and with a value in the place of "none".
@@ -174,10 +191,26 @@ public class IntegralThatGrowsTest
     // true, and not shown
     [InlineData("1/(x*ln(x)*ln(ln(x)))", "3", "infinity")]
     [InlineData("abs(sin(x))", "0", "infinity")]
+    // an exponent that grows as slowly as a power of ln(x) gives no size. The first has an integral
+    [InlineData("e^sqrt(-ln(x))", "0", "1")]
+    [InlineData("e^(-sqrt(-ln(x)))/x^2", "0", "1")]
     public void NotProved(string f, string from, string to)
     {
         Assert.Equal("unknown", Check(f, from, to));
         Assert.Equal("unknown", Check(f, to, from));
+    }
+
+    // A coefficient is 0, and that is not shown. So the sign of the largest part is not known, and there is an integral.
+    [Theory]
+    [InlineData("(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x", "1", "infinity", "0", null)]
+    [InlineData("(sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x^2", "0", "1", "0", null)]
+    [InlineData("1/(1 + x^2) + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "0", "infinity", "pi/2", "arctan(x) + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))*x")]
+    [InlineData("2x + (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x^2", "0", "1", "1", "x^2 - (sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))/x")]
+    public void NumberThatIs0(string f, string from, string to, string value, string? F)
+    {
+        Assert.Equal("unknown", Check(f, from, to, F));
+        Assert.Equal("unknown", Check(f, to, from, F));
+        Assert.NotEqual("refuted", Check(f, from, to, F, value));
     }
 
     // F is no antiderivative, or does not grow, or grows somewhere else.
@@ -201,21 +234,21 @@ public class IntegralThatGrowsTest
     {
         Term[] others = [Sqrt(Sqrt(X * X) - X), Sqrt((X - X) * (X - X)), Sqrt(0), Arctan(1 / (1 + Sqrt(1 - X / X))), Sqrt(1 - X / Sqrt(X * X))];
         foreach (var t in others)
-            Assert.Equal(new Finding.Unknown("it is not shown that F goes to infinity or to -infinity"), IntegralThatGrows.HasNoIntegral(1, 0, 1, 0, 1 / X + t));
+            Assert.Equal(new Finding.Unknown("at no place that is shown to be from a to b it is shown that F goes to infinity or to -infinity"), At(1, 0, 1, 0, 1 / X + t));
     }
 
     [Fact] public void ThePlace()
     {
         var (none, f) = (Ln(-1), 1 / (Sqrt(X * X) * Sqrt(Sqrt(X * X))));
-        var notShown = new Finding.Unknown("it is not shown that the place is from a to b, and that a and b differ");
-        Assert.IsType<Finding.Proved>(IntegralThatGrows.HasNoIntegral(f, IntegralEnd.MinusInfinity, IntegralEnd.Infinity, 0));
-        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 1, 2, 0));
-        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 0, 0, 0));
-        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, 0, none, 0));
+        var notShown = new Finding.Unknown("at no place that is shown to be from a to b it is shown that |f| is large enough");
+        Assert.IsType<Finding.Proved>(At(f, IntegralEnd.MinusInfinity, IntegralEnd.Infinity, 0));
+        Assert.Equal(notShown, At(f, 1, 2, 0));
+        Assert.Equal(notShown, At(f, 0, 0, 0));
+        Assert.Equal(notShown, At(f, 0, none, 0));
         // no value at the place
-        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(1 / (X - none), IntegralEnd.MinusInfinity, IntegralEnd.Infinity, none));
+        Assert.Equal(notShown, At(1 / (X - none), IntegralEnd.MinusInfinity, IntegralEnd.Infinity, none));
         // the start is 0, and that is not shown
-        Assert.Equal(notShown, IntegralThatGrows.HasNoIntegral(f, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), 1, 0));
+        Assert.Equal(notShown, At(f, Sqrt(3) * Arctan(Sqrt(3)) - Pi / Sqrt(3), 1, 0));
     }
 
     // It is proved that there is an integral. So it can not be proved that there is none, also not with this F.
@@ -235,9 +268,9 @@ public class IntegralThatGrowsTest
 
     [Fact] public void AtAnInfinityThatIsNoEnd()
     {
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(1, 0, 1, IntegralEnd.Infinity));
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(1, 0, IntegralEnd.MinusInfinity, IntegralEnd.Infinity));
-        Assert.IsType<Finding.Proved>(IntegralThatGrows.HasNoIntegral(1, 0, IntegralEnd.MinusInfinity, IntegralEnd.MinusInfinity));
+        Assert.IsType<Finding.Unknown>(At(1, 0, 1, IntegralEnd.Infinity));
+        Assert.IsType<Finding.Unknown>(At(1, 0, IntegralEnd.MinusInfinity, IntegralEnd.Infinity));
+        Assert.IsType<Finding.Proved>(At(1, 0, IntegralEnd.MinusInfinity, IntegralEnd.MinusInfinity));
     }
 
     // As trees these have 2^200 parts.
@@ -245,12 +278,12 @@ public class IntegralThatGrowsTest
     {
         var (t, u) = (1 / X, X);
         for (var k = 0; k < 200; k++) (t, u) = (t * t, u + u);
-        Assert.IsType<Finding.Proved>(IntegralThatGrows.HasNoIntegral(t, 0, 1, 0));
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(t, 1, IntegralEnd.Infinity, IntegralEnd.Infinity));
-        Assert.IsType<Finding.Proved>(IntegralThatGrows.HasNoIntegral(u, 1, IntegralEnd.Infinity, IntegralEnd.Infinity));
+        Assert.IsType<Finding.Proved>(At(t, 0, 1, 0));
+        Assert.IsType<Finding.Unknown>(At(t, 1, IntegralEnd.Infinity, IntegralEnd.Infinity));
+        Assert.IsType<Finding.Proved>(At(u, 1, IntegralEnd.Infinity, IntegralEnd.Infinity));
         Term deep = X;
         for (var k = 0; k < 100_000; k++) deep += 1;
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(deep, 0, IntegralEnd.Infinity, IntegralEnd.Infinity));
-        Assert.IsType<Finding.Unknown>(IntegralThatGrows.HasNoIntegral(deep, 0, 1, 0, deep));
+        Assert.IsType<Finding.Unknown>(At(deep, 0, IntegralEnd.Infinity, IntegralEnd.Infinity));
+        Assert.IsType<Finding.Unknown>(At(deep, 0, 1, 0, deep));
     }
 }
