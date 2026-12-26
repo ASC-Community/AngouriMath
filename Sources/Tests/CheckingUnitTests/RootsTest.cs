@@ -178,11 +178,16 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x + b = 0", "{ -1 provided b = 1, -b provided not b = 1 }", "for all real b with b - 1 = 0, the real roots of x + b = 0 are exactly: -1; and for all real b with b - 1 != 0, the real roots of x + b = 0 are exactly: -b")]
     [InlineData("x^2 + 1 = 0", "{ 0 provided 1 > 2 }", "x^2 + 1 = 0 has no real roots")]
     [InlineData("x + a = 0", "{ i * i * a }", "for all real a, the real roots of x + a = 0 are exactly: -a")]
+    // All four cases, though ten pairs of conditions cannot hold together.
+    [InlineData("x = 1", "{ 1 provided a > 0, 1 provided not a > 0, 1 provided a^2 + b^2 + 1 > 0 and a > 0, 1 provided not -b^2 - 1 < 0 }", "for all real a, b with a > 0, the real roots of x - 1 = 0 are exactly: 1; and for all real a, b with a <= 0, the real roots of x - 1 = 0 are exactly: 1")]
+    [InlineData("x = 1", "{ 0 provided not a^2 + 1 > 0, 1 }", "for all real a, the real roots of x - 1 = 0 are exactly: 1")]
+    [InlineData("x = a", "{ 1 provided a = 1, 2 provided a = 2, a provided not a = 1 and not a = 2 }", "")]
+    [InlineData("x = 1/10^200", "{ 10^(-200) }", "")]
     [InlineData("x_1 = x", "{ x_1 }", "for all real a, the real roots of -x + a = 0 are exactly: a. Here a stands for x_1")]
     public void Proved(string equation, string answer, string claim)
     {
         var result = Roots(equation, answer);
-        Assert.Equal((CheckStatus.Proved, "", claim), (result.Status, result.Reason, result.Claim));
+        Assert.Equal((CheckStatus.Proved, "", claim == "" ? result.Claim : claim), (result.Status, result.Reason, result.Claim));
         Assert.Empty(result.LeftOut);
     }
 
@@ -197,16 +202,24 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("a^2 * x^2 = b", "{ sqrt(b/a^2) provided b/a^2 >= 0, -sqrt(b/a^2) provided b/a^2 >= 0 }", "a^2 = 0: a condition in the answer has no value")]
     [InlineData("(x^2 - a) * (x^2 - b) * (x^2 - c) * (x^2 - k) = 0", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, sqrt(b) provided b >= 0, -sqrt(b) provided b >= 0, sqrt(c) provided c >= 0, -sqrt(c) provided c >= 0, sqrt(k) provided k >= 0, -sqrt(k) provided k >= 0 }",
         "not (a >= 0) or not (b >= 0) or not (c >= 0) or not (k >= 0): it is not shown which roots there are")]
+    // There are 2^10 cases.
+    [InlineData("x = 1", "{ 1 provided a = 0, 1 provided b = 0, 1 provided c = 0, 1 provided f = 0, 1 provided g = 0, 1 provided h = 0, 1 provided j = 0, 1 provided k = 0, 1 provided m = 0, 1 provided n = 0 }",
+        "not (a = 0) or not (b = 0) or not (c = 0) or not (f = 0) or not (g = 0) or not (h = 0) or not (j = 0) or not (k = 0) or not (m = 0) or not (n = 0): it is not shown which roots there are")]
     [InlineData("x^2 = 4 * b", "{ sqrt(b) + sqrt(b * a / a) provided b >= 0, -sqrt(b) - sqrt(b * a / a) provided b >= 0 }", "a = 0: (2*a)*sqrt(b)/a has no value")]
-    [InlineData("x^2 + b^2 = 0", "{ 0 provided b = 0 and b/a = 0 }", "a = 0: a condition in the answer has no value | b = 0 and a*b != 0: it is not shown which roots there are")]
+    [InlineData("x^2 + b^2 = 0", "{ 0 provided b = 0 and b/a = 0 }", "a = 0: a condition in the answer has no value")]
     [InlineData("a * x = b", "{ a * b / a^2 }", "a = 0: a is the highest coefficient of a*x - b")]
     // That a is not 0 follows from a^2, so it is not said too.
     [InlineData("(a * x - 1) * (x^2 - b) = 0", "{ a / a^2, sqrt(b), -sqrt(b) }", "a^2 = 0: a/(a^2) has no value | b < 0: sqrt(b) is not a real number")]
     [InlineData("x/a = b", "{ b / (1/a) }", "a = 0: the equation has no value")]
-    public void ProvedInPart(string equation, string answer, string leftOut)
+    // What is proved is said by its name, and not as an interval, also next to a number that only the engine knows.
+    [InlineData("x^4 + 2*x = 0", "{ 0, (-2)^(1/3) }", "whether the other one is (-2) ^ (1/3): only the engine says so", "the real roots of x^4 + 2*x = 0 are exactly: 0; one between -1.259921050021 and -1.259921049768")]
+    [InlineData("(x^3 + 2) * (x^3 + 3) * (x^2 - 2) = 0", "{ (-2)^(1/3), sqrt(2), (-3)^(1/3), -sqrt(2) }", "whether the other ones are (-2) ^ (1/3); (-3) ^ (1/3): only the engine says so",
+        "the real roots of x^8 - 2*x^6 + 5*x^5 - 10*x^3 + 6*x^2 - 12 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one between -1.259921050021 and -1.259921049768; one between -1.442249570452 and -1.442249570163")]
+    public void ProvedInPart(string equation, string answer, string leftOut, string? claim = null)
     {
         var result = Roots(equation, answer);
         Assert.Equal((CheckStatus.ProvedInPart, "", leftOut), (result.Status, result.Reason, string.Join(" | ", result.LeftOut)));
+        if (claim is not null) Assert.Equal(claim, result.Claim);
     }
 
     [Theory]
@@ -228,6 +241,15 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("a * x = 1", "{ 1/a provided a > 0 }", "")]
     [InlineData("x^2 = 2 * a", "{ sqrt(a), -sqrt(a) }", "")]
     [InlineData("(x + 2 * a) * (x - 1) = 0", "{ a provided 2 * a + 1 = 0, 1 }", "")]
+    // Each letter of the claim has a number, also one that the kernel did not get.
+    [InlineData("x = b", "{ 0 provided a = c, b provided not a = c }", "for a = 0, b = 1, c = 0: 0 is not a root")]
+    [InlineData("x = b", "{ 0 provided a = 4/5, b provided not a = 4/5 }", "for a = 4/5, b = 1: 0 is not a root")]
+    [InlineData("x = b", "{ 0 provided c = k^2/4 + 1 and k = b + 2 and a = c, b provided not a = c }", "for a = 1, b = -2, c = 1, k = 0: 0 is not a root")]
+    [InlineData("x = b", "{ 0 provided a = c and c = b^2, b provided not a = c }", "for a = 1, b = 1, c = 1: 0 is not a root")]
+    // This is above 0 for all numbers but one.
+    [InlineData("x = 1", "{ 1 provided a^2 > 0 }", "for a = 0: there are 1 different real roots, and 0 are given")]
+    // Nothing is known of the other number, but 1 is in the answer, and is shown to be no solution.
+    [InlineData("x^3 = -2", "{ (-2)^(1/3), 1 }", "1 is not a root")]
     public void Refuted(string equation, string answer, string reason)
     {
         var result = Roots(equation, answer);
@@ -271,8 +293,26 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, 7 provided sqrt(a) < sqrt(a) + 1 and a < 0 }", "the condition sqrt(a) < sqrt(a) + 1 and a < 0 does not compare two polynomials")]
     // The root of a number below 0 has no term, and the engine's number is not close to a solution.
     [InlineData("x^3 = -2", "{ (-2)^(1/3) + 10^(-9) }", "")]
-    [InlineData("x^3 = -2", "{ (-2)^(1/3), 1 }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers 1 is not close to a root")]
+    [InlineData("x^3 = -2", "{ (-2)^(1/3), (-3)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers (-3) ^ (1/3) is not close to a root")]
+    // The second one is not a solution. Both stand for the same one, so the claim would name it twice.
+    [InlineData("x^3 = -2", "{ (-2)^(1/3), (-2)^(1/3) + 1/10^14 }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers (-2) ^ (1/3) and (-2) ^ (1/3) + 1 / 10 ^ 14 are too close to each other")]
+    [InlineData("(x^3 + 2) * (x^3 + 3) = 0", "{ (-2)^(1/3), (-3)^(1/3), (-2)^(1/3) + 1/10^14 }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers (-2) ^ (1/3) and (-2) ^ (1/3) + 1 / 10 ^ 14 are too close to each other")]
+    [InlineData("0 * x = 0", "{ (-2)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3)")]
+    [InlineData("x^40 = 2", "{ (-2)^(1/3) * 10^(-2000) }", "the degree is too high for numbers of this length")]
+    [InlineData("x = 2^10001", "{ 2^10001 }", "a power is above 100")]
+    [InlineData("x^3 = 2", "{ 2^(1/3), 1.2599210498948731647672106072782283505702514647015 }", "2 ^ (1/3) and 1.25992104989 are too close to each other")]
+    // Multiplied out, a^99 has 71523144 terms.
+    [InlineData("x = a^99", "{ a^99 provided a = b + c + d + f + g + h }", "it is too long")]
+    [InlineData("x = 1", "{ 1 provided b = (a + c + d + f + g + h + j)^20 }", "it is too long")]
+    // Wrong where a is the sum and a^99 is 1. With 0 for what was not multiplied out that case would not be there any more.
+    [InlineData("x = 1", "{ 1 provided not a = b + c + d + f + g + h, 1 provided not a^99 = 1 }", "it is too long")]
+    // It is 0 for all a that are not above 0.
+    [InlineData("x = -1/(2 * a)", "{ -1/(a + sqrt(a^2)) }", "it has a division by a number that can be 0")]
+    [InlineData("x = -1/(2 * a)", "{ -1/(a - a) }", "it has a division by 0")]
+    [InlineData("x = a", "{ 1 provided a = 1, 2 provided a = 2, 3 provided a = 3, 4 provided a = 4, 5 provided a = 5, 6 provided a = 6, 7 provided a = 7, 8 provided a = 8 }", "with its conditions there are more than 8 cases")]
     [InlineData("x^3 = -2", "{ (-2)^(1/3), (-2)^(1/3) * i }", "the kernel finds no real number for (-2) ^ (1/3)")]
+    // 1 + i is a solution, and there is a real one next to it, at 1. But it is not real itself.
+    [InlineData("(x^3 + 2) * (x - 1) * (x^2 - 2 * x + 2) = 0", "{ (-2)^(1/3), 1 + i }", "the kernel finds no real number for (-2) ^ (1/3)")]
     [InlineData("(x^3 + 2) * (x - 1) = 0", "{ (-2)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers these are not the 2 different real roots")]
     [InlineData("x^2 + a^2 = 0", "{ i * a, -i * a }", "i * a is not a real number, and the claim is about real ones")]
     [InlineData("x = a", "{ sqrt(1 + sqrt(a)) }", "it has a square root in a square root")]
@@ -296,6 +336,74 @@ public class RootsTest(ITestOutputHelper output)
         var result = Roots("x^3 = -2", "{ (-2)^(1/3) }");
         Assert.Equal((CheckStatus.CheckedByNumbers, "the real roots of x^3 + 2 = 0 are exactly: one between -1.259921050021 and -1.259921049768", "the kernel finds no real number for (-2) ^ (1/3)"), (result.Status, result.Claim, result.Reason));
         Assert.Equal("whether these are (-2) ^ (1/3): only the engine says so", Assert.Single(result.LeftOut));
+        // 0 has no interval. That it is a solution is proved, and that the first number is 0 only the engine says.
+        result = Roots("x^4 + 2 * x = 0", "{ 0 * (-2)^(1/3), (-2)^(1/3) }");
+        Assert.Equal((CheckStatus.CheckedByNumbers, "the real roots of x^4 + 2*x = 0 are exactly: 0; one between -1.259921050021 and -1.259921049768"), (result.Status, result.Claim));
+        Assert.Equal("whether these are 0 * (-2) ^ (1/3); (-2) ^ (1/3): only the engine says so", Assert.Single(result.LeftOut));
+    }
+
+    /// <summary>All that is said next to a claim has its letters, and the claim says which variable each of them is.</summary>
+    [Fact]
+    public void OneNameForOneVariable()
+    {
+        Assert.Equal("the real roots of x^2 - 4 = 0 are exactly: 2; -2. Here x stands for y", AnswerCheck.AreAllRealRoots("y^2 = 4", "y", "{ 2, -2 }").Claim);
+        // The user's x is a here.
+        var result = AnswerCheck.AreAllRealRoots("x * y = 1", "y", "{ 1/x provided x > 0, 1/x provided not x = 0, 1/x provided x > -1, 1/x provided x > -2 }");
+        Assert.EndsWith(". Here x stands for y, a stands for x", result.Claim);
+        Assert.Equal("not (a > 0) or not (a != 0) or not (a + 1 > 0) or not (a + 2 > 0): it is not shown which roots there are", Assert.Single(result.LeftOut));
+        // There is no claim, so the names are the user's.
+        var none = AnswerCheck.AreAllRealRoots("y = x", "y", "{ sin(x) }");
+        Assert.Equal(("", "sin(x) is not made of letters, fractions and one square root"), (none.Claim, none.Reason));
+        // Not only ". Here x stands for y".
+        var unknown = AnswerCheck.AreAllRealRoots("y^2 + a^4 + b^4 + 3 - 4 * a * b = 0", "y", "{ 1 provided a > b and a^4 + b^4 + 3 - 4 * a * b = 0, 0 provided a^4 + b^4 + 3 - 4 * a * b = 0 }");
+        Assert.Equal(CheckStatus.NotChecked, unknown.Status);
+        Assert.StartsWith("for all real a, b", unknown.Claim);
+        // The same for the other two methods.
+        var ofIntegral = AnswerCheck.IsAntiderivative("-cos(x * y)/x provided x > 0", "sin(x * y)", "y");
+        Assert.EndsWith(". Here x stands for y, a stands for x", ofIntegral.Claim);
+        Assert.Contains("whether the condition a > 0 is right", ofIntegral.LeftOut);
+        Assert.Contains("x < 0, a = 0; x = 0, a = 0; x > 0, a = 0: F has no real value", ofIntegral.LeftOut);
+        Assert.Contains("x = 0: 1 / ln(x) can be a real number though a part of it is infinite", AnswerCheck.AreEqual("1/ln(x_1)", "1/ln(x_1)").LeftOut);
+    }
+
+    /// <summary>If each sum has the same object twice, a text or a walk without a memory would take 2^60 steps.</summary>
+    [Fact]
+    public void PartsThatAreOneObject()
+    {
+        static Entity Twice(Entity e) { for (var k = 0; k < 60; k++) e += e; return e; }
+        Assert.Equal((CheckStatus.Proved, $"the real roots of {1L << 60}*x = 0 are exactly: 0"), (AnswerCheck.AreAllRealRoots(new Equalsf(Twice("x"), 0), "x", "{ 0 }").Status, AnswerCheck.AreAllRealRoots(new Equalsf(Twice("x"), 0), "x", "{ 0 }").Claim));
+        Assert.Equal("an expression of the kind Sumf with more than 100 parts is not an equation", AnswerCheck.AreAllRealRoots(Twice("x"), "x", "{ 0 }").Reason);
+        Assert.Equal("an expression of the kind Minusf with more than 100 parts has x below a line", AnswerCheck.AreAllRealRoots(new Equalsf(Twice("1/x"), 0), "x", "{ 0 }").Reason);
+        Assert.Equal(CheckStatus.ProvedInPart, AnswerCheck.AreEqual(new Providedf("x", new Greaterf(Twice("x_1"), 0)), "x").Status);
+    }
+
+    /// <summary>The solutions of x^2 = 2 that are whole numbers are none. The claim is about all real ones.</summary>
+    [Fact]
+    public void AVariableWithACodomain()
+    {
+        Variable x = "x";
+        foreach (var answer in new Entity[] { "{ }", "{ sqrt(2), -sqrt(2) }" })
+            Assert.Equal((CheckStatus.NotChecked, "a part of the kind Variable has the codomain Integer, which may change its value"),
+                (AnswerCheck.AreAllRealRoots("x^2 = 2", (Variable)x.WithCodomain(Domain.Integer), answer).Status, AnswerCheck.AreAllRealRoots("x^2 = 2", (Variable)x.WithCodomain(Domain.Integer), answer).Reason));
+        Assert.Equal(CheckStatus.Proved, AnswerCheck.AreAllRealRoots("x^2 = 2", (Variable)x.WithCodomain(Domain.Real), "{ sqrt(2), -sqrt(2) }").Status);
+        Assert.Equal(CheckStatus.NotChecked, AnswerCheck.AreAllComplexRoots("x^2 = 2", (Variable)x.WithCodomain(Domain.Real), "{ sqrt(2), -sqrt(2) }").Status);
+    }
+
+    /// <summary>What the engine gives for x^5 - x - 1 = 0 with a DecimalPrecisionContext of so many digits. With 10 or less no solution is within 10^(-10) times the number, and the reason says what is the matter.</summary>
+    [Theory]
+    [InlineData("1.1673", CheckStatus.Refuted, "holds 0 different roots; 1.1673 has only 5 digits")]
+    [InlineData("1.167303978", CheckStatus.Refuted, "holds 0 different roots; 1.167303978 has only 10 digits")]
+    [InlineData("1.1673039783", CheckStatus.Proved, "")]
+    // The last digit is wrong.
+    [InlineData("1.1673039785", CheckStatus.Refuted, "holds 0 different roots")]
+    public void AnAnswerWithFewDigits(string number, CheckStatus status, string reason)
+    {
+        // Not with the setting itself: the engine keeps some numbers for as long as the process runs, and other tests would get them.
+        Entity rounded;
+        using (MathS.Settings.DowncastingEnabled.Set(false)) rounded = Entity.Number.Real.Create(PeterO.Numbers.EDecimal.FromString(number));
+        var result = AnswerCheck.AreAllRealRoots("x^5 - x - 1 = 0", "x", new Set.FiniteSet(rounded));
+        Assert.Equal(status, result.Status);
+        Assert.EndsWith(reason, result.Reason);
     }
 
     /// <summary>A number that is not a solution, but too close to one for the kernel to see it.</summary>

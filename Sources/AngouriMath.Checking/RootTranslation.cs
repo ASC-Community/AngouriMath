@@ -36,6 +36,8 @@ internal sealed class RootTranslation(Translation translation)
     private static readonly PolynomialInNames One = 1;
 
     private int work;
+    // One object can be in many places. Without this e + e with e = f + f, and so on, would take twice as long each time.
+    private readonly Dictionary<Entity, RootWithNames> known = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Why an entity is not such a number, or not a polynomial.</summary>
     public string? WhyNot { get; private set; }
@@ -48,7 +50,7 @@ internal sealed class RootTranslation(Translation translation)
     {
         if (Of(e) is not { } number) return null;
         if (number.Factor.IsZero && !number.Below.Letters.Contains(PolynomialInNames.X)) return number.Below.Over(1) is { } q ? (1 / q * number.Center, 1) : (number.Center, number.Below);
-        WhyNot = number.Factor.IsZero ? $"{e} has x below a line" : $"{e} has {(number.Radicand.Over(number.Under) == -1 ? "i in it" : "a square root")}";
+        WhyNot = number.Factor.IsZero ? $"{Translation.Text(e)} has x below a line" : $"{Translation.Text(e)} has {(number.Radicand.Over(number.Under) == -1 ? "i in it" : "a square root")}";
         return null;
     }
 
@@ -59,23 +61,23 @@ internal sealed class RootTranslation(Translation translation)
         return new(0, 1);
     }
 
-    private RootWithNames New(Entity e) => WhyNot is not null ? No("") : e switch
+    private RootWithNames New(Entity e) => WhyNot is not null ? No("") : known.TryGetValue(e, out var before) ? before : known[e] = e switch
     {
-        Rational { ERational: var q } => q is { IsFinite: true } r ? new(Limited(Translation.FractionOf(r)), 1) : No($"{e} is not a finite real number"),
-        Real { IsFinite: true } => No($"{e} is a rounded number"),
+        Rational { ERational: var q } => q is { IsFinite: true } r ? new(Limited(Translation.FractionOf(r)), 1) : No($"{Translation.Text(e)} is not a finite real number"),
+        Real { IsFinite: true } => No($"{Translation.Text(e)} is a rounded number"),
         // u + v i is u + v sqrt(-1).
         Complex { RealPart: Rational { IsFinite: true } u, ImaginaryPart: Rational { IsFinite: true } v } => new(Limited(Translation.FractionOf(u.ERational)), Limited(Translation.FractionOf(v.ERational)), -1, 1, 1),
-        Complex { IsFinite: true } => No($"{e} is a rounded number"),
-        Number => No($"{e} is not a real number"),
-        Constant => No($"{e} is not a fraction"),
-        Variable v => new(PolynomialInNames.Letter(translation.LetterOf(v)), 1),
+        Complex { IsFinite: true } => No($"{Translation.Text(e)} is a rounded number"),
+        Number => No($"{Translation.Text(e)} is not a real number"),
+        Constant => No($"{Translation.Text(e)} is not a fraction"),
+        Variable v => new(PolynomialInNames.Letter(translation.LetterOf(v.Name)), 1),
         Sumf(var a, var b) => Add(New(a), New(b)),
         Minusf(var a, var b) => Add(New(a), Times(new(-1, 1), New(b))),
         Mulf(var a, var b) => Times(New(a), New(b)),
         Divf(var a, var b) => Times(New(a), OneOver(New(b))),
         Powf(var a, var b) when translation.Exponent(b) is { } q && Translation.KindOf(q) is not PowerKind.ByLogarithm
             => Power(q.Denominator.IsOne ? New(a) : SquareRoot(New(a)), q.Numerator),
-        _ => No($"{e} is not made of letters, fractions and one square root")
+        _ => No($"{Translation.Text(e)} is not made of letters, fractions and one square root")
     };
 
     private RootWithNames Add(RootWithNames a, RootWithNames b)
@@ -114,7 +116,7 @@ internal sealed class RootTranslation(Translation translation)
     {
         // 1/(c + m sqrt(s)) = (c - m sqrt(s))/(c^2 - m^2 s). The denominator is 0 if c + m sqrt(s) is.
         var under = a.Factor.IsZero ? a.Center : Plus(Times(Times(a.Center, a.Center), a.Under), -1 * Times(Times(a.Factor, a.Factor), a.Radicand));
-        if (under.IsZero) return No("it has a division by 0");
+        if (under.IsZero) return No(a.Factor.IsZero ? "it has a division by 0" : "it has a division by a number that can be 0");
         return Keep(a.Factor.IsZero ? new(a.Below, under) : Simple(Times(Times(a.Center, a.Under), a.Below), -1 * Times(Times(a.Factor, a.Under), a.Below), a.Radicand, a.Under, under), a.Below);
     }
 
@@ -126,6 +128,13 @@ internal sealed class RootTranslation(Translation translation)
     private RootWithNames Power(RootWithNames a, BigInteger n)
     {
         if (n.IsZero) return No("0^0 has no value");
+        // A fraction to a power is one number, as in Translation.
+        if (a.Factor.IsZero && a.Center.Over(1) is { } c && a.Below.Over(1) is { } q && BigInteger.Abs(n) <= Translation.LongestNumber / Math.Max(1, Translation.LengthOf(c / q)))
+        {
+            var (value, size) = (c / q, (int)BigInteger.Abs(n));
+            RootWithNames number = new(new Fraction(BigInteger.Pow(value.Numerator, size), BigInteger.Pow(value.Denominator, size)), 1);
+            return n.Sign < 0 ? OneOver(number) : number;
+        }
         if (BigInteger.Abs(n) > Translation.HighestPower) return No($"a power is above {Translation.HighestPower}");
         var power = a;
         for (var k = 1; k < BigInteger.Abs(n) && WhyNot is null; k++) power = Times(power, a);

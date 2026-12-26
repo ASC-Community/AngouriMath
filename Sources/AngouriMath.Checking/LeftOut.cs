@@ -38,7 +38,7 @@ internal static class LeftOut
                 : (b & Sort.InBoth) == 0 ? $"{right.Name} has no real value"
                 : null;
             if (reason is null) continue;
-            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{pair.Key} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
+            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
             (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
         }
         var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
@@ -70,7 +70,7 @@ internal static class LeftOut
         {
             var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
             if (HasValue(left.Term, at, isAntiderivative) is not { } hasLeft || HasValue(right.Term, at, false) is not { } hasRight || hasLeft == hasRight || isAntiderivative && !hasRight) continue;
-            return $"{string.Join(", ", at.Select(pair => $"{translation.NameOf(pair.Key)} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
+            return $"{string.Join(", ", at.Select(pair => $"{pair.Key} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
         }
         return null;
     }

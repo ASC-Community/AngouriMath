@@ -77,8 +77,8 @@ public class AnswerCheckTest
     [InlineData("ln(x)", "1/x", "x < 0: F has no real value")]
     [InlineData("x^(4/3)/(4/3)", "x^(1/3)", "x < 0; x = 0: x ^ (4/3) is 0 or a real root")]
     // The engine does not write that a is not 0.
-    [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x < 0, a_1 = 0; x = 0, a_1 = 0; x > 0, a_1 = 0: F has no real value")]
-    [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x = 0, a_1 = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x < 0, a = 0; x = 0, a = 0; x > 0, a = 0: F has no real value")]
+    [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x = 0, a = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     // The derivative of the root is divided by 0 at 0, and at 1/2.
     [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2, and perhaps others: f has a value there, and F or its derivative by the rules has none")]

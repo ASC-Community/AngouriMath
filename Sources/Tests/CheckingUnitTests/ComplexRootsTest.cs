@@ -324,8 +324,24 @@ public class ComplexRootsTest(ITestOutputHelper output)
     public void RealNumbersThatOnlyTheEngineKnows()
     {
         var result = Roots("(x^2 - 2) * (x^3 + 2) = 0", "{ 1.4142135623730950488, -sqrt(2), (-2)^(1/3), (-1/2 + i * 1/2 * sqrt(3)) * (-2)^(1/3), (-1/2 - i * 1/2 * sqrt(3)) * (-2)^(1/3) }");
-        Assert.Equal((CheckStatus.CheckedByNumbers, "x^5 - 2*x^3 + 2*x^2 - 4 = 0 has 5 different complex roots, 3 of them real"), (result.Status, result.Claim));
-        Assert.Contains("1.41421356237", Assert.Single(result.LeftOut));
+        // -sqrt(2) is proved, so it is named, and the others are the other ones.
+        Assert.Equal((CheckStatus.ProvedInPart, "", "x^5 - 2*x^3 + 2*x^2 - 4 = 0 has 5 different complex roots, 3 of them real; and among them is: 0 - sqrt(2)"), (result.Status, result.Reason, result.Claim));
+        Assert.StartsWith("whether (-2) ^ (1/3); ", Assert.Single(result.LeftOut));
+        Assert.EndsWith("; 1.41421356237 are the other roots: by numbers, each is within 10^(-10) times its size of one", result.LeftOut[0]);
+        // Nothing is proved about any of these.
+        result = Roots("x^3 + 2 = 0", "{ (-2)^(1/3), (-1/2 + i * 1/2 * sqrt(3)) * (-2)^(1/3), (-1/2 - i * 1/2 * sqrt(3)) * (-2)^(1/3) }");
+        Assert.Equal((CheckStatus.CheckedByNumbers, "x^3 + 2 = 0 has 3 different complex roots, 1 of them real"), (result.Status, result.Claim));
+        Assert.EndsWith(" are the roots: by numbers, each is within 10^(-10) times its size of one", Assert.Single(result.LeftOut));
+    }
+
+    /// <summary>A number of 10^(-60) is not named 0, as 0 is not close to a solution, by its size.</summary>
+    [Fact]
+    public void SmallNumbersAreNamed()
+    {
+        const string root = "1.41421356237309504880168872420969807856967187537694807317667973799073247846210703885038753432764157E-60 * i";
+        var result = Roots("10^120 * x^2 = -2", $"{{ {root}, -{root} }}");
+        Assert.Equal(CheckStatus.CheckedByNumbers, result.Status);
+        Assert.StartsWith("whether 1.41421356237E-60i; -1.41421356237E-60i are the roots", Assert.Single(result.LeftOut));
     }
 
     /// <summary>With z = -1/2 + sqrt(3)/2 i + e there are 2 |z^2 + z + 1|/|2 z + 1| = 2 e to the closest root at most. So e can be half of 10^(-10) times the size of z.</summary>
@@ -336,6 +352,16 @@ public class ComplexRootsTest(ITestOutputHelper output)
     {
         Entity Rounded(string sign) => Entity.Number.Complex.Create(PeterO.Numbers.EDecimal.FromString("-0.500000000000000001"), PeterO.Numbers.EDecimal.FromString(sign + v));
         Assert.Equal(status, AnswerCheck.AreAllComplexRoots("x^2 + x + 1 = 0", "x", new Set.FiniteSet(Rounded(""), Rounded("-"))).Status);
+    }
+
+    /// <summary>Each of two numbers stands for all that is within its distance. So they are too close to each other up to the sum of both distances, here 2 * 0.866 * 10^(-10).</summary>
+    [Theory]
+    [InlineData("0.86602540395", "are too close to each other")]
+    [InlineData("0.86602540396", "is not close to a root, by numbers")]
+    public void HowCloseTwoNumbersCanBe(string v, string reason)
+    {
+        Entity Rounded(string v) => Entity.Number.Complex.Create(PeterO.Numbers.EDecimal.FromString("-0.500000000000000001"), PeterO.Numbers.EDecimal.FromString(v));
+        Assert.EndsWith(reason, AnswerCheck.AreAllComplexRoots("x^2 + x + 1 = 0", "x", new Set.FiniteSet(Rounded("0.86602540378443864676372"), Rounded(v))).Reason);
     }
 
     /// <summary>What is not covered over the real numbers is said over the complex ones too.</summary>

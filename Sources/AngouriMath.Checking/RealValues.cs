@@ -110,7 +110,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         _ => throw NotTranslated(e)
     };
 
-    private static InvalidOperationException NotTranslated(Entity e) => new($"This has no term: {e}.");
+    private static InvalidOperationException NotTranslated(Entity e) => new($"This has no term: {Translation.Text(e)}.");
 
     private static Sort Minus(Sort a) => a == Negative ? Positive : a == Positive ? Negative : a;
 
@@ -202,8 +202,8 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
                 all |= pHasTerm && qHasTerm && !isLost ? value : value & (NotReal | Infinite) | (Sort)((int)(value & InBoth) * 32);
                 // Only where it begins.
                 if ((value & InBoth) != None)
-                    if (pHasTerm && qHasTerm && isLost) Say($"{e} {why}");
-                    else if (p is NotReal or Infinite || q is NotReal or Infinite) Say($"{e} can be a real number though a part of it is {(p == Infinite || q == Infinite ? "infinite" : "not real")}");
+                    if (pHasTerm && qHasTerm && isLost) Say($"{translation.TextOf(e)} {why}");
+                    else if (p is NotReal or Infinite || q is NotReal or Infinite) Say($"{translation.TextOf(e)} can be a real number though a part of it is {(p == Infinite || q == Infinite ? "infinite" : "not real")}");
             }
         return all;
 

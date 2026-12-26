@@ -28,7 +28,7 @@ internal sealed class Translation
 {
     // Not e and i, which are numbers in the kernel's texts, nor x, which is the variable of the claim.
     private const string Free = "abcdfghjklmnopqrstuvwyzABCDFGHJKLMNOPQRSTUVWYZ";
-    private const int Deepest = 200, MostParts = 2000, MostFunctions = 50;
+    private const int Deepest = 200, MostParts = 2000, MostFunctions = 50, MostPartsInText = 100;
     internal const int HighestPower = 100, LongestNumber = 10_000;
     internal const string TooDeep = "it is nested too deeply";
 
@@ -104,14 +104,25 @@ internal sealed class Translation
     /// <summary>The letters next to x.</summary>
     public string Letters => string.Concat(letters.Values.Where(letter => letter != 'x'));
 
-    /// <summary>Which letter stands for which variable, where they are not the same, such as "a stands for a_1".</summary>
+    /// <summary>Which letter stands for which variable, where they are not the same, such as "a stands for a_1". Nothing else tells it, so it is in each claim.</summary>
     public string Meaning => string.Join(", ", letters.Where(pair => pair.Key != pair.Value.ToString()).Select(pair => $"{pair.Value} stands for {pair.Key}"));
 
-    /// <summary>The letter of this variable.</summary>
-    public char LetterOf(Variable v) => letters[v.Name];
+    /// <summary>The letter of the variable with this name.</summary>
+    public char LetterOf(string name) => letters[name];
 
-    /// <summary>The variable that has this letter.</summary>
-    public string NameOf(char letter) => letters.First(pair => pair.Value == letter).Key;
+    /// <summary>An entity as it is written next to a claim: with the letters of the claim, as the user's x can be another variable than the x there.</summary>
+    public string TextOf(Entity e) => Meaning == "" || IsTooLong(e) ? Text(e) : $"{e.Replace(part => part is Variable v and not Constant ? MathS.Var($"{LetterOf(v.Name)}") : part)}";
+
+    /// <summary>An entity as the user wrote it, for a text without a claim. If it is long, this is only what it is: an entity can have equal parts that are one object, and then its text can be longer than all memory.</summary>
+    internal static string Text(Entity e) => IsTooLong(e) ? $"an expression of the kind {e.GetType().Name} with more than {MostPartsInText} parts" : $"{e}";
+
+    private static bool IsTooLong(Entity e)
+    {
+        var (count, next) = (0, new Stack<Entity>([e]));
+        for (; next.TryPop(out var part) && count <= MostPartsInText; count++)
+            foreach (var inside in part.DirectChildren) next.Push(inside);
+        return count > MostPartsInText;
+    }
 
     /// <summary>The entity as a term. Null if there is none, and then for all that follow too.</summary>
     public Term? Of(Entity e)
@@ -131,12 +142,12 @@ internal sealed class Translation
     private Term? New(Entity e) => e switch
     {
         Rational { ERational: var q } => q is { IsFinite: true } r
-            ? FractionOf(r) : No($"{e} is not a finite real number"),
-        Real { IsFinite: true } => No($"{e} is a rounded number"),
-        Number => No($"{e} is not a real number that can be written exactly"),
+            ? FractionOf(r) : No($"{Text(e)} is not a finite real number"),
+        Real { IsFinite: true } => No($"{Text(e)} is a rounded number"),
+        Number => No($"{Text(e)} is not a real number that can be written exactly"),
         Constant { Name: "pi" } => Term.Pi,
         Constant { Name: "e" } => Exp(1),
-        Constant => No($"{e} has no counterpart in the kernel"),
+        Constant => No($"{Text(e)} has no counterpart in the kernel"),
         Variable v => Term.Letter(letters[v.Name]),
         Sumf(var a, var b) => Map(a, b, Add),
         Minusf(var a, var b) => Map(a, b, (s, t) => Add(s, Times(-1, t))),

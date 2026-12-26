@@ -21,17 +21,18 @@ public static partial class AnswerCheck
     /// <remarks>
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the other variables. Then the numbers in the answer are the real solutions of the equation.
     /// "a provided c" is in the answer where c holds. A rounded number is not said to be a solution. It stands for one: there is exactly one between the two fractions of the claim,
-    /// which are 10^(-10) times the number away from it, or less, and rounded to the outside.
+    /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. So an answer that the engine worked out
+    /// with a <see cref="MathS.Settings.DecimalPrecisionContext"/> of 5 digits is refuted: no solution is that close to such a number. The reason says then how many digits it has.
     /// Proof. No codomain changes a value, by <see cref="Translation.WhyNotRead"/>. So by rule 3 of <see cref="RootTranslation"/> the polynomial and the numbers of the claim
     /// have the values that the engine has, and so does each side of each condition. The claim is proved about those.
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotRead(equation, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false);
+        => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false);
 
     private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
-        if (equation is not Equalsf(var left, var right)) return NotChecked($"{equation} is not an equation");
+        if (equation is not Equalsf(var left, var right)) return NotChecked($"{Translation.Text(equation)} is not an equation");
         if (answer is not Set.FiniteSet { Elements: var elements }) return NotChecked("the answer is not a list of numbers");
         if (Translation.NamesIn(answer).Contains(x.Name)) return NotChecked($"the answer has {x} in it");
         var translation = new Translation(x.Name, equation, answer);
@@ -39,36 +40,37 @@ public static partial class AnswerCheck
         var polynomial = new RootTranslation(translation);
         if (polynomial.Polynomial(left - right) is not var (p, q)) return NotChecked(polynomial.WhyNot!);
         var all = elements.ToList();
-        if (translation.Letters != "" || all.Any(e => e is Providedf)) return new RootsWithLetters(p, q, translation, isComplex).Check(all);
+        if (translation.Letters != "" || all.Any(e => e is Providedf)) return InLetters(new RootsWithLetters(p, q, translation, isComplex).Check(all), translation);
         var withoutLetters = p.At(_ => new(0, 1));
         if (!withoutLetters.IsZero && (long)withoutLetters.Degree * withoutLetters.Degree * withoutLetters.Coefficients.Max(Translation.LengthOf) > 100_000) return NotChecked("the degree is too high for numbers of this length");
-        return isComplex ? ComplexRootsWithoutLetters(withoutLetters, all, translation) : RealRootsWithoutLetters(withoutLetters, all, translation);
+        return InLetters(isComplex ? ComplexRootsWithoutLetters(withoutLetters, all, translation) : RealRootsWithoutLetters(withoutLetters, all, translation), translation);
     }
 
     private static Checked RealRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {
         var numbers = new List<(string Text, QuadraticNumber? Exact, Fraction Low, Fraction High)>();
-        var leftOut = new List<string>();
+        var (leftOut, coarse) = (new List<string>(), "");
         Finding.Refuted? wrong = null;
         foreach (var e in answer)
         {
             if (e is Real { IsFinite: true } rounded and not Rational)
             {
                 if (FractionOf(rounded) is not { } value) return NotChecked($"{e} is too large or too small");
+                if (rounded.EDecimal.Precision().CompareTo(10) <= 0) coarse += $"; {e} has only {rounded.EDecimal.Precision()} digits";
                 numbers.Add(("", null, value, value));
             }
             else if (new RootTranslation(translation).Of(e) is { } root)
             {
                 var exact = WithoutLetters(root);
-                if (!exact.IsReal) return NotChecked($"{e} is not a real number, and the claim is about real ones");
+                if (!exact.IsReal) return NotChecked($"{Translation.Text(e)} is not a real number, and the claim is about real ones");
                 if (!p.IsZeroAt(exact)) wrong ??= new($"{exact} is not a root");
-                if (Enclosure.Of(exact.Center + (exact.HasMinus ? -1 : 1) * Term.Sqrt(exact.Radicand), 256) is not { } near) return NotChecked($"{e} is too large");
+                if (Enclosure.Of(exact.Center + (exact.HasMinus ? -1 : 1) * Term.Sqrt(exact.Radicand), 256) is not { } near) return NotChecked($"{Translation.Text(e)} is too large");
                 numbers.Add(($"{exact}", exact, near.Low, near.High));
             }
             else
             {
-                if (translation.Of(e) is not { } term) return RealRootsByNumbers(p, answer, translation.WhyNot!);
-                if (Enclosure.Of(term, 256) is not { } near) return RealRootsByNumbers(p, answer, $"the kernel finds no real number for {e}");
+                if (translation.Of(e) is not { } term) return RealRootsByNumbers(p, answer, translation, translation.WhyNot!);
+                if (Enclosure.Of(term, 256) is not { } near) return RealRootsByNumbers(p, answer, translation, $"the kernel finds no real number for {Translation.Text(e)}");
                 // p(term) = 0, by Horner's rule.
                 var sign = Decide.SignOf(p.Coefficients.Reverse().Aggregate((Term)0, (value, c) => value * term + c));
                 if (sign is Sign.Positive or Sign.Negative) wrong ??= new($"{term} is not a root");
@@ -83,7 +85,7 @@ public static partial class AnswerCheck
             return finding switch
             {
                 Finding.Proved => new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, claim, leftOut, ""),
-                Finding.Refuted(var why) => new(CheckStatus.Refuted, claim, [], why),
+                Finding.Refuted(var why) => new(CheckStatus.Refuted, claim, [], why + coarse),
                 Finding.Unknown(var why) => new(CheckStatus.NotChecked, claim, [], why),
                 _ => throw new InvalidOperationException($"A finding of an unknown kind: {finding}.")
             };
@@ -92,32 +94,60 @@ public static partial class AnswerCheck
             return Result(RootSet.CheckReal(p, numbers.Select(number => number.Exact!.Value)), string.Join("; ", numbers.Select(number => number.Text).Distinct()));
 
         // The first distance, 10^(-10) times the number, is what is claimed of a rounded number. A smaller one is only for roots that are closer to each other than that.
+        var tooClose = "two solutions are too close to each other";
         foreach (var digits in (int[])[10, 30, 60])
         {
             var intervals = numbers.Select(number => number.Exact is { Radicand.IsZero: true } fraction ? new Interval(fraction.Center, fraction.Center) : Around(number.Low, number.High, digits)).ToList();
-            if (!p.IsZero && (long)p.Degree * p.Degree * intervals.Max(one => Math.Max(Translation.LengthOf(one.From), Translation.LengthOf(one.To))) > 1_000_000) return NotChecked("the degree is too high for numbers of this length");
+            if (AreTooLong(p, intervals)) return NotChecked("the degree is too high for numbers of this length");
+            if (FirstOverlap(intervals) is var (one, other)) tooClose = $"{Near.TextOf(answer[one])} and {Near.TextOf(answer[other])} are too close to each other";
             if (wrong is not null || p.IsZero || !AreTooWide(intervals))
             {
                 var finding = wrong ?? RootSet.CheckRealIntervals(p, intervals);
-                return Result(finding is Finding.Refuted(var why) && digits > 10 ? new Finding.Unknown(why) : finding,
-                    string.Join("; ", numbers.Zip(intervals, (number, interval) => number.Text != "" ? number.Text : $"one between {Decimal(interval.From)} and {Decimal(interval.To)}")));
+                return Result(finding is Finding.Refuted && digits > 10 ? new Finding.Unknown(tooClose) : finding,
+                    string.Join("; ", numbers.Zip(intervals, (number, interval) => number.Text != "" ? number.Text : OneIn(interval))));
             }
         }
-        return NotChecked("two solutions are too close to each other");
+        return NotChecked(tooClose);
 
-        bool AreTooWide(List<Interval> all) => all.Where((one, k) => all.Skip(k + 1).Any(one.Overlaps)
-            || one.From < one.To && (p.At(one.From).IsZero || p.At(one.To).IsZero || p.CountDifferentRealRoots(one.From, one.To) > 1)).Any();
+        bool AreTooWide(List<Interval> all) => FirstOverlap(all) is not null
+            || all.Any(one => one.From < one.To && (p.At(one.From).IsZero || p.At(one.To).IsZero || p.CountDifferentRealRoots(one.From, one.To) > 1));
     }
 
-    /// <summary>For an answer with a number that the kernel does not know, such as (-2)^(1/3). Only the engine says where that is.</summary>
-    private static Checked RealRootsByNumbers(Polynomial p, List<Entity> answer, string why)
+    private static bool AreTooLong(Polynomial p, List<Interval> intervals)
+        => !p.IsZero && (long)p.Degree * p.Degree * intervals.Select(one => Math.Max(Translation.LengthOf(one.From), Translation.LengthOf(one.To))).DefaultIfEmpty().Max() > 1_000_000;
+
+    // Equal ones overlap too. To the kernel they are one, as a list of intervals is a set to it.
+    private static (int, int)? FirstOverlap(List<Interval> all)
     {
-        if (p.IsZero || answer.Select(Near.Of).ToList() is var numbers && numbers.Any(number => number is null || number.IsNotReal)) return NotChecked(why);
-        var intervals = numbers.Select(number => Around(number!.U, number.U, 10)).ToList();
+        for (var k = 0; k < all.Count; k++)
+            if (all.FindIndex(k + 1, all[k].Overlaps) is >= 0 and var other) return (k, other);
+        return null;
+    }
+
+    private static string OneIn(Interval one) => one.From == one.To ? Decimal(one.From) : $"one between {Decimal(one.From)} and {Decimal(one.To)}";
+
+    /// <summary>For an answer with a number that the kernel does not know, such as (-2)^(1/3). Only the engine says where that is. What is proved of the others is said.</summary>
+    private static Checked RealRootsByNumbers(Polynomial p, List<Entity> answer, Translation translation, string why)
+    {
+        var (exact, others) = (new HashSet<QuadraticNumber>(), new List<Near>());
+        foreach (var e in answer)
+            if (new RootTranslation(translation).Of(e) is { } root && WithoutLetters(root) is { IsReal: true } number) exact.Add(number);
+            else if (Near.Of(e) is { } near && !near.IsNotReal) others.Add(near);
+            else return NotChecked(why);
+        var known = exact.Select(Near.Of).OfType<Near>().ToList();
+        if (p.IsZero || known.Count < exact.Count) return NotChecked(why);
+        if (exact.Where(one => !p.IsZeroAt(one)).ToList() is [var wrong, ..]) return new(CheckStatus.Refuted, $"{wrong} is a root of {p} = 0", [], $"{wrong} is not a root");
+
+        List<Near> all = [.. known, .. others];
+        var intervals = all.Select(number => number.D.IsZero ? new(number.U, number.U) : Around(number.U, number.U, 10)).ToList();
+        if (AreTooLong(p, intervals)) return NotChecked("the degree is too high for numbers of this length");
+        if (FirstOverlap(intervals) is var (one, other)) return NotChecked($"{why}, and by numbers {all[one].Text} and {all[other].Text} are too close to each other");
         if (RootSet.CheckRealIntervals(p, intervals) is Finding.Refuted)
-            return NotChecked($"{why}, and by numbers {(numbers.Find(number => !number!.IsCloseToARootOf(p)) is { } far ? $"{far.Text} is not close to a root" : $"these are not the {p.CountDifferentRealRoots()} different real roots")}");
-        return new(CheckStatus.CheckedByNumbers, $"the real roots of {p} = 0 are exactly: {string.Join("; ", intervals.Select(one => $"one between {Decimal(one.From)} and {Decimal(one.To)}"))}",
-                [$"whether these are {string.Join("; ", numbers.Select(number => number!.Text))}: only the engine says so"], why);
+            return NotChecked($"{why}, and by numbers {(others.Find(number => !number.IsCloseToARootOf(p)) is { } far ? $"{far.Text} is not close to a root" : $"these are not the {p.CountDifferentRealRoots()} different real roots")}");
+        var numbers = string.Join("; ", others.Select(number => number.Text));
+        return new(exact.Count == 0 ? CheckStatus.CheckedByNumbers : CheckStatus.ProvedInPart,
+            $"the real roots of {p} = 0 are exactly: {string.Join("; ", exact.Select(number => $"{number}").Concat(intervals.Skip(exact.Count).Select(OneIn)))}",
+            [$"whether {(exact.Count == 0 ? "these are" : others.Count == 1 ? "the other one is" : "the other ones are")} {numbers}: only the engine says so"], exact.Count == 0 ? why : "");
     }
 
     private static QuadraticNumber WithoutLetters(RootWithNames root)

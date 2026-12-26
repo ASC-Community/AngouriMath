@@ -23,10 +23,10 @@ public static partial class AnswerCheck
     /// and each of the others is a solution. If there are as many of these as p has roots that are not real, there are no more.
     ///
     /// The kernel has no claim about a rounded number that is not real. Such numbers are only compared with the equation, and then the status is <see cref="CheckStatus.ProvedInPart"/> at best:
-    /// the claim is about the real solutions, and says how many others there are.
+    /// the claim is about the real solutions, and says how many others there are. If only the engine knows that a number is real, it says how many there are, and which numbers of the answer are among them.
     /// </remarks>
     public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotReadOverComplex(equation, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true);
+        => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true);
 
     private static Checked ComplexRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {
@@ -47,7 +47,7 @@ public static partial class AnswerCheck
         foreach (var e in others)
             if (e is Real { IsFinite: true } || new Translation("x", e).Of(e) is { } term && Enclosure.Of(term, 256) is not null) real.Add(e);
             else if (Near.Of(e) is { } number) near.Add(number);
-            else return NotChecked($"no number was found for {e}");
+            else return NotChecked($"no number was found for {Translation.Text(e)}");
 
         var (count, countReal, notReal) = (p.CountDifferentRoots(), p.CountDifferentRealRoots(), exact.Where(one => !one.IsReal).ToList());
         var howMany = $"{p} = 0 has {count} different complex roots, {countReal} of them real";
@@ -59,23 +59,22 @@ public static partial class AnswerCheck
             // Then only the engine says which real numbers there are.
             foreach (var e in real)
                 if (Near.Of(e) is { } number) near.Add(number);
-                else return NotChecked($"no number was found for {e}");
-            return ByNumbers([.. exact], count, howMany);
+                else return NotChecked($"no number was found for {Translation.Text(e)}");
+            return ByNumbers([.. exact], count, exact.Count == 0 ? howMany : $"{howMany}; and among them {(exact.Count == 1 ? "is" : "are")}: {string.Join("; ", exact)}", [], exact.Count > 0);
         }
         // The real ones by themselves. If one is missing there, the engine may call it not real by mistake. So that refutes only answers in which each number is written out.
         var ofReal = RealRootsWithoutLetters(p, [.. numbers.Where(one => one.Exact?.IsReal ?? real.Contains(one.Entity)).Select(one => one.Entity)], translation);
         if (ofReal.Status == CheckStatus.Refuted && near.All(one => one.IsWritten)) return ofReal;
         if (ofReal.Status < CheckStatus.ProvedInPart) return ofReal with { Status = CheckStatus.NotChecked };
         var proved = $"{howMany}; and {ofReal.Claim}{(notReal.Count == 0 ? "" : $"; and roots that are not real are: {string.Join("; ", notReal)}")}";
-        // Each of these is a root, and there are as many as p has.
-        if (near.Count == 0 && notReal.Count == count - countReal) return ofReal with { Claim = proved };
-        var byNumbers = ByNumbers(notReal, count - countReal, proved);
-        return byNumbers.Status != CheckStatus.CheckedByNumbers || real.Count + exact.Count == 0 ? byNumbers : new(CheckStatus.ProvedInPart, proved, [.. ofReal.LeftOut, .. byNumbers.LeftOut], "");
+        // The real ones are as many as p has, and each is there once. So at least count - countReal are not real, and each of those is a root.
+        if (near.Count == 0) return ofReal with { Claim = proved };
+        return ByNumbers(notReal, count - countReal, proved, ofReal.LeftOut, real.Count + exact.Count > 0);
 
         static Checked Refuted(string claim, string why) => new(CheckStatus.Refuted, claim, [], why);
 
-        // Whether those in near and these together are so many different roots.
-        Checked ByNumbers(List<QuadraticNumber> known, int count, string claim)
+        // Whether those in near and these together are so many different roots. The claim names those that are proved, if there are any.
+        Checked ByNumbers(List<QuadraticNumber> known, int count, string claim, IReadOnlyList<string> leftOut, bool isInPart)
         {
             if (known.Select(Near.Of).ToList() is var others && others.Contains(null)) return NotChecked("a number is too large");
             for (var k = 0; k < near.Count; k++)
@@ -83,8 +82,9 @@ public static partial class AnswerCheck
             if (near.Count + known.Count != count)
                 return new(near.All(one => one.IsWritten) ? CheckStatus.Refuted : CheckStatus.NotChecked, $"{claim}; and each number of the answer stands for another one", [], $"there are {count} such roots, and {near.Count + known.Count} are given");
             if (near.Find(one => !one.IsCloseToARootOf(p)) is { } far) return new(CheckStatus.NotChecked, claim, [], $"{far.Text} is not close to a root, by numbers");
-            return new(CheckStatus.CheckedByNumbers, claim, [$"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is the other root" : "are the other roots")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one"],
-                "numbers of the answer are only compared with the equation");
+            return new(isInPart ? CheckStatus.ProvedInPart : CheckStatus.CheckedByNumbers, claim,
+                [.. leftOut, $"whether {string.Join("; ", near.Select(one => one.Text))} {(near.Count == 1 ? "is" : "are")} the {(isInPart ? "other " : "")}root{(near.Count == 1 ? "" : "s")}: by numbers, {(near.Count == 1 ? "it" : "each")} is within 10^(-10) times its size of one"],
+                isInPart ? "" : "numbers of the answer are only compared with the equation");
         }
     }
 
@@ -101,11 +101,17 @@ public static partial class AnswerCheck
 
         public static Near? Of(Entity e)
         {
-            using var overTheComplex = MathS.Settings.Codomain.Set(Domain.Complex);
             if (e.Evaled is not Complex { IsFinite: true } value || FractionOf(value.RealPart) is not { } u || FractionOf(value.ImaginaryPart) is not { } v) return null;
-            // A long one is named by its value, as the first part of its text can be that of another number too.
-            var text = e is Complex || $"{e}".Length > 60 ? $"{Complex.Create(Short(value.RealPart), Short(value.ImaginaryPart))}" : $"{e}";
-            return new(text, e is Complex, u, v, (Size(u) > Size(v) ? Size(u) : Size(v)) / Ten(10));
+            return new(TextOf(e), e is Complex, u, v, (Size(u) > Size(v) ? Size(u) : Size(v)) / Ten(10));
+        }
+
+        /// <summary>The number as it is written, or 12 digits of its value if that is long: the first part of a long text can be that of another number too.</summary>
+        public static string TextOf(Entity e)
+        {
+            if (e is not Complex or Entity.Number.Rational && Translation.Text(e) is { Length: <= 60 } text || e.Evaled is not Complex { IsFinite: true } value) return Translation.Text(e);
+            var (u, v) = (Short(value.RealPart), Short(value.ImaginaryPart));
+            // Not as an entity: the engine takes a number for 0 if it is small enough.
+            return v.IsZero ? $"{u}" : u.IsZero ? $"{v}i" : $"{u} {(v.IsNegative ? "-" : "+")} {v.Abs()}i";
 
             static PeterO.Numbers.EDecimal Short(Real part) => part.EDecimal.RoundToPrecision(PeterO.Numbers.EContext.ForPrecision(12));
         }

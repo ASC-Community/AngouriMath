@@ -77,10 +77,16 @@ public static partial class AnswerCheck
     // Without its condition an answer says more. So if that is proved, the answer is right where the condition holds.
     internal static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);
 
+    /// <summary>The one place that says which letter is which variable. A claim, and all that is said next to it, has the letters of the kernel. A reason without a claim has the user's names.</summary>
+    private static Checked InLetters(Checked result, Translation translation)
+        => result.Claim == "" || translation.Meaning == "" ? result : result with { Claim = $"{result.Claim}. Here {translation.Meaning}" };
+
     private static Checked Result(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
+        => InLetters(WithoutMeaning(finding, claim, translation, allConditions, leftOut), translation);
+
+    private static Checked WithoutMeaning(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
     {
-        if (translation.Meaning is { Length: > 0 } meaning) claim += $". Here {meaning}";
-        var conditions = allConditions.OfType<Entity>().Distinct().ToList();
+        var conditions = allConditions.OfType<Entity>().Select(translation.TextOf).Distinct().ToList();
         if (finding is Finding.Refuted(var why))
             return conditions.Count == 0 ? new(CheckStatus.Refuted, claim, [], why) : new(CheckStatus.NotChecked, claim, [], $"without the condition {string.Join(" and ", conditions)} it is false: {why}");
         var missing = leftOut();
