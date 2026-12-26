@@ -26,7 +26,7 @@ public static partial class AnswerCheck
     /// the claim is about the real solutions, and says how many others there are. If only the engine knows that a number is real, it says how many there are, and which numbers of the answer are among them.
     /// </remarks>
     public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true);
+        => Alone.Do(() => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true));
 
     private static Checked ComplexRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {

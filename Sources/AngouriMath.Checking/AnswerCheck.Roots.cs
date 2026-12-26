@@ -28,7 +28,7 @@ public static partial class AnswerCheck
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
-        => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false);
+        => Alone.Do(() => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false));
 
     private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
