@@ -151,6 +151,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal(CheckStatus.Proved, result.Status);
         Assert.Contains(" has no integral from ", result.Claim);
         Assert.Contains(", as it grows without limit ", result.Claim);
+        Assert.Equal(value != "NaN", result.Claim.Contains(", as the answer has no value"));
     }
 
     /// <summary>Some of these answers are right.</summary>
@@ -260,6 +261,9 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("x", "1/2 provided 1 = 1", CheckStatus.Proved, "", "")]
     [InlineData("x", "(1 provided not 2 = 1) - 1/2", CheckStatus.Proved, "", "")]
     [InlineData("x", "1/2 provided pi > 3 and (e = 2 or not 1 <= 0)", CheckStatus.Proved, "", "")]
+    [InlineData("x", "1/2 provided 1 >= 1 and 1 <= 1", CheckStatus.Proved, "", "")]
+    [InlineData("x", "1/2 provided 1 > 1 or 1 < 1", CheckStatus.Refuted, "", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
+    [InlineData("x", "1/2 provided 1 = 2 and erf(20) = 1", CheckStatus.ProvedInPart, "whether the condition 1 = 2 and erf(20) = 1 is right", "")]
     [InlineData("x", "1/2 provided 1 = 2", CheckStatus.Refuted, "", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
     [InlineData("x", "1/2 provided pi > 3 and e >= 3", CheckStatus.Refuted, "", "there is one: the integral is F(b) - F(a), and that is larger than 0")]
     [InlineData("1/x", "5 provided 1 = 2", CheckStatus.NotChecked, "", "the condition 1 = 2 of the answer does not hold, so it has no value")]
@@ -282,6 +286,7 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.Equal((status, leftOut), (result.Status, string.Join("; ", result.LeftOut)));
         Assert.StartsWith(reason, result.Reason);
         Assert.Equal(reason == "", result.Reason == "");
+        Assert.Equal(status == CheckStatus.Refuted, result.Claim.EndsWith(", as the answer has no value"));
     }
 
     /// <summary>What only the engine says is named for each status, and it is no refutation.</summary>
@@ -372,6 +377,17 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [InlineData("1 / 0 * 0", "NaN")]
     [InlineData("-(-oo) * 10^(-1000)", "+oo")]
     [InlineData("0 * limit(t, t, +oo)", "?")]
+    [InlineData("+oo + Ei(1)", "?")]
+    [InlineData("+oo - Ei(1)", "?")]
+    [InlineData("Ei(1) * 0", "?")]
+    [InlineData("Ei(1) / (+oo)", "?")]
+    [InlineData("ln(-2)", "?")]
+    [InlineData("(+oo)^(+oo)", "?")]
+    [InlineData("(1/ln(0))^2", "0")]
+    [InlineData("abs(1/ln(0) - 2)", "2")]
+    [InlineData("abs(1/ln(0)) + sgn(1/ln(0))", "0")]
+    [InlineData("(1 provided 1 = 2) + 1", "NaN")]
+    [InlineData("(1 provided 2 = 2) + 1", "2")]
     public void TheRulesForInfinity(string answer, string value)
     {
         var worked = new AnswerValue("x").Of(answer);
@@ -402,10 +418,12 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
         Assert.StartsWith(reason, result.Reason);
     }
 
-    /// <summary>The engine needs most of a minute for an antiderivative of this one, and it is stopped.</summary>
-    [Fact]
-    public void TheEngineIsStopped()
-        => Assert.StartsWith("the engine took too long to help", AnswerCheck.IsDefiniteIntegral("sin(x)^3 * cos(2x)^4 * e^x * ln(1 + x^2)", "x", 0, 1, "0.0022924712526222", null, TimeSpan.FromSeconds(1)).Reason);
+    /// <summary>The engine needs most of a minute for an antiderivative of the first one, and is stopped. For the factorial it needs some seconds, and does not look whether it has to stop.</summary>
+    [Theory]
+    [InlineData("sin(x)^3 * cos(2x)^4 * e^x * ln(1 + x^2)", "0.0022924712526222")]
+    [InlineData("x^2", "(10^6)! * cos(+oo)")]
+    public void TheEngineIsStopped(string f, string value)
+        => Assert.StartsWith("the engine took too long to help", AnswerCheck.IsDefiniteIntegral(f, "x", 0, 1, value, null, TimeSpan.FromSeconds(1)).Reason);
 
     [Fact]
     public void ANumberWithTooManyDigits() => Assert.Equal("1.5E+100000 is too large or too small", Check("x", "0", "1", "1.5E+100000").Reason);

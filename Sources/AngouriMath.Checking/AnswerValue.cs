@@ -58,7 +58,7 @@ internal sealed class AnswerValue(string x)
             Mulf(var a, var b) => Two(a, b, Product),
             Divf(var a, var b) => Two(a, b, Quotient),
             Powf(var a, var b) => Two(a, b, Power),
-            Logf(var b, var a) => Two(a, b, (p, q) => LnOfEnd(p) is not { } ln ? MathS.Log(q, p) : q == MathS.e ? ln : Quotient(ln, MathS.Ln(q))),
+            Logf(var b, var a) => Two(a, b, (p, q) => LnOfEnd(p) is { } ln ? Quotient(ln, MathS.Ln(q)) : MathS.Log(q, p)),
             Absf(var a) => One(a, p => Sign(p) switch { 1 => p, 0 => 0, -1 => Infinite(p) == 0 ? -1 * p : Infinity, _ => MathS.Abs(p) }),
             Signumf(var a) => One(a, p => Sign(p) ?? MathS.Signum(p)),
             Arctanf(var a) => One(a, p => Infinite(p) switch { 1 => MathS.pi / 2, -1 => -MathS.pi / 2, _ => MathS.Arctan(p) }),
@@ -100,8 +100,8 @@ internal sealed class AnswerValue(string x)
 
     private Entity Power(Entity a, Entity b)
     {
-        // For a above 0, the sign of ln(a) says whether a is above 1.
-        if (Infinite(b) != 0) return IsFinite(a) && Sign(a) == 1 && Sign(MathS.Ln(a)) is { } sign and not 0 ? sign == Infinite(b) ? Infinity : 0 : MathS.Pow(a, b);
+        // ln(a) has a value for a above 0 only, and its sign says whether a is above 1.
+        if (Infinite(b) != 0) return Sign(MathS.Ln(a)) is { } sign and not 0 ? sign == Infinite(b) ? Infinity : 0 : MathS.Pow(a, b);
         if (b is not Rational q || q.IsZero || q is not Integer && Infinite(a) != 1) return MathS.Pow(a, b);
         if (Infinite(a) != 0) return q.IsNegative ? 0 : Infinite(a) == 1 || q is Integer { EInteger.IsEven: true } ? Infinity : MinusInfinity;
         return q.IsNegative && Sign(a) == 0 ? None : MathS.Pow(a, b);
