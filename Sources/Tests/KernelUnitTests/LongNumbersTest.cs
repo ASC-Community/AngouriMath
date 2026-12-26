@@ -31,6 +31,7 @@ public class LongNumbersTest
         { "a power of 2, below 0", -(one << 30000), 3 },
         { "one less than a power of 2", (one << 30000) - 1, 3 },
         { "one more than a power of 2, below 0", -(one << 30000) - 1, 3 },
+        { "just below -1", -BigInteger.Pow(10, 400) - 1, BigInteger.Pow(10, 400) },
         { "a denominator that is one less than a power of 2", 5, (one << 30000) - 1 },
         { "one over a power of 2", 5, one << 30000 },
         { "one bit too long", (one << 1088) + 1, 3 },
@@ -76,5 +77,14 @@ public class LongNumbersTest
     [InlineData("""{"left": "ln(((1+10^(-100))^100)^3)", "relation": ">", "right": "299*10^(-100)"}""", "proved")]
     [InlineData("""{"left": "ln(((1+10^(-100))^100)^3)", "relation": "<", "right": "300*10^(-100)"}""", "proved")]
     [InlineData("""{"left": "((1+10^(-100))^100)^3 * sqrt(2)", "relation": "=", "right": "sqrt(2)*((1+10^(-100))^100)^3"}""", "proved")]
+    // Two fractions are compared exactly.
+    [InlineData("""{"left": "1+(10^(-100))^50", "relation": ">", "right": "1"}""", "proved")]
+    [InlineData("""{"left": "1-(10^(-100))^50", "relation": ">=", "right": "1"}""", "refuted")]
+    [InlineData("""{"left": "(10^(-100))^50", "relation": "=", "right": "(10^(-100))^50"}""", "proved")]
+    [InlineData("""{"integral_of": "1/(x-(10^(-100))^25)", "from": "0", "to": "1", "is": "none", "pole": "(10^(-100))^25"}""", "proved")]
+    [InlineData("""{"integral_of": "1/((x-(10^(-100))^25)*cos(x))", "from": "0", "to": "1", "is": "none", "pole": "(10^(-100))^25"}""", "proved")]
+    [InlineData("""{"integral_of": "1/(x-(10^(-100))^25)", "from": "0", "to": "1", "is": "none", "pole": "(10^(-100))^26"}""", "unknown")]
+    // Next to a root there is an end to it.
+    [InlineData("""{"left": "sqrt(2)+(10^(-100))^50", "relation": ">", "right": "sqrt(2)"}""", "unknown")]
     public void Claims(string request, string status) => Assert.Equal(status, (string)JsonNode.Parse(Kernel.Json.Claims.Check(request))!["status"]!);
 }
