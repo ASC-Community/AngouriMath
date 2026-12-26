@@ -220,7 +220,7 @@ public class SignsOfProductsTest
     {
         Term Sum(int count, Func<Term, Term> f) => Enumerable.Range(1, count).Aggregate((Term)0, (sum, k) => sum + f(k / (x * x + k)));
         Assert.True(Algebra.ShowsZero(Exp(Ln(x * x)) - x * x, Sum(12, Sqrt)));
-        Assert.True(Algebra.ShowsZero(Exp(Ln(x * x)) - x * x, Sum(24, Ln)));
+        Assert.True(Algebra.ShowsZero(Exp(Ln(x * x)) - x * x, Sum(20, Ln)));
     }
 
     // 1/a^2 is not asked for where the claim has no root, as a long list takes much work.

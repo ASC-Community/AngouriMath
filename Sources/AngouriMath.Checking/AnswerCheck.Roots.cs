@@ -27,6 +27,9 @@ public static partial class AnswerCheck
     /// Proof. No codomain changes a value, by <see cref="Translation.WhyNotRead"/>. So by rule 3 of <see cref="RootTranslation"/> the polynomial and the numbers of the claim
     /// have the values that the engine has, and so does each side of each condition. The claim is proved about those.
     /// If the status is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
+    /// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, the answer is wrong, for the numbers that the reason names if there are other variables. One of these is shown:
+    /// a number of the answer has a value that is not a solution, no solution is as close to a rounded number as it says, or the answer has fewer numbers than there are solutions.
+    /// None of this depends on a number of the answer that is not shown to have a value.
     /// </remarks>
     public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
         => Alone.Do(() => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false));

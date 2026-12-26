@@ -199,9 +199,13 @@ public class IntegralWithPoleTest
     [InlineData("e^(1/x)", "0", "1", "0")]
     [InlineData("cos(sqrt(x - sqrt(2)))/(x - sqrt(2))", "sqrt(2)", "2", "sqrt(2)")]    // a root of 0, and sqrt(2) is not exact
     [InlineData("x^20/x^21", "-1", "1", "0")]
-    [InlineData("1/(x + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3))", "-1", "1", "0")]    // q is 0 there, and that is not shown
-    [InlineData("1/(x - 1)", "1 + sqrt(3)*arctan(sqrt(3)) - pi/sqrt(3)", "2", "1")]    // the pole is at the end, and that is not shown
-    public void TooHard(string f, string from, string to, string pole) => Assert.IsType<Finding.Unknown>(Pole(f, from, to, pole));
+    [InlineData("1/(x + arctan(1)^2 - pi^2/16)", "-1", "1", "0")]    // q is 0 there, and that is not shown
+    [InlineData("1/(x - 1)", "1 + arctan(1)^2 - pi^2/16", "2", "1")]    // the pole is at the end, and that is not shown
+    public void TooHard(string f, string from, string to, string pole)
+    {
+        Assert.Equal(Sign.Unknown, Decide.SignOf(Arctan(1) * Arctan(1) - Pi * Pi / 16));
+        Assert.IsType<Finding.Unknown>(Pole(f, from, to, pole));
+    }
 
     // It is proved that there is an integral. So it can not be proved that there is none.
     [Theory]
@@ -250,15 +254,15 @@ public class IntegralWithPoleTest
         Assert.IsType<Finding.Unknown>(IntegralWithPole.HasNoIntegral(1 / deep, new(-1, 1, 0)));
     }
 
-    // Each question to the algebra can take a second. The second claim is as true as the first, but is not shown with the work that is allowed.
+    // Each question to the algebra can take a second. The second claim is as true as the first, but with the work that is allowed it is not even shown that q is 0.
     [Fact] public void LimitOnTheWork()
     {
         Assert.Null(Reason(2));
-        Assert.Contains("is read as p/q", Reason(9));
+        Assert.Equal("f is read as p/q, and it is not shown that q is 0 at the pole", Reason(9));
 
         static string? Reason(int n)
         {
-            var f = string.Join(" + ", Enumerable.Range(1, n).Select(k => $"1/(2 + e^({k}*x))"));
+            var f = string.Join(" + ", Enumerable.Range(1, n).Select(k => $"1/(x + e^({k}*x))"));
             return IntegralWithPoleTest.Reason($"({f} - ({f.Replace("x", "(arctan(7) + sqrt(5))")}))/(x - (arctan(7) + sqrt(5)))^2", "0", "9", "arctan(7) + sqrt(5)");
         }
     }
