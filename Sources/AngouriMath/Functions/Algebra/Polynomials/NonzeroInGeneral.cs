@@ -207,11 +207,13 @@ namespace AngouriMath.Functions
         /// <summary>
         /// Whether a number is evidence that what it is the value of is not 0, as the residual of a root with no name in it is
         /// weighed. A root worked out in decimals can be right to a few digits only, so where there is a decimal the number is
-        /// weighed beside the largest value of any part of the expression as well.
+        /// weighed beside the largest value of any part of the expression as well, or is not 0 whatever the digits past those
+        /// of the decimals are.
         /// </summary>
         private static bool IsNotZero(Entity number)
             => StatementSolver.Weigh(number) is StatementSolver.ResidualWeight.Against
-               && (StatementSolver.IsExact(number) || StatementSolver.IsLargeBesideEveryValueIn(number));
+               && (StatementSolver.IsExact(number) || StatementSolver.IsLargeBesideEveryValueIn(number))
+               || !StatementSolver.IsExact(number) && StatementSolver.IsNotZeroNearItsDecimals(number);
 
         /// <summary><paramref name="value"/> at one value of its names, each real or each off the real line.</summary>
         private static Entity AtAPoint(Entity value, bool offTheRealLine)

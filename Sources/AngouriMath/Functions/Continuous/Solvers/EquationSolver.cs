@@ -663,6 +663,13 @@ namespace AngouriMath.Functions.Algebra
                 }
                 if (IsExact(row) && residuals.Any(residual => !residual.Vars.Any() && StatementSolver.IsShownNotZero(residual)))
                     return null;
+                // A row near a solution can leave little beside the terms and be none. One with no symbol in it is dropped
+                // for an equation with symbols too, where that is not 0 but at single values of them.
+                var isOfDecimals = !IsExact(row) && row.All(static value => !value.Vars.Any());
+                if (residuals.Where((residual, index) => residual.Vars.Any()
+                        ? isOfDecimals && StatementSolver.IsNotZeroNearItsDecimals(AtASamplePoint(residual, own)) && NonzeroInGeneral.IsShown(residual)
+                        : StatementSolver.IsShownNoSolution(equations[index], variables, row, residual)).Any())
+                    continue;
                 kept.Add(WithoutConditionsItHoldsWithout(row, equations, variables, own));
             }
             return WithoutDecimalCopies(kept);
