@@ -51,6 +51,14 @@ public class ReasonsTest
     [Fact] public void LettersInAnAntiderivative()
         => Assert.StartsWith("\"for_all\"" + """ is ["x"] and lacks a, b. If these are letters of the problem, write "for_all": ["x","a","b"]: that is proved. If""", Reason("""{"antiderivative": "a*x^2/2 + b*x", "of": "a*x + b", "for_all": ["x"]}"""));
 
+    [Fact] public void InAList()
+    {
+        Assert.StartsWith("\"for_all\"" + """ is ["x"] and lacks a. If this is a letter of the problem, write "for_all": ["x","a"]. If""", Reason("""{"left": "sqrt(x^2)", "relation": "=", "right": "x", "for_all": ["x"], "if": ["x > a^2"]}"""));
+        // The kernel reads each side by itself, so its reason is short.
+        Assert.Equal("' (1' ends too early", Reason("""{"left": "x", "relation": "=", "right": "x", "for_all": ["x"], "if": ["x > (1"]}"""));
+        Assert.StartsWith("\"left\" has a ')' at position 2 ", Reason("""{"left": "x)", "relation": ">", "right": "1", "solution": ["(1, infinity)"]}"""));
+    }
+
     /// <summary>The reason of the kernel says it better, or it is about something else.</summary>
     [Theory]
     [InlineData("x +", """["x"]""")] [InlineData("(x + )", """["x"]""")] [InlineData("(x + )*2)", """["x"]""")] [InlineData("(x +* (2)", """["x"]""")] [InlineData("+ (x))", """["x"]""")] [InlineData("(x))(", """["x"]""", false)] [InlineData("d/dx(x^2)", """["x"]""")]

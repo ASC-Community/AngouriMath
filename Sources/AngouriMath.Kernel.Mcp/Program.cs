@@ -17,8 +17,13 @@ const string Help = """
       amcheck '{"left": "e^pi", "relation": ">", "right": "pi^e"}'
       amcheck '{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}'
       amcheck '{"polynomial": "a*x - b", "over": "complex", "if": ["a != 0"], "roots": ["b/a"]}'
+      amcheck '{"polynomial": "(x^2 - 2)*(x^3 - 2)", "over": "real", "roots": ["sqrt(2)", "-sqrt(2)", "(5/4, 13/10)"]}'
       amcheck '{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}'
+      amcheck '{"left": "sqrt(x^2)", "relation": "=", "right": "x", "for_all": "x", "if": ["x > 0"]}'
+      amcheck '{"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": "x"}'
+      amcheck '{"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}'
       amcheck '{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}'
+      amcheck '{"antiderivative": "arcsin(x/a)", "of": "1/sqrt(a^2 - x^2)", "for_all": ["x", "a"], "if": ["a > 0"]}'
       amcheck '{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}'
       amcheck '{"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"}'
       amcheck < claims.txt    one request on each line, one answer on each line; empty lines are left out

@@ -46,6 +46,11 @@ public class RunTogetherTest
     [InlineData("""{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1</is>\n<parameter name=\"antiderivative\">x*ln(x) - x"}""", "proved", "ln(x)", "is 1", "\"antiderivative\": \"x*ln(x) - x\"")]
     [InlineData("""{"integral_of": "ln(x)", "from": "1", "to": "e</to>\n<parameter name=\"is\">1"}""", "unknown", "from 1 to exp(1)", "is 1", "\"is\": \"1\"")]
     [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">ln x", "for_all": ["x"]}""", "declined", "'ln' is not known here", "", "\"of\": \"ln x\"")]
+    [InlineData("""{"left": "1</left><parameter name=\"relation\"><</parameter><parameter name=\"right\">2"}""", "proved", "1 < 2", "", "\"relation\": \"<\", \"right\": \"2\"")]
+    [InlineData("""{"left": "sqrt(x^2)</left>\n<parameter name=\"right\">x", "relation": "=", "for_all": ["x"], "if": ["x > 0"]}""", "proved", "with x > 0 for", "sqrt(x*x) = x", "\"right\": \"x\"")]
+    [InlineData("""{"left": "sqrt(x^2)</left>\n<relation>=</relation>\n<right>-x</right>\n<for_all>[\"x\"]</for_all>\n<if>[\"x<0\", \"x > -1\"]</if>"}""", "proved", "with x < 0 and x > -1 for", "", "\"relation\": \"=\", \"right\": \"-x\", \"for_all\": [\"x\"], \"if\": [\"x<0\",\"x > -1\"]")]
+    [InlineData("""{"left": "x</left>\n<parameter name=\"right\">0</parameter>\n<parameter name=\"solution\">[\"(-infinity, 0)\"]", "relation": "<"}""", "proved", "exactly the numbers in: (-infinity, 0)", "", "\"right\": \"0\", \"solution\": [\"(-infinity, 0)\"]")]
+    [InlineData("""{"antiderivative": "ln(x - 1)", "of": "1/(x - 1)", "if": "[\"x > 1\"]</if>\n<parameter name=\"for_all\">[\"x\"]"}""", "proved", "with x > 1 for", "", "\"for_all\": [\"x\"]")]
     [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">1"}""", "declined", "\\\"for_all\\\"", "", "\"of\": \"1\"")]
     public void WhatWasReadIsInTheAnswer(string request, string status, string one, string two, string split)
     {
@@ -81,7 +86,9 @@ public class RunTogetherTest
     [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">1</parameter>\n+ x", "for_all": ["x"]}""")]
     [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">1</parameter></invoke>\n<invoke>", "for_all": ["x"]}""")]
     [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\" type=\"text\">1", "for_all": ["x"]}""")]
-    [InlineData("""{"left": "1</left><parameter name=\"relation\"><</parameter><parameter name=\"right\">2"}""")]
+    [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">1 <b>and</b>", "for_all": ["x"]}""")]
+    [InlineData("""{"antiderivative": "x</antiderivative>\n<parameter name=\"of\">1 <of>2", "for_all": ["x"]}""")]
+    [InlineData("""{"antiderivative": "x</antiderivative>\n<of>1 <parameter name=\"for_all\">x</of>"}""")]
     // Two arguments have others in them, one is in a list, a name is there twice, or it is no request at all.
     [InlineData("""{"antiderivative": "x</antiderivative><of>1", "for_all": "x</for_all>"}""")]
     [InlineData("""{"polynomial": "x", "over": "real", "roots": ["0</roots><if>[]"]}""")]
@@ -101,10 +108,10 @@ public class RunTogetherTest
 
     /// <summary>A text with many spaces or letters is not looked at again and again: that would take minutes here.</summary>
     [Theory]
-    [InlineData("", " ", "a")] [InlineData("", " ", "<")] [InlineData("<of>", " ", "<")] [InlineData("<of>1</of>", " ", "a")] [InlineData("", "<of>", "")] [InlineData("<of>1</of></invoke>", " ", "a")]
+    [InlineData("", " ", "a")] [InlineData("", " ", "<")] [InlineData("<of>", " ", "<")] [InlineData("<of>1</of>", " ", "a")] [InlineData("", "<of>", "")] [InlineData("<of>1</of></invoke>", " ", "a")] [InlineData("<of>", "<a", "")] [InlineData("<of>", "< ", "<b>")]
     public void ALongTextIsReadOnce(string before, string many, string after)
     {
         var request = $$"""{"antiderivative": "x</antiderivative>{{before}}{{string.Concat(Enumerable.Repeat(many, 2_000_000 / many.Length))}}{{after}}", "for_all": ["x"]}""";
-        Assert.Equal(Claims.Check(request), Check(request));
+        Assert.StartsWith("""{"status":"declined",""", Check(request));
     }
 }

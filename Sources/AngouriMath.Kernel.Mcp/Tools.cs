@@ -24,60 +24,66 @@ internal static class Tools
         """
 
 
-        The "status":
-        - proved: "claim" is true. Read it: is it what you meant?
-        - refuted: it is false; "reason" says where. If that is at numbers that your problem excludes, change the claim.
-        - unknown: not decided. This does NOT mean false.
-        - declined: not understood or too large; see "reason". Mend it and ask again.
+        "status" is proved, refuted, unknown (this does NOT mean false) or declined (mend it as "reason" says and ask again). Read "claim": is it what you meant? If it is refuted at numbers that your problem excludes, change it.
         """;
 
-    private const string Functions = "pi, e, sqrt, abs, exp, ln, sin, cos, tan, cot, sec, csc, arcsin, arccos, arctan, sinh, cosh, tanh, coth, sech, csch, arcsinh, arccosh, arctanh";
+    // What is not read is declined with a reason that says what to write.
+    private const string Functions = "pi, e, sqrt, abs, exp, ln, sin, sinh, arcsin, arcsinh and the like, but not log, sign, arccot, arcsec, arccsc";
 
     private const string Comparison =
         $$"""
         Check whether two real numbers are equal, or which is larger. This is proved: {"left": "e^pi", "relation": ">", "right": "pi^e"}
 
-        Use fractions, decimals, + - * / ^ ( ), {{Functions}}. No variables. Write 2*10^(-3) for 2e-3 and ln(x)/ln(10) for log10(x). In "claim", a^b may be written exp(b*ln(a)).
+        Use + - * / ^ ( ), decimals, {{Functions}}. No variables. In "claim", a^b may be written exp(b*ln(a)).
         """;
 
-    private const string EqualForEveryX =
+    private const string ForEveryX =
         $$"""
-        Check whether two expressions are equal for all x, or all x, a, b, ... This is proved: {"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": ["x"]}
+        Check an equality or inequality for all x, or all x, a, b, ... This is proved: {"left": "sqrt(x^2)", "relation": "=", "right": "x", "for_all": ["x"], "if": ["x > 0"]}
 
-        "for_all" lists the variables: x and other letters, but not e or i. It means all real numbers for them for which both sides have a value, so x/x = 1 is proved. Use {{Functions}}, and x/abs(x) for sign(x).
+        "for_all" lists the variables: x and other letters, not e or i. The claim is about all real numbers for which "if" holds and both sides have a value, so x/x = 1 is proved. "if" lists conditions such as "a > 0", "x != 1", "c = 0". Use {{Functions}}.
+        With another relation than =, x is the only letter, both sides are quotients of polynomials, and there is no "if".
+        """;
+
+    private const string Solutions =
+        """
+        Check that a list holds all real solutions of an inequality or equation in x, and nothing else. This is proved: {"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}
+
+        Both sides are quotients of polynomials with rational coefficients. "solution" lists intervals and single numbers such as "3"; [] claims there is none. An end is a number with at most one square root. For any other end write an interval around it: "((1, 2), infinity)" for x^3 > 2, not a rounded number.
         """;
 
     private const string Roots =
         """
-        Check that a list holds all the different roots of a polynomial in x, and nothing else. This is proved: {"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}
+        Check that a list holds all different roots of a polynomial in x, and nothing else. This is proved: {"polynomial": "(x^2 - 2)*(x^3 - 2)", "over": "real", "roots": ["sqrt(2)", "-sqrt(2)", "(5/4, 13/10)"]}
 
-        A root is a number with at most one square root, such as "(1 - sqrt(5))/2", and over complex also with i. Or, over real, an interval "(a, b)" between fractions that holds exactly one root, and that one is in no other interval and not given as a number too. [] claims there are none.
-        Coefficients are rational. They and the roots may also have letters, such as a*x - b with the root b/a, but then no root is an interval. "if" lists what the letters have to be: ["a != 0"], and over real also ["a > 0", "b <= c"].
+        A root is a number with at most one square root, such as "(1 - sqrt(5))/2", and over complex also with i. For any other real root write an interval "(a, b)" between fractions that holds this root only, not a rounded number. [] claims there are none.
+        Coefficients are rational, or have letters, as a*x - b with the root b/a; then no root is an interval. "if" lists conditions on the letters: ["a != 0"], and over real also ["a > 0", "b <= c"].
         """;
 
     private const string Antiderivative =
         $$"""
-        Check an antiderivative: whether its derivative by x is the function "of". This is proved: {"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": ["x"]}
+        Check an antiderivative: whether its derivative by x is the function "of". This is proved: {"antiderivative": "arcsin(x/a)", "of": "1/sqrt(a^2 - x^2)", "for_all": ["x", "a"], "if": ["a > 0"]}
 
-        "for_all" lists the variables, x first, then other letters such as a, but not e or i. It means all real numbers for them for which both have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. So "proved" says nothing about an x where the antiderivative has no value. For a letter that is above 0 write a^2, in both. No + C. Use {{Functions}}, and x/abs(x) for sign(x).
-        For an integral between two numbers this is not enough: use check_integral.
+        "for_all" lists the variables, x first, not e or i. "if" lists conditions such as "a > 0", "x != 1", "c = 0". The claim is about all real numbers for which these hold and both functions have a value: ln(x) fits 1/x for x above 0 only, and ln(abs(x)) on both sides. So "proved" says nothing about an x where one has no value. No + C. Use {{Functions}}.
+        For an integral between two numbers use check_integral.
         """;
 
     private const string Integral =
         $$"""
         Check a definite integral over x. This is proved: {"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}
 
-        "antiderivative" is a help, not part of the claim; without it no value can be proved. It needs a value everywhere from one end to the other. "unknown" near some x: is there a pole or a jump? Then F(b) - F(a) is not the integral.
-        With a pole there may be no integral, also no improper one. To check that, give no antiderivative: {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} is proved. "pole" is the x.
-        Finite ends only. Use {{Functions}}, and x/abs(x) for sign(x). No variable but x.
+        "antiderivative" is a help, not part of the claim; without it no value can be proved. Does it jump or have no value between the ends, as arctan(1/x) at 0? Then F(b) - F(a) may be wrong: add up the pieces, with limits from inside.
+        With a pole there may be no integral. To check that, give no antiderivative: {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} is proved. "pole" is the x.
+        Finite ends only. Use {{Functions}}. No variable but x.
         """;
 
     private static readonly (string Name, string Description, JsonObject Properties, string[] Optional)[] All =
     [
-        ("check_comparison", Comparison, new() { ["left"] = Text(), ["relation"] = Text("=", "!=", "<", ">", "<=", ">="), ["right"] = Text() }, []),
-        ("check_equal_for_every_x", EqualForEveryX, new() { ["left"] = Text(), ["relation"] = Text("="), ["right"] = Text(), ["for_all"] = Texts() }, []),
+        ("check_comparison", Comparison, new() { ["left"] = Text(), ["relation"] = Relation(), ["right"] = Text() }, []),
+        ("check_for_every_x", ForEveryX, new() { ["left"] = Text(), ["relation"] = Relation(), ["right"] = Text(), ["for_all"] = Texts(), ["if"] = Texts() }, ["if"]),
+        ("check_solutions", Solutions, new() { ["left"] = Text(), ["relation"] = Relation(), ["right"] = Text(), ["solution"] = Texts() }, []),
         ("check_roots", Roots, new() { ["polynomial"] = Text(), ["over"] = Text("real", "complex"), ["if"] = Texts(), ["roots"] = Texts() }, ["if"]),
-        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text(), ["for_all"] = Texts() }, []),
+        ("check_antiderivative", Antiderivative, new() { ["antiderivative"] = Text(), ["of"] = Text(), ["for_all"] = Texts(), ["if"] = Texts() }, ["if"]),
         ("check_integral", Integral, new() { ["integral_of"] = Text(), ["from"] = Text(), ["to"] = Text(), ["is"] = Text(), ["antiderivative"] = Text(), ["pole"] = Text() }, ["antiderivative", "pole"])
     ];
 
@@ -116,6 +122,8 @@ internal static class Tools
         if (oneOf.Length > 0) text["enum"] = Strings(oneOf);
         return text;
     }
+
+    private static JsonObject Relation() => Text("=", "!=", "<", ">", "<=", ">=");
 
     private static JsonObject Texts() => new() { ["type"] = "array", ["items"] = Text() };
 

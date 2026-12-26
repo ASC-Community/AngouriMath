@@ -29,7 +29,7 @@ internal static class Reasons
     private static string? Bracket(JsonObject json, string reason)
     {
         foreach (var (key, value) in json)
-            foreach (var text in (value is JsonArray list ? list.Select(Requests.Text) : [Requests.Text(value)]).OfType<string>())
+            foreach (var text in Requests.Texts(value))
             {
                 var endsEarly = reason == $"'{text}' ends too early";
                 if (!endsEarly && !(reason.StartsWith("')' was not expected at position ") && reason.EndsWith($" of '{text}'"))) continue;
@@ -48,8 +48,8 @@ internal static class Reasons
     private static string? Letters(JsonObject json, Func<string, string> check)
     {
         if (json["for_all"] is not JsonArray list) return null;
-        List<string> given = [.. list.Select(Requests.Text).OfType<string>()];
-        List<string> missing = [.. json.SelectMany(member => Requests.Letters(Requests.Text(member.Value) ?? "")).Distinct().Except(given)];
+        List<string> given = [.. Requests.Texts(list)];
+        List<string> missing = [.. json.SelectMany(member => Requests.Texts(member.Value)).SelectMany(Requests.Letters).Distinct().Except(given)];
         if (missing.Count == 0) return null;
         var before = (JsonArray)list.DeepClone();
         foreach (var letter in missing) list.Add(letter);

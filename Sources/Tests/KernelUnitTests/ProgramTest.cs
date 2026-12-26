@@ -91,7 +91,7 @@ public class ProgramTest
         var (code, output, _) = Ran("", "--help");
         Assert.Equal(0, code);
         var examples = output.Split('\'').Where(part => part.StartsWith('{')).ToList();
-        Assert.Equal(7, examples.Count);
+        Assert.Equal(12, examples.Count);
         foreach (var example in examples) Assert.StartsWith(Proved, Claims.Check(example));
     }
 
@@ -188,6 +188,7 @@ public class ProgramTest
     // ---- a whole conversation with the program
 
     private const string SineAndCosine = """{"left": "sin(x)^2", "relation": "=", "right": "1 - cos(x)^2", "for_all": "x"}""";
+    private const string SquareIsAtLeast2 = """{"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}""";
     private const string QuadraticFormula = """{"polynomial": "a*x^2 + b*x + c", "over": "complex", "if": ["a != 0"], "roots": ["(-b + sqrt(b^2 - 4a*c))/(2a)", "(-b - sqrt(b^2 - 4a*c))/(2a)"]}""";
     private const string OfLn = """{"antiderivative": "x*ln(x) - x", "of": "ln(x)", "for_all": "x"}""";
     private const string IntegralOfLn = """{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""";
@@ -224,19 +225,20 @@ public class ProgramTest
             Call("\"three\"", """{"polynomial": "x^3 - 2", "over": "real", "roots": ["(1, 2)"]}""", "check_roots"),
             Call("4", "{}"),
             """{"jsonrpc":"2.0","id":5,"method":"ping","params":{}}""",
-            Call("6", SineAndCosine, "check_equal_for_every_x"),
+            Call("6", SineAndCosine, "check_for_every_x"),
             Call("7", QuadraticFormula, "check_roots"),
             Call("8", OfLn, "check_antiderivative"),
-            Call("9", IntegralOfLn, "check_integral"));
-        Assert.Equal(10, answers.Count);
-        Assert.All(new[] { ("6", SineAndCosine), ("7", QuadraticFormula), ("8", OfLn), ("9", IntegralOfLn) }, call =>
+            Call("9", IntegralOfLn, "check_integral"),
+            Call("10", SquareIsAtLeast2, "check_solutions"));
+        Assert.Equal(11, answers.Count);
+        Assert.All(new[] { ("6", SineAndCosine), ("7", QuadraticFormula), ("8", OfLn), ("9", IntegralOfLn), ("10", SquareIsAtLeast2) }, call =>
         {
             Assert.StartsWith(Proved, Text(answers[call.Item1]));
             Assert.Equal((false, Claims.Check(call.Item2)), ((bool)answers[call.Item1]["result"]!["isError"]!, Text(answers[call.Item1])));
         });
         Assert.Equal(given, (string?)answers["0"]["result"]!["protocolVersion"]);
         Assert.Equal("angourimath-kernel", (string?)answers["0"]["result"]!["serverInfo"]!["name"]);
-        Assert.Equal(["check_comparison", "check_equal_for_every_x", "check_roots", "check_antiderivative", "check_integral"], answers["1"]["result"]!["tools"]!.AsArray().Select(tool => (string?)tool!["name"]));
+        Assert.Equal(["check_comparison", "check_for_every_x", "check_solutions", "check_roots", "check_antiderivative", "check_integral"], answers["1"]["result"]!["tools"]!.AsArray().Select(tool => (string?)tool!["name"]));
         var result = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = EToThePiAnswer }), ["isError"] = false };
         Assert.Equal(result.ToJsonString(), answers["2"]["result"]!.ToJsonString());
         Assert.Equal("""{"status":"proved","claim":"the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)"}""", Text(answers["\"three\""]));
@@ -300,7 +302,7 @@ public class ProgramTest
             Asked("8", "initialize", Meta),
             Asked("9", "tools/call", $$""" "name":"check_integral","arguments":{{IntegralOfLn}},{{Meta}} """),
             Asked("10", "tools/call", $$""" "name":"check_antiderivative","arguments":{{OfLn}},{{Meta}} """),
-            Asked("11", "tools/call", $$""" "name":"check_equal_for_every_x","arguments":{{SineAndCosine}},{{Meta}} """),
+            Asked("11", "tools/call", $$""" "name":"check_for_every_x","arguments":{{SineAndCosine}},{{Meta}} """),
             Asked("12", "tools/call", $$""" "name":"check_roots","arguments":{{QuadraticFormula}},{{Meta}} """));
         foreach (var id in new[] { "1", "2", "3" })
             Assert.Equal(("complete", "angourimath-kernel"), ((string?)answers[id]["result"]!["resultType"], (string?)answers[id]["result"]!["_meta"]!["io.modelcontextprotocol/serverInfo"]!["name"]));
@@ -322,9 +324,10 @@ public class ProgramTest
     /// <summary>The answer to the example in each description, which says that it is proved.</summary>
     [Theory]
     [InlineData("check_comparison", "exp(pi) > exp(exp(1)*ln(pi))")]
-    [InlineData("check_equal_for_every_x", "for every real x for which both sides have a value: sin(x)*sin(x) = 1 - cos(x)*cos(x)")]
-    [InlineData("check_roots", "the real roots of x^3 - 2 = 0 are exactly: one in (1, 2)")]
-    [InlineData("check_antiderivative", "for every real x for which F = x*ln(x) - x, its derivative F' by the rules and f = ln(x) have a value: F' = f")]
+    [InlineData("check_for_every_x", "for every real x with x > 0 for which both sides have a value: sqrt(x*x) = x")]
+    [InlineData("check_solutions", "the real solutions of x^2 >= 2 are exactly the numbers in: (-infinity, 0 - sqrt(2)]; [0 + sqrt(2), infinity)")]
+    [InlineData("check_roots", "the real roots of x^5 - 2*x^3 - 2*x^2 + 4 = 0 are exactly: 0 + sqrt(2); 0 - sqrt(2); one in (5/4, 13/10)")]
+    [InlineData("check_antiderivative", "for every real x, a with a > 0 for which F = 2*arctan(x/a/(1 + sqrt(1 - x/a*(x/a)))), its derivative F' with respect to x by the rules and f = 1/sqrt(a*a - x*x) have a value: F' = f")]
     [InlineData("check_integral", "the integral of ln(x) from 1 to exp(1) is 1")]
     public void TheExampleOfATool(string name, string claim)
     {
@@ -342,16 +345,20 @@ public class ProgramTest
     {
         Assert.Equal(Tools.Names, Tools.List().Select(tool => (string)tool!["name"]!));
         foreach (var tool in Tools.List())
-            foreach (var part in new[] { "\n- proved: ", "\n- refuted: ", "\n- unknown: not decided. This does NOT mean false.", "\n- declined: ", "Read it: is it what you meant?" })
+            foreach (var part in new[] { "proved, refuted, unknown (this does NOT mean false) or declined (", "Read \"claim\": is it what you meant?" })
                 Assert.Contains(part, (string)tool!["description"]!);
     }
 
     /// <summary>A model reads it in every conversation. These are 3,179 input tokens for Claude Haiku 5.5, measured with 5,776 characters.</summary>
-    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 6_100);
+    [Fact] public void TheToolsAreShort() => Assert.InRange(Tools.List().Sum(tool => $"{tool!["name"]}{tool["description"]}{tool["inputSchema"]!.ToJsonString(Relaxed)}".Length), 1, 6_600);
 
     /// <summary>The API of Claude refuses other names, and a client leaves out a tool that has one.</summary>
     [Fact] public void TheNamesInTheSchemasAreTakenByClients()
         => Assert.All(Tools.List().SelectMany(tool => Members(tool!["inputSchema"]!["properties"]).Append((string)tool["name"]!)), name => Assert.Matches("^[a-zA-Z0-9_-]{1,64}$", name));
+
+    [Fact] public void WhatMayBeLeftOut()
+        => Assert.Equal(["check_for_every_x: if", "check_roots: if", "check_antiderivative: if", "check_integral: antiderivative", "check_integral: pole"], Tools.List()
+            .SelectMany(tool => Members(tool!["inputSchema"]!["properties"]).Except(Texts(tool["inputSchema"]!["required"])).Select(name => $"{tool["name"]}: {name}")));
 
     [Theory]
     [InlineData("""{"left": "2*10^(-3)", "relation": "=", "right": "0.002"}""")]
@@ -367,12 +374,18 @@ public class ProgramTest
     [InlineData("""{"polynomial": "x^2 - a", "over": "real", "if": ["a > 0"], "roots": ["sqrt(a)", "-sqrt(a)"]}""")]
     [InlineData("""{"polynomial": "x^2 - b + c", "over": "real", "if": ["b <= c", "b != c"], "roots": []}""")]
     [InlineData("""{"left": "x/x", "relation": "=", "right": "1", "for_all": "x"}""")]
+    [InlineData("""{"left": "sqrt(a^2)*x/x", "relation": "=", "right": "a + c", "for_all": ["x", "a", "c"], "if": ["a > 0", "x != 1", "c = 0"]}""")]
+    [InlineData("""{"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": ["x"]}""")]
+    [InlineData("""{"left": "1/(x^2 + 1)", "relation": "<=", "right": "1", "for_all": ["x"]}""")]
+    [InlineData("""{"left": "x^3", "relation": ">", "right": "2", "solution": ["((1, 2), infinity)"]}""")]
+    [InlineData("""{"left": "x^2*(x - 3)^2/x", "relation": "=", "right": "0", "solution": ["3"]}""")]
+    [InlineData("""{"left": "x^2 + 1", "relation": "<", "right": "0", "solution": []}""")]
+    [InlineData("""{"antiderivative": "ln(x - a)/c", "of": "1/(x - a)", "for_all": ["x", "a", "c"], "if": ["a > 0", "x != 1", "c = 1"]}""")]
     [InlineData("""{"left": "tan(x) - (sqrt(abs(x)) + pi)/2.5", "relation": "=", "right": "sin(x)/cos(x) - (sqrt(abs(x)) + pi)*2/5", "for_all": "x"}""")]
     [InlineData("""{"left": "arcsin(x) + arctan(x)", "relation": "=", "right": "pi/2 - arccos(x) + arctan(x)", "for_all": "x"}""")]
     [InlineData("""{"left": "abs(1 - tan(1))/cot(2)", "relation": "<", "right": "sec(1) + csc(1) + sinh(1)*cosh(1)*tanh(1) + coth(1)*sech(1)*csch(1) + arcsinh(1) + arccosh(2) + arctanh(1/2)"}""")]
     [InlineData("""{"left": "a*(t + 1)", "relation": "=", "right": "t*a + a", "for_all": ["t", "a"]}""")]
     [InlineData("""{"antiderivative": "x/abs(x)*sinh(x)", "of": "x/abs(x)*cosh(x)", "for_all": ["x"]}""")]
-    [InlineData("""{"antiderivative": "arcsin(x/sqrt(a^2))", "of": "1/sqrt(a^2 - x^2)", "for_all": ["x", "a"]}""")]
     [InlineData("""{"antiderivative": "ln(x)", "of": "1/x", "for_all": "x"}""")]
     [InlineData("""{"antiderivative": "ln(abs(x))", "of": "1/x", "for_all": "x"}""")]
     [InlineData("""{"antiderivative": "e^x - exp(-x)", "of": "exp(x) + e^(-x)", "for_all": "x"}""")]
@@ -391,6 +404,16 @@ public class ProgramTest
     [InlineData("refuted", """{"integral_of": "-1/(1 + x^2)", "from": "-1", "to": "1", "is": "pi/2", "antiderivative": "arctan(1/x)"}""")]
     [InlineData("unknown", """{"integral_of": "1/sqrt(x)", "from": "0", "to": "1", "is": "none", "pole": "0"}""")]
     [InlineData("refuted", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "pole": "0"}""")]
+    [InlineData("refuted", """{"left": "x^3", "relation": ">", "right": "2", "solution": ["(1.26, infinity)"]}""")]
+    [InlineData("declined", """{"left": "x + 1/x", "relation": ">=", "right": "2", "for_all": ["x"], "if": ["x > 0"]}""")]
+    [InlineData("declined", """{"left": "a^2 + x^2", "relation": ">=", "right": "0", "for_all": ["x", "a"]}""")]
+    [InlineData("declined", """{"left": "abs(x)", "relation": "<", "right": "2", "solution": ["(-2, 2)"]}""")]
+    [InlineData("declined", """{"left": "log(100)", "relation": "=", "right": "2"}""")]
+    [InlineData("declined", """{"left": "arccot(-1)", "relation": "<", "right": "0"}""")]
+    [InlineData("declined", """{"left": "arcsec(2) + arccsc(2)", "relation": "=", "right": "pi/2"}""")]
+    [InlineData("unknown", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "0", "antiderivative": "ln(abs(x))"}""")]
+    [InlineData("proved", """{"integral_of": "1/(2 + cos(x))", "from": "0", "to": "2pi", "is": "2pi/sqrt(3)", "antiderivative": "2arctan(tan(x/2)/sqrt(3))/sqrt(3)"}""")]
+    [InlineData("refuted", """{"integral_of": "1/(2 + cos(x))", "from": "0", "to": "2pi", "is": "0", "antiderivative": "2arctan(tan(x/2)/sqrt(3))/sqrt(3)"}""")]
     [InlineData("declined", """{"antiderivative": "x + C", "of": "1", "for_all": "x"}""")]
     [InlineData("declined", """{"antiderivative": "x", "of": "1"}""")]
     [InlineData("declined", """{"antiderivative": "sign(x)*x", "of": "sign(x)", "for_all": ["x"]}""")]
@@ -409,8 +432,11 @@ public class ProgramTest
         List<string> Choices(string tool, string of) => Texts(Tool(tool)["inputSchema"]!["properties"]![of]!["enum"]);
         Assert.Equal(["=", "!=", "<", ">", "<=", ">="], Choices("check_comparison", "relation"));
         Assert.Equal(["real", "complex"], Choices("check_roots", "over"));
-        Assert.Equal(["="], Choices("check_equal_for_every_x", "relation"));
-        foreach (var relation in Choices("check_comparison", "relation")) Assert.DoesNotContain("declined", Claims.Check($$"""{"left": "1", "relation": "{{relation}}", "right": "2"}"""));
+        Assert.Equal(["=", "!=", "<", ">", "<=", ">="], Choices("check_for_every_x", "relation"));
+        Assert.Equal(["=", "!=", "<", ">", "<=", ">="], Choices("check_solutions", "relation"));
+        foreach (var relation in Choices("check_comparison", "relation"))
+            foreach (var more in new[] { "", """, "for_all": ["x"]""", """, "solution": ["3"]""" })
+                Assert.DoesNotContain("declined", Claims.Check($$"""{"left": "1", "relation": "{{relation}}", "right": "2"{{more}}}"""));
         foreach (var over in Choices("check_roots", "over")) Assert.DoesNotContain("declined", Claims.Check($$"""{"polynomial": "x", "over": "{{over}}", "roots": ["0"]}"""));
     }
 

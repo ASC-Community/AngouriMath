@@ -19,11 +19,11 @@ namespace AngouriMath.Kernel.Mcp;
 /// </remarks>
 internal static class RunTogether
 {
-    // The last argument may lack its end. No formula has < or > in it. (?>\s*) is only so that a text with many spaces takes no longer.
+    // The last argument may lack its end. A text ends at the next <word> or </word>. (?>...) is only so that a text with many spaces takes no longer.
     private static readonly Regex Form = new("""
-        \A (?<text>[^<>]*) </(?<name>\w+)>
-        (?: (?>\s*) (?: <parameter[ ]name="(?<name>\w+)"> (?<text>[^<>]*) (?: </parameter> | \z )
-                      | <(?<name>\w+)> (?<text>[^<>]*) (?: </\k<name>> | \z ) ) )+
+        \A (?<text>(?>(?:[^<]|<(?!/|parameter[ ]|\w+>))*)) </(?<name>\w+)>
+        (?: (?>\s*) (?: <parameter[ ]name="(?<name>\w+)"> (?<text>(?>(?:[^<]|<(?!/|parameter[ ]|\w+>))*)) (?: </parameter> | \z )
+                      | <(?<name>\w+)> (?<text>(?>(?:[^<]|<(?!/|parameter[ ]|\w+>))*)) (?: </\k<name>> | \z ) ) )+
         (?>\s*) (?: </invoke> (?>\s*) )? \z
         """, RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture);
 
@@ -46,7 +46,7 @@ internal static class RunTogether
         var every = json.Select(member => member.Key).Concat(others.Select(other => other.Name)).ToList();
         if (every.Distinct().Count() < every.Count || !Tools.OneHas(every)) return null;
 
-        json[first] = texts[0].Value;
+        json[first] = Value(first, texts[0].Value);
         foreach (var (name, value) in others) json[name] = value;
         var note = $"\"{first}\" held more than one argument. This was split off: {string.Join(", ", others.Select(other => $"\"{other.Name}\": {other.Value.ToJsonString(Requests.Plain)}"))}. Send each argument by itself";
         return (json.ToJsonString(Requests.Plain), note);

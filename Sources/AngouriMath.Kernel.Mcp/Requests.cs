@@ -37,6 +37,9 @@ internal static class Requests
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>The text, or those in the list.</summary>
+    public static IEnumerable<string> Texts(JsonNode? node) => (node is JsonArray list ? list.Select(Text) : [Text(node)]).OfType<string>();
+
     /// <summary>The letters in it that can stand for numbers, in their order. These are all but e and i, which are numbers, x, and X, E and I.</summary>
     public static IEnumerable<string> Letters(string text) => Word.Matches(text).Select(word => word.Value).Where(word => word.Length == 1 && !"xieXIE".Contains(word[0])).Distinct();
 

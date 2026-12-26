@@ -31,6 +31,14 @@ public class AnotherVariableTest
     [InlineData("t", """{"integral_of": "ln(t)", "from": "1", "to": "e", "is": "1", "antiderivative": "t*ln(t) - t"}""", """{"integral_of": "ln(x)", "from": "1", "to": "e", "is": "1", "antiderivative": "x*ln(x) - x"}""", "proved")]
     [InlineData("t", """{"integral_of": "t*t", "from": "0", "to": "3", "is": "9", "antiderivative": "t^3/3"}""", """{"integral_of": "x*x", "from": "0", "to": "3", "is": "9", "antiderivative": "x^3/3"}""", "proved")]
     [InlineData("t", """{"integral_of": "1/t", "from": "-1", "to": "1", "is": "none", "pole": "0"}""", """{"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"}""", "proved")]
+    // With conditions, inequalities and sets of solutions.
+    [InlineData("t", """{"antiderivative": "ln(t - 1)", "of": "1/(t - 1)", "for_all": ["t"], "if": ["t > 1", "t^2 != 9"]}""", """{"antiderivative": "ln(x - 1)", "of": "1/(x - 1)", "for_all": ["x"], "if": ["x > 1", "x^2 != 9"]}""", "proved")]
+    [InlineData("t", """{"antiderivative": "sqrt(t^2)", "of": "1", "for_all": ["t"], "if": ["t < 0"]}""", """{"antiderivative": "sqrt(x^2)", "of": "1", "for_all": ["x"], "if": ["x < 0"]}""", "refuted")]
+    [InlineData("t", """{"antiderivative": "5", "of": "0", "for_all": ["t"], "if": ["t > 0", 7]}""", """{"antiderivative": "5", "of": "0", "for_all": ["x"], "if": ["x > 0", 7]}""", "declined")]
+    [InlineData("a", """{"left": "a^4 + 1", "relation": ">", "right": "a", "for_all": ["a"]}""", """{"left": "x^4 + 1", "relation": ">", "right": "x", "for_all": ["x"]}""", "proved")]
+    [InlineData("t", """{"left": "t^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}""", """{"left": "x^2", "relation": ">=", "right": "2", "solution": ["(-infinity, -sqrt(2)]", "[sqrt(2), infinity)"]}""", "proved")]
+    [InlineData("t", """{"left": "2", "relation": "=", "right": "t", "solution": ["3"]}""", """{"left": "2", "relation": "=", "right": "x", "solution": ["3"]}""", "refuted")]
+    [InlineData("t", """{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "t"}""", """{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "x"}""", "proved")]
     public void Read(string letter, string request, string withX, string status)
     {
         var expected = JsonNode.Parse(Claims.Check(withX))!;
@@ -59,7 +67,16 @@ public class AnotherVariableTest
     [InlineData("""{"integral_of": "2t", "from": "0", "to": "1", "is": "1", "antiderivative": "u^2"}""")]
     [InlineData("""{"integral_of": "2t", "from": "0", "to": "t", "is": "1", "antiderivative": "t^2"}""")]
     [InlineData("""{"integral_of": "1", "from": "0", "to": "1", "is": "t"}""")]
-    [InlineData("""{"integral_of": "1", "from": "0", "to": "1", "is": "1", "antiderivative": "t"}""")]
+    // The same in a condition, an inequality, and a set of solutions.
+    [InlineData("""{"antiderivative": "t^2", "of": "2t", "for_all": ["t"], "if": ["x > 0"]}""")]
+    [InlineData("""{"antiderivative": "t^2", "of": "2t", "for_all": ["t"], "if": ["a > 0"]}""")]
+    [InlineData("""{"left": "t^2", "relation": ">=", "right": "a", "for_all": ["t"]}""")]
+    [InlineData("""{"left": "t^2", "relation": ">=", "right": "x", "for_all": ["t"]}""")]
+    [InlineData("""{"left": "t^2", "relation": ">", "right": "a", "solution": ["3"]}""")]
+    [InlineData("""{"left": "t^2", "relation": ">", "right": "2", "solution": ["(t, infinity)"]}""")]
+    [InlineData("""{"left": "t^2", "relation": ">", "right": "2", "solution": ["(x, infinity)"]}""")]
+    [InlineData("""{"left": "1", "relation": ">", "right": "2", "solution": []}""")]
+    [InlineData("""{"left": "t", "relation": ">", "right": "2", "solution": ["(2, infinity)"], "for_all": ["t"]}""")]
     // What is no letter for a number, or could be a*sin(a).
     [InlineData("""{"antiderivative": "i^2", "of": "2i", "for_all": ["i"]}""")]
     [InlineData("""{"antiderivative": "e^2", "of": "2e", "for_all": ["e"]}""")]
@@ -70,8 +87,9 @@ public class AnotherVariableTest
     [InlineData("""{"antiderivative": "asin(a)", "of": "1/sqrt(1 - a^2)", "for_all": ["a"]}""")]
     // Other claims, which have t as it is, and what is no request.
     [InlineData("""{"left": "2t", "relation": "=", "right": "t + t", "for_all": ["t"]}""")]
+    [InlineData("""{"left": "sqrt(t^2)", "relation": "=", "right": "t", "for_all": ["t"], "if": ["t > 0"]}""")]
+    [InlineData("""{"left": "t", "relation": ">", "right": "2"}""")]
     [InlineData("""{"polynomial": "t^2", "over": "real", "roots": ["0"]}""")]
-    [InlineData("""{"antiderivative": "t^2", "of": "2t", "for_all": ["t"], "note": "1"}""")]
     [InlineData("""{"integral_of": "2t", "from": "0", "to": "1", "is": "1", "antiderivative": "t^2", "for_all": ["t"]}""")]
     [InlineData("""{"antiderivative": "t^2", "of": "2t", "for_all": ["t"], "for_all": ["t"]}""")]
     [InlineData("""{"antiderivative": "t^2\ud800", "of": "2t", "for_all": ["\ud800"]}""")]
