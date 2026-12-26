@@ -364,9 +364,9 @@ public class RootsTest(ITestOutputHelper output)
         Assert.Equal(CheckStatus.NotChecked, unknown.Status);
         Assert.StartsWith("for all real a, b", unknown.Claim);
         // The same for the other two methods.
-        var ofIntegral = AnswerCheck.IsAntiderivative("-cos(x * y)/x provided x > 0", "sin(x * y)", "y");
+        var ofIntegral = AnswerCheck.IsAntiderivative("-cos(x * y)/x provided sin(x) > 0", "sin(x * y)", "y");
         Assert.EndsWith(". Here x stands for y, a stands for x", ofIntegral.Claim);
-        Assert.Contains("whether the condition a > 0 is right", ofIntegral.LeftOut);
+        Assert.Contains("whether the condition sin(a) > 0 is right", ofIntegral.LeftOut);
         Assert.Contains("x < 0, a = 0; x = 0, a = 0; x > 0, a = 0: F has no real value", ofIntegral.LeftOut);
         Assert.Contains("x = 0: 1 / ln(x) can be a real number though a part of it is infinite", AnswerCheck.AreEqual("1/ln(x_1)", "1/ln(x_1)").LeftOut);
     }

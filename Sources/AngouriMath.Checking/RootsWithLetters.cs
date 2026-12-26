@@ -31,7 +31,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
     private readonly Dictionary<string, string> leftOut = [];
 
     /// <summary>When a condition of the answer holds: where all of a list hold. When it does not: where all of one of the other lists hold. Where a polynomial in Under is 0, it has no value.</summary>
-    private sealed record Cases(List<Condition> Holds, List<List<Condition>> Fails, List<PolynomialInNames> Under);
+    internal sealed record Cases(List<Condition> Holds, List<List<Condition>> Fails, List<PolynomialInNames> Under);
 
     public Checked Check(List<Entity> answer)
     {
@@ -43,7 +43,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             if (!isComplex && Number(root.Radicand * root.Under) is { Sign: < 0 }) return AnswerCheck.NotChecked($"{Translation.Text(number)} is not a real number, and the claim is about real ones");
             roots.Add((root, condition));
             if (condition is null || conditions.ContainsKey(condition)) continue;
-            if (Read(condition, reader) is not { } read) return AnswerCheck.NotChecked(reader.WhyNot ?? $"the condition {Translation.Text(condition)} {(isComplex ? "is not that two polynomials are equal, or not equal" : "does not compare two polynomials")}");
+            if (Read(condition, reader, isComplex) is not { } read) return AnswerCheck.NotChecked(reader.WhyNot ?? $"the condition {Translation.Text(condition)} {(isComplex ? "is not that two polynomials are equal, or not equal" : "does not compare two polynomials")}");
             conditions[condition] = read;
         }
         if (roots.Count > MostRoots || conditions.Values.Sum(one => one.Holds.Count) > MostConditions) return AnswerCheck.NotChecked("it has too many numbers or conditions");
@@ -88,7 +88,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
     }
 
     /// <summary>The same with one condition for a and -2a, and without those that hold for all numbers. Null if they exclude each other, such as a >= 0 and -a > 0.</summary>
-    private static List<Condition>? Together(List<Condition> conditions)
+    internal static List<Condition>? Together(List<Condition> conditions)
     {
         var all = new List<Condition>();
         foreach (var one in conditions)
@@ -158,7 +158,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
         if (WithoutEquations(conditions) is not var (others, values)) return new Finding.Unknown("the conditions exclude each other");
         foreach (var (name, value) in values)
         {
-            PolynomialInNames With(PolynomialInNames g) => Put(g, name, value);
+            PolynomialInNames With(PolynomialInNames g) => Put(g, name, value, work);
             (p, roots) = (With(p), [.. roots.Select(root => new RootWithNames(With(root.Center), With(root.Factor), With(root.Radicand), With(root.Under), With(root.Below)))]);
         }
         // Then some polynomials are 0 that are not, and a case can be missing. So nothing is proved from here on: the work is counted for all cases together, and they are made first.
@@ -178,7 +178,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             if (Together(conditions) is not { } all) return null;
             conditions = all;
             if (Next() is not var (equal, name, value)) return (conditions, values);
-            conditions = [.. conditions.Where(one => one != equal).Select(one => one with { Polynomial = Put(one.Polynomial, name, value) })];
+            conditions = [.. conditions.Where(one => one != equal).Select(one => one with { Polynomial = Put(one.Polynomial, name, value, work) })];
             values.Add((name, value));
         }
 
@@ -188,14 +188,14 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
                 foreach (var name in equal.Polynomial.Letters)
                 {
                     // The polynomial is c b + d, with a number c that is not 0, and with d without b. So b is -d/c.
-                    var d = Put(equal.Polynomial, name, 0);
+                    var d = Put(equal.Polynomial, name, 0, work);
                     if ((equal.Polynomial - d).Over(PolynomialInNames.Letter(name)) is { } c) return (equal, name, -1 / c * d);
                 }
             return null;
         }
     }
 
-    private PolynomialInNames Put(PolynomialInNames g, char name, PolynomialInNames value)
+    internal static PolynomialInNames Put(PolynomialInNames g, char name, PolynomialInNames value, Work work)
         => g.Terms.Aggregate((PolynomialInNames)0, (all, term) => work.Plus(all, term.Key.Aggregate((PolynomialInNames)term.Value, (product, letter) => work.Times(product, letter == name ? value : PolynomialInNames.Letter(letter)))));
 
     /// <summary>A refutation with a number for each letter of the claim. The kernel gives one only for those that it got: not for a letter that was replaced, nor for one that is in no polynomial any more. The latter can be any number.</summary>
@@ -216,19 +216,21 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
     private static bool Follows(Condition a, Condition b)
         => a.Polynomial.Over(b.Polynomial) is { IsZero: false } k && (k.Sign > 0 || a.Signs == Signs.NotZero) && (b.Signs & ~a.Signs) == 0;
 
-    private Cases? Read(Entity condition, RootTranslation reader)
+    /// <summary>When a condition holds. Null if it does not compare fractions of polynomials.</summary>
+    internal static Cases? Read(Entity condition, RootTranslation reader, bool isComplex = false)
     {
         switch (condition)
         {
             // It does not hold where a does not, and where a does and b does not.
-            case Andf(var a, var b): return Read(a, reader) is { } one && Read(b, reader) is { } other
+            case Andf(var a, var b): return Read(a, reader, isComplex) is { } one && Read(b, reader, isComplex) is { } other
                 ? new([.. one.Holds, .. other.Holds], [.. one.Fails, .. other.Fails.Select(fails => (List<Condition>)[.. one.Holds, .. fails])], [.. one.Under, .. other.Under]) : null;
-            case Notf(var a): return Read(a, reader) switch
+            case Notf(var a): return Read(a, reader, isComplex) switch
             {
                 { Fails: [] } always => new([Never], [[]], always.Under),
                 { Fails: [var fails] } not => new(fails, [not.Holds], not.Under),
                 _ => null
             };
+            case Entity.Boolean(var holds): return holds ? new([], [], []) : new([Never], [[]], []);
             case Equalsf(var a, var b): return Compare(a, b, Signs.Zero);
             case Greaterf(var a, var b) when !isComplex: return Compare(a, b, Signs.Positive);
             case GreaterOrEqualf(var a, var b) when !isComplex: return Compare(a, b, Signs.AtLeastZero);
@@ -244,20 +246,21 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             // n/q has the sign of n q.
             var g = number.Center * number.Below;
             List<PolynomialInNames> under = Number(number.Below) is null ? [number.Below] : [];
-            return IsAlways(g, signs) ? new([], [], under) : IsAlways(g, Signs.All & ~signs) ? new([Never], [[]], under) : new([new(g, signs)], [[new(g, Signs.All & ~signs)]], under);
-        }
-
-        // Such as a^2 + b^2 >= 0: then +sqrt(a^2 + b^2) and -sqrt(a^2 + b^2) are the real roots of x^2 = a^2 + b^2 for all numbers. And a^2 + 1 > 0, as x^2 = -a^2 - 1 has none.
-        bool IsAlways(PolynomialInNames g, Signs signs)
-        {
-            if (isComplex || signs is Signs.Zero or Signs.NotZero) return false;
-            var (size, x) = (signs.HasFlag(Signs.Negative) ? -1 * g : g, PolynomialInNames.Letter(PolynomialInNames.X));
-            return signs.HasFlag(Signs.Zero) && RootSetWithNames.CheckReal(x * x - size, [], [new(0, 1, size, 1, 1), new(0, -1, size, 1, 1)]) is Finding.Proved
-                || RootSetWithNames.CheckReal(x * x + size, [], []) is Finding.Proved;
+            return !isComplex && IsAlways(g, signs) ? new([], [], under) : !isComplex && IsAlways(g, Signs.All & ~signs) ? new([Never], [[]], under) : new([new(g, signs)], [[new(g, Signs.All & ~signs)]], under);
         }
     }
 
-    private static Kernel.Rational? Number(PolynomialInNames g) => g.Over(1);
+    // Such as a^2 + b^2 >= 0: then +sqrt(a^2 + b^2) and -sqrt(a^2 + b^2) are the real roots of x^2 = a^2 + b^2 for all numbers. And a^2 + 1 > 0, as x^2 = -a^2 - 1 has none.
+    // Here x is a new letter. If it is in g already, nothing is shown.
+    internal static bool IsAlways(PolynomialInNames g, Signs signs)
+    {
+        if (signs is Signs.Zero or Signs.NotZero || g.Letters.Contains(PolynomialInNames.X)) return false;
+        var (size, x) = (signs.HasFlag(Signs.Negative) ? -1 * g : g, PolynomialInNames.Letter(PolynomialInNames.X));
+        return signs.HasFlag(Signs.Zero) && RootSetWithNames.CheckReal(x * x - size, [], [new(0, 1, size, 1, 1), new(0, -1, size, 1, 1)]) is Finding.Proved
+            || RootSetWithNames.CheckReal(x * x + size, [], []) is Finding.Proved;
+    }
+
+    internal static Kernel.Rational? Number(PolynomialInNames g) => g.Over(1);
 
     private static string Text(Condition condition) => $"{condition.Polynomial} {condition.Signs switch { Signs.Zero => "=", Signs.NotZero => "!=", Signs.Negative => "<", Signs.Positive => ">", Signs.AtMostZero => "<=", _ => ">=" }} 0";
 }

@@ -22,13 +22,13 @@ internal static class LeftOut
 {
     private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
 
-    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
+    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given)
     {
         var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
         var parts = new Dictionary<string, List<string>>();
-        foreach (var region in Regions(names))
+        foreach (var region in Regions(names).Where(region => CanHold(given, translation, region)))
         {
-            var values = new RealValues(translation, region);
+            var values = new RealValues(translation, region, given);
             var (a, b) = (values.Of(left.Entity), values.Of(right.Entity));
             // An antiderivative does not have to say anything where f has no value.
             if (((isAntiderivative ? b : a | b) & AnyReal) == 0) continue;
@@ -42,9 +42,17 @@ internal static class LeftOut
             (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
         }
         var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
-        if (Points(translation, left, right, isAntiderivative) is { } point) all.Add(point);
+        if (Points(translation, left, right, isAntiderivative, given) is { } point) all.Add(point);
         return all;
     }
+
+    /// <summary>Whether the engine can have a real value for an entity where the conditions hold.</summary>
+    public static bool CanBeReal(Entity e, Translation translation, Given given)
+        => Regions([.. Translation.NamesIn(e)]).Any(region => CanHold(given, translation, region) && (new RealValues(translation, region, given).Of(e) & AnyReal) != 0);
+
+    // A letter without a sign here can have any.
+    private static bool CanHold(Given given, Translation translation, Dictionary<string, Sort> region)
+        => given.CanHold(letter => region.Where(pair => translation.LetterOf(pair.Key) == letter).Select(pair => pair.Value).FirstOrDefault(Sort.InBoth));
 
     // Each variable is below 0, 0, or above 0. For more than four of them this would be too many parts, so the others can be anything.
     private static IEnumerable<Dictionary<string, Sort>> Regions(IReadOnlyList<string> names)
@@ -61,7 +69,7 @@ internal static class LeftOut
 
     private static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
 
-    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative)
+    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given)
     {
         var letters = translation.Letters;
         var points = letters == "" ? Numbers.Concat(Zeros([left.Term, right.Term])).Distinct().Select(x => new[] { x })
@@ -69,6 +77,7 @@ internal static class LeftOut
         foreach (var point in points)
         {
             var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
+            if (!given.Hold(letter => at.GetValueOrDefault(letter))) continue;
             if (HasValue(left.Term, at, isAntiderivative) is not { } hasLeft || HasValue(right.Term, at, false) is not { } hasRight || hasLeft == hasRight || isAntiderivative && !hasRight) continue;
             return $"{string.Join(", ", at.Select(pair => $"{pair.Key} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
         }

@@ -20,7 +20,7 @@ internal enum Sort
 {
     /// <summary>Nothing but no value.</summary>
     None = 0,
-    /// <summary>A real number below 0, and the term has it too.</summary>
+    /// <summary>A real number below 0, and the term has it too. This and the next two are the same as in <see cref="Signs"/>.</summary>
     Negative = 1,
     /// <summary>0, and the term has it too.</summary>
     Zero = 2,
@@ -46,8 +46,9 @@ internal enum Sort
 /// So the line is cut into x &lt; 0, x = 0 and x > 0, and so on for each letter. For each part this goes through the entity, from the inside out,
 /// and keeps all sorts of values that are possible there. It may keep too many, and then too much is called left out. It must not keep too few.
 /// Each case below is about numbers a and b of one sort each.
+/// If conditions are given, it is about the numbers for which they hold. Then a part such as 4 - a^2 can have a sign that does not follow from those of its letters.
 /// </remarks>
-internal sealed class RealValues(Translation translation, IReadOnlyDictionary<string, Sort> region)
+internal sealed class RealValues(Translation translation, IReadOnlyDictionary<string, Sort> region, Given? given = null)
 {
     private const Sort Any = InBoth | NotReal;
     /// <summary>What an infinite part gives, unless it is sure to give an infinity. The engine has 0 for ln(0) times 0, and 1 for a tanh of an infinity that is written with powers of e.</summary>
@@ -67,7 +68,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         {
             var before = next.Count;
             foreach (var inside in part.DirectChildren) if (!known.ContainsKey(inside)) next.Push(inside);
-            if (next.Count == before) known[next.Pop()] = New(part);
+            if (next.Count == before) known[next.Pop()] = given?.SignsOf(part, translation) is { } signs ? New(part) & (signs | ~InBoth) : New(part);
         }
         return known[e];
     }
@@ -114,7 +115,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
 
     private static Sort Minus(Sort a) => a == Negative ? Positive : a == Positive ? Negative : a;
 
-    private static Sort Sum(Sort a, Sort b) => (a, b) switch
+    internal static Sort Sum(Sort a, Sort b) => (a, b) switch
     {
         (Infinite, Infinite) => Anything,
         (Infinite, _) or (_, Infinite) => Infinite,
@@ -125,7 +126,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         _ => a == b ? a : InBoth
     };
 
-    private static Sort Product(Sort a, Sort b) => (a, b) switch
+    internal static Sort Product(Sort a, Sort b) => (a, b) switch
     {
         (Infinite, Zero) or (Zero, Infinite) => Anything,
         (Infinite, _) or (_, Infinite) => Infinite,
@@ -185,7 +186,7 @@ internal sealed class RealValues(Translation translation, IReadOnlyDictionary<st
         return all;
     }
 
-    private static Sort All(Sort a, Sort b, Func<Sort, Sort, Sort> f) => All(a, p => All(b, q => f(p, q)));
+    internal static Sort All(Sort a, Sort b, Func<Sort, Sort, Sort> f) => All(a, p => All(b, q => f(p, q)));
 
     private Sort Each(Entity e, Entity a, Func<Sort, Sort> f, Func<Sort, bool>? hasNoTerm = null, string why = "", Sort ofInfinity = Anything)
         => Each(e, a, Integer.Zero, (p, _) => p == Infinite ? ofInfinity : f(p), hasNoTerm is null ? null : (p, _) => hasNoTerm(p), why);

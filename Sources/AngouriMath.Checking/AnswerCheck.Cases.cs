@@ -1,0 +1,110 @@
+//
+// Copyright (c) 2019-2026 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Text.RegularExpressions;
+using AngouriMath.Kernel;
+using static AngouriMath.Entity;
+
+namespace AngouriMath.Checking;
+
+public static partial class AnswerCheck
+{
+    private const int MostParts = 16;
+
+    /// <summary>What an entity is where all of the conditions given hold. If there is no value, it has none there. If there is a reason, it is not known what it is.</summary>
+    /// <param name="Value">One of the cases, without its condition.</param><param name="Given">The conditions.</param><param name="Dropped">Conditions that are not used. The claim is made without them.</param><param name="WhyNot">The reason.</param>
+    private sealed record Case(Entity? Value, List<Condition> Given, List<Entity> Dropped, string WhyNot = "");
+
+    /// <summary>One claim for each case of an answer, such as "arctan(x/sqrt(a))/sqrt(a) provided a > 0, -1/x provided a = 0".</summary>
+    /// <remarks>
+    /// A piecewise is the first of its cases whose condition holds. So each case is given its condition, and that none of the conditions before it holds. "e provided c" has one case.
+    /// The engine is not asked about a condition, and it is not believed that these are all cases: the part where no condition holds is looked at too.
+    ///
+    /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take real numbers for the letters for which the engine has a real value for all that is compared. Then one of the claims is about these numbers.
+    /// Proof. All numbers are cut into parts: where a condition holds, where it does not, and where it has a division by 0. A part is left away only in one of these cases:
+    /// - There are no numbers in it. <see cref="Given.Of"/> shows that. If it is not shown, the kernel finds no example, and then the part is named.
+    /// - The engine has no real value in it for one of the two sides: <see cref="LeftOut.CanBeReal"/>. If the other side can have one, the part is named. For an antiderivative only f counts here.
+    /// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, one of the claims is false for the numbers in the reason. Proof. The kernel shows that the conditions hold for them. So the engine has this case there.
+    ///
+    /// The conditions of an antiderivative are not used if x is in them. A claim about F' at each x of a case would say nothing about F at the x where the next case begins, and F can jump there.
+    /// </remarks>
+    private static Checked InCases(string x, (Entity Entity, string Name) left, (Entity Entity, string Name) right, bool isAntiderivative, Func<string, Term, Term, string> claimOf, Func<Term, Term, string, TermCondition[], Finding> ask)
+    {
+        var (proved, open, leftOut) = (new List<string>(), new List<(string Where, Checked Result)>(), new List<string>());
+        // Each part has its own, as one that has refused something refuses all that follows. The letters are the same in all of them.
+        Translation New() => new(x, left.Entity, right.Entity);
+        foreach (var (s, given1, dropped1, why1) in CasesOf(left.Entity, []))
+            foreach (var (t, given2, dropped2, why2) in CasesOf(right.Entity, []))
+            {
+                if (Given.Of([.. given1, .. given2]) is not { } given) continue;
+                var (where, translation) = (given.Text == "" ? "" : $"with {given.Text}: ", New());
+                // If it is not known what a side is, or if it cannot be read, it can have a value.
+                bool HasValue(Entity? e, string why) => e is null ? why != "" : where == "" || New() is var its && (its.Of(e) is null || LeftOut.CanBeReal(e, its, given));
+                var (hasS, hasT) = (HasValue(s, why1), HasValue(t, why2));
+                // Such as a = 0 and b = 0 for f = 1/(a x^2 + b): an antiderivative does not have to say anything there.
+                if (!hasT && (isAntiderivative || !hasS)) continue;
+                if (!hasS || !hasT) leftOut.Add($"{where}{(hasS ? right.Name : left.Name)} has no value");
+                else if (s is null || t is null) open.Add((where, NotChecked(s is null ? why1 : why2)));
+                else if (translation.Of(s) is not { } termOfS || translation.Of(t) is not { } termOfT) open.Add((where, NotChecked(translation.WhyNot!)));
+                else if (given.Ways() is not { } ways) open.Add((where, NotChecked("it is not shown for which numbers this holds")));
+                else foreach (var way in ways)
+                {
+                    var letters = string.Concat(translation.Letters.Prepend('x').Where(letter => way.Values.TrueForAll(value => value.Letter != letter)));
+                    var (l, r, with) = (way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $" with {way.Text}");
+                    var result = WithoutMeaning(ask(l, r, letters.Replace("x", ""), way.Terms), claimOf($"{string.Join(", ", (IEnumerable<char>)letters)}{with}", l, r), translation, [.. dropped1, .. dropped2],
+                        () => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given));
+                    // If the conditions say what x is, it is in none of the terms any more. The kernel names a number for it all the same, and that is not the right one.
+                    if (result.Status == CheckStatus.Refuted) return InLetters(way.Values.Find(value => value.Letter == 'x') is { Text: { } ofX } ? result with { Reason = new Regex("x = [^ ,]+").Replace(result.Reason, $"x = {ofX}", 1) } : result, translation);
+                    if (result.Status < CheckStatus.ProvedInPart) { open.Add((with == "" ? "" : $"{with[1..]}: ", result)); continue; }
+                    proved.Add(result.Claim);
+                    leftOut.AddRange(result.LeftOut.Select(part => where + part));
+                }
+            }
+        if (proved.Count == 0 && open.Count == 0) return NotChecked("there are no numbers for which the conditions hold and all of it has a value");
+        var first = proved.Count > 0 ? null : open.MinBy(part => part.Result.Status).Result;
+        leftOut.AddRange(open.Where(part => part.Result != first).Select(part => $"{part.Where}{(part.Result.Status == CheckStatus.CheckedByNumbers ? "compared by numbers only" : "nothing is shown")}, as {part.Result.Reason}"));
+        var all = first is null ? new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, string.Join("; and ", proved), [.. leftOut.Distinct()], "") : first with { LeftOut = [.. leftOut.Concat(first.LeftOut).Distinct()] };
+        return InLetters(all, New());
+
+        IEnumerable<Case> CasesOf(Entity e, List<Condition> given)
+        {
+            if (e is not (Providedf or Piecewise)) { yield return new(e, given, []); yield break; }
+            // The parts in which none of the conditions so far holds.
+            List<List<Condition>> parts = [given];
+            foreach (var (value, condition) in e is Piecewise all ? all.Cases : [(Providedf)e])
+            {
+                // Without its condition an answer says more. So if that is proved, the answer is right where the condition holds. A piecewise is another case there.
+                if (Read(condition, out var whyNot) is not { } read)
+                {
+                    foreach (var part in parts)
+                        if (e is Piecewise) yield return new(null, part, [], whyNot);
+                        else foreach (var one in CasesOf(value, part)) yield return one with { Dropped = [condition, .. one.Dropped] };
+                    yield break;
+                }
+                List<Condition> hasValue = [.. read.Under.Select(under => new Condition(under, Signs.NotZero))];
+                foreach (var part in parts)
+                {
+                    foreach (var inside in CasesOf(value, [.. part, .. hasValue, .. read.Holds])) yield return inside;
+                    foreach (var under in read.Under) yield return new(null, [.. part, new(under, Signs.Zero)], [], $"the condition {Translation.Text(condition)} has a division by 0");
+                }
+                parts = [.. parts.SelectMany(part => read.Fails.Select(fail => (List<Condition>)[.. part, .. hasValue, .. fail])).Where(part => Given.Of(part) is not null)];
+                if (parts.Count <= MostParts) continue;
+                yield return new(null, given, [], $"it has more than {MostParts} parts");
+                yield break;
+            }
+            foreach (var part in parts) yield return new(null, part, []);
+        }
+
+        RootsWithLetters.Cases? Read(Entity condition, out string whyNot)
+        {
+            var read = RootsWithLetters.Read(condition, new(New()));
+            var hasX = isAntiderivative && read is not null && read.Holds.Concat(read.Fails.SelectMany(fail => fail)).Select(one => one.Polynomial).Concat(read.Under).Any(p => p.Letters.Contains('x'));
+            whyNot = $"the condition {Translation.Text(condition)} {(hasX ? $"is about {x}" : "does not compare two polynomials")}";
+            return hasX ? null : read;
+        }
+    }
+}

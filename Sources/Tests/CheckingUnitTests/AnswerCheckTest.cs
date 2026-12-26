@@ -131,17 +131,17 @@ public class AnswerCheckTest
     [Fact]
     public void AnAnswerWithAConditionIsNotRefuted()
     {
-        var result = Antiderivative("x provided a = 0", "e^(a * x)");
+        var result = Antiderivative("x provided sin(a) = 0", "e^(a * x)");
         Assert.Equal(CheckStatus.NotChecked, result.Status);
-        Assert.StartsWith("without the condition a = 0 it is false", result.Reason);
-        Assert.EndsWith(" have a value: F' = f, if a = 0", result.Claim);
+        Assert.StartsWith("without the condition sin(a) = 0 it is false", result.Reason);
+        Assert.EndsWith(" have a value: F' = f, if sin(a) = 0", result.Claim);
     }
 
     [Fact]
     public void EachConditionIsNamedOnce()
     {
-        Assert.Equal(["whether the condition a > 0 is right"], Equal("x provided a > 0", "x provided a > 0").LeftOut);
-        Assert.Equal(["whether the condition a > 0 is right", "whether the condition b > 0 is right"], Equal("x provided a > 0", "x provided b > 0").LeftOut);
+        Assert.Equal(["whether the condition sin(a) > 0 is right"], Equal("x provided sin(a) > 0", "x provided sin(a) > 0").LeftOut);
+        Assert.Equal(["whether the condition sin(a) > 0 is right", "whether the condition cos(a) > 0 is right"], Equal("x provided sin(a) > 0", "x provided cos(a) > 0").LeftOut);
     }
 
     /// <summary>A secant is never 0, so its logarithm is not infinite.</summary>

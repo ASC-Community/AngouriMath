@@ -121,7 +121,7 @@ public static partial class AnswerCheck
 
         // What is said of points in a reason is about F here, and not about the claim.
         Checked Said(Finding finding, string claim, params string[] leftOut)
-            => Result(finding, claim, translation, [.. conditions], () => [.. leftOut]) is var said && finding is Finding.Unknown ? said with { Status = CheckStatus.NotChecked, Reason = Engine.IsLate ? $"{TooLate}: {said.Reason}" : said.Reason } : said;
+            => InLetters(WithoutMeaning(finding, claim, translation, [.. conditions], () => [.. leftOut]), translation) is var said && finding is Finding.Unknown ? said with { Status = CheckStatus.NotChecked, Reason = Engine.IsLate ? $"{TooLate}: {said.Reason}" : said.Reason } : said;
     }
 
     private static IntegralEnd? EndOf(Entity e, Translation translation)

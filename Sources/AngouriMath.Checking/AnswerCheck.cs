@@ -69,13 +69,9 @@ public static partial class AnswerCheck
         if ((WhyNoVariable(x) ?? Translation.WhyNotRead(F, f)) is { } why) return NotChecked(why);
         // The constant of integration has the derivative 0, and is one letter less.
         if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f).Contains(c.Name)) F = before;
-        var (bare, condition) = WithoutCondition(F);
-        var translation = new Translation(x.Name, bare, f);
-        if (translation.Of(bare) is not { } termOfF || translation.Of(f) is not { } termOff) return NotChecked(translation.WhyNot!);
-        var letters = string.Join(", ", translation.Letters.Prepend('x'));
-        return Result(ForEveryX.IsAntiderivative(termOfF, termOff, null, translation.Letters),
-            $"for every real {letters} for which F = {termOfF}, its derivative F' by the rules and f = {termOff} have a value: F' = f", translation, [condition],
-            () => LeftOut.Of(translation, x.Name, (bare, termOfF, "F"), (f, termOff, "f"), isAntiderivative: true));
+        return InCases(x.Name, (F, "F"), (f, "f"), isAntiderivative: true,
+            (letters, F, f) => $"for every real {letters} for which F = {F}, its derivative F' by the rules and f = {f} have a value: F' = f",
+            (F, f, letters, conditions) => ForEveryX.IsAntiderivative(F, f, null, letters, conditions));
     }
 
     /// <summary>Checks that left = right.</summary>
@@ -84,15 +80,12 @@ public static partial class AnswerCheck
     private static Checked CheckEqual(Entity left, Entity right)
     {
         if (Translation.WhyNotRead(left, right) is { } why) return NotChecked(why);
-        var ((a, one), (b, other)) = (WithoutCondition(left), WithoutCondition(right));
         // Which variable is the x of the kernel makes no difference to the claim.
-        var names = Translation.NamesIn(a, b);
+        var names = Translation.NamesIn(left, right);
         var x = names.OrderBy(name => name != "x").ThenBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
-        var translation = new Translation(x, a, b);
-        if (translation.Of(a) is not { } s || translation.Of(b) is not { } t) return NotChecked(translation.WhyNot!);
-        return Result(ForEveryX.AreEqual(s, t, translation.Letters),
-            names.Count > 0 ? $"for every real {string.Join(", ", translation.Letters.Prepend('x'))} for which both sides have a value: {s} = {t}" : $"{s} = {t}", translation, [one, other],
-            () => LeftOut.Of(translation, x, (a, s, "the left side"), (b, t, "the right side"), isAntiderivative: false));
+        return InCases(x, (left, "the left side"), (right, "the right side"), isAntiderivative: false,
+            (letters, s, t) => names.Count > 0 ? $"for every real {letters} for which both sides have a value: {s} = {t}" : $"{s} = {t}",
+            (s, t, letters, conditions) => ForEveryX.AreEqual(s, t, letters, conditions));
     }
 
     // The engine integrates over e too, and can solve for pi. In what it gives, that name is the variable, and here it is a number.
@@ -106,9 +99,6 @@ public static partial class AnswerCheck
     /// <summary>The one place that says which letter is which variable. A claim, and all that is said next to it, has the letters of the kernel. A reason without a claim has the user's names.</summary>
     private static Checked InLetters(Checked result, Translation translation)
         => result.Claim == "" || translation.Meaning == "" ? result : result with { Claim = $"{result.Claim}. Here {translation.Meaning}" };
-
-    private static Checked Result(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
-        => InLetters(WithoutMeaning(finding, claim, translation, allConditions, leftOut), translation);
 
     private static Checked WithoutMeaning(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
     {

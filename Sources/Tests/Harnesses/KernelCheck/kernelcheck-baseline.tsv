@@ -7,7 +7,7 @@ integral	1 / ((x + 1) ^ 3 * (x - 2))	Proved
 integral	1 / ((x - 1) ^ 2 * (x + 2))	Proved	
 integral	1 / (1 + x ^ 2)	Proved	
 integral	1 / (2 * x + 5)	Proved	
-integral	1 / (a ^ 2 + x ^ 2)	NotChecked	Piecewise has no counterpart in the kernel
+integral	1 / (a ^ 2 + x ^ 2)	Proved	
 integral	1 / (x * (x + 1))	Proved	
 integral	1 / (x ^ 2 * sqrt(x ^ 2 - 1))	Proved	
 integral	1 / (x ^ 2 + 2 * x + 5)	Proved	
@@ -239,7 +239,7 @@ integral from a to b	integral(x^4/(x^5 + 1), x, 0, +oo)	ProvedInPart
 simplify	(sin(2 * x) * csc(x)) ^ 2 / 4 - cos(2 * x) - sin(x) ^ 2	ProvedInPart	
 simplify	(x + 1) ^ 2 - x ^ 2 - 2 * x - 1	Proved	
 simplify	(x ^ 2 + 2 * x * y + y ^ 2) / (x ^ 2 - y ^ 2)	ProvedInPart	
-simplify	(x ^ 2 - 1) / (x - 1)	ProvedInPart	
+simplify	(x ^ 2 - 1) / (x - 1)	Proved	
 simplify	a * c + a * d + b * c + b * d	Proved	
 simplify	arcsin(x) + arccos(x)	ProvedInPart	
 simplify	arctan(1/2) + arctan(1/3)	Proved	
