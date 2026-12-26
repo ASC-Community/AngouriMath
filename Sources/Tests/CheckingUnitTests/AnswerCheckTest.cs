@@ -103,7 +103,19 @@ public class AnswerCheckTest
     [InlineData("x^2 + x", "2x")]
     public void Refuted(string F, string f) => Assert.Equal(CheckStatus.Refuted, Antiderivative(F, f).Status);
 
-    /// <summary>Without its condition the answer is false, but the engine did not say it without.</summary>
+    /// <summary>The engine has no value for these, or has one that the kernel does not know. So it is not shown that they are wrong.</summary>
+    [Theory]
+    [InlineData("0^0")]
+    [InlineData("1/0")]
+    [InlineData("tan(pi/2)")]
+    [InlineData("1/((-8)^(1/3) + 2)")]
+    [InlineData("1/(cos(pi/7) - cos(2pi/7) + cos(3pi/7) - 1/2)")]
+    public void AnAnswerWithoutAShownValueIsNotRefuted(string noValue)
+    {
+        foreach (var result in new[] { Equal(noValue, "5"), Equal($"x + {noValue}", "2x"), Antiderivative($"x^2 + {noValue}", "x"), Antiderivative($"{noValue} * x", "2") })
+            Assert.Equal(CheckStatus.NotChecked, result.Status);
+    }
+
     /// <summary>The engine has e^2/2 for the integral of e over e, and that is right. As numbers, e^2/2 has the derivative 0.</summary>
     [Theory]
     [InlineData("e", "e^2/2 + C")]
@@ -115,6 +127,7 @@ public class AnswerCheckTest
         Assert.Equal($"{x} is a number, and not a variable", AnswerCheck.AreAllComplexRoots($"{x} = 3", x, "{ 3 }").Reason);
     }
 
+    /// <summary>Without its condition the answer is false, but the engine did not say it without.</summary>
     [Fact]
     public void AnAnswerWithAConditionIsNotRefuted()
     {

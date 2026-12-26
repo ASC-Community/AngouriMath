@@ -24,6 +24,7 @@ public static partial class AnswerCheck
     ///
     /// The kernel has no claim about a rounded number that is not real. Such numbers are only compared with the equation, and then the status is <see cref="CheckStatus.ProvedInPart"/> at best:
     /// the claim is about the real solutions, and says how many others there are. If only the engine knows that a number is real, it says how many there are, and which numbers of the answer are among them.
+    /// The theorem about <see cref="CheckStatus.Refuted"/> is the one of <see cref="AreAllRealRoots"/>. For rounded numbers there is one more case: no two are close to each other, and there are more of them than solutions.
     /// </remarks>
     public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer)
         => Alone.Do(() => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true));

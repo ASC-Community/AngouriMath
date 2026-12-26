@@ -425,6 +425,8 @@ public class ComplexRootsTest(ITestOutputHelper output)
     [InlineData("0 * x = 0", "{ 0, i }", "every number is a root of the zero polynomial")]
     [InlineData("0 * x = 0", "{ 2^(1/3) }", "every number is a root of the zero polynomial")]
     [InlineData("x^3 = 2", "{ 2^(1/3) }", "there are 3")]
+    // Whatever 0^0 is, 3 is in the answer.
+    [InlineData("x^2 = 1", "{ 3, 0^0 }", "3 is not a root")]
     [InlineData("x^3 = 2", "{ 2^(1/3), (-1/2 + i * 1/2 * sqrt(3)) * 2^(1/3), i }", "0 + sqrt(-1) is not a root")]
     [InlineData("(x^2 + 1) * (x^4 - 10x^2 + 1) = 0", "{ i, sqrt(3) - sqrt(2), sqrt(2) - sqrt(3), sqrt(2) + sqrt(3), -sqrt(2) - sqrt(3) }", "there are 6")]
     [InlineData("x^2 + a = 0", "{ sqrt(a), -sqrt(a) }", "")]
@@ -439,6 +441,8 @@ public class ComplexRootsTest(ITestOutputHelper output)
 
     [Theory]
     [InlineData("x > 2", "{ }", "x > 2 is not an equation")]
+    [InlineData("x = 1", "{ 0^0 }", "no number was found for 0 ^ 0")]
+    [InlineData("x^3 = 1", "{ 1, tan(pi/2) }", "no number was found for tan(pi / 2)")]
     [InlineData("0 * x = 0", "CC", "the answer is not a list of numbers")]
     [InlineData("x^2 = i", "{ sqrt(i), -sqrt(i) }", "x ^ 2 - i has i in it")]
     [InlineData("x^2 = sqrt(2)", "{ sqrt(sqrt(2)), -sqrt(sqrt(2)) }", "x ^ 2 - sqrt(2) has a square root")]

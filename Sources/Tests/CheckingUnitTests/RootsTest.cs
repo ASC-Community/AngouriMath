@@ -259,6 +259,10 @@ public class RootsTest(ITestOutputHelper output)
 
     [Theory]
     [InlineData("x > 2", "{ }", "x > 2 is not an equation")]
+    // The engine has no value for these, so nothing is shown to be wrong.
+    [InlineData("x = 1", "{ 0^0 }", "the kernel finds no real number for 0 ^ 0")]
+    [InlineData("x^2 = 1", "{ 1, tan(pi/2) }", "the kernel finds no real number for tan(pi / 2)")]
+    [InlineData("x^2 + 1 = 0", "{ 1/((-8)^(1/3) + 2) }", "the kernel finds no real number for 1 / ((-8) ^ (1/3) + 2)")]
     [InlineData("0 * x = 0", "RR", "the answer is not a list of numbers")]
     [InlineData("x = 1", "{ x }", "the answer has x in it")]
     [InlineData("x^2 = -1", "{ i, -i }", "i is not a real number, and the claim is about real ones")]
