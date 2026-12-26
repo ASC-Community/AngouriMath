@@ -104,6 +104,17 @@ public class AnswerCheckTest
     public void Refuted(string F, string f) => Assert.Equal(CheckStatus.Refuted, Antiderivative(F, f).Status);
 
     /// <summary>Without its condition the answer is false, but the engine did not say it without.</summary>
+    /// <summary>The engine has e^2/2 for the integral of e over e, and that is right. As numbers, e^2/2 has the derivative 0.</summary>
+    [Theory]
+    [InlineData("e", "e^2/2 + C")]
+    [InlineData("pi", "pi^2/2 + C")]
+    public void ANumberIsNoVariable(string x, string F)
+    {
+        Assert.Equal((CheckStatus.NotChecked, $"{x} is a number, and not a variable"), (AnswerCheck.IsAntiderivative(F, x, x).Status, AnswerCheck.IsAntiderivative(F, x, x).Reason));
+        Assert.Equal($"{x} is a number, and not a variable", AnswerCheck.AreAllRealRoots($"{x} = 3", x, "{ 3 }").Reason);
+        Assert.Equal($"{x} is a number, and not a variable", AnswerCheck.AreAllComplexRoots($"{x} = 3", x, "{ 3 }").Reason);
+    }
+
     [Fact]
     public void AnAnswerWithAConditionIsNotRefuted()
     {

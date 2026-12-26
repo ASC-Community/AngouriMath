@@ -32,6 +32,7 @@ public static partial class AnswerCheck
 
     private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
+        if (WhyNoVariable(x) is { } why) return NotChecked(why);
         if (equation is not Equalsf(var left, var right)) return NotChecked($"{Translation.Text(equation)} is not an equation");
         if (answer is not Set.FiniteSet { Elements: var elements }) return NotChecked("the answer is not a list of numbers");
         if (Translation.NamesIn(answer).Contains(x.Name)) return NotChecked($"the answer has {x} in it");
