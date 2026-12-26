@@ -28,6 +28,10 @@ internal static class Engine
 
     [ThreadStatic] private static Stopwatch? clock;
     [ThreadStatic] private static TimeSpan? most;
+    [ThreadStatic] private static CancellationToken stop;
+
+    /// <summary>Called at the start of each check. In a browser the one before was on the same thread.</summary>
+    public static void Begin(CancellationToken cancellationToken) => (clock, most, stop) = (null, null, cancellationToken);
 
     /// <summary>How long the engine may take for one check. Each check has a thread of its own, so this is not the one of another check. With 0 or less it is not asked.</summary>
     public static TimeSpan Most { get => most ?? TimeSpan.FromSeconds(10); set => most = value == Timeout.InfiniteTimeSpan || value > Longest ? Longest : value; }
@@ -72,7 +76,7 @@ internal static class Engine
                 MathS.Multithreading.SetLocalCancellationToken(source.Token);
                 return question();
             // One more, as a part of a millisecond is not waited for. After this it is late.
-            }, Most - clock.Elapsed + TimeSpan.FromMilliseconds(1));
+            }, Most - clock.Elapsed + TimeSpan.FromMilliseconds(1), stop);
         }
         finally
         {

@@ -26,8 +26,8 @@ public static partial class AnswerCheck
     /// the claim is about the real solutions, and says how many others there are. If only the engine knows that a number is real, it says how many there are, and which numbers of the answer are among them.
     /// The theorem about <see cref="CheckStatus.Refuted"/> is the one of <see cref="AreAllRealRoots"/>. For rounded numbers there is one more case: no two are close to each other, and there are more of them than solutions.
     /// </remarks>
-    public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer)
-        => Alone.Do(() => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true));
+    public static Checked AreAllComplexRoots(Entity equation, Variable x, Entity answer, CancellationToken cancellationToken = default)
+        => Alone.Do(() => Translation.WhyNotReadOverComplex(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: true), cancellationToken);
 
     private static Checked ComplexRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)
     {

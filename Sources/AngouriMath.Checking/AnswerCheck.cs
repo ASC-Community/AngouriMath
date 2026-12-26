@@ -25,12 +25,26 @@ public enum CheckStatus
     Proved
 }
 
-/// <summary>An answer that was checked.</summary>
+/// <summary>What the check of an answer says.</summary>
 /// <param name="Status">What is known.</param>
 /// <param name="Claim">What was checked, in full. It is written from what the kernel got, and not from the entities. Empty if no claim could be made.</param>
 /// <param name="LeftOut">Where the engine has a value, or can have one, and the claim says nothing. Each part has one reason, and there can be more.</param>
 /// <param name="Reason">Why it is not proved. Empty if it is.</param>
-public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<string> LeftOut, string Reason);
+public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<string> LeftOut, string Reason)
+{
+    /// <summary>All of it as text. A reason can have letters in it that only the claim explains, so both are there.</summary>
+    public override string ToString()
+    {
+        var (first, more) = Status switch
+        {
+            CheckStatus.Refuted => ($"REFUTED, do not use this answer: {Reason}", $"what is false: {Claim}"),
+            CheckStatus.NotChecked => ($"NotChecked: {Reason}", Claim == "" ? "" : $"not known: whether {Claim}"),
+            CheckStatus.CheckedByNumbers => ($"CheckedByNumbers, which is no proof: {Claim}", $"why there is no proof: {Reason}"),
+            _ => ($"{Status}: {Claim}", "")
+        };
+        return string.Join("\n  ", LeftOut.Select(part => $"not covered: {part}").Prepend(more).Where(line => line != "").Prepend(first));
+    }
+}
 
 /// <summary>Turns an answer of the engine into a claim, and lets the kernel check it. The claim is about real numbers, but for <see cref="AreAllComplexRoots"/>.</summary>
 /// <remarks>
@@ -42,11 +56,13 @@ public sealed record Checked(CheckStatus Status, string Claim, IReadOnlyList<str
 /// Theorem. If the status is <see cref="CheckStatus.Refuted"/>, the reason names real numbers for the variables, if there are any, for which the engine has a real value for both sides, and these are not equal.
 /// For an antiderivative, F has a value and a derivative there, and that is not f.
 /// Proof. The kernel shows that the terms have these values, and by rule 1 the engine has the same ones. So an answer that is not shown to have a value is not refuted.
+///
+/// If the token of a check is cancelled, there is an <see cref="OperationCanceledException"/> at once. The kernel counts its work and does not look at the token, so it goes on in the background, for some seconds at most.
 /// </remarks>
 public static partial class AnswerCheck
 {
     /// <summary>Checks that F' = f, where F' is the derivative by x.</summary>
-    public static Checked IsAntiderivative(Entity F, Entity f, Variable x) => Alone.Do(() => CheckAntiderivative(F, f, x));
+    public static Checked IsAntiderivative(Entity F, Entity f, Variable x, CancellationToken cancellationToken = default) => Alone.Do(() => CheckAntiderivative(F, f, x), cancellationToken);
 
     private static Checked CheckAntiderivative(Entity F, Entity f, Variable x)
     {
@@ -63,7 +79,7 @@ public static partial class AnswerCheck
     }
 
     /// <summary>Checks that left = right.</summary>
-    public static Checked AreEqual(Entity left, Entity right) => Alone.Do(() => CheckEqual(left, right));
+    public static Checked AreEqual(Entity left, Entity right, CancellationToken cancellationToken = default) => Alone.Do(() => CheckEqual(left, right), cancellationToken);
 
     private static Checked CheckEqual(Entity left, Entity right)
     {

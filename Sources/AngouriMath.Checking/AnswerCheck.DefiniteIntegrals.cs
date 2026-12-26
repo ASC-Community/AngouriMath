@@ -38,8 +38,9 @@ public static partial class AnswerCheck
     /// <param name="f">The integrand.</param><param name="x">Its variable.</param><param name="from">The first end.</param><param name="to">The other end.</param><param name="value">The answer.</param>
     /// <param name="F">An antiderivative of f. It is only a help for the proof, and need not be right. Without it, the engine is asked for one over the real numbers.</param>
     /// <param name="limit">How long the engine may take to help. Without it, 10 s. With 0 or less it is not asked, and with <see cref="Timeout.InfiniteTimeSpan"/> there is no limit.</param>
-    public static Checked IsDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F = null, TimeSpan? limit = null)
-        => Alone.Do(() => CheckDefiniteIntegral(f, x, from, to, value, F, limit));
+    /// <param name="cancellationToken">Ends the check by an exception.</param>
+    public static Checked IsDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F = null, TimeSpan? limit = null, CancellationToken cancellationToken = default)
+        => Alone.Do(() => CheckDefiniteIntegral(f, x, from, to, value, F, limit), cancellationToken);
 
     private static Checked CheckDefiniteIntegral(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F, TimeSpan? limit)
     {

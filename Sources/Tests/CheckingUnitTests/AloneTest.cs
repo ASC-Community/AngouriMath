@@ -21,7 +21,8 @@ public sealed class AloneTest
         var folder = Path.Combine(ThisFolder(), "..", "..", "AngouriMath.Checking");
         var asks = new Regex(@"\.(InnerSimplified|Evaled|Simplify|EvalNumerical|EvalBoolean|Integrate|Differentiate|Solve|SolveEquation|Limit|Expand|Factorize|EvaluableNumerical|Compile)\b");
         var found = Directory.GetFiles(folder, "*.cs").SelectMany(file => File.ReadLines(file).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && asks.IsMatch(line)).Select(_ => Path.GetFileName(file))).Distinct();
-        Assert.Empty(found.Except(["Engine.cs"]));
+        // And one that asks for an answer: the claim is about that, and about nothing else that is worked out.
+        Assert.Empty(found.Except(["Engine.cs", "CheckedAnswers.cs"]));
         Assert.True(File.Exists(Path.Combine(folder, "AnswerCheck.cs")));
 
         static string ThisFolder([System.Runtime.CompilerServices.CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;

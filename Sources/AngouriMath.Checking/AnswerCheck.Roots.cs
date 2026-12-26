@@ -31,8 +31,8 @@ public static partial class AnswerCheck
     /// a number of the answer has a value that is not a solution, no solution is as close to a rounded number as it says, or the answer has fewer numbers than there are solutions.
     /// None of this depends on a number of the answer that is not shown to have a value.
     /// </remarks>
-    public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer)
-        => Alone.Do(() => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false));
+    public static Checked AreAllRealRoots(Entity equation, Variable x, Entity answer, CancellationToken cancellationToken = default)
+        => Alone.Do(() => Translation.WhyNotRead(equation, x, answer) is { } why ? NotChecked(why) : AreAllRoots(equation, x, answer, isComplex: false), cancellationToken);
 
     private static Checked AreAllRoots(Entity equation, Variable x, Entity answer, bool isComplex)
     {
