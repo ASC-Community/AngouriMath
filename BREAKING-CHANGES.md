@@ -70,7 +70,8 @@ the one of before, but where the numerator is zero at the pole as well: that of 
 **Silent.** The poles between the bounds are looked for at values of the letters, up to 47/4. A case such as `a > 30` holds at
 none of them, so no pole was found there, and its value had no condition. It is read at values beside those where the case
 begins to hold now. A pole that is between the bounds for a short range of the letters was missed as well, where the equation
-for that range has a square root in it. It is solved now.
+for that range has a square root in it. It is solved now. An answer without cases had the same fault: that of
+`1/((x^2 - a + 30)*(x^2 - b + 25))` has two arctangents, which are real at every value tried, and are not for `a > 30`.
 
 | Input | At | Was (2.11.5) | Now |
 |---|---|---|---|
@@ -79,6 +80,7 @@ for that range has a square root in it. It is solved now.
 | `integral(1/(x^2 + (a-30)*(a-32)), x, 0, 1)` | `a = 159/5` | `-1.15524… - 2.61799…i` | no value |
 | `integral(1/(x^2 + n*x + m), x, 2, 21/10)` | `n = -101/20`, `m = 123/20` | `-0.11090… + 3.30693…i` | no value |
 | `integral(x/(x^4 + n*x^2 + m), x, 0, b)` | `n = -9/4`, `m = 1/2`, `b = 6/5` | `-0.80948… + 0.89759…i` | no value |
+| `integral(1/((x^2 - a + 30)*(x^2 - b + 25)), x, 0, 1)` | `a = 61/2`, `b = 1` | `-0.05255… + 0.09067…i` | no value |
 
 Where the integral has a value it is the one of before, but where the numerator is zero at the pole as well: that of
 `(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now.

@@ -171,7 +171,8 @@ namespace AngouriMath
                 // root c of 1/(a x^4 + 1), imaginary for a < 0, whose integral over [0, 1] had a value at a = -2, across a pole.
                 // https://github.com/asc-community/AngouriMath/issues/3133
                 foreach (var node in read.Nodes.Distinct())
-                    if (MayPassTheEndsOfItsCut(node, x) && node.DirectChildren[0] is var ofTheCut && samples.Any(sample => !TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x)))
+                    if (MayPassTheEndsOfItsCut(node, x) && node.DirectChildren[0] is var ofTheCut
+                        && (samples.Any(sample => !TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x)) || IsNotRealFurtherOut(ofTheCut, from, to, samples)))
                         zeros.Add(((ofTheCut is Divf(var above, var below) ? SquareOf(above) + SquareOf(below) : SquareOf(ofTheCut) + 1).InnerSimplified, null));
                 zeros = zeros.Distinct().ToList();
                 foreach (var node in read.Nodes.Distinct())
@@ -669,8 +670,26 @@ namespace AngouriMath
                 if (parameters.Count > 1 && given is not null && EquationsOf(given).Any())
                     MeetTheEquations(from, to, samples);
                 if (samples.Count == 0 && given is not null)
-                    BesideTheBorders(from, to, samples);
+                {
+                    (ways, isReadAtFewValues) = (withNoneWritten, true);
+                    BesideTheBorders(given.Nodes.OfType<ComparisonSign>().Select(static comparison => comparison.DirectChildren[0] - comparison.DirectChildren[1]), from, to, samples);
+                }
                 return samples;
+            }
+
+            /// <summary>
+            /// Whether <paramref name="ofTheCut"/>, real at every sample, is not real where the radicand of a square root in it has its
+            /// other sign, with samples from there added: <c>x/sqrt(30 - a)</c> is real for each of the values from the list.
+            /// https://github.com/asc-community/AngouriMath/issues/3243
+            /// </summary>
+            private bool IsNotRealFurtherOut(Entity ofTheCut, Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                var further = new List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)>();
+                BesideTheBorders(ofTheCut.Nodes.OfType<Powf>().Where(root => root.Exponent is Number.Rational { Denominator: var index } && index == 2 && !root.ContainsNode(x))
+                    .Select(static root => root.Base), from, to, further);
+                further.RemoveAll(sample => TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x));
+                samples.AddRange(further);
+                return further.Count > 0;
             }
 
             /// <summary>
@@ -678,12 +697,11 @@ namespace AngouriMath
             /// values at which the sides of a comparison are equal, and half way between two of those, with the others from the list.
             /// https://github.com/asc-community/AngouriMath/issues/3243
             /// </summary>
-            private void BesideTheBorders(Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            private void BesideTheBorders(IEnumerable<Entity> zeroThere, Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
                 const int Rows = 6, RowsWithoutOne = 3;
-                (ways, isReadAtFewValues) = (withNoneWritten, true);
                 var pool = Pool();
-                var sides = given!.Nodes.OfType<ComparisonSign>().Select(static comparison => comparison.DirectChildren[0] - comparison.DirectChildren[1]).Distinct().ToList();
+                var sides = zeroThere.Distinct().ToList();
                 foreach (var parameter in parameters)
                 {
                     var before = samples.Count;
@@ -691,7 +709,7 @@ namespace AngouriMath
                     {
                         var others = parameters.Where(other => other != parameter).Select((other, i) => (other, i))
                             .ToDictionary(pair => pair.other, pair => OfEachSign(pool, k, pair.i));
-                        var borders = sides.Select(side => At(side, others).InnerSimplified).Where(side => IsPolynomialIn(parameter, side))
+                        var borders = sides.Select(side => WithItsRootSquared(At(side, others).InnerSimplified, parameter)).Where(side => IsPolynomialIn(parameter, side))
                             .SelectMany(side => EquationSolver.Solve(side, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>())
                             .Select(static border => border.Evaled).OfType<Number.Real>().Where(static border => border.IsFinite)
                             .Distinct().OrderBy(static border => border.EDecimal).ToList();

@@ -332,6 +332,13 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = 7, m = 12", 0.00327332534496914911)]
         [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -9/4, m = 1/2, b = 6/5", null)]
         [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -5, m = 6, b = 1", 0.143841036225890438)]
+        // Answered without cases, by two arctangents that are real at every value from the list.
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 61/2, b = 1", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 3, b = 101/4", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 40, b = 1", -0.00425443655760033631)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 29, b = 20", 0.149332372820980360)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 61/2", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 3", 0.00144471127300097664)]
         public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }
