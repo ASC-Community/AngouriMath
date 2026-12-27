@@ -65,6 +65,26 @@ the one of before, but where the numerator is zero at the pole as well: that of 
 
 [#3241](https://github.com/asc-community/AngouriMath/issues/3241)
 
+### A definite integral with letters has no value across a pole that is there at few values of them
+
+**Silent.** The poles between the bounds are looked for at values of the letters, up to 47/4. A case such as `a > 30` holds at
+none of them, so no pole was found there, and its value had no condition. It is read at values beside those where the case
+begins to hold now. A pole that is between the bounds for a short range of the letters was missed as well, where the equation
+for that range has a square root in it. It is solved now.
+
+| Input | At | Was (2.11.5) | Now |
+|---|---|---|---|
+| `integral(1/(x^2 - a + 30), x, 0, 1)` | `a = 61/2` | `-1.24645… - 2.22144…i` | no value |
+| `integral(1/(x^2 + n*x + m + 100), x, 0, 1)` | `n = 0`, `m = -401/4` | `-1.09861… - 3.14159…i` | no value |
+| `integral(1/(x^2 + (a-30)*(a-32)), x, 0, 1)` | `a = 159/5` | `-1.15524… - 2.61799…i` | no value |
+| `integral(1/(x^2 + n*x + m), x, 2, 21/10)` | `n = -101/20`, `m = 123/20` | `-0.11090… + 3.30693…i` | no value |
+| `integral(x/(x^4 + n*x^2 + m), x, 0, b)` | `n = -9/4`, `m = 1/2`, `b = 6/5` | `-0.80948… + 0.89759…i` | no value |
+
+Where the integral has a value it is the one of before, but where the numerator is zero at the pole as well: that of
+`(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now.
+
+[#3243](https://github.com/asc-community/AngouriMath/issues/3243)
+
 ## 2.11.5 — since 2.11.4
 
 ### A number near a root of an equation is not answered beside the root

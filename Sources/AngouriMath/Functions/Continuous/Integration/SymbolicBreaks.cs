@@ -401,13 +401,14 @@ namespace AngouriMath
                 Entity zero, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
+                // With as many as the list gives: 2.05 is the smaller root of x^2 + n x + m only where m is over its square, as at few of them.
                 foreach (var (way, parameter) in ways.SelectMany(way => parameters.Where(At(zero, way).ContainsNode).Select(parameter => (way, parameter))))
                     foreach (var others in parameters.Count - way.Count == 1 ? new[] { new Dictionary<Variable, Entity>() }
-                        : samples.Take(6).Select(sample => OthersThan(parameter, sample.Values, way)))
+                        : samples.Take(24).Select(sample => OthersThan(parameter, sample.Values, way)))
                         foreach (var sixteenths in new[] { 8, 4, 12, 1, 15 })
                         {
                             var at = from + (to - from) * Number.Rational.Create(sixteenths, 16);
-                            var equation = At(At(zero.Substitute(x, at), way), others).InnerSimplified;
+                            var equation = WithItsRootSquared(At(At(zero.Substitute(x, at), way), others).InnerSimplified, parameter);
                             // Another takes the solver seconds to decline.
                             if (!IsPolynomialIn(parameter, equation))
                                 continue;
@@ -416,9 +417,24 @@ namespace AngouriMath
                                 : EquationSolver.Solve(equation, parameter) is Set.FiniteSet solved ? solved : Enumerable.Empty<Entity>();
                             foreach (var solution in solutions)
                                 if (solution.Evaled is Number.Real { IsFinite: true } value
-                                    && Sample(new(others) { [parameter] = value }, way, from, to) is var (values, start, end))
+                                    && Sample(new(others) { [parameter] = value }, way, from, to) is var (values, start, end)
+                                    && IsSmall(At(zero.Substitute(x, at), values).Evaled))
                                     yield return (values, start, end, At(at, values));
                         }
+            }
+
+            /// <summary>
+            /// <c>u^2 - v^2 r</c> for an <paramref name="equation"/> <c>u + v sqrt(r)</c> with <paramref name="parameter"/> in <c>r</c>,
+            /// which is zero where that is, and where <c>u - v sqrt(r)</c> is; and any other as it is.
+            /// </summary>
+            private static Entity WithItsRootSquared(Entity equation, Variable parameter)
+            {
+                var root = equation.Nodes.FirstOrDefault(node => node is Powf(var radicand, Number.Rational { Denominator: var index }) && index == 2 && radicand.ContainsNode(parameter));
+                if (root is not Powf(var under, Number.Rational power))
+                    return equation;
+                var t = Variable.CreateUnique(equation, "t");
+                return TreeAnalyzer.TryGetPolyLinear(equation.Substitute(root, t), t, out var v, out var u)
+                    ? (MathS.Sqr(u) - MathS.Sqr(v) * MathS.Pow(under, power * 2)).InnerSimplified : equation;
             }
 
             /// <summary>Whether <paramref name="expr"/> grows without bound as <c>x</c> nears <paramref name="at"/>.</summary>
@@ -644,7 +660,43 @@ namespace AngouriMath
                                     samples.Add(sample);
                 if (parameters.Count > 1 && given is not null && EquationsOf(given).Any())
                     MeetTheEquations(from, to, samples);
+                if (samples.Count == 0 && given is not null)
+                    BesideTheBorders(from, to, samples);
                 return samples;
+            }
+
+            /// <summary>
+            /// Samples of a case that holds at none of the values from the list, as <c>a &gt; 30</c>: one parameter is read beside the
+            /// values at which the sides of a comparison are equal, and half way between two of those, with the others from the list.
+            /// https://github.com/asc-community/AngouriMath/issues/3243
+            /// </summary>
+            private void BesideTheBorders(Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                const int Rows = 6, RowsWithoutOne = 3;
+                ways = withNoneWritten;
+                var pool = Pool();
+                var sides = given!.Nodes.OfType<ComparisonSign>().Select(static comparison => comparison.DirectChildren[0] - comparison.DirectChildren[1]).Distinct().ToList();
+                foreach (var parameter in parameters)
+                {
+                    var before = samples.Count;
+                    for (var k = 0; k < (parameters.Count == 1 ? 1 : samples.Count > before ? Rows : RowsWithoutOne); k++)
+                    {
+                        var others = parameters.Where(other => other != parameter).Select((other, i) => (other, i))
+                            .ToDictionary(pair => pair.other, pair => pool[(k * (2 * pair.i + 1) + pair.i * 5) % pool.Length]);
+                        var borders = sides.Select(side => At(side, others).InnerSimplified).Where(side => IsPolynomialIn(parameter, side))
+                            .SelectMany(side => EquationSolver.Solve(side, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>())
+                            .Select(static border => border.Evaled).OfType<Number.Real>().Where(static border => border.IsFinite)
+                            .Distinct().OrderBy(static border => border.EDecimal).ToList();
+                        // One below them all, and one above each.
+                        for (var i = -1; i < borders.Count && borders.Count > 0; i++)
+                        {
+                            var value = i < 0 ? borders[0] - Number.Rational.Create(1, 16)
+                                : i + 1 < borders.Count ? (borders[i] + borders[i + 1]) / 2 : borders[i] + Number.Rational.Create(1, 16);
+                            if (Sample(new(others) { [parameter] = value.Evaled }, from, to) is { } sample)
+                                samples.Add(sample);
+                        }
+                    }
+                }
             }
 
             /// <summary>
@@ -943,10 +995,11 @@ namespace AngouriMath
                         inside.Add(sample);
                     else
                         outside = true;
-                outside |= !real;
-                if (inside.Count == 0 && real && exists is null)
+                // Where it is real for some of the samples, and at none of them between the bounds.
+                if (inside.Count == 0 && outside && exists is null)
                     inside.AddRange(WithAZeroBetween(zero, from, to, samples).Select(static sample => (sample.Values, sample.From, sample.To))
                         .Where(sample => At(at, sample.Values).Evaled is Number.Real value && IsBetween(value, sample.From, sample.To)).Take(4));
+                outside |= !real;
                 // Values at which it is halfway between the bounds, for one far from every value above.
                 if (inside.Count == 0)
                     foreach (var (way, parameter) in ways.SelectMany(way => parameters.Where(parameter => At(at, way).ContainsNode(parameter)

@@ -275,8 +275,10 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 0, b = 1", null)]
         [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 1, b = 2", 4d / 3)]
         public void Issue3241_APoleInTheCaseOfAnEquationIsSeen(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        private static void HasTheValueAt(string at, double? expected, Entity integral)
         {
-            var integral = Integral(integrand, from, to);
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
             foreach (var letter in at.Split(','))
                 integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
@@ -285,5 +287,26 @@ namespace AngouriMath.Tests.Calculus
             else
                 Assert.False(Assert.IsAssignableFrom<Number.Complex>(integral.Evaled).IsFinite);
         }
+
+        // Cases that hold at none of the values from the list, beyond a border or between two.
+        // https://github.com/asc-community/AngouriMath/issues/3243
+        [Theory]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 61/2", null)]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 40", -0.103548829491406193)]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 20", 0.0968534082340389291)]
+        [InlineData("1 / (x^2 - a + b + 30)", "0", "1", "a = 61/2, b = 0", null)]
+        [InlineData("1 / (x^2 - a + b + 30)", "0", "1", "a = 41, b = 1", -0.103548829491406193)]
+        [InlineData("1 / (x^2 + n x + m - 100)", "0", "1", "n = -99, m = 597/4", null)]
+        [InlineData("1 / (x^2 + n x + m + 100)", "0", "1", "n = 0, m = -401/4", null)]
+        [InlineData("1 / (x^2 + n x + m + 100)", "0", "1", "n = 0, m = -102", -0.623225240140230513)]
+        [InlineData("1 / (x^2 + (a - 30) (a - 32))", "0", "1", "a = 159/5", null)]
+        [InlineData("1 / (x^2 + (a - 30) (a - 32))", "1", "2", "a = 30", 0.5)]
+        // The equation for a pole between the bounds has a square root in it.
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -101/20, m = 123/20", null)]
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = 7, m = 12", 0.00327332534496914911)]
+        [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -9/4, m = 1/2, b = 6/5", null)]
+        [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -5, m = 6, b = 1", 0.143841036225890438)]
+        public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }
 }
