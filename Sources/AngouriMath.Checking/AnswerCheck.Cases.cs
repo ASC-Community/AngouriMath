@@ -5,6 +5,8 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Globalization;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using AngouriMath.Kernel;
 using static AngouriMath.Entity;
@@ -14,6 +16,15 @@ namespace AngouriMath.Checking;
 public static partial class AnswerCheck
 {
     private const int MostParts = 16;
+
+    // If the conditions say what x is, it is in none of the terms any more. The kernel names a number for it all the same, and that is not the right one.
+    private static string WithTheRightX(string reason, Given.Way way)
+    {
+        if (way.Values.Find(value => value.Letter == 'x') is not { Text: { } text, Value: var value }) return reason;
+        // The kernel gives the numbers in words only, as "for x = 2, a = 1/2 f is larger". A test holds on to these words.
+        var at = Regex.Matches(reason, @"([a-zA-Z]) = (-?\d+)/?(\d*)").ToDictionary(one => one.Groups[1].Value[0], one => new Kernel.Rational(BigInteger.Parse(one.Groups[2].Value, CultureInfo.InvariantCulture), one.Groups[3].Value is "" ? 1 : BigInteger.Parse(one.Groups[3].Value, CultureInfo.InvariantCulture)));
+        return new Regex("x = [^ ,]+").Replace(reason, $"x = {way.At('x', at)?.ToString() ?? (LeftOut.Parts(value).Any(part => part is Term.Variable) ? $"{LeftOut.With(way.Put(value), letter => at[letter], [])}" : text)}", 1);
+    }
 
     /// <summary>What an entity is where all of the conditions given hold. If there is no value, it has none there. If there is a reason, it is not known what it is.</summary>
     /// <param name="Value">One of the cases, without its condition.</param><param name="Given">The conditions.</param><param name="Dropped">Conditions that are not used. The claim is made without them.</param><param name="WhyNot">The reason.</param>
@@ -51,17 +62,20 @@ public static partial class AnswerCheck
                 else if (s is null || t is null) open.Add((where, NotChecked(s is null ? why1 : why2)));
                 else if (translation.Of(s) is not { } termOfS || translation.Of(t) is not { } termOfT) open.Add((where, NotChecked(translation.WhyNot!)));
                 else if (given.Ways() is not { } ways) open.Add((where, NotChecked("it is not shown for which numbers this holds")));
-                else foreach (var way in ways)
+                else
                 {
-                    var letters = string.Concat(translation.Letters.Prepend('x').Where(letter => way.Values.TrueForAll(value => value.Letter != letter)));
-                    var (l, r, with) = (way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $" with {way.Text}");
-                    var result = WithoutMeaning(ask(l, r, letters.Replace("x", ""), way.Terms), claimOf($"{string.Join(", ", (IEnumerable<char>)letters)}{with}", l, r), translation, [.. dropped1, .. dropped2],
-                        () => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given));
-                    // If the conditions say what x is, it is in none of the terms any more. The kernel names a number for it all the same, and that is not the right one.
-                    if (result.Status == CheckStatus.Refuted) return InLetters(way.Values.Find(value => value.Letter == 'x') is { Text: { } ofX } ? result with { Reason = new Regex("x = [^ ,]+").Replace(result.Reason, $"x = {ofX}", 1) } : result, translation);
-                    if (result.Status < CheckStatus.ProvedInPart) { open.Add((with == "" ? "" : $"{with[1..]}: ", result)); continue; }
-                    proved.Add(result.Claim);
-                    leftOut.AddRange(result.LeftOut.Select(part => where + part));
+                    // The same for all ways.
+                    var missing = new Lazy<List<string>>(() => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given, ways));
+                    foreach (var way in ways)
+                    {
+                        var (free, l, r, with) = (way.Free(translation.Letters.Prepend('x')), way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $"with {way.Text}");
+                        var result = WithoutMeaning(ask(l, r, string.Concat(free.Where(letter => letter != 'x')), way.Terms), claimOf(free.Count == 0 ? way.Text : $"every real {string.Join(", ", free)} {with}".TrimEnd(), l, r), translation,
+                            [.. dropped1, .. dropped2], () => [.. missing.Value]);
+                        if (result.Status == CheckStatus.Refuted) return InLetters(result with { Reason = WithTheRightX(result.Reason, way) }, translation);
+                        if (result.Status < CheckStatus.ProvedInPart) { open.Add((with == "" ? "" : $"{with}: ", result)); continue; }
+                        proved.Add(result.Claim);
+                        leftOut.AddRange(result.LeftOut.Select(part => where + part));
+                    }
                 }
             }
         if (proved.Count == 0 && open.Count == 0) return NotChecked("there are no numbers for which the conditions hold and all of it has a value");

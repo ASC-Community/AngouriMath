@@ -29,8 +29,25 @@ public class GivenTest
     [InlineData("a^2 = 4 and a > 0", "a = 2")]
     [InlineData("a^2 = a + 2 and b > a", "b > -1 and a = -1 | b > 2 and a = 2")]
     [InlineData("a^2 = 20", "a = -sqrt(20) | a = sqrt(20)")]
-    [InlineData("a^2 = 20 and a > 4", "a > 4 and a = sqrt(20)")]
-    [InlineData("a^2 = 20 and a > 5", "")]
+    [InlineData("a^2 = 20 and a > 4", "a = sqrt(20)")]
+    // sqrt(20)^3 is about 89.4.
+    [InlineData("a^2 = 20 and a^3 > 90", "")]
+    [InlineData("a^2 = 20 and a^3 > 89", "a = sqrt(20)")]
+    // The second one is known from the first, or is about another letter.
+    [InlineData("a^2 = 2 and a^3 = 2 * a", "a = -sqrt(2) | a = sqrt(2)")]
+    [InlineData("a^2 = 2 and a = b", "a = b and b = -sqrt(2) | a = b and b = sqrt(2)")]
+    [InlineData("a^2 = 2 and a * b = 0", "b = 0 and a = -sqrt(2) | b = 0 and a = sqrt(2)")]
+    [InlineData("a^2 = 2 and b^2 = 3 and b > 0", "a = -sqrt(2) and b = sqrt(3) | a = sqrt(2) and b = sqrt(3)")]
+    [InlineData("a^2 - 2 * a * b + b^2 = 3", "a = b - sqrt(3) | a = b + sqrt(3)")]
+    [InlineData("a^2 - 2 * a * b + b^2 = 3 and b = 1", "b = 1 and a = 1 - sqrt(3) | b = 1 and a = 1 + sqrt(3)")]
+    [InlineData("a^2 = 2 and a * b = 1", "not solved")]
+    [InlineData("a^2 = 4 * b^2 and b > 1", "b > 1 and a = -2*b | b > 1 and a = 2*b")]
+    [InlineData("a^2 = b", "b = a^2")]
+    [InlineData("a^2 + a * b + b^2 = 1", "not solved")]
+    [InlineData("a^2 = b^3", "not solved")]
+    [InlineData("a^3 + a^2 = 4", "not solved")]
+    // a = 0 or b = -1
+    [InlineData("a * b + a = 0 and not a = 0", "a != 0 and b = -1")]
     // (a - 1)^2 = 2
     [InlineData("a^2 - 2 * a - 1 = 0", "a = 1 - sqrt(2) | a = 1 + sqrt(2)")]
     // Which one is right depends on b, so both stay.
@@ -40,6 +57,8 @@ public class GivenTest
     [InlineData("a = b + 1 and a * b + 1 > 0", "b^2 + b + 1 > 0 and a = b + 1")]
     [InlineData("a = b + 1 and a * b + 1 < 0", "")]
     [InlineData("a^5 = a + 1", "not solved")]
+    // This is too much work. Then it must not be said that there are no such numbers.
+    [InlineData("a = b + c + d + g + h + k + m + n and a^16 + b > 1", "not solved")]
     public void Ways(string conditions, string ways)
         => Assert.Equal(ways, Of(conditions)!.Ways() is { } all ? string.Join(" | ", all.Select(way => way.Text)) : "not solved");
 
@@ -49,6 +68,21 @@ public class GivenTest
     [InlineData("a > 0 and -2 * a > 0")]
     [InlineData("a > 0 and b > 0 and a * b < 0")]
     [InlineData("2 * a * b > a^2 + b^2")]
+    [InlineData("a > 0 and b > 0 and c > 0 and k > 0 and a * b * c * k < 0")]
+    // By the ends of the letters, by an equation in the other condition, and by a discriminant.
+    [InlineData("a > 2 and a < 1")]
+    [InlineData("a^2 = 2 and a^4 = 5")]
+    [InlineData("a > 1 and b > 1 and a * b = 1")]
+    [InlineData("a < -1 and b < -1 and a * b = 1")]
+    [InlineData("a^2 > 4 and a^2 + b^2 = 2")]
+    [InlineData("a * b = 1 and not a^2 * b^2 - 2 * a * b + 1 = 0")]
+    [InlineData("a^2 - a * b + b^2 = 0 and not b = 0")]
+    [InlineData("a^2 - a * b + b^2 < 0 and not b = 0")]
+    [InlineData("-a^2 + a * b - b^2 > 0")]
+    [InlineData("a^2 - 2 * a * b + b^2 + c < 0 and c >= 0")]
+    // The kernel is asked for these. One without x is decided before, when it is read.
+    [InlineData("x^2 + b^2 + c^2 - x * b - b * c - c * x < 0")]
+    [InlineData("x^2 * b^2 - x * b + 1 < 0")]
     public void Never(string conditions) => Assert.Null(Of(conditions));
 
     /// <summary>Random conditions at many points, compared with what fractions say.</summary>

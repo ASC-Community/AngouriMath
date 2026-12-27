@@ -13,8 +13,9 @@ namespace AngouriMath.Checking;
 
 /// <summary>Finds real numbers that a claim does not cover, though the engine has a value there.</summary>
 /// <remarks>
-/// There are two parts. The first, by <see cref="RealValues"/>, is about all real numbers at once: a real value that only the engine has is never missed.
-/// The second is about the terms: where f has a value, and F or its derivative has none. There it only tries some points, so it can miss one.
+/// There are three parts. The first, by <see cref="RealValues"/>, is about all real numbers at once: a real value that only the engine has is never missed.
+/// The others are about the terms: where f has a value, and F or its derivative has none. The second, by <see cref="Holes"/>, finds such numbers by the equations and inequalities that they satisfy, such as a = b.
+/// The third tries some points. Together they can miss one, such as x = 1/7 for F = x + 0/(2^x - 2^(1/7)) and f = 1.
 /// The parts of the line are coarse. If an entity can have a value there that only the engine has, all of the part is named.
 /// The claim is right all the same, as it says "for which ... have a value".
 /// </remarks>
@@ -22,10 +23,11 @@ internal static class LeftOut
 {
     private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
 
-    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given)
+    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given, List<Given.Way> ways)
     {
         var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
         var parts = new Dictionary<string, List<string>>();
+        var regions = new List<Dictionary<string, Sort>>();
         foreach (var region in Regions(names).Where(region => CanHold(given, translation, region)))
         {
             var values = new RealValues(translation, region, given);
@@ -37,13 +39,47 @@ internal static class LeftOut
                 : (a & Sort.InBoth) == 0 ? $"{left.Name} has no real value"
                 : (b & Sort.InBoth) == 0 ? $"{right.Name} has no real value"
                 : null;
-            if (reason is null) continue;
+            if (reason is null) { regions.Add(region); continue; }
             var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
             (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
         }
         var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
-        if (Points(translation, left, right, isAntiderivative, given) is { } point) all.Add(point);
+        var holes = new List<Given>();
+        Find(left, right);
+        if (!isAntiderivative) Find(right, left);
+        if (ways.Select(way => Points(translation, left, right, isAntiderivative, way, holes)).FirstOrDefault(point => point is not null) is { } example) all.Add(example);
         return all;
+
+        // Where one side has no value, and the other can have one.
+        void Find((Entity Entity, Term Term, string Name) one, (Entity Entity, Term Term, string Name) other)
+        {
+            if (Holes.Of(one.Term, isAntiderivative) is not { } found) { all.Add($"{one.Name} is too long to find where it has no value"); return; }
+            foreach (var (p, signs, onlyDerivative) in found.Take(Holes.Most))
+            {
+                // t < 0, and for each factor that it is 0.
+                var open = new[] { new Condition(p, Signs.Negative) }.Concat(Given.Factors(p).Select(factor => new Condition(factor, Signs.Zero)))
+                    .Where(one => signs.HasFlag(one.Signs) && given.And(one) is { } there && !IsNamed(there) && CanHaveValue(other, there)).ToList();
+                // x < a and x = a
+                if (open is [{ Signs: Signs.Negative }, var zero] && zero.Polynomial.Equals(p)) open = [new(p, Signs.AtMostZero)];
+                foreach (var hole in open)
+                {
+                    holes.Add(Given.Of([.. given.Conditions, hole])!);
+                    all.Add($"{Given.Of([hole])!.Text}: {(onlyDerivative ? $"the derivative of {one.Name} by the rules" : one.Name)} has no value");
+                }
+            }
+            if (found.Count > Holes.Most) all.Add($"{one.Name} has more than {Holes.Most} parts that can have no value, and not all of them were looked at");
+        }
+
+        // Then all of it is in a part of the line that is left out already.
+        bool IsNamed(Given there) => holes.Exists(hole => hole.Contains(there)) || !regions.Exists(region => CanHold(there, translation, region));
+
+        // It has none if it has a hole that is everywhere there. A value that only the engine has there is in the first part.
+        bool CanHaveValue((Entity Entity, Term Term, string Name) side, Given there)
+            => Holes.Of(side.Term, false)?.Any(hole => there.And(new(hole.Polynomial, Signs.All & ~hole.Signs)) is null) != true
+                && there.Ways()?.TrueForAll(way => IsNowhere(way.Put(side.Term))) != true;
+
+        // Such as 1/(0 + 0 cos x).
+        static bool IsNowhere(Term term) => HasNoValue(term) || Holes.Of(term, false)?.Any(hole => hole.Polynomial.IsZero && hole.Signs.HasFlag(Signs.Zero)) == true;
     }
 
     /// <summary>Whether the engine can have a real value for an entity where the conditions hold.</summary>
@@ -69,19 +105,38 @@ internal static class LeftOut
 
     private static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
 
-    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given)
+    // A letter that the conditions give a value has that value in the terms, and is not a part of the point.
+    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given.Way way, List<Given> holes)
     {
-        var letters = translation.Letters;
-        var points = letters == "" ? Numbers.Concat(Zeros([left.Term, right.Term])).Distinct().Select(x => new[] { x })
-            : Numbers.Take(9).SelectMany(x => Numbers.Take(9).Select((_, row) => letters.Select((_, k) => Numbers[(row + k * (row + 1)) % 9]).Prepend(x).ToArray()));
+        var (names, l, r) = (way.Free(translation.Letters.Prepend('x')), way.Put(left.Term), way.Put(right.Term));
+        var points = names is ['x'] ? Numbers.Concat(Zeros([l, r])).Distinct().Select(x => new[] { x })
+            : Numbers.Take(9).SelectMany(x => Numbers.Take(9).Select((_, row) => names.Skip(1).Select((_, k) => Numbers[(row + k * (row + 1)) % 9]).Prepend(x).ToArray()));
+        // Not many of these fit conditions such as a > 5 and b < a. So others are tried too: the numbers at the ends, and those next to them.
+        if (way.Others.Count > 0) points = points.Concat(Fitting(names, way));
         foreach (var point in points)
         {
-            var at = letters.Prepend('x').Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
-            if (!given.Hold(letter => at.GetValueOrDefault(letter))) continue;
-            if (HasValue(left.Term, at, isAntiderivative) is not { } hasLeft || HasValue(right.Term, at, false) is not { } hasRight || hasLeft == hasRight || isAntiderivative && !hasRight) continue;
+            var at = names.Zip(point).ToDictionary(pair => pair.First, pair => pair.Second);
+            if (!way.Holds(at) || holes.Exists(hole => IsIn(hole, at))) continue;
+            if (HasValue(l, at, isAntiderivative) is not { } hasLeft || HasValue(r, at, false) is not { } hasRight || hasLeft == hasRight || isAntiderivative && !hasRight) continue;
             return $"{string.Join(", ", at.Select(pair => $"{pair.Key} = {pair.Value}"))}, and perhaps others: {(hasLeft ? left.Name : right.Name)} has a value there, and {(hasLeft ? right.Name : left.Name)}{(isAntiderivative ? " or its derivative by the rules" : "")} has none";
         }
         return null;
+
+        bool IsIn(Given hole, Dictionary<char, Fraction> at)
+        {
+            var all = translation.Letters.Prepend('x').ToDictionary(letter => letter, letter => way.At(letter, at));
+            return !all.ContainsValue(null) && hole.Hold(letter => all[letter]!.Value);
+        }
+    }
+
+    private static IEnumerable<Fraction[]> Fitting(List<char> names, Given.Way way)
+    {
+        const int Tried = 5000, Found = 81;
+        var numbers = way.Ends.SelectMany(end => new[] { end, end + 1, end - 1 }).Concat(Numbers.Take(9)).Distinct().ToList();
+        var all = Math.Pow(numbers.Count, names.Count);
+        // The steps are large, so that each letter gets many numbers.
+        return Enumerable.Range(0, (int)Math.Min(all, Tried)).Select(k => names.Select((_, place) => numbers[(int)(Math.Floor(k * 7919L % all / Math.Pow(numbers.Count, place)) % numbers.Count)]).ToArray())
+            .Where(point => way.Holds(names.Zip(point).ToDictionary(pair => pair.First, pair => pair.Second))).Take(Found);
     }
 
     // The derivative by the rules has the parts of the term in it, and divides by each square root. So it has a value where the term has one and no root is 0.
@@ -97,7 +152,8 @@ internal static class LeftOut
     /// <summary>Whether it is sure that a term without letters has no value: a part of it is a division by 0, a root of a number below 0, or a logarithm of one that is not above 0.</summary>
     internal static bool HasNoValue(Term term) => Parts(term).Any(part => part switch
     {
-        Term.Quotient(_, var b) => Enclosure.Of(b, 256) is { Low.IsZero: true, High.IsZero: true },
+        // Such as e^(3 ln(2)) - 8. The second one is asked only if the number is close to 0.
+        Term.Quotient(_, var b) => Enclosure.Of(b, 256) is { } number && number.Low.Sign <= 0 && number.High.Sign >= 0 && (number.Low == number.High || Decide.SignOf(b) == Sign.Zero),
         Term.SquareRoot(var a) => Enclosure.Of(a, 256)?.High.Sign < 0,
         Term.Logarithm(var a) => Enclosure.Of(a, 256)?.High.Sign <= 0,
         _ => false

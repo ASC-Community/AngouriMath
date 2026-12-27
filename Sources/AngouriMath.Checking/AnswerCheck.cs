@@ -70,7 +70,7 @@ public static partial class AnswerCheck
         // The constant of integration has the derivative 0, and is one letter less.
         if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f).Contains(c.Name)) F = before;
         return InCases(x.Name, (F, "F"), (f, "f"), isAntiderivative: true,
-            (letters, F, f) => $"for every real {letters} for which F = {F}, its derivative F' by the rules and f = {f} have a value: F' = f",
+            (numbers, F, f) => $"for {numbers} for which F = {F}, its derivative F' by the rules and f = {f} have a value: F' = f",
             (F, f, letters, conditions) => ForEveryX.IsAntiderivative(F, f, null, letters, conditions));
     }
 
@@ -84,7 +84,7 @@ public static partial class AnswerCheck
         var names = Translation.NamesIn(left, right);
         var x = names.OrderBy(name => name != "x").ThenBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
         return InCases(x, (left, "the left side"), (right, "the right side"), isAntiderivative: false,
-            (letters, s, t) => names.Count > 0 ? $"for every real {letters} for which both sides have a value: {s} = {t}" : $"{s} = {t}",
+            (numbers, s, t) => names.Count > 0 ? $"for {numbers} for which both sides have a value: {s} = {t}" : $"{s} = {t}",
             (s, t, letters, conditions) => ForEveryX.AreEqual(s, t, letters, conditions));
     }
 

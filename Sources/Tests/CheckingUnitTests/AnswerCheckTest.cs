@@ -80,12 +80,12 @@ public class AnswerCheckTest
     [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x < 0, a = 0; x = 0, a = 0; x > 0, a = 0: F has no real value")]
     [InlineData("-cos(a_1 * x)/a_1", "sin(a_1 * x)", "x = 0, a = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
     // The derivative of the root is divided by 0 at 0, and at 1/2.
-    [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
-    [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    [InlineData("2/3 * x * sqrt(x)", "sqrt(x)", "x = 0: the derivative of F by the rules has no value")]
+    [InlineData("-(1 - 4 x^2)^(3/2)/12", "x * sqrt(1 - 4 x^2)", "x = 1/2: the derivative of F by the rules has no value")]
     [InlineData("x + 0 * sqrt(x - 5)", "1", "x = 0, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
-    // The zeros of a quadratic part, 30 and -7, are not among the numbers that are always tried. At the other one f has no value.
-    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x + 7)", "x = 30, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
-    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x - 30)", "x = -7, and perhaps others: f has a value there, and F or its derivative by the rules has none")]
+    // A quadratic part is 0 for 30 and for -7. At the other one f has no value.
+    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x + 7)", "x = 30: F has no value")]
+    [InlineData("x + 0/(x^2 - 23x - 210)", "1 + 0/(x - 30)", "x = -7: F has no value")]
     [InlineData("ln(abs(x)) provided x > 5", "1/x", "whether the condition x > 5 is right")]
     public void AnAntiderivativeProvedInPart(string F, string f, string leftOut)
     {
