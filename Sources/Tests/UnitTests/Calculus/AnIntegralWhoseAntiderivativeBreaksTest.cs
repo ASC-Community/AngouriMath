@@ -249,5 +249,41 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(x - a)^2 / (x^2 - a^2)", "0", "1", "1/2", -0.0986122886681096914)]
         public void Issue3145_ACommonFactorIsNoPole(string integrand, string from, string to, string a, double? expected)
             => HasTheValue(expected, Integral(integrand, from, to), a, "1");
+
+        // The case of an equation between the letters, with a pole between the bounds where it is met.
+        // https://github.com/asc-community/AngouriMath/issues/3241
+        [Theory]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = 1, m = 1/4", 4d / 3)]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = -3, m = 9/4", 4d / 3)]
+        [InlineData("1 / (x^2 + n x + m)^2", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("1 / (x^2 + n x + m)^2", "0", "1", "n = 1, m = 1/4", 2.56790123456790123)]
+        [InlineData("1 / ((x + c) (x + k))", "0", "1", "c = -1/2, k = -1/2", null)]
+        [InlineData("1 / ((x + c) (x + k))", "0", "1", "c = 2, k = 2", 1d / 6)]
+        [InlineData("1 / (x^2 + n x)", "1/2", "m", "n = 0, m = -3", null)]
+        [InlineData("1 / (x^2 + n x)", "1/2", "m", "n = 0, m = 3", 5d / 3)]
+        [InlineData("x / (x^2 + n x + m)", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("x / (x^2 + n x + m)", "0", "1", "n = 1, m = 1/4", 0.431945622001443025)]
+        // The pole is between the bounds at none of the values from the list.
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -41/10, m = 1681/400", null)]
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -2, m = 1", 1d / 11)]
+        // Three letters, two of them in one equation, and the case of a = 0.
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 4, b = -4, c = 1", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 1, b = 1, c = 1/4", 4d / 3)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 0, b = -2, c = 1", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 0, b = 2, c = 1", 0.549306144334054846)]
+        [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 0, b = 1", null)]
+        [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 1, b = 2", 4d / 3)]
+        public void Issue3241_APoleInTheCaseOfAnEquationIsSeen(string integrand, string from, string to, string at, double? expected)
+        {
+            var integral = Integral(integrand, from, to);
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            foreach (var letter in at.Split(','))
+                integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
+            if (expected is { } value)
+                IsNear(value, integral);
+            else
+                Assert.False(Assert.IsAssignableFrom<Number.Complex>(integral.Evaled).IsFinite);
+        }
     }
 }

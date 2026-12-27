@@ -87,6 +87,12 @@ namespace AngouriMath
             /// <summary>The antiderivative with the terms that have no break.</summary>
             private Entity? wholeAntiderivative;
             private List<Variable> parameters = new();
+            /// <summary>
+            /// The ways to meet the equations of a case that holds on them alone, as <c>4 m - n^2 = 0</c>: some of the parameters
+            /// written in the others. The one that writes none where the case is met without.
+            /// </summary>
+            private List<Dictionary<Variable, Entity>> ways = withNoneWritten;
+            [ConstantField] private static readonly List<Dictionary<Variable, Entity>> withNoneWritten = new() { new() };
             private readonly List<Entity> conditions = new();
             private Entity steps = Number.Integer.Zero;
             /// <summary>What the integral diverges to at a pole between the bounds for every value of the parameters.</summary>
@@ -136,7 +142,9 @@ namespace AngouriMath
                 var read = sums.Count == 0 ? antiderivative
                     : antiderivative.Replace(node => node is SumOverSetf sum && sum.ContainsNode(x) ? Number.Integer.Zero : node);
 
+                // With those of the case alone: -2/(2 x + n) is the antiderivative of 1/(x^2 + n x + m) where 4 m = n^2.
                 parameters = antiderivative.FreeVariables.Where(antiderivative.Vars.Contains).Concat(from.Vars).Concat(to.Vars)
+                    .Concat(given is null ? Enumerable.Empty<Variable>() : given.FreeVariables.Where(given.Vars.Contains))
                     .Where(variable => variable != x).Distinct().ToList();
                 if (sums.Count == 0 && InOneArgument(antiderivative) is var (inTheArgument, argument))
                 {
@@ -393,13 +401,13 @@ namespace AngouriMath
                 Entity zero, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                foreach (var parameter in parameters.Where(zero.ContainsNode))
-                    foreach (var others in parameters.Count == 1 ? new[] { new Dictionary<Variable, Entity>() }
-                        : samples.Take(6).Select(sample => sample.Values.Where(pair => pair.Key != parameter).ToDictionary(pair => pair.Key, pair => pair.Value)))
+                foreach (var (way, parameter) in ways.SelectMany(way => parameters.Where(At(zero, way).ContainsNode).Select(parameter => (way, parameter))))
+                    foreach (var others in parameters.Count - way.Count == 1 ? new[] { new Dictionary<Variable, Entity>() }
+                        : samples.Take(6).Select(sample => OthersThan(parameter, sample.Values, way)))
                         foreach (var sixteenths in new[] { 8, 4, 12, 1, 15 })
                         {
                             var at = from + (to - from) * Number.Rational.Create(sixteenths, 16);
-                            var equation = At(zero.Substitute(x, at), others).InnerSimplified;
+                            var equation = At(At(zero.Substitute(x, at), way), others).InnerSimplified;
                             // Another takes the solver seconds to decline.
                             if (!IsPolynomialIn(parameter, equation))
                                 continue;
@@ -408,7 +416,7 @@ namespace AngouriMath
                                 : EquationSolver.Solve(equation, parameter) is Set.FiniteSet solved ? solved : Enumerable.Empty<Entity>();
                             foreach (var solution in solutions)
                                 if (solution.Evaled is Number.Real { IsFinite: true } value
-                                    && Sample(new(others) { [parameter] = value }, from, to) is var (values, start, end))
+                                    && Sample(new(others) { [parameter] = value }, way, from, to) is var (values, start, end))
                                     yield return (values, start, end, At(at, values));
                         }
             }
@@ -602,12 +610,16 @@ namespace AngouriMath
             /// </summary>
             private IEnumerable<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> FurtherSamples(Entity from, Entity to)
             {
-                if (parameters.Count != 2)
-                    yield break;
-                foreach (var one in Pool())
-                    foreach (var other in Pool())
-                        if (Sample(new() { [parameters[0]] = one, [parameters[1]] = other }, from, to) is { } sample)
-                            yield return sample;
+                foreach (var way in ways)
+                {
+                    if (parameters.Count - way.Count != 2)
+                        continue;
+                    var read = parameters.Where(parameter => !way.ContainsKey(parameter)).ToList();
+                    foreach (var one in Pool())
+                        foreach (var other in Pool())
+                            if (Sample(new() { [read[0]] = one, [read[1]] = other }, way, from, to) is { } sample)
+                                yield return sample;
+                }
             }
 
             /// <summary>Values of the parameters the conditions are true at, with the bounds there.</summary>
@@ -630,7 +642,83 @@ namespace AngouriMath
                             foreach (var solution in solutions)
                                 if (Sample(new() { [parameters[0]] = solution }, from, to) is { } sample)
                                     samples.Add(sample);
+                if (parameters.Count > 1 && given is not null && EquationsOf(given).Any())
+                    MeetTheEquations(from, to, samples);
                 return samples;
+            }
+
+            /// <summary>
+            /// Adds samples of a case that holds on an equation between the parameters, or on several, which few values from a
+            /// list meet: an equation is solved for each of the parameters in it, and the others are read at the values.
+            /// </summary>
+            /// <remarks>
+            /// Without a sample no pole is looked for: the integral of <c>1/(x^2 + n x + m)</c> over [0, 1] was
+            /// <c>4/(n (n + 2))</c> for <c>4 m = n^2</c>, which is -4 at <c>n = -1</c>, across a pole at 1/2.
+            /// https://github.com/asc-community/AngouriMath/issues/3241
+            /// </remarks>
+            private void MeetTheEquations(Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
+            {
+                const int MostWays = 16;
+                var pool = Pool();
+                var tried = withNoneWritten;
+                ways = samples.Count > 0 ? new(withNoneWritten) : new();
+                // One more of the parameters is written in the others each time, for one more equation.
+                for (var isMet = false; !isMet && tried.Count > 0;)
+                {
+                    tried = tried.SelectMany(WithOneMoreWritten).Take(MostWays).ToList();
+                    foreach (var way in tried)
+                    {
+                        var read = parameters.Where(parameter => !way.ContainsKey(parameter)).ToList();
+                        var before = samples.Count;
+                        for (var k = 0; k < (read.Count == 0 ? 1 : pool.Length); k++)
+                        {
+                            var values = new Dictionary<Variable, Entity>();
+                            for (var i = 0; i < read.Count; i++)
+                                values[read[i]] = pool[(k * (2 * i + 1) + i * 5) % pool.Length];
+                            if (Sample(values, way, from, to) is { } sample)
+                                // Those of one way among those of the others, as the first few are read further.
+                                samples.Insert(System.Math.Min(samples.Count, (samples.Count - before) * (ways.Count + 1) + ways.Count), sample);
+                        }
+                        if (samples.Count == before)
+                            continue;
+                        ways.Add(way);
+                        isMet = true;
+                    }
+                }
+
+                IEnumerable<Dictionary<Variable, Entity>> WithOneMoreWritten(Dictionary<Variable, Entity> way)
+                {
+                    foreach (var equality in EquationsOf(At(given!, way).InnerSimplified))
+                        foreach (var parameter in parameters)
+                            if (IsPolynomialIn(parameter, equality.Left - equality.Right)
+                                && EquationSolver.Solve(equality.Left - equality.Right, parameter) is Set.FiniteSet solutions)
+                                foreach (var solution in solutions.Select(WithoutConditions))
+                                    if (solution.Vars.All(name => name.IsConstant || name != parameter && parameters.Contains(name)))
+                                        yield return new(way.ToDictionary(pair => pair.Key, pair => pair.Value.Substitute(parameter, solution).InnerSimplified)) { [parameter] = solution };
+                }
+            }
+
+            /// <summary>The equations <paramref name="condition"/> can hold on, and not those it can fail on.</summary>
+            private static IEnumerable<Equalsf> EquationsOf(Entity condition) => condition switch
+            {
+                Equalsf equality => new[] { equality },
+                Andf or Orf => condition.DirectChildren.SelectMany(EquationsOf),
+                _ => Enumerable.Empty<Equalsf>()
+            };
+
+            /// <summary><paramref name="values"/> but for that of <paramref name="parameter"/> and those written in the others.</summary>
+            private static Dictionary<Variable, Entity> OthersThan(Variable parameter, Dictionary<Variable, Entity> values, Dictionary<Variable, Entity> way)
+                => values.Where(pair => pair.Key != parameter && !way.ContainsKey(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+
+            /// <summary>The sample at <paramref name="values"/> and at those the rest of the parameters have there, which are real.</summary>
+            private (Dictionary<Variable, Entity>, Number.Real, Number.Real)? Sample(Dictionary<Variable, Entity> values, Dictionary<Variable, Entity> way, Entity from, Entity to)
+            {
+                foreach (var pair in way)
+                    if (At(pair.Value, values).InnerSimplified is { Evaled: Number.Real { IsFinite: true } } value)
+                        values[pair.Key] = value;
+                    else
+                        return null;
+                return Sample(values, from, to);
             }
 
             private (Dictionary<Variable, Entity>, Number.Real, Number.Real)? Sample(Dictionary<Variable, Entity> values, Entity from, Entity to)
@@ -861,21 +949,22 @@ namespace AngouriMath
                         .Where(sample => At(at, sample.Values).Evaled is Number.Real value && IsBetween(value, sample.From, sample.To)).Take(4));
                 // Values at which it is halfway between the bounds, for one far from every value above.
                 if (inside.Count == 0)
-                    foreach (var parameter in parameters.Where(parameter => at.ContainsNode(parameter) || from.ContainsNode(parameter) || to.ContainsNode(parameter)))
+                    foreach (var (way, parameter) in ways.SelectMany(way => parameters.Where(parameter => At(at, way).ContainsNode(parameter)
+                        || At(from, way).ContainsNode(parameter) || At(to, way).ContainsNode(parameter)).Select(parameter => (way, parameter))))
                         foreach (var (values, _, _) in samples.Take(2))
                         {
                             Entity middle = At(from, values).Evaled is Number.Real { IsFinite: false } infinite
                                     ? At(to, values).Evaled is Number.Real { IsFinite: false } ? Number.Integer.Zero : infinite.IsPositive ? to + 1 : to - 1
                                 : At(to, values).Evaled is Number.Real { IsFinite: false } end ? end.IsPositive ? from + 1 : from - 1
                                 : (from + to) / 2;
-                            var others = values.Where(pair => pair.Key != parameter).ToDictionary(pair => pair.Key, pair => pair.Value);
-                            var equation = At(at - middle, others).InnerSimplified;
+                            var others = OthersThan(parameter, values, way);
+                            var equation = At(At(at - middle, way), others).InnerSimplified;
                             if (!equation.ContainsNode(parameter) || EquationSolver.Solve(equation, parameter) is not Set.FiniteSet solutions)
                                 continue;
                             foreach (var solution in solutions)
                                 if (solution.Evaled is Number.Real { IsFinite: true }
                                     && new Dictionary<Variable, Entity>(others) { [parameter] = solution } is var halfway
-                                    && IsThere(halfway) && Sample(halfway, from, to) is { } sample
+                                    && Sample(halfway, way, from, to) is { } sample && IsThere(halfway)
                                     && At(at, sample.Item1).Evaled is Number.Real value && IsBetween(value, sample.Item2, sample.Item3))
                                     inside.Add(sample);
                         }
