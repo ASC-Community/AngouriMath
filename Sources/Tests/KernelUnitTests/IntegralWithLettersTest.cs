@@ -73,6 +73,8 @@ public class IntegralWithLettersTest
     [InlineData("x/sqrt(x^2 + a^2)", "0", "b", "sqrt(a^2 + b^2) - a", "sqrt(x^2 + a^2)", "a > 0")]
     [InlineData("abs(x)", "a", "b", "(b*abs(b) - a*abs(a))/2", "x*abs(x)/2")]
     [InlineData("abs(x - c)", "0", "1", "((1 - c)*abs(1 - c) + c*abs(c))/2", "(x - c)*abs(x - c)/2")]
+    // Whatever a and b are, the coefficient of x is -1. So the root is 0 for few x only.
+    [InlineData("a", "0", "1", "a", "a*x + 0*sqrt((a*x^2 - x + b)^2)")]
     // Logarithms, and powers that are written with them.
     [InlineData("ln(x)", "1", "a", "a*ln(a) - a + 1", "x*ln(x) - x", "a > 0")]
     [InlineData("1/(x*ln(x))", "a", "b", "ln(ln(b)/ln(a))", "ln(ln(x))", "a > 1;b > a")]
@@ -96,8 +98,8 @@ public class IntegralWithLettersTest
         Assert.Equal("proved", Status(Ask(f, from, to, value, F, conditions)));
         Assert.Equal("proved", Status(Ask(f, to, from, $"-({value})", F, conditions)));
         // Another number is refuted, and the reason says which one is larger.
-        Assert.Matches(@"^for .* F\(b\) - F\(a\) is larger$", Reason(Ask(f, from, to, $"{value} - 10^(-40)", F, conditions)));
-        Assert.Matches("^for .* the claimed value is larger$", Reason(Ask(f, from, to, $"{value} + 10^(-40)", F, conditions)));
+        Assert.Matches(@"^(for .* )?F\(b\) - F\(a\) is larger$", Reason(Ask(f, from, to, $"{value} - 10^(-40)", F, conditions)));
+        Assert.Matches("^(for .* )?the claimed value is larger$", Reason(Ask(f, from, to, $"{value} + 10^(-40)", F, conditions)));
     }
 
     // The condition that is missing, or weaker, is what the proof needs. Each of these claims is false or has no value for some numbers.
@@ -131,6 +133,8 @@ public class IntegralWithLettersTest
     [InlineData("a", "0", "1", "a", "a*x + 0*sqrt((a - 1)^2)", "", "2*sqrt((a - 1)*(a - 1)) is not 0")]
     [InlineData("a", "0", "1", "a", "a*x + 0*sqrt(x^2*(a - 1)^2)", "", "2*sqrt(x*x*((a - 1)*(a - 1))) is not 0")]
     [InlineData("a", "0", "1", "a", "a*x + 0*sqrt((a - 1)^2*x^2)", "", "2*sqrt((a - 1)*(a - 1)*(x*x)) is not 0")]
+    [InlineData("a", "0", "1", "a", "a*x + 0*sqrt((a*x - x)^2)", "", "2*sqrt((a*x - x)*(a*x - x)) is not 0")]
+    [InlineData("a", "0", "1", "a", "a*x + 0*sqrt((a*x^2 - x^2 + b*x + c)^2)", "", "2*sqrt((a*(x*x) - x*x + b*x + c)*(a*(x*x) - x*x + b*x + c)) is not 0")]
     // The same for x above 0, where |x| - x is 0, and so is |1/x| - 1/x.
     [InlineData("a", "1", "2", "a", "a*x + 0*sqrt((abs(x) - x)^2)", "", "2*sqrt((sqrt(x*x) - x)*(sqrt(x*x) - x)) is not 0")]
     [InlineData("a", "1", "2", "a", "a*x + 0*sqrt((abs(1/x) - 1/x)^2)", "", "2*sqrt((sqrt(1/x*(1/x)) - 1/x)*(sqrt(1/x*(1/x)) - 1/x)) is not 0")]
@@ -195,6 +199,14 @@ public class IntegralWithLettersTest
         """{"status":"refuted","reason":"for a = 2, b = 5 F(b) - F(a) is larger","claim":"for every real a, b with a > 0 and b > 0: the integral of 1/x by x from a to b is ln(a/b)"}""")]
     [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2", "for_all": ["a"]}""",
         """{"status":"proved","claim":"for every real a: the integral of a*x by x from 0 to 1 is a/2"}""")]
+    // If each letter has a value, there are no numbers to name, and x is none of them.
+    [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "1", "antiderivative": "a*x^2/2", "for_all": ["a"], "if": ["a = 1"]}""",
+        """{"status":"refuted","reason":"the claimed value is larger","claim":"for every real a with a = 1: the integral of 1*x by x from 0 to 1 is 1"}""")]
+    [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "1/3", "antiderivative": "a*x^2/2", "for_all": ["a"], "if": ["a = 1"]}""",
+        """{"status":"refuted","reason":"F(b) - F(a) is larger","claim":"for every real a with a = 1: the integral of 1*x by x from 0 to 1 is 1/3"}""")]
+    // The value is near 10^-476, and that is too small to be seen.
+    [InlineData("""{"integral_of": "0", "from": "0", "to": "1", "is": "1 + e^(-e^7) - 1", "antiderivative": "a", "for_all": ["a"], "if": ["a = 1"]}""",
+        """{"status":"unknown","reason":"no numbers for the letters were found for which they differ, and it is not proved that there is none","claim":"for every real a with a = 1: the integral of 0 by x from 0 to 1 is 1 + exp(-exp(7)) - 1"}""")]
     // An x in the list says nothing.
     [InlineData("""{"integral_of": "a*x", "from": "0", "to": "1", "is": "a/2", "antiderivative": "a*x^2/2", "for_all": ["x", "a"], "if": []}""",
         """{"status":"proved","claim":"for every real a: the integral of a*x by x from 0 to 1 is a/2"}""")]
@@ -286,6 +298,53 @@ public class IntegralWithLettersTest
         Assert.Equal("it is not shown that it all has a value, as it has too many functions, for all letters and every x from a to b", WhyNot(a, 0, 1, a + Many(49), a * x, "a"));
         var power = Enumerable.Repeat(x + a + b, 40).Aggregate((p, q) => p * q);
         Assert.Equal("the work was stopped before it was shown that all of it has a value, for all letters and every x from a to b", WhyNot(0 / power, 0, 1, 0, 0 / power, "ab", new TermCondition(a, ">", 0), new TermCondition(b, ">", 0)));
+    }
+
+    // To put the letters of a product in order takes time. So the limit is reached with fewer products of many letters than of few.
+    [Fact]
+    public void TheLettersOfAProductAreWork()
+    {
+        Assert.InRange(HowOften(Power(1), (work, p) => work.Times(p, p)), 900, 1000);
+        Assert.InRange(HowOften(Power(20), (work, p) => work.Times(p, p)), 900, 1000);
+        Assert.InRange(HowOften(Power(2000), (work, p) => work.Times(p, p)), 10, 50);
+        // The longest product of letters counts.
+        Assert.InRange(HowOften(Power(2000) + 1, (work, p) => work.Times(p, p)), 2, 13);
+        Assert.InRange(HowOften(Power(20), (work, p) => work.Plus(p, p)), 450, 500);
+        Assert.InRange(HowOften(Power(2000), (work, p) => work.Plus(p, p)), 20, 100);
+
+        static PolynomialInNames Power(int letters) => Enumerable.Repeat(PolynomialInNames.Letter('a'), letters).Aggregate((p, q) => p * q);
+
+        static int HowOften(PolynomialInNames p, Func<Work, PolynomialInNames, PolynomialInNames> one)
+        {
+            var (work, times) = (new Work(1000), 0);
+            while (!one(work, p).IsZero) times++;
+            Assert.True(work.TooMuch);
+            return times;
+        }
+    }
+
+    // Powers of powers of letters: with (a^2)^40 a proof is found, and with (a^100)^100 the work is stopped.
+    [Theory]
+    [InlineData(2, 40, true)]
+    [InlineData(10, 20, true)]
+    [InlineData(100, 100, false)]
+    [InlineData(50, 100, false)]
+    public void LongPowers(int end, int power, bool isShown)
+    {
+        var answer = Ask("0", $"a^{end}", $"b^{end}", "0", $"0/(x^{power} + 1)", "a > 0;b > 0");
+        Assert.Equal(isShown ? null : "the work was stopped before it was shown that all of it has a value, for all letters and every x from a to b", (string?)answer["reason"]);
+    }
+
+    [Fact]
+    public void WhichLetters()
+    {
+        const string No = "it is not shown that all of it has a value, as there are more than 49 letters other than x, or one that is not from a to z or from A to Z, for all letters and every x from a to b";
+        var all = string.Concat(Enumerable.Range(0, 128).Select(k => (char)k).Where(k => char.IsAsciiLetter(k) && k != 'x'));
+        Assert.IsType<Finding.Proved>(IntegralWithLetters.Is(a, 0, 1, a, a * x, "x" + all[^49..]));
+        Assert.Equal(No, WhyNot(a, 0, 1, a, a * x, all[^50..]));
+        Assert.Equal(No, WhyNot(a, 0, 1, a, a * x, all));
+        Assert.Equal(No, WhyNot(Letter('_'), 0, 1, Letter('_'), Letter('_') * x, "_"));
+        Assert.Equal(No, WhyNot(Letter('1'), 0, 1, Letter('1'), Letter('1') * x, "1"));
     }
 
     // arctan(a/a) is a number, though a is not one.

@@ -148,7 +148,7 @@ public static class ForEveryX
     {
         var difference = left - right;
         var names = Names(letters, conditions);
-        // For two sides without x, it is not among the numbers of an example, unless there is no other letter.
+        // For two sides without x, it is not among the numbers of an example. If there is no other letter, it has a number, and nothing is said about that.
         if (!withX && names.Length > 1) names = names[1..];
         var points = Points(names, conditions);
         var where = TermCondition.AllHold(conditions);
@@ -159,7 +159,7 @@ public static class ForEveryX
             if (At(names, point, other, 64) is not null && At(names, point, difference, 64) is { } number)
                 if (Refuted(number, point) is { } refuted) return refuted;
                 else hasValue.Add(point);
-        var none = names is ['x'] ? "no x was found" : "no numbers for the letters were found";
+        var none = withX && names is ['x'] ? "no x was found" : "no numbers for the letters were found";
         if (hasValue.Count == 0) return new Finding.Unknown(conditions.Length == 0 ? $"{none} for which all of it has a value"
             : points.Any(point => At(names, point, where, 64) is not null) ? $"{none} for which the conditions hold and all of it has a value"
             : $"{none} for which the conditions hold, so the claim may be about nothing");
@@ -172,9 +172,9 @@ public static class ForEveryX
 
         Finding? Refuted(Enclosure number, Rational[] point)
         {
-            var at = Text(names, point);
-            return number.Low.Sign > 0 ? new Finding.Refuted($"for {at} {leftIs} larger")
-                 : number.High.Sign < 0 ? new Finding.Refuted($"for {at} {rightIs} larger")
+            var at = withX || names is not ['x'] ? $"for {Text(names, point)} " : "";
+            return number.Low.Sign > 0 ? new Finding.Refuted($"{at}{leftIs} larger")
+                 : number.High.Sign < 0 ? new Finding.Refuted($"{at}{rightIs} larger")
                  : null;
         }
     }

@@ -50,6 +50,8 @@ internal sealed class LineWithLetters
     // It is not shown if a term has a letter that is not in the list, or if a, b, the value or a condition has an x.
     public static string? WhyNotShown(Term a, Term b, Term value, Term F, Term f, Term slope, IEnumerable<char> letters, IEnumerable<TermCondition> conditions)
     {
+        // The 52 letters from a to z and A to Z are also used for x, for s and t, and for the values of functions.
+        if (letters.Count(letter => letter != 'x') > 49 || !letters.All(char.IsAsciiLetter)) return "it is not shown that all of it has a value, as there are more than 49 letters other than x, or one that is not from a to z or from A to Z";
         var line = new LineWithLetters(letters);
         var isShown = line.Shows(a, b, value, F, f, slope, [.. conditions]);
         // With too much work some signs are wrong.
