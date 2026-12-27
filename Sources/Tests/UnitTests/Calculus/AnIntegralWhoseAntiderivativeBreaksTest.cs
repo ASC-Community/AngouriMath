@@ -314,6 +314,12 @@ namespace AngouriMath.Tests.Calculus
                 Assert.False(Assert.IsAssignableFrom<Number.Complex>(integral.Evaled).IsFinite);
         }
 
+        // The poles are at the roots of a cubic with a letter in each, whose equations are not solved.
+        // https://github.com/asc-community/AngouriMath/issues/3243
+        [Fact]
+        public void Issue3243_APoleThatCannotBeKeptOutLeavesTheIntegral()
+            => Assert.Contains(Integral("(3x^2 + a) / (x^3 + a x + b - 30)", "0", "1").Nodes, node => node is Integralf);
+
         // Cases that hold at none of the values from the list, beyond a border or between two.
         // https://github.com/asc-community/AngouriMath/issues/3243
         [Theory]
@@ -354,6 +360,33 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 2, c = 1, t = 0", null)]
         [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 9/8, c = 1/8, t = 0", null)]
         [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 1, c = 1, t = 0", 0.761884571839183)]
+        // The equation for the pole is not solved, and the condition is written all the same.
+        [InlineData("1 / (x - a^5)", "1", "2", "a = 11/10", null)]
+        [InlineData("1 / (x - a^5)", "1", "2", "a = 3", -0.00414079266603140)]
+        [InlineData("1 / (x - a^7 + 100)", "0", "1", "a = 483/250", null)]
+        [InlineData("x / (x^2 - (a^2 + 1)^3 + 30)", "0", "1", "a = 291/200", null)]
+        [InlineData("x / (x^2 - (a^2 + 1)^3 + 30)", "0", "1", "a = 1", 0.0222258812854169187)]
+        [InlineData("cos(x) / (sin(x) - a^5 + 30)", "0", "1", "a = 1983/1000", null)]
+        [InlineData("cos(x) / (sin(x) - a^5 + 30)", "0", "1", "a = 1", 0.0286032398716211781)]
+        // Only the larger root is between the bounds, and the smaller one is not real.
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)", "0", "1", "b = 501/5, c = -2503/100", null)]
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)", "0", "1", "b = 105, c = 1", 0.0174037047713216899)]
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)^2", "0", "1", "b = 501/5, c = -2503/100", null)]
+        // The antiderivative is 0/0 at a = -b, which says nothing of the rest.
+        [InlineData("1 / (a + b sin(x)^2)", "2", "21/10", "a = 1, b = 7/20", 0.0784084283198246245)]
+        [InlineData("1 / (a + b sin(x)^2)", "2", "21/10", "a = -1811/500, b = 23/5", null)]
+        // The smaller root is between the bounds for b < 0 < t alone, and that of x^3/... is seen half way between them at 0, where x^3 is 0.
+        [InlineData("(x^2 + 1) / (x^4 + b x^2 + c^5 - 100)", "0", "t", "b = -6, c = 253/100, t = 3/2", null)]
+        [InlineData("(x^2 + 1) / (x^4 + b x^2 + c^5 - 100)", "0", "t", "b = 1, c = 3, t = 1", 0.00928151819736466147)]
+        [InlineData("x^3 / (x^4 + b x^2 + c - 50)", "s", "t", "b = -2, c = 1272/25, s = 0, t = -1", null)]
+        // 2 sin(x) - sqrt(-4 c) is not real for c > 0, and the product of its values at -1 and 1 is.
+        [InlineData("cos(x) sin(x)^2 / ((sin(x)^2 + a) (sin(x)^2 + b) (sin(x)^2 + c))", "-1", "1", "a = 2, b = 3, c = 4", 0.0110388774694603164)]
+        // A pole that is shown to be nowhere takes no answer back.
+        [InlineData("e^x (e^x)^2 / (((e^x)^2 + b) ((e^x)^2 + c - 30))", "0", "1", "b = 1, c = 32", 0.239704782106193459)]
+        [InlineData("e^x (e^x)^2 / (((e^x)^2 + b) ((e^x)^2 + c - 30))", "0", "1", "b = -1/4, c = 32", 0.379650633906522186)]
+        [InlineData("sqrt(x^2 + a x + 1) / (x^2 + 1)", "1", "3", "a = -1", 0.714385873208506716)]
+        [InlineData("arctan(x + a) / (x + b)^3", "-1", "3", "a = 1, b = 3", 0.0690287082670038513)]
+        [InlineData("cos(x) / ((a sin(x) + b - 30) (sin(x) + c))", "-1", "1", "a = 1/2, b = 31, c = 2", 1.02246628400393145)]
         public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }

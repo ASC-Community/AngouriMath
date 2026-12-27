@@ -59,8 +59,8 @@ integrals with such a case.
 | `integral(x/(x^2+n*x+m), x, 0, 1)` | `n = -1`, `m = 1/4` | `-2` | no value |
 | `integral(1/(a*x^2+b*x+c), x, 0, 1)` | `a = 0`, `b = -2`, `c = 1` | `-pi i / 2` | no value |
 
-In the first, the case was `4 / (n * (n + 2))`, and is that provided `n >= 0 or -n / 2 >= 1`. Where the integral has a value it is
-the one of before, but where the numerator is zero at the pole as well: that of `x^2/(x^2 + n x + m)` over `[-1, 3]` is 4 for
+In the first, the case was `4 / (n * (n + 2))`, and is that provided `n >= 0 or -n / 2 >= 1`. A right value of before is the same
+now, but where the numerator is zero at the pole as well: that of `x^2/(x^2 + n x + m)` over `[-1, 3]` is 4 for
 `n = m = 0`, and has no value there now, as `x^2/(x + c)^2` had none at `c = 0`.
 
 [#3241](https://github.com/asc-community/AngouriMath/issues/3241)
@@ -82,8 +82,13 @@ for that range has a square root in it. It is solved now. An answer without case
 | `integral(x/(x^4 + n*x^2 + m), x, 0, b)` | `n = -9/4`, `m = 1/2`, `b = 6/5` | `-0.80948… + 0.89759…i` | no value |
 | `integral(1/((x^2 - a + 30)*(x^2 - b + 25)), x, 0, 1)` | `a = 61/2`, `b = 1` | `-0.05255… + 0.09067…i` | no value |
 
-Where the integral has a value it is the one of before, but where the numerator is zero at the pole as well: that of
-`(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now.
+A right value of before is the same now, but where the numerator is zero at the pole as well: that of
+`(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now. Some integrals that were unevaluated
+are answered now, and the answer has no value where two poles fall together: that of `1/(x*(ln(x)^4 + b*ln(x)^2 + c))` over `[1/2, 3]`
+is `0.02074…` for `b = 18`, `c = 81`.
+
+A pole that is between the bounds only where two letters are both far from the values tried can still be missed. The integral of
+`1/(x^2 + (b-100)*x + c + 25)` over `[0, 1]` is `0.82439…` for `b = 1007/10`, `c = -243/10`, across a pole, as in 2.11.5.
 
 Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition, or a case has no value
 where the integral has one. With the numbers put in, they have their values.
